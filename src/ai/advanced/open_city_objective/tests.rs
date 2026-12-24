@@ -196,7 +196,6 @@ fn a_falling_city_of_ours_holds_the_objective_and_the_peace() {
     let ai = seat(true);
     assert_eq!(ai.open_city_objective(&g, 0, Some(walled), |_| false), None);
     assert!(!ai.open_city_keeps_the_war(&g, 0, 1));
-    assert_eq!(ai.open_city_front_swap(&g, 0, None, &[1]), None);
 }
 
 #[test]
@@ -215,32 +214,11 @@ fn the_war_is_kept_while_the_capture_stands() {
 }
 
 #[test]
-fn the_one_war_rule_still_closes_for_a_threat_a_capital_or_a_rout() {
-    use one_war::OneWarPeace;
-    for peace in [
-        OneWarPeace::VictoryThreat,
-        OneWarPeace::CapitalSecured,
-        OneWarPeace::CapitalElsewhere,
-        OneWarPeace::Rout,
-    ] {
-        assert!(AdvancedAi::open_city_yields_to(Some(peace)));
-    }
-    for peace in [OneWarPeace::SecondFront, OneWarPeace::TideTurned] {
-        assert!(!AdvancedAi::open_city_yields_to(Some(peace)));
-    }
-    assert!(!AdvancedAi::open_city_yields_to(None));
-}
-
-#[test]
 fn its_war_is_a_front() {
     let (mut g, _, _) = front();
     takers(&mut g);
     assert!(!seat(false).open_city_war_is_a_front(&g, 0, 1));
     assert!(seat(true).open_city_war_is_a_front(&g, 0, 1));
-    assert_eq!(seat(false).open_city_front_swap(&g, 0, None, &[1]), None);
-    assert_eq!(seat(true).open_city_front_swap(&g, 0, None, &[1]), Some(1));
-    // The current front already offers the open city: it stays.
-    assert_eq!(seat(true).open_city_front_swap(&g, 0, Some(1), &[1]), None);
 }
 
 #[test]

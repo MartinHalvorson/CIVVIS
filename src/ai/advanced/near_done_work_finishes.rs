@@ -23,7 +23,7 @@
 //! **Never** under Recovery, in a threatened city or one attacked within
 //! four turns. Never when the displacing item is a soldier, a Settler, a
 //! defence building (`outer_defense`), a Holy Site or Shrine (the Prophet
-//! race), a Spaceport, a Wonder or any project (age-closer, Great Person and
+//! race), a Spaceport, a Wonder or any project (age-closer-2, Great Person and
 //! space projects run against deadlines). Scythia uses the same safe handoff
 //! for a half-paid training pair three turns from delivery, even without the
 //! ordinary near-done treatment. The urgent replacements still win.

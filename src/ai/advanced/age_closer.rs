@@ -6,7 +6,6 @@ const AGE_CLOSER_STANDARD_TURNS: u32 = 5;
 
 impl AdvancedAi {
     pub fn enable_age_closer_2(&mut self) {
-        self.age_closer = false;
         self.age_closer_2 = true;
     }
 

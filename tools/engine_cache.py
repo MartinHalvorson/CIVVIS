@@ -13,7 +13,7 @@ engine's address on the site is made of its bytes.
 
 This runs the build when it has to and keeps what it made:
 
-    engine_cache.py --tree <dir> --commit <sha> --cache <dir> --built <file> -- <build command...>
+    engine_cache.py --tree <dir> --commit <sha> --cache <dir> --built <file> [--advice=<word> ...] -- <build command...>
 
 It prints the engine to use, on a line of its own on standard output: the
 kept one when this build was made before, and otherwise `--built`, after
@@ -34,6 +34,13 @@ the key is everything the compiler is given:
 
 Where the build's output is put is not part of it: the three runs above
 compiled in three different temporary directories.
+
+And `--advice` is not: words added to the end of the command when it is run.
+They are how the publish hands over a record of which code a game runs
+(`tools/engine_profile.py`), which lays the same program out better and
+changes nothing it does. A new record is made every day. Were it part of the
+key, an engine that was tested on /test would be built again, into other
+bytes, by the promotion that puts it on the front page.
 
 It never guesses. With no way to read any one of those (no git, no rustc, a
 tree that is not at the revision named) there is no key, the command runs,
@@ -161,7 +168,8 @@ def note(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
-def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str], env: dict) -> tuple[int, Path | None]:
+def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str], env: dict,
+           advice: list[str] | None = None) -> tuple[int, Path | None]:
     """Take the kept engine of this build, or run the command and keep what
     it made. `(exit status, the engine to use)`."""
     key = build_key(tree, commit, command, env)
@@ -172,7 +180,7 @@ def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str]
     if key is None:
         note("   what the compiler is given could not all be read: building, and keeping nothing")
     try:
-        ran = subprocess.run(command, cwd=tree, env=env, stdout=sys.stderr, check=False)
+        ran = subprocess.run([*command, *(advice or [])], cwd=tree, env=env, stdout=sys.stderr, check=False)
     except OSError as error:
         note(f"the build could not be run: {error}")
         return 127, None
@@ -194,18 +202,61 @@ def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str]
     return 0, built
 
 
+def post_key(raw_wasm: Path, hints_script: Path | None, env: dict) -> str | None:
+    """Deterministic cache key for the post-processed engine bundle
+    (`civvis.wasm` after wasm-opt + branch hints, `functions.map`,
+    `civvis.wasm.br`, `civvis.wasm.gz`)."""
+    if not is_engine(raw_wasm):
+        return None
+    digest = hashlib.sha256()
+    digest.update(b"engine post cache " + KEY_VERSION.encode() + b"\0")
+    try:
+        with raw_wasm.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    wasm_opt_ver = said(["wasm-opt", "--version"], env=env) or b"none"
+    hints_on = env.get("CIVVIS_ENGINE_HINTS", "1")
+    node_ver = (said(["node", "-v"], env=env) or b"none") if hints_on != "0" else b"off"
+    hints_bytes = b""
+    if hints_on != "0" and hints_script and hints_script.is_file():
+        try:
+            hints_bytes = hints_script.read_bytes()
+        except OSError:
+            return None
+    brotli_ver = said(["brotli", "--version"], env=env) or b"none"
+    gzip_ver = said(["gzip", "--version"], env=env) or b"none"
+    for part in (wasm_opt_ver, hints_on.encode(), node_ver, hints_bytes, brotli_ver, gzip_ver):
+        digest.update(len(part).to_bytes(8, "big") + part)
+    return digest.hexdigest()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--tree", type=Path, required=True, help="the tree the command compiles, at --commit")
-    parser.add_argument("--commit", required=True, help="the revision the tree is at, in full")
-    parser.add_argument("--cache", type=Path, required=True, help="where engines are kept")
-    parser.add_argument("--built", type=Path, required=True, help="the file the command writes the engine to")
+    parser.add_argument("--post-key", type=Path, help="print the post-process cache key for this raw wasm module")
+    parser.add_argument("--hints-script", type=Path, help="path to tools/engine_hints.mjs for --post-key")
+    parser.add_argument("--tree", type=Path, help="the tree the command compiles, at --commit")
+    parser.add_argument("--commit", help="the revision the tree is at, in full")
+    parser.add_argument("--cache", type=Path, help="where engines are kept")
+    parser.add_argument("--built", type=Path, help="the file the command writes the engine to")
+    parser.add_argument("--advice", action="append", default=[],
+                        help="a word added to the command when it runs, and no part of what the engine is kept under")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- and the build command")
     args = parser.parse_args(argv)
+    if args.post_key is not None:
+        hints_script = args.hints_script or Path(__file__).resolve().with_name("engine_hints.mjs")
+        key = post_key(args.post_key, hints_script, dict(os.environ))
+        if key is None:
+            return 1
+        print(key)
+        return 0
+    if not (args.tree and args.commit and args.cache and args.built):
+        parser.error("--tree, --commit, --cache, and --built are required")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("no build command after --")
-    status, found = engine(args.tree, args.commit, args.cache, args.built, command, dict(os.environ))
+    status, found = engine(args.tree, args.commit, args.cache, args.built, command, dict(os.environ), args.advice)
     if found is not None:
         print(found)
     return status

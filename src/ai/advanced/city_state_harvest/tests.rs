@@ -128,7 +128,6 @@ fn the_overlay_points_the_war_at_the_city_under_the_lane() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut before = science.clone();
     ai.apply_city_state_harvest_to_strategy(&g, 0, &mut before);
@@ -145,7 +144,6 @@ fn the_overlay_points_the_war_at_the_city_under_the_lane() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.apply_city_state_harvest_to_strategy(&g, 0, &mut plan);
     assert_eq!(
@@ -317,7 +315,6 @@ fn a_released_harvest_war_still_lifts_a_power_gap_recovery() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.apply_city_state_harvest_to_strategy(&g, 0, &mut plan);
     assert_eq!(plan.strategy, GrandStrategy::Culture);

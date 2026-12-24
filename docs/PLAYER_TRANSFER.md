@@ -25,6 +25,21 @@ research, culture, and military distributions against public live rivals:
 python3 tools/civ6_transfer_calibration.py --live /path/to/run --native /path/to/rows.jsonl
 ```
 
+The tool reads `events.jsonl` or the archived `events.jsonl.gz` if the plain
+file is absent. In ordinary self-play it samples each surviving tournament
+seat. With reserved opponents it samples only the `rival` rows. Each game
+must include the advertised number of distinct rival chairs. Legacy rival
+files without a count reserved one chair. Compare different opponent
+settings in separate invocations.
+
+For reserved opponents, `rival_field` records the setup and `native_targets`
+groups readings by the assigned `rival_target`. Check `rival_openings` for
+the turn-one primary objective of the same survivors at each observation.
+For instance, a Culture draw that opened Science contributes to
+`rival_openings.culture.science`. A missing turn-one trace is `unrecorded`.
+Use ordinary self-play for `--fit-target-mix`. Reserved opponents draw from
+their own distribution, so these files cannot estimate `--target-mix`.
+
 Missing readings remain missing. Repeated combat frames do not multiply a
 turn's weight. Prince and Emperor observations are not pooled. Matching speed
 and difficulty is necessary, not sufficient: map, leader mix, ruleset, game

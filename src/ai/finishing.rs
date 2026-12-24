@@ -83,6 +83,15 @@ pub struct WarFinishingVolley {
     pub mean_finishes: usize,
 }
 
+impl WarFinishingVolley {
+    /// Whether any line of this volley has its target standing on `board`.
+    pub(crate) fn fires_on(&self, board: &crate::game::Game) -> bool {
+        self.execution
+            .iter()
+            .any(|(target, orders)| !orders.is_empty() && board.units.contains_key(target))
+    }
+}
+
 #[derive(Clone)]
 pub struct FinishingCandidate {
     pub unit: u32,
@@ -158,7 +167,7 @@ fn leaves_damaged_capital(
         return false;
     };
     let rival = &g.players[victim.owner];
-    if rival.is_minor || rival.is_barbarian || rival.is_free_city {
+    if !rival.is_major() {
         return false;
     }
     g.player_city_ids(pid).into_iter().any(|cid| {
@@ -183,41 +192,65 @@ struct ScoredFinishingCandidate {
 struct MinStepCostEntry {
     rules_ptr: usize,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
-    tiles_state_id: u64,
-    tiles_len: usize,
+    grid: crate::world::TileGridWeak,
+    rules_sub_one: bool,
+    max_road: u8,
+    max_road_pos: Option<crate::Pos>,
+    has_ggb: bool,
+    ggb_pos: Option<crate::Pos>,
     min_cost: f64,
 }
 
-fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
-    let compute = || -> f64 {
-        if game
+#[inline]
+fn finishing_min_cost_from_state(rules_sub_one: bool, has_ggb: bool, max_road: u8) -> f64 {
+    if rules_sub_one || max_road >= 5 {
+        0.25
+    } else if max_road == 4 || has_ggb {
+        0.5
+    } else if max_road == 3 {
+        0.75
+    } else {
+        1.0
+    }
+}
+
+pub(super) fn cached_min_step_cost_info(game: &crate::game::Game) -> (f64, bool) {
+    let ggb = crate::name!("golden_gate_bridge");
+    let compute_full = || -> (bool, u8, Option<crate::Pos>, bool, Option<crate::Pos>, f64) {
+        let rules_sub_one = game
             .rules
             .terrains
             .values()
-            .any(|spec| spec.move_cost < 1.0)
-        {
-            return 0.25;
+            .any(|spec| spec.move_cost < 1.0);
+        if rules_sub_one {
+            return (true, 0, None, false, None, 0.25);
         }
-        let ggb = crate::name!("golden_gate_bridge");
-        let mut min_cost = 1.0f64;
+        let mut max_road = 0u8;
+        let mut max_road_pos = None;
+        let mut has_ggb = false;
+        let mut ggb_pos = None;
         for tile in game.map.tiles.values().as_slice() {
-            if tile.road >= 5 {
-                return 0.25;
+            if tile.road > max_road {
+                max_road = tile.road;
+                max_road_pos = Some(tile.pos);
+                if max_road >= 5 {
+                    break;
+                }
             }
-            if tile.road == 4 || tile.wonder == Some(ggb) {
-                min_cost = min_cost.min(0.5);
-            } else if tile.road == 3 {
-                min_cost = min_cost.min(0.75);
+            if !has_ggb && tile.wonder == Some(ggb) {
+                has_ggb = true;
+                ggb_pos = Some(tile.pos);
             }
         }
-        min_cost
+        let min_cost = finishing_min_cost_from_state(false, has_ggb, max_road);
+        (false, max_road, max_road_pos, has_ggb, ggb_pos, min_cost)
     };
     let state_id = game.map.tiles.state_id();
     if state_id == 0 {
-        return compute();
+        let (rules_sub_one, _, _, has_ggb, _, min_cost) = compute_full();
+        return (min_cost, !rules_sub_one && !has_ggb);
     }
     let rules_ptr = std::sync::Arc::as_ptr(&game.rules) as usize;
-    let tiles_len = game.map.tiles.len();
     thread_local! {
         static CACHE: std::cell::RefCell<[Option<MinStepCostEntry>; 16]> =
             const { std::cell::RefCell::new([const { None }; 16]) };
@@ -227,27 +260,117 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
         if let Some(pos) = slots.iter().position(|slot| {
             slot.as_ref().is_some_and(|e| {
                 e.rules_ptr == rules_ptr
-                    && e.tiles_state_id == state_id
-                    && e.tiles_len == tiles_len
+                    && e.grid.matches(&game.map.tiles)
                     && e.rules_weak.strong_count() > 0
             })
         }) {
-            let val = slots[pos].as_ref().unwrap().min_cost;
+            let e = slots[pos].as_ref().unwrap();
+            let val = (e.min_cost, !e.rules_sub_one && !e.has_ggb);
             if pos != 0 {
                 slots[..=pos].rotate_right(1);
             }
             return val;
         }
-        let min_cost = compute();
+        // Tier-2 incremental reconciliation via TileGrid's single-tile write log
+        // avoids rescanning all map tiles after routine border/improvement/unit writes.
+        for pos in 0..slots.len() {
+            let Some(e) = slots[pos].as_ref() else {
+                continue;
+            };
+            if e.rules_ptr != rules_ptr
+                || !e.grid.same_shape(&game.map.tiles)
+                || e.rules_weak.strong_count() == 0
+            {
+                continue;
+            }
+            if e.rules_sub_one {
+                let updated = MinStepCostEntry {
+                    rules_ptr,
+                    rules_weak: std::sync::Arc::downgrade(&game.rules),
+                    grid: game.map.tiles.weak_token(),
+                    rules_sub_one: true,
+                    max_road: 0,
+                    max_road_pos: None,
+                    has_ggb: false,
+                    ggb_pos: None,
+                    min_cost: 0.25,
+                };
+                slots[pos] = Some(updated);
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return (0.25, false);
+            }
+            let Some(writes) = game.map.tiles.single_writes_since_state(e.grid.state_id()) else {
+                continue;
+            };
+            if writes.len() > 64 {
+                continue;
+            }
+            let mut max_road = e.max_road;
+            let mut max_road_pos = e.max_road_pos;
+            let mut has_ggb = e.has_ggb;
+            let mut ggb_pos = e.ggb_pos;
+            let mut exact = true;
+            for &(_, _, pos_opt) in writes {
+                let Some(wpos) = pos_opt else {
+                    exact = false;
+                    break;
+                };
+                let Some(tile) = game.map.get(wpos) else {
+                    exact = false;
+                    break;
+                };
+                if max_road_pos == Some(wpos) && tile.road < max_road {
+                    exact = false;
+                    break;
+                }
+                if ggb_pos == Some(wpos) && tile.wonder != Some(ggb) {
+                    exact = false;
+                    break;
+                }
+                if tile.road > max_road {
+                    max_road = tile.road;
+                    max_road_pos = Some(wpos);
+                }
+                if !has_ggb && tile.wonder == Some(ggb) {
+                    has_ggb = true;
+                    ggb_pos = Some(wpos);
+                }
+            }
+            if exact {
+                let min_cost = finishing_min_cost_from_state(false, has_ggb, max_road);
+                slots[pos] = Some(MinStepCostEntry {
+                    rules_ptr,
+                    rules_weak: std::sync::Arc::downgrade(&game.rules),
+                    grid: game.map.tiles.weak_token(),
+                    rules_sub_one: false,
+                    max_road,
+                    max_road_pos,
+                    has_ggb,
+                    ggb_pos,
+                    min_cost,
+                });
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return (min_cost, !has_ggb);
+            }
+        }
+        let (rules_sub_one, max_road, max_road_pos, has_ggb, ggb_pos, min_cost) = compute_full();
         slots.rotate_right(1);
         slots[0] = Some(MinStepCostEntry {
             rules_ptr,
             rules_weak: std::sync::Arc::downgrade(&game.rules),
-            tiles_state_id: state_id,
-            tiles_len,
+            grid: game.map.tiles.weak_token(),
+            rules_sub_one,
+            max_road,
+            max_road_pos,
+            has_ggb,
+            ggb_pos,
             min_cost,
         });
-        min_cost
+        (min_cost, !rules_sub_one && !has_ggb)
     })
 }
 
@@ -258,6 +381,48 @@ struct EligibleFriendly {
     /// Upper bound on hex distance to any target this unit can legally strike
     /// this turn (max of ranged attack range and melee approach + attack).
     max_reach: i32,
+    /// Upper bound on hex distance for a melee approach + attack (0 if not melee-capable).
+    melee_bound: i32,
+}
+
+#[inline]
+fn exact_melee_bound(
+    game: &crate::game::Game,
+    pos: crate::Pos,
+    moves_left: f64,
+    min_cost: f64,
+    non_road_at_least_one: bool,
+) -> i32 {
+    if moves_left <= 0.0 {
+        return 0;
+    }
+    if min_cost <= 0.0 {
+        return i32::MAX;
+    }
+    // Exact dyadic Civ VI step costs (0.25, 0.5, 0.75, 1.0): to take `k` steps
+    // and still have `moves_left > 0.0` for `do_attack`, `k * step < moves_left`,
+    // so `distance = k + 1 <= ceil(moves_left / step)`.
+    let is_dyadic = non_road_at_least_one && matches!(min_cost, 0.25 | 0.5 | 0.75 | 1.0);
+    if !is_dyadic {
+        return ((moves_left / min_cost).floor() as i32 + 2).max(1);
+    }
+    if min_cost < 1.0 && game.map.get(pos).is_some_and(|t| t.road == 0) {
+        if moves_left <= 1.0 {
+            return 1;
+        }
+        let any_nbr_road = game
+            .nbrs(pos)
+            .into_iter()
+            .any(|nb| game.map.get(nb).is_some_and(|t| t.road > 0));
+        if !any_nbr_road {
+            if moves_left <= 2.0 {
+                return 2;
+            }
+            return 2 + ((moves_left - 2.0) / min_cost).ceil() as i32;
+        }
+        return 1 + ((moves_left - 1.0) / min_cost).ceil() as i32;
+    }
+    ((moves_left / min_cost).ceil() as i32).max(1)
 }
 
 #[derive(Default)]
@@ -265,7 +430,7 @@ struct FinishingBoardCache {
     eligible_friendlies: Option<Vec<EligibleFriendly>>,
     vision_and_viewers: Option<(std::sync::Arc<crate::world::TileBits>, BTreeSet<usize>)>,
     reachable: crate::fast_map::FastMap<u32, (i32, crate::world::TileBits)>,
-    min_step_cost: Option<f64>,
+    min_step_cost: Option<(f64, bool)>,
 }
 
 impl FinishingBoardCache {
@@ -276,10 +441,10 @@ impl FinishingBoardCache {
         self.min_step_cost = None;
     }
 
-    fn min_step_cost(&mut self, game: &crate::game::Game) -> f64 {
+    fn min_step_cost_info(&mut self, game: &crate::game::Game) -> (f64, bool) {
         *self
             .min_step_cost
-            .get_or_insert_with(|| cached_min_step_cost(game))
+            .get_or_insert_with(|| cached_min_step_cost_info(game))
     }
 
     fn ensure_friendlies_filtered(
@@ -288,54 +453,65 @@ impl FinishingBoardCache {
         pid: usize,
         mapped: &std::collections::BTreeMap<u32, i64>,
         excluded: Option<&BTreeSet<u32>>,
-        withdrawing: Option<&BTreeSet<u32>>,
     ) -> &[EligibleFriendly] {
         if self.eligible_friendlies.is_none() {
-            let min_cost = self.min_step_cost(game);
+            if mapped.is_empty() {
+                self.eligible_friendlies = Some(Vec::new());
+                return &[];
+            }
             let by_owner = game.units.by_owner_arc();
             let list = match by_owner.get(pid) {
                 None => Vec::new(),
-                Some(ids) => ids
-                    .iter()
-                    .copied()
-                    .filter_map(|uid| {
+                Some(ids) => {
+                    let mut out = Vec::new();
+                    for &uid in ids {
                         if !mapped.contains_key(&uid)
                             || excluded.is_some_and(|set| set.contains(&uid))
-                            || withdrawing.is_some_and(|set| set.contains(&uid))
                         {
-                            return None;
+                            continue;
                         }
-                        let friendly = game.units.get(&uid)?;
+                        let Some(friendly) = game.units.get(&uid) else {
+                            continue;
+                        };
                         if friendly.moves_left <= 0.0 || friendly.attacks_left <= 0 {
-                            return None;
+                            continue;
                         }
                         let spec = &game.rules.units[friendly.kind];
                         if spec.class != "military" {
-                            return None;
+                            continue;
                         }
                         if friendly
                             .linked_to
                             .and_then(|peer| game.units.get(&peer))
                             .is_some_and(|peer| game.rules.units[peer.kind].class != "military")
                         {
-                            return None;
+                            continue;
                         }
                         let mut max_reach = 0i32;
+                        let mut melee_bound = 0i32;
                         if spec.has_ranged_attack() && spec.domain.as_deref() != Some("air") {
                             max_reach = max_reach.max(game.unit_attack_range(uid));
                         }
                         if spec.is_melee_capable() {
-                            let melee_bound =
-                                ((friendly.moves_left / min_cost).floor() as i32 + 2).max(1);
+                            let (min_cost, non_road_at_least_one) = self.min_step_cost_info(game);
+                            melee_bound = exact_melee_bound(
+                                game,
+                                friendly.pos,
+                                friendly.moves_left,
+                                min_cost,
+                                non_road_at_least_one,
+                            );
                             max_reach = max_reach.max(melee_bound);
                         }
-                        Some(EligibleFriendly {
+                        out.push(EligibleFriendly {
                             uid,
                             pos: friendly.pos,
                             max_reach,
-                        })
-                    })
-                    .collect(),
+                            melee_bound,
+                        });
+                    }
+                    out
+                }
             };
             self.eligible_friendlies = Some(list);
         }
@@ -358,7 +534,7 @@ pub fn live_finishing_candidates(
 ) -> Vec<FinishingCandidate> {
     let mut cache = FinishingBoardCache::default();
     live_finishing_candidates_scored(
-        game, pid, target, mapped, None, None, committed, &mut cache, false,
+        game, pid, target, mapped, None, committed, &mut cache, false,
     )
     .into_iter()
     .map(|scored| scored.candidate)
@@ -372,7 +548,6 @@ fn live_finishing_candidates_scored(
     target: u32,
     mapped: &std::collections::BTreeMap<u32, i64>,
     excluded: Option<&BTreeSet<u32>>,
-    withdrawing: Option<&BTreeSet<u32>>,
     committed: &std::collections::BTreeSet<u32>,
     cache: &mut FinishingBoardCache,
     retain_after: bool,
@@ -381,7 +556,7 @@ fn live_finishing_candidates_scored(
         return Vec::new();
     };
     let target_pos = defender.pos;
-    let friendlies = cache.ensure_friendlies_filtered(game, pid, mapped, excluded, withdrawing);
+    let friendlies = cache.ensure_friendlies_filtered(game, pid, mapped, excluded);
     if friendlies.is_empty() {
         return Vec::new();
     }
@@ -398,6 +573,7 @@ fn live_finishing_candidates_scored(
         .get(target_pos)
         .is_none_or(|tile| game.rules.is_water(tile));
     let _memo = game.query_memo();
+    let _move_memo = game.movement_query_memo();
     let mut candidates: Vec<ScoredFinishingCandidate> = Vec::new();
     let friendly_count = cache.eligible_friendlies.as_ref().map_or(0, Vec::len);
 
@@ -421,7 +597,7 @@ fn live_finishing_candidates_scored(
             && distance <= game.unit_attack_range(unit)
             && !game.strike_blocked(unit, target_pos)
             && !game.is_embarked(friendly)
-            && (!spec.siege || !friendly.moved || game.siege_may_attack_after_moving(friendly))
+            && (!spec.sets_up() || !friendly.moved || game.siege_may_attack_after_moving(friendly))
             && !game.shooter_stacked_in_city(unit)
             && game.unit_has_line_of_sight(unit, target_pos)
         {
@@ -450,14 +626,20 @@ fn live_finishing_candidates_scored(
             }
         } else if spec.is_melee_capable()
             && distance > 1
-            && distance <= (friendly.moves_left / cache.min_step_cost(game)).floor() as i32 + 2
+            && distance <= entry.melee_bound
             && !game.strike_blocked(unit, target_pos)
             && game.unit_can_melee_target_domain(unit, target_pos)
             // The approach below clones the whole game and searches a route
             // per step. A unit whose movement cannot end beside the target
-            // this turn walks part of the way, stops, and yields no line; one
-            // flood of its movement says so before the clone is paid for.
-            && {
+            // this turn walks part of the way, stops, and yields no line;
+            // when at most one move step fits before attacking (`melee_bound == 2`),
+            // check the 1–2 common neighbors directly; otherwise one flood
+            // of its movement settles it before the clone is paid for.
+            && if distance == 2 && entry.melee_bound == 2 && !cache.reachable.contains_key(&unit) {
+                game.nbrs(friendly.pos).into_iter().any(|nb| {
+                    game.wdist_capped(nb, target_pos, 1) == 1 && game.can_move(unit, nb)
+                })
+            } else {
                 let (max_reach_dist, reach_bits) =
                     cache.reachable.entry(unit).or_insert_with(|| {
                         let tiles = game.reachable(unit);
@@ -478,13 +660,17 @@ fn live_finishing_candidates_scored(
                 distance <= *max_reach_dist + 1
                     && match target_idx {
                         Some(ti) => {
-                            reach_bits.contains(ti)
-                                || game
-                                    .map
-                                    .neighbor_indices(ti)
-                                    .as_slice()
-                                    .iter()
-                                    .any(|&ni| reach_bits.contains(ni as usize))
+                            reach_bits.contains(ti) || {
+                                let fallback_nbrs;
+                                let nbrs = match game.map.cached_neighbor_indices() {
+                                    Some(adj) => adj[ti].as_slice(),
+                                    None => {
+                                        fallback_nbrs = game.map.neighbor_indices(ti);
+                                        fallback_nbrs.as_slice()
+                                    }
+                                };
+                                nbrs.iter().any(|&ni| reach_bits.contains(ni as usize))
+                            }
                         }
                         None => false,
                     }
@@ -499,6 +685,7 @@ fn live_finishing_candidates_scored(
             // contacts or fog memory, so it need not publish sight after
             // every simulated step (`Game::speculative_clone`).
             let mut approach = game.speculative_clone();
+            approach.adopt_routing_zones_of(game);
             let mut simulation = Vec::new();
             for _ in 0..game.map.tiles.len() {
                 if approach.wdist(approach.units[&unit].pos, target_pos) <= 1 {
@@ -612,11 +799,11 @@ pub fn live_finishing_damage_floor(
     target: u32,
     candidate: &FinishingCandidate,
 ) -> Option<i32> {
-    live_finishing_damage_at(game, pid, target, candidate, 0.8)
+    live_finishing_damage_at(game, pid, target, candidate, crate::game::BLOW_LOW_SHARE)
 }
 
 /// [`live_finishing_damage_floor`] at any roll: `game::damage` at `roll`
-/// before rounding and clamping (0.8 the floor, 1.0 the centre).
+/// before rounding and clamping (`BLOW_LOW_SHARE` the floor, 1.0 the centre).
 pub fn live_finishing_damage_at(
     game: &crate::game::Game,
     pid: usize,
@@ -663,7 +850,7 @@ pub fn live_finishing_damage_at(
 fn finishing_damage_at_strengths((att, def): (f64, f64), roll: f64) -> i32 {
     // Roll before rounding and clamping, like `game::damage`. Scaling its
     // already-clamped mean turns some guaranteed kills into an 80-HP floor.
-    let damage = 30.0 * ((att - def) / 25.0).exp() * roll;
+    let damage = crate::game::blow_centre(att, def) * roll;
     (damage.round() as i32).clamp(1, 100)
 }
 
@@ -791,21 +978,23 @@ pub fn finish_live_war_units_excluding(
     if targets.is_empty() {
         return WarFinishingVolley::default();
     }
-    targets.sort_unstable();
-
-    let withdrawing = ai.live_wounded_unit_reservations(planned_game, pid);
     let excluded_opt = (!excluded.is_empty()).then_some(excluded);
-    let withdrawing_opt = (!withdrawing.is_empty()).then_some(&withdrawing);
-
     let mut result = WarFinishingVolley::default();
     let mut committed = std::collections::BTreeSet::new();
     let mut board_cache = FinishingBoardCache::default();
-    if board_cache
-        .ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt, withdrawing_opt)
-        .is_empty()
-    {
+    // Skip the volley when no eligible friendly can reach any wounded hostile.
+    let friendlies =
+        board_cache.ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt);
+    targets.retain(|&(_, _, _, target_pos, _)| {
+        friendlies
+            .iter()
+            .any(|f| planned_game.wdist(f.pos, target_pos) <= f.max_reach)
+    });
+    if targets.is_empty() {
         return result;
     }
+    targets.sort_unstable();
+
     for (_, _, _, _, target) in targets {
         if !planned_game.units.contains_key(&target) {
             continue;
@@ -816,7 +1005,6 @@ pub fn finish_live_war_units_excluding(
             target,
             mapped,
             excluded_opt,
-            withdrawing_opt,
             &committed,
             &mut board_cache,
             true,
@@ -861,7 +1049,6 @@ pub fn finish_live_war_units_excluding(
                         target,
                         mapped,
                         excluded_opt,
-                        withdrawing_opt,
                         &proof_committed,
                         &mut proof_cache,
                         true,
@@ -944,35 +1131,8 @@ pub fn finish_live_war_units_excluding(
             None => Some(sum),
         });
         if damage_floor.is_none_or(|damage| damage < planned_game.units[&target].hp) {
-            // `ranged-finish-on-the-mean`: a line of shooters only draws no
-            // return damage, so its centre roll may commit it. See
-            // `advanced/ranged_finish.rs`.
-            let ranged_only = ai.ranged_finishes_on_the_mean()
-                && chosen.iter().all(|candidate| candidate.ranged)
-                && backup.is_none_or(|candidate| candidate.ranged);
-            let mean = ranged_only
-                .then(|| {
-                    chosen
-                        .iter()
-                        .chain(backup)
-                        .try_fold(0i32, |sum, candidate| {
-                            Some(
-                                sum + live_finishing_damage_at(
-                                    planned_game,
-                                    pid,
-                                    target,
-                                    candidate,
-                                    1.0,
-                                )?,
-                            )
-                        })
-                })
-                .flatten();
-            if mean.is_none_or(|damage| damage < planned_game.units[&target].hp) {
-                result.roll_rejections += 1;
-                continue;
-            }
-            result.mean_finishes += 1;
+            result.roll_rejections += 1;
+            continue;
         }
 
         // Preserve the selected kill, but don't spend a mobile defender's

@@ -150,6 +150,44 @@ tick()
 assert(#errors == 0, table.concat(errors, "; "))
 assert(fallbackVotes == 1, "the second forfeit attempts the real bounded fallback, even if unreadable")
 assert(dismissed == 1 and ended > 0, "fallback exhaustion still releases the session")
+-- A fallback that could not read the session submitted nothing: the popup
+-- that fires after it still gets its ballot.
+before = calls
+hooks.popup()
+assert(calls == before + 1, "an unsubmitted fallback leaves the popup its ballot")
+
+-- ★ One submitted ballot a session. Hotseat MoonshotMaven
+-- (rhai5-match-20261217T100113Z t101, rhai5-match-20261217T144238Z t81): the
+-- blocker's fallback voted, submitted and forced the end of turn, then the
+-- popup voted and submitted a second time, and the seat sat for 205-208 s.
+turn = 264
+local submits = 0
+UI = setmetatable({ RequestPlayerOperation = function(_, operation)
+    if operation == "SUBMIT_TURN" then submits = submits + 1 end
+end }, { __index = function() return stub() end })
+PlayerOperations = setmetatable({ WORLD_CONGRESS_SUBMIT_TURN = "SUBMIT_TURN" },
+    { __index = function() return stub() end })
+Game.GetWorldCongress = function()
+    return {
+        GetResolutions = function() return { Stage = 2147483647 } end,
+        GetVotesandFavorCost = function() return {} end,
+    }
+end
+upvalue(tick, "lastTurnSeen", turn)
+upvalue(tick, "softSeen", {})
+dismissed, ended = 0, 0
+tick()
+assert(#errors == 0, table.concat(errors, "; "))
+assert(submits == 0 and dismissed == 0 and ended == 0, "the first forfeit still waits for the popup")
+tick()
+assert(#errors == 0, table.concat(errors, "; "))
+assert(submits == 1, "the second forfeit's fallback submits the session's ballot")
+assert(dismissed == 1 and ended > 0, "the submitted fallback releases the session")
+before = calls
+hooks.popup()
+assert(calls == before, "a popup after the submitted fallback must not vote again")
+assert(submits == 1, "nor submit a second ballot")
+
 -- The guard belongs only to the voting session, not every soft reminder.
 turn = 274
 upvalue(tick, "lastTurnSeen", turn)

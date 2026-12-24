@@ -165,14 +165,14 @@ fn screen_city(g: &Game) -> u32 {
 fn a_weak_single_blocker_is_the_front_and_its_road_city_the_objective() {
     let (g, ai) = racer_strip(600.0, true);
     assert_eq!(ai.racer_blocker_front(&g, 0), Some(1));
-    assert_eq!(ai.road_blocker_front(&g, 0), Some(1));
+    assert_eq!(ai.racer_blocker_front(&g, 0), Some(1));
     assert_eq!(
         ai.racer_blocker_objective(&g, 0),
         Some((1, screen_city(&g)))
     );
     let (g, ai) = racer_strip(600.0, false);
     assert_eq!(ai.racer_blocker_front(&g, 0), None, "gene off");
-    assert_eq!(ai.road_blocker_front(&g, 0), None, "gene off");
+    assert_eq!(ai.racer_blocker_front(&g, 0), None, "gene off");
 }
 
 /// The objective is the blocker's city whose ground the road enters, not
@@ -195,7 +195,7 @@ fn the_objective_is_the_city_on_the_road_not_the_capital() {
 fn a_strong_blocker_is_a_near_miss_not_a_front() {
     let (g, mut ai) = racer_strip(3000.0, true);
     assert_eq!(ai.racer_blocker_front(&g, 0), None);
-    assert_eq!(ai.road_blocker_front(&g, 0), None);
+    assert_eq!(ai.racer_blocker_front(&g, 0), None);
     ai.base.journal = crate::reasoning::Journal::recording();
     ai.journal_silent_counter(&g, 0);
     let held = format!("Racer's road blocker held: {}", g.players[1].civ);
@@ -223,7 +223,6 @@ fn a_threatened_city_of_ours_holds_the_front() {
         threatened_city: g.player_city_ids(0).first().copied(),
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert_eq!(ai.racer_blocker_front(&g, 0), None);
 }
@@ -281,54 +280,4 @@ fn two_blockers_leave_it_unchanged() {
     ai.enable_racer_blocker_declares();
     assert_eq!(ai.silent_counter_clause(&g, 0, 3).kind, "borders");
     assert_eq!(ai.racer_blocker_front(&g, 0), None);
-}
-
-/// The desk declares on the weak screen with the plan aimed at its road
-/// city, and only under the gene.
-#[test]
-fn the_desk_declares_on_a_weak_racer_blocker() {
-    for gene in [false, true] {
-        let (mut g, mut ai) = racer_strip(600.0, gene);
-        // The desk asks for a second city of ours before any elective war.
-        g.found_city_for(0, (8, 4), None);
-        g.players[0].gold = 3000.0;
-        ai.coalition_before_war = false;
-        ai.coalition_before_war_2 = false;
-        ai.coalition_before_war_3 = false;
-        let mut plan = super::super::StrategicPlan {
-            strategy: super::super::GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(screen_city(&g)),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: g.turn,
-            rush: false,
-        };
-        ai.base.journal = crate::reasoning::Journal::recording();
-        for _ in 0..12 {
-            if g.is_at_war(0, 1) {
-                break;
-            }
-            plan.assessed_turn = g.turn;
-            ai.advanced_diplomacy(&mut g, 0, &plan);
-            g.turn += 1;
-        }
-        assert_eq!(g.is_at_war(0, 1), gene, "gene {gene}");
-        if gene {
-            let declaring = format!("Declaring war on {}", g.players[1].civ);
-            let thoughts = ai.base.journal.since(0).thoughts;
-            let line = thoughts
-                .iter()
-                .find(|thought| thought.headline == declaring)
-                .expect("the declaration is journalled");
-            assert!(
-                line.detail.contains(&format!(
-                    "racer-blocker-declares: they shut the only land road to {}",
-                    g.players[2].civ
-                )),
-                "{}",
-                line.detail
-            );
-        }
-    }
 }

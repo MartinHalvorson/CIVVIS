@@ -10,7 +10,6 @@ fn science_plan(g: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     }
 }
 
@@ -83,52 +82,6 @@ fn ships_off() {
     opt_in_off_in_both_controllers("chemistry-before-the-rocket", |ai| {
         ai.chemistry_before_the_rocket
     });
-}
-
-/// Steam Power is cheaper than Chemistry and both lead to Rocketry. Exercise
-/// the actual research order on each side of the rival's first launch.
-#[test]
-fn an_urgent_rocket_keeps_the_lab_unlock_after_industrialization() {
-    for landed in [false, true] {
-        for (labs, industry, expected) in [
-            (true, true, "chemistry"),
-            (false, true, "steam_power"),
-            (true, false, "industrialization"),
-        ] {
-            let mut g = university_empire(8_816);
-            for tech in ["sanitation", "economics", "replaceable_parts"] {
-                g.players[0].techs.insert(Name::new(tech));
-            }
-            if industry {
-                g.players[0].techs.insert(crate::name!("industrialization"));
-            }
-            g.record_contact(0, 1);
-            g.world_era = 5;
-            g.turn = 120;
-            g.players[1].techs = g.rules.techs.keys().copied().collect();
-            let mut ai = science_seat(labs);
-            if landed {
-                g.players[1]
-                    .science_projects
-                    .insert("launch_earth_satellite".to_string());
-                ai.enable_rival_launch_outranks_the_army_upgrade();
-                assert_eq!(ai.rival_launch_rocketry_goal(&g, 0), Some("rocketry"));
-            } else {
-                ai.enable_rocketry_before_the_landing();
-                assert_eq!(
-                    ai.rocketry_before_the_landing_goal(&g, 0, None),
-                    Some("rocketry")
-                );
-            }
-            let plan = science_plan(&g);
-            ai.advanced_research(&mut g, 0, &plan);
-            assert_eq!(
-                g.players[0].research.as_deref(),
-                Some(expected),
-                "landed={landed}, labs={labs}, industry={industry}"
-            );
-        }
-    }
 }
 
 #[test]
@@ -215,5 +168,27 @@ fn the_research_pick_steps_toward_chemistry_with_the_gene() {
             .iter()
             .any(|detail| detail.starts_with("chemistry-before-the-rocket:")),
         "{details:?}"
+    );
+}
+
+#[test]
+fn assigned_science_drive_forces_chemistry_after_industrialization_without_opt_in() {
+    let mut game = university_empire(8_816);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&game, 0);
+    assert!(!ai.chemistry_before_the_rocket, "opt-in flag stays off");
+    assert_eq!(
+        ai.chemistry_before_the_rocket_goal(&game, 0, GrandStrategy::Science, true),
+        None,
+        "before Industrialization the drive does not skip Factories"
+    );
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
+    assert_eq!(
+        ai.chemistry_before_the_rocket_goal(&game, 0, GrandStrategy::Science, true),
+        Some("chemistry"),
+        "once Industrialization and a University stand, Chemistry leads Rocketry"
     );
 }

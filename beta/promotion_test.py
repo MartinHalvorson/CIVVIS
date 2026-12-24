@@ -73,6 +73,8 @@ GH = textwrap.dedent(
     case "$method $path" in
       "GET repos/"*"/commits/tags/site-stable")
         git -C "$ORIGIN" rev-parse --verify --quiet 'refs/tags/site-stable^{commit}' ;;
+      "GET repos/"*"/commits/main")
+        [ -z "${NO_MAIN:-}" ] && git -C "$ORIGIN" rev-parse --verify --quiet 'refs/heads/main^{commit}' ;;
       "GET repos/"*"/commits/ledger")
         git -C "$ORIGIN" rev-parse --verify --quiet 'refs/heads/ledger^{commit}' ;;
       "PATCH repos/"*"/git/refs/tags/site-stable")
@@ -317,11 +319,11 @@ class TheGate(unittest.TestCase):
         self.site = Site(scratch.name)
         self.script = step(PUBLISH, "Is a scheduled deploy worth it?")
 
-    def gate(self, *, event="schedule", promotion="", used="0", **state):
+    def gate(self, *, event="schedule", promotion="", used="0", begun="c", no_main="", **state):
         script = self.script.replace("${{ github.event_name }}", event).replace("${{ inputs.promotion }}", promotion)
         self.assertNotIn("${{", script)
         self.site.state(**state)
-        code, outputs, said = self.site.run(script, GITHUB_SHA=self.site.commits["c"], USED=used)
+        code, outputs, said = self.site.run(script, GITHUB_SHA=self.site.commits[begun], USED=used, NO_MAIN=no_main)
         self.assertEqual(code, 0, said)
         return outputs["go"], said
 
@@ -339,6 +341,28 @@ class TheGate(unittest.TestCase):
         go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="b")
         self.assertEqual(go, "false")
         self.assertIn("nothing to do", said)
+
+    def test_a_tick_that_waited_asks_about_main_as_it_is_now(self):
+        # Created when main was at b, and started after another publish had
+        # sent c: the job below would publish c again.
+        go, said = self.gate(tag="a", root="a", test="c", begun="b")
+        self.assertEqual(go, "false", said)
+        self.assertIn(f"already serves {self.site.commits['c']}", said)
+        # And /test on the commit the run was created with is behind main.
+        go, said = self.gate(tag="a", root="a", test="b", begun="b")
+        self.assertEqual(go, "true", said)
+        # Not told what main is, it goes by the commit it has.
+        go, said = self.gate(tag="a", root="a", test="b", begun="b", no_main="yes")
+        self.assertEqual(go, "false", said)
+
+    def test_the_publish_takes_main_when_it_starts(self):
+        text = PUBLISH.read_text(encoding="utf-8")
+        job = text[text.index("\n  publish:\n"):]
+        self.assertRegex(job, r"- uses: actions/checkout@v4\n        with:\n          ref: \$\{\{ github\.ref == 'refs/heads/main' && 'main' \|\| github\.sha \}\}\n")
+        # Everything after builds what was checked out, whatever that is.
+        self.assertIn('head="$(git rev-parse HEAD)"', job)
+        self.assertNotIn("GITHUB_SHA", job)
+        self.assertEqual(job.count("github.sha"), 1)
 
     def test_new_ledger_games_refresh_within_the_normal_pace(self):
         go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="a")

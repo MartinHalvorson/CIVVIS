@@ -21,15 +21,16 @@
 --   menu   opens the page and says "confirm";
 --   setup  a second after its page shows, sets `Table` on it (below), applies
 --          `Table.Players` when crowded (raising `MaxMajorPlayers` and
---          participating player count), presses Confirm Settings (the shipped
+--          participating player count), leaves the page up for `HOLD` seconds
+--          so the settings can be read, presses Confirm Settings (the shipped
 --          `OnConfirmClick`) and says "confirmed";
 --   menu   ensures `Table.Players` slots are open, seats the rows, and sets
 --          each row's Difficulty to `Table.SeatDifficulties[id]` or `Table`'s;
 --          if every one of `Seats` was seated, says "start";
 --   room   once Start Game is enabled, sets row 0's Leader when `Table.Leader`
 --          asks for one (`StagingRoom.lua:1813-1819, 2796-2802`;
---          `PlayerSetupLogic.lua:57-90`) and presses it (the shipped
---          `OnReadyButton`).
+--          `PlayerSetupLogic.lua:57-90`), leaves the rows up for `HOLD`
+--          seconds and presses it (the shipped `OnReadyButton`).
 --
 -- THE TABLE (`Table`, quick game only): the game our single-player ladder
 -- plays, not Civ VI's own Hot Seat defaults (civ6_hotseat.py `QUICK_TABLE`
@@ -379,19 +380,30 @@
 			say("start declined: not every CIVVIS row could be seated");
 		end
 	end
+	-- How long each setup screen stays up, as it will be played, before it is
+	-- pressed on: long enough for a person to read it. The settings used to be
+	-- made in the frame of the press, so what was on the page while it could be
+	-- read was Civ VI's own defaults.
+	local HOLD = 2.5;
+	-- What one frame may count for towards it: a frame that took seconds (a
+	-- slow computer, still loading) drew the screen once, not for seconds.
+	local HOLD_FRAME = 0.5;
 	-- Quick game, in the setup page's and the staging room's own scripts: press
 	-- `press` (a shipped handler) once `button` can be pressed, `after` seconds
 	-- of the screen being up at the earliest, giving up `within` seconds on.
-	-- `prepare` (never raises) runs just before the press, once it is certain.
+	-- `prepare` (never raises) runs once the press is certain, and the screen
+	-- then stays up for `HOLD` before it is made.
 	local function presser(word, button, press, after, within, prepare)
-		local waiting, shown = false, 0;
+		local waiting, shown, held = false, 0, nil;
 		local function stop()
 			waiting = false;
 			pcall(function() ContextPtr:ClearUpdate(); end);
 		end
 		local function tick(delta)
 			if not waiting then return; end
-			shown = shown + (type(delta) == "number" and delta > 0 and delta or 0.05);
+			local step = type(delta) == "number" and delta > 0 and delta or 0.05;
+			shown = shown + step;
+			if held ~= nil then held = held + (step < HOLD_FRAME and step or HOLD_FRAME); end
 			if shown < after then return; end
 			local ok, can = pcall(function()
 				if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
@@ -399,14 +411,20 @@
 				if control == nil or control:IsHidden() or control:IsDisabled() then return false; end
 				return true;
 			end);
-			if ok and can == false and shown < within then return; end
-			stop();
+			if ok and can == false and shown < within + (held ~= nil and HOLD or 0) then return; end
 			if not ok or can ~= true then
+				stop();
 				say(word .. " declined: " .. tostring(can == false and "the button is not available" or can));
 				pass("yours");
 				return;
 			end
-			if prepare ~= nil then prepare(); end
+			if held == nil then
+				held = 0;
+				if prepare ~= nil then prepare(); end
+				return;
+			end
+			if held < HOLD then return; end
+			stop();
 			if word == "confirm" then pass("confirmed"); end
 			local done, why = pcall(press);
 			say(word .. " ok=" .. tostring(done) .. " " .. tostring(why));
@@ -414,7 +432,7 @@
 		end
 		return function()
 			if waiting then return; end
-			waiting, shown = true, 0;
+			waiting, shown, held = true, 0, nil;
 			local set = pcall(function() ContextPtr:SetUpdate(tick); end);
 			if not set then
 				waiting = false;

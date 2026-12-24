@@ -1,4 +1,4 @@
-//! `diplo-seat-statue-harbor`: on a seat aiming at a Diplomatic victory, the
+//! `diplo-seat-statue-harbor-2`: on a seat aiming at a Diplomatic victory, the
 //! strongest coastal city builds its Harbor once Celestial Navigation allows
 //! it, so the Statue of Liberty (+4 Diplomatic Victory Points) is producible
 //! the turn Civil Engineering lands.
@@ -68,7 +68,7 @@
 //! civic runs beside the Harbor instead of after it. Every other condition of
 //! the goal is unchanged: a Diplomacy seat, the lane not lost, a tier-two
 //! government civic, the Statue still open. The gene does not build the
-//! Harbor itself (`diplo-seat-statue-harbor` does). Off, the goal is exactly
+//! Harbor itself (`diplo-seat-statue-harbor-2` does). Off, the goal is exactly
 //! the one above.
 //!
 //! **`science-seat-builds-the-statue`** (2026-11-06): a seat aiming at Science
@@ -98,6 +98,9 @@ impl AdvancedAi {
     /// or under `science-seat-builds-the-statue` a Science seat from
     /// [`SCIENCE_STATUE_HARBOR_TURN`].
     pub(super) fn statue_harbor_seat(&self, g: &Game) -> bool {
+        if !g.victory_conditions.diplomatic {
+            return false;
+        }
         // `diplo-seat-statue-harbor-2`: every racing lane in a game with
         // Diplomatic Victory on, from its own turn. False with it off.
         let every_lane = self.every_lane_reaches_for_the_statue(g);
@@ -149,7 +152,12 @@ impl AdvancedAi {
     /// points and lost at t183) or never; the day's Science-seat Statue wins
     /// claimed it by t134-143.
     pub(super) fn diplo_statue_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        let diplomacy = (self.diplo_seat_statue_civic_first || self.statue_civic_beside_the_harbor)
+        if !g.victory_conditions.diplomatic {
+            return None;
+        }
+        // `statue-civic-skips-the-tier-two-wait` carries this branch with it.
+        let diplomacy = (self.diplo_seat_statue_civic_first
+            || self.statue_civic_skips_the_tier_two_wait)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
         // `diplo-seat-statue-harbor-2` carries this branch with it.
@@ -166,7 +174,11 @@ impl AdvancedAi {
         let tier_two = ["divine_right", "exploration", "reformed_church"]
             .iter()
             .any(|civic| player.civics.contains(&Name::new(civic)));
-        if !tier_two || !Self::statue_still_open(g) {
+        // `statue-civic-skips-the-tier-two-wait`: a Diplomatic seat does not
+        // wait for a tier-two government civic. See
+        // `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+        let skips = diplomacy && self.statue_civic_skips_the_wait(g);
+        if !(tier_two || skips) || !Self::statue_still_open(g) {
             return None;
         }
         let ours = g.player_city_ids(pid);
@@ -174,14 +186,6 @@ impl AdvancedAi {
             .iter()
             .filter_map(|cid| g.cities.get(cid))
             .any(|city| Self::has_statue_harbor(g, city));
-        // `statue-civic-beside-the-harbor`: a Diplomatic seat does not wait
-        // for the Harbor to be queued; one buildable in time is enough.
-        let harbor = harbor
-            || (diplomacy
-                && self.statue_civic_beside_the_harbor
-                && ours
-                    .iter()
-                    .any(|cid| Self::statue_harbor_site(g, pid, *cid).is_some()));
         harbor.then_some("civil_engineering")
     }
 
@@ -218,7 +222,7 @@ impl AdvancedAi {
     }
 
     /// Whether `city` holds or queues a Harbor that leaves the Statue a site.
-    fn has_statue_harbor(g: &Game, city: &crate::game::City) -> bool {
+    pub(super) fn has_statue_harbor(g: &Game, city: &crate::game::City) -> bool {
         city.districts.iter().any(|(district, pos)| {
             g.district_family(*district) == "harbor" && Self::statue_room(g, city, *pos)
         }) || city.queue.iter().any(|item| {
@@ -321,18 +325,11 @@ impl AdvancedAi {
         let Some((cid, harbor, turns)) = self.statue_harbor_item(g, pid, plan) else {
             return;
         };
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let head = g.cities[&cid].queue.first().cloned();
         if let Some(item) = &head {
             if self.early_settler_floor_holds(g, pid, cid, plan)
                 || self.bound_granary_holds(g, pid, cid, plan, item)
-                || self.capital_monument_holds(g, pid, cid, plan, item)
                 || self.deterrence_unit_holds(g, pid, item)
                 || self.idle_route_trader_holds(g, pid, cid, plan, item)
                 || self.backlog_builder_holds(g, pid, cid, plan, item)

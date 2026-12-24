@@ -5,9 +5,9 @@
 //! **Why.** The settle-site forecast (`settle_site_forecast_revolt`) founds
 //! the city on a clone of the board and refuses the site when the new city
 //! would revolt within forty turns. It prices the city with no Governor,
-//! but every live seat appoints one by about turn 30, and
-//! `loyalty-rate-alarm` (live) already moves a Governor to the city that
-//! flips soonest each turn. An established Governor adds 8 Loyalty a turn
+//! but every live seat appoints one by about turn 30, and the base Loyalty
+//! pass (`reassign_governor_for_loyalty`) moves a Governor to a city under
+//! the Loyalty level alarm. An established Governor adds 8 Loyalty a turn
 //! (`Expansion1_Governors.xml` IdentityPressure 8, the same 8
 //! `Game::city_loyalty_per_turn` adds), so a colony losing 3 a turn at
 //! founding gains 5 once one sits there.
@@ -83,22 +83,12 @@ impl BasicAi {
                 if g.turn < state.disabled_until {
                     return false;
                 }
-                // The Governors the reassignment itself keeps home.
-                if self.curator_keeps_his_seat
-                    && **governor == "pingala"
-                    && state.promotions.contains("curator")
-                {
-                    return false;
-                }
                 if self.pingala_loyalty_runway.is_some() && **governor == "pingala" {
                     return false;
                 }
                 match state.city {
                     None => true,
-                    Some(source) => {
-                        self.capital_governor_may_depart(g, pid, governor)
-                            && self.pressed_site_source_gives_up(g, pid, source)
-                    }
+                    Some(source) => self.pressed_site_source_gives_up(g, pid, source),
                 }
             })
             .count()

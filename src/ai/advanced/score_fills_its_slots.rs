@@ -113,7 +113,7 @@ impl AdvancedAi {
     }
 
     /// A Domination seat can also build its economy until it mobilizes.
-    /// The assignment and the war planner keep control of the campaign.
+    /// The assignment keeps control of the campaign.
     fn can_fill_slots(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
         if self.score_fills_its_slots() {
             return true;
@@ -125,19 +125,12 @@ impl AdvancedAi {
             && rules.score
             && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
             && plan.strategy != GrandStrategy::Recovery
-            && !plan.rush
             && self.forced_target_player.is_none()
-            && self
-                .war_plan
-                .as_ref()
-                .is_none_or(|war| war.phase == WarPhase::Research)
             && super::duel_lead_keeps_the_offensive::two_major_world(g, pid)
             && g.players.iter().any(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && !g.is_at_war(pid, rival.id)
             })

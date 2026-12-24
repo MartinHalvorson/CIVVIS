@@ -37,7 +37,16 @@
 //!   tiles, engines within four); or
 //! - the capital has lost health (at most [`SIEGE_HEALTH`] of 200) while
 //!   we are at war with a major or city-state, the attackers perhaps out of
-//!   sight.
+//!   sight. A capital whose City Center lies in ruins is not read this way.
+//!
+//! **A ruined capital (2026-12-23).** A nuclear strike leaves a city at no
+//! health, and it heals nothing until its center is repaired, 9 turns later at
+//! the earliest. In 15 of 60 logged games the capital stood so for 362 turns
+//! in all, and the rule read a siege on each: on 40 of 40 replayed turns the
+//! seat held 150 to 1,645 Gold. Without that reading it bought 27 times
+//! instead of 13, mostly Builders, which clean the fallout, and Traders. Lost
+//! health there tells of the strike, not of an army. Soldiers in sight at its
+//! door still hold the chest.
 //!
 //! In that turn:
 //! 1. The peacetime buyers stand down: the opening and backlog Builders,
@@ -84,8 +93,11 @@ impl AdvancedAi {
         }
         let reading = Self::capital_threat_reading(g, pid, capital).unwrap_or_default();
         let crowded = reading.soldiers + reading.engines >= SIEGE_SOLDIERS;
-        let health = g.cities[&capital].hp;
-        let struck = health <= SIEGE_HEALTH && Self::besieged_capital_at_war(g, pid);
+        let city = &g.cities[&capital];
+        let health = city.hp;
+        let struck = health <= SIEGE_HEALTH
+            && !city.center_pillaged
+            && Self::besieged_capital_at_war(g, pid);
         if !crowded && !struck {
             return false;
         }

@@ -40,7 +40,7 @@ impl AdvancedAi {
                 || Self::science_project_is_queued(g, pid, "exoplanet_expedition")
                 // `launch-commits-the-endgame`: our own Earth Satellite commits
                 // an assigned lane too. See `advanced/launch_commits_endgame.rs`.
-                || ((self.raced_target().is_none() || self.our_launch_commits_the_endgame(g, pid))
+                || ((self.raced_target().is_none())
                     && LAUNCHES
                         .iter()
                         .any(|project| g.players[pid].science_projects.contains(*project))))
@@ -53,8 +53,7 @@ impl AdvancedAi {
     /// completed Earth Satellite into an abandoned Moon Landing.
     pub(super) fn science_endgame_production_committed(&self, g: &Game, pid: usize) -> bool {
         self.science_endgame_lane_committed(g, pid)
-            && (self.raced_target() == Some(VictoryTarget::Science)
-                || self.our_launch_commits_the_endgame(g, pid))
+            && (self.raced_target() == Some(VictoryTarget::Science))
             && LAUNCHES.iter().any(|project| {
                 g.players[pid].science_projects.contains(*project)
                     || Self::science_project_is_queued(g, pid, project)
@@ -131,7 +130,7 @@ impl AdvancedAi {
                     if LAUNCHES.contains(&project.as_str())
                         || LASERS.contains(&project.as_str())
                         || (project == LOGISTICS
-                            && g.host_laser_power_shortfalls.contains(&city)
+                            && g.laser_power_shortfall(city)
                             && g.players[pid].science_projects.contains("exoplanet_expedition"))
             )
     }
@@ -146,7 +145,7 @@ impl AdvancedAi {
         city: u32,
         head: Option<&Item>,
     ) -> bool {
-        if !g.host_laser_power_shortfalls.contains(&city) {
+        if !g.laser_power_shortfall(city) {
             return false;
         }
         // The mirror has already checked the native commitment. A bid
@@ -164,7 +163,11 @@ impl AdvancedAi {
         let item = Item::Project {
             project: Name::new(LOGISTICS),
         };
-        g.host_production_turns(city, &item)?;
+        // A mirrored board asks the host's menu; a native one has none, and
+        // `can_produce` is the whole answer there.
+        if !g.host_buildable.is_empty() {
+            g.host_production_turns(city, &item)?;
+        }
         g.can_produce(pid, city, &item).then_some(item)
     }
 
@@ -179,7 +182,7 @@ impl AdvancedAi {
         choice: &Item,
     ) -> Item {
         if matches!(choice, Item::Project { project } if project == LASERS[1])
-            && g.host_laser_power_shortfalls.contains(&city)
+            && g.laser_power_shortfall(city)
             && g.players[pid]
                 .science_projects
                 .contains("exoplanet_expedition")
@@ -262,7 +265,6 @@ impl AdvancedAi {
             threatened_city: None,
             desired_cities: g.player_city_ids(pid).len(),
             assessed_turn: g.turn,
-            rush: false,
         };
         let counts = self.counts(g, pid);
         g.producible_items(pid, cid)
@@ -362,9 +364,10 @@ impl AdvancedAi {
             // t196 ordered it in all three pad cities, Akhetaten took it,
             // Nekhen answered `producing=UNIT_MISSILE_CRUISER` and Ra-Kedet
             // stood empty; both took the Terrestrial station a turn later.
-            // The model carries no price for it, so only a host menu's offer
-            // is rationed: one new Lagrange station a turn, the Terrestrial
-            // one for every other pad that may build it.
+            // Only a host menu's offer is rationed: one new Lagrange station a
+            // turn, the Terrestrial one for every other pad that may build it.
+            // A simulated board charges the first start itself, so the second
+            // pad's `can_produce` already answers for the stock that is left.
             let mut lagrange_started = false;
             for city in cities {
                 let head = g.cities[&city].queue.first().cloned();

@@ -3,11 +3,10 @@
 //! city, not only under a Domination target.
 //!
 //! `siege-buys-the-gun-resource` (`gun_resource.rs`) buys the strategic
-//! resource the better siege gun needs from a rival's trade screen, and
-//! `gun-resource-buys-the-tile` (`gun_resource_tile.rs`) buys the deposit.
-//! Both ask only while the active victory target is Domination. The adaptive
+//! resource the better siege gun needs from a rival's trade screen.
+//! It asks only while the active victory target is Domination. The adaptive
 //! planner moves seats off Domination mid-game, and a seat on another target
-//! still declares wars and besieges cities (`city-campaign`, opportunity
+//! still declares wars and besieges cities (`city-campaign-3`, opportunity
 //! wars), so those sieges went on with the guns the seat could already
 //! build.
 //!

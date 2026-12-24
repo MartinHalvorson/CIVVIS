@@ -8,6 +8,7 @@ use crate::Pos;
 
 pub mod aid;
 pub mod native_air_assault;
+pub(crate) mod policy_window;
 pub mod scripted;
 
 /// Changes to information access or the fixed policy bundle change the
@@ -86,6 +87,13 @@ impl ViewYieldKeeping {
 }
 
 impl AdvancedAi {
+    /// `gene_screen --rivals firaxis-faithful`: this chair plays the Firaxis
+    /// AI, which plans on the game's drawn future tree rather than on the
+    /// nodes the host has shown. See `game/hidden_future_tree.rs`.
+    pub fn set_rival_knows_the_drawn_tree(&mut self) {
+        self.research_belief.knows_the_drawn_tree = true;
+    }
+
     /// How this seat's planning views answer for city yields. See
     /// [`ViewYields`]; every mode plays the same game.
     pub fn set_view_yields(&mut self, mode: ViewYields) {
@@ -197,6 +205,12 @@ impl PaceSample {
 }
 
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
+    game.with_deferred_visibility(|game| take_turn_deferred(ai, game, pid));
+    // The window is this seat's turn's; see `policy_window`.
+    game.host_policy_windows.remove(&pid);
+}
+
+fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Production orders the authoritative board refused this turn. A view
     // can offer what the board will not build — a wonder site on a strategic
     // resource the seat has not revealed yet is one measured case — and
@@ -205,9 +219,6 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // lost. Carried as the same per-city block the live bridge fills from
     // host refusals, for this turn's remaining frames only.
     let mut refused: Vec<(u32, Item)> = Vec::new();
-    // Re-observe after discovery, combat, or a rejected hypothesis. Never
-    // execute the tail of a plan whose actor IDs or tactical facts went stale.
-    game.exploration_replans_need_a_sighting = ai.exploration_replans_need_a_sighting_on();
     let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
@@ -219,8 +230,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // the cursor plans the same frame. As a played world's close it was
         // a whole world turn: the next seat's upkeep, the round's world
         // systems on a wrap, the monopoly census and every seat's sight,
-        // computed on a copy nothing reads again, once per frame and twice
-        // with `unit_preservation` (its proposal is a clone of this view).
+        // computed on a copy nothing reads again, once per frame.
         // Measured on `civvis site-bench` at 150-200 turns, seeds 7, 11, 13
         // and 17: 1.6-2.0% of all instructions, every checkpoint identical.
         view.set_planning_role(crate::game::PlanningRole::Seat);
@@ -238,46 +248,67 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    let last_frame = replan_frames(ai);
-    for frame in 0..=last_frame {
+    for frame in 0..=REPLAN_FRAMES {
         if game.current != pid || game.winner.is_some() {
             return;
         }
+        game.flush_deferred_visibility_if_pending();
+        ai.policy_window.open(game, pid);
+        let deck = game.players[pid].policies.clone();
         let mut view = open_view(ai, game, &refused);
+        // The live seat plans on the future tree the host has shown it, with
+        // its own guess for every hidden node. See
+        // `game/hidden_future_tree.rs`.
+        view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
-        let mut movement_memory = ai.observed_movement_memory();
-        let mut finishing = begin_player_turn(ai, &mut view, pid, &mapped);
-        // The executor stops after the opening volley to observe its real
-        // result. A refusal-only seat used to throw away its entire ordinary
-        // plan there and end the turn. For that seat, settle the volley
-        // before planning ordinary orders once, on a fresh observed board.
-        if ai.refusals_alone_reopen_the_turn_on() && !finishing.execution.is_empty() {
+        let movement_memory = ai.observed_movement_memory();
+        let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
+        // A volley with a target on the board is fired before the rest of the
+        // turn is planned, while a frame is left to plan it in: the plan then
+        // reads what the volley did, not what the view expected of it. Planned
+        // first, as it was until 2026-12-22, that plan was dropped unread
+        // every time, and dropped plans were 4% of all planning time.
+        if frame < REPLAN_FRAMES && finishing.fires_on(game) {
             ai.view_yields.count(&view);
+            let notes = view.players[pid].counters.clone();
             drop(view);
-            let before = refusal_count(game, pid);
-            let mut steps = Vec::new();
+            game.players[pid].counters.adopt_notes(&notes);
+            drop(notes);
+            let mut executed_movement = Vec::new();
+            ai.production_stands = false;
             execute_frame_recorded(
                 game,
                 pid,
                 &finishing,
                 std::iter::empty(),
-                &mut steps,
+                &mut executed_movement,
                 &mut refused,
                 &mut ai.refused_city_sites,
             );
-            ai.reconcile_observed_movement(game, movement_memory, &steps);
-            if game.current != pid || game.winner.is_some() {
-                return;
-            }
-            if refusal_count(game, pid) != before {
-                record_replan(game, pid);
-                continue;
-            }
-            finishing = Default::default();
-            view = open_view(ai, game, &refused);
-            movement_memory = ai.observed_movement_memory();
+            ai.policy_window.note(game, pid, &deck);
+            ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
+            record_replan(game, pid);
+            continue;
         }
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
+        // Extract the small outputs needed from `view` and drop it before
+        // mutating `game` (`adopt_notes`, `city_directives`, and
+        // `execute_frame_recorded`). Keeping `view` alive across frame
+        // execution leaves `Arc::strong_count == 2` on `Player`,
+        // `PlayerAside`, `Counters`, `ExploredSet`, `Unit`, `City`, and
+        // `MemoryUnder`, forcing copy-on-write clones on every board write.
+        let view_counters = view.players[pid].counters.clone();
+        let view_food_bias = view.players[pid].citizen_food_bias;
+        let view_directives_changed = game.players[pid].citizen_food_bias.to_bits()
+            != view_food_bias.to_bits()
+            || game.players[pid].city_directives != view.players[pid].city_directives;
+        let view_directives =
+            view_directives_changed.then(|| view.players[pid].city_directives.clone());
+        let planned_posts = ai.snapshot_planned_post_positions(&view);
+        ai.view_yields.count(&view);
+        let view_log = std::mem::take(&mut view.log);
+        drop(view);
+
         // The seat's notes (the raids, campaigns and commitments it opened)
         // were written on the view, which is dropped at the end of the frame.
         // Without this every one was lost: over the 41,556 seats of self-play
@@ -286,10 +317,8 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // raids declared, and a gene that reads a note back on a later turn
         // never saw it. Adopted before the frame executes, so the refusals
         // the board counts below land on top of them.
-        game.players[pid]
-            .counters
-            .adopt_notes(&view.players[pid].counters);
-        ai.view_yields.count(&view);
+        game.players[pid].counters.adopt_notes(&view_counters);
+        drop(view_counters);
         // Governor preferences are player decisions, not predicted resources.
         //
         // Written, and reported, only when the plan changed them. Reporting
@@ -300,97 +329,57 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // the board kept ever outlived a frame: a 150-turn site game derived
         // 53,315 city yields on the board and answered none from what it
         // kept. A plan that leaves both as they were has written nothing.
-        let seat = &view.players[pid];
-        if game.players[pid].citizen_food_bias.to_bits() != seat.citizen_food_bias.to_bits()
-            || game.players[pid].city_directives != seat.city_directives
-        {
-            game.players[pid].citizen_food_bias = seat.citizen_food_bias;
-            game.players[pid].city_directives = seat.city_directives.clone();
-            game.board_written();
+        if let Some(directives) = view_directives {
+            game.players[pid].citizen_food_bias = view_food_bias;
+            game.players[pid].city_directives = directives;
+            game.owner_yields_written(pid);
         }
         let mut executed_movement = Vec::new();
-        let refusals_before = refusal_count(game, pid);
         // `districts-price-the-improvement`: like the live bridge, which sends
         // the host only each city's last Produce of a batch, a city's earlier
         // Produce orders this frame are dropped — so a District the planner
         // re-sited before ending its turn never lands on (and bulldozes) the
         // first site. Off, every logged action executes as before.
         let ordinary: Vec<&(usize, Action)> = if ai.districts_price_the_improvement_on() {
-            final_production_only(view.log.since(ordinary_begin))
+            final_production_only(view_log.since(ordinary_begin))
         } else {
-            view.log.since(ordinary_begin).collect()
+            view_log.since(ordinary_begin).collect()
         };
-        // On the last frame no replan follows, so a refused order is skipped
-        // and the orders behind it still run, as the live bridge sends every
-        // logged order. Each runs through the same executor, one at a time;
-        // before the last frame the frame stops at its first refusal and the
-        // turn is planned again. See `advanced/frame_steps_past_a_refusal.rs`.
-        let changed = if frame == last_frame {
-            let mut changed = execute_frame_recorded(
-                game,
-                pid,
-                &finishing,
-                std::iter::empty(),
-                &mut executed_movement,
-                &mut refused,
-                &mut ai.refused_city_sites,
-            );
-            // Each order goes through the executor's own per-order step, as
-            // `execute_frame_recorded` sends it. Only a refusal that would
-            // have stopped the frame (`None`) is stepped past and journalled:
-            // a refused deal or economic order never stopped one.
-            let mut stepped = Vec::new();
-            for (seat, action) in ordinary {
-                if game.current != pid || game.winner.is_some() {
-                    break;
-                }
-                if *seat != pid || matches!(action, Action::EndTurn) {
-                    continue;
-                }
-                match execute_observed_action_recorded(
-                    game,
-                    pid,
-                    action,
-                    &mut executed_movement,
-                    &mut refused,
-                    &mut ai.refused_city_sites,
-                ) {
-                    Some(refresh) => changed |= refresh,
-                    None if game.current == pid && game.winner.is_none() => {
-                        changed = true;
-                        stepped.push(action);
-                    }
-                    None => break,
-                }
-            }
-            ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
-            changed
-        } else {
-            execute_frame_recorded(
-                game,
-                pid,
-                &finishing,
-                ordinary.into_iter(),
-                &mut executed_movement,
-                &mut refused,
-                &mut ai.refused_city_sites,
-            )
-        };
+        // A refused order is skipped and the orders behind it still run, as
+        // the live bridge sends every logged order. The refusal re-opens the
+        // turn when a frame is left to plan it again. See
+        // `advanced/frame_steps_past_a_refusal.rs`.
+        let (refused_before, cities) = (refused.len(), game.player_city_ids(pid));
+        // Only the last frame still has a volley to fire here, and it carries
+        // its orders out behind it: no frame is left to plan them again.
+        let volleyed = execute_frame_recorded(
+            game,
+            pid,
+            &finishing,
+            std::iter::empty(),
+            &mut executed_movement,
+            &mut refused,
+            &mut ai.refused_city_sites,
+        );
+        let (changed, stepped) = execute_past_refusals(
+            game,
+            pid,
+            ordinary,
+            volleyed,
+            &mut executed_movement,
+            &mut refused,
+            &mut ai.refused_city_sites,
+        );
+        ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+        // The queues this frame chose are on the board, and the next frame
+        // may keep them. See `advanced/standing_production.rs`.
+        ai.production_stands =
+            refused.len() == refused_before && game.player_city_ids(pid) == cities;
+        ai.policy_window.note(game, pid, &deck);
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
-        ai.drop_unheld_posts(&view, game);
-        // `refusals-alone-reopen-the-turn`: ground the orders explored, a unit
-        // or city they created and a strike's rolled outcome no longer each
-        // buy a fresh view and a second plan of the whole turn; an order the
-        // board refused still does, so a refused production order is
-        // replaced this turn instead of leaving its city idle. Replan frames
-        // were a third of a gene-screen game's compute on 2026-11-22.
-        let changed = changed
-            && (!ai.refusals_alone_reopen_the_turn_on()
-                || refusal_count(game, pid) != refusals_before
-                || game.current != pid
-                || game.winner.is_some());
+        ai.drop_unheld_posts_from_snapshot(&planned_posts, game);
         if !changed {
             break;
         }
@@ -426,47 +415,6 @@ fn record_replan(game: &mut Game, pid: usize) {
         .counters
         .entry("player:replans".into())
         .or_default() += 1;
-}
-
-/// The foreign units and cities in `pid`'s sight: what
-/// `exploration-replans-need-a-sighting` compares before and after an order.
-fn foreign_in_sight(game: &Game, pid: usize) -> usize {
-    let sight = game.player_vision_frame(pid);
-    let seen = |pos: Pos| {
-        game.map
-            .tiles
-            .index_of(pos)
-            .is_some_and(|index| sight.contains(index))
-    };
-    game.units
-        .values()
-        .filter(|unit| unit.owner != pid && seen(unit.pos))
-        .count()
-        + game
-            .cities
-            .values()
-            .filter(|city| city.owner != pid && seen(city.pos))
-            .count()
-}
-
-/// How many times a turn may re-open for a fresh view and another plan:
-/// `REPLAN_FRAMES`, or one with `one-replan-per-turn`.
-fn replan_frames(ai: &AdvancedAi) -> usize {
-    if ai.one_replan_per_turn_on() {
-        1
-    } else {
-        REPLAN_FRAMES
-    }
-}
-
-/// Every order the authoritative board has refused this seat, as
-/// `execute_observed_action_recorded` counts them.
-fn refusal_count(game: &Game, pid: usize) -> i64 {
-    game.players[pid]
-        .counters
-        .get("player:refused")
-        .copied()
-        .unwrap_or(0)
 }
 
 /// Block every refused production order in a freshly observed view, so the
@@ -553,6 +501,57 @@ fn final_production_only<'a>(
         .collect()
 }
 
+fn action_is_immediate_replan_attack(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Attack { .. }
+            | Action::Ranged { .. }
+            | Action::CityStrike { .. }
+            | Action::EncampmentStrike { .. }
+            | Action::DistrictStrike { .. }
+            | Action::AirStrike { .. }
+            | Action::TheologicalAttack { .. }
+    )
+}
+
+fn action_cannot_explore(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Produce { .. }
+            | Action::Research { .. }
+            | Action::Civic { .. }
+            | Action::Fortify { .. }
+            | Action::SlotPolicy { .. }
+            | Action::UnslotPolicy { .. }
+            | Action::Government { .. }
+            | Action::ChooseDedication { .. }
+            | Action::ChoosePantheon { .. }
+            | Action::ChooseSecretSociety { .. }
+            | Action::AppointGovernor { .. }
+            | Action::PromoteGovernor { .. }
+            | Action::CongressVote { .. }
+            | Action::ProposeDeal { .. }
+            | Action::RejectDeal { .. }
+            | Action::Denounce { .. }
+            | Action::SendDelegation { .. }
+            | Action::SendEmbassy { .. }
+            | Action::DemandGold { .. }
+            | Action::RequestPromise { .. }
+            | Action::MoveProduct { .. }
+            | Action::EvangelizeBelief { .. }
+            | Action::LaunchInquisition { .. }
+            | Action::LinkUnits { .. }
+            | Action::UnlinkUnits { .. }
+            | Action::DisbandUnit { .. }
+            | Action::BuyBuilding { .. }
+            | Action::RepairImprovement { .. }
+            | Action::ClearContamination { .. }
+            | Action::ContributeProject { .. }
+            | Action::ContributeDistrict { .. }
+            | Action::PromoteSpy { .. }
+    )
+}
+
 fn execute_frame_recorded<'a>(
     game: &mut Game,
     pid: usize,
@@ -566,10 +565,11 @@ fn execute_frame_recorded<'a>(
     for (target, actions) in &finishing.execution {
         if game.units.contains_key(target) {
             for action in actions {
-                match execute_observed_action_recorded(
+                match execute_observed_action_recorded_inner(
                     game,
                     pid,
                     action,
+                    !changed,
                     movement,
                     refused,
                     refused_sites,
@@ -587,10 +587,11 @@ fn execute_frame_recorded<'a>(
     }
     for (seat, action) in ordinary {
         if *seat == pid && !matches!(action, Action::EndTurn) {
-            match execute_observed_action_recorded(
+            match execute_observed_action_recorded_inner(
                 game,
                 pid,
                 action,
+                !changed,
                 movement,
                 refused,
                 refused_sites,
@@ -603,8 +604,61 @@ fn execute_frame_recorded<'a>(
     changed
 }
 
-/// None stops a tactical refusal or terminal batch immediately. Some(true) requests a
-/// fresh observation AFTER the batch, preserving the live adapter's bounded
+/// Carry a frame's ordinary orders to the board, each through the executor's
+/// own per-order step. A refusal that would have stopped the frame (`None`) is
+/// stepped past, re-opens the turn and is returned with the others; a refused
+/// deal or economic order never stopped one and is not. `changed` is whether
+/// the frame has re-opened the turn already.
+///
+/// Ground the frame explored re-opens the turn only while one of the seat's
+/// units can still move, as the live bridge's `CivvisFrames.why` asks for a
+/// mover before it opens a frame on revealed plots.
+fn execute_past_refusals<'a>(
+    game: &mut Game,
+    pid: usize,
+    ordinary: Vec<&'a (usize, Action)>,
+    mut changed: bool,
+    movement: &mut Vec<(u32, crate::Pos, crate::Pos)>,
+    refused: &mut Vec<(u32, Item)>,
+    refused_sites: &mut BTreeSet<Pos>,
+) -> (bool, Vec<&'a Action>) {
+    let mut stepped = Vec::new();
+    let explored = game.players[pid].explored.len();
+    for (seat, action) in ordinary {
+        if game.current != pid || game.winner.is_some() {
+            break;
+        }
+        if *seat != pid || matches!(action, Action::EndTurn) {
+            continue;
+        }
+        match execute_observed_action_recorded_inner(
+            game,
+            pid,
+            action,
+            false,
+            movement,
+            refused,
+            refused_sites,
+        ) {
+            Some(refresh) => changed |= refresh,
+            None if game.current == pid && game.winner.is_none() => {
+                changed = true;
+                stepped.push(action);
+            }
+            None => break,
+        }
+    }
+    let changed = changed
+        || (game.players[pid].explored.len() != explored
+            && game
+                .units
+                .values()
+                .any(|unit| unit.owner == pid && unit.moves_left > 0.0));
+    (changed, stepped)
+}
+
+/// None stops a tactical refusal or terminal batch immediately. Some(false) is an order
+/// that leaves the plan standing. Some(true) requests a fresh observation AFTER the batch, preserving the live adapter's bounded
 /// batch cadence instead of silently limiting an army to three attacks.
 #[cfg(test)]
 fn execute_observed_action(game: &mut Game, pid: usize, action: &Action) -> Option<bool> {
@@ -626,6 +680,26 @@ fn execute_observed_action_recorded(
     refused: &mut Vec<(u32, Item)>,
     refused_sites: &mut BTreeSet<Pos>,
 ) -> Option<bool> {
+    execute_observed_action_recorded_inner(
+        game,
+        pid,
+        action,
+        true,
+        movement,
+        refused,
+        refused_sites,
+    )
+}
+
+fn execute_observed_action_recorded_inner(
+    game: &mut Game,
+    pid: usize,
+    action: &Action,
+    need_refresh_check: bool,
+    movement: &mut Vec<(u32, crate::Pos, crate::Pos)>,
+    refused: &mut Vec<(u32, Item)>,
+    refused_sites: &mut BTreeSet<Pos>,
+) -> Option<bool> {
     if game.current != pid || game.winner.is_some() {
         return None;
     }
@@ -634,11 +708,8 @@ fn execute_observed_action_recorded(
         _ => None,
     };
     let explored = game.players[pid].explored.len();
-    // `exploration-replans-need-a-sighting`: what the seat sees of others
-    // before the order, read only when the gene asks.
-    let sightings = game
-        .exploration_replans_need_a_sighting
-        .then(|| foreign_in_sight(game, pid));
+    let is_immediate_attack = action_is_immediate_replan_attack(action);
+    let cannot_explore = action_cannot_explore(action);
     let allocator = game.next_id;
     let moved_unit = match action {
         Action::Move { unit, .. } | Action::MoveTo { unit, .. } => {
@@ -646,6 +717,17 @@ fn execute_observed_action_recorded(
         }
         _ => None,
     };
+    let defer_safe = cannot_explore
+        || matches!(
+            action,
+            Action::Ranged { .. }
+                | Action::CityStrike { .. }
+                | Action::EncampmentStrike { .. }
+                | Action::DistrictStrike { .. }
+                | Action::AirStrike { .. }
+                | Action::TheologicalAttack { .. }
+        )
+        || moved_unit.is_some_and(|(uid, _)| !game.unit_has_special_sight(uid));
     if game.apply(pid, action).is_err() {
         *game.players[pid]
             .counters
@@ -674,7 +756,7 @@ fn execute_observed_action_recorded(
             }
         }
         // A rejected queue, plot purchase, proposal or financial trade leaves independent
-        // production and military orders executable. Refresh after the batch: stopping here can
+        // production and military orders executable: stopping here can
         // repeat the same economic refusal in every frame and never reach
         // the army. Orders still pay their authoritative costs when applied.
         // District foundations clear terrain; city transfers and access
@@ -694,7 +776,7 @@ fn execute_observed_action_recorded(
             Action::RecruitGreatPerson { .. } => true,
             // Proposals are validated before being queued. A refusal cannot
             // change peace, borders or terrain, so it must not starve later
-            // Builder work or military orders. Refresh after this batch.
+            // Builder work or military orders.
             Action::ProposeDeal { .. } => true,
             Action::Produce { item, .. } => !matches!(item, crate::game::Item::District { .. }),
             Action::Trade { offer, request, .. } => {
@@ -705,7 +787,14 @@ fn execute_observed_action_recorded(
             }
             _ => false,
         };
-        return economic.then_some(true);
+        // Only a refused queue asks for another look: its city stands idle, and
+        // the next frame's view has the item blocked. The other refusals leave
+        // the board as the plan read it, so a frame opened on one re-planned
+        // the whole turn to repeat itself; no live frame opens on one either.
+        return economic.then_some(matches!(action, Action::Produce { .. }));
+    }
+    if !defer_safe || game.players[pid].team.is_some() {
+        game.flush_deferred_visibility_if_pending();
     }
     if let Some((unit, from)) = moved_unit {
         if let Some(to) = game
@@ -720,19 +809,11 @@ fn execute_observed_action_recorded(
     Some(
         game.current != pid
             || game.winner.is_some()
-            || (game.players[pid].explored.len() != explored
-                && sightings.is_none_or(|before| foreign_in_sight(game, pid) != before))
+            || (need_refresh_check
+                && !cannot_explore
+                && game.players[pid].explored.len() != explored)
             || game.next_id != allocator
-            || matches!(
-                action,
-                Action::Attack { .. }
-                    | Action::Ranged { .. }
-                    | Action::CityStrike { .. }
-                    | Action::EncampmentStrike { .. }
-                    | Action::DistrictStrike { .. }
-                    | Action::AirStrike { .. }
-                    | Action::TheologicalAttack { .. }
-            ),
+            || is_immediate_attack,
     )
 }
 
@@ -749,12 +830,6 @@ mod plot_refusal_tests;
 mod kept_yields_tests;
 
 #[cfg(test)]
-mod refusals_alone_reopen_tests;
-
-#[cfg(test)]
-mod one_replan_per_turn_tests;
-
-#[cfg(test)]
 mod frame_steps_past_a_refusal_tests;
 
 #[cfg(test)]
@@ -762,3 +837,9 @@ mod sim_seat_reads_the_settler_lens_tests;
 
 #[cfg(test)]
 mod exploration_replans_need_a_sighting_tests;
+
+#[cfg(test)]
+mod policy_window_tests;
+
+#[cfg(test)]
+mod volley_first_tests;

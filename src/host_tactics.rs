@@ -63,7 +63,7 @@ use crate::ai::host_enemy::{
     advance_probability, strike_probability, target_utility, HostClass, Owner, Situation,
     StrikeFeatures, TargetFeatures,
 };
-use crate::ai::{Ai, ExpansionCensus, PlanReport, SiteShortcuts};
+use crate::ai::{Ai, PlanReport, SiteShortcuts};
 use crate::game::{Action, Game, Item, Unit};
 use crate::name::Name;
 use crate::reasoning::Journal;
@@ -111,6 +111,59 @@ pub const LIVE_ASSAULT_STRIKE: [[f64; 2]; 2] = [[0.2213, 0.4206], [0.2436, 0.620
 /// heal 20 hit points a turn. A chair that struck a city last turn, with a
 /// unit still in reach of it, assaults at least this often.
 pub const LIVE_SIEGE_HOLDS: f64 = 0.5350;
+
+/// The rates a governed chair attacks our cities at, by whose AI it stands in
+/// for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostRates {
+    /// An assault, by the chair's units in reach of our cities (1..5, 6+).
+    pub assault: [f64; 6],
+    /// A unit's strike in an assault, `[melee, shooter][must move, still]`.
+    pub strike: [[f64; 2]; 2],
+    /// An assault on the city struck last turn, at least.
+    pub siege_holds: f64,
+    /// Read "in reach" as the rates were: open ground. See [`RHAI_RATES`].
+    pub open_reach: bool,
+    /// The factor on the assault odds.
+    pub assault_factor: f64,
+    /// The factor on the fitted chance to step toward us.
+    pub close_factor: f64,
+}
+
+/// The Firaxis AI: the rates above, on the units in exact reach.
+pub const FIRAXIS_RATES: HostRates = HostRates {
+    assault: LIVE_ASSAULT,
+    strike: LIVE_ASSAULT_STRIKE,
+    siege_holds: LIVE_SIEGE_HOLDS,
+    open_reach: false,
+    assault_factor: 1.0,
+    close_factor: 1.0,
+};
+
+/// ⭐ RHAI v5 (2026-12-22): the same rates on the 35 live 6-player Deity games
+/// of 12-20..22 against RHAI v5.222: an assault 58/431, 70/270, 76/202,
+/// 78/146, 51/94 and 59/108 by units in reach; in one, melee 120/477 and
+/// 240/494, ranged and siege 17/91 and 220/347; the siege held 427/627.
+///
+/// These rates count a unit in reach over open ground, and the board refuses
+/// many of those (rough ground, a zone of control). Drawn on exact reach at
+/// face value they gave 0.13 strikes on our cities a war turn against the live
+/// 0.43 by land units (0.55 including ships), so the draw counts open
+/// reach and divides by the share that was exact.
+///
+/// The two factors are dials. `close_factor` puts as many of a chair's soldiers
+/// within three tiles of our cities as live (2.06 a rival on a war turn);
+/// `assault_factor` adjusts how often they strike. `docs/CHEAT_SCALE.md`
+/// compares the resulting attacks, including the gap at sea.
+pub const RHAI_RATES: HostRates = HostRates {
+    assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
+    strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
+    siege_holds: 0.6810,
+    open_reach: true,
+    assault_factor: 2.5,
+    close_factor: 1.6,
+};
+
 /// ⭐ THE SIEGE TRAIN: of the live host's land fighters at war within reach
 /// of the measured seat, siege units (catapult to rocket artillery) were
 /// 1,987 of 17,771 major rows (11.2%), and they struck 24% of the blows on
@@ -180,6 +233,8 @@ pub struct HostTactics {
     pub victims: Vec<usize>,
     /// Govern the chair's tactics. False reads the census only.
     pub gate: bool,
+    /// How it attacks our cities.
+    pub rates: HostRates,
 }
 
 /// One count: `hits` of `rows`.
@@ -493,14 +548,14 @@ fn draw(seed: u64, turn: u32, uid: u32, salt: u64) -> f64 {
     (z >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// `dice::effective_strength`: one point of strength per ten hit points lost.
+/// `dice::effective_strength`: a tenth of a point of strength per hit point lost.
 fn effective(base: f64, hp: i32) -> f64 {
-    (base - (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()).max(0.0)
+    crate::game::effective_strength(base, hp)
 }
 
 /// `dice::mean_damage`.
 fn mean_damage(att: f64, def: f64) -> f64 {
-    (30.0 * ((att - def) / 25.0).exp()).clamp(1.0, 100.0)
+    crate::game::expected_damage(att, def)
 }
 
 /// A land unit that can strike, on land.
@@ -579,7 +634,7 @@ fn exact_targets(g: &Game, uid: u32, victims: &[u32]) -> Vec<Target> {
     let shoots = shooter(g, unit);
     let range = if shoots { g.unit_attack_range(uid) } else { 1 };
     let fires_after_moving =
-        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+        !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
     let arrivals: Vec<(Pos, f64)> = if unit.moves_left > 0.0 {
         g.approach_arrivals(uid)
             .into_iter()
@@ -779,13 +834,26 @@ fn assault(
         return strikers;
     };
     counts.assault_chances += 1;
-    let mut odds = LIVE_ASSAULT[in_reach.len().min(LIVE_ASSAULT.len()) - 1];
+    let rates = &host.rates;
+    // The units the rates count, and how many of them the board lets strike.
+    let counted = if rates.open_reach {
+        open_reach(g, ours, &foes).max(in_reach.len())
+    } else {
+        in_reach.len()
+    };
+    let mut odds = rates.assault[counted.min(rates.assault.len()) - 1];
     let holds = share.siege.is_some_and(|(turn, city)| {
         turn + 1 == g.turn && in_reach.iter().any(|&(_, _, _, c)| c == city)
     });
     if holds {
         counts.siege_chances += 1;
-        odds = odds.max(LIVE_SIEGE_HOLDS);
+        odds = odds.max(rates.siege_holds);
+    }
+    if rates.open_reach {
+        // Turns with a unit in open reach and none in exact reach draw
+        // nothing: half the missing share is made up here.
+        let exact = in_reach.len() as f64 / counted as f64;
+        odds = (odds * rates.assault_factor / (0.5 + 0.5 * exact)).min(1.0);
     }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
@@ -793,9 +861,11 @@ fn assault(
     counts.assaults += 1;
     counts.sieges_held += u32::from(holds);
     for &(uid, shoots, still, _) in &in_reach {
-        if draw(host.seed, g.turn, uid, 5)
-            < LIVE_ASSAULT_STRIKE[usize::from(shoots)][usize::from(still)]
-        {
+        let mut chance = rates.strike[usize::from(shoots)][usize::from(still)];
+        if rates.open_reach {
+            chance /= STRIKE_SHARE_PRIOR[usize::from(still)];
+        }
+        if draw(host.seed, g.turn, uid, 5) < chance {
             strikers.insert(uid);
         }
     }
@@ -803,6 +873,24 @@ fn assault(
         strikers.insert(first);
     }
     strikers
+}
+
+/// How many of `ours` have a city of `foes` in open-ground reach.
+fn open_reach(g: &Game, ours: &[u32], foes: &[usize]) -> usize {
+    let cities: Vec<Pos> = g
+        .cities
+        .values()
+        .filter(|city| foes.contains(&city.owner))
+        .map(|city| city.pos)
+        .collect();
+    ours.iter()
+        .filter_map(|uid| g.units.get(uid))
+        .filter(|unit| {
+            cities
+                .iter()
+                .any(|&city| open_ground(g, unit, g.wdist(unit.pos, city)).0)
+        })
+        .count()
 }
 
 /// A city of `foes` this unit can strike this turn: `(stand, city, still)`,
@@ -815,7 +903,7 @@ fn city_in_reach(g: &Game, uid: u32, foes: &[usize]) -> Option<(Pos, Pos, bool)>
     let shoots = shooter(g, unit);
     let range = if shoots { g.unit_attack_range(uid) } else { 1 };
     let fires_after_moving =
-        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+        !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
     let mut cities: Vec<Pos> = g
         .cities
         .values()
@@ -1183,7 +1271,8 @@ fn govern(
             row[0] += 1;
             row[1] += u32::from(can_close);
         }
-        let close = (fitted_close / ReachShare::share(*row, CLOSE_SHARE_PRIOR[col])).min(1.0);
+        let share = ReachShare::share(*row, CLOSE_SHARE_PRIOR[col]);
+        let close = (host.rates.close_factor * fitted_close / share).min(1.0);
         let away = LIVE_AWAY[usize::from(unit.hp > 25)] / (1.0 - fitted_close).max(0.05);
         if can_close && draw(host.seed, turn, uid, 3) < close {
             if step(g, pid, uid, &victim_plots, true) {
@@ -1222,9 +1311,16 @@ struct Watched {
 /// The census's view of a chair's turn: taken at the start, closed at the end.
 struct Watch {
     rows: Vec<Watched>,
+    /// City attacks are counted across domains, separately from the
+    /// land-only fit. A ship can be lost in the attack it makes.
+    ships: BTreeSet<u32>,
+    first_new_id: u32,
+    turn: u32,
     /// The measured seats' units at the start: tile and id.
     victims_at: BTreeMap<Pos, u32>,
-    victim_cities: BTreeSet<Pos>,
+    /// The measured cities and whether we were at war before acting.
+    /// A chair may declare war and attack in the very same turn.
+    victim_cities: BTreeMap<Pos, bool>,
     victim_plots: Vec<Pos>,
     log_start: usize,
 }
@@ -1238,7 +1334,7 @@ fn open_ground(g: &Game, unit: &Unit, distance: i32) -> (bool, bool) {
     }
     let range = g.unit_attack_range(unit.id).max(1);
     let still = distance <= range;
-    if spec.siege && !g.siege_may_attack_after_moving(unit) {
+    if spec.sets_up() && !g.siege_may_attack_after_moving(unit) {
         return (still, still);
     }
     (distance <= range + (moves - 1).max(0), still)
@@ -1260,11 +1356,11 @@ impl Watch {
                 victims_at.insert(unit.pos, unit.id);
             }
         }
-        let victim_cities: BTreeSet<Pos> = g
+        let victim_cities: BTreeMap<Pos, bool> = g
             .cities
             .values()
-            .filter(|c| foes.contains(&c.owner))
-            .map(|c| c.pos)
+            .filter(|c| c.owner != pid && host.victims.contains(&c.owner))
+            .map(|c| (c.pos, foes.contains(&c.owner)))
             .collect();
         let victim_plots: Vec<Pos> = victims_at.keys().copied().collect();
         let struck: Vec<&Unit> = g
@@ -1275,8 +1371,14 @@ impl Watch {
         // The fit saw only what the seat could see.
         let seen: BTreeSet<Pos> = foes.iter().flat_map(|&v| g.player_visibility(v)).collect();
         let mut rows = Vec::new();
+        let mut ships = BTreeSet::new();
         for uid in g.player_unit_ids(pid) {
             let unit = &g.units[&uid];
+            if !victim_cities.is_empty()
+                && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+            {
+                ships.insert(uid);
+            }
             if !land_fighter(g, unit)
                 || !seen.contains(&unit.pos)
                 || !foes.iter().any(|&v| g.unit_visible_to(uid, v))
@@ -1307,6 +1409,9 @@ impl Watch {
         }
         Watch {
             rows,
+            ships,
+            first_new_id: g.next_id,
+            turn: g.turn,
             victims_at,
             victim_cities,
             victim_plots,
@@ -1322,10 +1427,39 @@ impl Watch {
             if *seat != pid {
                 continue;
             }
-            let (Action::Attack { unit, target } | Action::Ranged { unit, target }) = action else {
+            let (Action::Attack { unit, target }
+            | Action::Ranged { unit, target }
+            | Action::AirStrike { unit, target }) = action
+            else {
                 continue;
             };
-            let what = if self.victim_cities.contains(target) {
+            let city = self.victim_cities.get(target);
+            if city.is_some() {
+                // A ship can sink in the attack. A unit both created and
+                // lost within this turn appears in neither roster, and the
+                // action log records its id alone. Report the gap explicitly.
+                let naval = g
+                    .units
+                    .get(unit)
+                    .map(|u| g.rules.units[u.kind].domain.as_deref() == Some("sea"))
+                    .or_else(|| (*unit < self.first_new_id).then(|| self.ships.contains(unit)));
+                census.add("city strikes with known domain", naval.is_some());
+                if let Some(naval) = naval {
+                    census.add("naval share of city strikes", naval);
+                    if self.turn <= 100 {
+                        census.add("naval share of city strikes through turn 100", naval);
+                    }
+                    if self.turn <= 60 {
+                        census.add("naval share of city strikes through turn 60", naval);
+                    }
+                }
+            }
+            // Preserve the original per-land-unit fit against the enemies
+            // at turn start, regardless of what the all-domain census saw.
+            if matches!(action, Action::AirStrike { .. }) {
+                continue;
+            }
+            let what = if city == Some(&true) {
                 Struck::City
             } else if let Some(vid) = self.victims_at.get(target) {
                 Struck::Unit(*vid)
@@ -1500,10 +1634,6 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
 
     fn review_census(&self) -> Option<crate::strategic::ReviewCensus> {
         self.inner.review_census()
-    }
-
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        self.inner.expansion_census()
     }
 
     fn attach_journal(&mut self, journal: Journal) {

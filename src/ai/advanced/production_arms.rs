@@ -158,13 +158,7 @@ impl AdvancedAi {
         let spec = &g.rules.districts[district];
         let family = g.district_family(*district);
         let science_harbor_reserved = Self::science_harbor_reserved(g, pid);
-        let pricing_lane = self.campus_pricing_lane(family.as_str(), plan.strategy);
-        // See `campus_first_veto`: the first specialty district of a
-        // Science seat's city is the Campus, never the Entertainment
-        // Complex the Amenity paths credit its unbuilt Arena.
-        if self.campus_first_veto(g, city, family.as_str()) {
-            return -10_000.0;
-        }
+        let pricing_lane = plan.strategy;
         // See `trade_route_network`: a Commercial Hub (or, on a coast
         // with no Hub, a Harbor) beside a standing Campus is the
         // Science lane's trade capacity, not a generic Gold district.
@@ -298,23 +292,6 @@ impl AdvancedAi {
         // So the Campus is exempted from the cliff and keeps asking in
         // every city. The other four families are untouched.
         let core_capped = district_count * 2 >= city_count;
-        // ★★★ REPAIRED 2026-08-19 after the 4,000-pair native screen
-        // priced the unconditional exemption at −2.8 pp wins (z −3.7,
-        // share Δ ~0, seeds 40000000..): "keeps asking in every city"
-        // includes the size-three frontier town whose Library the
-        // funnel argument above can never staff, and the 130-point ask
-        // beat that town's growth buildings in a regime decided at a
-        // median of t134. Beyond the half-empire cliff the Campus now
-        // keeps asking only in a city big enough to feed the funnel —
-        // [`CAMPUS_EVERY_CITY_POP_FLOOR`] — so the coverage promise
-        // stays (no city is EVER told half the empire is enough once
-        // it can staff a Library) while the towns keep compounding
-        // until they qualify. Below the cliff nothing changes.
-        // `campus-before-halfway` wires that floor; withheld, the
-        // literal `false` of the 2026-08-19 repair stands.
-        let campus_keeps_asking = self.campus_before_halfway
-            && family == "campus"
-            && city.pop >= CAMPUS_EVERY_CITY_POP_FLOOR;
 
         let theater_yields = family == "theater_square"
             && self.native_small_pangaea_theater_yields_to_first_campus(frame);
@@ -345,7 +322,7 @@ impl AdvancedAi {
                 let coverage = district_count as f64 / city_count.max(1) as f64;
                 base * (1.0 - 0.5 * coverage.min(1.0))
             }
-        } else if !core_capped || campus_keeps_asking {
+        } else if !core_capped {
             match family.as_str() {
                 "campus" | "theater_square" | "commercial_hub" => 130.0,
                 "harbor" | "industrial_zone" => 90.0,
@@ -528,24 +505,8 @@ impl AdvancedAi {
                 250.0
             }
             (GrandStrategy::Science, "spaceport") if spaceport_count == Some(0) => 3_000.0,
-            // See `spaceport_surplus_veto`: a pad beyond what the
-            // race stage can use is two points of district and a
-            // dead queue — the flat arm below kept paying for a
-            // ninth pad while the launch chain fit in two cities.
-            (GrandStrategy::Science, "spaceport")
-                if self.spaceport_surplus_veto
-                    && spaceport_count.unwrap_or(0)
-                        >= Self::science_drive_desired_pads(&g.players[pid].science_projects) =>
-            {
-                0.0
-            }
             (GrandStrategy::Science, "spaceport") => 250.0,
             (GrandStrategy::Science, "campus") if specialization_active => 170.0,
-            // `campus-before-halfway`: the lane's own district keeps
-            // its arm through the first half of the clock too.
-            (GrandStrategy::Science, "campus") if self.campus_before_halfway => {
-                CAMPUS_BEFORE_HALFWAY_DISTRICT
-            }
             (GrandStrategy::Science, "campus") => 0.0,
             // One coastal Harbor pays back through empire-wide trade
             // capacity and gold. During the foundation half the first
@@ -565,13 +526,7 @@ impl AdvancedAi {
             // See `tally_culture`: the civic tree pays three a rung.
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
             (GrandStrategy::Science, "industrial_zone") => 150.0,
-            (GrandStrategy::Religion, "holy_site") => {
-                if self.holy_lane_parity {
-                    HOLY_LANE_PARITY
-                } else {
-                    210.0
-                }
-            }
+            (GrandStrategy::Religion, "holy_site") => 210.0,
             (GrandStrategy::Culture, "theater_square") => 850.0,
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
@@ -669,7 +624,45 @@ impl AdvancedAi {
             pricing_lane,
         ) * 42.0
             * Self::campus_payback_horizon(g);
-        let mut site = g.district_site_yields(district, *pos);
+        // On an assigned Science seat, placing a non-Campus district next to a
+        // standing Campus whose raw adjacency is just below Rationalism's +4
+        // threshold unlocks +50% on every Campus building in that city.
+        let rationalism_triangle_bonus = if self.victory_target == Some(VictoryTarget::Science)
+            && family != "campus"
+            && g.nbrs(*pos).into_iter().any(|adj_pos| {
+                let Some(tile) = g.map.get(adj_pos) else {
+                    return false;
+                };
+                let Some(adj_dist) = tile.district else {
+                    return false;
+                };
+                if g.district_family(adj_dist) != "campus"
+                    || tile
+                        .owner_city
+                        .and_then(|c| g.cities.get(&c))
+                        .is_none_or(|c| c.owner != pid)
+                {
+                    return false;
+                }
+                let raw: f64 = g
+                    .district_adjacency_sources(adj_dist, adj_pos)
+                    .into_iter()
+                    .filter(|src| src.source != "adjacency_bonus")
+                    .map(|src| src.yields.science)
+                    .sum();
+                let lift = if family == "government_plaza" {
+                    1.0
+                } else {
+                    0.5
+                };
+                raw < super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                    && raw + lift >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+            }) {
+            85.0
+        } else {
+            0.0
+        };
+        let mut site = g.district_yields(district, *pos);
         if family == "campus" {
             let alternative = BasicAi::sheltered_campus_site(g, pid, cid, *district, *pos, None);
             if alternative != *pos
@@ -679,12 +672,13 @@ impl AdvancedAi {
                 // ordinary queue and in the next-turn production forecast.
                 site.science = site
                     .science
-                    .min(g.district_site_yields(district, alternative).science - 0.25);
+                    .min(g.district_yields(district, alternative).science - 0.25);
             }
         }
         self.yield_value(site, pricing_lane) * 60.0
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0
             + adjacency_threshold
+            + rationalism_triangle_bonus
             + self.yield_value(spec.citizen_yields, pricing_lane) * 24.0
             + spec.defense * if threatened { 5.0 } else { 1.5 }
             + housing_gain * (32.0 + housing_need * 18.0)
@@ -713,7 +707,6 @@ impl AdvancedAi {
             + development_penalty
             + research_coverage
             + self.culture_floor_district_bonus(g, pid, family)
-            + self.gold_floor_district_bonus(g, pid, family, district_count, city_count)
             + self.science_drive_production_bonus(g, pid, cid, item)
             // `encampment-seals-the-pass`: 0.0 with the gene off and
             // for every other family. See `advanced/chokepoints.rs`.
@@ -741,16 +734,19 @@ impl AdvancedAi {
         } = *frame;
         let spec = &g.rules.wonders[wonder];
         let science_target = self.victory_target == Some(VictoryTarget::Science);
-        let wonder_civ =
-            !self.civ_blind && matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
+        let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
         let continuing_wonder = city.queue.first() == Some(item)
             || (self.victory_planning && g.item_invested_production(cid, item) > 0.0);
+        let at_major_war = g.at_war_with_a_major(pid);
         // A Domination contract needs production for its campaign,
-        // not a new race for fifteen score points. Keep an existing
-        // investment's valuation so adopting the target does not
-        // cancel a wonder already under construction.
+        // not a new race for fifteen score points. Likewise, an active war
+        // with a major civilization must not open brand-new score-padding
+        // wonder races across interior cities. Keep an existing investment's
+        // valuation so adopting the target or entering a war does not cancel
+        // a wonder already under construction.
         let score_race_allowed = !science_target
-            && (self.victory_target != Some(VictoryTarget::Domination) || continuing_wonder);
+            && ((self.victory_target != Some(VictoryTarget::Domination) && !at_major_war)
+                || continuing_wonder);
         let already_queued = g.cities.values().any(|other| {
             (!self.victory_planning || other.owner == pid)
                 && other.id != cid
@@ -763,11 +759,13 @@ impl AdvancedAi {
         // score, and a wonder is fifteen score points -- the largest
         // single item on the board, against two for a district and
         // three for a civic. The live King seat finished seven to the
-        // leader's thirteen.
+        // leader's thirteen. Do not start new score-padding wonders while
+        // actively at war with a major civilization.
         let lane_opens = plan.strategy == GrandStrategy::Culture
-            || self.victory_target == Some(VictoryTarget::Score)
-            || self.lane_lost
-            || (wonder_civ && self.victory_target.is_none());
+            || (!at_major_war
+                && (self.victory_target == Some(VictoryTarget::Score)
+                    || self.lane_lost
+                    || (wonder_civ && self.victory_target.is_none())));
         // `religion_founding_site` is the data-level marker for a
         // Stonehenge-like wonder, rather than a name check. Once this
         // civilization has founded its religion, that site and its
@@ -826,11 +824,6 @@ impl AdvancedAi {
                     && matches!(other.queue.first(), Some(Item::Wonder { .. }))
             })
             .count();
-        // `cheapest-wonder-first`: a wonder twelve turns from done
-        // in one of the empire's strongest cities is the densest
-        // score production buys — fifteen points and an era-score
-        // moment — and the guards below were written for the
-        // ordinary race, not for a bargain.
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace takes the same bargain, and only the
         // bargain, with or without `cheapest-wonder-first`, and an older
@@ -838,7 +831,7 @@ impl AdvancedAi {
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         let duel_bargain = !score_race_allowed && self.duel_peace_bargain_wonders(g, pid);
         let bargain_race = (score_race_allowed || duel_bargain)
-            && (self.cheapest_wonder_first || duel_bargain)
+            && duel_bargain
             && self.live_wonder_race
             && !lane_opens
             && plan.strategy != GrandStrategy::Recovery
@@ -856,9 +849,7 @@ impl AdvancedAi {
                         && city_count >= 3
                         && city.buildings.len() >= 3
                         && wonder_era + 2 >= g.world_era
-                        && wonders_in_flight < Self::live_wonder_race_lanes(city_count)
-                        && (!self.cheapest_wonder_first
-                            || turns <= CHEAPEST_WONDER_LANE_MAX_TURNS))));
+                        && wonders_in_flight < Self::live_wonder_race_lanes(city_count))));
         // See `strategic_wonder_value`. The lane the agent is actually
         // trying to win is its target when it has one, and its plan's
         // strategy when it does not — a targeted agent whose plan has
@@ -1084,19 +1075,8 @@ impl AdvancedAi {
                         || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
                     {
                         -10_000.0
-                    } else if !self.reactor_marginal {
-                        Self::stock_power_plant_value(g, pid, target)
-                    } else if let Some(current) = Self::current_power_plant(city) {
-                        let target_utility = Self::power_plant_utility(g, pid, target);
-                        let improvement =
-                            target_utility - Self::power_plant_utility(g, pid, current);
-                        if improvement > f64::EPSILON {
-                            improvement
-                        } else {
-                            -10_000.0
-                        }
                     } else {
-                        -10_000.0
+                        Self::stock_power_plant_value(g, pid, target)
                     }
                 }
                 "carbon_recapture" => {
@@ -1237,7 +1217,6 @@ mod first_campus_theater_credit_tests {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: g.turn,
-            rush: false,
         };
         let counts = EmpireCounts::default();
         ai.native_small_pangaea_theater_yields_to_first_campus(&ProductionFrame {

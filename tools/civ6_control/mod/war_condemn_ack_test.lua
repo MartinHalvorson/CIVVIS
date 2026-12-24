@@ -23,6 +23,7 @@ local function unitObject(u)
 		GetX = function() return u.x end, GetY = function() return u.y end,
 		GetUnitType = function() return u.kind end, GetType = function() return u.kind end,
 		GetMovesRemaining = function() return u.moves end,
+		GetReligionType = function() return u.religion or -1 end,
 		GetDamage = function() return 0 end, GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
 		GetFormationUnitCount = function() return 1 end,
@@ -73,7 +74,11 @@ PlayerManager = { GetAliveMajorIDs = function() return { 0, 1, 3 } end,
 	GetAliveIDs = function() return { 0, 1, 3 } end }
 PlayersVisibility = { [PID] = { IsVisible = function() return host.visible end } }
 Game = { GetLocalPlayer = function() return PID end,
-	GetCurrentGameTurn = function() return turn end }
+	GetCurrentGameTurn = function() return turn end,
+	GetWorldCongress = function()
+		if host.resolutions == nil then return nil end
+		return { GetResolutions = function() return host.resolutions end }
+	end }
 Map = { GetPlot = function(x, y)
 		local owner = host.owners ~= nil and host.owners[tostring(x) .. "," .. tostring(y)] or nil
 		if owner == nil then return nil end
@@ -105,6 +110,21 @@ GameInfo = setmetatable({}, { __index = function(_, name)
 				ReligiousStrength = kind == "UNIT_MISSIONARY" and 100 or 0 }
 		end })
 	end
+	if name == "Resolutions" then
+		return {
+			WC_RES_WORLD_RELIGION = {
+				ResolutionType = "WC_RES_WORLD_RELIGION",
+				Effect1Description = "LOC_WORLD_CONGRESS_EMPOWER_RELIGION_DESC",
+				Effect2Description = "LOC_WORLD_CONGRESS_BAN_RELIGION_DESC",
+			},
+		}
+	end
+	if name == "Religions" then
+		return {
+			[3] = { Name = "LOC_RELIGION_CATHOLICISM", ReligionType = "RELIGION_CATHOLICISM" },
+			[5] = { Name = "LOC_RELIGION_BUDDHISM", ReligionType = "RELIGION_BUDDHISM" },
+		}
+	end
 	return stub()
 end })
 UnitManager = {
@@ -126,7 +146,9 @@ UnitManager = {
 		host.condemn_gates = host.condemn_gates + 1
 		if host.force_refusal or unit:GetMovesRemaining() <= 0 then return false end
 		for _, target in pairs(host.units) do
-			if target.owner ~= PID and host.wars[target.owner] and target.kind == "UNIT_MISSIONARY"
+			local legal = host.wars[target.owner]
+				or (host.banned_religion ~= nil and target.religion == host.banned_religion)
+			if target.owner ~= PID and legal and target.kind == "UNIT_MISSIONARY"
 					and target.x == unit:GetX() and target.y == unit:GetY() then return true end
 		end
 		return false
@@ -135,7 +157,9 @@ UnitManager = {
 		assert(hash == CONDEMN and select("#", ...) == 0, "native condemnation is parameterless")
 		host.commands[#host.commands + 1] = { unit = unit:GetID(), verb = hash }
 		for k, target in pairs(host.units) do
-			if target.owner ~= PID and host.wars[target.owner] and target.kind == "UNIT_MISSIONARY"
+			local legal = host.wars[target.owner]
+				or (host.banned_religion ~= nil and target.religion == host.banned_religion)
+			if target.owner ~= PID and legal and target.kind == "UNIT_MISSIONARY"
 					and target.x == unit:GetX() and target.y == unit:GetY() then
 				host.units[k] = nil
 				CivvisLedger.onUnitRemoved(target.owner, target.id)
@@ -157,13 +181,15 @@ local applyOne = rawget(_G, "CivvisApplyOrder")
 local settle = rawget(_G, "CivvisSettleTurn")
 assert(type(apply) == "function" and type(queue) == "table")
 CivvisResolveActions()
-local function put(owner, id, kind, x, y, moves)
-	host.units[key(owner, id)] = { owner = owner, id = id, kind = kind, x = x, y = y, moves = moves or 3 }
+local function put(owner, id, kind, x, y, moves, religion)
+	host.units[key(owner, id)] = { owner = owner, id = id, kind = kind, x = x, y = y,
+		moves = moves or 3, religion = religion }
 end
 local function reset()
 	host.units, host.wars, host.requests, host.ops, host.commands = {}, {}, {}, {}, {}
 	host.owners = {}
 	host.air_targets, host.stale_air = {}, {}
+	host.resolutions, host.banned_religion = nil, nil
 	host.allowed, host.visible = true, true
 	host.request_throws, host.synchronous, host.force_refusal, host.unknown = false, false, false, false
 	host.condemn_gates, host.enemy_reads = 0, 0
@@ -469,5 +495,56 @@ for _, mode in ipairs({ "timeout", "synchronous", "no_request" }) do
 		check("an unacknowledged sortie never issues", sorties(), 0)
 	end
 end
+
+-- World Religion Option B (`Expansion2_Congress.xml:91,143`): peacetime
+-- condemnation of a banned religion must record `expected_condemn` and emit
+-- `condemn_removed`, without matching unbanned faiths or Option A.
+reset()
+host.units[key(3, TARGET)].religion = 3 -- Catholicism
+host.banned_religion = 3
+host.resolutions = {
+	{ Type = "WC_RES_WORLD_RELIGION",
+	  ChosenOption = "LOC_WORLD_CONGRESS_BAN_RELIGION_DESC",
+	  ChosenThing = "LOC_RELIGION_CATHOLICISM" },
+}
+apply(player, PID, turn, { condemn })
+check("peacetime World Religion B command issues", #host.commands, 1)
+check("peacetime World Religion B removal witnessed", eventCount("condemn_removed"), 1)
+
+-- Unbanned faith at peace is not falsely registered by World Religion B.
+reset()
+host.units[key(3, TARGET)].religion = 5 -- Buddhism (not banned)
+host.resolutions = {
+	{ Type = "WC_RES_WORLD_RELIGION",
+	  ChosenOption = "LOC_WORLD_CONGRESS_BAN_RELIGION_DESC",
+	  ChosenThing = "LOC_RELIGION_CATHOLICISM" },
+}
+CivvisLedger.expectCondemn(player, PID, unitObject(host.units[key(PID, ACTOR)]), turn)
+check("unbanned peacetime faith not registered in expected_condemn",
+	CivvisLedger.expected_condemn[key(3, TARGET)], nil)
+
+-- World Religion Option A (empower) does not permit peacetime condemnation.
+reset()
+host.units[key(3, TARGET)].religion = 3
+host.resolutions = {
+	{ Type = "WC_RES_WORLD_RELIGION",
+	  ChosenOption = "LOC_WORLD_CONGRESS_EMPOWER_RELIGION_DESC",
+	  ChosenThing = "LOC_RELIGION_CATHOLICISM" },
+}
+CivvisLedger.expectCondemn(player, PID, unitObject(host.units[key(PID, ACTOR)]), turn)
+check("World Religion Option A does not register peacetime target",
+	CivvisLedger.expected_condemn[key(3, TARGET)], nil)
+
+-- Also match raw ReligionType string (`RELIGION_CATHOLICISM`) in ChosenThing.
+reset()
+host.units[key(3, TARGET)].religion = 3
+host.banned_religion = 3
+host.resolutions = {
+	{ Type = "WC_RES_WORLD_RELIGION",
+	  ChosenOption = "LOC_WORLD_CONGRESS_BAN_RELIGION_DESC",
+	  ChosenThing = "RELIGION_CATHOLICISM" },
+}
+apply(player, PID, turn, { condemn })
+check("World Religion B matches raw ReligionType ChosenThing", eventCount("condemn_removed"), 1)
 
 print("war/condemn acknowledgement: " .. checks .. " assertions passed against real agent/queue/ledger")

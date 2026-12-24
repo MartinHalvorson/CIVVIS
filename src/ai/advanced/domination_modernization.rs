@@ -22,19 +22,19 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<bool> {
         if self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || self.war_plan.is_some()
             || plan.threatened_city.is_some()
             || self.guard_is_bound_to_any_settler(uid)
             || !(plan.target_player.is_some_and(|target| {
                 g.players.get(target).is_some_and(|p| {
                     p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
                 })
-            }) || g.players.iter().enumerate().any(|(target, p)| {
-                p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, target)
-            }))
+            }) || g
+                .players
+                .iter()
+                .enumerate()
+                .any(|(target, p)| p.alive && p.is_major() && g.is_at_war(pid, target)))
         {
             return None;
         }
@@ -256,7 +256,7 @@ impl AdvancedAi {
     /// the same emergency floor used by the actual purchase pass. A host's
     /// price takes precedence, but never grants permission to upgrade here.
     pub(super) fn domination_upgrade_funding_shortfall(&self, g: &Game, pid: usize) -> bool {
-        let discount = g.policy_effect(pid, "unit_maintenance_discount");
+        let discount = g.unit_maintenance_discount(pid);
         let saves_upkeep = g.player_unit_ids(pid).into_iter().any(|uid| {
             let unit = &g.units[&uid];
             let bill = g
@@ -345,7 +345,6 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
             || self.native_duel_emergency_upgrade_turn == Some(g.turn)
-            || self.war_plan.is_some()
             || g.host_observed.is_empty()
             || g.game_speed != crate::setup::GameSpeed::Online
             || !v.domination
@@ -355,14 +354,13 @@ impl AdvancedAi {
             || v.diplomatic
             || v.religious
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
             return false;
         }
         let wartime_plan = plan.target_player.is_some_and(|enemy| {
-            g.players.get(enemy).is_some_and(|rival| {
-                rival.alive && !rival.is_minor && !rival.is_barbarian && g.is_at_war(pid, enemy)
-            })
+            g.players
+                .get(enemy)
+                .is_some_and(|rival| rival.alive && rival.is_major() && g.is_at_war(pid, enemy))
         });
         use super::capital_crossbow_watch::CapitalCrossbowThreat;
         let capital_column = self
@@ -502,19 +500,16 @@ impl AdvancedAi {
     /// A named Domination offensive uses the same small cash floor as a war,
     /// plus one turn of any current deficit. The old 120-Gold peacetime floor
     /// could keep the army obsolete while its declaration waited for strength.
-    /// City-saving purchases run before this pass; appointed war packages own
-    /// their own budget. Neither legal offers nor host prices are relaxed.
+    /// City-saving purchases run before this pass. Neither legal offers nor
+    /// host prices are relaxed.
     pub(super) fn fund_domination_upgrades(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if self.war_plan.is_some()
-            || !plan.target_player.is_some_and(|target| {
-                g.players.get(target).is_some_and(|p| {
-                    p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
-                })
+        if !plan.target_player.is_some_and(|target| {
+            g.players.get(target).is_some_and(|p| {
+                p.alive
+                    && p.is_major()
+                    && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
             })
-        {
+        }) {
             return;
         }
         // The ordinary policy pass follows discretionary spending. Seat a
@@ -525,7 +520,7 @@ impl AdvancedAi {
             .domination_upgrade_policy(g, pid)
             .is_some_and(|card| !g.players[pid].policies.contains(&Name::new(card)))
         {
-            self.strategic_policies(g, pid, self.policy_lane(g, pid, plan));
+            self.strategic_policies(g, pid, self.policy_lane(plan));
         }
         let mut floor = WARTIME_UPGRADE_FLOOR + (-g.players[pid].gold_per_turn).max(0.0);
         // `solvent-or-hold`: the upkeep-reserve floor, and no upgrade whose

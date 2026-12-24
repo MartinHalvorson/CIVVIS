@@ -279,6 +279,9 @@ fn host_project_duration_overrides_the_native_timing_estimate() {
 #[test]
 fn host_alliance_yields_are_counted_once_and_native_yields_still_get_the_bonus() {
     let (mut g, origin, dest, _) = board();
+    // Two civilizations whose own traits leave a route alone.
+    g.players[0].civ = "Rome".into();
+    g.players[1].civ = "Greece".into();
     let ai = AdvancedAi::new();
     for (kind, extra) in [
         (

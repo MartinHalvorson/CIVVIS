@@ -53,6 +53,14 @@ class Undocumented(unittest.TestCase):
         }
         self.assertEqual(self.missing(files), [])
 
+    def test_a_workspace_crate_module_needs_a_header_too(self):
+        files = {
+            "src/lib.rs": "//! Root.\n",
+            "crates/civvis-foundation/src/lib.rs": "//! Foundation.\npub mod a;\n",
+            "crates/civvis-foundation/src/a.rs": "pub fn x() {}\n",
+        }
+        self.assertEqual(self.missing(files), ["crates/civvis-foundation/src/a.rs"])
+
     def test_an_included_file_cannot_carry_one(self):
         files = {
             "src/lib.rs": '//! Root.\ninclude!("plans.rs");\n',
@@ -101,7 +109,9 @@ class TheRealTree(unittest.TestCase):
         self.assertEqual(codemap.undocumented(), [])
 
     def test_the_module_scrape_still_sees_the_crate(self):
-        self.assertGreater(len(codemap.shipping_rust()), 400)
+        modules = codemap.shipping_rust()
+        self.assertGreater(len(modules), 400)
+        self.assertIn("crates/civvis-foundation/src/sphere.rs", modules)
 
     def test_test_only_modules_are_not_counted(self):
         self.assertNotIn("src/game/victory_conditions.rs", codemap.shipping_rust())
@@ -137,7 +147,11 @@ class TheRealTree(unittest.TestCase):
     def test_a_turn_has_its_known_steps_in_order(self):
         names = [name for _, name, _ in codemap.turn_order()]
         self.assertGreater(len(names), 50)
-        self.assertLess(names.index("maintain_victory_portfolio"), names.index("advanced_research"))
+        self.assertLess(names.index("assess"), names.index("advanced_research"))
+        # The units move in the second half of the turn, which is a function of
+        # its own, and that function is not a step.
+        self.assertLess(names.index("advanced_production"), names.index("advanced_units"))
+        self.assertNotIn("take_turn_after_production", names)
 
     def test_a_search_finds_the_turn_loop(self):
         ranked = codemap.search(["take_turn_inner"], codemap.index())

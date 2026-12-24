@@ -11,7 +11,6 @@ const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
 
 impl AdvancedAi {
     pub fn enable_government_ladder_3(&mut self) {
-        self.government_ladder = false;
         self.government_ladder_2 = false;
         self.government_ladder_3 = true;
     }
@@ -97,8 +96,7 @@ impl AdvancedAi {
             .governments
             .iter()
             .filter(|(name, _)| {
-                self.government_capacity_fallback
-                    || priorities.contains(&name.as_str())
+                priorities.contains(&name.as_str())
                     || culture_match.as_deref() == Some(name.as_str())
             })
             .filter_map(|(name, spec)| {

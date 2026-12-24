@@ -62,7 +62,7 @@ impl AdvancedAi {
             return None;
         }
         let player = g.players.get(pid)?;
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return None;
         }
         let moment = g.rules.historic_moments.get(UNIQUE_IMPROVEMENT_MOMENT)?;

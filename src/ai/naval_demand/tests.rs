@@ -149,3 +149,33 @@ fn the_frozen_launch_mode_retains_its_historical_barbarian_war_budget() {
     ai.open_water_navy = true;
     assert_eq!(ai.desired_navy(&g, 0), 2);
 }
+
+/// A fog-honest seat prices the fleet on what it has seen: a rival's ship
+/// out of sight and a port on unexplored ground make no naval war, and the
+/// port does once its tile is explored. Barbarian ships out of sight raise
+/// no coast either.
+#[test]
+fn a_fog_honest_fleet_budget_reads_only_what_the_seat_has_seen() {
+    let (mut g, mut ai, cities) = board();
+    ai.fog_honest_targets = true;
+    g.at_war.insert((0, 1));
+    g.map.tiles.get_mut(&(42, 26)).unwrap().terrain = crate::name!("coast");
+    g.spawn_unit("ironclad", 1, (42, 26));
+    assert_eq!(ai.desired_navy(&g, 0), 2, "an unseen ship is no war at sea");
+    let port = (42, 20);
+    g.found_city_for(1, port, None);
+    g.map.tiles.get_mut(&(42, 21)).unwrap().terrain = crate::name!("coast");
+    g.players[0].explored.remove(&port);
+    assert_eq!(ai.desired_navy(&g, 0), 2, "nor an unexplored port");
+    g.players[0].explored.insert(port);
+    assert_eq!(ai.desired_navy(&g, 0), cities.len() + 1);
+
+    let (mut g, mut ai, _) = board();
+    ai.fog_honest_targets = true;
+    // Near two ports, but in the fog: the fixture's cities see two tiles.
+    raider(&mut g, (8, 13));
+    raider(&mut g, (16, 13));
+    assert_eq!(ai.desired_navy(&g, 0), 2, "no raider seen");
+    ai.fog_honest_targets = false;
+    assert_eq!(ai.desired_navy(&g, 0), 3, "two exposed coasts plus a spare");
+}

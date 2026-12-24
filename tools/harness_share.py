@@ -141,11 +141,19 @@ the halves 373 and 386 s to build and 57 and 76 s to run, the thirds 334 to
 ignored ones between their shares, as the one binary does, and every second
 build found the first one fresh (`Finished` in 0.02 s).
 
-Two shares and not three, for now: `paired-cost` is required of the same
-pull requests and takes a median 509 s, so a third share would shorten these
-jobs and not the gate, and the account runs forty jobs at a time (the step
-in `tests.yml` has the count). The number is the `N` the workflow's jobs give
-this tool, and a third job is all a third share needs.
+TWO SHARES. FOUR WERE TRIED FOR AN HOUR ON 2026-12-24 AND TAKEN BACK (#9311).
+These jobs do decide what a pull request with Rust waits for: they ended last
+in 13 of 15 runs. Four of them, each a run of neighbouring tests, took the
+gate from a median 553 s to 468 while runners were free. But they held runners
+for 1,500 to 1,600 s a run where two hold them for 1,000, the account runs
+forty jobs at a time, and that day a job waited more than a minute for a
+runner in 14 hours of 24: then every pull request pays for them, those without
+Rust too. What helps in every hour is a build that costs less. Of ways to cut,
+on one runner each from nothing (#9287, #9321): every third test and halves
+of neighbours save nothing over every second (348, 365 and 376 s against
+352), quarters of neighbours save a fifth to a third of a job, and the
+engine's own tests alone still compile the AI (7.1 GB). The number is the `N`
+the workflow's jobs give this tool.
 
 HOW. Every `#[test]` of the library stands alone on its line
 (`tools/test_harness_share.py` holds the tree to that). The tests are

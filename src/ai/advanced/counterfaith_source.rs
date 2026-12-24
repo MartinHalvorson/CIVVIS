@@ -51,19 +51,8 @@ impl AdvancedAi {
                 if spec.religious_spread <= 0.0 {
                     return (ours, theirs);
                 }
-                let base = match u.kind.as_str() {
-                    "apostle" => 0.25_f64,
-                    "missionary" => 0.10_f64,
-                    _ => 0.0_f64,
-                };
-                let eviction = base
-                    .max(g.promotion_effect(u, crate::name!("rival_pressure_removed_pct")) / 100.0)
-                    .clamp(0.0, 1.0);
-                let amplification =
-                    1.0 + g.promotion_effect(u, crate::name!("foreign_spread_pct")) / 100.0;
-                let hit =
-                    spec.religious_spread * amplification * f64::from(u.hp.clamp(0, 100)) / 100.0;
-                (ours * (1.0 - eviction), theirs + hit)
+                let (hit, eviction) = g.religious_spread_effect(u, u.owner != city.owner);
+                (ours * (1.0 - eviction.clamp(0.0, 1.0)), theirs + hit)
             });
         own_after > other_after
     }
@@ -298,7 +287,6 @@ impl AdvancedAi {
             let apostles = self.theological_threats(g, pid, uid);
             if Self::religious_tile_in_reach(g, pid, pos, &raiders)
                 || Self::theological_threats_reaching(g, uid, pos, &apostles) > 0
-                || self.religious_unit_holds_to_heal(g, pid, uid)
                 || self.keeps_its_last_charge(g, pid, uid)
             {
                 continue;

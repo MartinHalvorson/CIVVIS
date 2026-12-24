@@ -35,7 +35,9 @@ impl AdvancedAi {
             return false;
         }
         match pressure.strategy {
-            GrandStrategy::Culture => pressure.progress >= self.culture_threat_pressure(),
+            GrandStrategy::Culture => {
+                pressure.progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE
+            }
             // The launch chain is serial and public: a rival that has landed
             // on the Moon has two launches left and its Spaceport is the one
             // bottleneck an army can take. Waiting for the expedition (78)
@@ -44,11 +46,7 @@ impl AdvancedAi {
             // won at 248 while the Domination seat stayed at peace with it.
             GrandStrategy::Science => pressure.progress >= DOMINATION_SCIENCE_COUNTER,
             GrandStrategy::Religion => {
-                let living = g
-                    .players
-                    .iter()
-                    .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-                    .count() as i32;
+                let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
                 living > 1 && pressure.progress >= 100 * (living - 1) / living
             }
             // `dvp-leader-is-the-front`: a Diplomatic Victory leader one
@@ -99,11 +97,7 @@ impl AdvancedAi {
         let Some(faith) = g.players[rival].religion.as_deref() else {
             return false;
         };
-        let living = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .count() as i32;
+        let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
         let match_point = 100 * (living - 1) / living.max(1);
         let early_warning = (100 * (living - 2) / living.max(1))
             .max(50)
@@ -120,8 +114,7 @@ impl AdvancedAi {
         let held_by_a_rival_faith = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
+                && other.is_major()
                 && other
                     .religion
                     .as_deref()
@@ -211,8 +204,7 @@ impl AdvancedAi {
                 player.id != pid
                     && !g.same_team(pid, player.id)
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
             })
             .map(|player| {
                 (
@@ -283,7 +275,7 @@ impl AdvancedAi {
             let living = g
                 .players
                 .iter()
-                .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .filter(|player| player.alive && player.is_major())
                 .count()
                 .max(1) as i32;
             let match_point = 100 * living.saturating_sub(1) / living;
@@ -561,9 +553,7 @@ impl AdvancedAi {
     pub(super) fn domination_finish_at_war(&self, g: &Game, pid: usize) -> Option<(usize, u32)> {
         g.players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .filter(|rival| g.is_at_war(pid, rival.id))
             .find_map(|rival| {
                 self.domination_finishing_capital_for(g, pid, rival.id)
@@ -622,7 +612,7 @@ impl AdvancedAi {
             .filter(|city| {
                 g.players
                     .get(city.original_owner)
-                    .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                    .is_some_and(|owner| owner.is_major())
             })
             .filter(|city| {
                 !g.same_team(pid, city.original_owner) || city.owner != city.original_owner
@@ -641,12 +631,8 @@ impl AdvancedAi {
                 )
             })
             .min_by(|left, right| {
-                // `domination-targets-land-first`: a capital we can march to
-                // before one across water. See
-                // `advanced/domination_land_first.rs`.
-                self.domination_land_rank(g, pid, left.0)
-                    .cmp(&self.domination_land_rank(g, pid, right.0))
-                    .then_with(|| left.2.total_cmp(&right.2))
+                left.2
+                    .total_cmp(&right.2)
                     .then_with(|| left.0.cmp(&right.0))
                     .then_with(|| left.1.cmp(&right.1))
             })

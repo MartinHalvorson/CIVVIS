@@ -78,6 +78,14 @@ starting work has the same guarantee synchronously: `start` fetches, updates
 the management worktree, and creates the new task worktree from that exact
 `origin/main` SHA.
 
+A dirty `main` checkout does not stop `start`. The new worktree is made from
+the fetched `origin/main`, never from that checkout, so `start` says which
+checkout holds the uncommitted files and how many, leaves them alone, and goes
+on. It repairs no background service that time, because services run out of the
+`main` checkout and it is stale. Any other failure to update `main` still stops
+it. A service switched off with `launchctl disable` is never rewritten or
+reloaded, by `start`, `bootstrap` or the timer.
+
 The guard rejects all pushes or deletions of `main`, new development branches
 that do not use the fleet naming convention, and non-fast-forward updates to a
 task branch. It permits tags and non-`main` branch deletion so completed and
@@ -85,6 +93,46 @@ legacy branches can be cleaned up. This is a local safety boundary, not a
 replacement for GitHub branch protection: a user can bypass a hook, and a new
 clone has no hook until it is installed. The repository-owner ruleset remains
 the authoritative enforcement boundary.
+
+### Recovering a clone that keeps downloading game logs
+
+The `ledger` branch holds game logs that can exceed 30 GiB. A network
+failure used to leave an incomplete pack in Git's object directory. A
+five-minute timer could start another full download at the next attempt.
+
+The refresh worker fetches the ledger separately with `--filter=blob:none`.
+It fetches the results table and small batches of missing summaries. Logs
+stay available on demand. The ordinary branch fetch excludes the ledger
+even if the first request timed out. After the first successful ledger
+fetch, the worker adds `^refs/heads/ledger` to the standard wildcard
+`remote.origin.fetch` mapping in this clone. That protects older jobs too.
+Single-branch and custom mappings retain their settings.
+
+On each refresh, before taking the lock or contacting GitHub, the worker
+checks the clone's shared object directory for interrupted Git downloads.
+It removes only closed, single-link temporary packs with a Git pack header
+and at least one hour without a write. It skips uncertain files, including
+on Unix hosts where `lsof` is unavailable. Windows checks for exclusive
+access. A scheduled refresh defers downloads below 2 GiB free. The JSON
+report gives the number of bytes removed in `reclaimed_pack_bytes`.
+
+A working scheduled service updates its own copy from `origin/main`.
+An older worker that cannot finish its fetch cannot receive the update.
+From a current CIVVIS checkout on that computer, run the following once
+for each affected clone, using the path to any of its worktrees.
+
+```bash
+python3 tools/civvis_collab.py refresh --repo /path/to/affected/clone --json
+```
+
+If the machine has only old checkouts, copy the current
+`tools/civvis_collab.py` from a trusted checkout to a temporary location
+and run that file with the same arguments. The worker runs standalone.
+This also works before there is room to fetch a new checkout. Leave
+ongoing transfers alone. A dirty management tree blocks updating its
+files, while the worker can still refresh its own copy. Check the next
+scheduled report and free space. Never remove the object directory,
+ordinary packs, indexes, branches or uncommitted work to make room.
 
 ## Identities and names
 
@@ -320,9 +368,12 @@ hold:
 
 `ship` then marks the pull request ready as it stands, and waits for the two
 checks that the transition starts again (`collaboration-policy` and
-`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+`overwrite-guard`, each well under a minute) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why 50, and what was
+`ship --merge-main` takes the old path regardless. A pull request already
+marked ready is resumed on the head it has, unless a required check failed on
+that head and `main` has moved since: then `ship` merges `main` and starts a
+new run, because the old one can only fail again. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
 of 95 gate runs in nine days that re-tested such a merge, none failed for what
 the merge joined, and the squash still runs the whole gate on `main`.
@@ -480,9 +531,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (with a
-`cargo check` of the merged result), pushes the finished commit, marks the PR
-ready, arms squash auto-merge, and waits for `cargo-test` and
+`ship` is the completion boundary. It merges the latest `main` once (it
+compiles nothing here: `rust-warnings` says within minutes whether the merged
+result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
@@ -490,7 +541,11 @@ merges even when the head trails `main` by a few commits, and the push to
 `main` reruns the full gate on the actual squash result. Chasing the trunk is
 what used to prevent convergence entirely — every refreshed head cancels the
 in-flight CI run and restarts the gate from zero, and on 2026-08-06 that
-killed 58 of 133 cargo-test runs (44%). `ship` refreshes the head in exactly
+killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
+less often the longer it has waited, up to once a minute, because every
+computer's requests come out of one hourly allowance; when GitHub says that is
+used up, `ship` asks again every five minutes instead of stopping. `ship`
+refreshes the head in exactly
 two cases: GitHub reports a real conflict (resolved by a local merge, then
 revalidation), or the branch has fallen `STALE_BASE_LIMIT` (150) commits
 behind, where a merge would be a tree no CI run has approximated. It never
@@ -498,18 +553,18 @@ invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
-of it once it is ready, with the same function, and refuses in a second what
+of it once it is ready, with the same function, and refuses in a few seconds what
 the check would refuse a minute and a half later: an unticked box or an
 unwritten summary, a changed path that `Claimed paths:` does not cover, an
 ownership field left unfilled or not the branch's, and a title or description
 that names a person, a personal computer, a mailbox, a home directory or the
 repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
-link). It asks `main`'s copy of the overwrite guard too, which answers in a
+link), and lines that another open PR rewrites too (agree on it in the older
+PR, then name it under `Coordinated with:`). It asks `main`'s copy of the overwrite guard too, which answers in a
 tenth of a second: a branch that deletes 25 lines another PR merged in the last
 week is refused until the body says `Supersedes: #N`. Fix the body with
-`gh pr edit` and run `ship` again. What only the checks can know is left to
-them: the overlap with other open PRs, and who GitHub would credit for the
-commits.
+`gh pr edit` and run `ship` again. Who GitHub would credit for the commits is
+left to the check.
 
 **Never fetch with `--depth` in a clone you work in.** One
 `git fetch --depth=1 origin <commit>` of a commit that is already on `main`
@@ -518,7 +573,9 @@ shares it and without a word: `git log`, `blame` and `merge-base` stop there,
 and every older line reads as that commit's. The gate's workflows fetch source
 revisions that way in a clone made for one run; copy the command without the
 `--depth`. `start` and `ship` mend a clone it has happened to when the history
-is still on disk (`mend_cut_history`), and say so.
+is still on disk (`mend_cut_history`), and say so. They look at the commits
+alone first, a fifth of a second, and read every file of the history only in a
+clone whose `main` is cut.
 
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
@@ -640,7 +697,9 @@ The Rust gate is several jobs of `tests.yml` that compile side by side, and
 and `rust-unit-tests-second` run the library's unit tests, half each (below);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
-all from one build with the `developer-tools` feature on; `rust-warnings`
+all from one build with the `developer-tools` feature on and without
+optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
+runner, though the tests themselves take 32 s and not 5); `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
@@ -677,6 +736,16 @@ this asks of a change:
 - A test that fails in either job is run locally as before
   (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
 
+A push to `main` asks the same question a pull request does, and a stricter
+one: the Rust jobs stop after their checkout when the merge changed nothing
+under a Rust folder *and* no line of Rust names a file it changed
+(`tools/ci_scope.py --named-in-rust`). The Rust in the tree is then what the
+merge before it left, and that merge has a run of its own. So a green run on
+`main` can be one that tested no Rust: `civvis_collab.py start` reads back to
+the newest run that did before it says `main` is sound, and anything else that
+asks should too (the step `The crate compiles without warnings` of
+`rust-warnings` is `skipped` in a run that did not).
+
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
 search. `python3 tools/civvis_collab.py why` prints, for each failed job of
@@ -689,10 +758,18 @@ checks failed". `why --pr N` answers for another pull request and
 The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
-on every change and answers in about a minute. A new job added to `tests.yml`
+on every change, runs the tooling's own tests last, and answers in about two
+minutes. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
+
+On a pull request without Rust, `cargo-test` runs the site's tests itself and
+`published-build` ends as soon as it knows that. (`cargo-test` had nothing to
+do there but wait for it: a mean 310 s of a second runner on each of 49 such
+pull requests on 2026-12-24.) Both jobs run them through
+`.github/actions/site-checks`, and what follows holds wherever they ran; a
+failure is read in `cargo-test`'s log then.
 
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
@@ -758,13 +835,19 @@ test and that test is the authority, but it was also the test the gate failed
 on most, 11 branches in ten days, each learning of it at the end of the
 build. `python3 tools/shared_sort_lint.py` reads the same source by the same
 steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
-so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
-baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+baseline while `paired-cost` compiles the candidate (each as one crate with
+only the two commands that are played, `tools/speed_program.py`), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
+So is a change: a push that leaves the pull request's engine change as it was
+(a merge of `main`, a mended test, a document) stands on the reading that
+passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
+not measured. `tools/engine_change.py` decides both, and says how to have a
+change measured again.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
@@ -821,8 +904,8 @@ merged:
   `Experiment (not for merge): <the question>` and leave it a draft.
 - A pull request that changes nothing else does not start the Rust suite
   (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
-  a tree that holds such a file, so its `collaboration-policy` is red. That is
-  expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  a tree that holds such a file, so its `repository-ratchets` is red, and
+  `cargo-test` with it. That is expected. If the experiment also needs a change outside `docs/` and `tools/`,
   the Rust suite starts as for any pull request; cancel that run by hand when
   it tells you nothing.
 - Use **one runner**, with the arms one after the other on it. Runners differ
@@ -845,7 +928,10 @@ and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
 --locked -- -D warnings, but it does not make unrelated work unmergeable;
-every new Rust change must leave its own files clean.
+every new Rust change must leave its own files clean. The first half is asked
+on your machine too, in a second or two: the pre-push hook notes a line whose
+layout the job will refuse, and lets the push go on, and `ship` refuses it.
+Both give the `rustfmt` command that puts it right.
 
 2026-08-27 (#2659): the tree is rustfmt-clean. `cargo fmt --check` and
 per-file `rustfmt --check --edition 2021` are both silent over src, tests and
@@ -881,9 +967,12 @@ locally at any time:
 python3 tools/civvis_collab.py audit
 ```
 
-`collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it uses every core, and takes
-file names or globs when you want only part of it:
+It reads the description, so it starts again at every edit of one, and it does
+nothing else. Every test file under `tools/` runs in `repository-ratchets`, once
+for each commit (until 2026-12-24 at every edit too). Run the same suite
+locally before you push a tooling change; it runs six files at a time
+(every core on a hosted runner), and takes file names or globs when you want
+only part of it:
 
 ```bash
 python3 tools/run_tool_tests.py
@@ -954,6 +1043,21 @@ development checkout or task branch.
 The spectator supervisor already follows the right shape: it builds canonical
 `origin/main` in a private worktree and preserves active developer checkouts.
 Keep runtime files and generated outputs ignored and local.
+
+### The checkouts that follow `main`
+
+`tools/civvis_sync.sh` moves `~/CIVVIS` and `~/civvis-spectator-src` to
+`origin/main`, then checks whether this disk holds work GitHub lacks. The checks
+take 20 to 50 minutes on a busy computer and launchd starts no second sweep
+beside a running one, so the job goes on following `main` every fifteen minutes
+until its checks are done. A checkout with uncommitted files, or one a live game
+runs from, is left where it is.
+
+To refresh `origin/main` by hand use `git fetch origin main`. ⚠ Never write
+`git fetch origin main:refs/remotes/origin/main`: these clones set `fetch.prune`,
+and git then takes the short name for a branch GitHub no longer has and deletes
+`origin/main` in every worktree at once (2026-12-23). With a destination, the
+source has to be `refs/heads/main`.
 
 ### The worktree audit
 

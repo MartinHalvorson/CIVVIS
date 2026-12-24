@@ -41,7 +41,6 @@ fn equipped() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, cid)
 }
@@ -103,18 +102,11 @@ fn culture_education_ends_at_education_and_leaves_other_targets_alone() {
 }
 
 #[test]
-fn culture_education_preserves_committed_research_and_rush_priority() {
-    let (mut g, ai, mut plan, _) = equipped();
+fn culture_education_preserves_committed_research() {
+    let (mut g, ai, plan, _) = equipped();
     g.players[0].research = Some("construction".to_string());
     g.players[0].research_progress = 9.0;
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("construction"));
     assert_eq!(g.players[0].research_progress, 9.0);
-    g.players[0].research = None;
-    g.players[0].research_progress = 0.0;
-    g.players[0].techs.remove(&crate::name!("horseback_riding"));
-    g.players[0].techs.remove(&crate::name!("apprenticeship"));
-    plan.rush = true;
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("horseback_riding"));
 }

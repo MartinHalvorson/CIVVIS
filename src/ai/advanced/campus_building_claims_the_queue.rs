@@ -68,6 +68,71 @@ pub(super) fn campus_building_rank(g: &Game, item: &Item) -> Option<u8> {
 }
 
 impl AdvancedAi {
+    /// Whether an assigned driving Science seat claims its Campus buildings
+    /// over idle queues and uninvested waste filler (leaving Settlers,
+    /// Builders, Granaries, Walls, Traders, Military, Commercial Hubs, Harbors
+    /// and core Industrial Zones intact).
+    fn science_drive_campus_building_claim_open(&self) -> bool {
+        self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science)
+    }
+
+    /// Whether an uninvested `production-first` filler head in `cid` yields to
+    /// a driving Science seat's Campus building (keeping Settlers, Builders,
+    /// Granaries, Walls, Military, Commercial Hubs, Harbors, Industrial Zones
+    /// and amenity crises untouched).
+    fn science_drive_may_defer_filler(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        rank: u8,
+    ) -> bool {
+        if !self.science_drive_campus_building_claim_open()
+            || g.item_invested_production(cid, item) > 0.0
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        let amenity_ok = g.city_amenity_surplus(city) >= 0;
+        match item {
+            Item::Building { building } => {
+                let base = g
+                    .rules
+                    .buildings
+                    .get_interned(*building)
+                    .and_then(|spec| spec.replaces)
+                    .unwrap_or(*building);
+                if base == "factory" {
+                    return rank >= 1
+                        && self.science_drive_launch_city(g, pid) != Some(cid)
+                        && Self::factory_new_reach(g, pid, cid) == 0;
+                }
+                matches!(
+                    base.as_str(),
+                    "water_mill" | "bank" | "stock_exchange" | "chancery" | "consulate" | "sewer"
+                ) || (amenity_ok
+                    && matches!(
+                        base.as_str(),
+                        "arena"
+                            | "zoo"
+                            | "stadium"
+                            | "ferris_wheel"
+                            | "aquarium"
+                            | "aquatics_center"
+                    ))
+            }
+            Item::District { district, .. } if rank >= 1 => {
+                let family = g.district_family(*district);
+                (family == "entertainment_complex" || family == "water_park") && amenity_ok
+            }
+            Item::Project { project } if rank >= 1 => project == "bread_and_circuses",
+            _ => false,
+        }
+    }
+
     /// The Campus building `cid` would claim, its rank and how long it takes:
     /// `campus-buildings-first`'s pick for an unthreatened city of ours not
     /// due its Granary. `None` with the gene off.
@@ -81,9 +146,10 @@ impl AdvancedAi {
         if self.culture_releases_science_claims(g, pid) {
             return None;
         }
+        let science_drive_open = self.science_drive_campus_building_claim_open();
         if !self.campus_building_claims_the_queue
             && !self.campus_and_library_armed()
-            && !self.science_universities_pass_the_claims
+            && !science_drive_open
         {
             return None;
         }
@@ -94,14 +160,13 @@ impl AdvancedAi {
         {
             return None;
         }
-        // `campus-and-library-before-the-claims`: whether the gene opens this
-        // city. `None` with the gene off.
-        let reach = self.campus_and_library_reach(g, pid, cid, plan);
+        // Whether the Campus and Library rules open this city.
+        let opens = self.campus_and_library_opens(g, pid, cid, plan);
         // A city within one of its housing with a Granary still to build
         // leaves its queue to the Granary claim.
         let granary_first = (city.pop as f64) + 1.0 >= g.city_housing(city)
             && BasicAi::civ_building(g, pid, cid, "granary").is_some();
-        if granary_first && reach.is_none() {
+        if granary_first && !opens {
             return None;
         }
         let item = BasicAi::campus_building_item(g, pid, cid)?;
@@ -117,11 +182,10 @@ impl AdvancedAi {
         });
         // The gene's Library or quick University goes ahead of the Granary
         // too; anything else keeps this claim's own rules.
-        let science_first = (reach.is_some() && Self::campus_and_library_building(g, rank, turns))
-            // `science-universities-pass-the-claims`: a Science seat's quick
-            // University. Always false with that gene off.
-            || self.science_university_opens(g, pid, cid, plan, rank, turns);
-        if !science_first && (granary_first || !self.campus_building_claims_the_queue) {
+        let science_first = opens && Self::campus_and_library_building(g, rank, turns);
+        if !science_first
+            && (granary_first || (!self.campus_building_claims_the_queue && !science_drive_open))
+        {
             return None;
         }
         Some((item, rank, turns))
@@ -144,19 +208,6 @@ impl AdvancedAi {
                 .is_some_and(|(building, _, _)| building == *item)
     }
 
-    /// Select the original claim without changing queues. `exclude` supports
-    /// the parallel-job forecast; `None` preserves the original ranking.
-    pub(super) fn campus_building_claim_candidate(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        exclude: Option<u32>,
-    ) -> Option<(u8, f64, u32, Item)> {
-        self.campus_building_claim_pick(g, pid, plan, exclude, false)
-            .map(|(rank, turns, cid, item, _)| (rank, turns, cid, item))
-    }
-
     /// The claim's pick, and the head it passes when
     /// `campus-and-library-before-the-claims` let it pass one the claim's own
     /// rules hold. `science_first_only` keeps to the gene's Library and quick
@@ -169,29 +220,19 @@ impl AdvancedAi {
         exclude: Option<u32>,
         science_first_only: bool,
     ) -> Option<(u8, f64, u32, Item, Option<String>)> {
+        let science_drive_open = self.science_drive_campus_building_claim_open();
         if !self.campus_building_claims_the_queue
             && !self.campus_and_library_armed()
-            && !self.science_universities_pass_the_claims
+            && !science_drive_open
         {
             return None;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
         let mut best: Option<(u8, f64, u32, Item, Option<String>)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             if exclude == Some(cid) {
                 continue;
             }
@@ -199,26 +240,13 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            // `campus-and-library-before-the-claims`: how far the gene reaches
-            // into this city's queue for its Library or quick University.
-            // `None` with the gene off.
-            let reach = self
-                .campus_and_library_reach(g, pid, cid, plan)
-                .filter(|_| Self::campus_and_library_building(g, rank, turns));
-            // `science-universities-pass-the-claims`: a Science seat's quick
-            // University, where the Domination gene does not reach, and beside
-            // it where `science-campus-and-library-pass-the-claims` opens the
-            // Science seat to that gene's rules, so both pass lists apply.
-            // `None` with that gene off and on any other target.
-            let science = match reach {
-                Some(_) if !self.science_campus_and_library_pass_the_claims => None,
-                _ => self.science_university_reach(g, pid, cid, plan, rank, turns),
-            };
-            if science_first_only && reach.is_none() && science.is_none() {
+            // Whether the Campus and Library rules open this city's queue for
+            // its Library or quick University.
+            let opens = self.campus_and_library_opens(g, pid, cid, plan)
+                && Self::campus_and_library_building(g, rank, turns);
+            if science_first_only && !opens {
                 continue;
             }
-            // `campus-and-library-before-the-claims`: what the gene puts
-            // first here.
             let what = if rank == 0 {
                 ScienceFirstItem::Library
             } else {
@@ -227,42 +255,39 @@ impl AdvancedAi {
             // From four cities the Library passes the floor's Settler while
             // at most half of it is paid; the head test below passes it too.
             if self.early_settler_floor_holds(g, pid, cid, plan)
-                && !reach.is_some_and(|reach| {
-                    g.cities[&cid].queue.first().is_some_and(|item| {
-                        self.campus_and_library_passes(g, pid, cid, plan, item, reach, what)
+                && !(opens
+                    && g.cities[&cid].queue.first().is_some_and(|item| {
+                        self.campus_and_library_passes(g, pid, cid, item, what)
                             .is_some()
-                    })
-                })
+                    }))
             {
                 continue;
             }
             let mut passed = None;
+            let base_gene_round = self.campus_building_claims_the_queue && !science_first_only;
             match g.cities[&cid].queue.first() {
                 Some(item) => {
                     if *item == building {
                         continue;
                     }
+                    let may_defer = (base_gene_round
+                        && Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war))
+                        || self.science_drive_may_defer_filler(g, pid, cid, item, rank);
                     if self.deterrence_unit_holds(g, pid, item)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
                         || self.idle_route_trader_holds(g, pid, cid, plan, item)
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
-                        || self.capped_neighborhood_holds(g, pid, cid, plan, item)
                         || self.producer_zone_claim_holds(g, pid, cid, plan, item)
                         || self.factory_claim_holds(g, pid, cid, plan, item)
                         || self.trade_district_claim_holds(g, pid, cid, plan, item)
                         || Self::queued_wall_breaker(g, item)
-                        || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
+                        || !may_defer
                     {
-                        passed = reach
-                            .and_then(|reach| {
-                                self.campus_and_library_passes(g, pid, cid, plan, item, reach, what)
-                            })
-                            .or_else(|| {
-                                science
-                                    .and_then(|_| self.science_university_passes(g, pid, cid, item))
-                            });
+                        passed = opens
+                            .then(|| self.campus_and_library_passes(g, pid, cid, item, what))
+                            .flatten();
                         if passed.is_none() {
                             continue;
                         }
@@ -294,15 +319,17 @@ impl AdvancedAi {
     /// `campus-and-library-before-the-claims` every city's Library or quick
     /// University besides. Exact no-op with both genes off.
     pub(super) fn claim_campus_building(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let rounds = if self.campus_and_library_armed() || self.science_universities_pass_the_claims
-        {
+        let science_drive_open = self.science_drive_campus_building_claim_open();
+        let rounds = if self.campus_and_library_armed() || science_drive_open {
             g.player_city_ids(pid).len().max(1)
         } else {
             1
         };
         for round in 0..rounds {
-            // This gene's own claim is the first; the rest are the other gene's.
-            let science_first_only = round > 0 || !self.campus_building_claims_the_queue;
+            // This gene's own claim is the first (or every eligible city on a
+            // driving Science seat); the rest are the other gene's.
+            let science_first_only =
+                !science_drive_open && (round > 0 || !self.campus_building_claims_the_queue);
             if !self.claim_one_campus_building(g, pid, plan, science_first_only) {
                 return;
             }
@@ -319,13 +346,9 @@ impl AdvancedAi {
         science_first_only: bool,
     ) -> bool {
         let best = self.campus_building_claim_pick(g, pid, plan, None, science_first_only);
-        let Some((rank, turns, cid, building, passed)) = best else {
+        let Some((_, turns, cid, building, passed)) = best else {
             return false;
         };
-        // `science-universities-pass-the-claims` opened this city, not the
-        // Domination gene: its own journal line.
-        let science = self.campus_and_library_reach(g, pid, cid, plan).is_none()
-            && self.science_university_opens(g, pid, cid, plan, rank, turns);
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
         if g.apply(
@@ -343,10 +366,7 @@ impl AdvancedAi {
             || "an idle queue".to_string(),
             |item| format!("{} (it keeps its progress)", Self::plain_item(&item)),
         );
-        if science && (passed.is_some() || science_first_only) {
-            let passed = passed.unwrap_or(head_text);
-            self.explain_science_university_passes(g, cid, &building, turns, &passed);
-        } else if passed.is_none() && !science_first_only {
+        if passed.is_none() && !science_first_only {
             think!(self.journal(), Cities, Decision,
                    "{name} claims its Campus's {}", Self::plain_item(&building);
                    "campus-building-claims-the-queue: {turns:.1} turns, ahead of {head_text}");

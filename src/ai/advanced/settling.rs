@@ -222,6 +222,7 @@ impl WalkMoveTable {
 /// `TileGrid`'s strong count) so every repeat scan or walk flood on the same
 /// unchanged board reuses its `settleable_base` bitset and `Arc<[u16]>`
 /// walk-flood results.
+#[derive(Clone)]
 struct CachedWalkFlood {
     start: Pos,
     class: crate::game::TraversalClass,
@@ -244,7 +245,7 @@ pub(super) struct BoardWonderProximity {
     pub(super) wonder_indices: Vec<usize>,
 }
 
-const BOARD_SETTLING_CACHE_CAP: usize = 24;
+const BOARD_SETTLING_CACHE_CAP: usize = 48;
 
 #[inline]
 fn settling_board_cache_audit() -> bool {
@@ -261,6 +262,8 @@ struct SettlingRuleTables {
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_passable_known: Vec<bool>,
     feature_impassable: Vec<bool>,
+    feature_blocks_settle: Vec<bool>,
+    feature_is_wonder_or_adj: Vec<bool>,
 }
 
 impl SettlingRuleTables {
@@ -278,15 +281,49 @@ impl SettlingRuleTables {
             max_f = max_f.max(name.id() as usize);
         }
         let mut feature_impassable = vec![false; max_f + 1];
+        let mut feature_blocks_settle = vec![false; max_f + 1];
+        let mut feature_is_wonder_or_adj = vec![false; max_f + 1];
         for (&name, spec) in &rules.features {
-            feature_impassable[name.id() as usize] = spec.impassable;
+            let id = name.id() as usize;
+            feature_impassable[id] = spec.impassable;
+            feature_blocks_settle[id] = spec.impassable || spec.natural_wonder;
+            let adj = spec.adjacent_yields;
+            let has_adj = adj.food != 0.0
+                || adj.production != 0.0
+                || adj.gold != 0.0
+                || adj.science != 0.0
+                || adj.culture != 0.0
+                || adj.faith != 0.0;
+            feature_is_wonder_or_adj[id] = spec.natural_wonder || has_adj;
         }
         Self {
             rules_ptr: Arc::as_ptr(rules) as usize,
             rules_weak: Arc::downgrade(rules),
             terrain_passable_known,
             feature_impassable,
+            feature_blocks_settle,
+            feature_is_wonder_or_adj,
         }
+    }
+
+    #[inline]
+    fn blocks_settle(&self, fid: usize) -> bool {
+        fid != 0xFFFF
+            && self
+                .feature_blocks_settle
+                .get(fid)
+                .copied()
+                .unwrap_or(false)
+    }
+
+    #[inline]
+    fn is_wonder_or_adj(&self, fid: usize) -> bool {
+        fid != 0xFFFF
+            && self
+                .feature_is_wonder_or_adj
+                .get(fid)
+                .copied()
+                .unwrap_or(false)
     }
 
     #[inline]
@@ -417,18 +454,172 @@ struct BoardSettlingCache {
     rules_ptr: usize,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     grid: crate::world::TileGridWeak,
+    write_chain: u64,
     state_id: u64,
     width: i32,
     height: i32,
     topology: crate::world::Topology,
     has_sphere: bool,
     tile_sigs: Vec<(u64, u64)>,
-    tile_coords: Option<Arc<[(i16, i16)]>>,
     settleable_base: Option<Arc<TileBits>>,
     wonder_proximity: Option<Arc<BoardWonderProximity>>,
-    river_neighbor_mask: Option<Arc<[u8]>>,
-    walk_step_tables: Vec<(crate::game::TraversalClass, u64, Arc<[u8]>)>,
+    river_neighbor_mask: Option<Arc<Vec<u8>>>,
+    walk_step_tables: Vec<(crate::game::TraversalClass, u64, Arc<Vec<u8>>)>,
     walk_floods: Vec<CachedWalkFlood>,
+}
+
+struct BoardSettlingCoordsEntry {
+    slot_ptr: usize,
+    tile_len: usize,
+    coords: Option<Arc<[(i16, i16)]>>,
+}
+
+struct SettlingChangeSet {
+    settleable: [usize; 64],
+    settleable_len: usize,
+    settleable_overflow: bool,
+    river: [usize; 64],
+    river_len: usize,
+    river_overflow: bool,
+    walk: [usize; 64],
+    walk_len: usize,
+    walk_overflow: bool,
+    wonder_changed: bool,
+}
+
+impl Default for SettlingChangeSet {
+    fn default() -> Self {
+        Self {
+            settleable: [0; 64],
+            settleable_len: 0,
+            settleable_overflow: false,
+            river: [0; 64],
+            river_len: 0,
+            river_overflow: false,
+            walk: [0; 64],
+            walk_len: 0,
+            walk_overflow: false,
+            wonder_changed: false,
+        }
+    }
+}
+
+impl SettlingChangeSet {
+    #[inline]
+    fn push_settleable(&mut self, idx: usize) {
+        if !self.settleable_overflow {
+            if self.settleable_len < self.settleable.len() {
+                self.settleable[self.settleable_len] = idx;
+                self.settleable_len += 1;
+            } else {
+                self.settleable_overflow = true;
+            }
+        }
+    }
+
+    #[inline]
+    fn push_river(&mut self, idx: usize) {
+        if !self.river_overflow {
+            if self.river_len < self.river.len() {
+                self.river[self.river_len] = idx;
+                self.river_len += 1;
+            } else {
+                self.river_overflow = true;
+            }
+        }
+    }
+
+    #[inline]
+    fn push_walk(&mut self, idx: usize) {
+        if !self.walk_overflow {
+            if self.walk_len < self.walk.len() {
+                self.walk[self.walk_len] = idx;
+                self.walk_len += 1;
+            } else {
+                self.walk_overflow = true;
+            }
+        }
+    }
+
+    #[inline]
+    fn record_tile_diff(
+        &mut self,
+        idx: usize,
+        old_geo: u64,
+        old_walk: u64,
+        new_geo: u64,
+        new_walk: u64,
+        rtbl: &SettlingRuleTables,
+    ) -> bool {
+        if new_geo != old_geo {
+            let geo_diff = new_geo ^ old_geo;
+            let terrain_changed = (geo_diff & 0xFFFFF) != 0;
+            let old_fid = ((old_geo >> 20) & 0xFFFFF) as usize;
+            let new_fid = ((new_geo >> 20) & 0xFFFFF) as usize;
+            let river_bits_changed = (geo_diff >> 43) != 0;
+            let assumed_changed = ((geo_diff >> 41) & 3) != 0;
+            if terrain_changed || river_bits_changed {
+                self.push_river(idx);
+            }
+            if terrain_changed
+                || (old_fid != new_fid
+                    && (rtbl.is_wonder_or_adj(old_fid) || rtbl.is_wonder_or_adj(new_fid)))
+            {
+                self.wonder_changed = true;
+            }
+            if terrain_changed
+                || assumed_changed
+                || (old_fid != new_fid
+                    && (rtbl.blocks_settle(old_fid) || rtbl.blocks_settle(new_fid)))
+            {
+                self.push_settleable(idx);
+            }
+            self.push_walk(idx);
+            true
+        } else if new_walk != old_walk {
+            self.push_walk(idx);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[inline]
+fn compute_river_mask_for_tile(
+    g: &Game,
+    tiles: &[crate::world::Tile],
+    tables: &crate::game::MovementTables,
+    adj: Option<&[crate::world::NeighborIndices]>,
+    idx: usize,
+) -> u8 {
+    let tile = &tiles[idx];
+    if tile.river_edges == [false; 6] || tables.is_water(tile) {
+        return 0;
+    }
+    let mut mask = 0u8;
+    let fallback_nbs;
+    let nb_slice = match adj {
+        Some(a) => a[idx].as_slice(),
+        None => {
+            fallback_nbs = g.map.neighbor_indices(idx);
+            fallback_nbs.as_slice()
+        }
+    };
+    for (slot_k, &next_idx) in nb_slice.iter().enumerate() {
+        if slot_k >= 8 {
+            break;
+        }
+        let next_tile = &tiles[next_idx as usize];
+        if !tables.is_water(next_tile)
+            && g.map
+                .direction_to(tile.pos, next_tile.pos)
+                .is_some_and(|d| tile.river_edges[d])
+        {
+            mask |= 1u8 << slot_k;
+        }
+    }
+    mask
 }
 
 impl BoardSettlingCache {
@@ -463,6 +654,120 @@ impl BoardSettlingCache {
         })
     }
 
+    fn apply_changes(&mut self, g: &Game, changes: &SettlingChangeSet) {
+        let tiles = g.map.tiles.values().as_slice();
+        if changes.wonder_changed {
+            self.wonder_proximity = None;
+        }
+        if changes.settleable_overflow {
+            self.settleable_base = None;
+        } else if changes.settleable_len > 0 {
+            if let Some(bits_arc) = self.settleable_base.as_mut() {
+                let tables = g.movement_tables();
+                let bits = Arc::make_mut(bits_arc);
+                super::settlement_value::SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+                    for &idx in &changes.settleable[..changes.settleable_len] {
+                        let tile = &tiles[idx];
+                        let ok = !tables.is_water(tile)
+                            && rules_tbl.is_passable(tile)
+                            && tile
+                                .feature
+                                .is_none_or(|feature| !rules_tbl.is_natural_wonder(feature));
+                        if ok {
+                            bits.insert(idx);
+                        } else {
+                            bits.remove(idx);
+                        }
+                    }
+                });
+            }
+        }
+        if changes.river_overflow {
+            self.river_neighbor_mask = None;
+        } else if changes.river_len > 0 {
+            if let Some(masks_arc) = self.river_neighbor_mask.as_mut() {
+                let tables = g.movement_tables();
+                let adj = g.map.cached_neighbor_indices();
+                let masks = Arc::make_mut(masks_arc);
+                for &idx in &changes.river[..changes.river_len] {
+                    masks[idx] = compute_river_mask_for_tile(g, tiles, tables, adj, idx);
+                    let fallback_nbs;
+                    let nb_slice = match adj {
+                        Some(a) => a[idx].as_slice(),
+                        None => {
+                            fallback_nbs = g.map.neighbor_indices(idx);
+                            fallback_nbs.as_slice()
+                        }
+                    };
+                    for &nb in nb_slice {
+                        let nbi = nb as usize;
+                        masks[nbi] = compute_river_mask_for_tile(g, tiles, tables, adj, nbi);
+                    }
+                }
+            }
+        }
+        if changes.walk_overflow {
+            self.walk_step_tables.clear();
+            self.walk_floods.clear();
+        } else if changes.walk_len > 0 {
+            self.walk_floods.clear();
+            if !self.walk_step_tables.is_empty() {
+                let cur_city_stamp = g.cities.location_stamp();
+                let tables = g.movement_tables();
+                let mut ok = true;
+                WalkMoveTable::with_rules(&g.rules, |move_table| {
+                    if !move_table.all_int {
+                        ok = false;
+                        return;
+                    }
+                    let terrain_step = move_table.terrain_step.as_slice();
+                    let feature_step = move_table.feature_step.as_slice();
+                    self.walk_step_tables.retain_mut(|(class, cs, steps_arc)| {
+                        if *cs != cur_city_stamp {
+                            return false;
+                        }
+                        let steps = Arc::make_mut(steps_arc);
+                        for &idx in &changes.walk[..changes.walk_len] {
+                            let tile = &tiles[idx];
+                            if !g.class_can_enter_index(tables, *class, idx, tile) {
+                                steps[idx] = u8::MAX;
+                                continue;
+                            }
+                            let tid = tile.terrain.id() as usize;
+                            let mut step = if tid < terrain_step.len() {
+                                terrain_step[tid]
+                            } else {
+                                ok = false;
+                                return false;
+                            };
+                            if tile.hills {
+                                step += 1;
+                            }
+                            if let Some(f) = tile.feature {
+                                let fid = f.id() as usize;
+                                if fid < feature_step.len() {
+                                    step += feature_step[fid];
+                                } else {
+                                    ok = false;
+                                    return false;
+                                }
+                            }
+                            if step >= u16::from(u8::MAX) {
+                                ok = false;
+                                return false;
+                            }
+                            steps[idx] = step as u8;
+                        }
+                        true
+                    });
+                });
+                if !ok {
+                    self.walk_step_tables.clear();
+                }
+            }
+        }
+    }
+
     fn try_reconcile_delta(&mut self, g: &Game) -> bool {
         let cur_state_id = g.map.tiles.state_id();
         if cur_state_id == 0 || !self.same_rules_and_shape(g) {
@@ -475,8 +780,7 @@ impl BoardSettlingCache {
             return false;
         }
         let tiles = g.map.tiles.values().as_slice();
-        let mut geo_changed = false;
-        let mut walk_changed = false;
+        let mut changes = SettlingChangeSet::default();
         let ok = SettlingRuleTables::with_rules(&g.rules, |rtbl| {
             for &(_, _, pos_opt) in writes {
                 let Some(idx) = pos_opt.and_then(|p| g.map.tiles.index_of(p)) else {
@@ -484,12 +788,7 @@ impl BoardSettlingCache {
                 };
                 let (new_geo, new_walk) = rtbl.tile_sigs(&tiles[idx]);
                 let (old_geo, old_walk) = self.tile_sigs[idx];
-                if new_geo != old_geo {
-                    geo_changed = true;
-                    walk_changed = true;
-                    self.tile_sigs[idx] = (new_geo, new_walk);
-                } else if new_walk != old_walk {
-                    walk_changed = true;
+                if changes.record_tile_diff(idx, old_geo, old_walk, new_geo, new_walk, rtbl) {
                     self.tile_sigs[idx] = (new_geo, new_walk);
                 }
             }
@@ -499,16 +798,9 @@ impl BoardSettlingCache {
             return false;
         }
         self.grid = g.map.tiles.weak_token();
+        self.write_chain = g.map.tiles.write_chain();
         self.state_id = cur_state_id;
-        if geo_changed {
-            self.settleable_base = None;
-            self.wonder_proximity = None;
-            self.river_neighbor_mask = None;
-        }
-        if walk_changed {
-            self.walk_step_tables.clear();
-            self.walk_floods.clear();
-        }
+        self.apply_changes(g, &changes);
         true
     }
 
@@ -518,36 +810,23 @@ impl BoardSettlingCache {
         self.rules_ptr = Arc::as_ptr(&g.rules) as usize;
         self.rules_weak = Arc::downgrade(&g.rules);
         self.grid = g.map.tiles.weak_token();
+        self.write_chain = g.map.tiles.write_chain();
         self.state_id = g.map.tiles.state_id();
         self.width = g.map.width;
         self.height = g.map.height;
         self.topology = g.map.topology;
         self.has_sphere = g.map.sphere().is_some();
         if keep_shape {
-            let mut geo_changed = false;
-            let mut walk_changed = false;
+            let mut changes = SettlingChangeSet::default();
             SettlingRuleTables::with_rules(&g.rules, |rtbl| {
-                for (slot, tile) in self.tile_sigs.iter_mut().zip(tiles.iter()) {
+                for (idx, (slot, tile)) in self.tile_sigs.iter_mut().zip(tiles.iter()).enumerate() {
                     let (new_geo, new_walk) = rtbl.tile_sigs(tile);
-                    if new_geo != slot.0 {
-                        geo_changed = true;
-                        walk_changed = true;
-                        *slot = (new_geo, new_walk);
-                    } else if new_walk != slot.1 {
-                        walk_changed = true;
+                    if changes.record_tile_diff(idx, slot.0, slot.1, new_geo, new_walk, rtbl) {
                         *slot = (new_geo, new_walk);
                     }
                 }
             });
-            if geo_changed {
-                self.settleable_base = None;
-                self.wonder_proximity = None;
-                self.river_neighbor_mask = None;
-            }
-            if walk_changed {
-                self.walk_step_tables.clear();
-                self.walk_floods.clear();
-            }
+            self.apply_changes(g, &changes);
         } else {
             self.tile_sigs.clear();
             self.tile_sigs.reserve(tiles.len());
@@ -555,7 +834,6 @@ impl BoardSettlingCache {
                 self.tile_sigs
                     .extend(tiles.iter().map(|t| rtbl.tile_sigs(t)));
             });
-            self.tile_coords = None;
             self.settleable_base = None;
             self.wonder_proximity = None;
             self.river_neighbor_mask = None;
@@ -569,13 +847,13 @@ impl BoardSettlingCache {
             rules_ptr: Arc::as_ptr(&g.rules) as usize,
             rules_weak: Arc::downgrade(&g.rules),
             grid: g.map.tiles.weak_token(),
+            write_chain: g.map.tiles.write_chain(),
             state_id: g.map.tiles.state_id(),
             width: g.map.width,
             height: g.map.height,
             topology: g.map.topology,
             has_sphere: g.map.sphere().is_some(),
             tile_sigs: Self::build_tile_sigs(g),
-            tile_coords: None,
             settleable_base: None,
             wonder_proximity: None,
             river_neighbor_mask: None,
@@ -584,27 +862,72 @@ impl BoardSettlingCache {
         }
     }
 
-    fn coords(&mut self, g: &Game) -> Option<Arc<[(i16, i16)]>> {
-        if let Some(c) = self.tile_coords.as_ref() {
-            return Some(Arc::clone(c));
+    fn coords(g: &Game) -> Option<Arc<[(i16, i16)]>> {
+        let slot_ptr = Arc::as_ptr(g.map.tiles.slot_arc()) as usize;
+        let tile_len = g.map.tiles.values().as_slice().len();
+        BOARD_SETTLING_COORDS_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|s| {
+                s.as_ref()
+                    .is_some_and(|e| e.slot_ptr == slot_ptr && e.tile_len == tile_len)
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return slots[0].as_ref().and_then(|e| e.coords.clone());
+            }
+            let tiles = g.map.tiles.values().as_slice();
+            let mut coords = Vec::with_capacity(tiles.len());
+            let mut fits = true;
+            for t in tiles {
+                let (Ok(q), Ok(r)) = (i16::try_from(t.pos.0), i16::try_from(t.pos.1)) else {
+                    fits = false;
+                    break;
+                };
+                coords.push((q, r));
+            }
+            let arc: Option<Arc<[(i16, i16)]>> = fits.then(|| Arc::from(coords));
+            slots.rotate_right(1);
+            slots[0] = Some(BoardSettlingCoordsEntry {
+                slot_ptr,
+                tile_len,
+                coords: arc.clone(),
+            });
+            arc
+        })
+    }
+
+    fn clone_and_reconcile_delta(&self, g: &Game) -> Option<Self> {
+        let cur_state_id = g.map.tiles.state_id();
+        if cur_state_id == 0 || !self.same_rules_and_shape(g) {
+            return None;
         }
-        let tiles = g.map.tiles.values().as_slice();
-        let mut coords = Vec::with_capacity(tiles.len());
-        for t in tiles {
-            let Ok(q) = i16::try_from(t.pos.0) else {
-                return None;
-            };
-            let Ok(r) = i16::try_from(t.pos.1) else {
-                return None;
-            };
-            coords.push((q, r));
+        let writes = g.map.tiles.single_writes_since_state(self.state_id)?;
+        if writes.len() > 256 {
+            return None;
         }
-        let arc: Arc<[(i16, i16)]> = Arc::from(coords);
-        self.tile_coords = Some(Arc::clone(&arc));
-        Some(arc)
+        let mut cloned = Self {
+            rules_ptr: self.rules_ptr,
+            rules_weak: self.rules_weak.clone(),
+            grid: self.grid,
+            write_chain: self.write_chain,
+            state_id: self.state_id,
+            width: self.width,
+            height: self.height,
+            topology: self.topology,
+            has_sphere: self.has_sphere,
+            tile_sigs: self.tile_sigs.clone(),
+            settleable_base: self.settleable_base.clone(),
+            wonder_proximity: self.wonder_proximity.clone(),
+            river_neighbor_mask: self.river_neighbor_mask.clone(),
+            walk_step_tables: self.walk_step_tables.clone(),
+            walk_floods: self.walk_floods.clone(),
+        };
+        cloned.try_reconcile_delta(g).then_some(cloned)
     }
 
     fn with_board<R>(g: &Game, f: impl FnOnce(&mut Self) -> R) -> R {
+        let cur_chain = g.map.tiles.write_chain();
         BOARD_SETTLING_CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|cached| cached.matches(g)) {
@@ -613,10 +936,20 @@ impl BoardSettlingCache {
                 }
             } else if let Some(pos) = slots
                 .iter_mut()
-                .position(|cached| cached.try_reconcile_delta(g))
+                .position(|cached| cached.write_chain == cur_chain && cached.try_reconcile_delta(g))
             {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
+                }
+            } else if let Some(forked) = slots
+                .iter()
+                .find_map(|cached| cached.clone_and_reconcile_delta(g))
+            {
+                if slots.len() < BOARD_SETTLING_CACHE_CAP {
+                    slots.insert(0, forked);
+                } else {
+                    slots.rotate_right(1);
+                    slots[0] = forked;
                 }
             } else if slots.len() < BOARD_SETTLING_CACHE_CAP {
                 slots.insert(0, Self::new(g));
@@ -635,6 +968,37 @@ impl BoardSettlingCache {
                         g.turn
                     );
                 }
+                if let Some(ref bits) = slots[0].settleable_base {
+                    let tables = g.movement_tables();
+                    super::settlement_value::SettlementRulesTable::with_rules(
+                        &g.rules,
+                        |rules_tbl| {
+                            for (idx, tile) in tiles.iter().enumerate() {
+                                let expected = !tables.is_water(tile)
+                                    && rules_tbl.is_passable(tile)
+                                    && tile.feature.is_none_or(|f| !rules_tbl.is_natural_wonder(f));
+                                assert_eq!(
+                                    bits.contains(idx),
+                                    expected,
+                                    "CIVVIS_SETTLING_BOARD_CACHE_AUDIT stale settleable_base at {idx} on turn {}",
+                                    g.turn
+                                );
+                            }
+                        },
+                    );
+                }
+                if let Some(ref masks) = slots[0].river_neighbor_mask {
+                    let tables = g.movement_tables();
+                    let adj = g.map.cached_neighbor_indices();
+                    for idx in 0..tiles.len() {
+                        assert_eq!(
+                            masks[idx],
+                            compute_river_mask_for_tile(g, tiles, tables, adj, idx),
+                            "CIVVIS_SETTLING_BOARD_CACHE_AUDIT stale river_neighbor_mask at {idx} on turn {}",
+                            g.turn
+                        );
+                    }
+                }
             }
             f(&mut slots[0])
         })
@@ -645,6 +1009,8 @@ thread_local! {
     static SETTLING_RULE_TABLES: std::cell::RefCell<[Option<SettlingRuleTables>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
     static WALK_MOVE_TABLE: std::cell::RefCell<[Option<WalkMoveTable>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+    static BOARD_SETTLING_COORDS_CACHE: std::cell::RefCell<[Option<BoardSettlingCoordsEntry>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
     static BOARD_SETTLING_CACHE: std::cell::RefCell<Vec<BoardSettlingCache>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -996,7 +1362,7 @@ impl SettlerDecisionCache {
         for city in g.cities.values() {
             if city.owner == pid {
                 own.push((city.pos, city.pop));
-            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+            } else if g.players[city.owner].is_major() {
                 rival_major.push(city.pos);
             }
         }
@@ -1242,9 +1608,6 @@ impl AdvancedAi {
         if enemy_distance < 6 {
             value -= (6 - enemy_distance) as f64 * 6.0;
         }
-        if self.defensible_sites {
-            value += self.defensibility(g, pid, pos);
-        }
         value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
@@ -1266,36 +1629,8 @@ impl AdvancedAi {
         self.live_settler_capture_lessons && self.settlement_safety
     }
 
-    pub(super) fn settler_threat_detour_on(&self) -> bool {
-        self.settler_threat_detour || self.settler_routing_recovery_on()
-    }
-
     pub(super) fn settler_target_hysteresis_on(&self) -> bool {
-        self.settler_target_hysteresis
-            || self.settler_target_hysteresis_2
-            // The deployment bridge's watchdog (`settler-never-idles`) is
-            // the bounded recovery owner.  Keeping this conjunct means a
-            // screen's explicit hysteresis-withholding arm remains a true
-            // ablation even when it enables the broader live universe.
-            || (self.settler_never_idles && self.settler_routing_recovery_on())
-    }
-
-    /// Whether a cached-target failure is intrinsic to the site, rather than
-    /// depending on this Settler's route, its guard, or the visible threat
-    /// frame. Version-2 hysteresis may share only these failures: its memory is
-    /// consulted by every Settler, while safety pricing deliberately depends on
-    /// the mover's support.
-    pub(super) fn settler_target_drop_is_empire_wide(why: &str) -> bool {
-        matches!(
-            why,
-            "the tile left the map"
-                | "water"
-                | "impassable"
-                | "a city within three tiles"
-                | "another empire's ground"
-                | "the host blocked the plot"
-                | "a settler was lost within three tiles"
-        )
+        self.settler_never_idles && self.settler_routing_recovery_on()
     }
 
     /// The first six legal founding rings beside a revealed city-state are not
@@ -1323,10 +1658,10 @@ impl AdvancedAi {
         let mut any = false;
         for city in g.cities.values() {
             if city.owner != pid
-                && explored.contains(&city.pos)
                 && g.players
                     .get(city.owner)
-                    .is_some_and(|player| player.alive && player.is_minor && !player.is_barbarian)
+                    .is_some_and(|player| player.alive && player.is_city_state())
+                && explored.contains(&city.pos)
             {
                 g.map
                     .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER, |pos| {
@@ -1654,17 +1989,12 @@ impl AdvancedAi {
         let mut own_cids_stack = [0u32; 32];
         let mut own_cids_len = 0usize;
         let mut own_cids_overflow = false;
-        for city in g.cities.values() {
-            if city.owner == pid {
-                if own_cids_len < own_cids_stack.len() {
-                    own_cids_stack[own_cids_len] = city.id;
-                    own_cids_len += 1;
-                } else {
-                    own_cids_overflow = true;
-                    break;
-                }
-            }
-        }
+        g.cities.with_ids_for_owner(pid, |ids| {
+            let take = ids.len().min(own_cids_stack.len());
+            own_cids_stack[..take].copy_from_slice(&ids[..take]);
+            own_cids_len = take;
+            own_cids_overflow = ids.len() > own_cids_stack.len();
+        });
         let own_cids = &own_cids_stack[..own_cids_len];
         let has_own_city = own_cids_overflow || own_cids_len > 0;
         let is_own_city = |cid: u32| -> bool {
@@ -1673,19 +2003,6 @@ impl AdvancedAi {
             } else {
                 g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             }
-        };
-        let is_eligible_after_base_and_city_excl = |index: usize| -> bool {
-            if city_state_exclusion.contains(index) {
-                return false;
-            }
-            let tile = &tiles[index];
-            (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
-                && tile.owner_city.is_none_or(is_own_city)
-        };
-        let is_eligible_index = |index: usize| -> bool {
-            settleable_base.contains(index)
-                && !city_exclusion.contains(index)
-                && is_eligible_after_base_and_city_excl(index)
         };
         let full_flat_scan = g.map.sphere().is_none()
             && radius >= g.map.width.saturating_add(g.map.height)
@@ -1698,8 +2015,10 @@ impl AdvancedAi {
         if let Some(memo) = kept_prefilter.as_deref_mut() {
             memo.scores.ensure_map(&g.map);
         }
-        if let Some(cache) = prefilter_cache.as_deref_mut() {
-            cache.ensure_map(&g.map);
+        if prefilter_limit.is_some() {
+            if let Some(cache) = prefilter_cache.as_deref_mut() {
+                cache.ensure_map(&g.map);
+            }
         }
         // An existence check without a prefilter reads eligible plots
         // directly in disk order until one qualifies.
@@ -1711,11 +2030,6 @@ impl AdvancedAi {
             && g.observed_leader_types
                 .get(&pid)
                 .is_some_and(|leader| leader == "LEADER_MENELIK");
-        let check_contested = prefilter_limit.is_some()
-            && self.contested_land_first()
-            && !self.base.minor
-            && !self.base.barb
-            && self.contested_land_frame(g, pid).posture;
         let mut prefilter_for_slot = |index: usize, pos: Pos| -> f64 {
             if prefilter_limit.is_none() {
                 return 0.0;
@@ -1726,28 +2040,18 @@ impl AdvancedAi {
             {
                 return cached;
             }
-            // `contested_land_first`: a contested site is never
-            // cut before it is priced. Its credit reads this
-            // turn's fronts and is asked live; the rest is kept.
             let base = match kept_prefilter.as_deref_mut() {
                 Some(memo) => {
                     self.kept_settlement_prefilter_score_indexed(g, pid, index, pos, memo)
                 }
                 None => self.settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
             };
-            // The cheaper shortlist must see the same native
-            // site bonus that the full settlement score reads.
-            let contested = if check_contested {
-                self.contested_land_credit(g, pid, pos)
-            } else {
-                0.0
-            };
             let menelik = if is_menelik {
                 Self::menelik_hill_site_credit(g, pid, pos)
             } else {
                 0.0
             };
-            let score = base + contested + menelik;
+            let score = base + menelik;
             if let Some(cache) = prefilter_cache.as_deref_mut() {
                 cache.insert_slot(&g.map, index, pos, score);
             }
@@ -1796,13 +2100,27 @@ impl AdvancedAi {
                     }
                     let mut min_word = word_count;
                     let mut max_word = 0usize;
+                    let base_words = settleable_base.words();
+                    let city_words = city_exclusion.words();
+                    let cs_words = city_state_exclusion.words();
                     let mut mark_eligible = |index: usize| {
                         let w = index >> 6;
                         let bit = 1u64 << (index & 63);
                         if (words[w] & bit) != 0 {
                             return;
                         }
-                        if is_eligible_index(index) {
+                        if (base_words.get(w).copied().unwrap_or(0) & bit) == 0 {
+                            return;
+                        }
+                        if (city_words.get(w).copied().unwrap_or(0) & bit) != 0
+                            || (cs_words.get(w).copied().unwrap_or(0) & bit) != 0
+                        {
+                            return;
+                        }
+                        let tile = &tiles[index];
+                        if (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
+                            && tile.owner_city.is_none_or(is_own_city)
+                        {
                             words[w] |= bit;
                             if w < min_word {
                                 min_word = w;
@@ -2258,13 +2576,13 @@ impl AdvancedAi {
                         || Self::settler_detour_site_is_surveyed(g, *position))
                     && self.early_settler_site_allowed(g, pid, uid, *position)
                     && !self.settler_site_is_dead(uid, *position)
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(position))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *position)
                     // `settler-keeps-its-named-site`: an unseen plot, or one
                     // a sibling's site already spaces out, is not named.
                     && !self.named_site_is_unkeepable(g, pid, uid, *position)
-                    // `settler-target-floor`: not worth the walk is not a target.
+                    // Not worth the walk is not a target.
                     && self.settler_target_clears_floor(g, from, *position, *value)
             })
             .collect::<Vec<_>>();
@@ -2321,17 +2639,20 @@ impl AdvancedAi {
         // radius is priced by hex distance at one point a step.
         let turn_price = self.settle_sooner_walk_price(g, uid);
         if let Some((_, moves)) = turn_price {
-            let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
-            for (position, value) in candidates.iter_mut() {
-                if opening && Self::capital_can_settle_this_turn(g, uid, from, *position) {
-                    continue;
+            if !candidates.is_empty() {
+                let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
+                for (position, value) in candidates.iter_mut() {
+                    if opening && Self::capital_can_settle_this_turn(g, uid, from, *position) {
+                        continue;
+                    }
+                    let movement_cost = costs
+                        .get(g, *position)
+                        .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
+                    *value -= Self::settle_sooner_walk_cost(turn_price, movement_cost);
                 }
-                let movement_cost = costs
-                    .get(g, *position)
-                    .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
-                *value -= Self::settle_sooner_walk_cost(turn_price, movement_cost);
+                candidates
+                    .sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
             }
-            candidates.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         }
         if !self.settlement_safety {
             return cache.first_reachable_settle_site(g, uid, &candidates);
@@ -2341,8 +2662,7 @@ impl AdvancedAi {
         // Do not name a site that the native march would immediately drop
         // on the same threat picture. Risk in the score alone can still let
         // a rich but exposed site win, particularly beyond this turn's walk.
-        if self.settler_routing_recovery_on() && !self.commitment_patience && !candidates.is_empty()
-        {
+        if self.settler_routing_recovery_on() && !candidates.is_empty() {
             let threats = threats_slot.get_or_insert_with(|| self.site_threats(g, pid, &visible));
             candidates.retain(|(position, _)| {
                 self.settlement_tile_risk_with_threats(
@@ -2408,6 +2728,78 @@ impl AdvancedAi {
                 cache.first_reachable_settle_site(g, uid, &candidates)?
             }
         };
+        if let Some(ranker) = self.city_site_ranker.as_ref() {
+            let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
+            let unit_moves = g.rules.units[g.units[&uid].kind].moves.max(1.0);
+            const RANKER_POOL_CAP: usize = 16;
+            let mut pool: [(Pos, f64); RANKER_POOL_CAP] = [((0, 0), 0.0); RANKER_POOL_CAP];
+            let mut feats = [crate::ai::decision_ranker::CitySiteFeatures {
+                values: [0.0; crate::ai::decision_ranker::FEATURE_COUNT],
+            }; RANKER_POOL_CAP];
+
+            let walk_turns_for = |pos: Pos| -> f64 {
+                if pos == from {
+                    return 0.0;
+                }
+                let move_cost = costs
+                    .get(g, pos)
+                    .unwrap_or_else(|| g.wdist(from, pos) as f64 * unit_moves / 2.0);
+                (move_cost / unit_moves).max(0.0)
+            };
+
+            let expert_heuristic = candidates
+                .iter()
+                .find(|(pos, _)| *pos == preferred.0)
+                .map(|(_, val)| *val)
+                .unwrap_or(preferred.1);
+            pool[0] = preferred;
+            feats[0] = crate::ai::decision_ranker::extract_city_site_features_with_visibility(
+                g,
+                pid,
+                from,
+                preferred.0,
+                walk_turns_for(preferred.0),
+                expert_heuristic,
+                |p| g.sees(&visible, p),
+            );
+            let mut pool_len = 1usize;
+
+            for &(pos, val) in &candidates {
+                if pool_len >= RANKER_POOL_CAP {
+                    break;
+                }
+                if pos == preferred.0 {
+                    continue;
+                }
+                if pos != from && g.route_step(uid, pos, 0).is_none() {
+                    continue;
+                }
+                pool[pool_len] = (pos, val);
+                feats[pool_len] =
+                    crate::ai::decision_ranker::extract_city_site_features_with_visibility(
+                        g,
+                        pid,
+                        from,
+                        pos,
+                        walk_turns_for(pos),
+                        val,
+                        |p| g.sees(&visible, p),
+                    );
+                pool_len += 1;
+            }
+
+            if pool_len >= 2 {
+                let (decisions, overrides) = self.city_site_ranker_stats.get();
+                if let Some(decision) = ranker.rank_candidates(&feats[..pool_len], 0) {
+                    if let Some(override_idx) = decision.override_index {
+                        self.city_site_ranker_stats
+                            .set((decisions + 1, overrides + 1));
+                        return Some(pool[override_idx]);
+                    }
+                    self.city_site_ranker_stats.set((decisions + 1, overrides));
+                }
+            }
+        }
         let paths = cache.paths_for(g, uid);
         // The current-turn-only bonus did not change any orders in 278
         // captured boards. Settlers just leaving a city often have no legal
@@ -2615,11 +3007,7 @@ impl AdvancedAi {
             && g.wdist(from, target) == 1
             && g.units[&uid].linked_to.is_none()
             && g.step_cost_for(uid, from, target) < g.units[&uid].moves_left
-            && g.players
-                .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
-                .nth(2)
-                .is_some()
+            && g.players.iter().filter(|p| p.is_major()).nth(2).is_some()
             && g.can_move(uid, target)
             && !g.in_enemy_zoc(g.units[&uid].owner, target)
             && !Self::frozen_stand(g, target)
@@ -2694,18 +3082,94 @@ impl AdvancedAi {
             let use_int = WalkMoveTable::with_rules(&g.rules, |t| t.all_int);
 
             if use_int {
-                let cached = BoardSettlingCache::with_board(g, |entry| {
-                    entry.walk_floods.iter().find_map(|entry| {
+                let tiles = g.map.tiles.values().as_slice();
+                let n = tiles.len();
+                let tables = g.movement_tables();
+                let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+                let adj = g.map.cached_neighbor_indices();
+                enum WalkFloodLookup {
+                    Hit(Arc<[u16]>),
+                    Tables(Arc<Vec<u8>>, Option<Arc<Vec<u8>>>),
+                }
+                let lookup = BoardSettlingCache::with_board(g, |entry| {
+                    if let Some(slots) = entry.walk_floods.iter().find_map(|entry| {
                         (entry.start == start
                             && entry.class == class
                             && entry.radius == effective_radius
                             && entry.city_stamp == city_stamp)
                             .then(|| Arc::clone(&entry.slots))
-                    })
+                    }) {
+                        return WalkFloodLookup::Hit(slots);
+                    }
+                    let river_mask = if let Some(m) = entry.river_neighbor_mask.as_ref() {
+                        Arc::clone(m)
+                    } else {
+                        let mut masks = vec![0u8; n];
+                        for (idx, mask_slot) in masks.iter_mut().enumerate() {
+                            *mask_slot = compute_river_mask_for_tile(g, tiles, tables, adj, idx);
+                        }
+                        let arc = Arc::new(masks);
+                        entry.river_neighbor_mask = Some(Arc::clone(&arc));
+                        arc
+                    };
+                    let existing = entry.walk_step_tables.iter().find_map(|(c, cs, tbl)| {
+                        (*c == class && *cs == city_stamp).then(|| Arc::clone(tbl))
+                    });
+                    if let Some(tbl) = existing {
+                        return WalkFloodLookup::Tables(river_mask, Some(tbl));
+                    }
+                    let built: Option<Arc<Vec<u8>>> =
+                        WalkMoveTable::with_rules(&g.rules, |move_table| {
+                            let terrain_step = move_table.terrain_step.as_slice();
+                            let feature_step = move_table.feature_step.as_slice();
+                            let mut steps = vec![u8::MAX; n];
+                            for (idx, tile) in tiles.iter().enumerate() {
+                                if !g.class_can_enter_index(tables, class, idx, tile) {
+                                    continue;
+                                }
+                                let tid = tile.terrain.id() as usize;
+                                let mut step = if tid < terrain_step.len() {
+                                    terrain_step[tid]
+                                } else {
+                                    return None;
+                                };
+                                if tile.hills {
+                                    step += 1;
+                                }
+                                if let Some(f) = tile.feature {
+                                    let fid = f.id() as usize;
+                                    if fid < feature_step.len() {
+                                        step += feature_step[fid];
+                                    } else {
+                                        return None;
+                                    }
+                                }
+                                if step >= u16::from(u8::MAX) {
+                                    return None;
+                                }
+                                steps[idx] = step as u8;
+                            }
+                            Some(Arc::new(steps))
+                        });
+                    if let Some(ref tbl) = built {
+                        if entry.walk_step_tables.len() >= 16 {
+                            entry.walk_step_tables.remove(0);
+                        }
+                        entry
+                            .walk_step_tables
+                            .push((class, city_stamp, Arc::clone(tbl)));
+                    }
+                    WalkFloodLookup::Tables(river_mask, built)
                 });
-                if let Some(slots) = cached {
-                    return WalkCosts::from_int(slots);
-                }
+                let (river_mask, step_table_opt) = match lookup {
+                    WalkFloodLookup::Hit(slots) => return WalkCosts::from_int(slots),
+                    WalkFloodLookup::Tables(r, s) => (r, s),
+                };
+                let coords_opt = if unbounded_radius {
+                    None
+                } else {
+                    BoardSettlingCache::coords(g)
+                };
 
                 struct DialFloodScratch {
                     dist: Vec<u16>,
@@ -2729,106 +3193,9 @@ impl AdvancedAi {
                             })
                         };
                 }
-                let tiles = g.map.tiles.values().as_slice();
-                let n = tiles.len();
-                let tables = g.movement_tables();
-                let flat_dist = super::settlement_value::FlatDist::of(&g.map);
-                let adj = g.map.cached_neighbor_indices();
-                let (river_mask, step_table_opt, coords_opt) =
-                    BoardSettlingCache::with_board(g, |entry| {
-                        let coords_opt = if unbounded_radius {
-                            None
-                        } else {
-                            entry.coords(g)
-                        };
-                        let river_mask = if let Some(m) = entry.river_neighbor_mask.as_ref() {
-                            Arc::clone(m)
-                        } else {
-                            let mut masks = vec![0u8; n];
-                            for (idx, tile) in tiles.iter().enumerate() {
-                                if tile.river_edges == [false; 6] || tables.is_water(tile) {
-                                    continue;
-                                }
-                                let mut mask = 0u8;
-                                let fallback_nbs;
-                                let nb_slice = match adj {
-                                    Some(a) => a[idx].as_slice(),
-                                    None => {
-                                        fallback_nbs = g.map.neighbor_indices(idx);
-                                        fallback_nbs.as_slice()
-                                    }
-                                };
-                                for (slot_k, &next_idx) in nb_slice.iter().enumerate() {
-                                    if slot_k >= 8 {
-                                        break;
-                                    }
-                                    let next_tile = &tiles[next_idx as usize];
-                                    if !tables.is_water(next_tile)
-                                        && g.map
-                                            .direction_to(tile.pos, next_tile.pos)
-                                            .is_some_and(|d| tile.river_edges[d])
-                                    {
-                                        mask |= 1u8 << slot_k;
-                                    }
-                                }
-                                masks[idx] = mask;
-                            }
-                            let arc: Arc<[u8]> = Arc::from(masks);
-                            entry.river_neighbor_mask = Some(Arc::clone(&arc));
-                            arc
-                        };
-                        let existing = entry.walk_step_tables.iter().find_map(|(c, cs, tbl)| {
-                            (*c == class && *cs == city_stamp).then(|| Arc::clone(tbl))
-                        });
-                        if let Some(tbl) = existing {
-                            return (river_mask, Some(tbl), coords_opt);
-                        }
-                        let built: Option<Arc<[u8]>> =
-                            WalkMoveTable::with_rules(&g.rules, |move_table| {
-                                let terrain_step = move_table.terrain_step.as_slice();
-                                let feature_step = move_table.feature_step.as_slice();
-                                let mut steps = vec![u8::MAX; n];
-                                for (idx, tile) in tiles.iter().enumerate() {
-                                    if !g.class_can_enter_index(tables, class, idx, tile) {
-                                        continue;
-                                    }
-                                    let tid = tile.terrain.id() as usize;
-                                    let mut step = if tid < terrain_step.len() {
-                                        terrain_step[tid]
-                                    } else {
-                                        return None;
-                                    };
-                                    if tile.hills {
-                                        step += 1;
-                                    }
-                                    if let Some(f) = tile.feature {
-                                        let fid = f.id() as usize;
-                                        if fid < feature_step.len() {
-                                            step += feature_step[fid];
-                                        } else {
-                                            return None;
-                                        }
-                                    }
-                                    if step >= u16::from(u8::MAX) {
-                                        return None;
-                                    }
-                                    steps[idx] = step as u8;
-                                }
-                                Some(Arc::from(steps))
-                            });
-                        if let Some(ref tbl) = built {
-                            if entry.walk_step_tables.len() >= 8 {
-                                entry.walk_step_tables.remove(0);
-                            }
-                            entry
-                                .walk_step_tables
-                                .push((class, city_stamp, Arc::clone(tbl)));
-                        }
-                        (river_mask, built, coords_opt)
-                    });
                 let result: Option<Arc<[u16]>> = step_table_opt.and_then(|step_table| {
-                    let step_slice = step_table.as_ref();
-                    let river_slice = river_mask.as_ref();
+                    let step_slice = step_table.as_slice();
+                    let river_slice = river_mask.as_slice();
                     let coords_slice = coords_opt.as_deref();
                     DIAL_FLOOD_SCRATCH.with(|scell| {
                         let mut scratch = scell.borrow_mut();
@@ -2850,16 +3217,17 @@ impl AdvancedAi {
                         let gen = scratch.gen;
                         scratch.dist[start_idx] = 0;
                         scratch.buckets[0].push(start_idx as u32);
-                        let mut queued = 1usize;
+                        let mut non_empty_mask: u16 = 1;
                         let mut cur_d: u16 = 0;
                         let mut overflow = false;
-                        'dial: while queued > 0 {
-                            while scratch.buckets[(cur_d & 15) as usize].is_empty() {
-                                cur_d = cur_d.wrapping_add(1);
-                            }
+                        'dial: while non_empty_mask != 0 {
+                            let shift = non_empty_mask
+                                .rotate_right(u32::from(cur_d & 15))
+                                .trailing_zeros() as u16;
+                            cur_d = cur_d.wrapping_add(shift);
                             let slot = (cur_d & 15) as usize;
+                            non_empty_mask &= !(1u16 << slot);
                             while let Some(cur_idx_u32) = scratch.buckets[slot].pop() {
-                                queued -= 1;
                                 let cur_idx = cur_idx_u32 as usize;
                                 if scratch.dist[cur_idx] < cur_d {
                                     continue;
@@ -2913,8 +3281,9 @@ impl AdvancedAi {
                                     }
                                     if total < known {
                                         scratch.dist[next_idx_u] = total;
-                                        scratch.buckets[(total & 15) as usize].push(next_idx);
-                                        queued += 1;
+                                        let bslot = (total & 15) as usize;
+                                        scratch.buckets[bslot].push(next_idx);
+                                        non_empty_mask |= 1u16 << bslot;
                                     }
                                 }
                             }
@@ -2928,7 +3297,7 @@ impl AdvancedAi {
                 });
                 if let Some(slots) = result {
                     BoardSettlingCache::with_board(g, |entry| {
-                        if entry.walk_floods.len() >= 16 {
+                        if entry.walk_floods.len() >= 32 {
                             entry.walk_floods.remove(0);
                         }
                         entry.walk_floods.push(CachedWalkFlood {
@@ -3134,6 +3503,24 @@ impl AdvancedAi {
         walk_costs: &mut SettlerWalkCosts,
         cache: &mut SettlerDecisionCache,
     ) -> Option<(Pos, f64)> {
+        if let Some((forced_uid, forced_pos)) = self.forced_settler_target {
+            if forced_uid == uid
+                && g.map.get(forced_pos).is_some_and(|tile| {
+                    !g.rules.is_water(tile)
+                        && g.rules.is_passable(tile)
+                        && !g
+                            .cities
+                            .values()
+                            .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                        && tile
+                            .owner_city
+                            .is_none_or(|cid| g.cities[&cid].owner == pid)
+                        && !g.blocked_city_sites.contains(&forced_pos)
+                })
+            {
+                return Some((forced_pos, self.settle_value(g, pid, forced_pos)));
+            }
+        }
         if let Some(site) = self.wonder_clearance_site(g, pid, uid) {
             return Some((site, self.settle_value(g, pid, site)));
         }
@@ -3252,9 +3639,7 @@ impl AdvancedAi {
         )?;
         // This preference must not discard a speculative voyage in favor of
         // a confirmed plot that would immediately fail the normal forecast.
-        let loyalty = if self.base.loyalty_rate_alarm
-            || self.active_victory_target(g) == Some(VictoryTarget::Science)
-        {
+        let loyalty = if self.active_victory_target(g) == Some(VictoryTarget::Science) {
             self.settle_site_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
         } else {
             self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
@@ -3282,7 +3667,7 @@ impl AdvancedAi {
 
     /// The cached site can remain legal and well-scored while a visible enemy
     /// makes its NEXT route step unsafe. That is a different failure from
-    /// `settler_target_hysteresis`, whose target validation only sees the site
+    /// `settler_target_hysteresis_on`, whose target validation only sees the site
     /// itself. A civilian already stopped in a visible zone of control is the
     /// other concrete route-block shape: `route_step` correctly returns no
     /// path then, but the own unit's stop plus the visible risk is enough to
@@ -3347,7 +3732,7 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> Option<Pos> {
-        if !self.settler_threat_detour_on()
+        if !self.settler_routing_recovery_on()
             || !self.settler_target_has_visible_route_threat(g, pid, uid, target)
         {
             return None;
@@ -3438,25 +3823,6 @@ impl AdvancedAi {
                 }
             }
         }
-        // `detour-keeps-the-site-worth`: the fallback above is the best site
-        // whose approach is SAFE, which is not the same as a site worth the
-        // walk. Refuse one that gives up more of the deferred site's value
-        // than the floor allows; the caller keeps the original target and the
-        // deferral is rolled back below, exactly as a missing alternate is.
-        let fallback = fallback.filter(|candidate| {
-            if !self.detour_keeps_the_site_worth {
-                return true;
-            }
-            let kept = self.settle_value(g, pid, target);
-            // The site being left is one link of the walk, and its worth is
-            // read with today's hostiles on it. The walk standard is the
-            // whole walk: under half the best site this Settler has been
-            // sent to, the alternate is refused too. See
-            // `advanced/settler_walk_standard.rs`.
-            (kept <= 0.0
-                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR)
-                && self.detour_alternate_clears_walk_standard(g, pid, uid, target, *candidate)
-        });
         let Some(fallback) = fallback else {
             match previous {
                 Some(old_until) => {
@@ -3529,10 +3895,6 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&guard) else {
             return;
         };
-        // `amphibious-siege-train-2`: a member of the crossing guards no one.
-        if self.amphibious_locked(guard) {
-            return;
-        }
         let sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
         self.settler_guards.retain(|bound_settler, bound_guard| {
             *bound_settler == settler || *bound_guard != guard
@@ -3854,7 +4216,6 @@ impl AdvancedAi {
                         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                         && unit.linked_to.is_none()
                         && !taken.contains(candidate)
-                        && !self.conquest_unit_committed(g, pid, *candidate)
                         && g.wdist(unit.pos, current) <= SETTLER_ESCORT_SEARCH_RADIUS
                         && !holds_threatened_city(unit.pos)
                         && (!self.settler_guard_holds_on()
@@ -3978,11 +4339,6 @@ impl AdvancedAi {
             let risk = self.settlement_tile_risk(g, pid, Some(uid), current, &visible);
             let guard_pos = g.units[&guard].pos;
             if risk > 0.0 {
-                // See `settler_marches_alone_when_clear`: nothing hostile can
-                // come near the road, so the fallback gives way.
-                if self.settler_marches_alone(g, pid, uid, waited) {
-                    return None;
-                }
                 think!(self.journal(), Expansion, Detail, "Settler falls back toward its guard";
                        "its tile is threatened (risk {risk:.0}) and the guard is {} tiles \
                         away — waiting here is how the last settler was captured",
@@ -4044,12 +4400,6 @@ impl AdvancedAi {
             think!(self.journal(), Expansion, Detail, "Settler stops waiting for its guard";
                    "{waited} turns waited and the guard has not stacked; the third \
                     city cannot wait longer than the opening does");
-            return None;
-        }
-        // See `settler_marches_alone_when_clear`: nothing hostile can come
-        // near the road and this turn's steps are in sight, so the wait gives
-        // way; the guard stays assigned and keeps following.
-        if self.settler_marches_alone(g, pid, uid, waited) {
             return None;
         }
         think!(self.journal(), Expansion, Detail, "Settler waits for its guard";
@@ -4131,8 +4481,7 @@ impl AdvancedAi {
             return verdict;
         }
         let verdict = self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
-            || ((self.exhaustion_loyalty_guard
-                || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            || ((self.active_victory_target(g) == Some(VictoryTarget::Science))
                 && cache.inside_rival_sphere(g, pid, site))
             || cache.unheld_site_revolt_is_some(&self.base, g, pid, site);
         cache.loyalty_verdict_is_some.insert(site, verdict);
@@ -4212,8 +4561,7 @@ impl AdvancedAi {
         // city flipped at t42 in peacetime. The exhaustion search's sieve
         // (`inside_rival_sphere`) already refuses such a plot; the preferred
         // search now asks the same question first.
-        if (self.exhaustion_loyalty_guard
-            || self.active_victory_target(g) == Some(VictoryTarget::Science))
+        if (self.active_victory_target(g) == Some(VictoryTarget::Science))
             && Self::inside_rival_sphere(g, pid, site)
         {
             return Some(
@@ -4288,7 +4636,7 @@ impl AdvancedAi {
     /// `SETTLER_IDLE_PATIENCE` turns. See `advanced/settler_never_idles.rs`.
     fn advanced_settler_step_watched(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let acted = self.advanced_settler_step_inner(g, pid, uid);
-        // `founding-voyage`: a cityless seat's embarked Settler with nowhere to
+        // `founding-voyage-3`: a cityless seat's embarked Settler with nowhere to
         // go sails toward land. See `advanced/maori_founds_from_the_sea.rs`.
         if !acted && self.founding_voyage_step(g, pid, uid) {
             return true;
@@ -4331,13 +4679,6 @@ impl AdvancedAi {
         if self.settler_never_idles {
             self.note_settler_idle(g, uid);
         }
-        // `settler-walk-clock-runs-all-game`: the walk clock ticks here, on
-        // every stepped turn, so the turns the branches below spend retreating,
-        // fleeing or walking to shelter count toward the walk limits. See
-        // `advanced/settler_walk_deadline.rs`.
-        if self.settler_walk_clock_runs_all_game {
-            self.note_settler_walk(g, pid, uid);
-        }
         if self.settle_sooner
             || self.fog_yields_to_a_stranded_settler
             || self.fog_yields_to_a_stranded_settler_2
@@ -4350,7 +4691,7 @@ impl AdvancedAi {
         if let Some(sites) = self.settler_dead_sites.get_mut(&uid) {
             sites.retain(|_, until| *until > g.turn);
         }
-        if self.settler_threat_detour_on() {
+        if self.settler_routing_recovery_on() {
             self.settler_threat_deferrals
                 .retain(|_, until| *until > g.turn);
         }
@@ -4445,9 +4786,7 @@ impl AdvancedAi {
         // the ordinary route-step avoidance policy; this is only the live
         // formationless bridge's emergency survival floor, gated by the
         // standard settlement-safety policy.
-        if self.civilian_out_of_reach
-            || (self.formationless_settler_escort() && self.settlement_safety)
-        {
+        if self.formationless_settler_escort() && self.settlement_safety {
             if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
                 return acted;
             }
@@ -4585,7 +4924,7 @@ impl AdvancedAi {
                         .owner_city
                         .is_none_or(|cid| g.cities[&cid].owner == pid)
                     && !self.settler_site_is_dead(uid, *target)
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(target))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *target)
                     && (*target == current || g.route_step(uid, *target, 0).is_some())
@@ -4597,15 +4936,40 @@ impl AdvancedAi {
                 self.settler_targets.remove(&uid);
             }
             let target = cached.or_else(|| {
+                if let Some((forced_uid, forced_pos)) = self.forced_settler_target {
+                    if forced_uid == uid
+                        && g.map.get(forced_pos).is_some_and(|tile| {
+                            !g.rules.is_water(tile)
+                                && g.rules.is_passable(tile)
+                                && !g
+                                    .cities
+                                    .values()
+                                    .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                                && tile
+                                    .owner_city
+                                    .is_none_or(|cid| g.cities[&cid].owner == pid)
+                                && !g.blocked_city_sites.contains(&forced_pos)
+                        })
+                    {
+                        self.settler_targets.insert(uid, forced_pos);
+                        return Some(forced_pos);
+                    }
+                }
                 let current_value = self.settle_value(g, pid, current);
+                let overrides_before = self.city_site_ranker_stats.get().1;
                 let local = self.best_reachable_settle_site_except(g, pid, uid, 2, avoid);
+                let ranker_overrode = self.city_site_ranker_stats.get().1 > overrides_before;
                 let target = if g.can_found_city(uid) {
-                    Some(
-                        local
-                            .filter(|(_, value)| *value > current_value + 3.0)
-                            .map(|(pos, _)| pos)
-                            .unwrap_or(current),
-                    )
+                    if ranker_overrode {
+                        Some(local.map(|(pos, _)| pos).unwrap_or(current))
+                    } else {
+                        Some(
+                            local
+                                .filter(|(_, value)| *value > current_value + 3.0)
+                                .map(|(pos, _)| pos)
+                                .unwrap_or(current),
+                        )
+                    }
                 } else {
                     local
                         .or_else(|| {
@@ -4626,7 +4990,7 @@ impl AdvancedAi {
                                 .best_reachable_settle_site(g, pid, uid, g.map.width + g.map.height)
                                 .filter(|(pos, _)| {
                                     !self.settler_site_is_dead(uid, *pos)
-                                        && (!self.settler_threat_detour_on()
+                                        && (!self.settler_routing_recovery_on()
                                             || !self.settler_threat_deferrals.contains_key(pos))
                                         && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                                 })
@@ -4810,8 +5174,7 @@ impl AdvancedAi {
             }
             // `commitment_patience`: a threat is a hold, not a drop — the
             // ledger retires the site if the hold outlasts its patience.
-            if self.settler_threat_detour_on()
-                && !self.commitment_patience
+            if self.settler_routing_recovery_on()
                 && self.settler_threat_deferrals.contains_key(&target)
             {
                 return Some("the approach is temporarily deferred for a visible threat");
@@ -4836,7 +5199,6 @@ impl AdvancedAi {
                 return Some("the route's next step is not legal this turn");
             }
             if self.settlement_safety
-                && !self.commitment_patience
                 && self.settler_destination_over_risk_limit(g, pid, uid, target, &visible)
             {
                 return Some("step risk above the limit");
@@ -4872,9 +5234,8 @@ impl AdvancedAi {
         // Either guard also owns safe exhaustion below, so `BasicAi` cannot
         // immediately reselect a site this controller just retired.
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        let loyalty_guard_active =
-            self.base.loyalty_rate_alarm || self.frontier_loyalty || science_targeted;
-        // See `settler_target_hysteresis`: a cached site the validation just
+        let loyalty_guard_active = self.frontier_loyalty || science_targeted;
+        // See `settler_target_hysteresis_on`: a cached site the validation just
         // dropped stays out of the next picks, so a threat flickering at the
         // edge of sight cannot flip the settler between two sites every frame.
         if self.settler_target_hysteresis_on() && valid_target.is_none() {
@@ -4894,27 +5255,6 @@ impl AdvancedAi {
                             next picks for {SETTLER_TARGET_HYSTERESIS_TURNS} standard turns so a \
                             threat flickering at the edge of sight cannot flip the march every frame";
                            dropped);
-                    // See `settler_target_hysteresis_2`: share only a failure
-                    // that is really the site's. A route, support, or threat
-                    // rejection is local to this Settler; sharing it can make
-                    // every expansion unit discard a route another's guard can
-                    // safely complete.
-                    if self.settler_target_hysteresis_2
-                        && Self::settler_target_drop_is_empire_wide(why)
-                    {
-                        let until = g.turn + g.standard_duration(SETTLER_TARGET_HYSTERESIS_TURNS);
-                        let others: Vec<u32> = g
-                            .player_unit_ids(pid)
-                            .into_iter()
-                            .filter(|other| *other != uid && g.units[other].kind == "settler")
-                            .collect();
-                        for other in others {
-                            self.settler_dead_sites
-                                .entry(other)
-                                .or_default()
-                                .insert(dropped, until);
-                        }
-                    }
                 }
             }
         }
@@ -4923,43 +5263,13 @@ impl AdvancedAi {
         } else {
             avoid
         };
-        // Preserve a colony already under way, but replace a merely cached
-        // home-island target once the overseas gene finds a discovered foreign
-        // landfall and the home landmass has genuinely run short of room.
-        let overseas_target = if self.overseas_settlement
-            && self.early_settler_home(uid).is_none()
-            && !(valid_target == Some(current) && g.can_found_city(uid))
-        {
-            let home_landmass = BasicAi::capital_landmass_bits(g, pid);
-            valid_target
-                .filter(|target| {
-                    !home_landmass.as_ref().is_some_and(|bits| {
-                        g.map
-                            .tiles
-                            .index_of(*target)
-                            .is_some_and(|index| bits.contains(index))
-                    })
-                })
-                .or_else(|| {
-                    home_landmass
-                        .as_ref()
-                        .and_then(|bits| self.overseas_settlement_target(g, pid, uid, avoid, bits))
-                })
-        } else {
-            None
-        };
-        if let Some(target) = overseas_target {
-            self.settler_targets.insert(uid, target);
-            self.settler_stalls.remove(&uid);
-            self.settler_closest.remove(&uid);
-        }
         // ★ One flood per radius and one decision cache for the whole step.
         // Every ranking below — the forecast retries, the local fallback and
         // the never-idles exhaustion target — reads the same unchanged board
         // from the same Settler.
         let mut walk_costs = SettlerWalkCosts::new();
         let mut decision_cache = SettlerDecisionCache::with_visible(Arc::clone(&visible));
-        let mut carried = overseas_target.or(valid_target);
+        let mut carried = valid_target;
         if let Some(site) = carried.and_then(|target| {
             self.revealed_alternative_to_fog(g, pid, uid, target, avoid, &mut decision_cache)
         }) {
@@ -5025,7 +5335,7 @@ impl AdvancedAi {
                 let Some((pos, _)) = candidate else {
                     break None;
                 };
-                let verdict = if self.base.loyalty_rate_alarm || science_targeted {
+                let verdict = if science_targeted {
                     self.settle_site_loyalty_verdict_cached(g, pid, pos, &mut decision_cache)
                 } else {
                     self.settle_site_frontier_loyalty_verdict_cached(
@@ -5123,7 +5433,7 @@ impl AdvancedAi {
                 // See `relaxed_arrival_verdict`: a site the exhaustion search
                 // chose is judged at arrival by the rule that chose it.
                 self.relaxed_arrival_verdict(g, pid, current)
-            } else if self.base.loyalty_rate_alarm || science_targeted {
+            } else if science_targeted {
                 self.settle_site_loyalty_verdict(g, pid, current)
             } else {
                 self.settle_site_frontier_loyalty_verdict(g, pid, current)
@@ -5174,28 +5484,12 @@ impl AdvancedAi {
             // The APPLY still gates the line — see the capital branch: a
             // Decision asserts an applied action, never an intention.
             let worth = self.settle_value(g, pid, current);
-            // `contested_land_first`: read the front before the apply as
-            // well — founding here makes this city our nearest, and the gap
-            // it closed is gone.
-            let contested = self.contested_land_front(g, pid, current);
             let yielded = self.hidden_border_yield_before_founding(g, pid, current);
             let fogged = self.fog_yield_before_founding(g, pid, current);
             let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
             if founded {
                 self.note_hidden_border_founding(current, yielded);
                 self.note_fog_founding(current, fogged);
-                if let Some((front, credit)) = contested {
-                    *g.players[pid]
-                        .counters
-                        .entry("contested_land:founded".to_string())
-                        .or_insert(0) += 1;
-                    think!(self.journal(), Expansion, Detail, "The city claims contested ground";
-                           "{current:?} lies {} tiles from {}'s city at {:?}, worth {credit:.1} \
-                            for the gap it closes",
-                           g.wdist(current, front.their_city),
-                           g.players[front.rival].civ,
-                           front.their_city; current);
-                }
                 think!(self.journal(), Expansion, Decision, "Founding a city at {current:?}";
                        "the site is worth {:.1}; the empire holds {} cities and wants {}",
                        worth,
@@ -5269,7 +5563,7 @@ impl AdvancedAi {
                g.wdist(current, target), self.settle_value(g, pid, target); target);
         // See `civilian_out_of_reach`: the step is refused inside a raider's
         // reach unless the guard walks in too or the city is founded now.
-        let moved = if self.civilian_out_of_reach || self.long_settler_escort_active(uid, target) {
+        let moved = if self.long_settler_escort_active(uid, target) {
             self.settler_step_out_of_reach(g, pid, uid, target)
         } else {
             self.settler_step_toward_safe(g, pid, uid, target)
@@ -5454,41 +5748,6 @@ impl AdvancedAi {
         moved
     }
 
-    /// A stalled fallback must not plant an unsupported outpost in front of a
-    /// known hostile city. Rival city centres in the live export are gated on
-    /// plots the player has revealed, so unlike a full-board scan this uses no
-    /// information the seat has not earned. A city does not move after it has
-    /// been revealed; its last reported owner is refreshed by each revealed
-    /// export, and the current war state decides whether it remains hostile.
-    pub(super) fn live_stalled_settlement_is_unsupported_frontline(
-        &self,
-        g: &Game,
-        pid: usize,
-        here: Pos,
-    ) -> Option<(i32, i32)> {
-        // `loyalty_rate_alarm` is a live-bridge-only flag. Reuse that boundary
-        // because this is another current-board survival repair, rather than
-        // changing an evaluator or tournament Settler fallback.
-        if !self.base.loyalty_rate_alarm {
-            return None;
-        }
-        let friendly_distance = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|city| g.wdist(here, g.cities[&city].pos))
-            .min()?;
-        g.cities
-            .values()
-            .filter(|city| city.owner != pid && g.is_at_war(pid, city.owner))
-            .map(|city| g.wdist(here, city.pos))
-            .filter(|enemy_distance| {
-                *enemy_distance <= STALLED_SETTLEMENT_ENEMY_CITY_REACH
-                    && *enemy_distance < friendly_distance
-            })
-            .min()
-            .map(|enemy_distance| (enemy_distance, friendly_distance))
-    }
-
     /// A city here beats no city, once the settler has given up on reaching a
     /// better one.
     ///
@@ -5546,7 +5805,7 @@ impl AdvancedAi {
         // forecast, plus the always-shipped frontier guard. An explicit
         // Science lane opts into the full verdict as well.
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        let loyalty_verdict = if self.base.loyalty_rate_alarm || science_targeted {
+        let loyalty_verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, here)
         } else {
             self.settle_site_frontier_loyalty_verdict(g, pid, here)
@@ -5555,20 +5814,6 @@ impl AdvancedAi {
             think!(self.journal(), Expansion, Detail,
                    "Settler declines a loyalty-doomed fallback at {here:?}";
                    "{why}; the fallback site is retired rather than founded"; here);
-            self.settler_dead_sites.entry(uid).or_default().insert(
-                here,
-                g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-            );
-            return false;
-        }
-        if let Some((enemy_distance, friendly_distance)) =
-            self.live_stalled_settlement_is_unsupported_frontline(g, pid, here)
-        {
-            think!(self.journal(), Expansion, Detail,
-                   "Settler declines an unsupported frontier at {here:?}";
-                   "a known hostile city is {enemy_distance} tiles away, closer than \
-                    the nearest friendly city at {friendly_distance}; the fallback site \
-                    is retired rather than founded"; here);
             self.settler_dead_sites.entry(uid).or_default().insert(
                 here,
                 g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
@@ -5697,9 +5942,6 @@ impl AdvancedAi {
                    "sharing the tile blocks capture outright"; settler_pos);
             return Some(self.base.fortify_or_stop(g, pid, uid));
         }
-        if let Some(acted) = self.escort_naval_memory_step(g, pid, uid, settler_pos) {
-            return Some(acted);
-        }
         // A guard that cannot close this turn stays a guard: the settler's
         // own bounded patience decides when to stop waiting, and an idle
         // chase still shadows the route. Standing down here would hand the
@@ -5796,7 +6038,6 @@ impl AdvancedAi {
                 && candidate_spec.class == "military"
                 && !matches!(candidate_spec.domain.as_deref(), Some("sea" | "air"))
                 && !holds_threatened_city(candidate.id)
-                && !self.conquest_unit_committed(g, pid, candidate.id)
         };
 
         let mut settlers: Vec<u32> = g
@@ -5976,9 +6217,11 @@ fn settlement_shortlist(ranked: &mut [(Pos, f64)], limit: Option<usize>) -> usiz
     };
     let n = limit.min(ranked.len());
     if n > 0 && n < ranked.len() {
-        ranked.select_nth_unstable_by(n, prefilter_order);
+        ranked.select_nth_unstable_by(n - 1, prefilter_order);
     }
-    ranked[..n].sort_by_shared(prefilter_order);
+    if n > 1 {
+        ranked[..n].sort_unstable_by_shared(prefilter_order);
+    }
     n
 }
 

@@ -14,6 +14,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::key_mix::KeyMix;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
@@ -43,8 +44,6 @@ struct TourismNames {
     hydroelectric_dam: Name,
     modern_civ_tourism_pct: Name,
     tourism_pct: Name,
-    art_museum: Name,
-    archaeological_museum: Name,
 }
 
 impl TourismNames {
@@ -74,11 +73,15 @@ impl TourismNames {
             hydroelectric_dam: crate::name!("hydroelectric_dam"),
             modern_civ_tourism_pct: crate::name!("modern_civ_tourism_pct"),
             tourism_pct: crate::name!("tourism_pct"),
-            art_museum: crate::name!("art_museum"),
-            archaeological_museum: crate::name!("archaeological_museum"),
         })
     }
 }
+
+const BT_HAS_GW_SLOTS: u8 = 1 << 0;
+const BT_GW_NEEDS_DISTRICT: u8 = 1 << 1;
+const BT_MODERN_TOURISM: u8 = 1 << 2;
+const BT_ANY_DIRECT_TOURISM: u8 = 1 << 3;
+const BT_RENEWABLE_POWER: u8 = 1 << 4;
 
 #[derive(Clone, Copy, Default)]
 struct BuildingTourismRow {
@@ -93,9 +96,6 @@ struct BuildingTourismRow {
     geothermal: f64,
     golden_age_faith_pct: f64,
     renewable_power_generated: f64,
-    modern_civ_tourism_pct: f64,
-    any_direct_tourism: bool,
-    has_gw_slots: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -104,6 +104,7 @@ struct ImpTourismRow {
     tourism: f64,
     after_flight: f64,
     faith_after_flight: f64,
+    food_after_flight: f64,
     adjacent_reef: f64,
     power: f64,
     is_national_park: bool,
@@ -111,25 +112,49 @@ struct ImpTourismRow {
     is_seaside_resort: bool,
     is_renewable_gen: bool,
     any_direct_tourism: bool,
+    can_add_culture: bool,
+    is_mine: bool,
 }
 
 pub(crate) struct TourismRuleTables {
+    building_flags: Vec<u8>,
+    building_slot: Vec<u16>,
     buildings: Vec<BuildingTourismRow>,
+    imp_slot: Vec<u16>,
     improvements: Vec<ImpTourismRow>,
-    district_after_flight: Vec<f64>,
-    wonder_tourism: Vec<f64>,
-    wonder_has_gw_slots: Vec<bool>,
+    district_after_flight: Vec<(Name, f64)>,
+    wonder_tourism: Vec<(Name, f64)>,
+    wonder_has_gw_slots: Vec<Name>,
+    gw_host_district_families: Vec<Name>,
+    modern_host_district_families: Vec<Name>,
+    reliquaries_beliefs: Vec<Name>,
     st_basils_pct: f64,
     golden_gate_pct: f64,
 }
 
 impl TourismRuleTables {
+    #[cold]
+    #[inline(never)]
     fn build(rules: &Rules) -> Self {
+        let city_center = crate::name!("city_center");
+        let district_family_of = |mut d: Name| {
+            for _ in 0..rules.districts.len() {
+                let Some(parent) = rules.districts.get_interned(d).and_then(|s| s.replaces) else {
+                    break;
+                };
+                d = parent;
+            }
+            d
+        };
         let mut max_b = 0usize;
         for &b in rules.buildings.keys() {
             max_b = max_b.max(b.id() as usize + 1);
         }
-        let mut buildings = vec![BuildingTourismRow::default(); max_b];
+        let mut building_flags = vec![0u8; max_b];
+        let mut building_slot = vec![u16::MAX; max_b];
+        let mut buildings = Vec::new();
+        let mut gw_host_district_families: Vec<Name> = Vec::new();
+        let mut modern_host_district_families: Vec<Name> = Vec::new();
         for (&b, spec) in &rules.buildings {
             let eff = &spec.effects;
             let tourism = eff.get("tourism").copied().unwrap_or(0.0);
@@ -172,29 +197,66 @@ impl TourismRuleTables {
                 || pop20 != 0.0
                 || coastal_wonder != 0.0
                 || geothermal != 0.0;
-            buildings[b.id() as usize] = BuildingTourismRow {
-                tourism,
-                after_conservation,
-                feature_after_flight,
-                pop10_after_flight,
-                pop20_after_flight,
-                pop10,
-                pop20,
-                coastal_wonder,
-                geothermal,
-                golden_age_faith_pct,
-                renewable_power_generated,
-                modern_civ_tourism_pct,
-                any_direct_tourism,
-                has_gw_slots: !spec.great_work_slots.is_empty(),
-            };
+            let mut flags = 0u8;
+            if !spec.great_work_slots.is_empty() {
+                flags |= BT_HAS_GW_SLOTS;
+                if let Some(d) = spec.district {
+                    if d != city_center {
+                        flags |= BT_GW_NEEDS_DISTRICT;
+                        let fam = district_family_of(d);
+                        if !gw_host_district_families.contains(&fam) {
+                            gw_host_district_families.push(fam);
+                        }
+                    }
+                }
+            }
+            if modern_civ_tourism_pct != 0.0 {
+                flags |= BT_MODERN_TOURISM;
+                if let Some(d) = spec.district {
+                    if d != city_center {
+                        let fam = district_family_of(d);
+                        if !modern_host_district_families.contains(&fam) {
+                            modern_host_district_families.push(fam);
+                        }
+                    }
+                }
+            }
+            if any_direct_tourism {
+                flags |= BT_ANY_DIRECT_TOURISM;
+            }
+            if renewable_power_generated != 0.0 {
+                flags |= BT_RENEWABLE_POWER;
+            }
+            let id = b.id() as usize;
+            building_flags[id] = flags;
+            if any_direct_tourism || renewable_power_generated != 0.0 {
+                if let Ok(slot) = u16::try_from(buildings.len()) {
+                    if slot != u16::MAX {
+                        building_slot[id] = slot;
+                        buildings.push(BuildingTourismRow {
+                            tourism,
+                            after_conservation,
+                            feature_after_flight,
+                            pop10_after_flight,
+                            pop20_after_flight,
+                            pop10,
+                            pop20,
+                            coastal_wonder,
+                            geothermal,
+                            golden_age_faith_pct,
+                            renewable_power_generated,
+                        });
+                    }
+                }
+            }
         }
 
         let mut max_i = 0usize;
         for &imp in rules.improvements.keys() {
             max_i = max_i.max(imp.id() as usize + 1);
         }
-        let mut improvements = vec![ImpTourismRow::default(); max_i];
+        let mut imp_slot = vec![u16::MAX; max_i];
+        let mut improvements = Vec::new();
         for (&imp, spec) in &rules.improvements {
             let eff = &spec.effects;
             let s = imp.as_str();
@@ -205,6 +267,8 @@ impl TourismRuleTables {
                 .get("faith_tourism_after_flight")
                 .copied()
                 .unwrap_or(0.0);
+            // `TOURISMSOURCE_FOOD`: the Kampung, and nothing else.
+            let food_after_flight = eff.get("food_tourism_after_flight").copied().unwrap_or(0.0);
             let adjacent_reef = eff.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
             let power = eff.get("power").copied().unwrap_or(0.0);
             let is_national_park = s == "national_park";
@@ -218,45 +282,78 @@ impl TourismRuleTables {
                 || tourism != 0.0
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
+                || food_after_flight != 0.0
                 || (is_seastead && adjacent_reef != 0.0)
                 || is_national_park;
-            improvements[imp.id() as usize] = ImpTourismRow {
-                appeal_tourism,
-                tourism,
-                after_flight,
-                faith_after_flight,
-                adjacent_reef,
-                power,
-                is_national_park,
-                is_seastead,
-                is_seaside_resort,
-                is_renewable_gen,
-                any_direct_tourism,
-            };
+            let is_mine = s == "mine";
+            let can_add_culture = spec.yields.culture != 0.0
+                || eff.keys().any(|k| k.as_str().contains("culture"))
+                || matches!(s, "sphinx" | "ziggurat" | "great_wall" | "city_park");
+            if any_direct_tourism || power != 0.0 || is_renewable_gen || can_add_culture || is_mine
+            {
+                if let Ok(slot) = u16::try_from(improvements.len()) {
+                    if slot != u16::MAX {
+                        imp_slot[imp.id() as usize] = slot;
+                        improvements.push(ImpTourismRow {
+                            appeal_tourism,
+                            tourism,
+                            after_flight,
+                            faith_after_flight,
+                            food_after_flight,
+                            adjacent_reef,
+                            power,
+                            is_national_park,
+                            is_seastead,
+                            is_seaside_resort,
+                            is_renewable_gen,
+                            any_direct_tourism,
+                            can_add_culture,
+                            is_mine,
+                        });
+                    }
+                }
+            }
         }
 
-        let mut max_d = 0usize;
-        for &d in rules.districts.keys() {
-            max_d = max_d.max(d.id() as usize + 1);
-        }
-        let mut district_after_flight = vec![0.0; max_d];
+        let mut district_after_flight = Vec::new();
         for (&d, spec) in &rules.districts {
-            district_after_flight[d.id() as usize] = spec
+            let v = spec
                 .effects
                 .get("tourism_after_flight")
                 .copied()
                 .unwrap_or(0.0);
+            if v != 0.0 {
+                district_after_flight.push((d, v));
+            }
         }
 
-        let mut max_w = 0usize;
-        for &w in rules.wonders.keys() {
-            max_w = max_w.max(w.id() as usize + 1);
-        }
-        let mut wonder_tourism = vec![0.0; max_w];
-        let mut wonder_has_gw_slots = vec![false; max_w];
+        let mut wonder_tourism = Vec::new();
+        let mut wonder_has_gw_slots = Vec::new();
         for (&w, spec) in &rules.wonders {
-            wonder_tourism[w.id() as usize] = spec.effects.get("tourism").copied().unwrap_or(0.0);
-            wonder_has_gw_slots[w.id() as usize] = !spec.great_work_slots.is_empty();
+            let wt = spec.effects.get("tourism").copied().unwrap_or(0.0);
+            if wt != 0.0 {
+                wonder_tourism.push((w, wt));
+            }
+            if !spec.great_work_slots.is_empty() {
+                wonder_has_gw_slots.push(w);
+            }
+        }
+
+        let mut reliquaries_beliefs = Vec::new();
+        let relic_key = crate::name!("relic_tourism_pct");
+        for map in [
+            &rules.beliefs.founder,
+            &rules.beliefs.follower,
+            &rules.beliefs.enhancer,
+            &rules.beliefs.worship,
+        ] {
+            for (&b, spec) in map {
+                if spec.effects.get_name(relic_key).unwrap_or(0.0) != 0.0
+                    && !reliquaries_beliefs.contains(&b)
+                {
+                    reliquaries_beliefs.push(b);
+                }
+            }
         }
 
         let st_basils_pct = rules
@@ -273,54 +370,69 @@ impl TourismRuleTables {
             .unwrap_or(0.0);
 
         Self {
+            building_flags,
+            building_slot,
             buildings,
+            imp_slot,
             improvements,
             district_after_flight,
             wonder_tourism,
             wonder_has_gw_slots,
+            gw_host_district_families,
+            modern_host_district_families,
+            reliquaries_beliefs,
             st_basils_pct,
             golden_gate_pct,
         }
     }
 
     #[inline]
-    fn building(&self, name: Name) -> BuildingTourismRow {
-        self.buildings
+    fn building_flags(&self, name: Name) -> u8 {
+        self.building_flags
             .get(name.id() as usize)
             .copied()
-            .unwrap_or_default()
+            .unwrap_or(0)
     }
 
     #[inline]
-    fn improvement(&self, name: Name) -> ImpTourismRow {
-        self.improvements
-            .get(name.id() as usize)
-            .copied()
-            .unwrap_or_default()
+    fn building_row(&self, name: Name) -> Option<&BuildingTourismRow> {
+        let slot = *self.building_slot.get(name.id() as usize)?;
+        if slot == u16::MAX {
+            None
+        } else {
+            self.buildings.get(slot as usize)
+        }
+    }
+
+    #[inline]
+    fn improvement_row(&self, name: Name) -> Option<&ImpTourismRow> {
+        let slot = *self.imp_slot.get(name.id() as usize)?;
+        if slot == u16::MAX {
+            None
+        } else {
+            self.improvements.get(slot as usize)
+        }
     }
 
     #[inline]
     fn district_flight(&self, name: Name) -> f64 {
         self.district_after_flight
-            .get(name.id() as usize)
-            .copied()
+            .iter()
+            .find_map(|&(d, v)| (d == name).then_some(v))
             .unwrap_or(0.0)
     }
 
     #[inline]
     fn wonder_base(&self, name: Name) -> f64 {
         self.wonder_tourism
-            .get(name.id() as usize)
-            .copied()
+            .iter()
+            .find_map(|&(w, v)| (w == name).then_some(v))
             .unwrap_or(0.0)
     }
 
     #[inline]
     fn wonder_slots(&self, name: Name) -> bool {
-        self.wonder_has_gw_slots
-            .get(name.id() as usize)
-            .copied()
-            .unwrap_or(false)
+        self.wonder_has_gw_slots.contains(&name)
     }
 }
 
@@ -375,36 +487,87 @@ fn bump_housed_work(housed: &mut BTreeMap<u32, BTreeMap<String, usize>>, city: u
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct GwSlotsBoardKey {
     rules_ptr: usize,
-    tiles_state_id: u64,
     pid: usize,
     palace_cid: u32,
     sig: u64,
+}
+
+impl GwSlotsBoardKey {
+    #[inline]
+    fn tag(self) -> u64 {
+        let h = (self.pid as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ self.sig
+            ^ (u64::from(self.palace_cid) << 17)
+            ^ (self.rules_ptr as u64);
+        if h == 0 {
+            1
+        } else {
+            h
+        }
+    }
 }
 
 struct GwSlotsBoardEntry {
     key: GwSlotsBoardKey,
     rules_weak: std::sync::Weak<Rules>,
     slots: Arc<Vec<(u32, String)>>,
+    /// Precomputed `[relic, music, art_or_religious_art, artifact, writing, any]`
+    /// slot counts for O(1) `can_house_great_works_fast`.
+    slot_counts: [usize; 6],
+    last_use: u32,
+}
+
+#[inline]
+fn count_gw_slot_pools(slots: &[(u32, String)]) -> [usize; 6] {
+    let mut c = [0usize; 6];
+    for (_, slot) in slots {
+        match slot.as_str() {
+            "relic" => c[0] += 1,
+            "music" => c[1] += 1,
+            "art" | "religious_art" => c[2] += 1,
+            "artifact" => c[3] += 1,
+            "writing" => c[4] += 1,
+            "any" => c[5] += 1,
+            _ => {}
+        }
+    }
+    c
 }
 
 struct GwSlotsBoardSet {
-    ways: [Option<GwSlotsBoardEntry>; 2],
-    mru: u8,
+    tags: [u64; 8],
+    ways: [Option<GwSlotsBoardEntry>; 8],
+    clock: u32,
 }
 
 impl GwSlotsBoardSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            tags: [0; 8],
+            ways: [const { None }; 8],
+            clock: 0,
         }
+    }
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct HousedGwBoardKey {
     slots_key: GwSlotsBoardKey,
-    cities_gen: u64,
+    owner_cities_gen: u64,
     counts: [usize; 6],
     legacy_artists: i64,
     tech_bits: u128,
@@ -413,50 +576,56 @@ struct HousedGwBoardKey {
     extra_sig: u64,
 }
 
+impl HousedGwBoardKey {
+    #[inline]
+    fn tag(&self) -> u64 {
+        let h = self.slots_key.tag()
+            ^ self.extra_sig.wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ self.owner_cities_gen.wrapping_mul(0x94D0_49BB_1331_11EB)
+            ^ (self.counts[0] as u64)
+            ^ ((self.counts[5] as u64) << 8);
+        if h == 0 {
+            1
+        } else {
+            h
+        }
+    }
+}
+
 struct HousedGwBoardEntry {
     key: HousedGwBoardKey,
     rules_weak: std::sync::Weak<Rules>,
     housed: Arc<GreatWorksByCity>,
+    last_use: u32,
 }
 
 struct HousedGwBoardSet {
-    ways: [Option<HousedGwBoardEntry>; 2],
-    mru: u8,
+    tags: [u64; 8],
+    ways: [Option<HousedGwBoardEntry>; 8],
+    clock: u32,
 }
 
 impl HousedGwBoardSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            tags: [0; 8],
+            ways: [const { None }; 8],
+            clock: 0,
         }
     }
-}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct HousedGwPiecesBoardKey {
-    housed_key: HousedGwBoardKey,
-    pieces_len: usize,
-    pieces_sig: u64,
-}
-
-struct HousedGwPiecesBoardEntry {
-    key: HousedGwPiecesBoardKey,
-    rules_weak: std::sync::Weak<Rules>,
-    pieces: Arc<GreatWorkPiecesByCity>,
-}
-
-struct HousedGwPiecesBoardSet {
-    ways: [Option<HousedGwPiecesBoardEntry>; 2],
-    mru: u8,
-}
-
-impl HousedGwPiecesBoardSet {
-    const fn empty() -> Self {
-        Self {
-            ways: [None, None],
-            mru: 0,
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
         }
+        self.clock += 1;
+        self.clock
     }
 }
 
@@ -489,19 +658,17 @@ struct GreatWorkScratch {
 
 thread_local! {
     static GW_SCRATCH: RefCell<GreatWorkScratch> = RefCell::new(GreatWorkScratch::default());
-    static GW_SLOTS_BOARD_CACHE: RefCell<[GwSlotsBoardSet; 8]> =
-        const { RefCell::new([const { GwSlotsBoardSet::empty() }; 8]) };
-    static HOUSED_GW_BOARD_CACHE: RefCell<[HousedGwBoardSet; 8]> =
-        const { RefCell::new([const { HousedGwBoardSet::empty() }; 8]) };
-    static HOUSED_GW_PIECES_BOARD_CACHE: RefCell<[HousedGwPiecesBoardSet; 8]> =
-        const { RefCell::new([const { HousedGwPiecesBoardSet::empty() }; 8]) };
+    static GW_SLOTS_BOARD_CACHE: RefCell<[GwSlotsBoardSet; 32]> =
+        const { RefCell::new([const { GwSlotsBoardSet::empty() }; 32]) };
+    static HOUSED_GW_BOARD_CACHE: RefCell<[HousedGwBoardSet; 32]> =
+        const { RefCell::new([const { HousedGwBoardSet::empty() }; 32]) };
 }
 
 impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count()
     }
 
@@ -516,10 +683,8 @@ impl Game {
             || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
-            || self.players[source].is_minor
-            || self.players[source].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[source].is_major()
+            || !self.players[target].is_major()
         {
             return 0;
         }
@@ -621,7 +786,10 @@ impl Game {
             percent += 25.0;
         }
         if self.has_tourism_trade_route(source, target) {
-            percent += 25.0 + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"));
+            percent += 25.0
+                + self.leader_route_tourism_pct(source)
+                + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"))
+                + self.great_person_bonus(source, "great_person:trade_partner_tourism_pct");
         }
         if self.players[source].government != self.players[target].government {
             percent -= self.government_tourism_intolerance(source)
@@ -729,50 +897,69 @@ impl Game {
         {
             return None;
         }
-        let tiles_state_id = self.map.tiles.state_id();
-        if tiles_state_id == 0 {
-            return None;
-        }
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
-        let mut sig = (pid as u64).wrapping_mul(MUL) ^ u64::from(palace_cid);
+        let tiles = self.map.tiles.values().as_slice();
+        let has_any_wonder = self.cities.player_has_any_wonder(pid);
+        let by_table = super::BuildingYieldTable::get(&self.rules);
+        let mut sig = (pid as u64).key_mix()
+            ^ u64::from(palace_cid)
+            ^ ((self.leader_palace_slots(pid) as u64) << 40);
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
-                sig = (sig ^ (cids.len() as u64)).wrapping_mul(MUL);
+                sig = (sig ^ (cids.len() as u64)).key_mix();
                 for &cid in cids {
                     let city = &self.cities[&cid];
                     let flags = u64::from(city.is_capital)
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
-                    sig = (sig ^ (u64::from(cid) << 32) ^ flags).wrapping_mul(MUL);
+                    sig = (sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
                     if !city.buildings.is_empty() {
                         let mut has_gw_building = false;
+                        let mut has_non_cc_gw_building = false;
                         for &b in city.buildings.iter() {
-                            if tables.building(b).has_gw_slots {
+                            let bf = tables.building_flags(b);
+                            if (bf & BT_HAS_GW_SLOTS) != 0 {
                                 has_gw_building = true;
-                                sig = (sig ^ (1u64 << 48) ^ u64::from(b.id())).wrapping_mul(MUL);
+                                has_non_cc_gw_building |= (bf & BT_GW_NEEDS_DISTRICT) != 0;
+                                sig = (sig ^ (1u64 << 48) ^ u64::from(b.id())).key_mix();
                             }
                         }
                         if has_gw_building {
                             if !city.pillaged_buildings.is_empty() {
                                 for &b in city.pillaged_buildings.iter() {
-                                    if tables.building(b).has_gw_slots {
-                                        sig = (sig ^ (2u64 << 48) ^ u64::from(b.id()))
-                                            .wrapping_mul(MUL);
+                                    if (tables.building_flags(b) & BT_HAS_GW_SLOTS) != 0 {
+                                        sig = (sig ^ (2u64 << 48) ^ u64::from(b.id())).key_mix();
                                     }
                                 }
                             }
-                            for (d, pos) in city.districts.iter() {
-                                let pword = ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
-                                sig = (sig ^ (3u64 << 48) ^ u64::from(d.id())).wrapping_mul(MUL);
-                                sig = (sig ^ pword).wrapping_mul(MUL);
+                            if has_non_cc_gw_building && !city.districts.is_empty() {
+                                for (d, pos) in city.districts.iter() {
+                                    let fam = by_table.district_family_of(*d);
+                                    if !tables.gw_host_district_families.contains(&fam) {
+                                        continue;
+                                    }
+                                    let tile_pillaged = u64::from(
+                                        self.map
+                                            .tiles
+                                            .index_of(*pos)
+                                            .is_some_and(|idx| tiles[idx].pillaged),
+                                    );
+                                    let pword =
+                                        ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
+                                    sig = (sig
+                                        ^ (3u64 << 48)
+                                        ^ (tile_pillaged << 56)
+                                        ^ u64::from(d.id()))
+                                    .key_mix();
+                                    sig = (sig ^ pword).key_mix();
+                                }
                             }
                         }
                     }
-                    if !city.wonders.is_empty() {
+                    if has_any_wonder && !city.wonders.is_empty() {
                         for &w in city.wonders.keys() {
                             if tables.wonder_slots(w) {
-                                sig = (sig ^ (4u64 << 48) ^ u64::from(w.id())).wrapping_mul(MUL);
+                                sig = (sig ^ (4u64 << 48) ^ u64::from(w.id())).key_mix();
                             }
                         }
                     }
@@ -782,7 +969,6 @@ impl Game {
         sig ^= sig >> 29;
         Some(GwSlotsBoardKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            tiles_state_id,
             pid,
             palace_cid,
             sig,
@@ -798,6 +984,9 @@ impl Game {
     ) -> Option<HousedGwBoardKey> {
         if (pid == 0 && self.observed_great_work_housing.is_some())
             || self.query_memo.policy_reads_on.get()
+            || Arc::strong_count(&self.rules) <= 1
+            || !self.observed_leader_types.is_empty()
+            || !self.observed_city_palaces.is_empty()
         {
             return None;
         }
@@ -805,21 +994,21 @@ impl Game {
         if !player.attached_modifiers.is_empty() {
             return None;
         }
-        let slots_key = self.gw_slots_board_key(pid)?;
         let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let world_era_modern = self.world_era >= 5;
         let names = TourismNames::get();
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mut extra_sig = (player.policies.len() as u64).wrapping_mul(MUL);
+        let mut extra_sig =
+            ((player.policies.len() as u64) << 1) | u64::from(player.anarchy_turns == 0);
+        extra_sig = extra_sig.key_mix();
         for &pol in &player.policies {
-            extra_sig = (extra_sig ^ u64::from(pol.id())).wrapping_mul(MUL);
+            extra_sig = (extra_sig ^ u64::from(pol.id())).key_mix();
         }
         if let Some(gov) = player.government.as_deref() {
             let mut gh = 0xcbf2_9ce4_8422_2325u64 ^ (gov.len() as u64);
             for &b in gov.as_bytes() {
                 gh = (gh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
-            extra_sig = (extra_sig ^ gh).wrapping_mul(MUL);
+            extra_sig = (extra_sig ^ gh).key_mix();
         }
         if !self.active_congress_effects.is_empty() {
             for eff in &self.active_congress_effects {
@@ -831,62 +1020,146 @@ impl Game {
                     } else {
                         3u64
                     };
-                    let mut th = opt.wrapping_mul(MUL);
+                    let mut th = opt.key_mix();
                     for &b in eff.target.as_bytes() {
                         th = (th ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
                     }
-                    extra_sig = (extra_sig ^ th).wrapping_mul(MUL);
+                    extra_sig = (extra_sig ^ th).key_mix();
                 }
             }
         }
+        let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
+        let tiles = self.map.tiles.values().as_slice();
+        let has_any_wonder = self.cities.player_has_any_wonder(pid);
+        let by_table = super::BuildingYieldTable::get(&self.rules);
         let check_relics = counts[3] > 0 || legacy_artists > 0;
-        if world_era_modern || check_relics {
-            with_tourism_tables(&self.rules, |tables| {
-                self.cities.with_ids_for_owner(pid, |cids| {
-                    for &cid in cids {
-                        let city = &self.cities[&cid];
-                        if world_era_modern && !city.buildings.is_empty() {
-                            let mut has_modern = false;
-                            for &b in city.buildings.iter() {
-                                if tables.building(b).modern_civ_tourism_pct != 0.0 {
-                                    has_modern = true;
-                                    let pill = u64::from(city.pillaged_buildings.contains(&b));
-                                    extra_sig = (extra_sig
-                                        ^ (u64::from(cid) << 32)
-                                        ^ (u64::from(b.id()) << 1)
-                                        ^ pill)
-                                        .wrapping_mul(MUL);
-                                }
+        let mut slots_sig = (pid as u64).key_mix()
+            ^ u64::from(palace_cid)
+            ^ ((self.leader_palace_slots(pid) as u64) << 40);
+        with_tourism_tables(&self.rules, |tables| {
+            let any_reliquaries = check_relics
+                && !tables.reliquaries_beliefs.is_empty()
+                && self.players.iter().any(|p| {
+                    !p.religion_beliefs.is_empty()
+                        && p.religion_beliefs
+                            .iter()
+                            .any(|b| tables.reliquaries_beliefs.contains(b))
+                });
+            self.cities.with_ids_for_owner(pid, |cids| {
+                slots_sig = (slots_sig ^ (cids.len() as u64)).key_mix();
+                for &cid in cids {
+                    let city = &self.cities[&cid];
+                    let flags = u64::from(city.is_capital)
+                        | (u64::from(city.encampment_pillaged) << 1)
+                        | ((city.original_owner as u64) << 8);
+                    slots_sig = (slots_sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
+                    let mut city_has_gw_slot =
+                        cid == palace_cid || (palace_cid == u32::MAX && city.is_capital);
+                    let mut has_modern = false;
+                    if !city.buildings.is_empty() {
+                        let mut has_gw_building = false;
+                        let mut has_non_cc_gw_building = false;
+                        for &b in city.buildings.iter() {
+                            let bf = tables.building_flags(b);
+                            if (bf & BT_HAS_GW_SLOTS) != 0 {
+                                has_gw_building = true;
+                                city_has_gw_slot = true;
+                                has_non_cc_gw_building |= (bf & BT_GW_NEEDS_DISTRICT) != 0;
+                                slots_sig =
+                                    (slots_sig ^ (1u64 << 48) ^ u64::from(b.id())).key_mix();
                             }
-                            if has_modern {
-                                for (d, pos) in city.districts.iter() {
-                                    let pword =
-                                        ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
-                                    extra_sig = (extra_sig ^ (5u64 << 48) ^ u64::from(d.id()))
-                                        .wrapping_mul(MUL);
-                                    extra_sig = (extra_sig ^ pword).wrapping_mul(MUL);
+                            if world_era_modern && (bf & BT_MODERN_TOURISM) != 0 {
+                                has_modern = true;
+                                let pill = u64::from(city.pillaged_buildings.contains(&b));
+                                extra_sig = (extra_sig
+                                    ^ (u64::from(cid) << 32)
+                                    ^ (u64::from(b.id()) << 1)
+                                    ^ pill)
+                                    .key_mix();
+                            }
+                        }
+                        if has_gw_building && !city.pillaged_buildings.is_empty() {
+                            for &b in city.pillaged_buildings.iter() {
+                                if (tables.building_flags(b) & BT_HAS_GW_SLOTS) != 0 {
+                                    slots_sig =
+                                        (slots_sig ^ (2u64 << 48) ^ u64::from(b.id())).key_mix();
                                 }
                             }
                         }
-                        if check_relics {
-                            let has_st_basil =
-                                city.wonders.contains_key(&names.st_basils_cathedral);
-                            let relic_pct =
-                                self.city_religion_belief_effect(city, names.relic_tourism_pct);
-                            extra_sig = (extra_sig
-                                ^ (u64::from(cid) << 32)
-                                ^ u64::from(has_st_basil)
-                                ^ relic_pct.to_bits())
-                            .wrapping_mul(MUL);
+                        if (has_non_cc_gw_building || has_modern) && !city.districts.is_empty() {
+                            for (d, pos) in city.districts.iter() {
+                                let fam = by_table.district_family_of(*d);
+                                let want_gw = has_non_cc_gw_building
+                                    && tables.gw_host_district_families.contains(&fam);
+                                let want_modern = has_modern
+                                    && tables.modern_host_district_families.contains(&fam);
+                                if !want_gw && !want_modern {
+                                    continue;
+                                }
+                                let tile_pillaged = u64::from(
+                                    self.map
+                                        .tiles
+                                        .index_of(*pos)
+                                        .is_some_and(|idx| tiles[idx].pillaged),
+                                );
+                                let pword = ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
+                                if want_gw {
+                                    slots_sig = (slots_sig
+                                        ^ (3u64 << 48)
+                                        ^ (tile_pillaged << 56)
+                                        ^ u64::from(d.id()))
+                                    .key_mix();
+                                    slots_sig = (slots_sig ^ pword).key_mix();
+                                }
+                                if want_modern {
+                                    extra_sig = (extra_sig
+                                        ^ (5u64 << 48)
+                                        ^ (tile_pillaged << 56)
+                                        ^ u64::from(d.id()))
+                                    .key_mix();
+                                    extra_sig = (extra_sig ^ pword).key_mix();
+                                }
+                            }
                         }
                     }
-                });
+                    if has_any_wonder && !city.wonders.is_empty() {
+                        for &w in city.wonders.keys() {
+                            if tables.wonder_slots(w) {
+                                city_has_gw_slot = true;
+                                slots_sig =
+                                    (slots_sig ^ (4u64 << 48) ^ u64::from(w.id())).key_mix();
+                            }
+                        }
+                    }
+                    if check_relics && city_has_gw_slot {
+                        let has_st_basil = has_any_wonder
+                            && !city.wonders.is_empty()
+                            && city.wonders.contains_key(&names.st_basils_cathedral);
+                        let relic_pct = if any_reliquaries {
+                            self.city_religion_belief_effect(city, names.relic_tourism_pct)
+                        } else {
+                            0.0
+                        };
+                        extra_sig = (extra_sig
+                            ^ (u64::from(cid) << 32)
+                            ^ u64::from(has_st_basil)
+                            ^ relic_pct.to_bits())
+                        .key_mix();
+                    }
+                }
             });
-        }
+        });
+        slots_sig ^= slots_sig >> 29;
         extra_sig ^= extra_sig >> 29;
+        let slots_key = GwSlotsBoardKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            pid,
+            palace_cid,
+            sig: slots_sig,
+        };
         Some(HousedGwBoardKey {
             slots_key,
-            cities_gen: self.cities.generation(),
+            owner_cities_gen: self.cities.owner_generation(pid),
             counts,
             legacy_artists,
             tech_bits,
@@ -902,26 +1175,31 @@ impl Game {
         })
     }
 
-    fn great_work_slots_arc(&self, pid: usize) -> Arc<Vec<(u32, String)>> {
+    fn great_work_slots_cached(&self, pid: usize) -> (Arc<Vec<(u32, String)>>, [usize; 6]) {
         if let Some(key) = self.gw_slots_board_key(pid) {
-            let set_idx = (key.pid.wrapping_mul(0x9E37_79B9)
-                ^ (key.tiles_state_id as usize)
-                ^ (key.sig as usize))
-                & 7;
+            let tag = key.tag();
+            let set_idx = (key.pid.wrapping_mul(0x9E37_79B9) ^ (key.sig as usize)) & 31;
             let hit = GW_SLOTS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter().enumerate() {
-                    if let Some(entry) = slot {
+                for w in 0..8 {
+                    if set.tags[w] != tag {
+                        continue;
+                    }
+                    if let Some(entry) = set.ways[w].as_ref() {
                         if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                            set.mru = w as u8;
-                            return Some(Arc::clone(&entry.slots));
+                            let res = (Arc::clone(&entry.slots), entry.slot_counts);
+                            let stamp = set.tick();
+                            if let Some(e) = set.ways[w].as_mut() {
+                                e.last_use = stamp;
+                            }
+                            return Some(res);
                         }
                     }
                 }
                 None
             });
-            if let Some(cached) = hit {
+            if let Some((cached, counts)) = hit {
                 if gw_cache_audit_enabled() {
                     let fresh = self.great_work_slots_uncached(pid);
                     assert_eq!(
@@ -930,23 +1208,52 @@ impl Game {
                         self.turn
                     );
                 }
-                return cached;
+                return (cached, counts);
             }
-            let built = Arc::new(self.great_work_slots_uncached(pid));
+            let raw = self.great_work_slots_uncached(pid);
+            let slot_counts = count_gw_slot_pools(&raw);
+            let built = Arc::new(raw);
             GW_SLOTS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let victim = usize::from(set.mru ^ 1);
+                let mut victim = 0usize;
+                let mut lru_use = u32::MAX;
+                for (w, s) in set.ways.iter().enumerate() {
+                    match s {
+                        None => {
+                            victim = w;
+                            break;
+                        }
+                        Some(e) if e.rules_weak.strong_count() == 0 => {
+                            victim = w;
+                            break;
+                        }
+                        Some(e) if e.last_use < lru_use => {
+                            lru_use = e.last_use;
+                            victim = w;
+                        }
+                        _ => {}
+                    }
+                }
+                let stamp = set.tick();
+                set.tags[victim] = tag;
                 set.ways[victim] = Some(GwSlotsBoardEntry {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     slots: Arc::clone(&built),
+                    slot_counts,
+                    last_use: stamp,
                 });
-                set.mru = victim as u8;
             });
-            return built;
+            return (built, slot_counts);
         }
-        Arc::new(self.great_work_slots_uncached(pid))
+        let raw = self.great_work_slots_uncached(pid);
+        let slot_counts = count_gw_slot_pools(&raw);
+        (Arc::new(raw), slot_counts)
+    }
+
+    fn great_work_slots_arc(&self, pid: usize) -> Arc<Vec<(u32, String)>> {
+        self.great_work_slots_cached(pid).0
     }
 
     /// Borrow a player's memoized Great Work slots without cloning the `Vec` or
@@ -969,30 +1276,28 @@ impl Game {
         debug_assert_eq!(GREAT_WORK_COUNTERS.len(), 6);
         let mut counts = [0usize; 6];
         let mut total = 0usize;
-        let rules = player.counters.rules();
-        if rules.is_empty() {
+        if !player.counters.has_great_work_rules() {
             return (counts, total);
         }
-        for (key, &raw) in rules.range::<str, _>((
-            std::ops::Bound::Included("great_work:art"),
-            std::ops::Bound::Included("great_work:writing"),
-        )) {
-            if raw <= 0 {
-                continue;
-            }
-            let idx = match key.as_str() {
-                "great_work:art" => 0,
-                "great_work:artifact" => 1,
-                "great_work:music" => 2,
-                "great_work:relic" => 3,
-                "great_work:religious_art" => 4,
-                "great_work:writing" => 5,
-                _ => continue,
-            };
-            let count = raw as usize;
-            counts[idx] = count;
-            total += count;
-        }
+        player
+            .counters
+            .for_each_rule_in_range("great_work:", "great_work;", |key, raw| {
+                if raw <= 0 {
+                    return;
+                }
+                let idx = match key {
+                    "great_work:art" => 0,
+                    "great_work:artifact" => 1,
+                    "great_work:music" => 2,
+                    "great_work:relic" => 3,
+                    "great_work:religious_art" => 4,
+                    "great_work:writing" => 5,
+                    _ => return,
+                };
+                let count = raw as usize;
+                counts[idx] = count;
+                total += count;
+            });
         (counts, total)
     }
 
@@ -1041,49 +1346,49 @@ impl Game {
         // Standard placement fills compatible typed slots first (`art` and
         // `religious_art` share one pool), then places overflow into `"any"`
         // slots. Multipliers choose which slot gets a work, never total capacity.
-        self.with_great_work_slots(pid, |slots| {
-            if slots.is_empty() {
-                return false;
-            }
-            let mut s_relic = 0usize;
-            let mut s_music = 0usize;
-            let mut s_art_group = 0usize;
-            let mut s_artifact = 0usize;
-            let mut s_writing = 0usize;
-            let mut s_any = 0usize;
-            for (_, slot) in slots {
-                match slot.as_str() {
-                    "relic" => s_relic += 1,
-                    "music" => s_music += 1,
-                    "art" | "religious_art" => s_art_group += 1,
-                    "artifact" => s_artifact += 1,
-                    "writing" => s_writing += 1,
-                    "any" => s_any += 1,
-                    _ => {}
+        let [s_relic, s_music, s_art_group, s_artifact, s_writing, s_any] =
+            if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
+                if let Some(slots) = guard.as_ref().and_then(|map| map.get(&pid)) {
+                    if slots.is_empty() {
+                        return false;
+                    }
+                    count_gw_slot_pools(slots)
+                } else {
+                    drop(guard);
+                    let (slots, slot_counts) = self.great_work_slots_cached(pid);
+                    if slots.is_empty() {
+                        return false;
+                    }
+                    slot_counts
                 }
-            }
-            let total_housed = |w: [usize; 6], total: usize| {
-                let typed = w[3].min(s_relic)
-                    + w[2].min(s_music)
-                    + (w[0] + w[4]).min(s_art_group)
-                    + w[1].min(s_artifact)
-                    + w[5].min(s_writing);
-                total.min(typed + s_any)
+            } else {
+                let (slots, slot_counts) = self.great_work_slots_cached(pid);
+                if slots.is_empty() {
+                    return false;
+                }
+                slot_counts
             };
-            let before = total_housed(counts, named_total);
-            let mut after_counts = counts;
-            match kind {
-                "art" => after_counts[0] += additional,
-                "artifact" => after_counts[1] += additional,
-                "music" => after_counts[2] += additional,
-                "relic" => after_counts[3] += additional,
-                "religious_art" => after_counts[4] += additional,
-                "writing" => after_counts[5] += additional,
-                _ => {}
-            }
-            let after = total_housed(after_counts, named_total + additional);
-            after == before + additional
-        })
+        let total_housed = |w: [usize; 6], total: usize| {
+            let typed = w[3].min(s_relic)
+                + w[2].min(s_music)
+                + (w[0] + w[4]).min(s_art_group)
+                + w[1].min(s_artifact)
+                + w[5].min(s_writing);
+            total.min(typed + s_any)
+        };
+        let before = total_housed(counts, named_total);
+        let mut after_counts = counts;
+        match kind {
+            "art" => after_counts[0] += additional,
+            "artifact" => after_counts[1] += additional,
+            "music" => after_counts[2] += additional,
+            "relic" => after_counts[3] += additional,
+            "religious_art" => after_counts[4] += additional,
+            "writing" => after_counts[5] += additional,
+            _ => {}
+        }
+        let after = total_housed(after_counts, named_total + additional);
+        after == before + additional
     }
 
     /// Sundiata's native leader modifier adds two Writing slots to each
@@ -1121,6 +1426,10 @@ impl Game {
                                 (*count).max(0) as usize,
                             ));
                         }
+                        slots.extend(std::iter::repeat_n(
+                            (city.id, "any".to_owned()),
+                            self.leader_palace_slots(pid),
+                        ));
                     }
                     // A building with no slots adds nothing however its district
                     // stands, so it is passed over before its district is asked about:
@@ -1129,7 +1438,7 @@ impl Game {
                     if !city.buildings.is_empty() {
                         let has_pillaged = !city.pillaged_buildings.is_empty();
                         for building in city.buildings.iter() {
-                            if !tables.building(*building).has_gw_slots {
+                            if (tables.building_flags(*building) & BT_HAS_GW_SLOTS) == 0 {
                                 continue;
                             }
                             if (has_pillaged && city.pillaged_buildings.contains(building))
@@ -1491,18 +1800,26 @@ impl Game {
                     return empty_housed_works_arc();
                 }
                 if let Some(key) = self.housed_gw_board_key(pid, counts, legacy_artists) {
+                    let tag = key.tag();
                     let set_idx = (key.slots_key.pid.wrapping_mul(0x9E37_79B9)
                         ^ (key.slots_key.sig as usize)
                         ^ (key.extra_sig as usize))
-                        & 7;
+                        & 31;
                     let hit = HOUSED_GW_BOARD_CACHE.with(|cell| {
                         let mut sets = cell.borrow_mut();
                         let set = &mut sets[set_idx];
-                        for (w, slot) in set.ways.iter().enumerate() {
-                            if let Some(entry) = slot {
+                        for w in 0..8 {
+                            if set.tags[w] != tag {
+                                continue;
+                            }
+                            if let Some(entry) = set.ways[w].as_ref() {
                                 if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                                    set.mru = w as u8;
-                                    return Some(Arc::clone(&entry.housed));
+                                    let res = Arc::clone(&entry.housed);
+                                    let stamp = set.tick();
+                                    if let Some(e) = set.ways[w].as_mut() {
+                                        e.last_use = stamp;
+                                    }
+                                    return Some(res);
                                 }
                             }
                         }
@@ -1529,13 +1846,33 @@ impl Game {
                     HOUSED_GW_BOARD_CACHE.with(|cell| {
                         let mut sets = cell.borrow_mut();
                         let set = &mut sets[set_idx];
-                        let victim = usize::from(set.mru ^ 1);
+                        let mut victim = 0usize;
+                        let mut lru_use = u32::MAX;
+                        for (w, s) in set.ways.iter().enumerate() {
+                            match s {
+                                None => {
+                                    victim = w;
+                                    break;
+                                }
+                                Some(e) if e.rules_weak.strong_count() == 0 => {
+                                    victim = w;
+                                    break;
+                                }
+                                Some(e) if e.last_use < lru_use => {
+                                    lru_use = e.last_use;
+                                    victim = w;
+                                }
+                                _ => {}
+                            }
+                        }
+                        let stamp = set.tick();
+                        set.tags[victim] = tag;
                         set.ways[victim] = Some(HousedGwBoardEntry {
                             key,
                             rules_weak: Arc::downgrade(&self.rules),
                             housed: Arc::clone(&built),
+                            last_use: stamp,
                         });
-                        set.mru = victim as u8;
                     });
                     return built;
                 }
@@ -1584,11 +1921,12 @@ impl Game {
     /// source separate is necessary because Enlightenment reduces only these
     /// sources and Cristo Redentor cancels exactly that reduction.
     pub(super) fn religious_tourism_components_per_turn(&self, pid: usize) -> (f64, f64) {
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, "tourism_pct")
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, "tourism_pct")
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         let mut holy_city_tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         for city_id in self
@@ -1676,21 +2014,29 @@ impl Game {
         let mut tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         let housed_works = self.housed_great_works(pid);
-        let housed_pieces = self.housed_great_work_pieces(pid);
         let player = &self.players[pid];
-        let counters = &player.counters;
-        let (campus, industrial) = if counters.is_empty() {
-            (0, 0)
+        let housed_pieces = if !player.great_work_pieces.is_empty() {
+            Some(self.housed_great_work_pieces(pid))
         } else {
+            None
+        };
+        let is_gaul = self.owns_civ_unique(pid, "Gaul");
+        let counters = &player.counters;
+        let (campus, industrial, venue) = if counters.is_empty() {
+            (0, 0, 0)
+        } else {
+            let (games_campus, venue) = self.world_games_tourism(pid);
             (
                 counters
                     .get("great_person:campus_tourism")
                     .copied()
-                    .unwrap_or(0),
+                    .unwrap_or(0)
+                    + games_campus,
                 counters
                     .get("great_person:industrial_zone_tourism")
                     .copied()
                     .unwrap_or(0),
+                venue,
             )
         };
         let has_imp_culture_tourism =
@@ -1699,6 +2045,11 @@ impl Game {
         let has_flight = player.techs.contains(&names.flight);
         let is_golden_or_heroic = matches!(player.age.as_str(), "golden" | "heroic");
         let has_governors = !player.governor_roster.is_empty();
+        // Wish You Were Here in a Golden or Heroic Age:
+        // `COMMEMORATION_TOURISM_GA_NATIONAL_PARKS` 100, and
+        // `COMMEMORATION_TOURISM_GA_WONDERS` ScalingFactor 150 in a city with
+        // an established Governor (`REQUIRES_CITY_HAS_GOVERNOR`).
+        let travel_age = is_golden_or_heroic && player.dedications.contains("wish_you_were_here");
         let renewable_power_tourism = self.empire_wonder_effect(pid, names.renewable_power_tourism);
         let renewable_power_pct_mult = if renewable_power_tourism != 0.0 {
             1.0 + self.empire_wonder_effect(pid, names.renewable_power_pct) / 100.0
@@ -1707,6 +2058,13 @@ impl Game {
         };
         let mut seaside_resort_mult: Option<f64> = None;
         let mut owner_era = None;
+        let mut wonder_factor = None;
+        for site in self.bakuhan_tourism_sites(pid) {
+            Self::add_tourism_source(&mut tourism, &mut by_tile, site, 1.0);
+        }
+        for (site, paid) in self.swan_king_tourism(pid) {
+            Self::add_tourism_source(&mut tourism, &mut by_tile, site, paid);
+        }
         let tiles_slice = self.map.tiles.values().as_slice();
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
@@ -1715,6 +2073,16 @@ impl Game {
                     let city_tourism_start = tourism;
                     if !city.wonders.is_empty() {
                         let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                        // France's 200 and this 150 are factors of one effect.
+                        // Their percentages are added; no logged game has both.
+                        let mut factor =
+                            *wonder_factor.get_or_insert_with(|| self.wonder_tourism_factor(pid));
+                        if travel_age
+                            && has_governors
+                            && self.city_has_established_governor(pid, cid)
+                        {
+                            factor += 0.5;
+                        }
                         for (wonder, position) in &city.wonders {
                             // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
                             // for each personal era past the Wonder's unlock. A capture
@@ -1724,7 +2092,7 @@ impl Game {
                                 &mut tourism,
                                 &mut by_tile,
                                 *position,
-                                2.0 + age as f64,
+                                (2.0 + age as f64) * factor,
                             );
                         }
                     }
@@ -1740,13 +2108,24 @@ impl Game {
                     // Tata and Ibuka grant permanent player modifiers. Their district
                     // type tests track completed holdings, including later builds,
                     // replacements and pillaged districts. Use the actual source tile.
-                    if (campus != 0 || industrial != 0) && !city.districts.is_empty() {
+                    // World Games also checks the building in the district's city.
+                    if (campus != 0 || industrial != 0 || venue != 0) && !city.districts.is_empty()
+                    {
                         for (district, &pos) in city.districts.iter() {
                             let fam = self.district_family(*district);
                             let amount = if fam == names.campus {
                                 campus
                             } else if fam == names.industrial_zone {
                                 industrial
+                            } else if venue != 0
+                                && ((fam == crate::name!("entertainment_complex")
+                                    && city.buildings.contains(&crate::name!("stadium")))
+                                    || (fam == crate::name!("water_park")
+                                        && city
+                                            .buildings
+                                            .contains(&crate::name!("aquatics_center"))))
+                            {
+                                venue
                             } else {
                                 continue;
                             };
@@ -1758,18 +2137,15 @@ impl Game {
                             );
                         }
                     }
-                    if !housed_pieces.is_empty() {
+                    if let Some(housed_pieces) = housed_pieces.as_ref() {
                         if let Some(pieces) = housed_pieces.get(&city.id) {
-                            if pieces.len() >= 3 {
-                                let (_, _, theming_tourism) =
-                                    self.city_theming(pid, city.id, pieces.as_slice());
-                                Self::add_tourism_source(
-                                    &mut tourism,
-                                    &mut by_tile,
-                                    city.pos,
-                                    theming_tourism,
-                                );
-                            }
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                city.pos,
+                                self.great_work_extras(pid, city.id, pieces.as_slice())
+                                    .tourism,
+                            );
                         }
                     }
                     if !housed_works.is_empty() {
@@ -1837,13 +2213,16 @@ impl Game {
                     let mut maybe_film_studio = false;
                     if !city.buildings.is_empty() {
                         for building in &city.buildings {
-                            let brow = tables.building(*building);
-                            if brow.modern_civ_tourism_pct != 0.0 {
+                            let bf = tables.building_flags(*building);
+                            if (bf & BT_MODERN_TOURISM) != 0 {
                                 maybe_film_studio = true;
                             }
-                            if !brow.any_direct_tourism {
+                            if (bf & BT_ANY_DIRECT_TOURISM) == 0 {
                                 continue;
                             }
+                            let Some(brow) = tables.building_row(*building) else {
+                                continue;
+                            };
                             if (has_pillaged && city.pillaged_buildings.contains(building))
                                 || !self.building_district_is_active(city, building)
                             {
@@ -1945,13 +2324,17 @@ impl Game {
                         if tile.pillaged {
                             continue;
                         }
-                        let irow = tables.improvement(improvement);
+                        let Some(irow) = tables.improvement_row(improvement) else {
+                            continue;
+                        };
                         let check_renewable = renewable_power_tourism != 0.0
                             && (irow.power != 0.0 || irow.is_renewable_gen);
-                        if !irow.any_direct_tourism && !check_renewable && !has_imp_culture_tourism
-                        {
+                        let check_culture = has_imp_culture_tourism
+                            && (irow.can_add_culture || (is_gaul && irow.is_mine));
+                        if !irow.any_direct_tourism && !check_renewable && !check_culture {
                             continue;
                         }
+                        let mut cached_imp_yields: Option<(Yields, Yields)> = None;
                         if irow.any_direct_tourism {
                             // Appeal is a walk over the tile's neighbours; most improvements
                             // pay nothing for it, and a zero rate adds nothing whatever the
@@ -1973,14 +2356,17 @@ impl Game {
                             let mut improvement_tourism = irow.tourism + appeal_tourism;
                             if has_flight {
                                 improvement_tourism += irow.after_flight;
-                                if irow.faith_after_flight != 0.0 {
+                                if irow.faith_after_flight != 0.0 || irow.food_after_flight != 0.0 {
                                     let improved = self.player_tile_yields(pid, pos, tile);
                                     let mut bare = *tile;
                                     bare.improvement = None;
                                     let unimproved = self.player_tile_yields(pid, pos, &bare);
+                                    cached_imp_yields = Some((improved, unimproved));
                                     improvement_tourism += (improved.faith - unimproved.faith)
                                         .max(0.0)
-                                        * irow.faith_after_flight;
+                                        * irow.faith_after_flight
+                                        + (improved.food - unimproved.food).max(0.0)
+                                            * irow.food_after_flight;
                                 }
                             }
                             if irow.is_seastead && irow.adjacent_reef != 0.0 {
@@ -2001,10 +2387,17 @@ impl Game {
                                 });
                                 improvement_tourism *= mult;
                             }
+                            let mut pct = 0.0;
                             if has_golden_gate
                                 && (improvement_tourism > 0.0 || irow.is_national_park)
                             {
-                                improvement_tourism *= 1.0 + tables.golden_gate_pct / 100.0;
+                                pct += tables.golden_gate_pct;
+                            }
+                            if travel_age && irow.is_national_park {
+                                pct += 100.0;
+                            }
+                            if pct != 0.0 {
+                                improvement_tourism *= 1.0 + pct / 100.0;
                             }
                             Self::add_tourism_source(
                                 &mut tourism,
@@ -2030,11 +2423,14 @@ impl Game {
                                 );
                             }
                         }
-                        if has_imp_culture_tourism {
-                            let improved = self.player_tile_yields(pid, pos, tile);
-                            let mut bare = *tile;
-                            bare.improvement = None;
-                            let unimproved = self.player_tile_yields(pid, pos, &bare);
+                        if check_culture {
+                            let (improved, unimproved) = cached_imp_yields.unwrap_or_else(|| {
+                                let improved = self.player_tile_yields(pid, pos, tile);
+                                let mut bare = *tile;
+                                bare.improvement = None;
+                                let unimproved = self.player_tile_yields(pid, pos, &bare);
+                                (improved, unimproved)
+                            });
                             Self::add_tourism_source(
                                 &mut tourism,
                                 &mut by_tile,
@@ -2046,7 +2442,12 @@ impl Game {
                     if renewable_power_tourism != 0.0 && !city.buildings.is_empty() {
                         let mut building_renewable_power = 0.0;
                         for building in &city.buildings {
-                            let rp = tables.building(*building).renewable_power_generated;
+                            if (tables.building_flags(*building) & BT_RENEWABLE_POWER) == 0 {
+                                continue;
+                            }
+                            let rp = tables
+                                .building_row(*building)
+                                .map_or(0.0, |r| r.renewable_power_generated);
                             if rp != 0.0
                                 && (!has_pillaged || !city.pillaged_buildings.contains(building))
                                 && self.building_district_is_active(city, building)
@@ -2095,11 +2496,12 @@ impl Game {
                     8.0 * self.city_building_effect(city, names.modern_civ_tourism_pct) / 100.0;
             }
         }
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, names.tourism_pct)
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, names.tourism_pct)
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         if let Some(sources) = by_tile.as_mut() {
             for amount in sources.values_mut() {
                 *amount *= global_multiplier;
@@ -2212,11 +2614,12 @@ impl Game {
             .counters
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
-        self.players[pid].great_work_pieces.push(GreatWorkPiece {
-            kind: kind.to_string(),
-            era,
-            creator: creator.to_string(),
-        });
+        let pieces = &mut self.players[pid].great_work_pieces;
+        let earlier = pieces
+            .iter()
+            .filter(|piece| piece.kind == kind && piece.creator == creator)
+            .count();
+        pieces.push(GreatWorkPiece::new(kind, era, creator, earlier));
     }
 
     /// The pieces each city houses: the counted distribution decides how
@@ -2226,7 +2629,7 @@ impl Game {
         crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
             let player = &self.players[pid];
             if !(pid == 0 && self.observed_great_work_housing.is_some()) {
-                let (counts, named_total) = Self::standard_great_work_counts(player);
+                let (_, named_total) = Self::standard_great_work_counts(player);
                 let legacy_artists = if named_total == 0 {
                     player.gp_claimed.get("artist").copied().unwrap_or(0).max(0)
                 } else {
@@ -2234,75 +2637,6 @@ impl Game {
                 };
                 if named_total == 0 && legacy_artists <= 0 {
                     return empty_housed_pieces_arc();
-                }
-                if let Some(housed_key) = self.housed_gw_board_key(pid, counts, legacy_artists) {
-                    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-                    let mut pieces_sig = (player.great_work_pieces.len() as u64).wrapping_mul(MUL);
-                    for piece in &player.great_work_pieces {
-                        pieces_sig = (pieces_sig ^ (piece.era as u64)).wrapping_mul(MUL);
-                        let mut kh = 0xcbf2_9ce4_8422_2325u64 ^ (piece.kind.len() as u64);
-                        for &b in piece.kind.as_bytes() {
-                            kh = (kh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-                        }
-                        pieces_sig = (pieces_sig ^ kh).wrapping_mul(MUL);
-                        let mut ch = 0xcbf2_9ce4_8422_2325u64 ^ (piece.creator.len() as u64);
-                        for &b in piece.creator.as_bytes() {
-                            ch = (ch ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-                        }
-                        pieces_sig = (pieces_sig ^ ch).wrapping_mul(MUL);
-                    }
-                    pieces_sig ^= pieces_sig >> 29;
-                    let key = HousedGwPiecesBoardKey {
-                        housed_key,
-                        pieces_len: player.great_work_pieces.len(),
-                        pieces_sig,
-                    };
-                    let set_idx = (key.housed_key.slots_key.pid.wrapping_mul(0x9E37_79B9)
-                        ^ (key.pieces_sig as usize)
-                        ^ (key.housed_key.slots_key.sig as usize))
-                        & 7;
-                    let hit = HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
-                        let mut sets = cell.borrow_mut();
-                        let set = &mut sets[set_idx];
-                        for (w, slot) in set.ways.iter().enumerate() {
-                            if let Some(entry) = slot {
-                                if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                                    set.mru = w as u8;
-                                    return Some(Arc::clone(&entry.pieces));
-                                }
-                            }
-                        }
-                        None
-                    });
-                    if let Some(cached) = hit {
-                        if gw_cache_audit_enabled() {
-                            let fresh = self.housed_great_work_pieces_uncached(pid);
-                            assert_eq!(
-                                *cached, fresh,
-                                "CIVVIS_GW_CACHE_AUDIT: stale housed_great_work_pieces for seat {pid} on turn {}",
-                                self.turn
-                            );
-                        }
-                        return cached;
-                    }
-                    let allocation = self.housed_great_work_pieces_uncached(pid);
-                    let built = if allocation.is_empty() {
-                        empty_housed_pieces_arc()
-                    } else {
-                        Arc::new(allocation)
-                    };
-                    HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
-                        let mut sets = cell.borrow_mut();
-                        let set = &mut sets[set_idx];
-                        let victim = usize::from(set.mru ^ 1);
-                        set.ways[victim] = Some(HousedGwPiecesBoardEntry {
-                            key,
-                            rules_weak: Arc::downgrade(&self.rules),
-                            pieces: Arc::clone(&built),
-                        });
-                        set.mru = victim as u8;
-                    });
-                    return built;
                 }
             }
             let allocation = self.housed_great_work_pieces_uncached(pid);
@@ -2386,66 +2720,9 @@ impl Game {
         }
         out
     }
-
-    /// Themed buildings in one city under the shipped predicates - an Art
-    /// Museum wants three works of art from the same era by three different
-    /// artists, an Archaeological Museum three artifacts from one era - and
-    /// the bonus Culture and Tourism the themed trio earns (+100%).
-    pub(super) fn city_theming(
-        &self,
-        pid: usize,
-        cid: u32,
-        pieces: &[GreatWorkPiece],
-    ) -> (usize, f64, f64) {
-        if pieces.len() < 3 {
-            return (0, 0.0, 0.0);
-        }
-        let names = TourismNames::get();
-        let city = &self.cities[&cid];
-        let mut themed = 0;
-        let mut culture = 0.0;
-        let mut tourism = 0.0;
-        if city.buildings.contains(&names.art_museum) {
-            let art: Vec<&GreatWorkPiece> = pieces
-                .iter()
-                .filter(|piece| matches!(piece.kind.as_str(), "art" | "religious_art"))
-                .collect();
-            let eras: BTreeSet<usize> = art.iter().map(|piece| piece.era).collect();
-            for era in eras {
-                let of_era: Vec<&&GreatWorkPiece> =
-                    art.iter().filter(|piece| piece.era == era).collect();
-                let creators: BTreeSet<&str> =
-                    of_era.iter().map(|piece| piece.creator.as_str()).collect();
-                if of_era.len() >= 3 && creators.len() >= 3 {
-                    themed += 1;
-                    culture += 9.0; // three works of art at 3 Culture each
-                    tourism += 3.0 * self.great_work_tourism(pid, "art");
-                    break;
-                }
-            }
-        }
-        if city.buildings.contains(&names.archaeological_museum) {
-            let artifacts: Vec<&GreatWorkPiece> = pieces
-                .iter()
-                .filter(|piece| piece.kind == "artifact")
-                .collect();
-            let eras: BTreeSet<usize> = artifacts.iter().map(|piece| piece.era).collect();
-            for era in eras {
-                let of_era: Vec<&&GreatWorkPiece> =
-                    artifacts.iter().filter(|piece| piece.era == era).collect();
-                let origins: BTreeSet<&str> =
-                    of_era.iter().map(|piece| piece.creator.as_str()).collect();
-                if of_era.len() >= 3 && origins.len() >= 3 {
-                    themed += 1;
-                    culture += 9.0;
-                    tourism += 3.0 * self.great_work_tourism(pid, "artifact");
-                    break;
-                }
-            }
-        }
-        (themed, culture, tourism)
-    }
 }
+
+mod leaders;
 
 #[cfg(test)]
 mod housed_works_tests;

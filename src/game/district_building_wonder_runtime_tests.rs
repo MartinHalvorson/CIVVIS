@@ -487,13 +487,18 @@ fn routes_level_per_tile_and_engineers_lay_railroads() {
         game.map.tiles.get_mut(&b).unwrap().road = level;
         assert!((game.unit_step_cost(warrior, a, b) - expected).abs() < 1e-9);
     }
-    // The destination tile's route sets the step's price.
+    // Stepping across mixed route tiers pays the slower of the two connected
+    // routes (`min(origin.road, tile.road)`), matching Civ VI (`Routes.xml`).
     game.map.tiles.get_mut(&a).unwrap().road = 1;
     game.map.tiles.get_mut(&b).unwrap().road = 5;
-    assert!((game.unit_step_cost(warrior, a, b) - 0.25).abs() < 1e-9);
+    assert!((game.unit_step_cost(warrior, a, b) - 1.0).abs() < 1e-9);
     game.map.tiles.get_mut(&a).unwrap().road = 5;
     game.map.tiles.get_mut(&b).unwrap().road = 1;
     assert!((game.unit_step_cost(warrior, a, b) - 1.0).abs() < 1e-9);
+    game.map.tiles.get_mut(&a).unwrap().road = 3;
+    game.map.tiles.get_mut(&b).unwrap().road = 4;
+    assert!((game.unit_step_cost(warrior, a, b) - 0.75).abs() < 1e-9);
+    assert!((game.unit_step_cost(warrior, b, a) - 0.75).abs() < 1e-9);
 
     // Traders lay the best route their civilization's era allows.
     game.players[0].techs.clear();
@@ -729,18 +734,18 @@ fn foreign_ministry_halves_levies_and_buffs_city_state_units() {
     game.players[0].gold = 100.0;
 
     assert_eq!(game.levy_cost(0, minor), Some(20.0));
-    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 27.0);
+    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 24.0);
     game.do_levy_military(0, minor).unwrap();
     assert_eq!(game.units[&warrior].owner, 0);
     assert_eq!(game.units[&warrior].levied_from, Some(minor));
     assert_eq!(game.players[0].gold, 80.0);
-    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 27.0);
+    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 24.0);
 
     game.turn += STANDARD_DEAL_TURNS;
     game.process_levies(0);
     assert_eq!(game.units[&warrior].owner, minor);
     assert_eq!(game.units[&warrior].levied_from, None);
-    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 27.0);
+    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 24.0);
 
     // Take the Ministry away and the Suzerain's +4 goes with it.
     game.cities
@@ -748,7 +753,7 @@ fn foreign_ministry_halves_levies_and_buffs_city_state_units() {
         .unwrap()
         .buildings
         .retain(|building| building != "foreign_ministry");
-    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 23.0);
+    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 20.0);
 }
 
 #[test]
@@ -1809,11 +1814,23 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .wonders
         .insert(crate::name!("great_bath"), position);
 
+    // The worst flood, made certain to pillage what it reaches.
+    let mut rng = crate::rng::Rng::new(1);
+    std::sync::Arc::make_mut(&mut game.rules)
+        .disasters
+        .get_mut("river_flood")
+        .unwrap()
+        .damage[2] = crate::rules::DisasterDamage {
+        improvement_pillaged: 1.0,
+        district_pillaged: 1.0,
+        building_pillaged: 1.0,
+        ..Default::default()
+    };
     let score_before = game.players[0].era_score;
-    game.resolve_flood(&[position]);
+    game.resolve_flood(&[position], 3, &mut rng);
     assert!(!game.map.tiles[&position].pillaged);
     assert_eq!(game.map.tiles[&position].disaster_faith, 1.0);
-    game.resolve_flood(&[position]);
+    game.resolve_flood(&[position], 3, &mut rng);
     assert_eq!(game.map.tiles[&position].disaster_faith, 2.0);
     assert_eq!(game.players[0].era_score, score_before + 2);
 
@@ -1828,7 +1845,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .unwrap()
         .buildings
         .push(crate::name!("dar_e_mehr"));
-    game.resolve_flood(&[position]);
+    game.resolve_flood(&[position], 3, &mut rng);
     assert!(game.map.tiles[&position].pillaged);
     assert!(!game.cities[&city]
         .pillaged_buildings
@@ -1905,7 +1922,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
     );
     assert!(game.complete_item(0, city, &barrier));
     assert!(!game.map.tiles[&position].pillaged);
-    game.resolve_coastal_flooding();
+    game.apply_climate_phase(2);
     assert!(!game.map.tiles[&position].pillaged);
 
     game.cities
@@ -1913,7 +1930,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
         .unwrap()
         .buildings
         .retain(|building| building != "flood_barrier");
-    game.resolve_coastal_flooding();
+    game.apply_climate_phase(2);
     assert!(game.map.tiles[&position].pillaged);
 }
 
@@ -1999,10 +2016,13 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
     install_district(&mut game, city, position, "industrial_zone");
     game.cities.get_mut(&city).unwrap().buildings =
         vec![crate::name!("factory"), crate::name!("nuclear_power_plant")];
+    game.game_speed = GameSpeed::Standard;
     game.cities.get_mut(&city).unwrap().reactor_age = 10;
     game.process_reactors(0);
     assert_eq!(game.cities[&city].reactor_age, 11);
-    assert_eq!(game.reactor_accident_risk(city), 0.0005);
+    // Eleven turns old: past the 10 of the mildest accident alone, which is
+    // expected once in the game's 120 turns.
+    assert!((game.reactor_accident_risk(city) - 1.0 / 120.0).abs() < 1e-12);
 
     let recommission = Item::Project {
         project: crate::name!("recommission_reactor"),
@@ -2023,8 +2043,8 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
     assert!(game.cities[&city]
         .pillaged_buildings
         .contains(&Name::new("nuclear_power_plant")));
-    assert_eq!(game.cities[&city].pop, 4);
-    assert!(game.map.tiles[&position].fallout_until >= game.turn + 20);
+    assert_eq!(game.cities[&city].pop, 5, "only a meltdown kills citizens");
+    assert_eq!(game.map.tiles[&position].fallout_until, game.turn + 10);
     assert_eq!(
         game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
         Yields::default()
@@ -2034,7 +2054,8 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
         game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
         restored_yields
     );
-    assert_eq!(game.units[&worker].hp, 60);
+    // `UNIT_KILLED_CIVILIAN` 50: the Builder is gone or unharmed.
+    assert!(game.units.get(&worker).is_none_or(|unit| unit.hp == 100));
     assert_eq!(game.players[0].counters["reactor_accident:2"], 1);
 }
 
@@ -2426,4 +2447,133 @@ fn a_native_wartime_concert_offer_keeps_minor_pillaged_and_unit_state_guards() {
     assert!(game
         .apply(0, &Action::PerformConcert { unit: band })
         .is_err());
+}
+
+/// ★ A moderate river flood follows its two `RandomEvent_Damages` rows: it
+/// pillages each building it reaches and leaves the district standing and the
+/// army unhurt. One pillage roll used to take the district with them and
+/// wound every unit 20 HP, whatever the flood's size.
+#[test]
+fn a_moderate_flood_takes_the_buildings_and_spares_the_district_and_the_army() {
+    let (mut game, city, position) = one_city(774_409);
+    game.map.tiles.get_mut(&position).unwrap().feature =
+        Some(crate::name!("grassland_floodplains"));
+    install_district(&mut game, city, position, "holy_site");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    let warrior = game.spawn_unit("warrior", 0, position);
+    let hp = game.units[&warrior].hp;
+    game.resolve_flood(&[position], 1, &mut crate::rng::Rng::new(7));
+    assert!(
+        !game.map.tiles[&position].pillaged,
+        "a moderate flood pillages no district"
+    );
+    assert!(game.cities[&city]
+        .pillaged_buildings
+        .contains(&Name::new("shrine")));
+    assert_eq!(game.units[&warrior].hp, hp, "and wounds no one");
+}
+
+fn finish_wonder(game: &mut Game, city: u32, position: Pos, wonder: &str) {
+    let spec = game.rules.wonders[wonder].clone();
+    game.apply_wonder_completion_effects(0, city, wonder, position, &spec);
+}
+
+fn units_of(game: &Game, kind: &str) -> Vec<Option<String>> {
+    game.units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == kind)
+        .map(|unit| unit.religion.clone())
+        .collect()
+}
+
+#[test]
+fn stonehenge_sends_an_apostle_once_no_prophet_can_be_earned() {
+    // A Prophet still to be earned and no religion to preach: the Prophet alone.
+    let (mut game, city, position) = one_city(774_409);
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(game.players[0].prophet_pending);
+    assert!(units_of(&game, "apostle").is_empty());
+
+    // The city follows somebody's religion: the Prophet, and then an Apostle.
+    let (mut game, city, position) = one_city(774_409);
+    let pressure = &mut game.cities.get_mut(&city).unwrap().pressure;
+    pressure.insert("Adopted Faith".to_string(), 10_000.0);
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(game.players[0].prophet_pending);
+    let adopted = Some("Adopted Faith".to_string());
+    assert_eq!(units_of(&game, "apostle"), [adopted]);
+
+    // A founder earns no second Prophet: an Apostle of the religion founded.
+    let (mut game, city, position) = one_city(774_409);
+    game.players[0].religion = Some("Own Faith".to_string());
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(!game.players[0].prophet_pending);
+    let own = Some("Own Faith".to_string());
+    assert_eq!(units_of(&game, "apostle"), [own]);
+}
+
+#[test]
+fn the_statue_of_liberty_brings_no_settlers() {
+    let (mut game, city, position) = one_city(774_410);
+    let before = units_of(&game, "settler").len();
+    finish_wonder(&mut game, city, position, "statue_of_liberty");
+    assert_eq!(units_of(&game, "settler").len(), before);
+}
+
+#[test]
+fn forts_and_the_wonders_like_them_fortify_whoever_stands_there() {
+    let (mut game, city, position) = one_city(774_411);
+    let center = game.cities[&city].pos;
+    let open_ground = |game: &mut Game| {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.wonder = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+    };
+    let warrior = game.spawn_unit("warrior", 0, center);
+    let stand_on = |game: &mut Game| {
+        game.relocate(warrior, center);
+        game.units.get_mut(&warrior).unwrap().fortify_turns = 0;
+        game.relocate(warrior, position);
+        let turns = game.units[&warrior].fortify_turns;
+        (game.tile_defense_bonus(position), turns)
+    };
+
+    open_ground(&mut game);
+    assert_eq!(stand_on(&mut game), (0.0, 0));
+    for (wonder, defense) in [("alhambra", 4.0), ("mont_st_michel", 6.0), ("petra", 0.0)] {
+        open_ground(&mut game);
+        game.map.tiles.get_mut(&position).unwrap().wonder = Some(Name::new(wonder));
+        let turns = if defense > 0.0 { 2 } else { 0 };
+        assert_eq!(stand_on(&mut game), (defense, turns), "{wonder}");
+    }
+    for improvement in ["fort", "great_wall", "roman_fort"] {
+        open_ground(&mut game);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.improvement = Some(Name::new(improvement));
+        assert_eq!(stand_on(&mut game), (4.0, 2), "{improvement}");
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert_eq!(stand_on(&mut game), (0.0, 0), "pillaged {improvement}");
+    }
+}
+
+#[test]
+fn a_chancery_adds_no_spy_defense_to_its_consulate() {
+    let (mut game, city, position) = one_city(774_412);
+    let center = game.cities[&city].pos;
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let build = |game: &mut Game, building: &str| {
+        let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+        owned.push(Name::new(building));
+        game.spy_defense_level(city, center)
+    };
+    let with_consulate = build(&mut game, "consulate");
+    assert_eq!(build(&mut game, "chancery"), with_consulate);
 }

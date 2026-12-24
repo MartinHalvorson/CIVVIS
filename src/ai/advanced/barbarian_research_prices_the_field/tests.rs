@@ -128,6 +128,9 @@ fn a_camp_guard_and_a_distant_raider_do_not_raise_the_alarm() {
 #[test]
 fn the_research_chooser_takes_the_legal_machinery_step() {
     let (mut g, ai, city, _, raider) = board();
+    // The city's hill keeps it above the raider; its wounded garrison would not.
+    g.map.tiles.get_mut(&(5, 5)).unwrap().hills = true;
+    g.units.get_mut(&raider).unwrap().hp = 60;
     assert!(ai.base.barbarian_tactics_enabled());
     assert!(
         !AdvancedAi::imminent_city_attack(&g, 0, city, &g.player_vision_frame(0)),
@@ -145,7 +148,6 @@ fn the_research_chooser_takes_the_legal_machinery_step() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut off_game = g.clone();
     let mut off = ai.clone();
@@ -171,7 +173,6 @@ fn a_visible_raider_that_cannot_reach_a_city_does_not_preempt_science() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_research(&mut g, 0, &plan);
     assert_ne!(g.players[0].research.as_deref(), Some("machinery"));
@@ -282,7 +283,6 @@ fn a_ready_religious_crossing_waits_only_for_a_direct_raider_threat() {
             threatened_city: None,
             desired_cities: 1,
             assessed_turn: game.turn,
-            rush: false,
         };
         ai.advanced_research(&mut turn, 0, &plan);
         turn.players[0].research.clone()

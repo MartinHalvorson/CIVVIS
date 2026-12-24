@@ -67,7 +67,6 @@ fn conquest(g: &Game, target: Option<u32>) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     }
 }
 
@@ -174,6 +173,8 @@ fn an_infeasible_rival_is_not_a_target() {
     for pos in [at(7, 8), at(5, 8)] {
         spawn(&mut g, "warrior", 0, pos);
     }
+    // A Scout in sight of the fortress: a siege bill reads what is seen.
+    spawn(&mut g, "scout", 0, at(18, 8));
     let ai = on();
     assert!(
         !ai.war_policy_siege_feasible(&g, 0, fortress),
@@ -247,38 +248,6 @@ fn a_declaration_waits_until_staged_strength_meets_the_need() {
     let plan = conquest(&two_fronts, Some(city_of(&two_fronts, 1, at(20, 8))));
     let Some(Err(reason)) = ai.war_policy_declaration(&two_fronts, 0, 1, &plan) else {
         panic!("a second front must hold the declaration");
-    };
-    assert!(reason.contains("another major war"), "{reason}");
-}
-
-/// `board-ignores-the-faith-war`: our own faith war on a third major
-/// holds the board's declaration with the gene off and not with it on.
-#[test]
-fn our_faith_war_does_not_hold_the_board_declaration() {
-    let mut g = flat_board(35, &[at(6, 8), at(20, 8), at(30, 14)]);
-    war(&mut g, 0, 2);
-    let plan = conquest(&g, Some(city_of(&g, 1, at(20, 8))));
-    let mut ai = on();
-    ai.enable_faith_war_is_no_front();
-    ai.faith_war_before_the_flip_war = Some(super::super::faith_war_before_the_flip::FaithWar {
-        rival: 2,
-        opened: 55,
-        spreader_seen: 59,
-    });
-    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
-        panic!("off: the faith war still holds the declaration");
-    };
-    assert!(reason.contains("another major war"), "off: {reason}");
-    ai.enable_board_ignores_the_faith_war();
-    let verdict = ai.war_policy_declaration(&g, 0, 1, &plan);
-    assert!(
-        !matches!(&verdict, Some(Err(reason)) if reason.contains("another major war")),
-        "on: {verdict:?}"
-    );
-    // A war that is not our faith war still holds it.
-    ai.faith_war_before_the_flip_war = None;
-    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
-        panic!("a real second front must hold the declaration");
     };
     assert!(reason.contains("another major war"), "{reason}");
 }
@@ -422,6 +391,8 @@ fn defended_front(seed: u64) -> (Game, AdvancedAi) {
     ] {
         spawn(&mut g, "warrior", 1, pos);
     }
+    // A Scout in sight of their capital: a siege bill reads what is seen.
+    spawn(&mut g, "scout", 0, at(22, 8));
     let mut ai = on();
     let plan = conquest(&g, None);
     ai.rebuild_force_groups(&g, 0, &plan);
@@ -475,31 +446,6 @@ fn peace_is_offered_when_the_tide_is_negative_and_no_siege_is_feasible() {
 }
 
 #[test]
-fn active_one_war_front_owns_its_tide_patience() {
-    let (mut g, mut ai) = defended_front(39);
-    ai.retarget(VictoryTarget::Domination);
-    ai.enable_one_war_at_a_time();
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war.as_ref().map(|front| front.target), Some(1));
-
-    // A small setback cannot cancel the ongoing siege just because
-    // the board's exact strength bill is temporarily out of reach.
-    record_losses(&mut g, 1, 2, 0);
-    g.turn += 1;
-    ai.war_policy_observe(&g, 0);
-    ai.one_war_observe(&g, 0);
-    assert!(!ai.war_policy_siege_against(&g, 0, 1).0);
-    assert_eq!(ai.war_policy.tides[&1].window_net(), -2);
-    assert!(ai.one_war_peace(&g, 0, 1).is_none());
-    assert!(ai.war_policy_peace(&g, 0, 1).is_none());
-
-    // Without the front controller, the board retains its own peace
-    // rule for an infeasible war with a losing tide.
-    ai.disable_one_war_at_a_time();
-    assert!(ai.war_policy_peace(&g, 0, 1).is_some());
-}
-
-#[test]
 fn a_damaged_city_under_active_domination_siege_gets_time_to_finish() {
     let (mut g, mut ai) = defended_front(3_801);
     record_losses(&mut g, 1, 3, 0);
@@ -545,12 +491,18 @@ fn a_damaged_city_under_active_domination_siege_gets_time_to_finish() {
         !ai.peace_offers.contains(&1),
         "recovery must not abandon a recent capital reduction"
     );
+    // The fixture's Scout watches from beside the city; it goes home too,
+    // and the seat keeps what it last saw there, as every turn records it.
+    ai.belief.observe(&g, 0);
+    let scout = *g.player_unit_ids(0).last().unwrap();
     g.units.get_mut(&soldier).unwrap().pos = original;
+    g.units.get_mut(&scout).unwrap().pos = at(4, 9);
     assert!(
         ai.war_policy_peace(&g, 0, 1).is_some(),
         "the army must remain nearby"
     );
     g.units.get_mut(&soldier).unwrap().pos = at(21, 8);
+    g.units.get_mut(&scout).unwrap().pos = at(22, 8);
     g.turn += g.standard_duration(12) + 1;
     ai.sieges.get_mut(&target).unwrap().assessed = g.turn;
     assert!(
@@ -585,53 +537,34 @@ fn a_damaged_city_under_active_domination_siege_gets_time_to_finish() {
     );
 }
 
-/// An urgent Defend row left short for the patience sues for peace
-/// when no siege is feasible, even with the tide even.
+/// `board-ignores-the-faith-war`: our own faith war on a third major
+/// holds the board's declaration with the gene off and not with it on.
 #[test]
-fn an_urgent_defend_row_unserved_for_the_patience_sues_for_peace() {
-    let mut g = flat_board(38, &[at(6, 8), at(24, 8)]);
-    war(&mut g, 0, 1);
-    // Three enemy warriors at the capital and nobody of ours anywhere:
-    // an urgent Defend nobody can serve; their capital held by six.
-    for pos in [at(8, 8), at(7, 9), at(7, 7)] {
-        spawn(&mut g, "warrior", 1, pos);
-    }
-    for pos in [
-        at(25, 8),
-        at(23, 8),
-        at(24, 7),
-        at(24, 9),
-        at(25, 7),
-        at(23, 9),
-    ] {
-        spawn(&mut g, "warrior", 1, pos);
-    }
+fn our_faith_war_does_not_hold_the_board_declaration() {
+    let mut g = flat_board(35, &[at(6, 8), at(20, 8), at(30, 14)]);
+    war(&mut g, 0, 2);
+    let plan = conquest(&g, Some(city_of(&g, 1, at(20, 8))));
     let mut ai = on();
-    let plan = conquest(&g, None);
-    ai.rebuild_force_groups(&g, 0, &plan);
-    let home = city_of(&g, 0, at(6, 8));
-    let row = ai
-        .objective_board()
-        .rows
-        .iter()
-        .find(|row| row.key == ObjectiveKey::Defend(home))
-        .expect("a Defend row");
-    assert!(row.urgent, "no force can relieve it: {row:?}");
-    ai.war_policy_observe(&g, 0);
-    assert!(ai.war_policy_peace(&g, 0, 1).is_none(), "not yet");
-    for _ in 0..DEFEND_UNSERVED_PATIENCE {
-        g.turn += 1;
-        ai.rebuild_force_groups(&g, 0, &plan);
-        ai.war_policy_observe(&g, 0);
-    }
-    let reason = ai
-        .war_policy_peace(&g, 0, 1)
-        .expect("the Defend row has gone unserved for the patience");
-    assert!(reason.contains("unserved"), "{reason}");
-    ai.enable_one_war_at_a_time();
-    ai.one_war_observe(&g, 0);
-    let reason = ai
-        .war_policy_peace(&g, 0, 1)
-        .expect("an urgent unserved defense still warrants peace");
-    assert!(reason.contains("unserved"), "{reason}");
+    ai.enable_faith_strike_wipes_the_spreaders();
+    ai.faith_war_before_the_flip_war = Some(super::super::faith_war_before_the_flip::FaithWar {
+        rival: 2,
+        opened: 55,
+        spreader_seen: 59,
+    });
+    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
+        panic!("off: the faith war still holds the declaration");
+    };
+    assert!(reason.contains("another major war"), "off: {reason}");
+    ai.enable_board_ignores_the_faith_war();
+    let verdict = ai.war_policy_declaration(&g, 0, 1, &plan);
+    assert!(
+        !matches!(&verdict, Some(Err(reason)) if reason.contains("another major war")),
+        "on: {verdict:?}"
+    );
+    // A war that is not our faith war still holds it.
+    ai.faith_war_before_the_flip_war = None;
+    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
+        panic!("a real second front must hold the declaration");
+    };
+    assert!(reason.contains("another major war"), "{reason}");
 }

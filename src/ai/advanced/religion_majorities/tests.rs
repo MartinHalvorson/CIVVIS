@@ -237,100 +237,91 @@ fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
 }
 
 #[test]
-fn thin_majority_is_opt_in() {
-    opt_in_off_in_both_controllers("thin-majority-keeps-the-corps", |ai| {
-        ai.thin_majority_keeps_the_corps
-    });
-}
-
-/// `campaign()` with player 1 holding `total` cities, the first `followers`
-/// of the others following Taoism and the rest, with `nearby`, Orthodox.
-fn majority_of(followers: usize, total: usize) -> (Game, AdvancedAi, u32, u32) {
+fn war_holdout_spread_requires_corps_protection_and_peaceful_rivals_finished() {
     let (mut g, mut ai, nearby, uid) = campaign();
+    let other_city = g.player_city_ids(2)[0];
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    // Default / single-gene off: never targets an at-war rival.
+    assert!(!ai.religion_target_war_allowed(&g, 0, 1, "Taoism"));
     ai.enable_religion_finishes_majorities();
-    let spots = [(14, 15), (21, 15), (28, 16), (7, 17), (35, 12)];
-    let mut cities = vec![nearby];
-    for pos in spots.iter().take(total - 1) {
-        cities.push(g.found_city_for(1, *pos, None));
-    }
-    assert_eq!(g.player_city_ids(1).len(), total);
-    for (i, id) in cities.iter().enumerate() {
-        let faith = if i > 0 && i <= followers {
-            "Taoism"
-        } else {
-            "Orthodoxy"
-        };
-        let city = g.cities.get_mut(id).unwrap();
-        city.atheist_pressure = 0.0;
-        city.pressure.clear();
-        city.pressure.insert(faith.into(), 1000.0);
-    }
-    (g, ai, nearby, uid)
-}
+    assert!(
+        !ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "needs corps-comes-home-alive so condemners are evaded"
+    );
+    ai.enable_corps_comes_home_alive();
 
-#[test]
-fn a_native_majority_at_half_plus_one_keeps_its_holdouts() {
-    // Two of three: version one releases the corps, version two keeps the
-    // Orthodox holdout a target.
-    let (g, mut ai, nearby, _) = majority_of(2, 3);
-    assert!(g.civ_follows_religion(1, "Taoism"));
-    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
-    assert!(ai.religion_campaign_releases_civ(&g, 1, "Taoism"));
-    ai.enable_thin_majority_keeps_the_corps();
-    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), Some((2, 3)));
-    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
-    assert!(!ai.religion_campaign_releases_civ(&g, 1, "Taoism"));
+    // Player 2 is still peaceful and unconverted: finish peaceful fronts first.
+    assert!(
+        !ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "peaceful unconverted major rival still exists"
+    );
 
-    // Four of five is two above half: released either way.
-    let (g, mut ai, nearby, _) = majority_of(4, 5);
-    ai.enable_thin_majority_keeps_the_corps();
-    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
-    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
+    // Once every peaceful major rival follows our faith, the at-war holdout opens.
+    g.cities
+        .get_mut(&other_city)
+        .unwrap()
+        .pressure
+        .insert("Taoism".into(), 1000.0);
+    assert!(g.civ_follows_religion(2, "Taoism"));
+    assert!(
+        ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "only unconverted major rival is at war"
+    );
 
-    // No majority yet: version one already keeps the city; no reading.
-    let (g, mut ai, nearby, _) = majority_of(1, 3);
-    ai.enable_thin_majority_keeps_the_corps();
-    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
-    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
-}
-
-#[test]
-fn unseen_cities_count_against_the_host_majority() {
-    let (mut g, mut ai, nearby, _) = majority_of(4, 5);
-    ai.enable_thin_majority_keeps_the_corps();
-    Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Taoism".into());
-    let stats = |g: &mut Game, count| {
-        Arc::make_mut(&mut g.observed_public_empire_stats)
-            .entry(1)
-            .or_default()
-            .city_count = Some(count);
-    };
-    // Every city seen: four of five is wide enough.
-    stats(&mut g, 5);
-    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
-    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
-    // Two cities we have never seen: four of seven is half plus one.
-    stats(&mut g, 7);
-    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), Some((4, 7)));
-    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
-    // The host says another faith holds the majority: version one's target,
-    // and no reading.
-    Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Orthodoxy".into());
-    assert_eq!(ai.thin_majority_reading(&g, 1, "Taoism"), None);
-    assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
-}
-
-// The consumer: beside the thin majority's holdout, version one keeps the
-// charge for the unconverted major; version two spends it on the holdout.
-#[test]
-fn the_spreader_shores_up_the_thin_majority() {
-    let (mut g, mut ai, _, uid) = majority_of(2, 3);
+    // Adjacent spreader converts the unguarded at-war holdout instead of freezing.
     let charges = g.units[&uid].charges;
-    let mut off = g.clone();
-    assert!(ai.advanced_missionary_step(&mut off, 0, uid, true));
-    assert_eq!(off.units[&uid].charges, charges, "version one passes it by");
-
-    ai.enable_thin_majority_keeps_the_corps();
     assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
-    assert_eq!(g.units[&uid].charges, charges - 1, "the holdout takes it");
+    assert_eq!(
+        g.units[&uid].charges,
+        charges - 1,
+        "spreader converts unguarded at-war holdout"
+    );
+    let _ = nearby;
+}
+
+#[test]
+fn war_holdout_spreader_still_evades_visible_condemner_and_prefers_unguarded_city() {
+    let (mut g, mut ai, guarded_city, uid) = campaign();
+    ai.enable_religion_finishes_majorities();
+    ai.enable_corps_comes_home_alive();
+    // Convert player 2 so at-war player 1 is the sole remaining holdout.
+    let other_city = g.player_city_ids(2)[0];
+    g.cities
+        .get_mut(&other_city)
+        .unwrap()
+        .pressure
+        .insert("Taoism".into(), 1000.0);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    // Place a visible enemy warrior in the guarded city beside the multi-charge spreader.
+    let warrior = g.spawn_test_unit("warrior", 1, g.cities[&guarded_city].pos);
+    assert!(ai.city_guarded_by_war_enemy(&g, 0, g.cities[&guarded_city].pos));
+
+    // Multi-charge spreader flees the condemner rather than staying to die.
+    let start = g.units[&uid].pos;
+    let charges = g.units[&uid].charges;
+    assert!(charges > 1);
+    let mut multi = g.clone();
+    assert!(ai.advanced_religious_step(&mut multi, 0, uid, true));
+    assert_eq!(
+        multi.units[&uid].charges, charges,
+        "multi-charge flees condemner"
+    );
+    assert_ne!(multi.units[&uid].pos, start);
+
+    // A 1-charge spreader spends its final charge cleanly instead of fleeing.
+    let mut final_charge = g.clone();
+    final_charge.units.get_mut(&uid).unwrap().charges = 1;
+    assert!(ai.advanced_religious_step(&mut final_charge, 0, uid, true));
+    assert!(
+        !final_charge.units.contains_key(&uid),
+        "final charge spent and unit consumed cleanly"
+    );
+
+    // Removing the soldier makes the city unguarded again.
+    g.remove_unit(warrior);
+    assert!(!ai.city_guarded_by_war_enemy(&g, 0, g.cities[&guarded_city].pos));
 }

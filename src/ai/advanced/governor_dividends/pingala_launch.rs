@@ -38,10 +38,9 @@ impl AdvancedAi {
         let residence = g.standard_duration(20);
         think!(self.journal(), Government, Detail,
             "Reviewing Pingala's committed launch post";
-            "pingala-earns-the-launch review: posture {:?}; age {}/{}; safe old {}; departure {}; old Spaceport {}; disabled {}; promotion {}",
+            "pingala-earns-the-launch review: posture {:?}; age {}/{}; safe old {}; old Spaceport {}; disabled {}; promotion {}",
             plan.strategy, self.governor_residence_age(g, pid, "pingala"), residence,
             self.governor_dividend_safe_city(g, pid, old, plan),
-            self.base.capital_governor_may_depart(g, pid, "pingala"),
             old_city.districts.keys().any(|d| g.district_family(*d) == "spaceport"),
             state.disabled_until > g.turn, state.promotions.contains("space_initiative"));
         if old_city.owner != pid
@@ -53,7 +52,6 @@ impl AdvancedAi {
                 .get("pingala")
                 .is_some_and(|post| post.last_request == Some(g.turn))
             || !self.governor_dividend_safe_city(g, pid, old, plan)
-            || !self.base.capital_governor_may_depart(g, pid, "pingala")
             || old_city
                 .districts
                 .keys()
@@ -65,14 +63,15 @@ impl AdvancedAi {
         {
             return None;
         }
-        let duration = g.rules.governors["pingala"].establish_turns;
+        let spec = &g.rules.governors["pingala"];
         let settle = if self.live_governor_assignment_adapter {
-            duration.max(g.standard_duration(duration))
+            spec.establish_turns
+                .max(g.governor_establishment_turns(spec.establish_turns))
         } else {
-            g.standard_duration(duration)
+            g.governor_establishment_turns(spec.establish_turns)
         }
         .max(1) as f64;
-        let before = Self::governor_dividend_reading(g, pid, "pingala");
+        let before = Self::governor_dividend_reading(g, pid);
         if !before.is_finite() || before <= 0.0 {
             return None;
         }
@@ -112,7 +111,6 @@ impl AdvancedAi {
                 if name != "magnus"
                     || other.disabled_until > g.turn
                     || self.governor_residence_age(g, pid, name.as_str()) < residence
-                    || !self.base.capital_governor_may_depart(g, pid, name.as_str())
                     || self
                         .remembered_governor_posts
                         .get(name.as_str())
@@ -153,7 +151,7 @@ impl AdvancedAi {
                 }
             }
             let transition_rate = project_rate(&probe, pid, cid, item);
-            let transition_dividend = Self::governor_dividend_reading(&probe, pid, "pingala");
+            let transition_dividend = Self::governor_dividend_reading(&probe, pid);
             for name in [Some(Name::new("pingala")), replacement]
                 .into_iter()
                 .flatten()
@@ -162,12 +160,12 @@ impl AdvancedAi {
                     .governor_roster
                     .get_mut(name.as_str())
                     .unwrap()
-                    .assigned_turn = g.turn.saturating_sub(
-                    g.standard_duration(g.rules.governors[name.as_str()].establish_turns),
-                );
+                    .assigned_turn = g.turn.saturating_sub(g.governor_establishment_turns(
+                    g.rules.governors[name.as_str()].establish_turns,
+                ));
             }
             let after_rate = project_rate(&probe, pid, cid, item);
-            let after_dividend = Self::governor_dividend_reading(&probe, pid, "pingala");
+            let after_dividend = Self::governor_dividend_reading(&probe, pid);
             think!(self.journal(), Government, Detail,
                 "Pricing Pingala's launch in {}", g.cities[&cid].name;
                 "pingala-earns-the-launch forecast: quote {turns:.2}, establish {settle:.2}; production rates {baseline:.2}/{transition_rate:.2}/{after_rate:.2}; weighted dividends {before:.2}/{transition_dividend:.2}/{after_dividend:.2}");

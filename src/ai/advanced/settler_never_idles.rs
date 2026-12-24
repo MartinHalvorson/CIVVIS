@@ -16,7 +16,7 @@
 //! for the run that motivated it, and none was ever charged for the turns
 //! it costs, because every one of the holds that matter is gated on a
 //! host-only gene (`frontier-loyalty`, `live-formationless-settler-shadow`)
-//! or on `loyalty-rate-alarm`, and the screen cannot price host-only genes
+//! or on `loyalty-rate-alarm` (since removed), and the screen cannot price host-only genes
 //! (`docs/AI_GAPS.md`, "the settler-idling lane cannot be screened at all").
 //! Worst of all, when every preferred site is refused the code *held*
 //! (`return false`) instead of asking a wider question — and every refused
@@ -261,7 +261,7 @@ impl AdvancedAi {
             let distance = g.wdist(city.pos, site);
             if city.owner == pid {
                 nearest_own = Some(nearest_own.map_or(distance, |d| d.min(distance)));
-            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+            } else if g.players[city.owner].is_major() {
                 nearest_rival = Some(nearest_rival.map_or(distance, |d| d.min(distance)));
             }
         }
@@ -380,7 +380,7 @@ impl AdvancedAi {
                     the forecast cannot price that Loyalty pressure, and the exhaustion \
                     search will not guess at a city it would hand to that rival");
         }
-        if !self.exhaustion_loyalty_guard && !self.science_targeted(g) {
+        if !self.science_targeted(g) {
             return;
         }
         let before = candidates.len();
@@ -458,12 +458,12 @@ impl AdvancedAi {
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
                     && Some(*pos) != avoided
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(pos))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
                     && !self.named_site_spaced_out(g, pid, uid, *pos)
-                    // `settler-target-floor`: exhaustion asks wider, not worse.
+                    // Exhaustion asks wider, not worse.
                     && self.settler_target_clears_floor(g, from, *pos, *value)
             })
             .collect();
@@ -620,8 +620,8 @@ impl AdvancedAi {
         // native/evaluator controllers.
         let live_fallback_safety = self.live_settler_capture_lessons && self.settlement_safety;
         let science_targeted = self.science_targeted(g);
-        let live_fallback_loyalty = science_targeted
-            || (live_fallback_safety && (self.base.loyalty_rate_alarm || self.frontier_loyalty));
+        let live_fallback_loyalty =
+            science_targeted || (live_fallback_safety && self.frontier_loyalty);
         let detail_logging = self.journal().wants(crate::reasoning::Level::Detail);
         // Deferring `settle_site_loyalty_verdict` out of the full-map filter
         // pass into the sorted reachable loop avoids running hundreds of
@@ -703,7 +703,7 @@ impl AdvancedAi {
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
                     && Some(*pos) != avoided
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(pos))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
@@ -752,11 +752,10 @@ impl AdvancedAi {
                 }
             }
             if defer_loyalty {
-                let check_sphere = self.exhaustion_loyalty_guard || science_targeted;
                 risk_passed.retain(|&pos| {
                     self.exhaustion_site_unpriceable_cached(g, pid, cache, pos)
                         .is_none()
-                        && !(check_sphere && cache.inside_rival_sphere(g, pid, pos))
+                        && !(science_targeted && cache.inside_rival_sphere(g, pid, pos))
                 });
             } else if live_fallback_loyalty {
                 risk_passed.retain(|&pos| {
@@ -797,7 +796,7 @@ impl AdvancedAi {
         }
         // The prior present-age forecast remains optional. Price the imminent
         // age on the nearest reachable shortlist even without that option.
-        let price_present = self.exhaustion_loyalty_guard || science_targeted;
+        let price_present = science_targeted;
         let mut remaining = legal.as_slice();
         let mut retries = 0usize;
         while retries <= STRANDED_FORECAST_RETRIES {
@@ -862,7 +861,7 @@ impl AdvancedAi {
             // fleet. `false` with the gene off.
             && !self.raiders_refuse_the_fallback_founding(g, pid, uid, here)
             && self.exhaustion_site_unpriceable(g, pid, here).is_none()
-            && !((self.exhaustion_loyalty_guard || science_targeted)
+            && !(science_targeted
                 && Self::inside_rival_sphere(g, pid, here))
             && self
                 .exhaustion_site_hold_verdict(g, pid, here, true)
@@ -997,7 +996,7 @@ impl AdvancedAi {
             || unit.kind != "settler"
             || unit.linked_to.is_some()
             || self.settler_targets.contains_key(&uid)
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
             || !reach.ships_only()
             || !reach.covers(g, here)
             || g.city_at(here).is_some()
@@ -1161,7 +1160,7 @@ impl AdvancedAi {
         let cached = self.settler_targets.get(&uid).copied().filter(|target| {
             self.early_settler_site_allowed(g, pid, uid, *target)
                 && !self.settler_site_is_dead(uid, *target)
-                && (!self.settler_threat_detour_on()
+                && (!self.settler_routing_recovery_on()
                     || !self.settler_threat_deferrals.contains_key(target))
                 && !self.settler_target_reserved_by_other(g, pid, uid, *target)
                 && ((*target == current && g.can_found_city(uid))

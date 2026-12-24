@@ -15,8 +15,49 @@ fn stalled() -> (Game, AdvancedAi) {
             let _ = g.apply(pid, &Action::FoundCity { unit: settler });
         }
     }
-    g.turn = g.standard_duration(STALLED_CONQUEST_STANDARD);
+    g.turn = g
+        .standard_duration(STALLED_CONQUEST_STANDARD)
+        .max(g.max_turns.min(g.game_speed.turn_limit()) / 2);
     (g, AdvancedAi::targeting(VictoryTarget::Domination))
+}
+
+#[test]
+fn deity_waits_for_specialization_while_king_with_early_spec_hands_over_at_clock() {
+    let (mut g, mut ai) = stalled();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    ai.enable_stalled_conquest_takes_science();
+    ai.enable_domination_specializes_earlier();
+    g.turn = g.standard_duration(STALLED_CONQUEST_STANDARD);
+    assert_eq!(g.turn, 119);
+    g.difficulty = "deity".to_string();
+    assert!(!ai.phase_specialization_active(&g));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "Deity does not retire Domination at t119 before specialization starts at t125"
+    );
+    g.turn = g.max_turns.min(g.game_speed.turn_limit()) / 2;
+    assert_eq!(g.turn, 125);
+    assert!(ai.phase_specialization_active(&g));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+
+    let (mut king, mut king_ai) = stalled();
+    king.game_speed = crate::setup::GameSpeed::Online;
+    king.max_turns = king.game_speed.turn_limit();
+    king.difficulty = "king".to_string();
+    king.turn = king.standard_duration(STALLED_CONQUEST_STANDARD);
+    king_ai.enable_stalled_conquest_takes_science();
+    king_ai.enable_domination_specializes_earlier();
+    assert!(king_ai.phase_specialization_active(&king));
+    king_ai.hand_over_a_stalled_conquest(&king, 0);
+    assert_eq!(
+        king_ai.victory_target,
+        Some(VictoryTarget::Science),
+        "King with domination-specializes-earlier still hands over at the t119 clock"
+    );
 }
 
 #[test]
@@ -188,4 +229,155 @@ fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
     culture.enable_stalled_conquest_takes_science();
     culture.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(culture.victory_target, Some(VictoryTarget::Culture));
+}
+
+#[test]
+fn active_capital_siege_holds_handover_for_short_grace_while_mere_war_does_not() {
+    let (mut g, mut ai) = stalled();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.difficulty = "deity".to_string();
+    g.turn = 125; // Deity specialization opens at t125; grace runs t125..t135.
+    ai.enable_stalled_conquest_takes_science();
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    let ours = g.player_city_ids(0)[0];
+    let home = g.cities[&ours].pos;
+    let cap_pos = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            (6..=12).contains(&g.wdist(**pos, home))
+                && tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && g.nbrs(**pos)
+                    .into_iter()
+                    .filter(|n| {
+                        g.map
+                            .get(*n)
+                            .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    })
+                    .count()
+                    >= 2
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: a land tile for rival 1's capital");
+    let rival_cap = g.place_city(1, cap_pos, None);
+    {
+        let city = g.cities.get_mut(&rival_cap).unwrap();
+        city.is_capital = true;
+        city.original_owner = 1;
+    }
+
+    // Mere war with no besiegers at the capital does NOT hold handover.
+    let mut mere_war = ai.clone();
+    assert_eq!(mere_war.active_capital_siege(&g, 0), None);
+    mere_war.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        mere_war.victory_target,
+        Some(VictoryTarget::Science),
+        "being at war without an active capital siege still pivots at t125"
+    );
+
+    // Find two passable land tiles adjacent to the rival capital for besiegers.
+    let ring: Vec<Pos> = g
+        .nbrs(cap_pos)
+        .into_iter()
+        .filter(|pos| {
+            g.map
+                .get(*pos)
+                .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+        })
+        .collect();
+    assert!(ring.len() >= 2, "fixture: rival capital has land neighbors");
+
+    // Case 1: Damaged walls + siege gun & melee unit in range holds through grace.
+    let mut wall_siege_game = g.clone();
+    {
+        let city = wall_siege_game.cities.get_mut(&rival_cap).unwrap();
+        city.buildings.push(crate::name!("walls"));
+        city.wall_hp = 50; // damaged below 100 max walls
+    }
+    wall_siege_game.spawn_test_unit("bombard", 0, ring[0]);
+    wall_siege_game.spawn_test_unit("musketman", 0, ring[1]);
+    let mut wall_ai = ai.clone();
+    assert_eq!(
+        wall_ai.active_capital_siege(&wall_siege_game, 0),
+        Some(rival_cap)
+    );
+    wall_ai.hand_over_a_stalled_conquest(&wall_siege_game, 0);
+    assert_eq!(
+        wall_ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "damaged capital walls with siege + melee in range holds Domination at t125"
+    );
+
+    // Grace expires strictly at handover_turn + standard_duration(15) = 135 on Online Deity.
+    wall_siege_game.turn = 134;
+    wall_ai.hand_over_a_stalled_conquest(&wall_siege_game, 0);
+    assert_eq!(wall_ai.victory_target, Some(VictoryTarget::Domination));
+    wall_siege_game.turn = 135;
+    wall_ai.hand_over_a_stalled_conquest(&wall_siege_game, 0);
+    assert_eq!(
+        wall_ai.victory_target,
+        Some(VictoryTarget::Science),
+        "active-siege grace is bounded and expires at t135"
+    );
+
+    // Case 2: Imminent capture (capital HP damaged with a melee taker within 2 tiles).
+    let mut cap_hp_game = g.clone();
+    cap_hp_game.cities.get_mut(&rival_cap).unwrap().hp = 90;
+    cap_hp_game.spawn_test_unit("knight", 0, ring[0]);
+    let mut cap_hp_ai = ai.clone();
+    assert_eq!(
+        cap_hp_ai.active_capital_siege(&cap_hp_game, 0),
+        Some(rival_cap)
+    );
+    cap_hp_ai.hand_over_a_stalled_conquest(&cap_hp_game, 0);
+    assert_eq!(
+        cap_hp_ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "damaged capital HP with melee taker within 2 tiles holds Domination"
+    );
+
+    // Case 3: Active Reduce/Take siege train on a non-capital city does NOT hold handover.
+    let non_cap_pos = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            g.wdist(**pos, cap_pos) >= 6
+                && tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: room for a second rival city");
+    let mut non_cap_game = g.clone();
+    let other_city = non_cap_game.place_city(1, non_cap_pos, None);
+    non_cap_game.cities.get_mut(&other_city).unwrap().hp = 50;
+    let non_cap_adj = non_cap_game
+        .nbrs(non_cap_pos)
+        .into_iter()
+        .find(|pos| {
+            non_cap_game.map.get(*pos).is_some_and(|t| {
+                non_cap_game.rules.is_passable(t) && !non_cap_game.rules.is_water(t)
+            })
+        })
+        .expect("fixture: neighbor beside non-capital");
+    non_cap_game.spawn_test_unit("knight", 0, non_cap_adj);
+    let mut non_cap_ai = ai.clone();
+    assert_eq!(non_cap_ai.active_capital_siege(&non_cap_game, 0), None);
+    non_cap_ai.hand_over_a_stalled_conquest(&non_cap_game, 0);
+    assert_eq!(
+        non_cap_ai.victory_target,
+        Some(VictoryTarget::Science),
+        "besieging a non-capital city does not delay handover"
+    );
 }

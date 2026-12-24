@@ -110,6 +110,76 @@ fn a_science_seat_claims_only_the_four_point_wonder() {
     );
 }
 
+/// Close to twenty points a Science, Culture or Religious seat takes a wonder
+/// worth one or two of them, if it can finish it soon.
+#[test]
+fn a_seat_near_twenty_points_claims_a_lesser_wonder() {
+    let (mut game, city, mahabodhi) = mahabodhi_board();
+    game.turn = game.standard_duration(200);
+    for (target, strategy) in [
+        (VictoryTarget::Science, GrandStrategy::Science),
+        (VictoryTarget::Culture, GrandStrategy::Culture),
+        (VictoryTarget::Religion, GrandStrategy::Religion),
+    ] {
+        let plan = wonder_plan(strategy, game.turn);
+        let mut seat = AdvancedAi::targeting(target);
+        seat.enable_diplo_seat_wonder_claim();
+        seat.enable_diplo_seat_statue_harbor_2();
+        game.players[0].dvp = LESSER_WONDER_FROM_POINTS - 1;
+        assert!(seat.diplo_wonder_item(&game, 0, city, &plan).is_none());
+
+        game.players[0].dvp = LESSER_WONDER_FROM_POINTS;
+        let mut claimed = game.clone();
+        seat.claim_diplo_wonder(&mut claimed, 0, &plan);
+        assert_eq!(claimed.cities[&city].queue.first(), Some(&mahabodhi));
+        assert!(seat.diplo_wonder_holds(&claimed, 0, city, &plan, &mahabodhi));
+
+        // A slow one is left, and so is any with the victory switched off.
+        let mut slow = game.clone();
+        let cost = slow.item_cost_for_city(0, city, &mahabodhi);
+        let production = slow.city_yields(city).production.max(0.5);
+        let key = Game::item_progress_key(&mahabodhi);
+        let left = production * (LESSER_WONDER_MAX_TURNS + 1.0);
+        assert!(left < cost, "fixture: the cost covers sixteen turns");
+        let progress = &mut slow.cities.get_mut(&city).unwrap().production_progress;
+        progress.insert(key, cost - left);
+        assert!(seat.diplo_wonder_item(&slow, 0, city, &plan).is_none());
+        let mut off = game.clone();
+        off.victory_conditions.diplomatic = false;
+        assert!(!seat.lesser_wonder_counts(&off, 0, 1.0));
+    }
+}
+
+/// A lesser wonder at the head of one city's queue does not keep the Statue of
+/// Liberty waiting; the Statue itself, or a second lesser wonder, still does.
+#[test]
+fn a_lesser_wonder_does_not_keep_the_statue_waiting() {
+    let (mut game, city, statue, _, _) = rear_statue();
+    game.at_war.clear();
+    let other = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|cid| *cid != city)
+        .expect("fixture: a second city");
+    let pos = game.cities[&other].pos;
+    let potala = Item::Wonder {
+        wonder: crate::name!("potala_palace"),
+        pos,
+    };
+    game.cities.get_mut(&other).unwrap().queue = vec![potala.clone()];
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_diplo_seat_statue_harbor_2();
+    game.players[0].dvp = LESSER_WONDER_FROM_POINTS;
+    seat.claim_diplo_wonder(&mut game, 0, &plan);
+    assert!(game.cities[&city]
+        .queue
+        .first()
+        .is_some_and(|head| same_wonder(head, &statue)));
+    assert_eq!(game.cities[&other].queue.first(), Some(&potala));
+}
+
 /// `religion-seat-claims-the-mahabodhi`: a Religious seat's claim takes the
 /// Mahabodhi Temple, with the Statue's gene or without it, and nothing else
 /// changes: off, another target, or no base claim, and it is not claimed.
@@ -193,31 +263,49 @@ fn the_soonest_finish_claims_ahead_of_the_strongest_city() {
     ));
 }
 
-/// The Mahabodhi board with the wonder raised to the Statue of Liberty's four
-/// points and all but a sliver of its cost in: a finisher at its last turn.
-fn finisher_board() -> (Game, u32, Item) {
-    let (mut game, city, item) = mahabodhi_board();
-    std::sync::Arc::make_mut(&mut game.rules)
-        .wonders
-        .get_mut("mahabodhi_temple")
-        .unwrap()
-        .effects
-        .insert("diplomatic_victory_points".to_string(), 4.0);
-    let cost = game.item_cost_for_city(0, city, &item);
-    let key = Game::item_progress_key(&item);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .production_progress
-        .insert(key, cost - 0.25);
-    (game, city, item)
+#[test]
+fn four_points_cannot_take_a_queue_in_a_game_without_diplomatic_victory() {
+    let (mut game, city, wonder) = finisher_board();
+    let plan = wonder_plan(GrandStrategy::Science, game.turn);
+    for target in [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+    ] {
+        let mut seat = AdvancedAi::targeting(target);
+        seat.enable_diplo_seat_wonder_claim();
+        seat.enable_science_seat_builds_the_statue();
+        seat.enable_culture_and_religion_build_the_statue();
+        game.victory_conditions.diplomatic = true;
+        assert!(seat.diplo_wonder_claim_on(&game), "{target:?}");
+        assert!(seat.diplo_wonder_worth_it(&game, 4.0));
+        game.victory_conditions.diplomatic = false;
+        assert!(!seat.diplo_wonder_claim_on(&game), "{target:?}");
+        assert!(!seat.diplo_wonder_holds(&game, 0, city, &plan, &wonder));
+        assert!(seat.diplo_wonder_item(&game, 0, city, &plan).is_none());
+        let mut untouched = game.clone();
+        seat.claim_diplo_wonder(&mut untouched, 0, &plan);
+        assert_eq!(untouched.cities[&city].queue, game.cities[&city].queue);
+    }
 }
 
-fn finisher_seat() -> AdvancedAi {
-    let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+#[test]
+fn the_apostles_still_matter_without_a_diplomatic_victory() {
+    let (mut game, city, temple) = mahabodhi_board();
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
     seat.enable_diplo_seat_wonder_claim();
+    seat.enable_religion_seat_claims_the_mahabodhi();
+    seat.enable_culture_and_religion_build_the_statue();
     seat.enable_diplo_seat_statue_is_the_finisher();
-    seat
+    game.victory_conditions.diplomatic = false;
+    assert!(seat.diplo_wonder_claim_on(&game));
+    assert!(!seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0));
+    assert!(!seat.diplo_finisher_on(&game));
+    seat.claim_diplo_wonder(&mut game, 0, &plan);
+    assert_eq!(game.cities[&city].queue.first(), Some(&temple));
+    assert!(seat.diplo_wonder_holds(&game, 0, city, &plan, &temple));
 }
 
 /// The host offers the Statue in one of three cities while another is
@@ -255,81 +343,69 @@ fn rear_statue() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     plan.threatened_city = g.player_city_ids(0).into_iter().find(|cid| *cid != city);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplo_seat_wonder_claim();
-    ai.enable_threatened_war_holds_the_claims();
-    ai.enable_rear_cities_grow_through_the_war_hold();
-    ai.enable_statue_claim_outlasts_the_army_hold();
     ai.enable_statue_claim_counts_to_twenty();
     (g, city, item, ai, plan)
 }
 
+/// A Religious seat on the Statue's road (`diplo-seat-statue-harbor-2`) claims
+/// and holds the Statue beside the Mahabodhi Temple. Until 2026-12-17 the
+/// temple's rule dropped it: the seat built the Harbor and took Civil
+/// Engineering, then left the Statue to a rival (ours in 17 of 200 Deity
+/// games, a rival's in 120).
 #[test]
-fn a_rear_city_claims_the_winning_statue_even_when_the_front_is_held() {
-    let (g, city, item, ai, plan) = rear_statue();
-    assert_eq!(
-        ai.diplo_wonder_item(&g, 0, city, &plan),
-        Some((item.clone(), 4.0, 23.0))
+fn a_religious_seat_on_the_statues_road_claims_the_statue_beside_the_temple() {
+    let (mut game, city, statue, _, _) = rear_statue();
+    game.at_war.clear();
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_religion_seat_claims_the_mahabodhi();
+    assert!(
+        !seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0),
+        "the temple's gene alone leaves the Statue"
     );
-    for points in [15, 16, 18, 19, 20] {
-        let mut game = g.clone();
-        let mut seat = ai.clone();
-        game.players[0].dvp = points;
-        assert!(seat.run_idle_queue_claims(&mut game, 0, &plan));
-        assert_eq!(
-            game.cities[&city].queue.first() == Some(&item),
-            (16..20).contains(&points),
-            "{points} points"
-        );
-        assert!(seat.rear_cities_open_under_the_hold.is_none());
-    }
+    assert!(!seat.diplo_wonder_holds(&game, 0, city, &plan, &statue));
+    seat.enable_diplo_seat_statue_harbor_2();
+    assert!(seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0));
+    assert!(seat.diplo_wonder_wanted(&game, &crate::name!("mahabodhi_temple"), 2.0));
+    assert!(seat.diplo_wonder_holds(&game, 0, city, &plan, &statue));
+    seat.claim_diplo_wonder(&mut game, 0, &plan);
+    assert!(matches!(
+        game.cities[&city].queue.first(),
+        Some(Item::Wonder { wonder, .. }) if wonder == "statue_of_liberty"
+    ));
+    game.turn = 1;
+    assert!(
+        !seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0),
+        "before its turn the Statue stays with the other lanes"
+    );
 }
 
-#[test]
-fn a_winning_statue_needs_a_rear_city_and_deferrable_work() {
-    let (mut g, city, item, mut ai, plan) = rear_statue();
-    let mut rear = ai.rear_cities_under_the_war_hold(&g, 0, &plan);
-    // Exclusion from the rear must suffice even without a recent attack or
-    // a named threat. This also covers remembered pressure on another city.
-    assert!(rear.remove(&city));
-    ai.rear_cities_open_under_the_hold = Some(rear);
-    ai.claim_diplo_wonder(&mut g, 0, &plan);
-    assert_ne!(g.cities[&city].queue.first(), Some(&item));
-    ai.rear_cities_open_under_the_hold = Some([city].into_iter().collect());
-    let unit = Item::Unit {
-        unit: crate::name!("warrior"),
-    };
-    g.cities
+/// The Mahabodhi board with the wonder raised to the Statue of Liberty's four
+/// points and all but a sliver of its cost in: a finisher at its last turn.
+fn finisher_board() -> (Game, u32, Item) {
+    let (mut game, city, item) = mahabodhi_board();
+    std::sync::Arc::make_mut(&mut game.rules)
+        .wonders
+        .get_mut("mahabodhi_temple")
+        .unwrap()
+        .effects
+        .insert("diplomatic_victory_points".to_string(), 4.0);
+    let cost = game.item_cost_for_city(0, city, &item);
+    let key = Game::item_progress_key(&item);
+    game.cities
         .get_mut(&city)
         .unwrap()
-        .queue
-        .insert(0, unit.clone());
-    ai.claim_diplo_wonder(&mut g, 0, &plan);
-    assert_eq!(g.cities[&city].queue.first(), Some(&unit));
+        .production_progress
+        .insert(key, cost - 0.25);
+    (game, city, item)
 }
 
-#[test]
-fn the_rear_claim_spares_the_front_and_requires_the_whole_rule() {
-    let (g, city, item, ai, plan) = rear_statue();
-    for guard in 0..7 {
-        let (mut g, mut ai, mut plan) = (g.clone(), ai.clone(), plan.clone());
-        match guard {
-            0 => plan.threatened_city = Some(city),
-            1 => g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 1,
-            2 => ai.disable_rear_cities_grow_through_the_war_hold(),
-            3 => ai.disable_statue_claim_outlasts_the_army_hold(),
-            4 => ai.disable_statue_claim_counts_to_twenty(),
-            5 => g.victory_conditions.diplomatic = false,
-            _ => g.max_turns = g.turn + 22,
-        }
-        assert!(ai.run_idle_queue_claims(&mut g, 0, &plan));
-        assert_ne!(g.cities[&city].queue.first(), Some(&item), "guard {guard}");
-    }
-
-    // Two points would be enough at eighteen. Lesser wonders stay held.
-    let (mut g, city, temple) = mahabodhi_board();
-    g.at_war.insert((0, 1));
-    g.players[0].dvp = 18;
-    assert!(ai.clone().run_idle_queue_claims(&mut g, 0, &plan));
-    assert_ne!(g.cities[&city].queue.first(), Some(&temple));
+fn finisher_seat() -> AdvancedAi {
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_diplo_seat_statue_is_the_finisher();
+    seat
 }
 
 #[test]
@@ -746,8 +822,152 @@ fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
         "a seat that is not a calibrated rival chair keeps it"
     );
     seat.set_rival_leaves_the_statue();
+    // Once `GameOptions::ai_statue_opens` has passed, the chair keeps it too.
+    let mut opened = game.clone();
+    opened.ai_statue_opens = Some(opened.turn);
+    seat.rival_leaves_the_statue(&mut opened, 0);
+    assert_eq!(opened.cities[&city].queue.first(), Some(&statue));
     seat.rival_leaves_the_statue(&mut game, 0);
     let head = game.cities[&city].queue.first().cloned();
     assert!(head.is_some(), "the city is not left idle");
     assert_ne!(head, Some(statue));
+}
+
+/// `GameOptions::ai_leaves_the_statue` (`gene_screen --rivals
+/// firaxis-faithful`): a handicapped AI major is offered no site for the
+/// Statue of Liberty, so nothing of its own can go into it; the measured seat
+/// and every seat of a game without the option keep it.
+#[test]
+fn a_calibrated_rival_seat_is_offered_no_statue_site() {
+    let statue = crate::name!("statue_of_liberty");
+    let (mut game, city) = strategic_wonder_fixture(6_417, "statue_of_liberty");
+    // The fixture's terrain sheet makes land; the Statue stands on Coast
+    // beside land and the Harbor.
+    let center = game.cities[&city].pos;
+    let harbor = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| game.map.tiles[pos].district == Some(crate::name!("harbor")))
+        .expect("fixture: the Harbor stands");
+    let site = game
+        .nbrs(harbor)
+        .iter()
+        .copied()
+        .find(|pos| {
+            *pos != center
+                && game.wdist(center, *pos) <= 3
+                && game.cities[&city].owned_tiles.contains(pos)
+                && game
+                    .map
+                    .tiles
+                    .get(pos)
+                    .is_some_and(|tile| tile.district.is_none() && tile.wonder.is_none())
+                && game.nbrs(*pos).iter().any(|next| {
+                    *next != harbor
+                        && game
+                            .map
+                            .tiles
+                            .get(next)
+                            .is_some_and(|tile| !game.rules.is_water(tile))
+                })
+        })
+        .expect("fixture: a plot beside the Harbor and land");
+    {
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.hills = false;
+    }
+    let offered = |g: &Game| {
+        g.producible_items(0, city)
+            .into_iter()
+            .any(|item| matches!(item, Item::Wonder { wonder, .. } if wonder == statue))
+    };
+    let sites = game.wonder_sites(city, "statue_of_liberty");
+    assert!(!sites.is_empty(), "fixture: the Statue has a site");
+    assert!(offered(&game));
+    assert!(!game.wonder_left_to_others(0, statue));
+
+    // The setting is fixed at game start; set by hand here, a clone drops
+    // the menu memo of the game it came from.
+    game.ai_leaves_the_statue = true;
+    let mut game = game.clone();
+    assert!(game.wonder_left_to_others(0, statue));
+    assert!(!game.wonder_left_to_others(0, crate::name!("mahabodhi_temple")));
+    assert!(game.wonder_sites(city, "statue_of_liberty").is_empty());
+    assert!(!offered(&game), "the menu offers it nowhere");
+    let item = Item::Wonder {
+        wonder: statue,
+        pos: sites[0],
+    };
+    assert!(!game.can_produce(0, city, &item));
+    assert!(game
+        .apply(
+            0,
+            &Action::Produce {
+                city,
+                item: item.clone()
+            }
+        )
+        .is_err());
+
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(restored.ai_leaves_the_statue, "the setting survives a save");
+
+    // `GameOptions::ai_statue_opens` (`gene_screen --rival-statue`): from its
+    // turn the same seat may build it, and still sends no Aid Request gift.
+    game.ai_statue_opens = Some(game.turn + 1);
+    let mut game = game.clone();
+    assert!(!offered(&game), "the turn before, it is still left alone");
+    game.turn += 1;
+    let mut game = game.clone();
+    assert!(!game.wonder_left_to_others(0, statue));
+    assert!(offered(&game));
+    assert!(game.can_produce(0, city, &item));
+    assert!(game.sends_no_aid_gift(0));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert_eq!(restored.ai_statue_opens, game.ai_statue_opens);
+    game.ai_statue_opens = None;
+    let mut game = game.clone();
+    assert!(!offered(&game));
+
+    // `GameOptions::ai_contests_diplomacy` (`--rival-contests-diplomacy`): once
+    // another major holds eight points, and more than it does.
+    game.ai_contests_diplomacy = true;
+    game.players[1].dvp = 7;
+    let mut game = game.clone();
+    assert!(!offered(&game), "seven points are not contested");
+    game.players[1].dvp = 8;
+    let mut game = game.clone();
+    assert!(offered(&game));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(
+        restored.ai_contests_diplomacy,
+        "the setting survives a save"
+    );
+    game.players[0].dvp = 8;
+    let mut game = game.clone();
+    assert!(!offered(&game), "a leader does not contest itself");
+    game.players[0].dvp = 0;
+    game.ai_contests_diplomacy = false;
+    let mut game = game.clone();
+    assert!(!offered(&game));
+
+    // The measured seat is exempt from the handicap and keeps the Statue.
+    game.handicap_exempt.insert(0);
+    let mut game = game.clone();
+    assert!(!game.wonder_left_to_others(0, statue));
+    assert!(game.can_produce(0, city, &item));
+    assert!(offered(&game));
+
+    game.handicap_exempt.remove(&0);
+    game.ai_leaves_the_statue = false;
+    let game = game.clone();
+    assert!(game.can_produce(0, city, &item));
+    assert!(!serde_json::to_string(&game)
+        .unwrap()
+        .contains("ai_leaves_the_statue"));
 }

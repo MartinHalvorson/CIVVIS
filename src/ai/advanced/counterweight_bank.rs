@@ -48,7 +48,7 @@ impl AdvancedAi {
 
     fn counterweight_bank_applies(&self, g: &Game, pid: usize) -> bool {
         // `counterweight-from-the-first-convert` carries the bank with it.
-        (self.counterweight_spends_the_bank || self.counterweight_from_the_first_convert)
+        self.counterweight_from_the_first_convert
             // `counterweight-defends-the-diplomat` opens the Diplomacy lane.
             && self.counterweight_lane_for(g, pid)
             && g.victory_conditions.religious

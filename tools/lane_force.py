@@ -122,10 +122,12 @@ def additions(tags: list[str], with_: list[str], without: list[str] = (),
               screen_gene: str | None = None) -> tuple[list[str], list[str]]:
     """The lane tags a run adds on top of its own `--with` list, and one note
     for each tag it leaves out for a reason a reader should see. A tag the run
-    already forces is left out without a note: it plays either way."""
+    already forces is left out without a note: it plays either way.
+    `screen_gene` is the run's `--screen-gene` word, several tags with commas."""
     added: list[str] = []
     notes: list[str] = []
     forced, withheld = set(with_), set(without)
+    screened = {tag for tag in (screen_gene or "").split(",") if tag}
     families = {family(tag): tag for tag in with_}
     for tag in tags:
         if tag in forced or tag in added:
@@ -133,11 +135,11 @@ def additions(tags: list[str], with_: list[str], without: list[str] = (),
         if tag in withheld:
             notes.append(f"{tag}: the run's --without names it")
             continue
-        if screen_gene and tag == screen_gene:
+        if tag in screened:
             notes.append(f"{tag}: it is this run's screen gene")
             continue
         base = ADDITIVE_LANE_PAIRS.get(tag)
-        if base is not None and (base in withheld or base == screen_gene):
+        if base is not None and (base in withheld or base in screened):
             notes.append(f"{tag}: the run screens or withholds its base arm {base}")
             continue
         other = families.get(family(tag))

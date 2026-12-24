@@ -88,7 +88,6 @@ fn quoted_army(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan, u32) 
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_solvent_faith_army();

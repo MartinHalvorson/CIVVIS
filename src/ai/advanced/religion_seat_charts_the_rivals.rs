@@ -175,10 +175,12 @@ impl BasicAi {
         let Some(seat) = g.players.get(pid) else {
             return 0;
         };
-        g.cities
-            .values()
-            .filter(|city| city.owner == rival && seat.explored.contains(&city.pos))
-            .count()
+        let live_known = g.cities.with_ids_for_owner(rival, |cids| {
+            cids.iter()
+                .filter(|cid| seat.explored.contains(&g.cities[cid].pos))
+                .count()
+        });
+        live_known
             + seat
                 .remembered_cities
                 .values()
@@ -206,9 +208,7 @@ impl BasicAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && Self::rival_is_under_charted(g, pid, rival.id)
@@ -296,14 +296,7 @@ impl AdvancedAi {
             || !self.base.contact_fleet
             || unit.hp < CHARTING_SHIP_MIN_HP
             || !BasicAi::naval_recon_can_cross_ocean(g, pid)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
             || g.player_city_ids(pid)
                 .into_iter()
                 .any(|city| g.wdist(unit.pos, g.cities[&city].pos) <= 3)
@@ -385,7 +378,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         if !self.religion_seat_charts_the_rivals_active(g, pid)
             || player.techs.contains(&crate::name!("cartography"))
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
             || BasicAi::contact_fleet_missing_majors(g, pid).0 == 0
         {
             return false;
@@ -451,9 +444,7 @@ impl AdvancedAi {
         let unmet = g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.same_team(pid, rival.id)
                 && !g.has_met(pid, rival.id)
         });
@@ -510,9 +501,6 @@ impl AdvancedAi {
             }
             if !seekers.contains(&id) {
                 reserve = reserve.saturating_sub(charges as u32);
-            } else if self.searchers_share_one_budget() {
-                // Version two deducts every seeker from the quota separately.
-                continue;
             }
             slots -= 1;
         }
@@ -543,17 +531,21 @@ impl AdvancedAi {
         if under_charted == 0 {
             return false;
         }
-        let mut corps: Vec<(i32, u32)> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && matches!(unit.kind.as_str(), "missionary" | "apostle")
-                    && unit.charges > 0
-                    && unit.religion.as_deref() == Some(religion)
+        let by_owner = g.units.by_owner_arc();
+        let mut corps: Vec<(i32, u32)> = by_owner
+            .get(pid)
+            .map(|uids| {
+                uids.iter()
+                    .filter_map(|&id| {
+                        let unit = &g.units[&id];
+                        (matches!(unit.kind.as_str(), "missionary" | "apostle")
+                            && unit.charges > 0
+                            && unit.religion.as_deref() == Some(religion))
+                        .then_some((unit.charges, unit.id))
+                    })
+                    .collect()
             })
-            .map(|unit| (unit.charges, unit.id))
-            .collect();
+            .unwrap_or_default();
         corps.sort();
         let seekers = self.charting_seekers(g, pid, religion, offensive);
         let surplus = Self::campaign_charges_known(g, pid, religion)
@@ -562,11 +554,7 @@ impl AdvancedAi {
             .min(corps.len() / SCOUT_SHARE)
             .saturating_sub(seekers.len())
             .max(surplus);
-        let picked = match self.scouts_after_the_searchers(&seekers, &corps, under_charted, surplus)
-        {
-            Some(picked) => picked.contains(&uid),
-            None => corps.iter().take(scouts).any(|(_, id)| *id == uid),
-        };
+        let picked = corps.iter().take(scouts).any(|(_, id)| *id == uid);
         if !picked {
             return false;
         }
@@ -609,27 +597,25 @@ impl AdvancedAi {
             for rival in g.players.iter().filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && BasicAi::rival_is_under_charted(g, pid, rival.id)
             }) {
-                let anchors: Vec<Pos> = g
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == rival.id && seat.explored.contains(&city.pos))
-                    .map(|city| city.pos)
-                    .chain(
-                        seat.remembered_cities
-                            .values()
-                            .filter(|city| {
-                                city.owner == rival.id && !g.cities.contains_key(&city.id)
-                            })
-                            .map(|city| city.pos),
-                    )
-                    .collect();
+                let mut anchors: Vec<Pos> = g.cities.with_ids_for_owner(rival.id, |cids| {
+                    cids.iter()
+                        .filter_map(|cid| {
+                            let pos = g.cities[cid].pos;
+                            seat.explored.contains(&pos).then_some(pos)
+                        })
+                        .collect()
+                });
+                anchors.extend(
+                    seat.remembered_cities
+                        .values()
+                        .filter(|city| city.owner == rival.id && !g.cities.contains_key(&city.id))
+                        .map(|city| city.pos),
+                );
                 unlocated |= anchors.is_empty();
                 for anchor in anchors {
                     let reach = g.wdist(origin, anchor);

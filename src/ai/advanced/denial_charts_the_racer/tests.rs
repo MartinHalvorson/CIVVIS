@@ -228,7 +228,6 @@ fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     on.board_rebuild_force_groups(&g, 0, &plan);
     let first = on.find_capital_goal(&g, 0, 1).unwrap();

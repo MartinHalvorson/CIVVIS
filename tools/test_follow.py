@@ -156,6 +156,24 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(json.loads(follow.mirror_frame_body(game, None)),
                          {"game": game, "mirror_player": 0})
 
+    def test_frame_publish_names_the_mod_the_rivals_play_with(self):
+        from civ6_control import rival_mods
+        game = {"turn": 42}
+        self.assertEqual(
+            json.loads(follow.mirror_frame_body(game, "science", "CIVVIS AI fix")),
+            {"game": game, "mirror_player": 0, "mirror_strategy": "science",
+             "mirror_rivals": "CIVVIS AI fix"})
+        for ids, label in (([rival_mods.OWN_MOD_ID], "CIVVIS AI fix"),
+                           ([rival_mods.REGISTRY["rhai-5"].mod_id], "RHAI v5.222 Beta"),
+                           ([], None), (None, None)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as run_dir:
+                self.assertIsNone(follow.rivals_mod(run_dir), "nothing read yet")
+                with open(os.path.join(run_dir, "events.jsonl"), "w",
+                          encoding="utf-8") as handle:
+                    handle.write(json.dumps({"kind": "seat", "players": 6, "rival_mods": ids}) + "\n")
+                follow.read_events(run_dir)
+                self.assertEqual(follow.rivals_mod(run_dir), label)
+
     def test_the_lane_is_read_from_the_deciders_own_first_record(self):
         with tempfile.TemporaryDirectory() as run_dir:
             # Before the decider has written anything there is no lane, and
@@ -500,6 +518,27 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(plots[(3, 5)]["rv"], 32)
         self.assertEqual(plots[(4, 6)]["rv"], 0)
         self.assertTrue(plots[(3, 5)]["ri"])
+
+    def test_north_up_reflection_turns_cliffs_over_like_rivers(self) -> None:
+        event = {
+            "kind": "tiles", "turn": 7, "height": 9,
+            "plots": [
+                {"x": 3, "y": 3, "rv": 0, "cf": 2},
+                {"x": 4, "y": 2, "rv": 0},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            previous = follow.STAGE
+            follow.STAGE = temporary
+            try:
+                follow.stage_events([json.dumps(event).encode()], 9)
+                staged = json.loads((Path(temporary) / "events.jsonl").read_text())
+            finally:
+                follow.STAGE = previous
+
+        plots = {(plot["x"], plot["y"]): plot for plot in staged["plots"]}
+        self.assertEqual(plots[(3, 5)]["cf"], 32)
+        self.assertEqual(plots[(3, 5)]["rv"], 0)
 
     def test_north_up_reflection_keeps_a_boundary_edge_from_all_six_bits(self) -> None:
         event = {

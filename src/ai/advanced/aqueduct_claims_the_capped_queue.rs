@@ -209,6 +209,7 @@ impl AdvancedAi {
             },
             Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
                 !spec.wonder
+                    && spec.district.as_deref() != Some("government_plaza")
                     && ![
                         "walls",
                         "medieval_walls",
@@ -299,23 +300,12 @@ impl AdvancedAi {
             return;
         }
         self.prune_capped_aqueduct_recovery_reservations(g, pid);
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
         let mut best: Option<(f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((aqueduct, turns, over)) = self.capped_aqueduct_item(g, pid, cid, plan) else {
                 continue;
             };

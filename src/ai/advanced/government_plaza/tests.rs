@@ -1,5 +1,6 @@
 use super::*;
-use crate::ai::advanced::GrandStrategy;
+use crate::ai::advanced::{GrandStrategy, StrategicPlan};
+use crate::game::{Action, Item};
 
 fn board() -> (Game, u32, StrategicPlan) {
     let mut g = Game::new_full(
@@ -19,6 +20,10 @@ fn board() -> (Game, u32, StrategicPlan) {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let cid = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     g.players[0].gold = 500.0;
     g.players[0].gold_per_turn = 5.0;
     let city = g.cities.get_mut(&cid).unwrap();
@@ -31,14 +36,8 @@ fn board() -> (Game, u32, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, cid, plan)
-}
-
-fn queued_plaza(g: &Game, cid: u32) -> bool {
-    matches!(g.cities[&cid].queue.first(), Some(Item::District { district, .. })
-        if g.district_family(*district) == "government_plaza")
 }
 
 fn place_district(g: &mut Game, cid: u32, district: crate::name::Name) {
@@ -63,93 +62,6 @@ fn place_district(g: &mut Game, cid: u32, district: crate::name::Name) {
         .insert(district, site);
 }
 
-/// The idle capital takes the empire's first Plaza with the gene on, and is
-/// left alone with the gene off, while it is due a Settler, while it is
-/// threatened, and while a Prophet race it has not started a Holy Site for
-/// is open.
-#[test]
-fn the_idle_capital_queues_the_first_plaza_ahead_of_the_shortfall() {
-    let (g, cid, plan) = board();
-    let mut ai = AdvancedAi::new();
-
-    let mut off = g.clone();
-    ai.reserve_government_plaza(&mut off, 0, &plan);
-    assert!(off.cities[&cid].queue.is_empty(), "off by default");
-
-    ai.enable_plaza_in_the_district_list();
-    let mut due = g.clone();
-    ai.reserve_government_plaza(&mut due, 0, &plan);
-    assert!(
-        due.cities[&cid].queue.is_empty(),
-        "a city due a Settler keeps it"
-    );
-    // At its city target the empire sends no Settler.
-    ai.base.w.city_target = 1.0;
-
-    let mut threatened = g.clone();
-    let mut held = plan.clone();
-    held.threatened_city = Some(cid);
-    ai.reserve_government_plaza(&mut threatened, 0, &held);
-    assert!(
-        threatened.cities[&cid].queue.is_empty(),
-        "a threatened city defends"
-    );
-
-    ai.base.enter_prophet_race = true;
-    let mut race = g.clone();
-    ai.reserve_government_plaza(&mut race, 0, &plan);
-    assert!(
-        race.cities[&cid].queue.is_empty(),
-        "an open Prophet race goes first"
-    );
-    let mut started = g.clone();
-    place_district(&mut started, cid, crate::name!("holy_site"));
-    ai.reserve_government_plaza(&mut started, 0, &plan);
-    assert!(
-        queued_plaza(&started, cid),
-        "the race under way: {:?}",
-        started.cities[&cid].queue
-    );
-    ai.base.enter_prophet_race = false;
-
-    let mut g = g;
-    ai.reserve_government_plaza(&mut g, 0, &plan);
-    assert!(queued_plaza(&g, cid), "queue: {:?}", g.cities[&cid].queue);
-}
-
-/// With the Plaza standing, its city builds the Warlord's Throne, then the
-/// Grand Master's Chapel; no second Plaza is ever queued.
-#[test]
-fn the_standing_plaza_builds_its_throne_then_its_chapel() {
-    let (mut g, cid, plan) = board();
-    let mut ai = AdvancedAi::new();
-    ai.enable_plaza_in_the_district_list();
-    ai.base.w.city_target = 1.0;
-    place_district(&mut g, cid, crate::name!("government_plaza"));
-
-    let mut throne = g.clone();
-    ai.reserve_government_plaza(&mut throne, 0, &plan);
-    assert!(
-        matches!(throne.cities[&cid].queue.first(),
-            Some(Item::Building { building }) if building == "warlords_throne"),
-        "queue: {:?}",
-        throne.cities[&cid].queue
-    );
-
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .push(crate::name!("warlords_throne"));
-    ai.reserve_government_plaza(&mut g, 0, &plan);
-    assert!(
-        matches!(g.cities[&cid].queue.first(),
-            Some(Item::Building { building }) if building == "grand_masters_chapel"),
-        "queue: {:?}",
-        g.cities[&cid].queue
-    );
-}
-
 fn quote_plaza(g: &mut Game, cid: u32, building: &str, turns: f64) {
     let item = Item::Building {
         building: building.into(),
@@ -168,19 +80,17 @@ fn quote_plaza(g: &mut Game, cid: u32, building: &str, turns: f64) {
 
 #[test]
 fn peaceful_native_culture_builds_the_quoted_economic_plaza_tiers() {
-    let (mut g, cid, plan) = board();
+    let (mut g, cid, _) = board();
     place_district(&mut g, cid, crate::name!("government_plaza"));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_plaza_in_the_district_list();
-    ai.base.w.city_target = 1.0;
+    let tier = |ai: &AdvancedAi, g: &Game| match ai.base.plaza_tier_item(g, 0, cid) {
+        Some(Item::Building { building }) => building.to_string(),
+        other => panic!("no Plaza tier: {other:?}"),
+    };
     quote_plaza(&mut g, cid, "ancestral_hall", 5.0);
     assert!(ai.native_culture_plaza_economy(&g, 0));
-    ai.base.plaza_serves_science = ai.native_culture_plaza_economy(&g, 0);
-    let mut first = g.clone();
-    ai.reserve_government_plaza(&mut first, 0, &plan);
-    assert!(
-        matches!(first.cities[&cid].queue.first(), Some(Item::Building { building }) if building == "ancestral_hall")
-    );
+    ai.base.plaza_serves_science = true;
+    assert_eq!(tier(&ai, &g), "ancestral_hall");
     // The actual archived second-tier case already had the conquest tier one.
     g.cities
         .get_mut(&cid)
@@ -191,10 +101,7 @@ fn peaceful_native_culture_builds_the_quoted_economic_plaza_tiers() {
     std::sync::Arc::make_mut(&mut g.host_buildable).clear();
     quote_plaza(&mut g, cid, "intelligence_agency", 4.0);
     assert!(ai.native_culture_plaza_economy(&g, 0));
-    ai.reserve_government_plaza(&mut g, 0, &plan);
-    assert!(
-        matches!(g.cities[&cid].queue.first(), Some(Item::Building { building }) if building == "intelligence_agency")
-    );
+    assert_eq!(tier(&ai, &g), "intelligence_agency");
 }
 
 #[test]

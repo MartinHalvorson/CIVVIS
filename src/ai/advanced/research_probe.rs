@@ -151,97 +151,6 @@ fn the_campus_horizon_measures_payback_not_the_fraction_of_the_game_left() {
     );
 }
 
-/// Off by default, set only by the live bridge, holdable off on its own.
-#[test]
-fn only_the_live_bridge_aims_research_at_the_housing_ceiling() {
-    assert!(!AdvancedAi::new().housing_research);
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge_universe();
-    assert!(live.housing_research);
-    live.disable_housing_research();
-    assert!(!live.housing_research);
-}
-
-/// ⚠ It must be INERT for an empire that is not paying the ceiling, and it
-/// must name the Aqueduct's tech — asked of the ruleset, not hardcoded.
-#[test]
-fn the_housing_goal_fires_only_while_the_ceiling_is_being_paid() {
-    let mut game = crate::game::Game::new(2, 32, 24, 9_101, 250, 0);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("starting settler");
-    game.apply(0, &crate::game::Action::FoundCity { unit: settler })
-        .expect("found city");
-    let cid = game.player_city_ids(0)[0];
-    // The repaired gate (2026-08-19) needs the ceiling to bind the EMPIRE —
-    // one capped city of many measured −2.2 pp wins hijacking research — so
-    // this probe's empire is two cities, capped together below.
-    let second_site = {
-        let home = game.cities[&cid].pos;
-        game.map
-            .tiles
-            .iter()
-            .filter(|(_, tile)| {
-                tile.owner_city.is_none()
-                    && game.rules.is_passable(tile)
-                    && !game.rules.is_water(tile)
-            })
-            .map(|(position, _)| *position)
-            .find(|position| {
-                (4..=10).contains(&game.wdist(home, *position))
-                    && game
-                        .cities
-                        .values()
-                        .all(|city| game.wdist(city.pos, *position) >= 4)
-            })
-            .expect("test map has a nearby city site")
-    };
-    game.found_city_for(0, second_site, None);
-    let second = game
-        .player_city_ids(0)
-        .into_iter()
-        .find(|other| *other != cid)
-        .expect("two cities");
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge_universe();
-
-    // A size-1 city has room to grow, so nothing is being paid.
-    game.cities.get_mut(&cid).unwrap().pop = 1;
-    assert!(
-        game.city_housing_headroom(&game.cities[&cid]) >= HOUSING_CARD_HEADROOM,
-        "a new city is not housing-capped"
-    );
-    assert_eq!(
-        ai.unreachable_housing_tech(&game, 0),
-        None,
-        "a comfortable empire must not divert a beaker to this"
-    );
-
-    // Grow BOTH cities until the engine's own band bites: the repaired gate
-    // fires only when the cap binds the empire, not one town.
-    for city in [cid, second] {
-        let capped = (2..40)
-            .find(|pop| {
-                game.cities.get_mut(&city).unwrap().pop = *pop;
-                game.city_housing_headroom(&game.cities[&city]) < HOUSING_CARD_HEADROOM
-            })
-            .expect("some population overruns this city's housing");
-        game.cities.get_mut(&city).unwrap().pop = capped;
-    }
-    assert_eq!(
-        ai.unreachable_housing_tech(&game, 0),
-        Some("engineering"),
-        "and a capped one is sent at the Aqueduct's tech"
-    );
-
-    // And the whole path short-circuits for a frozen controller.
-    let legacy = AdvancedAi::legacy();
-    assert_eq!(legacy.unreachable_housing_tech(&game, 0), None);
-}
-
 /// Off by default, set only by the live bridge, holdable off on its own —
 /// the recon-replacement arm follows the same contract as every other
 /// bridge repair, so the frozen `advanced_v1` anchor keeps its ladder.
@@ -436,20 +345,9 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // `early-cities-keep-their-distance` (a default since the 2026-11-18
-    // publication) charges an early city 8 per tile inside ten of a charted
-    // rival, so it prices this fixture's doomed site (four tiles from the
-    // rival) out of the choice before the loyalty forecast ever reads it.
-    // `napoleon-camps-protect-each-other` similarly rewards distance 4–5 from
-    // `home` (+12) and penalizes distant plots (-6 per tile past 6), pricing
-    // the doomed site out ahead of the loyalty gate. Withhold both so this
-    // probe keeps exercising the forecast it exists for.
-    live.early_cities_keep_their_distance = false;
     live.disable_napoleon_camps_protect_each_other();
-    // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
-    // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
-    live.enable_loyalty_rate_alarm();
-    assert!(live.base.loyalty_rate_alarm);
+    // The full settle-site Loyalty forecast is the Science seat's.
+    live.victory_target = Some(VictoryTarget::Science);
     let _ = live.advanced_settler_step(&mut game, 0, settler);
     let retired = live
         .settler_dead_sites
@@ -473,7 +371,6 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
         default.settler_commit,
         "the normal controller does use settler_commit"
     );
-    assert!(!default.base.loyalty_rate_alarm);
     let _ = default.advanced_settler_step(&mut default_board, 0, settler);
     assert!(
         default
@@ -577,9 +474,8 @@ fn a_live_settler_rechecks_cached_loyalty_when_it_arrives() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
-    // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
-    live.enable_loyalty_rate_alarm();
+    // The full settle-site Loyalty forecast is the Science seat's.
+    live.victory_target = Some(VictoryTarget::Science);
     live.settler_targets.insert(settler, target);
     assert!(
         !live.advanced_settler_step(&mut game, 0, settler),
@@ -680,9 +576,8 @@ fn a_live_settler_holds_when_every_new_target_is_loyalty_doomed() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
-    // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
-    live.enable_loyalty_rate_alarm();
+    // The full settle-site Loyalty forecast is the Science seat's.
+    live.victory_target = Some(VictoryTarget::Science);
     assert!(
         !game.blocked_city_sites.contains(&doomed),
         "the lone candidate must remain available to the target picker"
@@ -815,7 +710,7 @@ fn live_settler_uses_a_ranked_local_site_after_distant_loyalty_failures() {
     // `home` (-6 per tile up to -36), which would drop the richer distant sites
     // below the local fallback before the loyalty gate under test runs.
     live.disable_napoleon_camps_protect_each_other();
-    live.enable_loyalty_rate_alarm();
+    live.victory_target = Some(VictoryTarget::Science);
     assert!(live.frontier_loyalty);
     let selected = live
         .best_settler_target(&game, 0, settler, 8, None)
@@ -842,86 +737,6 @@ fn live_settler_uses_a_ranked_local_site_after_distant_loyalty_failures() {
         !live.settler_site_is_dead(settler, local),
         "the safe local fallback must remain viable"
     );
-}
-
-/// A stalled Settler may finish a safe fallback such as Cumae, where its
-/// own support was closer than Khmer's city. It must not turn the opposite
-/// geometry into Puteoli: on t175 it stood six tiles from Rome's nearest
-/// city and five from Khmer's Ostia, then was captured before it paid back.
-#[test]
-fn live_stalled_settler_refuses_an_unsupported_hostile_frontier() {
-    let mut game = Game::new_full(2, 40, 24, 91_777, 250, 0, false);
-    game.current = 0;
-    for unit in game.units.keys().copied().collect::<Vec<_>>() {
-        game.remove_unit(unit);
-    }
-    let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
-    let (here, friendly, hostile) = positions
-        .iter()
-        .copied()
-        .find_map(|here| {
-            game.wring(here, 6).into_iter().find_map(|friendly| {
-                game.wring(here, 5)
-                    .into_iter()
-                    .find(|hostile| game.wdist(friendly, *hostile) >= 10)
-                    .map(|hostile| (here, friendly, hostile))
-            })
-        })
-        .expect("the fixture needs a settled side of the map with five- and six-tile rings");
-    for position in positions {
-        let tile = game.map.tiles.get_mut(&position).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        game.players[0].explored.insert(position);
-    }
-    game.found_city_for(0, friendly, None);
-    game.found_city_for(1, hostile, None);
-    game.at_war.insert((0, 1));
-    assert_eq!(game.wdist(here, friendly), 6);
-    assert_eq!(game.wdist(here, hostile), 5);
-    let settler = game.spawn_test_unit("settler", 0, here);
-    assert!(
-        game.can_found_city(settler),
-        "the frontier remains legal to found"
-    );
-    let mut control_board = game.clone();
-
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge_universe();
-    assert!(live.settler_founds_when_stalled);
-    assert_eq!(
-        live.live_stalled_settlement_is_unsupported_frontline(&game, 0, here),
-        Some((5, 6)),
-        "the revealed hostile city is closer than friendly support"
-    );
-    let cities_before = game.player_city_ids(0).len();
-    assert!(
-        !live.founds_where_it_stands(&mut game, 0, settler, here),
-        "the live fallback must not found the unsupported outpost"
-    );
-    assert_eq!(game.player_city_ids(0).len(), cities_before);
-    assert!(
-        live.settler_site_is_dead(settler, here),
-        "the exposed fallback is retired long enough to require a genuine re-plan"
-    );
-
-    let mut control = AdvancedAi::new();
-    control.enable_settler_founds_when_stalled();
-    assert_eq!(
-        control.live_stalled_settlement_is_unsupported_frontline(&control_board, 0, here),
-        None,
-        "the evaluator-only fallback preserves its prior behavior without the live gate"
-    );
-    assert!(
-        control.founds_where_it_stands(&mut control_board, 0, settler, here),
-        "outside the live bridge the historical stalled-settler fallback still applies"
-    );
-    assert_eq!(control_board.player_city_ids(0).len(), cities_before + 1);
 }
 
 /// Cumae showed that the stalled-settler fallback could bypass the ordinary
@@ -1007,7 +822,6 @@ fn live_stalled_settler_refuses_a_loyalty_doomed_fallback() {
     // missed, and only worked while the gene happened to be on.
     let mut live = AdvancedAi::new();
     live.enable_live_bridge_universe();
-    assert!(live.base.loyalty_rate_alarm);
     assert!(live.frontier_loyalty);
     assert!(
         live.settler_founds_when_stalled,
@@ -1030,7 +844,6 @@ fn live_stalled_settler_refuses_a_loyalty_doomed_fallback() {
 
     let mut control = AdvancedAi::new();
     control.enable_settler_founds_when_stalled();
-    assert!(!control.base.loyalty_rate_alarm);
     assert!(
         control.founds_where_it_stands(&mut control_board, 0, settler, here),
         "the evaluator-only fallback retains its historical behavior"
@@ -1166,7 +979,6 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let stock = AdvancedAi::new();
@@ -1179,13 +991,10 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
     // This test isolates the live-only race's era and queue limits. The
-    // separately scored tally lane and bargain variant intentionally do not
-    // share them, so they are held off here whatever the deployment selection
-    // says about them. In particular, `cheapest-wonder-first` adds its own
-    // 25-turn ordinary-race cap; neither treatment is this test's subject.
+    // separately scored tally lane does not share them, so it is held off
+    // here whatever the deployment selection says about it.
     live.disable_wonder_score_tally();
-    live.disable_cheapest_wonder_first();
-    assert!(!live.wonder_score_tally && !live.cheapest_wonder_first);
+    assert!(!live.wonder_score_tally);
     let raced = live.production_value(&game, 0, capital, &pyramids, &plan, &live.counts(&game, 0));
     assert!(raced > 0.0, "the live seat opens the wonder arm: {raced}");
 
@@ -1432,10 +1241,10 @@ fn only_the_live_bridge_fights_the_war_conversion_pair() {
 fn the_war_economy_conquest_routing_is_gone_from_the_dispatch() {
     let src = include_str!("../advanced.rs");
     let block = src
-        .split("|| adaptive_expansion_dispatch")
+        .split("|| dispatch_target.is_some()")
         .nth(1)
         .expect("the production routing condition exists")
-        .split("self.advanced_production(g, pid, &plan, adaptive_expansion_dispatch);")
+        .split("self.advanced_production(g, pid, &plan);")
         .next()
         .expect("the routing block ends at the production call");
     assert!(
@@ -1632,22 +1441,10 @@ fn the_live_seat_does_not_open_an_elective_war() {
     game.apply(1, &Action::DeclareWar { player: 0 }).unwrap();
     game.current = 0;
     assert!(game.is_at_war(0, 1));
-    // ⚠ `unchosen_war_keeps_the_lane` (deployed 2026-08-26) reaches this same
-    // branch from the other side: a war we did NOT declare, over a lane that
-    // is live, names the lane rather than Conquest. Withhold it to read the
-    // branch this test is about, then restore it and read what the deployed
-    // seat actually plays — the two are different answers to the same board.
-    live.disable_unchosen_war_keeps_the_lane();
     assert_eq!(
         live.assess(&game, 0).strategy,
         GrandStrategy::Conquest,
         "a war the neighbour opens is still answered by ordinary war planning"
-    );
-    live.enable_unchosen_war_keeps_the_lane();
-    assert_ne!(
-        live.assess(&game, 0).strategy,
-        GrandStrategy::Conquest,
-        "the deployed seat keeps the live lane through a war it did not declare"
     );
 }
 
@@ -1881,7 +1678,6 @@ fn wartime_reinforcement_marches_the_standing_rear_to_the_objective() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // Off: the step declines and the unit keeps its shipped behaviour.

@@ -80,14 +80,6 @@ fn every_maxim_is_an_opt_in_gene_off_by_default() {
 }
 
 #[test]
-fn the_expected_blow_is_the_engine_curve_without_its_roll() {
-    assert!((expected_blow(30.0, 30.0) - 30.0).abs() < 1e-9);
-    assert!((expected_blow(55.0, 30.0) - 30.0 * std::f64::consts::E).abs() < 1e-9);
-    assert_eq!(expected_blow(200.0, 0.0), 100.0);
-    assert_eq!(expected_blow(0.0, 200.0), 1.0);
-}
-
-#[test]
 fn the_cool_head_waits_for_a_second_reading_and_a_second_clear_one() {
     let mut head = CoolHead::default();
     // One reading of a city nobody has touched is not believed...
