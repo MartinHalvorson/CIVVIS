@@ -1242,20 +1242,17 @@ function syncTeams() {
   if (select.selectedOptions[0]?.disabled) select.value = "ffa";
 }
 
-// Earth supports both projections. Portals needs the flat sheet that
-// holds its separate boards. Re-enable the choice when leaving Portals.
+// Any map can be laid out on any shape, with one exception the engine makes
+// too (`MapScript::shape_built`): the zones of Portals are all alike, so True
+// Start Earth, with a homeland for each civilization, is not cut into them.
 function syncEarthShape() {
   const type = document.getElementById("maptype");
   const shape = document.getElementById("mapshape");
   if (!type || !shape) return;
-  if (type.value === "portals") {
-    shape.value = "flat";
-    shape.disabled = true;
-    shape.title = "Each zone is a flat board linked to every other zone.";
-  } else {
-    shape.disabled = false;
-    shape.title = "";
-  }
+  const portals = [...shape.options].find(option => option.value === "portals");
+  if (!portals) return;
+  portals.disabled = type.value === "true_start_earth";
+  if (portals.disabled && shape.value === "portals") shape.value = "planet";
 }
 
 // The saves this server is holding. A build without the save endpoints simply
@@ -1461,10 +1458,10 @@ document.getElementById("setup-start").onclick = startNewSimulation;
 function startPresetGame(players, map, shape) {
   if (newSimulationBusy) return;
   // A shape only a set world is built on does not outlive it. After a
-  // Tetrahedron or a Möbius Strip, a button that names no shape means a
+  // Tetrahedron, a Möbius Strip or Portals, a button that names no shape means a
   // planet again, not its own map laid out on what the last game left
   // selected.
-  if (!shape && ["tetrahedron", "mobius"].includes(document.getElementById("mapshape")?.value)) shape = "planet";
+  if (!shape && ["tetrahedron", "mobius", "portals"].includes(document.getElementById("mapshape")?.value)) shape = "planet";
   for (const [id, value] of [["np", String(players)], ["mapshape", shape], ["maptype", map]]) {
     const select = document.getElementById(id);
     if (!select || ![...select.options].some(option => option.value === value)) continue;
