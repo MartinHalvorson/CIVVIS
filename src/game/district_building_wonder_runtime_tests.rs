@@ -1027,6 +1027,72 @@ fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     }
 }
 
+/// The menu offered a sunk tile and the check behind it refused the order, so
+/// a city that chose the Sydney Opera House or the Golden Gate Bridge built
+/// nothing that turn (eight turns in four live games of 2026-12-24).
+#[test]
+fn a_tile_the_sea_has_taken_holds_a_harbor_and_a_water_wonder() {
+    let (mut game, city, _) = one_city(774_409);
+    let center = game.cities[&city].pos;
+    let ring: Vec<Pos> = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|position| *position != center)
+        .collect();
+    let sunk = ring[0];
+    let beside = *ring[1..]
+        .iter()
+        .find(|position| game.wdist(**position, sunk) == 1)
+        .unwrap();
+    for position in &ring {
+        let tile = game.map.tiles.get_mut(position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    for position in [sunk, beside] {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.submerged = true;
+    }
+    for tech in ["celestial_navigation", "shipbuilding"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let on_menu_and_legal = |game: &Game, item: &Item| {
+        // Direct fixture mutation bypasses normal action/turn invalidation.
+        game.query_memo.producible.borrow_mut().clear();
+        (
+            game.producible_items(0, city).contains(item),
+            game.can_produce(0, city, item),
+        )
+    };
+
+    let harbor = Item::District {
+        district: crate::name!("harbor"),
+        pos: sunk,
+    };
+    assert_eq!(on_menu_and_legal(&game, &harbor), (true, true));
+
+    install_district(&mut game, city, sunk, "harbor");
+    let colossus = Item::Wonder {
+        wonder: crate::name!("colossus"),
+        pos: beside,
+    };
+    assert_eq!(on_menu_and_legal(&game, &colossus), (true, true));
+    game.apply(
+        0,
+        &Action::Produce {
+            city,
+            item: colossus.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(game.cities[&city].queue, vec![colossus]);
+}
+
 #[test]
 fn a_pillaged_prerequisite_is_repaired_before_the_building_that_needs_it() {
     let (mut game, city, position) = one_city(144_0205);
