@@ -666,6 +666,9 @@ mod trade_routes;
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
 pub(crate) use turn::TurnUnitLandMilitary;
+/// What a unique unit fights with beside its numbers. See
+/// `game/unit_abilities.rs`.
+mod unit_abilities;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
@@ -713,6 +716,9 @@ mod modifier_tests;
 
 #[cfg(test)]
 mod age_tests;
+
+#[cfg(test)]
+mod golden_dedication_tests;
 
 #[cfg(test)]
 mod disaster_tests;
@@ -2545,6 +2551,7 @@ pub(crate) struct UnitPowerTable {
     /// [`Game::military_power`]).
     military_strength: Vec<f64>,
     is_land: Vec<bool>,
+    ability: Vec<Option<unit_abilities::UnitAbility>>,
     pub(in crate::game) combat: combat::CombatRuleTables,
     defend_promo_slot: Vec<u8>,
     defend_promo_rows: Vec<[f64; 4]>,
@@ -2560,17 +2567,25 @@ impl UnitPowerTable {
         rules.unit_power_table.get_or_init(|| Self::build(rules))
     }
 
+    #[inline]
+    pub(in crate::game) fn ability_of(&self, kind: Name) -> Option<unit_abilities::UnitAbility> {
+        self.ability.get(kind.id() as usize).copied().flatten()
+    }
+
     fn build(rules: &Rules) -> Self {
         let mut strength = Vec::new();
         let mut military_strength = Vec::new();
         let mut is_land = Vec::new();
+        let mut ability = Vec::new();
         for (&name, spec) in &rules.units {
             let id = name.id() as usize;
             if id >= strength.len() {
                 strength.resize(id + 1, 0.0);
                 military_strength.resize(id + 1, 0.0);
                 is_land.resize(id + 1, true);
+                ability.resize(id + 1, None);
             }
+            ability[id] = unit_abilities::UnitAbility::of_kind(name.as_str());
             strength[id] = spec.strength;
             military_strength[id] = Game::unit_military_strength(spec);
             is_land[id] = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
@@ -2626,6 +2641,7 @@ impl UnitPowerTable {
             strength,
             military_strength,
             is_land,
+            ability,
             combat,
             defend_promo_slot,
             defend_promo_rows,
@@ -3420,6 +3436,8 @@ struct NavalMoveTerms {
     mana: bool,
     /// `empire_wonder_effect(unit.owner, crate::name!("naval_movement"))`.
     naval_movement_wonder: f64,
+    /// Hic Sunt Dracones in a Golden or Heroic Age.
+    exploration_age: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -8036,6 +8054,17 @@ pub struct Emergency {
     pub contributions: BTreeMap<usize, i64>,
     pub started: u32,
     pub ends: u32,
+}
+
+impl Emergency {
+    /// Whether the crisis gives its members Movement in the target's land and
+    /// takes Combat Strength off the target. `EmergencyBuffs` has the
+    /// `*_MEMBER_MOVEMENT_BUFF` and `*_MEMBER_COMBAT_STRENGTH_*` rows for the
+    /// Military, Nuclear and Betrayal Emergencies. The City-State Emergency's
+    /// one row is `EMERGENCY_PREVENT_FREE_CITY_BUFF`, the city's Loyalty.
+    pub(crate) fn arms_its_members(&self) -> bool {
+        self.kind != "city_state"
+    }
 }
 
 /// A scored World Congress competition observed from the live Civilization VI
@@ -16722,11 +16751,12 @@ impl Game {
                                 .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
                                 / 100.0)
                         * (1.0
-                            + self.governor_effect(
+                            + (self.governor_effect(
                                 c.owner,
                                 c.id,
                                 crate::name!("religious_pressure_pct"),
-                            ) / 100.0);
+                            ) + self.city_active_project_effect(c, "religious_pressure_pct"))
+                                / 100.0);
                     let range = (10.0
                         * (1.0
                             + self.religion_belief_effect(r, crate::name!("pressure_range_pct"))
@@ -17148,9 +17178,6 @@ impl Game {
                 }
                 if unit == "giant_death_robot" {
                     bonus += self.policy_effect(pid, crate::name!("gdr_production_pct")) / 100.0;
-                    if self.dedication_active(pid, "automaton_warfare") {
-                        bonus += 0.50;
-                    }
                 }
                 if unit == "aircraft_carrier" {
                     bonus +=

@@ -1,0 +1,760 @@
+//! Every row of `UnitAbility`, in the shipped condition and out of it, in
+//! every exchange a unit can be in. `docs/FIDELITY.md`, "What unique units
+//! fight with", names the modifiers.
+
+use super::super::*;
+use super::UnitAbility;
+
+const OURS: Pos = (4, 4);
+const THEIRS: Pos = (5, 4);
+const SHOOTER: Pos = (6, 4);
+const CITY: Pos = (14, 9);
+
+fn board() -> Game {
+    let mut game = Game::new_full(2, 20, 14, 591_106, 250, 0, false);
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.improvement = None;
+        tile.district = None;
+        tile.owner_city = None;
+        tile.continent = None;
+    }
+    for player in game.players.iter_mut() {
+        player.civ = "Rome".into();
+        player.government = None;
+        player.policies.clear();
+        player.techs.clear();
+        player.civics.clear();
+        player.religion = None;
+    }
+    game.handicap_exempt.extend([0, 1]);
+    game.at_war.insert((0, 1));
+    game.found_city_for(1, CITY, None);
+    game
+}
+
+/// Each way a unit fights: `[it attacks, it is struck, it is shot at, it
+/// attacks a city]`.
+type Quotes = [f64; 4];
+
+/// `kind`'s strength in each exchange over its printed one, on a board `setup`
+/// has arranged around it, as the resolver has it and as `ai/advanced/
+/// fight_model` reads it.
+fn quotes(kind: &str, setup: &dyn Fn(&mut Game, u32, [u32; 2])) -> Quotes {
+    let mut game = board();
+    let ours = game.spawn_test_unit(kind, 0, OURS);
+    let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+    let shooter = game.spawn_test_unit("archer", 1, SHOOTER);
+    // Only a Carolean fights by it, and its own rows give it some.
+    game.units.get_mut(&ours).unwrap().moves_left = 0.0;
+    setup(&mut game, ours, [theirs, shooter]);
+    let spec = game.rules.units[kind].clone();
+    let shoots = spec.ranged_strength > 0.0;
+    let resolved = [
+        if shoots {
+            let at = game.units[&theirs].pos;
+            game.ranged_strike_strengths(ours, theirs, at).unwrap().0
+        } else {
+            game.melee_exchange_strengths(ours, theirs).unwrap().0
+        },
+        game.melee_exchange_strengths(theirs, ours).unwrap().1,
+        game.ranged_strike_strengths(shooter, ours, OURS).unwrap().1,
+    ];
+    let bases = [
+        if shoots {
+            game.ranged_pair_bases(ours, theirs).unwrap().0
+        } else {
+            game.melee_pair_bases(ours, theirs).unwrap().0
+        },
+        game.melee_pair_bases(theirs, ours).unwrap().1,
+        game.ranged_pair_bases(shooter, ours).unwrap().1,
+    ];
+    let at_city = game
+        .city_pair_bases(ours, game.city_at(CITY).unwrap())
+        .unwrap();
+    let attack = if shoots {
+        spec.ranged_strength
+    } else {
+        spec.strength
+    };
+    let printed = [attack, spec.strength, spec.strength];
+    // The model leaves the ground a defender stands on to its caller.
+    let ground = game.tile_defense_bonus(OURS);
+    for i in 0..3 {
+        let left_out = if i == 0 { 0.0 } else { ground };
+        assert_eq!(resolved[i] - left_out, bases[i], "{kind}, exchange {i}");
+    }
+    let city = if shoots { at_city.1 } else { at_city.0 };
+    [
+        resolved[0] - printed[0],
+        resolved[1] - printed[1],
+        resolved[2] - printed[2],
+        city - attack,
+    ]
+}
+
+fn set(game: &mut Game, at: &[Pos], change: impl Fn(&mut Tile)) {
+    for pos in at {
+        change(game.map.tiles.get_mut(pos).unwrap());
+    }
+}
+
+const GROUNDS: [Pos; 3] = [OURS, THEIRS, CITY];
+
+type Setup = fn(&mut Game, u32, [u32; 2]);
+
+/// `(kind, the plain unit it is measured against, where, what it has more)`.
+#[rustfmt::skip]
+const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
+    ("khevsureti", "man_at_arms", "hills", hills, [7.0; 4]),
+    ("khevsureti", "man_at_arms", "open", open, [0.0; 4]),
+    ("highlander", "ranger", "hills", hills, [5.0; 4]),
+    ("highlander", "ranger", "woods", woods, [5.0; 4]),
+    ("highlander", "ranger", "rainforest", rainforest, [0.0; 4]),
+    ("highlander", "ranger", "open", open, [0.0; 4]),
+    ("rough_rider", "cuirassier", "hills", hills, [10.0; 4]),
+    ("rough_rider", "cuirassier", "open", open, [0.0; 4]),
+    ("redcoat", "line_infantry", "abroad", abroad, [10.0; 4]),
+    ("redcoat", "line_infantry", "at home", at_home, [0.0; 4]),
+    // Nobody has said where home is.
+    ("redcoat", "line_infantry", "unknown", open, [0.0; 4]),
+    ("garde_imperiale", "line_infantry", "at home", at_home, [10.0; 4]),
+    ("garde_imperiale", "line_infantry", "abroad", abroad, [0.0; 4]),
+    ("garde_imperiale", "line_infantry", "unknown", open, [0.0; 4]),
+    ("digger", "infantry", "inland, unowned", open, [5.0; 4]),
+    ("digger", "infantry", "coast, unowned", coast, [15.0; 4]),
+    // The city is never on its attacker's land.
+    ("digger", "infantry", "own land", own_land, [0.0, 0.0, 0.0, 5.0]),
+    ("cossack", "cavalry", "own land", own_land, [5.0, 5.0, 5.0, 0.0]),
+    ("cossack", "cavalry", "own land beside", own_land_beside, [5.0, 5.0, 5.0, 0.0]),
+    ("cossack", "cavalry", "own land two off", own_land_two_off, [0.0; 4]),
+    ("malon_raider", "cavalry", "own land four off", own_land_four_off, [5.0, 5.0, 5.0, 0.0]),
+    ("malon_raider", "cavalry", "own land five off", own_land_five_off, [0.0; 4]),
+    ("berserker", "man_at_arms", "anywhere", open, [10.0, -5.0, 0.0, 10.0]),
+    ("hulche", "archer", "wounded foes", wounded_foes, [5.0, 5.0, 5.0, 0.0]),
+    ("hulche", "archer", "fresh foes", open, [0.0; 4]),
+    ("sabum_kibittum", "warrior", "light cavalry", horseman, [17.0, 17.0, 0.0, 0.0]),
+    ("sabum_kibittum", "warrior", "heavy cavalry", war_cart, [17.0, 17.0, 0.0, 0.0]),
+    ("sabum_kibittum", "warrior", "foot", open, [0.0; 4]),
+    ("hypaspist", "swordsman", "a city", open, [0.0, 0.0, 0.0, 5.0]),
+    ("gaesatae", "warrior", "a city", open, [0.0, 0.0, 0.0, 5.0]),
+    ("de_zeven_provincien", "frigate", "a city", open, [0.0, 0.0, 0.0, 7.0]),
+    ("dromon", "quadrireme", "units", open, [10.0, 10.0, 10.0, 0.0]),
+    ("u_boat", "submarine", "ocean", ocean, [10.0, 10.0, 10.0, 0.0]),
+    ("u_boat", "submarine", "coastal water", coastal_water, [0.0; 4]),
+    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [6.0; 4]),
+    ("carolean", "pike_and_shot", "none left", open, [0.0; 4]),
+    ("carolean", "pike_and_shot", "dug in", dug_in, [9.0; 4]),
+    ("carolean", "pike_and_shot", "dug in after a step", dug_in_after_a_step, [0.0; 4]),
+    ("conquistador", "musketman", "Missionary on it", missionary_on_it, [10.0; 4]),
+    ("conquistador", "musketman", "Apostle beside", apostle_beside, [10.0; 4]),
+    ("conquistador", "musketman", "Apostle two off", apostle_two_off, [0.0; 4]),
+    ("conquistador", "musketman", "a rival's Apostle", rival_apostle, [0.0; 4]),
+    ("huszar", "cavalry", "two allies", two_allies, [6.0; 4]),
+    ("huszar", "cavalry", "a lapsed ally", lapsed_ally, [0.0; 4]),
+    ("black_army", "courser", "two levied beside", two_levied, [6.0; 4]),
+    ("black_army", "courser", "two of its own beside", two_beside, [0.0; 4]),
+    ("llanero", "cavalry", "two Llaneros beside", two_llaneros, [4.0; 4]),
+    ("llanero", "cavalry", "two others beside", two_beside, [0.0; 4]),
+    ("jong", "frigate", "in formation", in_formation, [5.0; 4]),
+    ("jong", "frigate", "alone", open, [0.0; 4]),
+    ("mountie", "cavalry", "park two off", park_two_off, [5.0, 5.0, 5.0, 0.0]),
+    ("mountie", "cavalry", "own park two off", own_park_two_off, [10.0, 10.0, 10.0, 0.0]),
+    ("mountie", "cavalry", "park three off", park_three_off, [0.0; 4]),
+    ("hetairoi", "horseman", "Great General beside", general_beside, [5.0; 4]),
+    // Its aura is two tiles, the Hetairoi's own requirement one.
+    ("hetairoi", "horseman", "Great General two off", general_two_off, [0.0; 4]),
+    ("hetairoi", "horseman", "Comandante beside", comandante_beside, [0.0; 4]),
+];
+
+fn open(_: &mut Game, _: u32, _: [u32; 2]) {}
+
+fn hills(game: &mut Game, _: u32, _: [u32; 2]) {
+    set(game, &GROUNDS, |tile| tile.hills = true);
+}
+
+fn woods(game: &mut Game, _: u32, _: [u32; 2]) {
+    set(game, &GROUNDS, |tile| tile.feature = Some("forest".into()));
+}
+
+fn rainforest(game: &mut Game, _: u32, _: [u32; 2]) {
+    set(game, &GROUNDS, |tile| tile.feature = Some("jungle".into()));
+}
+
+fn ocean(game: &mut Game, _: u32, _: [u32; 2]) {
+    set(game, &[OURS, THEIRS], |tile| tile.terrain = "ocean".into());
+}
+
+fn coastal_water(game: &mut Game, _: u32, _: [u32; 2]) {
+    set(game, &[OURS, THEIRS], |tile| tile.terrain = "coast".into());
+}
+
+fn coast(game: &mut Game, _: u32, _: [u32; 2]) {
+    let beside = [(4, 3), (5, 3), (CITY.0, CITY.1 + 1)];
+    set(game, &beside, |tile| tile.terrain = "coast".into());
+    for at in GROUNDS {
+        assert!(beside.iter().any(|water| game.wdist(at, *water) == 1));
+    }
+}
+
+const HOME: Pos = (4, 11);
+
+fn on_continents(game: &mut Game, home: usize) {
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(1);
+    }
+    set(game, &[HOME], |tile| tile.continent = Some(home));
+    game.found_city_for(0, HOME, None);
+}
+
+fn abroad(game: &mut Game, _: u32, _: [u32; 2]) {
+    on_continents(game, 0);
+}
+
+fn at_home(game: &mut Game, _: u32, _: [u32; 2]) {
+    on_continents(game, 1);
+}
+
+/// Seat 0 owns a city and `land`, and nothing else.
+fn owning(game: &mut Game, land: &[Pos]) {
+    let city = game.found_city_for(0, HOME, None);
+    for tile in game.map.tiles.values_mut() {
+        if tile.owner_city == Some(city) {
+            tile.owner_city = None;
+        }
+    }
+    set(game, land, |tile| tile.owner_city = Some(city));
+}
+
+fn own_land(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning(game, &[OURS, THEIRS]);
+}
+
+/// Owns two tiles `off` from the tile each side fights over, `OURS` for one
+/// and `THEIRS` for the other, and none nearer.
+fn owning_off(game: &mut Game, off: i32) {
+    let land: Vec<Pos> = [OURS, THEIRS]
+        .into_iter()
+        .map(|near| {
+            let far = if near == OURS { THEIRS } else { OURS };
+            game.map
+                .tiles
+                .keys()
+                .copied()
+                .find(|pos| game.wdist(*pos, near) == off && game.wdist(*pos, far) >= off)
+                .unwrap()
+        })
+        .collect();
+    owning(game, &land);
+}
+
+fn own_land_beside(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning_off(game, 1);
+}
+
+fn own_land_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning_off(game, 2);
+}
+
+fn own_land_four_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning_off(game, 4);
+}
+
+fn own_land_five_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning_off(game, 5);
+}
+
+fn wounded_foes(game: &mut Game, _: u32, foes: [u32; 2]) {
+    for foe in foes {
+        game.units.get_mut(&foe).unwrap().hp = 99;
+    }
+}
+
+fn horseman(game: &mut Game, _: u32, [foe, _]: [u32; 2]) {
+    game.units.get_mut(&foe).unwrap().kind = "horseman".into();
+}
+
+fn war_cart(game: &mut Game, _: u32, [foe, _]: [u32; 2]) {
+    game.units.get_mut(&foe).unwrap().kind = "war_cart".into();
+}
+
+fn some_movement(game: &mut Game, ours: u32, _: [u32; 2]) {
+    game.units.get_mut(&ours).unwrap().moves_left = 2.5;
+}
+
+/// A Carolean has 3 Movement. No turn has passed, so the digging adds nothing.
+fn dug_in(game: &mut Game, ours: u32, _: [u32; 2]) {
+    game.units.get_mut(&ours).unwrap().fortified = true;
+}
+
+fn dug_in_after_a_step(game: &mut Game, ours: u32, _: [u32; 2]) {
+    let unit = game.units.get_mut(&ours).unwrap();
+    unit.fortified = true;
+    unit.moved = true;
+}
+
+const BESIDE: Pos = (3, 4);
+const TWO_OFF: Pos = (2, 4);
+
+fn missionary_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
+    game.spawn_test_unit("missionary", 0, OURS);
+}
+
+fn apostle_beside(game: &mut Game, _: u32, _: [u32; 2]) {
+    game.spawn_test_unit("apostle", 0, BESIDE);
+}
+
+fn apostle_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    game.spawn_test_unit("apostle", 0, TWO_OFF);
+}
+
+fn rival_apostle(game: &mut Game, _: u32, _: [u32; 2]) {
+    game.spawn_test_unit("apostle", 1, BESIDE);
+}
+
+fn allied(game: &mut Game, with: &[usize], ends: u32) {
+    for &other in with {
+        let alliance = AllianceState {
+            kind: "research".into(),
+            points: 0.0,
+            level: 1,
+            ends,
+        };
+        game.players[0].alliances.insert(other, alliance);
+    }
+}
+
+fn two_allies(game: &mut Game, _: u32, _: [u32; 2]) {
+    allied(game, &[7, 8], game.turn + 1);
+}
+
+fn lapsed_ally(game: &mut Game, _: u32, _: [u32; 2]) {
+    allied(game, &[7], game.turn);
+}
+
+/// Two more of seat 0's units beside ours. They stand behind it, so they
+/// flank nothing, and no Support is unlocked.
+fn two_more(game: &mut Game, kind: &str) -> [u32; 2] {
+    let behind = [(3, 4), (4, 5)];
+    behind.map(|at| {
+        assert_eq!(game.wdist(at, OURS), 1);
+        game.spawn_test_unit(kind, 0, at)
+    })
+}
+
+fn two_beside(game: &mut Game, _: u32, _: [u32; 2]) {
+    two_more(game, "warrior");
+}
+
+fn two_levied(game: &mut Game, _: u32, _: [u32; 2]) {
+    for uid in two_more(game, "warrior") {
+        game.units.get_mut(&uid).unwrap().levied_from = Some(1);
+    }
+}
+
+fn two_llaneros(game: &mut Game, _: u32, _: [u32; 2]) {
+    two_more(game, "llanero");
+}
+
+fn in_formation(game: &mut Game, ours: u32, _: [u32; 2]) {
+    let escorted = game.spawn_test_unit("settler", 0, OURS);
+    game.units.get_mut(&ours).unwrap().linked_to = Some(escorted);
+}
+
+fn park(game: &mut Game, off: i32, own: bool) {
+    owning_off(game, off);
+    let land: Vec<Pos> = game
+        .map
+        .tiles
+        .values()
+        .filter(|tile| game.tile_owner(tile.pos) == Some(0))
+        .map(|tile| tile.pos)
+        .collect();
+    set(game, &land, |tile| {
+        tile.improvement = Some("national_park".into());
+        if !own {
+            tile.owner_city = None;
+        }
+    });
+}
+
+fn park_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    park(game, 2, false);
+}
+
+fn own_park_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    park(game, 2, true);
+}
+
+fn park_three_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    park(game, 3, true);
+}
+
+fn commander(game: &mut Game, leads: Leads, pos: Pos) {
+    let commander = GreatCommander {
+        owner: 0,
+        pos,
+        leads,
+    };
+    Arc::make_mut(&mut game.great_commanders).push(commander);
+}
+
+fn general_beside(game: &mut Game, _: u32, _: [u32; 2]) {
+    commander(game, Leads::Land(1), BESIDE);
+}
+
+fn general_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
+    commander(game, Leads::Land(1), TWO_OFF);
+}
+
+fn comandante_beside(game: &mut Game, _: u32, _: [u32; 2]) {
+    commander(game, Leads::EveryLandUnit, BESIDE);
+}
+
+#[test]
+fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
+    for &(kind, plain, place, setup, expected) in ROWS {
+        let unique = quotes(kind, &setup);
+        let stock = quotes(plain, &setup);
+        let more: Quotes = std::array::from_fn(|i| unique[i] - stock[i]);
+        assert_eq!(more, expected, "{kind}: {place}");
+    }
+}
+
+#[test]
+fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
+    let rules = crate::rules::Rules::shipped();
+    let mut with: Vec<&str> = rules
+        .units
+        .iter()
+        .filter(|(name, _)| UnitAbility::of_kind(name.as_str()).is_some())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    with.sort_unstable();
+    let mut rows: Vec<&str> = ROWS.iter().map(|row| row.0).collect();
+    // Only an air duel has it: `a_p51_is_better_against_fighters_only`.
+    rows.push("p51_mustang");
+    rows.sort_unstable();
+    rows.dedup();
+    assert_eq!(with, rows);
+    for (name, _) in &rules.units {
+        assert_eq!(
+            UnitPowerTable::get(&rules).ability_of(*name),
+            UnitAbility::of_kind(name.as_str()),
+            "{}",
+            name.as_str()
+        );
+    }
+}
+
+#[test]
+fn a_plain_unit_has_nothing_from_any_of_it() {
+    let mut game = board();
+    let warrior = game.spawn_test_unit("warrior", 0, OURS);
+    let foe = game.spawn_test_unit("horseman", 1, THEIRS);
+    // Every condition at once.
+    hills(&mut game, warrior, [foe, foe]);
+    woods(&mut game, warrior, [foe, foe]);
+    coast(&mut game, warrior, [foe, foe]);
+    wounded_foes(&mut game, warrior, [foe, foe]);
+    two_allies(&mut game, warrior, [foe, foe]);
+    two_levied(&mut game, warrior, [foe, foe]);
+    in_formation(&mut game, warrior, [foe, foe]);
+    general_beside(&mut game, warrior, [foe, foe]);
+    let unit = &game.units[&warrior];
+    let enemy = &game.units[&foe];
+    for (what, strength) in [
+        ("its own", game.ability_strength(unit)),
+        ("the ground", game.ability_ground_strength(unit, THEIRS)),
+        ("attacking", game.ability_matchup(unit, enemy, true)),
+        ("defending", game.ability_matchup(unit, enemy, false)),
+        ("a city", game.ability_against_district(unit)),
+        ("struck", game.ability_struck_in_melee(unit)),
+        ("a fighter", game.ability_against_fighter(unit)),
+        ("an enemy beside", game.enemy_beside_penalty(unit)),
+    ] {
+        assert_eq!(strength, 0.0, "{what}");
+    }
+}
+
+#[test]
+fn the_ground_is_the_tile_under_attack_for_either_side() {
+    let on = |tile: Pos| {
+        quotes("khevsureti", &move |game: &mut Game, _, _| {
+            set(game, &[tile], |tile| tile.hills = true);
+        })
+    };
+    let flat = quotes("khevsureti", &open);
+    let gained = |with: Quotes| [with[0] - flat[0], with[3] - flat[3]];
+    assert_eq!(gained(on(OURS)), [0.0, 0.0]);
+    assert_eq!(gained(on(THEIRS)), [7.0, 0.0]);
+    assert_eq!(gained(on(CITY)), [0.0, 7.0]);
+    // Struck on Hills it has those, and the 3 any unit has on them.
+    let struck = on(OURS);
+    assert_eq!([struck[1] - flat[1], struck[2] - flat[2]], [10.0, 10.0]);
+    assert_eq!(on(THEIRS)[1..3], flat[1..3]);
+}
+
+#[test]
+fn a_unit_caught_at_sea_has_no_ability() {
+    for (kind, setup) in [
+        ("sabum_kibittum", horseman as Setup),
+        ("berserker", open),
+        ("carolean", some_movement),
+        ("redcoat", abroad),
+        ("digger", open),
+    ] {
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, OURS);
+        let foe = game.spawn_test_unit("galley", 1, THEIRS);
+        let shooter = game.spawn_test_unit("archer", 1, SHOOTER);
+        game.units.get_mut(&ours).unwrap().moves_left = 0.0;
+        set(&mut game, &[OURS], |tile| tile.terrain = "coast".into());
+        let stock = {
+            let mut game = game.clone();
+            game.units.get_mut(&ours).unwrap().kind = "warrior".into();
+            setup(&mut game, ours, [foe, shooter]);
+            game.melee_exchange_strengths(foe, ours).unwrap().1
+        };
+        setup(&mut game, ours, [foe, shooter]);
+        assert_eq!(
+            game.melee_exchange_strengths(foe, ours).unwrap().1,
+            stock,
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
+    let mut game = board();
+    let warrior = game.spawn_test_unit("warrior", 0, OURS);
+    let penalty = |game: &Game| game.enemy_beside_penalty(&game.units[&warrior]);
+    // Where no seat is the Maori or India, nobody has looked.
+    game.spawn_test_unit("toa", 1, THEIRS);
+    assert_eq!(penalty(&game), 0.0);
+    game.players[1].civ = "Maori".into();
+    assert_eq!(penalty(&game), 5.0);
+    game.spawn_test_unit("toa", 1, (3, 4));
+    assert_eq!(penalty(&game), 5.0);
+    game.spawn_test_unit("varu", 1, (4, 5));
+    assert_eq!(penalty(&game), 10.0);
+    game.at_war.remove(&(0, 1));
+    assert_eq!(penalty(&game), 0.0);
+
+    // It is in every exchange, whichever side the weakened unit is on.
+    let weakened = |civ: &'static str| {
+        quotes("warrior", &move |game: &mut Game, _, _| {
+            game.players[1].civ = civ.into();
+            game.spawn_test_unit("toa", 1, BESIDE);
+        })
+    };
+    let (without, with) = (weakened("Rome"), weakened("Maori"));
+    let lost: Quotes = std::array::from_fn(|i| with[i] - without[i]);
+    assert_eq!(lost, [-5.0; 4]);
+}
+
+#[test]
+fn a_p51_is_better_against_fighters_only() {
+    let mut game = board();
+    let mustang = game.spawn_test_unit("p51_mustang", 0, OURS);
+    let fighter = game.spawn_test_unit("fighter", 1, THEIRS);
+    let bomber = game.spawn_test_unit("bomber", 1, SHOOTER);
+    let against =
+        |ours: u32, theirs: u32| game.air_matchup_bonus(&game.units[&ours], &game.units[&theirs]);
+    assert_eq!(against(mustang, fighter), 5.0);
+    assert_eq!(against(mustang, bomber), 0.0);
+    assert_eq!(against(fighter, mustang), 0.0);
+}
+
+#[test]
+fn a_carolean_strikes_with_the_movement_it_had_before_the_blow() {
+    let mut game = board();
+    let ours = game.spawn_test_unit("carolean", 0, OURS);
+    let foe = game.spawn_test_unit("infantry", 1, THEIRS);
+    game.current = 0;
+    let (attack, defence) = game.melee_exchange_strengths(ours, foe).unwrap();
+    assert_eq!(attack, 55.0 + 9.0);
+    let blow = damage(attack, defence, &mut game.rng.clone());
+    let target = THEIRS;
+    game.apply(0, &Action::Attack { unit: ours, target })
+        .unwrap();
+    assert_eq!(game.units[&foe].hp, 100 - blow);
+    assert_eq!(game.units[&ours].moves_left, 0.0);
+    // And has none of it to be struck back with.
+    let (_, struck) = game.melee_exchange_strengths(foe, ours).unwrap();
+    let unhurt = struck + crate::game::wounded_penalty(game.units[&ours].hp);
+    assert!((unhurt - 55.0).abs() < 1e-9, "{unhurt}");
+}
+
+#[test]
+fn a_wounded_samurai_fights_as_a_whole_one() {
+    let attack = |kind: &str, hp: i32, policy: Option<&str>| {
+        let mut game = board();
+        game.players[0].policies.extend(policy.map(Name::new));
+        let ours = game.spawn_test_unit(kind, 0, OURS);
+        let foe = game.spawn_test_unit("warrior", 1, THEIRS);
+        game.units.get_mut(&ours).unwrap().hp = hp;
+        (
+            game.melee_exchange_strengths(ours, foe).unwrap().0,
+            game.melee_exchange_strengths(foe, ours).unwrap().1,
+        )
+    };
+    assert_eq!(attack("samurai", 100, None), (48.0, 48.0));
+    assert_eq!(attack("samurai", 40, None), (48.0, 48.0));
+    assert_eq!(attack("man_at_arms", 40, None), (39.0, 39.0));
+    // National Identity halves the penalty, and there is none to halve.
+    let card = Some("national_identity");
+    assert_eq!(attack("man_at_arms", 40, card), (42.0, 42.0));
+    assert_eq!(attack("samurai", 40, card), (48.0, 48.0));
+}
+
+#[test]
+fn impi_flank_twice_as_well_and_hypaspists_support_half_as_well_again() {
+    let mut game = board();
+    for player in game.players.iter_mut() {
+        player.civics.insert(crate::name!("military_tradition"));
+    }
+    let ours = game.spawn_test_unit("pikeman", 0, OURS);
+    game.spawn_test_unit("warrior", 1, THEIRS);
+    let behind = game
+        .nbrs(THEIRS)
+        .into_iter()
+        .find(|pos| *pos != OURS && game.wdist(*pos, OURS) == 1)
+        .unwrap();
+    game.spawn_test_unit("warrior", 0, behind);
+    let mut as_kind = |kind: &str| {
+        game.units.get_mut(&ours).unwrap().kind = kind.into();
+        (
+            game.flanking_bonus(ours, THEIRS),
+            game.support_bonus(&game.units[&ours]),
+        )
+    };
+    assert_eq!(as_kind("pikeman"), (2.0, 2.0));
+    assert_eq!(as_kind("impi"), (4.0, 2.0));
+    assert_eq!(as_kind("hypaspist"), (2.0, 3.0));
+    // `Percent` adds to a promotion's: Square is another 100.
+    game.units.get_mut(&ours).unwrap().kind = "hypaspist".into();
+    game.units
+        .get_mut(&ours)
+        .unwrap()
+        .promotions
+        .insert("square".into());
+    assert_eq!(game.support_bonus(&game.units[&ours]), 5.0);
+}
+
+#[test]
+fn impi_and_p51s_learn_faster() {
+    let mut game = board();
+    for (kind, learns) in [
+        ("pikeman", 100),
+        ("impi", 125),
+        ("fighter", 100),
+        ("p51_mustang", 150),
+    ] {
+        let uid = game.spawn_test_unit(kind, 0, OURS);
+        assert_eq!(game.modified_xp(uid, 100.0), learns, "{kind}");
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
+fn four_units_arrive_with_a_promotion_to_choose() {
+    let mut game = board();
+    for (kind, waiting) in [
+        ("okihtcitaw", true),
+        ("nau", true),
+        ("janissary", true),
+        ("hetairoi", true),
+        ("scout", false),
+        ("caravel", false),
+        ("musketman", false),
+        ("horseman", false),
+    ] {
+        let uid = game.spawn_test_unit(kind, 0, OURS);
+        assert_eq!(game.promotion_pending(uid), waiting, "{kind}");
+        assert_eq!(game.units[&uid].level, 1, "{kind}");
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
+fn cossacks_and_voi_chien_may_move_after_they_attack() {
+    for (kind, moves_on) in [
+        ("cossack", true),
+        ("cavalry", false),
+        ("voi_chien", true),
+        ("crossbowman", false),
+    ] {
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, OURS);
+        game.spawn_test_unit("infantry", 1, THEIRS);
+        game.current = 0;
+        let (unit, target) = (ours, THEIRS);
+        let order = if game.rules.units[kind].ranged_strength > 0.0 {
+            Action::Ranged { unit, target }
+        } else {
+            Action::Attack { unit, target }
+        };
+        game.apply(0, &order).unwrap();
+        assert_eq!(game.units[&ours].moves_left > 0.0, moves_on, "{kind}");
+        assert_eq!(game.can_move_step(ours, BESIDE, true), moves_on, "{kind}");
+        // One attack a turn all the same.
+        assert!(game.apply(0, &order).is_err(), "{kind}");
+    }
+}
+
+#[test]
+fn a_mamluk_heals_whatever_it_did() {
+    for (kind, heals) in [("mamluk", true), ("knight", false)] {
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, OURS);
+        let unit = game.units.get_mut(&ours).unwrap();
+        unit.hp = 50;
+        unit.moved = true;
+        unit.acted = true;
+        unit.attacks_left = 0;
+        game.begin_turn(0);
+        assert_eq!(game.units[&ours].hp > 50, heals, "{kind}");
+    }
+}
+
+#[test]
+fn a_mandekalu_is_paid_for_a_kill_and_a_rough_rider_on_its_own_continent() {
+    let kill = |kind: &str, setup: Setup| {
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, OURS);
+        let foe = game.spawn_test_unit("warrior", 1, THEIRS);
+        setup(&mut game, ours, [foe, foe]);
+        let before = (game.players[0].gold, game.players[0].civic_overflow);
+        let (attacker, defeated) = (game.units[&ours].clone(), game.units[&foe].clone());
+        game.kill_rewards(&attacker, &defeated);
+        (
+            game.players[0].gold - before.0,
+            game.players[0].civic_overflow - before.1,
+        )
+    };
+    // A Warrior's Combat Strength is 20.
+    assert_eq!(kill("mandekalu_cavalry", open), (20.0, 0.0));
+    assert_eq!(kill("knight", open), (0.0, 0.0));
+    assert_eq!(kill("rough_rider", at_home), (0.0, 10.0));
+    assert_eq!(kill("rough_rider", abroad), (0.0, 0.0));
+    assert_eq!(kill("cuirassier", at_home), (0.0, 0.0));
+}
+
+#[test]
+fn hills_cost_a_khevsureti_one_movement() {
+    let mut game = board();
+    set(&mut game, &[THEIRS], |tile| tile.hills = true);
+    for (kind, cost) in [("khevsureti", 1.0), ("man_at_arms", 2.0)] {
+        let uid = game.spawn_test_unit(kind, 0, OURS);
+        assert_eq!(game.unit_step_cost(uid, OURS, THEIRS), cost, "{kind}");
+        game.remove_unit(uid);
+    }
+}
