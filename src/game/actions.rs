@@ -7757,8 +7757,7 @@ impl Game {
             .map(|building| {
                 let base = self.rules.buildings[building].maintenance;
                 if *building == flood_barrier {
-                    base * self.coastal_lowland_tiles(city).len() as f64
-                        * (1 + self.climate_phase / 2) as f64
+                    base * self.flood_barrier_units(city)
                 } else {
                     base
                 }

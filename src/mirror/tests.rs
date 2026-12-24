@@ -6666,7 +6666,8 @@ fn the_hosts_climate_level_is_one_above_the_boards_phase_and_floods_the_bands_it
 /// City facts and climate must be in place before host-to-model yield
 /// calibration. A fresh rebuild initially gives the first planted city the
 /// Palace, while the host can name a later city as capital; the same rebuild
-/// can flood a lowland city centre when it applies the host climate phase.
+/// floods the lowland beside it when it applies the host climate phase, and
+/// leaves the City Center on lowland dry, as the host does.
 #[test]
 fn city_yield_calibration_follows_capital_and_climate_state() {
     let mut first = plot(5, 4, "TERRAIN_PLAINS");
@@ -6674,12 +6675,15 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     let mut capital = plot(8, 4, "TERRAIN_PLAINS");
     capital.o = 0;
     capital.cl = 0;
+    let mut shore = plot(9, 4, "TERRAIN_PLAINS");
+    shore.o = 0;
+    shore.cl = 0;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 30,
         width: 20,
         height: 20,
         chunk: 1,
-        plots: vec![first, capital],
+        plots: vec![first, capital, shore],
     }]);
     let host_yields = crate::rules::Yields {
         food: 7.0,
@@ -6730,10 +6734,20 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
         .find(|city| city.name == "Moved Palace")
         .expect("the moved capital is mirrored");
     assert!(city.is_capital);
-    assert!(
-        recon.game.map.get(city.pos).unwrap().flooded,
+    let flooded: Vec<_> = recon
+        .game
+        .map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| tile.flooded)
+        .map(|(pos, _)| *pos)
+        .collect();
+    assert_eq!(
+        flooded.len(),
+        1,
         "the host climate phase is applied before calibration"
     );
+    assert_ne!(flooded[0], city.pos, "the sea spares the City Center");
     assert_eq!(recon.game.city_yields(city.id), host_yields);
 }
 

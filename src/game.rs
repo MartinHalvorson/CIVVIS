@@ -3074,8 +3074,8 @@ pub struct PolicyReadSet {
     effect_slot_bits: [u64; 4],
     /// Cards the sweep named to [`Game::has_policy`].
     cards: PolicyCardReadSet,
-    /// The traced seat carries a runtime modifier attachment. Those are
-    /// matched against the whole deck by name in
+    /// A runtime modifier attachment of the traced seat requires a card. Those
+    /// are matched against the whole deck by name in
     /// [`crate::rules::ModifierRequirements`] rather than by effect key, so a
     /// trace taken on such a seat can rule nothing inert.
     opaque: bool,
@@ -3086,7 +3086,7 @@ impl PolicyReadSet {
     /// number the traced sweep produced bit-for-bit identical.
     ///
     /// Conservative in one direction only. An unknown card, an effect key the
-    /// sweep did ask for, or a seat carrying an attachment all answer `false`,
+    /// sweep did ask for, or an attachment that requires a card all answer `false`,
     /// which costs the caller exactly the sweep it would have run anyway.
     pub fn card_is_inert(&self, rules: &Rules, card: Name) -> bool {
         if self.opaque || self.cards.contains(&card) {

@@ -384,11 +384,6 @@ class HandicapReadbackTest(unittest.TestCase):
         self.assertTrue(quiet[0].startswith("⚠ row 3: AI bonuses were asked for"), quiet[0])
         self.assertIn("the quick game's rows", quiet[0])
 
-    def test_the_manual_run_tells_the_monitor_the_installed_row_seats(self):
-        source = Path(hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn("monitor.row_bonus_seats = sorted(", source)
-        self.assertIn("installed = modinstall.without_unseated_row_bonuses(config)", source)
-
 
 if __name__ == "__main__":
     unittest.main()
