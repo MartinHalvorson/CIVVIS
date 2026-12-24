@@ -5612,3 +5612,38 @@ engines at once so that the machine's load falls on both. Seeds 5150, 8 and
 
 Faster in 15 pairs of 15, and every pair played the same game. A native build
 does not use the writer: only the browser writes this document every turn.
+
+## 2026-12-23 — what a city can buy is priced once for its menu
+
+Every order a player gives is answered with the state, and the state lists
+every legal action. Late in a game a fifth of the engine's time for that
+answer went on what the player's cities could buy: `push_city_purchase_actions`
+asked for the price of each unit, at each of three sizes, in each of two
+currencies, and each asking worked out again what the empire has unlocked,
+what the city is discounted and whether it can build the unit at all.
+
+The agents' purchase menu (`legal_purchase_actions`) has long worked those out
+once for the empire and once for the city. The list is taken from it now, and
+the producible items are put between its blocks as before, so the actions and
+their order are the same.
+
+### Evidence
+
+Production modules from `wasm-qualify` for `f240977ecc` (run 51498538549) and
+the change (`92e6d03d04`, run 51498524532), both holding the same saved game in
+one node process on the 4 GB Windows laptop, asked turn about, 60 pairs each:
+
+| the answer to an order | before | after | pair by pair |
+| --- | ---: | ---: | ---: |
+| turn 51 | 17.1 ms | 14.2 ms | -20% |
+| turn 76 | 19.8 ms | 16.2 ms | -24% |
+| turn 101 | 26.6 ms | 24.3 ms | -13% |
+| turn 126 | 23.5 ms | 18.9 ms | -19% |
+| turn 101, the old engine against itself | 25.5 ms | 25.5 ms | -1% |
+
+The two engines gave the same 114 answers to the same orders and ends of turn
+from the saves of turns 76 and 126, and wrote the same games at the end.
+`city_menu_tests` keeps the old way and compares the two lists over boards of a
+played game: as played, with everything researched, with formations, a religion,
+a golden theocracy, governors who open districts, refused items, a host's own
+menu and all of it together, each poor, comfortable and rich.
