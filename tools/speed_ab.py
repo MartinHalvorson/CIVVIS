@@ -90,7 +90,7 @@ def play(job):
         if X.get("books"):
             for x in tr:
                 if x["turn"] in X["books"] and x.get("books"):
-                    say("BOOKS", json.dumps({"cell": cell, "seed": g["seed"], "turn": x["turn"], "pop": x["population"], "cities": x["cities"], "prod": x["production"], "sci": x["science"], "food": x["food"], "gold": x["gold"], "routes": x.get("trade_routes"), "civ": g.get("civ"), "win": g.get("win"), "victory": g.get("victory"), "end": g.get("turn"), "fpt": x.get("faith"), "foll": x.get("cities_following"), "conv": x.get("majors_following"), "founded": x.get("religion"), "b": {k: round(v, 1) for k, v in x["books"].items()}}, separators=(",", ":")))
+                    say("BOOKS", json.dumps({"cell": cell, "arm": arm, "seed": g["seed"], "turn": x["turn"], "pop": x["population"], "cities": x["cities"], "prod": x["production"], "sci": x["science"], "food": x["food"], "gold": x["gold"], "routes": x.get("trade_routes"), "civ": g.get("civ"), "win": g.get("win"), "victory": g.get("victory"), "end": g.get("turn"), "fpt": x.get("faith"), "foll": x.get("cities_following"), "conv": x.get("majors_following"), "founded": x.get("religion"), "b": {k: round(v, 1) for k, v in x["books"].items()}}, separators=(",", ":")))
         if X.get("clock"):
             row["projects"] = g.get("project_turns") or {}
             for at in X.get("marks", ()):
