@@ -23,6 +23,7 @@ struct PolicyCatalogRow {
     eras: Option<(usize, usize)>,
     requires_great_person: Option<Name>,
     legacy_of: Option<Name>,
+    only_under: Option<Name>,
     replaces_start: u16,
     replaces_len: u16,
 }
@@ -65,6 +66,7 @@ impl PolicyCatalog {
                 eras: spec.eras,
                 requires_great_person: spec.requires_great_person,
                 legacy_of: spec.legacy_of,
+                only_under: spec.only_under,
                 replaces_start,
                 replaces_len,
             });
@@ -282,14 +284,21 @@ impl Game {
     /// iteration cannot depend on insertion history.
     pub(crate) fn prune_policies_to_government(&mut self, pid: usize) -> usize {
         let mut dropped = 0;
-        let own_card = self.players[pid].policies.iter().copied().find(|card| {
-            self.rules
-                .policies
-                .get_interned(*card)
-                .and_then(|spec| spec.legacy_of)
-                .is_some_and(|left| Some(left.as_str()) == self.players[pid].government.as_deref())
-        });
-        if let Some(card) = own_card {
+        let player = &self.players[pid];
+        let government = player.government.as_deref();
+        let closed: Vec<Name> = player
+            .policies
+            .iter()
+            .copied()
+            .filter(|card| {
+                self.rules.policies.get_interned(*card).is_some_and(|spec| {
+                    spec.legacy_of
+                        .is_some_and(|left| Some(left.as_str()) == government)
+                        || !Self::government_card_open(player, spec.only_under, false)
+                })
+            })
+            .collect();
+        for card in closed {
             self.players[pid].policies.remove(&card);
             dropped += 1;
         }
@@ -324,6 +333,20 @@ impl Game {
         overflow + w <= slots.wildcard
     }
 
+    /// Whether a card that belongs to one government may be slotted. In the
+    /// boards live games exported from 2026-12-22 to 12-24, the six such cards
+    /// were on the menu 2,507 times of 2,508 under their own government and
+    /// never, of 4,960, under another.
+    /// While the government is unknown, a host menu that lists the card
+    /// answers for it. Any other card passes.
+    #[inline]
+    fn government_card_open(player: &Player, only_under: Option<Name>, on_host_menu: bool) -> bool {
+        only_under.is_none_or(|own| match player.government.as_deref() {
+            Some(held) => held == own.as_str(),
+            None => on_host_menu,
+        })
+    }
+
     /// Gates shared by the full menu and a single-card query. The caller
     /// checks the civic separately because even a hidden, occupied or
     /// exhausted successor can retire another card.
@@ -344,6 +367,7 @@ impl Game {
             && (!has_blocked || !self.blocked_policies.contains(&card))
             && menu.is_none_or(|choices| choices.contains(&card))
             && Self::legacy_card_open(p, spec.legacy_of, menu.is_some())
+            && Self::government_card_open(p, spec.only_under, menu.is_some())
             && spec.offered(&p.age, self.world_era)
             && (menu.is_some()
                 || spec
@@ -453,7 +477,9 @@ impl Game {
                 if menu.is_some_and(|choices| !choices.contains(&card)) {
                     continue;
                 }
-                if !Self::legacy_card_open(p, row.legacy_of, menu.is_some()) {
+                if !Self::legacy_card_open(p, row.legacy_of, menu.is_some())
+                    || !Self::government_card_open(p, row.only_under, menu.is_some())
+                {
                     continue;
                 }
                 if row.dark_age

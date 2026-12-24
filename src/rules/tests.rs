@@ -523,9 +523,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Printing, and Alfred Nobel pays 100 points toward every Great Person.
     // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
     // of them new to the roster.
+    // 2026-12-24: New Deal, Finest Hour, Martial Law, Third Alternative,
+    // Collectivization and Defense of the Motherland name their government.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:90f7d117ce80185e"
+        "fnv1a64:83936d6b76e60f52"
     );
 }
 

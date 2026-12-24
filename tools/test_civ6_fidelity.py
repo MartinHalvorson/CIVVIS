@@ -499,12 +499,24 @@ class PolicyRosterIsStrict(unittest.TestCase):
         })
         projected = civ6_fidelity.project_policies(db)
         self.assertEqual(projected["invention"], {
-            "slot": "wildcard", "requires_great_person": "engineer", "replaces": [],
+            "slot": "wildcard", "requires_great_person": "engineer", "replaces": [], "only_under": "",
         })
         ours = {"invention": {"slot": "wildcard", "requires_great_person": "scientist"}}
         with mock.patch.object(civ6_fidelity, "load_ours", return_value=ours):
             result = civ6_fidelity.compare("Policies", civ6_fidelity.ours_policies(), projected)
             self.assertEqual([d["field"] for d in result["divergences"]], ["requires_great_person"])
+
+    def test_a_card_of_one_government_names_it(self):
+        projected = civ6_fidelity.project_policies(database_with({
+            "Policies": [{"PolicyType": "POLICY_NEW_DEAL"}, {"PolicyType": "POLICY_LIBERALISM"}],
+            "Policy_GovernmentExclusives_XP2": [
+                {"PolicyType": "POLICY_NEW_DEAL", "GovernmentType": "GOVERNMENT_DEMOCRACY"},
+            ],
+        }))
+        self.assertEqual(projected["liberalism"]["only_under"], "")
+        for held, fields in (("democracy", []), ("", ["only_under"])):
+            result = civ6_fidelity.compare("Policies", {"new_deal": {"only_under": held}}, projected)
+            self.assertEqual([d["field"] for d in result["divergences"]], fields)
 
     def test_missing_retirement_table_is_unmeasured(self):
         db = database_with({"Policies": [{"PolicyType": "POLICY_FIVE_YEAR_PLAN"}]})
