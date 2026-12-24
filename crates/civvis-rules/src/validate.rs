@@ -58,7 +58,7 @@ impl std::fmt::Display for Finding {
 /// Findings an author has looked at and accepted, keyed by subject, each with
 /// the reason it is allowed to stand. Shrinking this file is always progress.
 fn waivers() -> BTreeMap<String, String> {
-    serde_json::from_str(include_str!("../data/validation_waivers.json"))
+    serde_json::from_str(include_str!("../../../data/validation_waivers.json"))
         .expect("validation_waivers.json is not valid JSON")
 }
 
@@ -844,6 +844,15 @@ fn people(check: &mut Check) {
                 if let Some(name) = named.filter(|_| !known) {
                     check.error(&subject, format!("gives {name:?}, which no rule defines"));
                 }
+            }
+            use crate::rules::GreatPersonErrand as Errand;
+            let lacks = match gifts.errand {
+                Some(Errand::OwnDistrict) if gifts.district.is_none() => Some("a district"),
+                Some(Errand::EnemyDistricts) if gifts.unit.is_none() => Some("a unit"),
+                _ => None,
+            };
+            if let Some(what) = lacks {
+                check.error(&subject, format!("has an errand that needs {what}"));
             }
             for &building in &gifts.buildings {
                 if !rules.buildings.contains_key(building) {

@@ -2,16 +2,16 @@
 //! alone predicts.
 //!
 //! A seat is assigned a victory to play for, some victories are closed, a few
-//! rivals are assigned the same one, and it is dealt a civilization. None of
-//! that depends on its genes, which are drawn separately, and together it
-//! predicts about 6% of who wins a standard game. Left in, it is noise in
-//! every gene's column. Taken out, the same games price every gene as well as
-//! 6% more games would.
+//! rivals are assigned the same one, and it is dealt a civilization and a
+//! place to start. None of that depends on its genes, which are drawn
+//! separately, and together it predicts about 9% of who wins a standard game.
+//! Left in, it is noise in every gene's column. Taken out, the same games price
+//! every gene as well as 10% more games would.
 //!
 //! A seat's prediction comes from the other half of the games, so a gene's own
 //! luck is never taken out of its own column, and it is centred inside each
 //! game, so a game still holds one win.
-use super::Row;
+use super::{solve, starting_land::FACTS, Row};
 use std::collections::BTreeMap;
 
 /// Below this many games the prediction is not worth its own noise, and the
@@ -23,6 +23,8 @@ const HANDS: usize = 3;
 /// and the civilization.
 const PULL: [f64; HANDS] = [20.0, 60.0, 150.0];
 const ROUNDS: usize = 6;
+/// The same for the starting land, whose facts are fitted together.
+const LAND_PULL: f64 = 300.0;
 
 /// An outcome with the deal's share of it taken out.
 pub(super) struct Fair {
@@ -54,17 +56,25 @@ pub(super) fn allow_for_the_deal(
         return as_played();
     }
     let hands = hands(rows, games, game_of);
+    let land = land(rows, games, game_of);
+    let played = centred(outcome, games, game_of);
     let mut predicted = vec![0.0; rows.len()];
     for half in 0..2 {
-        let learned = learn(&hands, outcome, |row| game_of[row] % 2 != half);
+        let taught = |row: usize| game_of[row] % 2 != half;
+        let learned = learn(&hands, outcome, taught);
+        let dealt: Vec<f64> = hands
+            .iter()
+            .map(|held| (0..HANDS).map(|hand| learned[hand][held[hand]]).sum())
+            .collect();
+        let dealt = centred(&dealt, games, game_of);
+        let worth = learn_land(&land, |row| taught(row).then(|| played[row] - dealt[row]));
         for (row, guess) in predicted.iter_mut().enumerate() {
-            if game_of[row] % 2 == half {
-                *guess = (0..HANDS).map(|hand| learned[hand][hands[row][hand]]).sum();
+            if !taught(row) {
+                let land: f64 = land[row].iter().zip(worth).map(|(fact, w)| fact * w).sum();
+                *guess = dealt[row] + land;
             }
         }
     }
-    let predicted = centred(&predicted, games, game_of);
-    let played = centred(outcome, games, game_of);
     let before: f64 = played.iter().map(|value| value * value).sum();
     let after: f64 = played
         .iter()
@@ -141,6 +151,50 @@ fn learn(
         }
     }
     learned
+}
+
+/// Each seat's starting land against its own game's average, in units of the
+/// spread over the file. All zero for a file that did not write it down, and
+/// for a fact that never varies.
+fn land(rows: &[&Row], games: usize, game_of: &[usize]) -> Vec<[f64; FACTS]> {
+    let mut land = vec![[0.0; FACTS]; rows.len()];
+    if rows.iter().any(|row| row.starting_land.len() != FACTS) {
+        return land;
+    }
+    for fact in 0..FACTS {
+        let values: Vec<f64> = rows.iter().map(|row| row.starting_land[fact]).collect();
+        let values = centred(&values, games, game_of);
+        let square = values.iter().map(|value| value * value).sum::<f64>();
+        let spread = (square / rows.len().max(1) as f64).sqrt();
+        if spread > 1e-9 {
+            for (seat, value) in land.iter_mut().zip(values) {
+                seat[fact] = value / spread;
+            }
+        }
+    }
+    land
+}
+
+/// What each fact about the starting land adds, fitted together over the seats
+/// `left` answers for, which are what the hands leave of their outcome.
+fn learn_land(land: &[[f64; FACTS]], left: impl Fn(usize) -> Option<f64>) -> [f64; FACTS] {
+    let mut square = vec![vec![0.0; FACTS]; FACTS];
+    let mut by = vec![0.0; FACTS];
+    for (fact, line) in square.iter_mut().enumerate() {
+        line[fact] = LAND_PULL;
+    }
+    for (row, facts) in land.iter().enumerate() {
+        let Some(left) = left(row) else { continue };
+        for (a, &mine) in facts.iter().enumerate() {
+            by[a] += mine * left;
+            for (b, &other) in facts.iter().enumerate() {
+                square[a][b] += mine * other;
+            }
+        }
+    }
+    solve(square, by)
+        .and_then(|worth| worth.try_into().ok())
+        .unwrap_or([0.0; FACTS])
 }
 
 fn centred(values: &[f64], games: usize, game_of: &[usize]) -> Vec<f64> {

@@ -904,6 +904,8 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         self.assertIn('python3 "$RUNNER_TEMP/speed_program.py" "$PWD"\n', baseline)
         self.assertEqual([re.findall(r"RUSTFLAGS: (.*)", job) for job in (candidate, baseline)],
                          [["--cap-lints allow"]] * 2)
+        settings = [re.findall(r"(?m)^ +(CARGO_(?:PROFILE_\w+|INCREMENTAL): .*)$", job) for job in (candidate, baseline)]
+        self.assertEqual(settings, [["CARGO_INCREMENTAL: 0", 'CARGO_PROFILE_CI_LTO: "off"']] * 2)
         order = [candidate.index(marker) for marker in (
             "- name: Build the candidate",
             "run: python3 tools/ci_gate.py --needs paired-cost-baseline",

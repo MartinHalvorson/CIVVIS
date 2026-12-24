@@ -78,6 +78,7 @@ class TheSiteInTheFastLane(unittest.TestCase):
         told = {name for record in records for name in (Path(record).name, record[len("data/"):-len(".json")])}
         told |= {folder.rstrip("/") for folder in ci_scope.SITE_DATA}
         named = re.compile(rb'"[^"\\\n]*(?:' + b"|".join(re.escape(name.encode()) for name in sorted(told) if "/" in name or "." in name) + rb')[^"\\\n]*"')
+        embedded: set[bytes] = set()
         for source in [
             root / "build.rs",
             *sorted((root / "src").rglob("*.rs")),
@@ -87,9 +88,9 @@ class TheSiteInTheFastLane(unittest.TestCase):
             text = source.read_bytes()
             self.assertIsNone(named.search(text), source.relative_to(root))
             if source.name == "build.rs":
-                embedded = set(re.findall(rb'^    "([a-z_]+)",$', text, re.M))
-                self.assertGreater(len(embedded), 25)
-                self.assertFalse(embedded & {name.encode() for name in told})
+                embedded |= set(re.findall(rb'^    "([a-z_]+)",$', text, re.M))
+        self.assertGreater(len(embedded), 25)
+        self.assertFalse(embedded & {name.encode() for name in told})
 
     def test_the_sites_tests_run_whatever_lane_a_pull_request_takes(self):
         """What makes the lane safe for a page: whatever this script answers,

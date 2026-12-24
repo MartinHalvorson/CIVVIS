@@ -16,7 +16,7 @@ type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementS
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
-pub(crate) use citizens::{CitizenRuleTables, CITY_WORK_RANGE};
+pub(crate) use citizens::CITY_WORK_RANGE;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
@@ -26,6 +26,8 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+/// The minimum distance between City Centers depends on land connectivity.
+pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
@@ -2316,10 +2318,8 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        for c in self.cities.values() {
-            if self.wdist(c.pos, u.pos) < 4 {
-                return false;
-            }
+        if self.within_city_range(u.pos) {
+            return false;
         }
         // A tile can still name a city that has since been razed or removed
         // (the live gene screen of 2026-10-19 panicked here, seed 99001+ on
@@ -8301,6 +8301,20 @@ impl Game {
             let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
             pct.science += scottish_happiness * happy_science;
             pct.production += scottish_happiness * happy_production;
+        }
+        // Ibn Khaldun, `EFFECT_ADJUST_CITY_HAPPINESS_YIELD` on five yields and
+        // not on Food: 2% where a city is happy and 4% where it is ecstatic.
+        // The host's own band went from 10% to 12% the turn after Mahendraparvata
+        // used him (civvis-20261223T060358Z, turn 83). Phanom Rung, founded on
+        // turn 88, stayed at 10% and 20%.
+        if city.keepsakes.happiness_yield_pct != 0 {
+            let khaldun =
+                f64::from(city.keepsakes.happiness_yield_pct) * self.happiness_scale(city);
+            pct.science += khaldun;
+            pct.culture += khaldun;
+            pct.faith += khaldun;
+            pct.gold += khaldun;
+            pct.production += khaldun;
         }
         // Loyalty bands the non-Food yields only. `LoyaltyLevels.YieldChange`
         // (-25% / -50% / -100%) never reaches Food; the level's `GrowthChange`

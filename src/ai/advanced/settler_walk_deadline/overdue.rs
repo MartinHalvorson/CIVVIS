@@ -89,6 +89,53 @@ impl AdvancedAi {
             && self.exhaustion_prefers_seen_ground(g, pid)
     }
 
+    /// An overdue walk can hold a distant site even while a safe, known
+    /// city is within this turn's movement. After three turns of the hold,
+    /// take such an opportunity only if the original site is still out of
+    /// reach. Never send the Settler on another walk or leave it exposed.
+    fn overdue_city_this_turn(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        old: Pos,
+        since: u32,
+    ) -> Option<Pos> {
+        let unit = &g.units[&uid];
+        let here = unit.pos;
+        if !self.overdue_prefers_seen_ground(g, pid)
+            || g.turn.saturating_sub(since) < 3
+            || g.wdist(here, old) <= 1
+            || unit.moves_left <= 0.0
+        {
+            return None;
+        }
+        self.settler_legal_sites_within(g, pid, uid, 1)
+            .into_iter()
+            .filter(|&site| {
+                !Self::plot_is_unseen(g, site)
+                    && !self.named_site_spaced_out(g, pid, uid, site)
+                    && if site == here {
+                        g.can_found_city(uid)
+                    } else {
+                        g.can_move(uid, site)
+                            && unit.moves_left > g.step_cost_for(uid, here, site)
+                            && g.route_step(uid, site, 0) == Some(site)
+                            && !self.settler_target_has_visible_route_threat(g, pid, uid, site)
+                    }
+            })
+            .map(|site| {
+                let walk = f64::from(g.wdist(here, site));
+                (
+                    site,
+                    self.settle_value(g, pid, site) - SETTLER_WALK_DEADLINE_STEP_MARGIN * walk,
+                )
+            })
+            .filter(|(_, worth)| *worth > 0.0)
+            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .map(|(site, _)| site)
+    }
+
     /// The overdue turn: `Some(acted)` when the Settler founded, stepped or
     /// held for its site, `None` with the gene off, inside the overdue
     /// clock, embarked, or when no legal site lies within reach — the
@@ -155,6 +202,14 @@ impl AdvancedAi {
                            "Overdue settler keeps the confirmed site at {site:?}";
                            "The previous destination {old:?} is still unseen."; site);
                 }
+            }
+        }
+        if let Some((old, since)) = held {
+            if let Some(site) = self.overdue_city_this_turn(g, pid, uid, old, since) {
+                held = Some((site, g.turn));
+                think!(self.journal(), Expansion, Detail,
+                       "The overdue Settler can found at {site:?} now";
+                       "{old:?} is still {} tiles away after {} turns.", g.wdist(here, old), g.turn.saturating_sub(since); site);
             }
         }
         let (site, worth) = match held {

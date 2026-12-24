@@ -153,10 +153,13 @@ CROWDED_OPPONENTS = CROWDED_PLAYERS - 1
 CROWDED_DIFFICULTY = "DIFFICULTY_PRINCE"
 FIRAXIS_DEITY = "firaxis_deity"
 FIRAXIS_PRINCE = "firaxis_prince"
+#: Each choice by the name every player goes by, level, maker and AI (operator
+#: 2026-12-24: "Lv 8 (Deity) CIVVIS HolyRoller" ... "like that for all players").
 FIRAXIS_CROWDED_LABELS = {
-    FIRAXIS_DEITY: "Firaxis Deity AI (Lv 8)",
-    FIRAXIS_PRINCE: "No-cheat Prince AI (Lv 4)",
+    FIRAXIS_DEITY: "Lv 8 (Deity) Firaxis",
+    FIRAXIS_PRINCE: "Lv 4 (Prince) Firaxis",
 }
+CIVVIS_LEVEL = "Lv 4 (Prince) CIVVIS"
 FIRAXIS_CROWDED_DIFFICULTIES = {
     FIRAXIS_DEITY: "DIFFICULTY_DEITY",
     FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
@@ -339,15 +342,25 @@ def seat_choices(lanes: dict[str, str], handles: dict[str, str],
                  ratings: dict[str, float]) -> list[tuple[str, str]]:
     """(key, what the player reads) for one seat of the picker, in the order a
     click steps through them: the agents by published Elo, highest first (the
-    ELO Rankings page's), then Civ VI's own AI."""
+    ELO Rankings page's), then Civ VI's own AI, whose level is the game's."""
     order = sorted(lanes, key=lambda agent: (-ratings.get(agent, float("-inf")), agent))
     out = []
     for agent in order:
-        words = [handles.get(agent, agent), LANE_WORDS.get(lanes[agent], lanes[agent])]
+        words = [f"{CIVVIS_LEVEL} {handles.get(agent, agent)}", LANE_WORDS.get(lanes[agent], lanes[agent])]
         if agent in ratings:
             words.append(f"Elo {ratings[agent]:.0f}")
         out.append((agent, " · ".join(words)))
-    return out + [(FIRAXIS, "Civ VI's own AI")]
+    return out + [(FIRAXIS, "Firaxis, at the game's level")]
+
+
+def seat_text(label: str, setup: str) -> str:
+    """A seat's choice as the window writes it. A CIVVIS agent in a Hot Seat
+    row gets no AI bonuses, so it is Lv 4 (Prince); in a Single Player game it
+    plays a computer rival, which keeps the bonuses of the difficulty chosen
+    in Civ VI, and this window does not know that one."""
+    if setup == SINGLE_SETUP and label.startswith(CIVVIS_LEVEL):
+        return label.replace(CIVVIS_LEVEL, "CIVVIS", 1) + ", at the game's level"
+    return label
 
 
 def top_civvis_agents(count: int = 3, ratings: dict[str, float] | None = None) -> list[str]:
@@ -3247,7 +3260,7 @@ class App:
         active = self.options.active_seats()
         size_word = dict(MAP_SIZES).get(self.options.map_size, "").split(" (", 1)[0]
         for idx, (label, seat) in enumerate(zip(self.seat_labels, self.options.seats)):
-            text = names.get(seat, seat)
+            text = seat_text(names.get(seat, seat), self.options.setup)
             unused = self.options.setup == SETUPS[0][0] and idx >= active
             if unused and size_word:
                 text = f"{text}  (not used on {size_word} map)"

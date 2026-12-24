@@ -1634,7 +1634,7 @@ fn every_goal_autosearch_offers_reads_a_number_the_engine_gives() {
 #[test]
 fn both_front_ends_serve_the_debugger() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/debug\")"));
-    assert!(include_str!("../server.rs").contains("(\"POST\", \"/debug\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/debug\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/debug\""));
 }
 
@@ -1644,7 +1644,7 @@ fn the_page_loads_the_bar_and_sends_only_operations_the_engine_answers() {
     let door = page.find("/assets/app_frontdoor.js").unwrap();
     let bar = page.find("/assets/app_debugger.js").unwrap();
     assert!(door < bar, "the bar reads what every other script declares");
-    let served = String::from_utf8(super::super::index_with_app_instance(page, 7)).unwrap();
+    let served = String::from_utf8(super::super::files::index_with_app_instance(page, 7)).unwrap();
     assert!(served.contains(r#"data-lazy-script="/assets/app_debugger.js?instance=7""#));
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     assert!(script.starts_with("\"use strict\";"));
