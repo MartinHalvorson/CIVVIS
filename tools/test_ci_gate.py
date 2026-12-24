@@ -1445,6 +1445,15 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertRegex(jobs[name], r'(?m)^      CARGO_PROFILE_CI_LTO: "off"$')
 
+    def test_only_the_job_whose_tests_take_seconds_builds_unoptimised(self):
+        """`rust-target-tests` spent five minutes optimising a library for
+        tests that run in seconds. The unit tests run at the profile's own
+        level: their 45 s would be minutes, and theirs is the build that
+        stands for what ships."""
+        jobs = workflow_jobs()
+        found = {name: re.findall(r"(?m)^ +CARGO_PROFILE_CI_OPT_LEVEL: (.*)$", body) for name, body in jobs.items()}
+        self.assertEqual({name: level for name, level in found.items() if level}, {"rust-target-tests": ['"0"']})
+
     def test_a_red_run_names_every_failing_test(self):
         """Stopping at the first failure cost a second trip through the gate
         on a quarter of the branches that failed a test (`tests.yml` has the
