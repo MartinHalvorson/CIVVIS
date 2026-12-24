@@ -78,6 +78,14 @@ starting work has the same guarantee synchronously: `start` fetches, updates
 the management worktree, and creates the new task worktree from that exact
 `origin/main` SHA.
 
+A dirty `main` checkout does not stop `start`. The new worktree is made from
+the fetched `origin/main`, never from that checkout, so `start` says which
+checkout holds the uncommitted files and how many, leaves them alone, and goes
+on. It repairs no background service that time, because services run out of the
+`main` checkout and it is stale. Any other failure to update `main` still stops
+it. A service switched off with `launchctl disable` is never rewritten or
+reloaded, by `start`, `bootstrap` or the timer.
+
 The guard rejects all pushes or deletions of `main`, new development branches
 that do not use the fleet naming convention, and non-fast-forward updates to a
 task branch. It permits tags and non-`main` branch deletion so completed and
@@ -723,6 +731,16 @@ this asks of a change:
   everything and fails on any warning.
 - A test that fails in either job is run locally as before
   (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
+
+A push to `main` asks the same question a pull request does, and a stricter
+one: the Rust jobs stop after their checkout when the merge changed nothing
+under a Rust folder *and* no line of Rust names a file it changed
+(`tools/ci_scope.py --named-in-rust`). The Rust in the tree is then what the
+merge before it left, and that merge has a run of its own. So a green run on
+`main` can be one that tested no Rust: `civvis_collab.py start` reads back to
+the newest run that did before it says `main` is sound, and anything else that
+asks should too (the step `The crate compiles without warnings` of
+`rust-warnings` is `skipped` in a run that did not).
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain

@@ -36,9 +36,18 @@ class TheGap(unittest.TestCase):
         self.assertAlmostEqual(value, ((40 - 80) + (20 - 20)) / 2, places=2)
         self.assertEqual((ours, theirs), (50, 50))
         self.assertAlmostEqual(mean - plain, value, places=2)
-        # The margin is that of a difference of means, the kinds pooled.
-        within = 40 * 0.4 * 0.6 + 10 * 0.2 * 0.8 + 10 * 0.8 * 0.2 + 40 * 0.2 * 0.8
-        self.assertAlmostEqual(margin, 196 * math.sqrt(within / 96 / 16), delta=0.01)
+        # The margin uses heteroscedastic Welch-style stratified variance.
+        v0_a, v1_a = 10 * 0.8 * 0.2 / 9, 40 * 0.4 * 0.6 / 39
+        v0_b, v1_b = 40 * 0.2 * 0.8 / 39, 10 * 0.2 * 0.8 / 9
+        w = 8.0
+        expected_se = math.sqrt(w * w * (v0_a / 10 + v1_a / 40 + v0_b / 40 + v1_b / 10)) / (2 * w)
+        self.assertAlmostEqual(margin, 196 * expected_se, delta=0.02)
+        # Heteroscedastic check: a huge low-variance plain sample must not shrink
+        # the margin of a small high-variance modded sample.
+        het_games = ([game("", 0, army=100 + (i % 2)) for i in range(400)]
+                     + [game("wild", 0, army=1000 if i % 2 else 0) for i in range(16)])
+        het = ai_mods.gap(het_games, "wild", "army")
+        self.assertGreater(het[1], 240.0)
 
     def test_a_kind_only_one_side_played_tells_nothing(self):
         games = [game(mod, 100 * (i % 2), (4,)) for mod in ("", "hard") for i in range(12)]

@@ -153,8 +153,9 @@ order, and read the same report on the next games to confirm it.
   the dedicated `main` management worktree to exact `origin/main`. It never
   changes task branches or their files. It refuses to overwrite a dirty `main`;
   before repairing a clean divergent `main`, it preserves the old commit under
-  `refs/civvis/recovery/main/`. `start` refuses to create a task unless this
-  synchronization has succeeded.
+  `refs/civvis/recovery/main/`. `start` refuses to create a task unless
+  `origin/main` was fetched; a dirty `main` it reports and leaves alone, since
+  the task's worktree is made from `origin/main` and not from it.
 - Do not perform broad formatting, generated-file rewrites, or unrelated
   cleanup in a feature PR. CIVVIS has several large conflict hotspots, notably
   `src/game.rs`, `src/ai.rs`, and `web/index.html`.

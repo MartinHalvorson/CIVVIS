@@ -1796,6 +1796,102 @@ def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(cache_dir) / f"research_record_{h}.json"
 
 
+def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[dict[int, dict[str, dict]], dict[int, list[tuple[str, str | None]]]]:
+    """Split full-length single-seat Civ 6 victory games by victory-ruleset mask
+    (`"none"`, `"diplomatic"`, `"diplomatic+religious"`) and collect full-length
+    non-victory losses (`defeat` / `abandoned`) per level so Win Analytics can
+    filter the AI histograms by ruleset and disclose non-victory losses inline."""
+    games: dict[str, list[dict]] = {}
+    modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
+    for row in rows:
+        if ranks.level(row.get("difficulty")) not in LEVELS or "+" in str(row.get("civ") or ""):
+            continue
+        if any(row.get(key) != value for key, value in TABLE.items()):
+            continue
+        if isinstance(row.get("max_turns"), int) and row["max_turns"] < TURNS:
+            continue
+        key = ranks.game_key(row)
+        if key and key not in modded_games and row.get("outcome") in ranks.OUTCOMES:
+            games.setdefault(key, []).append(row)
+    finished_rows: dict[str, dict] = {}
+    for key, runs in games.items():
+        ending = min(runs, key=lambda row: ranks.OUTCOMES.index(row["outcome"]))
+        if ending["outcome"] in ("win", "rival_victory", "defeat", "abandoned"):
+            finished_rows[key] = ending
+    if not finished_rows:
+        return {}, {}
+    tags = sorted({ending.get("tag") or key for key, ending in finished_rows.items()})
+    meta = summaries(
+        source,
+        tags,
+        lambda s: None if s.get("rival_mods") else (s.get("speed"), s.get("max_turns"), diplomatic(s), religious(s)),
+    )
+    by_level_mask: dict[int, dict[str, dict[str, dict]]] = {}
+    losses_by_level: dict[int, list[tuple[str, str | None]]] = {}
+    for key, ending in finished_rows.items():
+        info = meta.get(ending.get("tag") or key)
+        if not info or not full_length((info[0], info[1])):
+            continue
+        diplo_on, relig_on = info[2], info[3]
+        if diplo_on is True and relig_on is not False:
+            mask = "none"
+        elif diplo_on is False and relig_on is False:
+            mask = "diplomatic+religious"
+        elif diplo_on is False:
+            mask = "diplomatic"
+        else:
+            mask = None
+        lv = ranks.level(ending.get("difficulty"))
+        day = ranks.began(key, games[key])
+        victory = LEDGER.get(ending.get("victory"))
+        turn = ending.get("turns")
+        if ending["outcome"] in ("win", "rival_victory") and victory and isinstance(turn, int) and 1 <= turn <= TURNS:
+            if mask:
+                days = by_level_mask.setdefault(lv, {}).setdefault(mask, {})
+                group = days.setdefault(day, {"day": day, "games": 0, "turns": {}, "won": {}})
+                group["games"] += 1
+                tally = group["turns"].setdefault(victory, {})
+                tally[turn] = tally.get(turn, 0) + 1
+                if ending["outcome"] == "win":
+                    tally = group["won"].setdefault(victory, {})
+                    tally[turn] = tally.get(turn, 0) + 1
+        elif ending["outcome"] in ("defeat", "abandoned"):
+            losses_by_level.setdefault(lv, []).append((day, mask))
+    allowed_out: dict[int, dict[str, dict]] = {}
+    for lv, masks in by_level_mask.items():
+        lv_allowed = {}
+        for mask in ("none", "diplomatic", "diplomatic+religious"):
+            days = masks.get(mask)
+            if not days:
+                continue
+            groups = sorted(days.values(), key=lambda g: g["day"])
+            built = {label: window(groups, span) for label, span in WINDOWS}
+            if any(built.values()):
+                lv_allowed[mask] = built
+        if lv_allowed:
+            allowed_out[lv] = lv_allowed
+    return allowed_out, losses_by_level
+
+
+def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str, str | None]], mask: str | None = None) -> None:
+    """Attach `other_losses` (eliminations and early concessions in the same
+    window and ruleset) to each populated window dict."""
+    if not losses:
+        return
+    scoped = [day for day, m in losses if mask is None or m == mask]
+    if not scoped:
+        return
+    for label, span in WINDOWS:
+        win = windows.get(label)
+        if not win or not win.get("to"):
+            continue
+        newest = win["to"]
+        since = None if span is None else (datetime.date.fromisoformat(newest) - datetime.timedelta(days=span - 1)).isoformat()
+        count = sum(1 for day in scoped if day <= newest and (since is None or day >= since))
+        if count > 0:
+            win["other_losses"] = count
+
+
 def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
     cache_path = _research_cache_path(source)
@@ -1839,9 +1935,15 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
     rows = ranks.results(source)
     try:
         played = level_groups(rows, lambda tags: unmodded_limits(source, tags)) if rows else {}
+        ai_allowed, ai_losses = level_allowed_and_losses(source, rows) if rows else ({}, {})
         for level, groups in played.items():
             games = kind(f"CIVVIS vs {level_name(level)} AI", groups)
             if games:
+                _attach_other_losses(games["windows"], ai_losses.get(level) or [])
+                if level in ai_allowed:
+                    for mask, m_windows in ai_allowed[level].items():
+                        _attach_other_losses(m_windows, ai_losses.get(level) or [], mask)
+                    games["allowed"] = ai_allowed[level]
                 out["levels"][str(level)] = games
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no figures against the game's AI ({error})", file=sys.stderr)

@@ -3165,6 +3165,7 @@ impl Game {
         pid: usize,
     ) -> TileBits {
         let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let cached_adj = self.map.cached_neighbor_indices();
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         self.cities.with_ids_for_owner(pid, |cids| {
@@ -3173,8 +3174,14 @@ impl Game {
                 for &position in &city.owned_tiles {
                     if let Some(index) = self.map.tiles.index_of(position) {
                         visible.insert(index);
-                        for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                            visible.insert(neighbor as usize);
+                        if let Some(adj) = cached_adj {
+                            for &neighbor in adj[index].as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
+                        } else {
+                            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
                         }
                     }
                 }

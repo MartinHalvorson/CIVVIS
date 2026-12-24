@@ -12,7 +12,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>ELO Rankings · CIVVIS.ai</title>
-<meta name="description" content="CIVVIS ELO rankings: every Civ AI Agent that can be tested in Civilization VI and the game's own AI at Lv 4 to Lv 8 on one Elo scale, now and over time. The Firaxis levels are rated from the benchmark games against the real AI.">
+<meta name="description" content="CIVVIS ELO rankings: every Civ AI Agent tested in Civilization VI alongside Firaxis AI Lv 4–8 and AI mods on a shared Elo scale from real games, plus self-play ratings over time.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -838,7 +838,7 @@
       if (!say.hidden) {
         const table = data.scoreboard || {}, column = side === "on" ? "continents6" : "continents6_no_diplo";
         const row = (kind, is) => ((table.rows || []).find((r) => r.kind === kind && !(kind === "agent" && r.cheat) && is(r)) || { elo: {} }).elo[column];
-        const hardest = ((table.columns || []).find((c) => c.key === column) || {}).hardest;
+        const { hardest, lead } = (table.columns || []).find((c) => c.key === column) || {};
         const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
         const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
         const who = ours.name + ", our best by self-play, ";
@@ -848,6 +848,15 @@
             Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " The gap is known to \u00b1" + count(margin) + ", so either could be the stronger.");
         } else {
           say.append(el("b", "", who + "has too few games in Civilization VI to be set against " + theirs.short + "."));
+        }
+        // The agent rated first in the game itself, where that is another one.
+        // It leads only when it is ahead of each of the others by the gap the
+        // scoreboard asks of the two (`leading`).
+        const first = lead && lead.id !== ours.key && (table.rows || []).find((r) => r.kind === "agent" && !r.cheat && r.id === lead.id), top = first && first.elo[column];
+        if (top && !top.bound) {
+          const clear = Object.keys(lead.gaps).every((id) => { const other = row("agent", (r) => r.id === id); return other && top.elo - other.elo > lead.gaps[id]; });
+          say.append(" Our highest there is " + first.name + ", " + count(Math.round(top.elo)) + (top.games ? " from " + count(top.games) + (top.games === 1 ? " game" : " games") : "")
+            + (clear ? ", clear of the rest." : ", but it is not clearly ahead."));
         }
       }
       // Where Lv 4 Prince, which sets the scale, won no table of a fit, every
@@ -1078,10 +1087,11 @@
         const hit = svg("rect", { x: m.left, y: top, width: w, height: end - top, fill: "transparent" });
         root.append(hit);
         let keyIdx = -1;
+        const tipDateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
         const inspectAt = (t, px) => {
           cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
           tip.textContent = "";
-          tip.append(el("p", "", new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC"));
+          tip.append(el("p", "", tipDateFmt.format(new Date(t)) + " UTC"));
           // Half by half, as they are drawn: a list in one order would set
           // one scale against the other.
           const shown = halves.flatMap((half) => half.lines.map((line) => ({ line, half, p: at(line, t) })).filter((s) => s.p).sort((a, b) => b.p.elo - a.p.elo));
@@ -1093,13 +1103,16 @@
             const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
             key.style.borderTopColor = line.colour;
             row.append(el("b", "", elo(p)), key, el("span", "", line.short || line.name));
-            if (!p.between) row.append(el("span", "n", pm(p.margin) + (p.games ? " \u00b7 " + p.games + " g" : "")));
+            if (!p.between) {
+              const stale = !line.step && t - p.t > 86400000 ? " \u00b7 as of " + day(new Date(p.t).toISOString()) : "";
+              row.append(el("span", "n", pm(p.margin) + (p.games ? " \u00b7 " + p.games + " g" : "") + stale));
+            }
             tip.append(row);
           }
           tip.hidden = !shown.length;
           const page = plot.getBoundingClientRect();
           const left = window.scrollX + page.left + px + 14;
-          tip.style.left = Math.min(left, window.scrollX + document.documentElement.clientWidth - tip.offsetWidth - 8) + "px";
+          tip.style.left = Math.max(window.scrollX + 8, Math.min(left, window.scrollX + document.documentElement.clientWidth - tip.offsetWidth - 8)) + "px";
           tip.style.top = window.scrollY + page.top + top + "px";
         };
         const hideTip = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); keyIdx = -1; };
@@ -1155,7 +1168,7 @@
           + ". The step there is every change since those runs. ").join("")
         + "A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
-        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all, each read at our agent\u2019s self-play rating of its day. A fit that moves our ratings does not move theirs, so the two halves share no scale. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
+        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all, each read at our agent\u2019s self-play rating of its day. A fit that moves our ratings does not move theirs, so the two halves share no scale. A game against an AI mod is not one of them. Hover a name in the key to pick its line out, or click to pin it.";
     };
     const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
     const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);
