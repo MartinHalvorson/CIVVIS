@@ -2394,7 +2394,8 @@ pub fn generate_with_script_and_leader_starts(
         add_cliffs(&mut wm, &land, table_hills.as_ref());
     }
 
-    // --- natural wonders. See `mapgen/natural_wonders.rs`.
+    // --- natural wonders. See `mapgen/natural_wonders.rs`. Three of them are
+    // lakes, which leaves their hexes land no longer.
     wm = place_natural_wonders(
         wm,
         mountain_terrain,
@@ -2403,6 +2404,7 @@ pub fn generate_with_script_and_leader_starts(
         script,
         rng,
     );
+    land.retain(|position| !rules.is_water(&wm.tiles[position]));
 
     // --- Oases and Geothermal Fissures, in the stock position
     // (`AddFeaturesFromContinents`): after the wonders, so a wonder never has
