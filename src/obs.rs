@@ -323,6 +323,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let totals = yield_totals(g);
     let revealed = revealed_resources(g, pid, omniscient);
     let marks_asked = tile_marks_asked();
+    let for_the_page = marks_asked
+        .as_ref()
+        .is_some_and(|request| request.whole_map_as_text);
+    let _left_out = for_the_page.then(ForThePage::begin);
     let as_marks = marks_asked.is_some();
     // In a full spectator frame, both sight lists are the positions of the
     // tiles in this very order. Only a reader that can restore the lists
@@ -427,6 +431,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     marks,
                     values,
                     text,
+                    units: None,
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
                     #[cfg(any(target_arch = "wasm32", test))]
@@ -551,6 +556,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     marks,
                     values,
                     text: None,
+                    units: None,
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
                     #[cfg(any(target_arch = "wasm32", test))]
@@ -562,11 +568,17 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         }
         out
     };
-    let units: Vec<Value> = if omniscient {
-        g.units
-            .values()
-            .map(|u| unit_obs_json(g, pid, u, true, interactive))
+    let unit_list = |units: &mut dyn Iterator<Item = &Unit>| {
+        if for_the_page {
+            answer_units_as_text(units_text(g, pid, units, omniscient, interactive));
+            return Value::Null;
+        }
+        units
+            .map(|u| unit_obs_json(g, pid, u, omniscient, interactive))
             .collect()
+    };
+    let units = if omniscient {
+        unit_list(&mut g.units.values())
     } else {
         let mut known_units: BTreeMap<u32, &Unit> = g
             .units
@@ -589,10 +601,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 }
             }
         }
-        known_units
-            .into_values()
-            .map(|u| unit_obs_json(g, pid, u, false, interactive))
-            .collect()
+        unit_list(&mut known_units.into_values())
     };
     let mut unit_counts: Vec<(usize, usize)> = vec![(0, 0); g.players.len()];
     for unit in g.units.values() {
@@ -1424,7 +1433,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     if let Some(zones) = g.map.portal_zones() {
         observation["map"]["zones"] = json!(zones);
     }
-    observation["units"] = Value::Array(units);
+    observation["units"] = units;
     observation["cities"] = Value::Array(cities);
     if sight_from_tiles {
         observation["map"]["sight_from_tiles"] = Value::Bool(true);
@@ -1457,36 +1466,86 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
 
 fn unit_obs_json(g: &Game, pid: usize, u: &Unit, omniscient: bool, interactive: bool) -> Value {
     let mut v = serde_json::to_value(u).unwrap();
-    v["embarked"] = json!(g.is_embarked(u));
+    unit_extras(g, pid, u, omniscient, interactive, |name, value| {
+        v[name] = value;
+    });
+    v
+}
+
+/// The units a page is sent, as the text of the document's `units`.
+///
+/// ★★★ TWO HUNDRED UNITS A TURN WERE A TREE OF 6,800 ALLOCATED KEYS, and half
+/// of what they said is read by no page ([`no_page_reads`]).
+fn units_text(
+    g: &Game,
+    pid: usize,
+    units: &mut dyn Iterator<Item = &Unit>,
+    omniscient: bool,
+    interactive: bool,
+) -> Vec<u8> {
+    let mut text = b"[".to_vec();
+    for unit in units {
+        if text.len() > 1 {
+            text.push(b',');
+        }
+        let start = text.len();
+        if serde_json::to_writer(&mut text, unit).is_err() {
+            text.truncate(start);
+            text.extend_from_slice(b"null");
+            continue;
+        }
+        // What is added to the unit's own fields goes in front of its brace.
+        text.pop();
+        unit_extras(g, pid, unit, omniscient, interactive, |name, value| {
+            text.extend_from_slice(format!(",\"{name}\":{value}").as_bytes());
+        });
+        text.push(b'}');
+    }
+    text.push(b']');
+    text
+}
+
+/// What an observation says of a unit besides the unit's own fields.
+fn unit_extras(
+    g: &Game,
+    pid: usize,
+    u: &Unit,
+    omniscient: bool,
+    interactive: bool,
+    mut add: impl FnMut(&'static str, Value),
+) {
+    add("embarked", json!(g.is_embarked(u)));
     // Reachability is an interactive-player affordance. Computing it
     // for every unit of the currently observed AI can dominate late-
     // game spectator responses even though spectate mode has no legal
     // movement actions.
     if u.owner == pid && interactive {
-        v["reachable"] = json!(g
-            .reachable(u.id)
-            .iter()
-            .map(|p| json!([p.0, p.1]))
-            .collect::<Vec<_>>());
+        let reachable = g.reachable(u.id);
+        add(
+            "reachable",
+            reachable.iter().map(|p| json!([p.0, p.1])).collect(),
+        );
         // The per-edge companion: which single steps the remaining
         // movement affords, so a client can draw how the range is
         // entered. Only the engine knows step costs, rivers and ZOC,
         // so the client must not re-derive these from `reachable`.
-        v["reach_steps"] = json!(g
-            .reach_steps(u.id)
-            .iter()
-            .map(|(a, b)| json!([[a.0, a.1], [b.0, b.1]]))
-            .collect::<Vec<_>>());
+        let steps = g.reach_steps(u.id);
+        add(
+            "reach_steps",
+            steps
+                .iter()
+                .map(|(a, b)| json!([[a.0, a.1], [b.0, b.1]]))
+                .collect(),
+        );
         if let Some((target, gold, _)) = g.unit_gold_upgrade_offer(pid, u.id) {
-            v["upgrade"] = json!({ "to": target, "gold": gold });
+            add("upgrade", json!({ "to": target, "gold": gold }));
         }
     }
     // Whether the unit has been left behind by the ruleset is worth
     // showing even when the upgrade itself is out of reach this turn.
     if u.owner == pid || omniscient {
-        v["obsolete"] = json!(g.unit_is_obsolete(u.owner, u.kind));
+        add("obsolete", json!(g.unit_is_obsolete(u.owner, u.kind)));
     }
-    v
 }
 
 /// The standing relationships between the world's major civilizations, one
@@ -2570,6 +2629,9 @@ pub(crate) struct FrameTileMarks {
     /// as text ([`with_whole_map_as_text`]). `values` is empty then.
     #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
     text: Option<WholeMapText>,
+    /// The document's `units`, for the same caller ([`units_text`]).
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    units: Option<Vec<u8>>,
     #[cfg(any(target_arch = "wasm32", test))]
     held: Option<Vec<u64>>,
     /// Where each tile stands, for a seated view, whose list grows as it
@@ -2633,6 +2695,12 @@ impl FrameTileMarks {
         self.text.take()
     }
 
+    /// The units as text, whose place in the document holds nothing.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn take_units(&mut self) -> Option<Vec<u8>> {
+        self.units.take()
+    }
+
     /// Reclaim the `held` mark vector handed to [`with_whole_map_as_text`] so a
     /// single-viewer caller (`wasm.rs`) can compare it without cloning it twice.
     #[cfg(any(target_arch = "wasm32", test))]
@@ -2676,19 +2744,23 @@ impl WholeMapText {
     }
 }
 
-/// Write `document` with the parts its route wrote out itself, `whole_map` and
-/// `reasoning`, where their placeholders stand (`map.tiles`, `ai_reasoning`).
+/// Write `document` with what its route wrote out itself where placeholders
+/// stand: `whole_map` in `map.tiles`, each of `parts` under its own key.
 /// Everything else is written as `serde_json` writes it.
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn write_document(
     out: &mut Vec<u8>,
     document: &Value,
     whole_map: Option<&WholeMapText>,
-    reasoning: Option<&[u8]>,
+    parts: &[(&str, Vec<u8>)],
 ) -> serde_json::Result<()> {
     frame_text::write_fields(out, document, |out, key, value| {
-        match (key, whole_map, reasoning) {
-            ("map", Some(tiles), _) => frame_text::write_fields(out, value, |out, key, value| {
+        if let Some((_, text)) = parts.iter().find(|(part, _)| *part == key) {
+            out.extend_from_slice(text);
+            return Ok(());
+        }
+        match (key, whole_map) {
+            ("map", Some(tiles)) => frame_text::write_fields(out, value, |out, key, value| {
                 if key != "tiles" {
                     return frame_text::write(out, value);
                 }
@@ -2696,10 +2768,6 @@ pub(crate) fn write_document(
                 out.push(b']');
                 Ok(())
             }),
-            ("ai_reasoning", _, Some(text)) => {
-                out.extend_from_slice(text);
-                Ok(())
-            }
             _ => frame_text::write(out, value),
         }
     })
@@ -2787,6 +2855,44 @@ fn observe_with_tiles<T>(
     (answer, tiles)
 }
 
+/// Hand the units over beside the tiles this observation has already marked.
+fn answer_units_as_text(text: Vec<u8>) {
+    TILE_MARKS.with(|slot| {
+        if let Some(MarkRequest::Answered(tiles)) = slot.borrow_mut().as_mut() {
+            tiles.units = Some(text);
+        }
+    });
+}
+
+thread_local! {
+    static FOR_THE_PAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While one of these lives, what is written is for the site's own page.
+struct ForThePage;
+
+impl ForThePage {
+    fn begin() -> Self {
+        FOR_THE_PAGE.with(|page| page.set(true));
+        Self
+    }
+}
+
+impl Drop for ForThePage {
+    fn drop(&mut self) {
+        FOR_THE_PAGE.with(|page| page.set(false));
+    }
+}
+
+/// Whether to leave out a field of a unit or a city that no page names: 58 of
+/// a turn's 117 KB of units and 16 of its 105 KB of cities (2026-12-23), nearly
+/// all of it zeros. Only a frame of the browser build leaves them out. A save
+/// and every other reader of the document has them. A page that starts to read
+/// one fails `beta/unsent_fields_test.py`.
+pub(crate) fn no_page_reads<T>(_: &T) -> bool {
+    FOR_THE_PAGE.with(std::cell::Cell::get)
+}
+
 /// The request, if this observation is the first asked to mark its tiles.
 fn tile_marks_asked() -> Option<TileRequest> {
     TILE_MARKS.with(|slot| {
@@ -2826,7 +2932,7 @@ struct PublicCity<'a> {
 }
 
 fn public_city_json(city: PublicCity<'_>) -> Value {
-    json!({
+    let mut value = json!({
         "id": city.id,
         "name": city.name,
         "owner": city.owner,
@@ -2835,18 +2941,25 @@ fn public_city_json(city: PublicCity<'_>) -> Value {
         "hp": city.hp,
         "is_capital": city.is_capital,
         "original_owner": city.original_owner,
-        "captured_from": city.captured_from,
-        "occupied_from": city.occupied_from,
         "wall_hp": city.wall_hp,
         "wall_max": city.wall_max,
-        "encampment_hp": city.encampment_hp,
-        "encampment_wall_hp": city.encampment_wall_hp,
-        "encampment_pillaged": city.encampment_pillaged,
-        "defending_districts": city.defending_districts.iter().map(|d| json!({
-            "kind": d.kind, "pos": d.pos, "hp": d.hp, "wall_hp": d.wall_hp, "pillaged": d.pillaged,
-        })).collect::<Vec<_>>(),
         "religion": city.religion,
-    })
+    });
+    if !no_page_reads(&city) {
+        let unread = json!({
+            "captured_from": city.captured_from,
+            "occupied_from": city.occupied_from,
+            "encampment_hp": city.encampment_hp,
+            "encampment_wall_hp": city.encampment_wall_hp,
+            "encampment_pillaged": city.encampment_pillaged,
+            "defending_districts": city.defending_districts.iter().map(|d| json!({
+                "kind": d.kind, "pos": d.pos, "hp": d.hp, "wall_hp": d.wall_hp,
+                "pillaged": d.pillaged,
+            })).collect::<Vec<_>>(),
+        });
+        merge(&mut value, unread);
+    }
+    value
 }
 
 fn remembered_city_json(city: &RememberedCity) -> Value {
@@ -3005,7 +3118,6 @@ fn live_city_json_with_metrics(
         "queue": city.queue,
         "buildings": city.buildings,
         "products": city.products,
-        "product_capacity": g.product_capacity(city),
         "districts": city.districts,
         "wonders": city.wonders,
         "owned_tiles": city.owned_tiles.iter()
@@ -3019,17 +3131,13 @@ fn live_city_json_with_metrics(
         "power_demand": power_demand,
         "power_supply": power_supply,
         "powered": powered,
-        "reactor_age": city.reactor_age,
-        "reactor_accident_risk": round1(100.0 * g.reactor_accident_risk(city.id)),
         "growth_need": g.growth_cost(city.pop),
         "queue_cost": city.queue.first()
             .map(|item| g.item_cost_for_city(city.owner, city.id, item)),
-        "can_strike": g.city_can_strike(city),
         "loyalty": round1(city.loyalty),
         "loyalty_per_turn": round1(loyalty_per_turn),
         "defense": round1(g.city_strength(city.id)),
         "loyalty_state": Game::loyalty_state(city.loyalty),
-        "free_city": g.players[city.owner].is_free_city,
         "governor": g.players[city.owner].governors.contains(&city.id),
         "citizens": {
             "focus": citizens.strategy.focus,
@@ -3065,6 +3173,16 @@ fn live_city_json_with_metrics(
         },
     });
     merge(&mut value, private);
+    if !no_page_reads(city) {
+        let unread = json!({
+            "product_capacity": g.product_capacity(city),
+            "reactor_age": city.reactor_age,
+            "reactor_accident_risk": round1(100.0 * g.reactor_accident_risk(city.id)),
+            "can_strike": g.city_can_strike(city),
+            "free_city": g.players[city.owner].is_free_city,
+        });
+        merge(&mut value, unread);
+    }
     // Nearly always empty, so it is left out rather than sent as an empty
     // array per city per frame.
     if !city.pillaged_buildings.is_empty() {
