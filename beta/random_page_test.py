@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -1165,6 +1165,53 @@ class LikeWithLike(InChrome):
             seen = drawn(raids, width)
             self.assertLessEqual(seen["wide"], 0, width)
             self.assertLessEqual(max(row["cut"] for panel in seen["panels"] for row in panel["rows"]), 0, width)
+
+    def test_the_leaders_that_attack_or_befriend_us_are_named(self):
+        def drawn(known, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-leaders-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "rival_leaders": known})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const plot = document.getElementById("civ-leaders-plot"), at = plot.getBoundingClientRect(), wide = plot.clientWidth, high = plot.clientHeight, side = plot.clientLeft;
+              const box = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+              return { shown: !document.getElementById("civ-leaders").hidden, says: document.getElementById("civ-leaders-says").textContent,
+                dots: [...plot.querySelectorAll(".who-dot")].map((n) => { const [l, t, r, b] = box(n); return { tip: n.getAttribute("aria-label"), kind: n.className, stop: n.tabIndex, x: ((l + r) / 2 - at.left - side) / wide, y: 1 - ((t + b) / 2 - at.top) / high, box: [l + 4, t + 4, r - 4, b - 4] }; }),
+                names: [...plot.querySelectorAll(".who-name")].filter((n) => n.style.visibility !== "hidden").map((n) => ({ name: n.textContent, box: box(n) })),
+                table: [...document.querySelectorAll("#civ-leaders-figures tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent)),
+                over: document.documentElement.scrollWidth - document.documentElement.clientWidth, right: document.getElementById("civ-leaders").getBoundingClientRect().right }; })()""")
+        row = lambda name, games, foe, pal, clear, full=None: [name, full or name + ", X", games, [foe, max(0, foe - 8), foe + 8], [pal, max(0, pal - 8), pal + 8], clear]  # noqa: E731
+        known = {"all": [20.0, 35.0], "fewest": 50, "met": 77, "rows": [
+            row("Hungary", 111, 36.0, 30.0, [1, 0], "Hungary, Matthias Corvinus"), row("Gaul", 60, 31.0, 34.0, [0, 0]), row("Rome (Trajan)", 115, 26.0, 12.0, [0, 1]), row("Khmer", 118, 26.0, 13.0, [0, 1]),
+            row("Indonesia", 117, 12.0, 66.0, [0, 1]), row("Portugal", 136, 2.2, 26.0, [1, 0]), row("Canada", 128, 0.0, 49.0, [1, 0])]}
+        seen = drawn(known)
+        self.assertTrue(seen["shown"])
+        self.assertEqual(seen["says"], "Hungary attacked us in 36% of games, Canada in none of 128. Indonesia became a friend in 66% of games, Rome (Trajan) in 12%.")
+        # A dot stands at its two shares, on axes that go to whole tens.
+        for dot, (_, _, _, foe, pal, _) in zip(seen["dots"], known["rows"]):
+            self.assertAlmostEqual(dot["x"], pal[0] / 70, delta=0.004)
+            self.assertAlmostEqual(dot["y"], foe[0] / 40, delta=0.004)
+        self.assertEqual([dot["kind"].split()[1:] for dot in seen["dots"]], [["is-raider"], [], [], [], [], ["is-calm"], ["is-calm"]])
+        self.assertEqual(seen["dots"][0]["tip"], "Hungary, Matthias Corvinus: attacked us in 36% (28% to 44%) of 111 games, a friend in 30% (22% to 38%).")
+        # The ones that stand out are named and are stops of the Tab key.
+        self.assertEqual([dot["stop"] for dot in seen["dots"]], [0, -1, 0, 0, 0, 0, 0])
+        self.assertEqual(sorted(name["name"] for name in seen["names"]), ["Canada", "Hungary", "Indonesia", "Khmer", "Portugal", "Rome (Trajan)"])
+        self.assertEqual(seen["table"][-1], ["Canada, X", "128", "0%", "0%\u20138%", "49%", "41%\u201357%"])
+        meets = lambda a, b: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]  # noqa: E731
+        for width in (1280, 390, 320):
+            seen = drawn(known, width)
+            self.assertLessEqual(seen["over"], 0, width)
+            self.assertGreaterEqual(len(seen["names"]), 4, width)
+            for i, name in enumerate(seen["names"]):
+                self.assertLessEqual(name["box"][2], seen["right"], width)
+                self.assertFalse(any(meets(name["box"], other["box"]) for other in seen["names"][:i]), (width, name))
+                self.assertFalse(any(meets(name["box"], dot["box"]) for dot in seen["dots"]), (width, name))
+        # With one side clear it tells that side; with none, that.
+        alone = drawn({**known, "rows": [r if r[0] == "Canada" else [*r[:5], [0, 0]] for r in known["rows"]]})
+        self.assertEqual(alone["says"], "Canada attacked us in none of 128 games.")
+        self.assertEqual(drawn({**known, "rows": [[*r[:5], [0, 0]] for r in known["rows"]]})["says"], "No leader is clear of the average yet.")
+        self.assertFalse(drawn(None)["shown"])
 
     def test_the_ai_mods_are_set_beside_the_game_s_own_ai(self):
         def drawn(mods, width=1280):
