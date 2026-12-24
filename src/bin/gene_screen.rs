@@ -1677,94 +1677,72 @@ struct TraceSample {
 /// Amenities and Housing at a mark, summed over its cities.
 fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
     let mut books: BTreeMap<String, f64> = BTreeMap::new();
-    let mut add = |key: String, value: f64| *books.entry(key).or_default() += value;
-    for cid in g.player_city_ids(pid) {
-        let split = g.city_yield_ledger(cid);
-        let city = &g.cities[&cid];
-        let pop = f64::from(city.pop);
-        add("center_prod".into(), split.center.production);
-        add("center_food".into(), split.center.food);
-        for (pos, yields) in &split.tiles {
-            let tile = &g.map.tiles[pos];
-            add("tiles_n".into(), 1.0);
-            add("tile_food".into(), yields.food);
-            add("tile_prod".into(), yields.production);
-            add("tile_gold".into(), yields.gold);
-            add("tile_sci".into(), yields.science);
-            let kind = match &tile.improvement {
-                Some(kind) => kind.to_string(),
-                None => format!("bare{}", if tile.hills { "_hills" } else { "" }),
-            };
-            add(format!("n:{kind}"), 1.0);
-            add(format!("p:{kind}"), yields.production);
-        }
-        for (_, yields) in &split.specialists {
-            add("spec_n".into(), 1.0);
-            add("spec_prod".into(), yields.production);
-            add("spec_sci".into(), yields.science);
-        }
-        for (_, _, yields) in &split.districts {
-            add("dist_prod".into(), yields.production);
-            add("dist_sci".into(), yields.science);
-        }
-        for building in &city.buildings {
-            add(format!("b:{building}"), 1.0);
-        }
-        let surplus = g.city_amenity_surplus(city) as f64;
-        add("amenity_surplus_pop".into(), surplus * pop);
-        if surplus < 0.0 {
-            add("amenity_short_pop".into(), pop);
-        }
-        if g.city_housing_headroom(city) < 1.0 {
-            add("housing_full_n".into(), 1.0);
-        }
-        add(format!("mood:{}", g.city_happiness(city)), pop);
-    }
-    let me = &g.players[pid];
-    add("faith_bank".into(), me.faith);
-    add(
-        "founders".into(),
-        g.players.iter().filter(|p| p.religion.is_some()).count() as f64,
-    );
-    for cid in g.player_city_ids(pid) {
-        let city = &g.cities[&cid];
-        if g.city_has_district_family(city, civvis::name!("holy_site")) {
-            add("holy_n".into(), 1.0);
+    let first_city = |seat: usize| {
+        g.cities
+            .values()
+            .filter(|city| city.original_owner == seat)
+            .min_by_key(|city| city.id)
+            .map(|city| city.pos)
+    };
+    let Some(home) = first_city(pid) else {
+        return books;
+    };
+    let mut land = BTreeSet::from([home]);
+    let mut front = vec![home];
+    while let Some(at) = front.pop() {
+        for next in g.nbrs(at) {
+            if g.map
+                .get(next)
+                .is_some_and(|tile| !g.rules.is_water(tile))
+                && land.insert(next)
+            {
+                front.push(next);
+            }
         }
     }
-    for uid in g.player_unit_ids(pid) {
-        let unit = &g.units[&uid];
-        if matches!(
-            unit.kind.as_str(),
-            "missionary" | "apostle" | "guru" | "inquisitor" | "settler" | "scout"
-        ) {
-            add(format!("u:{}", unit.kind), 1.0);
-            add(format!("c:{}", unit.kind), f64::from(unit.charges));
+    books.insert("land".into(), land.len() as f64);
+    for seat in g
+        .players
+        .iter()
+        .filter(|seat| !seat.is_minor && !seat.is_barbarian && !seat.is_free_city)
+    {
+        let id = seat.id;
+        books.insert(format!("x{id}"), seat.explored.iter().count() as f64);
+        for uid in g.player_unit_ids(id) {
+            let kind = g.units[&uid].kind.as_str();
+            if matches!(kind, "scout" | "galley" | "caravel" | "quadrireme") {
+                *books.entry(format!("{kind}{id}")).or_default() += 1.0;
+            }
         }
-    }
-    for city in g.cities.values().filter(|city| city.owner != pid) {
-        let owner = &g.players[city.owner];
-        if owner.is_minor || owner.is_barbarian {
+        if id == pid {
             continue;
         }
-        add("their_cities".into(), 1.0);
-        if me.met.contains(&city.owner) {
-            add("met_cities".into(), 1.0);
+        if let Some(pos) = first_city(id) {
+            books.insert(format!("d{id}"), f64::from(g.wdist(home, pos)));
+            books.insert(format!("same{id}"), f64::from(u8::from(land.contains(&pos))));
         }
+        let met = g.players[pid].met.contains(&id);
+        books.insert(format!("met{id}"), f64::from(u8::from(met)));
+    }
+    let me = &g.players[pid];
+    let abroad = g.cities.values().filter(|city| {
+        let owner = &g.players[city.owner];
+        city.owner != pid && !owner.is_minor && !owner.is_barbarian && !owner.is_free_city
+    });
+    for city in abroad {
+        *books.entry("their_cities".into()).or_default() += 1.0;
         if me.explored.contains(&city.pos) {
-            add("seen_cities".into(), 1.0);
-        }
-        match (g.city_religion(city), me.religion.as_deref()) {
-            (Some(theirs), Some(ours)) if theirs == ours => add("ours_abroad".into(), 1.0),
-            (Some(_), _) => add("other_faith_abroad".into(), 1.0),
-            (None, _) => add("no_faith_abroad".into(), 1.0),
+            *books.entry("seen_cities".into()).or_default() += 1.0;
         }
     }
-    for rival in g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian) {
-        if rival.id != pid && rival.alive && me.met.contains(&rival.id) {
-            add("met_majors".into(), 1.0);
-        }
-    }
+    let minors = |met: bool| {
+        g.players
+            .iter()
+            .filter(|p| p.is_minor && !p.is_free_city && p.alive && me.met.contains(&p.id) == met)
+            .count() as f64
+    };
+    books.insert("minors_met".into(), minors(true));
+    books.insert("minors_unmet".into(), minors(false));
     books
 }
 
