@@ -3629,6 +3629,7 @@ impl Game {
         other_sig ^= other_sig >> 29;
 
         let leader_amenities = self.has_leader_amenities(pid);
+        let minority_amenity = any_amenity_religion && self.gains_every_follower_belief(pid);
         let mut oc = cities.len() as u64;
         for &c in cities {
             if leader_amenities {
@@ -3706,6 +3707,11 @@ impl Game {
                     mix_str(&mut oc, rel);
                 } else {
                     oc = oc.key_mix();
+                }
+                if minority_amenity {
+                    let effect = AmenityNames::get().amenity_two_specialty;
+                    let gained = self.minority_follower_belief_effect(c, effect);
+                    oc = (oc ^ gained.to_bits()).key_mix();
                 }
             }
         }

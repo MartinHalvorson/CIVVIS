@@ -133,7 +133,7 @@ class Checked(unittest.TestCase):
         self.site = Site(Path(self.scratch.name))
 
     def check(self, base=BASE, **more):
-        how = {"fetcher": self.site.fetch, "wait": 0, "every": 0, "pause": 0, "confirm": 0,
+        how = {"fetcher": self.site.fetch, "wait": 0, "every": 0, "pause": 0, "confirm": (0,),
                "decode_brotli": unbrotli, "sleep": lambda seconds: None}
         how.update(more)
         return check(self.site.root, base, **how)
@@ -179,7 +179,7 @@ class ASiteThatServesWhatWasBuilt(Checked):
 
     def test_nothing_that_was_the_engine_is_asked_for_twice_or_waited_on(self):
         slept = []
-        self.check(confirm=20, sleep=slept.append)
+        self.check(confirm=(20,), sleep=slept.append)
         self.assertEqual(len(self.engine_requests()), 8)
         self.assertEqual(slept, [])
 
@@ -257,13 +257,21 @@ class ASiteThatServesWhatWasBuilt(Checked):
         # An edge machine still on the deployment before, for a moment.
         self.site.stale[("/test/civvis.wasm", None)] = [engine_of("before")]
         slept = []
-        right, unlearned, wrong = self.check(confirm=7, sleep=slept.append)
+        right, unlearned, wrong = self.check(confirm=(7,), sleep=slept.append)
         self.assertEqual((len(right), unlearned, wrong), (8, [], []))
         self.assertEqual(slept, [7])
         self.assertTrue(right[-1].startswith(
             "/test/civvis.wasm asked for no encoding: the engine at the second asking, 7 s after an answer "
             "that was not (sent "), right[-1])
         self.assertEqual(self.site.asked.count(("/test/civvis.wasm", None)), 2)
+
+    def test_an_edge_that_is_slow_to_change_over_is_asked_until_it_has(self):
+        # 2026-12-23T21:57Z: the engine before, 20 s after it was first met.
+        self.site.stale[("/test/civvis.wasm", None)] = [engine_of("before"), engine_of("before"), engine_of("before")]
+        slept = []
+        right, unlearned, wrong = self.check(confirm=(20, 40, 60), sleep=slept.append)
+        self.assertEqual((len(right), unlearned, wrong, slept), (8, [], [], [20, 40, 60]))
+        self.assertIn("asked for no encoding: the engine at the fourth asking, 120 s after an answer that was not (sent ", right[-1])
 
     def test_the_command_says_so_and_passes(self):
         out, err = io.StringIO(), io.StringIO()
@@ -313,10 +321,25 @@ class ASiteThatServesSomethingElse(Checked):
         first, second = engine_of("before"), engine_of("before that")
         self.site.stale[("/test/civvis.wasm", None)] = [first, second]
         slept = []
-        right, unlearned, wrong = self.check(confirm=7, sleep=slept.append)
+        right, unlearned, wrong = self.check(confirm=(7,), sleep=slept.append)
         self.assertEqual((len(right), unlearned, len(wrong)), (7, [], 1))
         self.assertIn(f"sent {len(second):,} bytes", wrong[0])
         self.assertEqual(slept, [7])
+
+    def test_the_edge_is_given_its_two_minutes_once(self):
+        self.site.engines["/test"] = self.site.engines[""]
+        slept = []
+        right, unlearned, wrong = self.check(confirm=(20, 40, 60), sleep=slept.append)
+        self.assertEqual((len(right), unlearned, len(wrong)), (4, [], 4))
+        self.assertEqual(slept, [20, 40, 60, 20, 20, 20])
+
+    def test_a_third_asking_waits_on_the_check_having_time(self):
+        self.site.stale[("/test/civvis.wasm", None)] = engine_of("before")
+        slept, ticks = [], itertools.count()
+        # `shows` reads the clock once, `check` once for its budget and once a
+        # request; the next is before the third asking.
+        right, unlearned, wrong = self.check(confirm=(20, 40, 60), sleep=slept.append, budget=9, clock=lambda: float(next(ticks)))
+        self.assertEqual((len(right), unlearned, len(wrong), slept), (7, [], 1, [20]))
 
     def test_one_lane_s_engine_in_the_other_lane_s_place(self):
         self.site.engines["/test"] = self.site.engines[""]
@@ -892,13 +915,20 @@ class HowLong(unittest.TestCase):
         self.assertLessEqual(live_check.ASK_EVERY * 10, live_check.WAIT_SECONDS)
 
     def test_a_wrong_answer_is_asked_again_after_seconds_and_not_minutes(self):
-        self.assertTrue(5 <= live_check.CONFIRM_SECONDS <= 60, live_check.CONFIRM_SECONDS)
+        # And the edge is given longer than the twenty seconds it has been
+        # seen to go on past (2026-12-24).
+        self.assertTrue(5 <= live_check.CONFIRM_SECONDS[0] <= 60, live_check.CONFIRM_SECONDS)
+        self.assertTrue(60 <= sum(live_check.CONFIRM_SECONDS) <= 180, live_check.CONFIRM_SECONDS)
+        self.assertEqual(len(live_check.ASKING), len(live_check.CONFIRM_SECONDS))
 
     def test_the_whole_check_takes_under_half_an_hour_whatever_the_site_does(self):
         self.assertTrue(0 < live_check.SOCKET_SECONDS < live_check.REQUEST_SECONDS < live_check.BUDGET_SECONDS)
         one_asking = live_check.TRIES * live_check.REQUEST_SECONDS + (live_check.TRIES - 1) * 2.0
+        # A request sent just inside the budget is asked twice; a later asking
+        # is one that began inside it.
+        last = max(2 * one_asking + live_check.CONFIRM_SECONDS[0], one_asking + max(live_check.CONFIRM_SECONDS))
         worst = (live_check.WAIT_SECONDS + 2 * live_check.REQUEST_SECONDS  # the wait, and its last round
-                 + live_check.BUDGET_SECONDS + 2 * one_asking + live_check.CONFIRM_SECONDS)  # and one request asked twice
+                 + live_check.BUDGET_SECONDS + last)
         self.assertLess(worst, 30 * 60)
 
     def test_each_default_is_the_one_named(self):
@@ -1053,7 +1083,7 @@ class EveryFileAPageAsksForByItsVersion(Checked):
         self.assertIn(delta, wrong[0])
 
     def test_only_when_it_is_told_to(self):
-        right, unlearned, wrong = check(self.site.root, BASE, fetcher=self.site.fetch, wait=0, every=0, pause=0, confirm=0,
+        right, unlearned, wrong = check(self.site.root, BASE, fetcher=self.site.fetch, wait=0, every=0, pause=0, confirm=(0,),
                                         decode_brotli=unbrotli, sleep=lambda seconds: None)
         self.assertEqual((len(right), unlearned, wrong), (8, [], []))
         self.assertEqual(self.file_requests(), [])
@@ -1113,7 +1143,7 @@ class EveryFileAPageAsksForByItsVersion(Checked):
         pages = self.pack_pages("/test")
         slept = []
         fetcher, asked_for = self.serving(pages, lambda page: brotli_of(b"the build before's"))
-        _, unlearned, wrong = self.check(fetcher=fetcher, confirm=7, sleep=slept.append)
+        _, unlearned, wrong = self.check(fetcher=fetcher, confirm=(7,), sleep=slept.append)
         self.assertEqual((len(unlearned), wrong, len(asked_for), slept), (3, [], 6, [7]))
         self.assertEqual({line.under for line in unlearned}, {live_check.NOT_THE_PAGE})
         before = [2]  # the first answers are the deployment before's
@@ -1205,7 +1235,7 @@ class EveryFileAPageAsksForByItsVersion(Checked):
         self.site.other[first] = [b"an older app"]
         self.site.other[second] = [b"an older shim"]
         slept = []
-        right, unlearned, wrong = self.check(confirm=20, sleep=slept.append)
+        right, unlearned, wrong = self.check(confirm=(20,), sleep=slept.append)
         self.assertEqual((len(right), unlearned, wrong), (18, [], []))
         self.assertEqual(slept, [20])
         size = len(brotli_of(self.site.files[""]["assets/app.js"]))
@@ -1217,7 +1247,7 @@ class EveryFileAPageAsksForByItsVersion(Checked):
 
     def test_nothing_is_waited_for_when_nothing_is_doubted(self):
         slept = []
-        self.check(confirm=20, sleep=slept.append)
+        self.check(confirm=(20,), sleep=slept.append)
         self.assertEqual(slept, [])
 
     def test_no_file_is_wrong(self):
@@ -1449,6 +1479,28 @@ class EveryFileAPageAsksForByItsVersion(Checked):
                                      f"version asked for is {sha(self.site.files['/test']['shim.js'])[:12]})"])
         self.assertEqual([one for one in self.file_requests() if one[0] == address], [(address, "br")])
 
+    def test_a_file_the_edge_is_slow_to_change_over_is_asked_for_until_it_has(self):
+        # 2026-12-24T10:27Z: an engine difference, the one before 20 s after
+        # it was first met, and right when it was asked for by hand.
+        slow, quick = self.site.address("/test", "shim.js"), self.site.address("", "shim.js")
+        self.site.other[slow] = [b"an older shim", b"an older shim!"]
+        self.site.other[quick] = [b"an older shim"]
+        slept = []
+        right, unlearned, wrong = self.check(confirm=(20, 40, 60), sleep=slept.append)
+        self.assertEqual((len(right), unlearned, wrong, slept), (18, [], [], [20, 40]))
+        told = {line.split(" asked")[0]: line for line in right if "asking" in line}
+        self.assertIn(" at the second asking, 20 s after an answer that was not (sent 13 bytes", told[quick])
+        self.assertIn(" at the third asking, 60 s after an answer that was not (sent 13 bytes", told[slow])
+        self.assertEqual(len([one for one in self.file_requests() if one[0] == quick]), 2)
+
+    def test_a_file_that_is_wrong_at_every_asking_is_named_by_the_last(self):
+        address = self.site.address("/test", "shim.js")
+        self.site.other[address] = [b"1", b"22", b"333", b"4444", b"55555"]
+        slept = []
+        right, unlearned, wrong = self.check(confirm=(20, 40, 60), sleep=slept.append)
+        self.assertEqual((len(right), unlearned, len(wrong), slept), (17, [], 1, [20, 40, 60]))
+        self.assertIn("sent 4 bytes", wrong[0])
+
     def test_one_that_breaks_at_the_second_asking_is_not_a_failure_either(self):
         address = self.site.address("", "shim.js")
         self.site.other[address] = [b"an older shim"]
@@ -1507,7 +1559,7 @@ class EveryFileAPageAsksForByItsVersion(Checked):
             return self.site.fetch(url, accepts)
 
         slept = []
-        _, unlearned, wrong = self.check(fetcher=fetcher, confirm=20, sleep=slept.append)
+        _, unlearned, wrong = self.check(fetcher=fetcher, confirm=(20,), sleep=slept.append)
         self.assertEqual((len(seen), slept, wrong), (1, [], []))
         self.assertEqual(unlearned, [f"{address} asked for br: could not be judged (RuntimeError: odd)"])
 

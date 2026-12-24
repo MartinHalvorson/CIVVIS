@@ -2187,6 +2187,17 @@ impl Game {
                         food += temple_food;
                     }
                 }
+                if self.gains_every_follower_belief(city.owner) {
+                    for (effect, family) in [
+                        (names.shrine_food, names.shrine),
+                        (names.temple_food, names.temple),
+                    ] {
+                        let gained = self.minority_follower_belief_effect(city, effect);
+                        if gained != 0.0 && self.city_has_active_building_family(city, family) {
+                            food += gained;
+                        }
+                    }
+                }
             }
             food += selected_food;
 

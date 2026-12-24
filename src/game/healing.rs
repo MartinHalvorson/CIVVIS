@@ -182,7 +182,7 @@ impl Game {
     /// 1 or more. Domination duel civvis-t12-20261212T191501Z ran its Oil to
     /// 0 at turn 204, and four Rocket Artillery sat at 37-57 hp in our cities
     /// to the score loss at 251 while the Siege of Istanbul waited for a fit
-    /// gun. The -1 Strength per unpaid unit is modelled separately in
+    /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
         if unit.free_upkeep {
