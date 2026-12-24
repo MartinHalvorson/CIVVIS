@@ -512,6 +512,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
     // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
     // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
     // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
     // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
     // removes them.
@@ -519,7 +521,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `RequiresUnit`), for villages that borders take.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ed3bf6f531b9dbb5"
+        "fnv1a64:438ac33335baf51c"
     );
 }
 

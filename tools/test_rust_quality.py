@@ -1,6 +1,10 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -301,6 +305,68 @@ class QualityHelpersTests(unittest.TestCase):
             with patch.object(quality, "run", return_value=completed):
                 failures, skipped = quality.rustfmt(repo, [Path("src/lib.rs")], ranges)
             self.assertEqual((failures, skipped), ([], []))
+
+
+#: A stand-in that would change every line holding `BAD`, so no answer hangs on
+#: a toolchain. rustup's own stand-in for a missing component fails `--version`.
+RUSTFMT = """#!{python}
+import sys
+if "--version" in sys.argv:
+    sys.exit({probe})
+name = sys.argv[-1]
+bad = [at for at, line in enumerate(open(name), 1) if "BAD" in line]
+for at in bad:
+    print(f"Diff in {{name}}:{{at}}:")
+    print("-BAD")
+    print("+good")
+sys.exit(1 if bad else 0)
+"""
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in for rustfmt is a script")
+class LayoutAdviceTests(unittest.TestCase):
+    """The half that compiles nothing, asked where the change is written."""
+
+    def advice(self, before, after, *, probe=0, path="src/a.rs"):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            repo, tools = root / "repo", root / "bin"
+            (repo / path).parent.mkdir(parents=True)
+            tools.mkdir()
+            (tools / "rustfmt").write_text(RUSTFMT.format(python=sys.executable, probe=probe))
+            (tools / "rustfmt").chmod(0o755)
+
+            def git(*args):
+                subprocess.run(["git", "-C", str(repo), *args], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            (repo / path).write_text(before)
+            git("add", ".")
+            git("commit", "-q", "-m", "main")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            (repo / path).write_text(after)
+            git("commit", "-q", "-am", "the task")
+            with patch.dict(os.environ, {"PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}):
+                self.assertEqual(shutil.which("rustfmt"), str(tools / "rustfmt"))
+                return quality.layout_advice(repo)
+
+    def test_a_changed_line_rustfmt_would_change_is_named_with_the_command(self):
+        said = self.advice("a\nb\n", "a\nBAD\n")
+        self.assertIn("run `rustfmt --edition 2021 src/a.rs` and commit", said)
+        self.assertIn("Diff in src/a.rs:2:", said)
+
+    def test_nothing_is_said_of_what_the_task_did_not_write(self):
+        self.assertEqual(self.advice("BAD\nb\nc\nd\n", "BAD\nb\nc\ne\n"), "")
+        self.assertEqual(self.advice("a\n", "b\n"), "")
+        self.assertEqual(self.advice("a\n", "BAD\n", path="docs/a.md"), "")
+
+    def test_a_rustfmt_that_does_not_run_says_nothing(self):
+        self.assertEqual(self.advice("a\n", "BAD\n", probe=1), "")
+        with patch.object(quality, "run", side_effect=FileNotFoundError("rustfmt")):
+            self.assertEqual(quality.layout_advice(Path("/repo")), "")
 
 
 if __name__ == "__main__":
