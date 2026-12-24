@@ -591,7 +591,7 @@ impl MovementTables {
                 .improvements
                 .iter()
                 .filter_map(|(&name, spec)| {
-                    let change = spec.effects.get_name(crate::name!("movement_change"))?;
+                    let change = *spec.effects.get("movement_change")?;
                     Some((name, change))
                 })
                 .collect(),

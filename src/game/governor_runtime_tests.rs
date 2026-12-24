@@ -390,7 +390,10 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
     let sea_resource = game
         .nbrs(water)
         .into_iter()
-        .find(|position| *position != park && game.map.tiles.contains_key(position))
+        // Not the City Center, whose Appeal is read below: water has none.
+        .find(|position| {
+            *position != park && *position != center && game.map.tiles.contains_key(position)
+        })
         .unwrap();
     {
         let tile = game.map.tiles.get_mut(&sea_resource).unwrap();

@@ -465,8 +465,8 @@ impl Game {
                     self.rules
                         .improvements
                         .get_interned(improvement)
-                        .and_then(|spec| spec.effects.get_name(crate::name!("defense")))
-                        .is_some_and(|defense| defense > 0.0)
+                        .and_then(|spec| spec.effects.get("defense"))
+                        .is_some_and(|defense| *defense > 0.0)
                 }))
     }
 

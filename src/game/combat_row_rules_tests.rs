@@ -296,13 +296,14 @@ fn an_encampment_wall_takes_what_a_city_wall_takes() {
 #[test]
 fn a_polder_slows_whoever_enters_it() {
     let (mut game, center, _) = controlled_game(512_012);
-    let tile = game.map.tiles.get_mut(&center).unwrap();
-    tile.terrain = crate::name!("coast");
-    let tables = game.movement_tables();
-    let open = tables.move_cost(&game.rules, &game.map.tiles[&center]);
-    game.map.tiles.get_mut(&center).unwrap().improvement = Some(crate::name!("polder"));
-    let polder = tables.move_cost(&game.rules, &game.map.tiles[&center]);
-    assert_eq!((open, polder), (1.0, 3.0));
+    game.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
+    let mut cost = |improvement: Option<Name>| {
+        game.map.tiles.get_mut(&center).unwrap().improvement = improvement;
+        let tables = game.movement_tables();
+        tables.move_cost(&game.rules, &game.map.tiles[&center])
+    };
+    assert_eq!(cost(None), 1.0);
+    assert_eq!(cost(Some(crate::name!("polder"))), 3.0);
 }
 
 #[test]

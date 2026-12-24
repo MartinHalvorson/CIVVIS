@@ -1279,7 +1279,6 @@ struct ProductionNames {
     requires_voidsingers: Name,
     repair_outer_defenses: Name,
     repair_encampment: Name,
-    encampment: Name,
     spaceport: Name,
     flood_barrier: Name,
     corps_fleets: Name,
@@ -1327,7 +1326,6 @@ impl ProductionNames {
             requires_voidsingers: crate::name!("requires_voidsingers"),
             repair_outer_defenses: crate::name!("repair_outer_defenses"),
             repair_encampment: crate::name!("repair_encampment"),
-            encampment: crate::name!("encampment"),
             spaceport: crate::name!("spaceport"),
             flood_barrier: crate::name!("flood_barrier"),
             corps_fleets: crate::name!("corps_fleets"),
@@ -3312,11 +3310,9 @@ impl Game {
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
-        if tile.owner_city != Some(cid)
-            || tile.district.is_some()
-            || tile.wonder.is_some()
-            || tile.submerged
-        {
+        // A tile the sea has taken is coast like any other: live rivals begin
+        // Harbors and Water Parks on them.
+        if tile.owner_city != Some(cid) || tile.district.is_some() || tile.wonder.is_some() {
             return false;
         }
         if !minor_or_barb {
@@ -3386,10 +3382,7 @@ impl Game {
         if !unlocked
             || pos == city.pos
             || self.map.get(pos).is_none_or(|t| {
-                t.owner_city != Some(cid)
-                    || t.district.is_some()
-                    || t.wonder.is_some()
-                    || t.submerged
+                t.owner_city != Some(cid) || t.district.is_some() || t.wonder.is_some()
             })
         {
             return false;

@@ -5020,6 +5020,11 @@ active systems' positions (no shipped screen enumerates them), so the board's
 storm list stays its own. Nothing in `src/ai` reads `coastal_lowland` for
 siting; that is a gene to write, not a channel to open.
 
+A submerged tile is ordinary coast from then on ("will become submerged and
+become coastal water tiles", the Civilopedia). In four Single Player games of
+2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
+a district or a Wonder there. Before, it listed the tile and refused the order.
+
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
 engine burns fuel in its own turn (`Game::process_power` fills
@@ -5860,6 +5865,32 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
+
+CIVVIS added up the six neighbours for every tile. The game does that for
+ordinary land only. The rule is compiled, so this is read from the Appeal the
+bridge exports (`plot:GetAppeal()`), over the 40 latest live games:
+
+| Tile | Appeal | Readings |
+| --- | --- | ---: |
+| Mountain or volcano, unowned | 4 | 1,577 of 1,577 |
+| Natural Wonder, land or water, unowned | 5 | 126 of 126 |
+| Water, whoever owns it | 0 | 59,531 of 59,531 |
+
+An owner's own additions still count on the first two. In
+`civvis-20261223T060358Z` every Mountain we owned went from 4 to 6, and Torres
+del Paine from 5 to 7, on the turn our Eiffel Tower stood (173); three Mountains
+of other cities had gained 1 and then 2 before it. Water stayed at 0. A Ski
+Resort, a River or a neighbour changes nothing.
+
+It matters for a National Park, which pays the Appeal of its four tiles as
+Tourism, and for Preserves. A Mountain between Mountains read 6 here, and one
+beside mines read below zero.
+
+Four readings in rivals' land were 0 instead (three on Mountains, one on
+Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
+not know why.
 
 ## Appeal for Australia and Brazil (2026-12-23)
 
