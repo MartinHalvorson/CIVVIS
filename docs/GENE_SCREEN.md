@@ -1995,6 +1995,11 @@ including a first reading above +20.
 
 ## Removing a gene
 
+`python3 tools/silent_genes.py` lists the genes that are on and can never act,
+because the gene they live inside is off (`--default` for the default genome
+alone). A reselection that turns a parent off leaves its children on: they are
+the first candidates here, or a reason to look at the parent again.
+
 The batch rule's one action the tool cannot take itself: a gene that reads
 below −10 in all three batch columns leaves the gene pool. `python3
 tools/genes.py write` records it under `rules.removals_due` (its default is

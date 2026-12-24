@@ -1028,6 +1028,15 @@
             </div>
           </header>
           <div class="res-section">
+            <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
+              <span>Victories allowed</span>
+              <div class="res-seg" id="res-allowed-ai">
+                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+              </div>
+            </div>
             <p class="res-say" id="res-say-ai" hidden></p>
             <div class="res-kind" id="res-kind-ai">
               <h3 class="res-kind-title"><span data-title>Turn Length and Victory Type Histogram of All Games</span> <small data-count></small></h3>
@@ -1111,6 +1120,7 @@
     // The benchmark's two tables have no window to choose: each lists its
     // four side by side.
     const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    let aiAllowed = "any";
     let onlyVictory = null;
     // A sentence for the level chosen: `{level}` is "Lv 4 Prince" and
     // `{rung}` is "Prince".
@@ -1163,9 +1173,11 @@
 
     // Self-play's windows of one set of victories allowed: `{none: {"7": …}}`.
     const SETS = (data.self_play && data.self_play.allowed) || {};
+    const aiSets = () => ((LEVELS[state.level] && LEVELS[state.level].allowed) || {});
     const win = (kind) => {
       const games = kind === "ai" ? LEVELS[state.level] : data[kind];
       if (kind === "self_play" && SETS[state.allowed]) return SETS[state.allowed][state.windows[kind]] || null;
+      if (kind === "ai" && aiSets()[aiAllowed]) return aiSets()[aiAllowed][state.windows[kind]] || null;
       return games && games.windows ? games.windows[state.windows[kind]] : null;
     };
     // A victory's counts grouped into spans of the chosen width: span i is
@@ -1437,7 +1449,7 @@
       ruleSets.forEach(([off, held], place) => {
         const root = charts.children[place], width = Math.max(200, root.clientWidth), height = 170, m = { l: 38, r: 4, t: 8, b: 22 };
         const each = (width - m.l - m.r) / (last - first + 1), x = (n) => m.l + (n - first) * each, y = (v) => height - m.b - v * (height - m.t - m.b);
-        const art = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", "aria-label": RULES[off] + ": share of games by the victory that ended them, a day at a time" });
+        const art = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0", "aria-label": RULES[off] + ": share of games by the victory that ended them, a day at a time. Use left and right arrow keys to inspect days." });
         const grid = svg("g", { class: "res-grid" });
         for (const v of [0, 0.5, 1]) {
           if (v) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(v)) + 0.5, y2: Math.round(y(v)) + 0.5 }));
@@ -1451,7 +1463,20 @@
           label.textContent = day(iso(n));
           art.append(label);
         }
-        for (const [d, ...won] of held) {
+        const dayHover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: each, visibility: "hidden" });
+        art.append(dayHover);
+        let keyDay = -1;
+        const showDay = (idx, event) => {
+          const entry = held[idx];
+          if (!entry) return;
+          const [d, ...won] = entry, games = plus(won);
+          dayHover.setAttribute("x", x(at(d)));
+          dayHover.setAttribute("visibility", "visible");
+          showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
+            VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name)));
+        };
+        const clearDay = () => { keyDay = -1; dayHover.setAttribute("visibility", "hidden"); hideTip(); };
+        held.forEach(([d, ...won], idx) => {
           const games = plus(won), column = svg("g", {});
           let foot = 0;
           VICTORIES.forEach((v, i) => {
@@ -1461,12 +1486,24 @@
             foot += share;
           });
           const hit = svg("rect", { x: x(at(d)), width: each, y: m.t, height: height - m.t - m.b, fill: "transparent" });
-          hit.addEventListener("pointermove", (event) => showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
-            VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name))));
-          hit.addEventListener("pointerleave", hideTip);
+          hit.addEventListener("pointermove", (event) => showDay(idx, event));
+          hit.addEventListener("pointerleave", clearDay);
           column.append(hit);
           art.append(column);
-        }
+        });
+        art.addEventListener("keydown", (event) => {
+          if (!held.length) return;
+          if (event.key === "Escape") { clearDay(); return; }
+          if (event.key === "ArrowRight") keyDay = keyDay < 0 ? 0 : Math.min(held.length - 1, keyDay + 1);
+          else if (event.key === "ArrowLeft") keyDay = keyDay < 0 ? held.length - 1 : Math.max(0, keyDay - 1);
+          else if (event.key === "Home") keyDay = 0;
+          else if (event.key === "End") keyDay = held.length - 1;
+          else return;
+          event.preventDefault();
+          const r = art.getBoundingClientRect();
+          showDay(keyDay, { pageX: r.left + window.scrollX + x(at(held[keyDay][0])) + each / 2, pageY: r.top + window.scrollY + m.t + 16 });
+        });
+        art.addEventListener("blur", clearDay);
         art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
         const marks = why && off === "none" ? [why.since, why.until].filter(within).map(at) : free.some(([one]) => one === off) ? [when] : [];
         for (const mark of marks) art.append(svg("line", { class: "res-since", x1: Math.round(x(mark)) + 0.5, x2: Math.round(x(mark)) + 0.5, y1: m.t - 6, y2: height - m.b }));
@@ -1493,7 +1530,7 @@
       const box = document.getElementById("res-kind-" + chart.id);
       const plot = box.querySelector("[data-plot]");
       const sig = [
-        chart.kind === "ai" ? state.level : state.allowed,
+        chart.kind === "ai" ? state.level + "/" + aiAllowed : state.allowed,
         state.windows[chart.kind],
         state.span,
         onlyVictory || "",
@@ -1746,8 +1783,10 @@
       if (!w || !w.games) rate.textContent = "No games yet";
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
+        const extra = Number(w.other_losses) || 0;
         rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
-          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only");
+          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only"
+          + (extra > 0 ? " (plus " + fmt(extra) + (extra === 1 ? " elimination/concession" : " eliminations/concessions") + " in tables above)" : ""));
         rate.title = "Victory-ending games only (eliminations and early concessions have no victory turn and are counted in the benchmark tables above, not these histograms).";
       }
     };
@@ -1794,6 +1833,23 @@
         const med = w ? medianTurn(w, "all", VICTORIES) : null;
         button.querySelector("small").textContent = med == null ? "" : "med t" + med;
         button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+      }
+      // Sync the Civ 6 AI "Victories allowed" control for the selected level.
+      const aiAllowedSets = aiSets(), aiKeys = Object.keys(aiAllowedSets);
+      if (aiAllowed !== "any" && !aiAllowedSets[aiAllowed]) aiAllowed = "any";
+      const aiAllowedCtl = document.getElementById("res-allowed-ai-control");
+      if (aiAllowedCtl) {
+        aiAllowedCtl.hidden = aiKeys.length < 2;
+        for (const button of document.querySelectorAll("#res-allowed-ai button")) {
+          const key = button.dataset.allowed;
+          button.hidden = key !== "any" && !aiAllowedSets[key];
+          button.setAttribute("aria-pressed", String(key === aiAllowed));
+          const held = (key === "any" ? LEVELS[state.level] && LEVELS[state.level].windows : aiAllowedSets[key]) || {};
+          const w = held[state.windows.ai];
+          const med = w ? medianTurn(w, "all", VICTORIES) : null;
+          button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+          button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+        }
       }
       // The legend stands in self-play's panel: beside each name, its share there.
       const own = win("self_play");
@@ -1853,6 +1909,7 @@
       button.hidden = button.dataset.allowed !== "any" && !SETS[button.dataset.allowed];
     }
     choose("res-allowed-self_play", "data-allowed", (value) => { state.allowed = value; });
+    choose("res-allowed-ai", "data-allowed", (value) => { aiAllowed = value; });
     choose("res-span", "data-span", (value) => { state.span = Number(value) || 5; });
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {

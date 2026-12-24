@@ -389,18 +389,20 @@ impl AdvancedAi {
 
     fn tech_work_many(g: &Game, pid: usize, goals: &[Name]) -> f64 {
         let player = &g.players[pid];
-        let mut required = std::collections::BTreeSet::new();
+        let mut required: Vec<&str> = Vec::with_capacity(goals.len() * 8);
         for goal in goals {
             if let Some(ancestors) = g.rules.tech_ancestors.get(goal) {
-                required.extend(ancestors.iter().cloned());
+                required.extend(ancestors.iter().map(String::as_str));
             }
-            required.insert(goal.to_string());
+            required.push(goal.as_str());
         }
+        required.sort_unstable();
+        required.dedup();
         required
-            .iter()
+            .into_iter()
             .filter(|tech| !player.techs.contains(&Name::new(tech)))
             .map(|tech| {
-                let invested = if player.research.as_deref() == Some(tech.as_str()) {
+                let invested = if player.research.as_deref() == Some(tech) {
                     player.research_progress
                 } else {
                     0.0
