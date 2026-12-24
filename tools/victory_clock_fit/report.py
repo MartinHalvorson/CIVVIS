@@ -217,7 +217,7 @@ def set_up(record):
     if not made or not made.get("held_out"):
         return
     readers = record["setups"]["readers"]
-    whole = ("longer_turn_limit", "shorter_turn_limit", "teams")
+    whole = ("longer_turn_limit", "teams")
 
     def reader(name):
         kind, value = name.rsplit(" ", 1)
@@ -283,6 +283,12 @@ def set_up(record):
             b, a = scores["before"], scores["after"]
             print(f"| {name.replace('_', ' ')} | {scores['games']} | {b['winner']:.1f} | {a['winner']:.1f} | "
                   f"{b['soonest']:.1f} | {a['soonest']:.1f} |")
+        for name, scores in several.get("apart", {}).items():
+            b, a = scores["before"], scores["after"]
+            print(f"\nKept apart: {name.replace('_', ' ')} ({scores['games']} games, "
+                  f"{scores['ended_on_the_limit']} ended on the limit; winner's own clock {b['winner']:.1f} by "
+                  f"the forecaster and {a['winner']:.1f} by the setup's fit, soonest {b['soonest']:.1f} and "
+                  f"{a['soonest']:.1f}).")
     other = made["other_tables"]
     if other["games"]:
         b, a, gain = other["before"], other["after"], other["interval"]

@@ -602,6 +602,9 @@ pub use fires::{Fire, FireKind};
 /// Black swans: events nothing in the world saw coming, struck by hand, and
 /// what of them goes on turn after turn. See `game/black_swan.rs`.
 mod black_swan;
+/// The follower beliefs India gains from religions that are not a city's
+/// majority. See `game/follower_beliefs.rs`.
+mod follower_beliefs;
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;

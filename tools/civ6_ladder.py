@@ -2092,6 +2092,7 @@ def rival_turns_reading(events) -> dict | None:
     if local_player is None or first is None:
         return None
     read = []
+    leaders: dict[str, str] = {}
     for mark, board in sorted(boards.items()):
         ours = _readable_metric(board.get("military"))
         cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
@@ -2099,6 +2100,8 @@ def rival_turns_reading(events) -> dict | None:
             if not isinstance(rival, dict) or type(rival.get("player")) is not int:
                 continue
             who = rival["player"]
+            if rival.get("leader"):
+                leaders.setdefault(str(who), str(rival["leader"]))
             state = str(rival.get("diplomatic_state") or "").removeprefix("DIPLO_STATE_").lower()
             # A map goes round the world: a neighbour across its seam is near.
             theirs = [{**city, "x": city["x"] + across}
@@ -2108,7 +2111,7 @@ def rival_turns_reading(events) -> dict | None:
                          _readable_metric(rival.get("military")),
                          min((tiles for tiles in (_nearest(city, theirs) for city in cities) if tiles is not None), default=None),
                          attacks.get((mark, who), 0), declared.get((mark, who), 0)])
-    return {"from": first, "through": through, "rivals": read}
+    return {"from": first, "through": through, "leaders": leaders, "rivals": read}
 
 
 def rival_turns(events_path: Path) -> dict | None:
@@ -2119,7 +2122,8 @@ def rival_turns(events_path: Path) -> dict | None:
     and the nearest of its we had seen, the turn it first attacked us on our own
     land in the span (`first_invasion`'s rule) and the turn we declared war on
     it, 0 for neither. A span is only whole when `through`, the last turn on
-    record, is past its end.
+    record, is past its end. `leaders` is each player's leader: Canada attacked
+    us in none of 128 such games and Hungary in 36% of 111.
 
     ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
     as often as one never invaded, and nothing said which rivals attack. Over

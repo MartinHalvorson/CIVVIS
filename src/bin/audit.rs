@@ -6,6 +6,9 @@
 //! units, cities producing nothing, treasuries nobody spends - which are the
 //! shape most engine and AI defects actually take from the outside.
 //!
+//! `audit/turns.rs` also compares the board before and after each player's
+//! turn, which is where a rule about who may do what to whom shows.
+//!
 //! Usage: audit [--games N] [--start-seed N] [--players N] [--turns N]
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
 //!              [--genome deployment|stock] [--quiet]
@@ -76,6 +79,10 @@ use civvis::ai::{AdvancedAi, Ai, CommitmentCensus};
 use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord};
 use civvis::rules::Rules;
 use civvis::setup::MapSize;
+
+#[path = "audit/turns.rs"]
+mod turns;
+use turns::{audit_player_turn, Before, Reported};
 
 fn number(args: &[String], flag: &str, default: i64) -> i64 {
     args.iter()
@@ -1329,12 +1336,15 @@ fn main() {
         let mut found = Findings::default();
         let mut motion = MotionBreakdown::default();
         let mut last_turn = g.turn;
+        let mut reported = Reported::default();
         while g.winner.is_none() {
             let pid = g.current;
+            let before = Before::read(&g, pid);
             ais[pid].take_turn(&mut g, pid);
             if g.winner.is_none() && g.current == pid {
                 let _ = g.apply(pid, &Action::EndTurn);
             }
+            audit_player_turn(&g, &before, &mut reported, &mut found);
             if g.turn != last_turn {
                 last_turn = g.turn;
                 audit_turn(&g, &mut history, &mut found, &mut motion);
