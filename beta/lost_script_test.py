@@ -155,7 +155,7 @@ class Place(unittest.TestCase):
     """It hears of a lost script only when it runs before that script's tag."""
 
     def test_it_is_the_first_thing_in_the_head(self):
-        self.assertTrue(VIEWER.startswith("<!DOCTYPE html>\n<html>\n<head>\n" + SCRIPT))
+        self.assertTrue(VIEWER.startswith('<!DOCTYPE html>\n<html lang="en">\n<head>\n' + SCRIPT))
 
     def test_the_published_page_has_it_ahead_of_the_shim(self):
         block = PUBLISH[PUBLISH.index("lost = re.search("):]

@@ -65,6 +65,12 @@ class Named(unittest.TestCase):
         self.assertIn("document.title = PAGE_TITLES[page]", VIEWER[first:VIEWER.index("</script>", first)])
         self.assertLess(first, VIEWER.index("</head>"))
 
+    def test_every_page_names_its_language(self):
+        # A screen reader picks its voice by it. The viewer had none until 2026-12-24.
+        for name, page in {"web/index.html": VIEWER, **PAGES}.items():
+            with self.subTest(page=name):
+                self.assertIn('<html lang="en">', page[:200])
+
 
 if __name__ == "__main__":
     unittest.main()
