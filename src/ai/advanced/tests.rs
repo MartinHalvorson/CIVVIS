@@ -5453,9 +5453,14 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
         Some(Item::District { district, .. }) if district == "spaceport"
     ));
 
+    // The rules hold a city to one Spaceport; the plan has no use for a second
+    // either.
+    assert!(game
+        .district_sites(cities[0], crate::name!("spaceport"))
+        .is_empty());
     let duplicate = Item::District {
         district: crate::name!("spaceport"),
-        pos: game.district_sites(cities[0], crate::name!("spaceport"))[0],
+        pos: game.cities[&cities[0]].pos,
     };
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
@@ -9701,6 +9706,10 @@ fn explicit_targets_choose_synergistic_secret_societies() {
 fn culture_strategy_treats_tourism_as_a_builder_yield() {
     let mut g = Game::new(2, 24, 16, 73, 80, 0);
     let pos = *g.map.tiles.keys().next().unwrap();
+    // Only land is judged by its neighbours.
+    let site = g.map.tiles.get_mut(&pos).unwrap();
+    site.terrain = crate::name!("grassland");
+    site.feature = None;
     for neighbor in g.nbrs(pos) {
         let tile = g.map.tiles.get_mut(&neighbor).unwrap();
         tile.terrain = crate::name!("coast");

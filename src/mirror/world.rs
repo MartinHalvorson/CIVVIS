@@ -102,9 +102,21 @@ pub(super) fn apply_host_congress(
     }
 }
 
-/// Copy the host's Monopolies switch and victory checkboxes. Firaxis's
-/// `technology`/`conquest` names map to CIVVIS's `science`/`domination`.
+/// RHAI v5 as published and as built here without its bonuses: `rhai-5` and
+/// `rhai-5-fair` in `tools/civ6_control/rival_mods.py`.
+const RHAI_5_IDS: [&str; 2] = [
+    "7c2356d0-dec0-476d-9e7b-02d697dde6b2",
+    "fcb99437-a1b3-4f9a-9681-832cf5d66e5e",
+];
+
+/// Copy the host's Monopolies switch, its victory checkboxes and whether its
+/// other seats play RHAI v5. Firaxis's `technology`/`conquest` names map to
+/// CIVVIS's `science`/`domination`.
 pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
+    game.rivals_play_rhai_5 = seat
+        .rival_mods
+        .iter()
+        .any(|id| RHAI_5_IDS.iter().any(|rhai| id.eq_ignore_ascii_case(rhai)));
     if seat.modes.iter().any(|id| id == "GAMEMODE_MONOPOLIES") {
         game.game_modes.insert("monopolies".to_owned());
     } else {

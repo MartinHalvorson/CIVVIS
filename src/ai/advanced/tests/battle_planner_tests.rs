@@ -3706,6 +3706,10 @@ fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn()
     game.players[0]
         .strategic_resources
         .insert(crate::name!("uranium"), 10.0);
+    std::sync::Arc::make_mut(&mut game.observed_strategic_income_adjustments)
+        .entry(0)
+        .or_default()
+        .insert(crate::name!("uranium"), 1.0);
     let coal = Item::Project {
         project: crate::name!("convert_reactor_to_coal"),
     };
@@ -5112,6 +5116,8 @@ fn faith_stockpile_mobilizes_for_an_imminent_threat() {
         .civics
         .insert(crate::name!("reformed_church"));
     game.players[0].faith = 1_500.0;
+    // The Chapel is what sells soldiers for Faith. Theocracy does not.
+    game.raise_test_chapel(home);
     let target = game.player_city_ids(1)[0];
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
