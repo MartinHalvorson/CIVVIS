@@ -1255,7 +1255,7 @@ const BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING: usize = 2;
 /// camps is a naval outpost. The classification persists for the camp's life.
 const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
 /// How many plots of the whole map one try for a new camp draws. Fitted to the
-/// camps the live seat knows of per explored land tile, not shipped data: see
+/// new camps the live seat sees near its cities, not shipped data: see
 /// `Game::spawn_camp`.
 const BARBARIAN_CAMP_PLOT_DRAWS: usize = 6;
 /// A camp without a Scout raises one, one turn in this many. Fitted to the
