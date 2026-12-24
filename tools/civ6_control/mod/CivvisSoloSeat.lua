@@ -192,8 +192,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if action == P.ACCEPTED or action == P.REJECTED or action == P.REJECTED_PERMANENT or offers then
 				mail[back] = nil;
 			end
-			if offers then
-				mail[out] = { turn = CivvisSolo.shipped.Game.GetCurrentGameTurn(), items = CivvisSolo.terms(to) };
+			local items = offers and CivvisSolo.terms(to) or {};
+			-- Gold for nothing warms a leader Civ VI plays; another engine it only pays.
+			local gift = true;
+			for _, term in ipairs(items) do
+				local money = term.kind == DealItemTypes.GOLD or term.kind == DealItemTypes.FAVOR;
+				gift = gift and money and term.from == from;
+			end
+			if offers and not gift then
+				mail[out] = { turn = CivvisSolo.shipped.Game.GetCurrentGameTurn(), items = items };
 			end
 		end,
 	});

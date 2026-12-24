@@ -272,7 +272,7 @@ assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
 
 -- An agent puts something to another player inside a session, and hears at once that it
 -- went out; the agent's own table is used for the next price straight after.
-local function put(g, a, from, to, action, amount)
+local function put(g, a, from, to, action, amount, goods)
 	local heard = {}
 	a.CivvisTrade = { sessions = { [to] = {} },
 		close = function(_, other, why) a.CivvisTrade.sessions[other] = nil; heard.closed = why end }
@@ -284,6 +284,7 @@ local function put(g, a, from, to, action, amount)
 	if amount then
 		a.DealManager.ClearWorkingDeal("out", from, to)
 		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", from):SetAmount(amount)
+		if goods and to ~= 0 then a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("resource", to):SetAmount(1) end
 	end
 	local talks, closed = #g.talks, #g.closed
 	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL")
@@ -293,7 +294,7 @@ local function put(g, a, from, to, action, amount)
 		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", to):SetAmount(9)
 	end
 end
-local function offers(g, to) put(g, g.agent, 1, to, "proposed", 50) end
+local function offers(g, to) put(g, g.agent, 1, to, "proposed", 50, true) end
 local function reads(a, from, to)
 	if not a.DealManager.HasPendingDeal(from, to) then return nil end
 	local deal = a.DealManager.GetWorkingDeal("out", from, to)
@@ -313,7 +314,7 @@ local two = g.other(2)
 offers(g, 2); second(g)
 assert(#g.deals == 0 and #g.talks == 0)
 assert(g.agent.DealManager.HasPendingDeal(1, 2) and not g.agent.DealManager.HasPendingDeal(2, 1))
-assert(reads(two, 1, 2) == "1x50/1nil", "seat 2 reads the terms as they were put")
+assert(reads(two, 1, 2) == "1x50/2nil", "seat 2 reads the terms as they were put")
 -- It takes them: then, and only then, the deal is made, at those terms.
 two.DealManager.GetWorkingDeal("out", 2, 1):AddItemOfType("gold", 1):SetAmount(50)
 put(g, two, 2, 1, "accepted")
@@ -345,9 +346,9 @@ frames(g, 60, 0.05); assert(#g.closed == 1 and g.slot[1] == 1 and not g.over)
 for _, answer in ipairs({ "rejected", "never", "adjusted" }) do
 	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
 	offers(g, 2); second(g)
-	put(g, two, 2, 1, answer, answer == "adjusted" and 70 or nil); frames(g, 10)
+	put(g, two, 2, 1, answer, answer == "adjusted" and 70 or nil, true); frames(g, 10)
 	assert(#g.deals == 0 and #g.talks == 0 and not g.agent.DealManager.HasPendingDeal(1, 2))
-	assert(reads(g.agent, 2, 1) == (answer == "adjusted" and "2x70/1nil" or nil))
+	assert(reads(g.agent, 2, 1) == (answer == "adjusted" and "2x70/2nil" or nil))
 end
 -- Nobody takes what was never offered; an offer can be taken back; one nobody answers
 -- is dropped; and a rival Civ VI plays is offered nothing.
@@ -357,6 +358,8 @@ offers(g, 2); put(g, g.agent, 1, 2, "closed"); assert(not g.agent.DealManager.Ha
 offers(g, 2); g.turn = 10; assert(g.agent.DealManager.HasPendingDeal(1, 2))
 g.turn = 11; assert(not g.agent.DealManager.HasPendingDeal(1, 2)); g.turn = 7
 offers(g, 5); frames(g, 10); assert(not g.agent.DealManager.HasPendingDeal(1, 5) and #g.deals == 0 and #g.talks == 0)
+-- Gold for nothing is not offered: it warms a leader Civ VI plays, not another engine.
+put(g, g.agent, 1, 2, "proposed", 50); assert(not g.agent.DealManager.HasPendingDeal(1, 2))
 -- Agreed, but the Gold is spent since: no deal at other terms.
 g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; g.purse = 1000
 put(g, g.agent, 1, 2, "accepted", 50); g.purse = 20; frames(g, 12)
