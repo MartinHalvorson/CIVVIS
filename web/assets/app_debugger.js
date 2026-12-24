@@ -2530,6 +2530,10 @@ function drawDebugBar(measure = true) {
     if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
     return;
   }
+  // Doctor Strange's own page shows none of the bar but the Autosearch panel
+  // that hangs from it (`STRANGE_STYLE`). Its lanes were drawn for each thing
+  // a world said, some forty times a second with eleven worlds, unseen.
+  if (STRANGE && debugSplit && debugSplit.shown) { debugDrawAsk(bar); debugDrawSearch(bar); return; }
   bar.classList.toggle("dbg-merged", debugSplit !== null && deck !== null);
   bar.classList.toggle("dbg-locked", debugSplit !== null && debugSplit.locked);
   if (debugSplit) {
@@ -3552,6 +3556,9 @@ function drawDebugSplit() {
   // The two lanes in the bar, and the lock that joins them, are drawn from
   // the same record.
   drawDebugBar();
+  // Its worlds are set against each other in the table (`strangeDraw`), and
+  // the halves' head to head is out of sight.
+  if (STRANGE && debugSplit.shown) return;
   host.classList.toggle("dbg-versus-on", debugSplit.versus);
   host.querySelector('[data-dbg-split="versus"]').classList.toggle("on", debugSplit.versus);
   const versus = host.querySelector("[data-dbg-versus]");
@@ -8505,7 +8512,7 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const rows = ranked.map(letter => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
       const lit = !even && before(end, best) === 0;
-      return `<div class="strange-outcome" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
+      return `<div class="strange-outcome" data-key="${letter}" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
         `<b style="color:${strange.tint[letter]}" title="${escapeAttr(name)}">${strangeName(letter)}</b>` +
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
@@ -8517,36 +8524,9 @@ function strangeOutcomesDraw(hud, ranked, tree) {
     const grew = card.dataset.rows !== String(ranked.length);
     card.strangeDrawn = html;
     card.dataset.rows = String(ranked.length);
-    const grid = card.querySelector(".strange-outcomes");
-    if (!grid || !strangeWriteRows(grid, rows, 3)) {
-      card.innerHTML = html;
-      card.querySelector(".strange-outcomes").strangeParts = rows;
-    }
+    patchHudMarkup(card, html);
     if (grew) strange.stale = true;
   }
-}
-// The rows of a table the page draws again whenever a world says its
-// numbers: `parts` is each row's markup, written as the children of `box`
-// from its `from`th on. Only the rows whose markup changed are written
-// again; it says false, having written nothing it could not finish, when the
-// rows are not the ones it wrote last (another count, or none written yet),
-// and the caller writes the whole table. The worlds' table was written whole
-// about four times a turn, as world after world said its numbers, and reading
-// where it was scrolled to before each writing made the browser lay the page
-// out there and then: with ten worlds under Send it a sixth of the thread
-// every world shares (measured 2026-12-03 on civvis.ai/test).
-function strangeWriteRows(box, parts, from = 0) {
-  const held = box.strangeParts;
-  if (!Array.isArray(held) || held.length !== parts.length || box.children.length !== from + parts.length) return false;
-  for (let at = 0; at < parts.length; at++) {
-    if (held[at] === parts[at]) continue;
-    const made = document.createElement("template");
-    made.innerHTML = parts[at];
-    if (made.content.childElementCount !== 1) { box.strangeParts = null; return false; }
-    box.children[from + at].replaceWith(made.content.firstElementChild);
-    held[at] = parts[at];
-  }
-  return true;
 }
 // Where the signs stand: each over the far end of its own branch, in rows
 // between the cards at the top, as much of each as there is room for. Signs
@@ -9392,14 +9372,24 @@ function strangeDraw() {
   // The one the base timeline seats is not offered: that is the same world.
   const budget = strangeBudget(), full = open.length >= budget.most;
   const branch = hud.querySelector('[data-strange="branch"]');
-  const offers = `<option value="">⑂ ${turn}-(player strategy)</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
-    .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
-  if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
-    branch.dataset.drawn = offers;
-    branch.innerHTML = offers;
-    branch.value = "";
-  }
+  // While it may not be opened only what it shows shut is written, its first
+  // choice: each names the turn, so all of them were written every turn, and
+  // for a menu written anew Chrome reads every control of every world's page
+  // again, in case one of them is to be filled in: a sixth of a slow
+  // computer's time (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+  const shut = `⑂ ${turn}-(player strategy)`;
   branch.disabled = !idle || full;
+  if (branch.disabled && branch.options.length > 0) {
+    if (branch.options[0].textContent !== shut) { branch.options[0].textContent = shut; branch.dataset.drawn = ""; }
+  } else {
+    const offers = `<option value="">${shut}</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
+      .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
+    if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
+      branch.dataset.drawn = offers;
+      branch.innerHTML = offers;
+      branch.value = "";
+    }
+  }
   branch.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
     : `Create a branch of the timeline followed, ${strangeName(follow)}, on turn ${turn}: pick the player strategy that plays the branch from here, and it is made, a world of its own in a box of its own`;
   // Send it: the best player strategies without a world there, each
@@ -9557,7 +9547,7 @@ function strangeDraw() {
     // (`strangeEndedTag`), on green for a game won and red for one lost.
     const over = panes[letter].over;
     const tag = over ? `<span class="strange-tag" data-how="${escapeAttr(over.how)}" title="${escapeAttr(`${name} · ${held}: ${strangeEndedSaid(over)}. Its numbers are the ones it ended on`)}">${strangeEndedTag(over)}</span>` : "";
-    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
+    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-key="${letter}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
       `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} holds the seat now`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
@@ -9578,16 +9568,14 @@ function strangeDraw() {
       `aria-sort="${on ? (down ? "descending" : "ascending") : "none"}" title="${escapeAttr(`${title}. Sort by it${on ? ", the other way" : ""}`)}">` +
       `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></button>`;
   }).join("") + `</div>`;
-  const parts = [head, ...ranked.map(row)], table = parts.join("");
+  // Both tables are drawn again whenever a world says its numbers, some
+  // twenty times a second, so what changed is written into the rows that
+  // stand, as in the player HUD: a row keeps its world (`data-key`) when the
+  // order changes, and its ✕ is still there when a press on it is let go.
+  const table = head + ranked.map(row).join("");
   if (strange.drawn !== table) {
     strange.drawn = table;
-    const card = hud.querySelector('[data-strange="numbers"]');
-    if (!strangeWriteRows(card, parts)) {
-      const scrolled = card.scrollTop;
-      card.innerHTML = table;
-      card.scrollTop = scrolled;
-      card.strangeParts = parts;
-    }
+    patchHudMarkup(hud.querySelector('[data-strange="numbers"]'), table);
   }
   strangeOutcomesDraw(hud, ranked, tree);
   strangeHudsTell(strangeBoxes(open));
@@ -10249,8 +10237,11 @@ if (STRANGE_PANE) {
   // hides (`updateBuildMarker`, `syncBuildMarkerPosition`): placing it
   // measured the page every turn, the browser laying it out to say where the
   // minimap stood. With ten worlds that was 3% of the thread they share.
+  // Nor is the picker of whose view is shown kept, in a panel no box shows
+  // (`syncViewPlayer`): a menu written anew has Chrome read every control of
+  // every world's page again (`strangeDraw`, at "While it may not be opened").
   for (const name of ["advanceToNextActionUnit", "drawSoloHud", "paintLivePause", "placeLivePause", "drawMini",
-    "updateBuildMarker", "syncBuildMarkerPosition"])
+    "updateBuildMarker", "syncBuildMarkerPosition", "syncViewPlayer"])
     if (typeof window[name] === "function") window[name] = () => {};
   if (typeof responsiveTypeMutationObserver !== "undefined") responsiveTypeMutationObserver.disconnect();
   // While the worlds move, a world draws a turn once, when it is handed it

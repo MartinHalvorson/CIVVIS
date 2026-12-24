@@ -264,7 +264,9 @@ some computer seats and the stock AI in the others, so both kinds share one
 map. The report compares the two sides inside each game (score, cities,
 science, culture and so on at turns 50, 100, 150 and the end, and who won) and
 counts only games where the mod planned for exactly the seats it was dealt.
-Builds are never pooled.
+Builds are never pooled. The website draws each finished series against the
+stock AI on Unreviewed Gen AI Charts: add its line to `SIDE_BY_SIDE` in
+`beta/ai_mods.py`.
 
 ```sh
 python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
