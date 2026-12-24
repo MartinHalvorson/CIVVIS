@@ -191,7 +191,11 @@ fn religion(game: &mut Game, pid: usize) {
                 && tile.wonder.is_none()
                 && tile.improvement.is_none()
         });
-        if has_free_tile && !game.cities[&cid].districts.contains_key(crate::name!("holy_site")) {
+        if has_free_tile
+            && !game.cities[&cid]
+                .districts
+                .contains_key(crate::name!("holy_site"))
+        {
             crate::game::install_test_district(game, cid, "holy_site");
         }
         let city = game.cities.get_mut(&cid).unwrap();
