@@ -11,7 +11,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 /// included. A map it serves must never be iterated for anything a game can
 /// observe: the order its buckets fall in is not the order of its keys.
 #[derive(Default, Clone, Copy)]
-pub(crate) struct FastHasher(u64);
+pub struct FastHasher(u64);
 
 impl FastHasher {
     #[inline]
@@ -84,11 +84,11 @@ impl Hasher for FastHasher {
 
 /// A hash map keyed through [`FastHasher`]: for lookups by key, never for
 /// walking in key order.
-pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FastHasher>>;
+pub type FastMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FastHasher>>;
 
 /// A hash set keyed through [`FastHasher`]: for membership, never for walking
 /// in key order.
-pub(crate) type FastSet<K> = std::collections::HashSet<K, BuildHasherDefault<FastHasher>>;
+pub type FastSet<K> = std::collections::HashSet<K, BuildHasherDefault<FastHasher>>;
 
 #[cfg(test)]
 mod tests {
