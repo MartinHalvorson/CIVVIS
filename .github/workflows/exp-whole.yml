@@ -1,0 +1,41 @@
+name: exp-whole
+# An experiment, not for merge: the library's unit tests built in one piece
+# against the two halves, one arm after another on one runner, from nothing.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-whole.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build and run each arm from nothing
+        run: |
+          grep -m1 "model name" /proc/cpuinfo; free -m | sed -n 2,3p
+          cargo fetch --locked
+          for arm in whole 1/2 2/2 whole; do
+            rm -rf target; f="$RUNNER_TEMP/peak.json"; rm -f "$f"
+            python3 tools/ci_peak_memory.py watch "$f" & w=$!
+            start=$(date +%s); status=0
+            if [ "$arm" = whole ]; then run=(); else run=(python3 tools/harness_share.py "$arm" --); fi
+            "${run[@]}" cargo test --profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/arm.log" 2>&1 || status=$?
+            took=$(( $(date +%s) - start )); kill $w || true
+            grep -E "^test result|^error|Finished" "$RUNNER_TEMP/arm.log" | head -5
+            echo "ARM $arm: exit $status, $took s in all; $(python3 tools/ci_peak_memory.py report "$f" | tail -1)"
+          done
