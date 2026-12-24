@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import contextlib
+import gzip
 import io
 import json
 import os
+import random
 import sqlite3
 import tempfile
 import unittest
@@ -22,6 +24,18 @@ def game(root: Path, name: str, rows: list) -> Path:
     text = "\n".join(row if isinstance(row, str) else json.dumps(row) for row in rows) + "\n"
     path.write_text(text.ljust(ev.MIN_GAME_BYTES, " ") + "\n")
     return path
+
+
+def packed(root: Path, name: str, rows: list, summary: dict | None = None) -> Path:
+    """A run as the ledger keeps it."""
+    folder = root / name
+    folder.mkdir(parents=True)
+    # Random digits, because blanks would pack to nothing and read as a fragment.
+    noise = random.Random(name).randbytes(ev.MIN_GAME_BYTES // 10).hex()
+    with gzip.open(folder / "events.jsonl.gz", "wt") as handle:
+        handle.write("\n".join(json.dumps(row) for row in [*rows, {"kind": "noise", "x": noise}]) + "\n")
+    (folder / "summary.json").write_text(json.dumps(summary or {}))
+    return folder / "events.jsonl.gz"
 
 
 def state(units: list[tuple[int, int, int]]) -> dict:
@@ -110,6 +124,37 @@ class Reports(unittest.TestCase):
             said = self.report(*argv)
             self.assertIn("4 logs read", said)
             self.assertNotIn("left out", said)
+
+    def test_a_named_folder_is_read_whole(self):
+        for number in range(11):
+            game(self.root, f"seat{number}", [{"kind": "state"}])
+        self.assertIn("8 logs read", self.report())
+        self.assertIn("11 logs read", self.report("--root", str(self.root)))
+        self.assertIn("3 logs read", self.report("--root", str(self.root), "--runs", "3"))
+
+    def test_the_ledger_is_read_packed_and_without_its_experiments(self):
+        failed = order("order_failed", 1, reason="stuck")
+        ledger = self.root / "ledger"
+        packed(ledger, "civvis-20261222T010000Z", [failed])
+        packed(ledger, "solo-20261224T010000Z", [failed], {"diagnostic": {"label": "a trial"}})
+        with mock.patch.object(ev, "LEDGER_ROOT", ledger):
+            said = self.report("--ledger")
+            self.assertIn("2 logs read", self.report("--ledger", "--experiments"))
+        self.assertIn("1 logs read, 1 games; 1 newer experiment logs left out", said)
+        self.assertIn("stuck 1", said)
+
+    def test_a_copied_log_is_as_old_as_its_game(self):
+        for stamp, copied in (("20261220T010000Z", 3000), ("20261224T010000Z", 1000), ("20261222T010000Z", 2000)):
+            os.utime(game(self.root, f"civvis-t12-{stamp}", [{"kind": "x"}]), (copied, copied))
+        self.assertEqual([name[-16:-8] for name in self.read(9)], ["20261224", "20261222", "20261220"])
+
+    def test_a_missing_folder_holds_no_games(self):
+        self.assertEqual(ev.recent_games(self.root / "none", 8), ([], 0))
+
+    def test_the_ledger_folder_is_where_pull_copies_to(self):
+        import live_ledger
+
+        self.assertEqual(ev.LEDGER_ROOT, live_ledger.CACHE_DEFAULT / "runs")
 
     def test_the_mark_is_the_one_the_ledger_reads(self):
         import civ6_ladder
