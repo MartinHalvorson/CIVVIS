@@ -69,9 +69,22 @@ function CivvisHarness.live()
 		if type(now) == "number" and now >= h.at and now - h.at < 3 then return h.ok; end
 		if type(now) ~= "number" and h.calls % 200 ~= 0 then return h.ok; end
 	end
+	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		local cache = nil;
+		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
+		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+				and now >= cache.at and now - cache.at < 3 then
+			h.ok, h.at = cache.ok == true, cache.at;
+			return h.ok;
+		end
+	end
 	h.checking, h.at = true, type(now) == "number" and now or -1;
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+	end
 	return h.ok;
 end
 -- Whether the local player's turn is CIVVIS's: one of the installed seats (or
@@ -455,22 +468,8 @@ function CivvisSeatWatch.read(pid)
 	-- The game's own pause, which a seat's Start Turn lifts a message after it
 	-- releases the seat's (`paused`); a turn complete sent between is dropped.
 	pcall(function() s.game_paused = GameConfiguration.IsPaused() == true; end);
-	-- The event locks the AutoClose contexts' screens hold (their ledger), and
-	-- the first unit the engine still waits on for orders.
+	-- The event locks the AutoClose contexts' screens hold (their ledger).
 	pcall(function() s.locks = tonumber(ExposedMembers.CivvisEventLocks.count); end);
-	pcall(function()
-		local unit = Players[pid]:GetUnits():GetFirstReadyUnit();
-		if unit ~= nil then s.ready = tostring(GameInfo.Units[unit:GetUnitType()].UnitType); end
-	end);
-	pcall(function()
-		local blocker = NotificationManager.GetFirstEndTurnBlocking(pid);
-		if blocker ~= nil and blocker ~= EndTurnBlockingTypes.NO_ENDTURN_BLOCKING then
-			s.blocker = tostring(blocker);
-			for name, value in pairs(EndTurnBlockingTypes) do
-				if value == blocker then s.blocker = tostring(name); end
-			end
-		end
-	end);
 	pcall(function()
 		s.handover_hidden = ContextPtr:LookUpControl("/InGame/PlayerChange"):IsHidden() == true;
 	end);
@@ -483,6 +482,31 @@ function CivvisSeatWatch.read(pid)
 	pcall(function() s.held = ExposedMembers.CivvisOperatorHold == true; end);
 	return s;
 end
+-- What a report adds: the first unit the engine still waits on for orders, and
+-- the first thing that keeps the turn from ending.
+--
+-- ⚠ NEVER ON EVERY BEAT. Both walk a list of the game core's from the interface's
+-- thread. Civ VI died in that walk while the core changed the list (SIGSEGV at 0x10
+-- in `GetFirstEndTurnBlocking`, called from `beat`, which no pcall catches:
+-- rhai5-match-20261217T191328Z t149, one second into carrying out a seat's orders).
+-- The watch asked every second of every CIVVIS turn, about 270,000 times in 32
+-- matches, for the three reports it wrote in them.
+function CivvisSeatWatch.detail(s)
+	if s.busy == true then return; end
+	pcall(function()
+		local unit = Players[s.player]:GetUnits():GetFirstReadyUnit();
+		if unit ~= nil then s.ready = tostring(GameInfo.Units[unit:GetUnitType()].UnitType); end
+	end);
+	pcall(function()
+		local blocker = NotificationManager.GetFirstEndTurnBlocking(s.player);
+		if blocker ~= nil and blocker ~= EndTurnBlockingTypes.NO_ENDTURN_BLOCKING then
+			s.blocker = tostring(blocker);
+			for name, value in pairs(EndTurnBlockingTypes) do
+				if value == blocker then s.blocker = tostring(name); end
+			end
+		end
+	end);
+end
 function CivvisSeatWatch.field(value)
 	if type(value) == "boolean" then return tostring(value); end
 	if type(value) == "number" and value == value then return string.format("%.14g", value); end
@@ -492,6 +516,7 @@ function CivvisSeatWatch.field(value)
 	return "null";
 end
 function CivvisSeatWatch.report(kind, s, extra)
+	CivvisSeatWatch.detail(s);
 	-- `t` first: it dates the record, and keeps the event bridge from taking
 	-- a later turn's identical report for one it has already copied.
 	local parts = { string.format('"t":%s', CivvisSeatWatch.field(CivvisSeatWatch.now())) };
@@ -910,6 +935,20 @@ if cfg.Play ~= false and cfg.CivvisDecides then
 	local peekElapsed = 0;
 	local peekEvery = math.max(0.02, tonumber(cfg.OrdersPeekSeconds)
 		or (cfg.HotseatFastTurns == true and 0.02) or 0.05);
+	local function realPersonTurn()
+		if cfg.Hotseat ~= true then return false; end
+		local pid = -1;
+		pcall(function() pid = Game.GetLocalPlayer(); end);
+		local human = false;
+		for _, seat in ipairs(cfg.HotseatHumanSeats or {}) do
+			if tonumber(seat) == pid then human = true; break; end
+		end
+		if not human then return false; end
+		for _, seat in ipairs(cfg.HotseatStubSeats or {}) do
+			if tonumber(seat) == pid then return false; end
+		end
+		return true;
+	end
 	ContextPtr:SetUpdate(function(dt)
 		-- First: a person's frame is put back to 1 before anything counts it.
 		pcall(CivvisFastGuard.frame);
@@ -925,7 +964,11 @@ if cfg.Play ~= false and cfg.CivvisDecides then
 			-- frame (33 ms) and every board waited ~8 ms more for its answer.
 			peekElapsed = cfg.HotseatFastTurns == true
 				and math.min(peekElapsed - peekEvery, peekEvery) or 0;
-			pcall(function() LuaEvents.CivvisControlPeek(); end);
+			-- Skip the 50 Hz broadcast while a real human player is taking their turn:
+			-- no CIVVIS seat is active to act on it.
+			if not realPersonTurn() then
+				pcall(function() LuaEvents.CivvisControlPeek(); end);
+			end
 		end
 		elapsed = elapsed + delta;
 		if elapsed < 1 then return; end

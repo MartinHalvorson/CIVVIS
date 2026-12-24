@@ -28,7 +28,7 @@
 //! 650-800, against 141-294 Gold at negative income) and held "the army has
 //! not finished staging" on the eighth. India won on Science at 225.
 
-use super::{AdvancedAi, VictoryTarget, WAR_SOLVENCY_TURNS};
+use super::{AdvancedAi, VictoryTarget};
 use crate::game::{Action, ActionFamilies, Game};
 use crate::think;
 
@@ -54,9 +54,7 @@ impl AdvancedAi {
                 city.owner != pid
                     && g.players.get(city.owner).is_some_and(|owner| {
                         owner.alive
-                            && !owner.is_minor
-                            && !owner.is_barbarian
-                            && !owner.is_free_city
+                            && owner.is_major()
                             && owner.science_projects.contains(EXOPLANET_EXPEDITION)
                     })
                     && g.has_met(pid, city.owner)
@@ -95,27 +93,6 @@ impl AdvancedAi {
                    capital, g.military_power(target));
         }
         Some(surprise)
-    }
-
-    /// Journal only, for every seat (no gene): a declaration that returns on
-    /// `war_is_affordable` says so. The hold used to leave no line at all.
-    pub(super) fn journal_treasury_holds_the_war(&self, g: &Game, pid: usize, target: usize) {
-        if !self.journal().wants(crate::reasoning::Level::Detail) {
-            return;
-        }
-        let reserve = 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
-        let gold = g.players[pid].gold;
-        let per_turn = g.players[pid].gold_per_turn;
-        let reading = if per_turn < -0.5 && gold < reserve {
-            format!("the treasury reserve: {gold:.0} gold of {reserve:.0} needed, at {per_turn:+.1} a turn")
-        } else {
-            format!(
-                "the treasury runs dry: {gold:.0} gold at {per_turn:+.1} a turn lasts under {WAR_SOLVENCY_TURNS:.0} turns"
-            )
-        };
-        think!(self.journal(), Military, Detail,
-               "Holding the war on {}", g.players[target].civ;
-               "{reading}");
     }
 }
 

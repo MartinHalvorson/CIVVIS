@@ -1,7 +1,7 @@
 //! Zero-dependency local HTTP server for the human-vs-AI browser GUI.
 //! Endpoints: GET / (page), GET /state, GET /machine-metrics, GET /save, GET /rules, GET /pedia,
 //! GET /policy-effects,
-//! POST /action, POST /step, POST /autoplay, POST /view,
+//! POST /action, POST /travel, POST /step, POST /autoplay, POST /view,
 //! POST /spectator-status, POST /next-game-settings, POST /new,
 //! POST /supervisor-new.
 use crate::shared_sort::SharedSort;
@@ -535,6 +535,7 @@ static EMBEDDED_INDEX: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
     page.push_str(EMBEDDED_APP_MOMENTS_JS);
     page.push_str(EMBEDDED_APP_FRONTDOOR_JS);
     page.push_str(EMBEDDED_APP_DEBUGGER_JS);
+    page.push_str(EMBEDDED_GROUND_BAKE_SHARED_JS);
     page
 });
 const EMBEDDED_APP_ARENA_JS: &str = include_str!("../web/assets/app_arena.js");
@@ -548,6 +549,8 @@ const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
 const EMBEDDED_APP_DEBUGGER_JS: &str = include_str!("../web/assets/app_debugger.js");
+const EMBEDDED_GROUND_BAKE_SHARED_JS: &str = include_str!("../web/assets/ground_bake_shared.js");
+const EMBEDDED_GROUND_BAKE_WORKER_JS: &str = include_str!("../web/assets/ground_bake_worker.js");
 const EMBEDDED_FEATURE_ATLAS: &[u8] = include_bytes!("../web/assets/feature-atlas.png");
 const EMBEDDED_ENVIRONMENT_FEATURE_ATLAS: &[u8] =
     include_bytes!("../web/assets/environment-feature-atlas.png");
@@ -627,12 +630,14 @@ pub struct Params {
 /// and every frame `tools/follow.py` publishes through `/load`). Nothing here
 /// plays it: the host's one human slot is our live decider, a separate
 /// process, and every other major is Civilization VI's own AI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MirrorTable {
     /// The seat our decider plays, by player index.
     pub seat: usize,
     /// The lane it is playing, once the follower has said which.
     pub lane: Option<crate::strategies::LiveLane>,
+    /// The AI mod the other majors play with, by the label the page prints.
+    pub rivals_mod: Option<String>,
 }
 
 /// The world a server opens on.
@@ -909,7 +914,7 @@ impl ChronicleSnapshot {
             suzerains: game
                 .players
                 .iter()
-                .filter(|player| player.is_minor && !player.is_barbarian)
+                .filter(|player| player.is_city_state())
                 .map(|player| (player.id, game.suzerain_of(player.id)))
                 .collect(),
             tech_eras: game
@@ -925,7 +930,7 @@ impl ChronicleSnapshot {
             majors: game
                 .players
                 .iter()
-                .map(|player| !player.is_minor && !player.is_barbarian)
+                .map(|player| player.is_major())
                 .collect(),
             wars: game.at_war.clone(),
             military_units,
@@ -1416,6 +1421,10 @@ pub struct Shared {
     /// browser persists and reasserts its choice when the supervisor starts a
     /// fresh process.
     pub between_game_countdown_ms: AtomicU64,
+    /// One more turn left "Always on": when a result's countdown ends, the
+    /// same world plays on to its last civilization instead of a new one
+    /// starting. A viewer preference like the interval, off until asked for.
+    pub always_play_on: AtomicBool,
     /// Set when the between-game countdown is changed while a finished game
     /// is being held on its result screen: the stepper then counts the new
     /// length from that moment rather than from the game's end. A shorter
@@ -1714,8 +1723,8 @@ const UNLIMITED_BREATH_MS: u64 = 100;
 /// mirror opens on its own game's pace.
 const DEFAULT_PACE_MS: u64 = 0;
 /// 2 turns/s (once Blitz) is the fastest Max Speed cap where every player's
-/// completed turn becomes its own frame. Max and 5 turns/s keep one frame per
-/// round; every offered cap at or above this threshold is seat-by-seat.
+/// completed turn becomes its own frame. Max, 10 and 5 turns/s keep one frame
+/// per round; every offered cap at or above this threshold is seat-by-seat.
 const PLAYER_TURN_FRAME_MIN_PACE_MS: u64 = 500;
 /// Minor civilizations and barbarians take a quarter of a major's slice.
 const MINOR_SHARE: f64 = 0.25;
@@ -2102,7 +2111,7 @@ impl Shared {
         let contenders: Vec<String> = finished
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.civ.clone())
             .collect();
         let fresh = || crate::setup::MatchSeries::new(next.tactics.best_of, contenders.clone());
@@ -2226,7 +2235,7 @@ impl Session {
         game.players
             .iter()
             .map(|p| -> Box<dyn Ai + Send> {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     Box::new(BasicAi::new())
                 } else {
                     let mut ai = AdvancedAi::new();
@@ -2268,9 +2277,7 @@ impl Session {
             .players
             .iter()
             .enumerate()
-            .filter(|(seat, player)| {
-                !player.is_minor && !player.is_barbarian && !game.is_human_seat(*seat)
-            })
+            .filter(|(seat, player)| player.is_major() && !game.is_human_seat(*seat))
             .map(|(seat, _)| seat)
             .collect();
         let table = crate::strategies::table(seats.len(), game.seed);
@@ -2429,26 +2436,27 @@ impl Session {
         params.num_players = game
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count();
         params.num_city_states = game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count();
-        params.width = game.map.width;
-        params.height = game.map.height;
+        params.map_topology = MapTopology::of_world(&game.map);
+        // The zones of a Portals world stand apart on a sheet bigger than the
+        // size they were cut for, which is the size to ask for again.
+        (params.width, params.height) = if params.map_topology == MapTopology::Portals {
+            MapSize::for_players(params.num_players).dimensions(params.map_topology)
+        } else {
+            (game.map.width, game.map.height)
+        };
         params.seed = game.seed;
         params.base_ruleset = game.base_ruleset;
         params.start_era = game.start_era;
         params.future_era = game.future_era;
         params.turn_structure = game.turn_structure;
         params.map_script = game.map_script;
-        params.map_topology = match game.map.topology {
-            crate::world::Topology::Cylinder => MapTopology::Flat,
-            crate::world::Topology::Mobius => MapTopology::Mobius,
-            _ => MapTopology::Planet,
-        };
         params.map_poles = game.map_poles;
         params.game_speed = game.game_speed;
         params.max_turns = game.max_turns;
@@ -2468,7 +2476,7 @@ impl Session {
         params.teams = game
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.team)
             .collect();
         let next_game_params = (simulation_settings(&requested_next)
@@ -2533,7 +2541,7 @@ impl Session {
             let Some(candidate) = self.game.players.get(pid) else {
                 return Err(format!("unknown player {pid}"));
             };
-            if candidate.is_minor || candidate.is_barbarian {
+            if !candidate.is_major() {
                 return Err(format!("player {pid} is not a major civilization"));
             }
         }
@@ -2611,7 +2619,7 @@ impl Session {
                 next.game
                     .players
                     .get(*pid)
-                    .is_some_and(|player| !player.is_minor && !player.is_barbarian)
+                    .is_some_and(|player| player.is_major())
             });
         }
         Ok(next)
@@ -2698,11 +2706,10 @@ impl Session {
         // see, and nobody can read a rival's mind. The redaction is done here,
         // on the wire, rather than by hiding rows in the browser — the same
         // rule the observation itself follows for an unmet civ.
-        let seat = self.view_player;
         let thoughts: Vec<&crate::reasoning::Thought> = delta
             .thoughts
             .iter()
-            .filter(|thought| seat.is_none_or(|pid| thought.player == pid))
+            .filter(|thought| self.may_read(thought))
             .collect();
         json!({
             "cursor": delta.cursor,
@@ -2733,6 +2740,60 @@ impl Session {
                 value
             }).collect::<Vec<_>>(),
         })
+    }
+
+    /// Whether whoever watches this game may read `thought`: a seat reads its
+    /// own civilization's, a spectator everyone's.
+    fn may_read(&self, thought: &crate::reasoning::Thought) -> bool {
+        self.view_player.is_none_or(|pid| thought.player == pid)
+    }
+
+    /// The document [`Session::reasoning_json`] builds, written out as JSON.
+    ///
+    /// ★★★ THE REASONING IS THE LARGEST PART OF A TURN'S DOCUMENT: 138 of 513
+    /// KB between turns 60 and 150 of a site game (2026-12-23). Each line of it
+    /// was copied out of the journal, copied again into a tree of eight
+    /// allocated keys, and written out from that tree.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn reasoning_text(&self, cursor: u64) -> Vec<u8> {
+        use crate::obs::frame_text::{write_string, write_whole};
+        fn field(out: &mut Vec<u8>, name: &str, value: u64) {
+            out.extend_from_slice(name.as_bytes());
+            write_whole(out, value);
+        }
+        fn text(out: &mut Vec<u8>, name: &str, value: &str) {
+            out.extend_from_slice(name.as_bytes());
+            // Writing a string to memory cannot fail.
+            let _ = write_string(out, value);
+        }
+        let mut out = b"{\"thoughts\":[".to_vec();
+        let mut first = true;
+        let delta = self.journal.each_since(cursor, |thought| {
+            if !self.may_read(thought) {
+                return;
+            }
+            if !std::mem::take(&mut first) {
+                out.push(b',');
+            }
+            field(&mut out, "{\"id\":", thought.id);
+            field(&mut out, ",\"turn\":", u64::from(thought.turn));
+            field(&mut out, ",\"player\":", thought.player as u64);
+            text(&mut out, ",\"topic\":", thought.topic.as_str());
+            text(&mut out, ",\"level\":", thought.level.as_str());
+            text(&mut out, ",\"headline\":", &thought.headline);
+            if !thought.detail.is_empty() {
+                text(&mut out, ",\"detail\":", &thought.detail);
+            }
+            if let Some((q, r)) = thought.focus {
+                out.extend_from_slice(format!(",\"pos\":[{q},{r}]").as_bytes());
+            }
+            out.push(b'}');
+        });
+        field(&mut out, "],\"cursor\":", delta.cursor);
+        field(&mut out, ",\"dropped\":", delta.dropped);
+        field(&mut out, ",\"truncated_turns\":", delta.truncated_turns);
+        out.extend_from_slice(format!(",\"reset\":{}}}", delta.reset).as_bytes());
+        out
     }
 
     fn plan_json(&self, plan: &crate::ai::PlanReport) -> Value {
@@ -2767,33 +2828,6 @@ impl Session {
                 "readiness": (force.readiness * 100.0).round() / 100.0,
                 "strength_ratio": (force.strength_ratio * 100.0).round() / 100.0,
             })).collect::<Vec<_>>(),
-            "war": plan.war.as_ref().map(|war| json!({
-                "enabled": war.enabled,
-                "selective": war.selective,
-                "rapid": war.rapid,
-                "active": war.active,
-                "phase": war.phase,
-                "target_player": war.target_player,
-                "objective_city": city(war.objective_city),
-                "breakthrough_tech": war.breakthrough_tech,
-                "assault_unit": war.assault_unit,
-                "predecessor": war.predecessor,
-                "breach_unit": war.breach_unit,
-                "required_bodies": war.required_bodies,
-                "ready_bodies": war.ready_bodies,
-                "staged_bodies": war.staged_bodies,
-                "breach_ready": war.breach_ready,
-                "upgrade_gold_reserved": (war.upgrade_gold_reserved * 10.0).round() / 10.0,
-                "appointed_turn": war.appointed_turn,
-                "appointments": war.appointments,
-                "breakthroughs": war.breakthroughs,
-                "mobilizations": war.mobilizations,
-                "declarations": war.declarations,
-                "complete_package_declarations": war.complete_package_declarations,
-                "objectives_captured": war.objectives_captured,
-                "objectives_captured_within_ten": war.objectives_captured_within_ten,
-                "aborts": war.aborts,
-            })),
         })
     }
 
@@ -2844,12 +2878,7 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if player["met"] == json!(false)
-                || !g
-                    .players
-                    .get(id)
-                    .is_some_and(|p| !p.is_minor && !p.is_barbarian)
-            {
+            if player["met"] == json!(false) || !g.players.get(id).is_some_and(|p| p.is_major()) {
                 continue;
             }
             if let Some(seat) = odds.get(&id) {
@@ -2885,7 +2914,7 @@ impl Session {
                     .game
                     .players
                     .get(id)
-                    .is_some_and(|seat| !seat.is_minor && !seat.is_barbarian)
+                    .is_some_and(|seat| seat.is_major())
             {
                 continue;
             }
@@ -2893,11 +2922,14 @@ impl Session {
             // decider is playing at ours, Civilization VI's own AI at its
             // level everywhere else. No name is generated for either, since
             // nothing in this process is playing them.
-            if let Some(table) = self.mirror {
+            if let Some(table) = &self.mirror {
                 let seat = if id == table.seat {
                     crate::strategies::live_seat_json(table.lane)
                 } else {
-                    crate::strategies::civ6_ai_seat_json(&self.game.difficulty)
+                    crate::strategies::civ6_ai_seat_json(
+                        &self.game.difficulty,
+                        table.rivals_mod.as_deref(),
+                    )
                 };
                 if let (Some(player), Value::Object(seat)) = (player.as_object_mut(), seat) {
                     player.extend(seat);
@@ -2942,10 +2974,10 @@ impl Session {
     /// city-state or barbarian is up.
     fn acting_major(&self) -> usize {
         let g = &self.game;
-        if g.players[g.current].is_minor || g.players[g.current].is_barbarian {
+        if !g.players[g.current].is_major() {
             g.players
                 .iter()
-                .find(|p| !p.is_minor && !p.is_barbarian && p.alive)
+                .find(|p| p.is_major() && p.alive)
                 .map(|p| p.id)
                 .unwrap_or(0)
         } else {
@@ -3001,7 +3033,7 @@ impl Session {
                     // reads its own out of `me` as it always has.
                     if self.view_player.is_none() {
                         if let Some(seat) = g.players.get(id) {
-                            if !seat.is_minor && !seat.is_barbarian {
+                            if seat.is_major() {
                                 player["research"] = json!(seat.research);
                                 player["research_progress"] =
                                     json!(round_tenth(seat.research_progress));
@@ -3078,13 +3110,20 @@ impl Session {
         self.name_human_players(&mut o);
         // Your own road to a win is yours to read. A rival's would be priced
         // off the production and research the fog is keeping from you, so
-        // its row stays a dash here.
-        if let Some(eta) = victory_eta_json(&self.game, 0) {
-            if let Some(me) = o["players"]
-                .as_array_mut()
-                .and_then(|players| players.iter_mut().find(|p| p["id"] == json!(0)))
-            {
-                me["victory_eta"] = eta;
+        // its row stays a dash here, until it wins: the result screen names
+        // the winner to everybody, and its row says the same.
+        let winners = self.game.winning_players();
+        if let Some(players) = o["players"].as_array_mut() {
+            for player in players {
+                let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
+                    continue;
+                };
+                if id != 0 && !winners.contains(&id) {
+                    continue;
+                }
+                if let Some(eta) = victory_eta_json(&self.game, id) {
+                    player["victory_eta"] = eta;
+                }
             }
         }
         o["spectate"] = json!(false);
@@ -3152,11 +3191,13 @@ impl Session {
     /// A major played by an `AdvancedAi` (every Civ AI on the roster but
     /// TrainingWheels) then plans its turn on a fog-redacted copy of the
     /// board and replays the plan on the board (`ai::player::take_turn`), as
-    /// `gene_screen`'s players do. The scripted `BasicAi` — city-states,
-    /// barbarians and TrainingWheels — reads the board either way. Every
-    /// roster row and the house fleet are built to plan on the board
-    /// (`PlayerStrategy::build`, `enable_site_deployment`); this turns that
-    /// over at the table.
+    /// `gene_screen`'s players do, and TrainingWheels' script writes its
+    /// turn on the same view (`ai::player::scripted::ScriptedSeat`). The
+    /// city-states and the barbarians are the game's own `BasicAi` and read
+    /// the board either way. A roster row is fog-honest as built
+    /// (`PlayerStrategy::build`) and the house fleet is built to plan on
+    /// the board (`enable_site_deployment`); this puts the table's setting
+    /// on both.
     pub fn set_fog_honest(&mut self, on: bool) {
         self.fog_honest = on;
         self.seat_fog();
@@ -3383,7 +3424,7 @@ impl Session {
             crate::strategies::find(name).ok_or_else(|| format!("no strategy named {name}"))?;
         for seat in 0..self.game.players.len() {
             let player = &self.game.players[seat];
-            if player.is_minor || player.is_barbarian || self.game.is_human_seat(seat) {
+            if !player.is_major() || self.game.is_human_seat(seat) {
                 continue;
             }
             self.ais[seat] = row.build();
@@ -3421,7 +3462,7 @@ impl Session {
             .players
             .iter()
             .enumerate()
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, _)| {
                 let rating = ratings.get(self.seated_agent(seat)?.id)?;
                 Some((seat, crate::odds::PriorRating::new(rating.elo, rating.sd)))
@@ -3451,7 +3492,7 @@ impl Session {
         // Nobody has been handed this seat: the fleet built the default agent
         // there — "advanced", or the cheaper baseline for minors.
         let player = self.game.players.get(seat)?;
-        Some(if player.is_minor || player.is_barbarian {
+        Some(if !player.is_major() {
             "basic"
         } else {
             "advanced"
@@ -3740,6 +3781,16 @@ fn app_setup_js() -> Vec<u8> {
     EMBEDDED_APP_SETUP_JS.as_bytes().to_vec()
 }
 
+fn ground_bake_shared_js() -> Vec<u8> {
+    std::fs::read("web/assets/ground_bake_shared.js")
+        .unwrap_or_else(|_| EMBEDDED_GROUND_BAKE_SHARED_JS.as_bytes().to_vec())
+}
+
+fn ground_bake_worker_js() -> Vec<u8> {
+    std::fs::read("web/assets/ground_bake_worker.js")
+        .unwrap_or_else(|_| EMBEDDED_GROUND_BAKE_WORKER_JS.as_bytes().to_vec())
+}
+
 fn feature_atlas() -> Vec<u8> {
     std::fs::read("web/assets/feature-atlas.png")
         .unwrap_or_else(|_| EMBEDDED_FEATURE_ATLAS.to_vec())
@@ -3806,8 +3857,8 @@ fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
-    let save = crate::protocol::save_value(game).map_err(std::io::Error::other)?;
-    let bytes = serde_json::to_vec(&save).map_err(std::io::Error::other)?;
+    let mut bytes = Vec::new();
+    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
@@ -3833,7 +3884,7 @@ fn list_saves() -> Vec<Value> {
             let leader = game
                 .players
                 .iter()
-                .find(|player| !player.is_minor && !player.is_barbarian)
+                .find(|player| player.is_major())
                 .map(|player| player.civ.clone());
             Some(json!({
                 "name": name,
@@ -4242,18 +4293,27 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
 /// How far each road to a win is for one major, as `[victory, turns]` pairs,
 /// soonest first — the standings' Closest victory column reads the head.
 ///
-/// The turns are the victory planner's own clocks read with the economy
-/// still growing (`AdvancedAi::victory_clocks`), not a meter extrapolated by
-/// the page: that forecaster already prices the research, the launch
-/// production, the tourism race against every defender and the capitals still
-/// to take. A
-/// road it cannot yet put a clock on — no religion founded, no army able to
-/// take a capital — is left out rather than guessed at, so a seat with no
-/// such road at all sends an empty list. Ties keep the victory order the
-/// forecaster lists them in.
+/// The turns are the published victory clocks (`AdvancedAi::victory_clocks`),
+/// not a meter extrapolated by the page: the research, the launch production,
+/// the tourism race against every defender and the cities still to convert
+/// are read off the board and, at a table recorded games were the closer for
+/// (the engine's own games, or mirrored games of Civilization VI), fitted to
+/// how long those games really took from a board like it. A
+/// road with no clock from here — every religion founded by somebody else, no
+/// army able to take a capital — is left out rather than guessed at, so a
+/// seat with no such road at all sends an empty list. Ties keep the victory
+/// order the forecaster lists them in.
+///
+/// A winner has nothing left to estimate: once the game is won, every
+/// civilization credited with it reads the victory it won, at 0 turns, and
+/// that alone. The forecaster prices a board and does not know the game is
+/// over, so asked anyway it put more turns on a victory already declared.
 fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
+    if game.winning_players().contains(&pid) {
+        return Some(json!([[game.victory_type.as_deref()?, 0]]));
+    }
     let seat = game.players.get(pid)?;
-    if seat.is_minor || seat.is_barbarian || !seat.alive {
+    if !seat.is_major() || !seat.alive {
         return None;
     }
     let now = f64::from(game.turn);
@@ -4268,7 +4328,9 @@ fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
             })
         })
         .collect();
-    etas.sort_by_key_shared(|&(_, turns)| turns);
+    // Soonest first. A road level with the Score clock was held to the last
+    // turn, read past the end of the game: the limit's own verdict leads it.
+    etas.sort_by_key_shared(|&(road, turns)| (turns, road != "score"));
     Some(json!(etas))
 }
 
@@ -4281,7 +4343,7 @@ fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
 fn major_teams(game: &Game) -> Vec<Option<usize>> {
     game.players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.team)
         .collect()
 }
@@ -4525,13 +4587,16 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     {
         p.map_topology = v;
     }
+    // Portals was a map type on the flat sheet before it was a shape, so a
+    // client still asking for it by that name sends `flat` along with it.
+    if request["map_script"].as_str() == Some("portals") {
+        p.map_topology = MapTopology::Portals;
+    }
     // A mirror world is a globe whatever shape it was asked for with: its
     // mirrors are the lattice's own, and a flat map has none. The Tetrahedron
     // world is its own solid the same way. Settled here so the size below is
     // that shape's and the lobby names the world it builds.
-    if let Some(shape) = p.map_script.fixed_topology() {
-        p.map_topology = shape;
-    }
+    p.map_topology = p.map_script.shape_built(p.map_topology);
     if let Some(v) = request["map_poles"].as_str().and_then(MapPoles::from_id) {
         p.map_poles = v;
     }
@@ -4941,7 +5006,19 @@ fn auto_step_loop(sh: Arc<Shared>) {
                 let t0 = over_since.unwrap_or_else(Instant::now);
                 let left = final_countdown_ms(&sh).saturating_sub(t0.elapsed().as_millis() as u64);
                 sh.restart_in.store(left, Ordering::Relaxed);
-                if left == 0 && s.may_start_automatic_successor() {
+                // Always on: the count ends in One more turn. The engine
+                // refuses it for a draw and for a world already down to one
+                // civilization, and those are succeeded as ever. A supervised
+                // world is played on here too: its supervisor reads the world
+                // again after the count and leaves a live one standing.
+                let plays_on = left == 0
+                    && sh.always_play_on.load(Ordering::Relaxed)
+                    && s.play_on(PlayOnMode::LastCivStanding);
+                if plays_on {
+                    over_since = None;
+                    watched_turn = None;
+                    sh.restart_in.store(u64::MAX, Ordering::Relaxed);
+                } else if left == 0 && s.may_start_automatic_successor() {
                     // A Tactics match is a series, and the series outlives
                     // the battle: score this one and set the next one's sides
                     // before the world it was played on is replaced.
@@ -4964,8 +5041,10 @@ fn auto_step_loop(sh: Arc<Shared>) {
                     let sequence = sh.frame_sequence.fetch_add(1, Ordering::Relaxed) + 1;
                     completed_frame = Some(spectator_frame(&s.game, sequence));
                 }
-                delay = 200;
-                waiting = true;
+                // Look again when the count ends, not up to a fifth of a
+                // second after it.
+                delay = if left == 0 { 200 } else { left.min(200) };
+                waiting = !plays_on;
             } else {
                 over_since = None;
                 sh.restart_in.store(u64::MAX, Ordering::Relaxed);
@@ -5003,13 +5082,10 @@ fn auto_step_loop(sh: Arc<Shared>) {
                     delay = pace;
                 } else {
                     let living: Vec<_> = s.game.players.iter().filter(|p| p.alive).collect();
-                    let minors = living
-                        .iter()
-                        .filter(|p| p.is_minor || p.is_barbarian)
-                        .count();
+                    let minors = living.iter().filter(|p| !p.is_major()).count();
                     let majors = living.len() - minors;
                     let p = &s.game.players[pid];
-                    delay = seat_delay_ms(pace, majors, minors, p.is_minor || p.is_barbarian);
+                    delay = seat_delay_ms(pace, majors, minors, !p.is_major());
                 }
                 // The seat that ends the round closes the turn being timed.
                 let turn = s.game.turn;
@@ -5106,6 +5182,7 @@ fn decorate(o: &mut Value, sh: &Shared) {
     }
     o["pace"] = json!(sh.pace_ms.load(Ordering::Relaxed));
     o["between_game_countdown_ms"] = json!(sh.between_game_countdown_ms.load(Ordering::Relaxed));
+    o["always_play_on"] = json!(sh.always_play_on.load(Ordering::Relaxed));
     o["paused"] = json!(sh.paused.load(Ordering::Relaxed));
     o["frame_sequence"] = json!(sh.frame_sequence.load(Ordering::Relaxed));
     // Both in milliseconds per game turn: what the current pace is actually
@@ -5339,6 +5416,22 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                 "200 OK",
                 "text/javascript; charset=utf-8",
                 &app_frontdoor_js(),
+            );
+        }
+        ("GET", "/assets/ground_bake_shared.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &ground_bake_shared_js(),
+            );
+        }
+        ("GET", "/assets/ground_bake_worker.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &ground_bake_worker_js(),
             );
         }
         ("GET", "/assets/feature-atlas.png") => {
@@ -5586,6 +5679,9 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                     sh.finale_rearm.store(true, Ordering::Relaxed);
                 }
             }
+            if let Some(on) = parsed["always_play_on"].as_bool() {
+                sh.always_play_on.store(on, Ordering::Relaxed);
+            }
             if let Some(v) = parsed["paused"].as_bool() {
                 sh.paused.store(v, Ordering::Relaxed);
             }
@@ -5597,8 +5693,11 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         }
         ("GET", "/save") => {
             let session = lock_or_recover(&sh.session);
-            let save = crate::routes::save(&session);
-            respond_json(stream, &save);
+            let mut save = Vec::new();
+            if !crate::routes::save(&session, &mut save) {
+                save = b"null".to_vec();
+            }
+            respond(stream, "200 OK", "application/json", &save);
         }
         // The district adjacency calculator over the live game: every
         // buildable district for a city's civilization, every legal plot,
@@ -5643,6 +5742,14 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("POST", "/route") => {
             let session = lock_or_recover(&sh.session);
             let answer = crate::routes::route_step(&session, &parsed);
+            drop(session);
+            respond_json(stream, &answer);
+        }
+        // Units under standing orders walk as far as this turn lets them, by the
+        // same steps, and the page is answered once.
+        ("POST", "/travel") => {
+            let mut session = lock_or_recover(&sh.session);
+            let answer = crate::routes::travel(&mut session, &parsed, Session::state);
             drop(session);
             respond_json(stream, &answer);
         }
@@ -5844,8 +5951,9 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         // remembered on the seat so a run continued in chunks stays one agent.
         ("POST", "/autoplay") => {
             let mut session = lock_or_recover(&sh.session);
+            let identity = Some(process_identity());
             let outcome =
-                match crate::routes::autoplay(&mut session, &parsed, Some(process_identity())) {
+                match crate::routes::autoplay(&mut session, &parsed, identity, Session::state) {
                     Ok(outcome) => outcome,
                     Err(error) => {
                         drop(session);
@@ -5883,7 +5991,7 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("POST", "/action") => {
             let mut session = lock_or_recover(&sh.session);
             let spectating = session.params.spectate;
-            let outcome = crate::routes::action(&mut session, &parsed);
+            let outcome = crate::routes::action(&mut session, &parsed, Session::state);
             let autosave = outcome.autosave_due(spectating);
             let mut out = outcome.out;
             // Civ 6 autosaves at the top of every turn, and the reason is the
@@ -6214,6 +6322,7 @@ fn serve_opening_at_pace(
             pace_ms
         }),
         between_game_countdown_ms: AtomicU64::new(DEFAULT_BETWEEN_GAME_COUNTDOWN_MS),
+        always_play_on: AtomicBool::new(false),
         finale_rearm: AtomicBool::new(false),
         finale_hold: AtomicU64::new(0),
         paused: AtomicBool::new(initially_paused),

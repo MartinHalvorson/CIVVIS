@@ -105,11 +105,7 @@ impl AdvancedAi {
         let major = |owner: usize| {
             owner != pid
                 && g.players.get(owner).is_some_and(|player| {
-                    player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && !player.is_free_city
-                        && !g.same_team(pid, owner)
+                    player.alive && player.is_major() && !g.same_team(pid, owner)
                 })
         };
         if let Some(city) = plan
@@ -147,10 +143,15 @@ impl AdvancedAi {
         if capitals.is_empty() {
             return None;
         }
-        let landmass = BasicAi::capital_landmass(g, pid);
+        let landmass = BasicAi::capital_landmass_bits(g, pid)?;
         capitals
             .into_iter()
-            .filter(|(_, _, pos)| landmass.contains(pos))
+            .filter(|(_, _, pos)| {
+                g.map
+                    .tiles
+                    .index_of(*pos)
+                    .is_some_and(|index| landmass.contains(index))
+            })
             .min()
             .map(|(_, cid, _)| cid)
     }
@@ -322,18 +323,6 @@ impl AdvancedAi {
             }
         }
         let (_, arrival, own, kind) = best?;
-        // `hopeless-army-yields-the-queue`: no breaker for walls nothing we
-        // can field will breach. See `advanced/hopeless_army_yields_the_queue.rs`.
-        if self.hopeless_army_active(g) {
-            if let Some(walls) = Self::walls_nothing_breaches(g, pid, target) {
-                think!(self.journal(), Military, Decision,
-                    "{} lays no {} down for the walls of {}", g.cities[&own].name,
-                    crate::reasoning::plain(kind.as_str()), g.cities[&target].name;
-                    "hopeless-army-yields-the-queue: {}", walls.describe();
-                    objective);
-                return None;
-            }
-        }
         let item = Item::Unit { unit: kind };
         if g.apply(
             pid,

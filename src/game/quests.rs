@@ -371,8 +371,7 @@ impl Game {
     /// Pay out finished quests, retire quests a new era has aged out, and hand
     /// a quest to every met city-state that is not currently asking for one.
     pub(crate) fn check_city_state_quests(&mut self, pid: usize) {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian || !self.players[pid].alive
-        {
+        if !self.players[pid].is_major() || !self.players[pid].alive {
             return;
         }
         let minors: Vec<usize> = self

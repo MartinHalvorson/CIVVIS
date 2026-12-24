@@ -251,6 +251,75 @@ fn install_advanced_ai_branch(g: &mut Game) {
 }
 
 #[test]
+fn a_hidden_generated_reverse_edge_cannot_erase_a_valid_host_menu() {
+    let mut g = game();
+    install_advanced_ai_branch(&mut g);
+    let original = g.rules.clone();
+    let smart = crate::name!("smart_materials");
+    let ai = crate::name!("advanced_ai");
+    let fusion = crate::name!("nuclear_fusion");
+    assert_eq!(original.techs[smart].requires, vec![ai]);
+    // The host reveals Advanced AI through Seasteads. Its second
+    // prerequisite is still hidden and happens to be a child in our draw.
+    let s = state(serde_json::json!([
+        {"t":"TECH_SEASTEADS","requires":["TECH_NANOTECHNOLOGY"],"can_research":false},
+        {"t":"TECH_ADVANCED_AI","requires":["TECH_SEASTEADS","TECH_SMART_MATERIALS"],"can_research":false},
+        {"t":"TECH_CYBERNETICS","requires":["TECH_ROBOTICS"],"can_research":true},
+        {"t":"TECH_NUCLEAR_FUSION","requires":["TECH_LASERS"],"can_research":true}
+    ]));
+    let mut gaps = Vec::new();
+    apply(&mut g, &s, &mut gaps);
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert_eq!(g.host_can_research(0, ai), Some(false));
+    assert_eq!(g.host_can_research(0, fusion), Some(true));
+    assert_eq!(g.host_can_research(0, smart), None);
+    assert!(g.host_research_prerequisites_revealed(ai));
+    assert!(!g.host_research_prerequisites_revealed(smart));
+    assert!(g.rules.tech_ancestors["advanced_ai"].contains("smart_materials"));
+    assert!(!g.rules.tech_ancestors["smart_materials"].contains("advanced_ai"));
+    assert_eq!(
+        g.rules.techs["predictive_systems"].requires,
+        original.techs["predictive_systems"].requires
+    );
+
+    let saved = serde_json::to_value(&g).unwrap();
+    assert!(saved["host_research_prerequisites"]
+        .get("smart_materials")
+        .is_none());
+    let loaded: Game = serde_json::from_value(saved).unwrap();
+    assert!(loaded.host_research_prerequisites_revealed(ai));
+    // A host observation agreeing with the generated draw is still a reveal.
+    assert!(loaded.host_research_prerequisites_revealed(crate::name!("cybernetics")));
+    assert!(!loaded.host_research_prerequisites_revealed(smart));
+    assert_eq!(loaded.rules.techs[ai].requires, g.rules.techs[ai].requires);
+    assert_eq!(
+        loaded.rules.techs[smart].requires,
+        g.rules.techs[smart].requires
+    );
+
+    apply(&mut g, &StateSnapshot::default(), &mut gaps);
+    assert!(Arc::ptr_eq(&original, &g.rules));
+    assert_eq!(g.host_can_research(0, fusion), None);
+    assert_eq!(g.rules.techs[smart].requires, vec![ai]);
+}
+
+#[test]
+fn a_cycle_between_two_reported_future_nodes_is_still_rejected() {
+    let mut g = game();
+    install_advanced_ai_branch(&mut g);
+    let original = g.rules.clone();
+    let s = state(serde_json::json!([
+        {"t":"TECH_ADVANCED_AI","requires":["TECH_SMART_MATERIALS"],"can_research":false},
+        {"t":"TECH_SMART_MATERIALS","requires":["TECH_ADVANCED_AI"],"can_research":false}
+    ]));
+    let mut gaps = Vec::new();
+    apply(&mut g, &s, &mut gaps);
+    assert_eq!(gaps, vec!["research_tree:cyclic prerequisites"]);
+    assert!(Arc::ptr_eq(&original, &g.rules));
+    assert_eq!(g.host_can_research(0, crate::name!("advanced_ai")), None);
+}
+
+#[test]
 fn actual_planner_uses_the_observed_ancestor_instead_of_the_generated_branch() {
     let mut legacy = game();
     for tile in legacy.map.tiles.values_mut() {

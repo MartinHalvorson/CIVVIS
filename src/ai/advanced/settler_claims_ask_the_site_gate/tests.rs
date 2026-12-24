@@ -1,0 +1,114 @@
+use super::super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::reasoning::Journal;
+
+const TAG: &str = "settler-claims-ask-the-site-gate";
+
+/// Every plot of the board refused by the host. `has_practical_settle_site`
+/// reads only the founding rules, so a practical site remains; the site
+/// gate's list skips refused plots, so it holds with no site.
+fn refuse_every_plot(g: &mut Game) {
+    let plots: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    std::sync::Arc::make_mut(&mut g.blocked_city_sites).extend(plots);
+}
+
+fn queued_settlers(g: &Game) -> Vec<u32> {
+    g.player_city_ids(0)
+        .into_iter()
+        .filter(|cid| {
+            matches!(
+                g.cities[cid].queue.first(),
+                Some(Item::Unit { unit }) if *unit == "settler"
+            )
+        })
+        .collect()
+}
+
+fn journal_details(journal: &Journal) -> Vec<String> {
+    journal
+        .since(0)
+        .thoughts
+        .iter()
+        .map(|thought| thought.detail.clone())
+        .collect()
+}
+
+/// A one-city empire on open grassland, its capital at population 4 with an
+/// empty queue and 10 Settler production banked. (The banked claim's own
+/// fixture.)
+fn idle_capital_with_banked_settler() -> (Game, u32) {
+    let mut game = Game::new(2, 24, 16, 52_011, 250, 0);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    game.barb_camps.clear();
+    game.barb_naval_camps.clear();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+        tile.owner_city = None;
+        tile.improvement = None;
+    }
+    let capital = crate::hex::offset_to_axial(5, 8);
+    game.found_city_for(0, capital, None);
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    game.current = 0;
+    game.turn = 30;
+    let cid = game.player_city_ids(0)[0];
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.pop = 4;
+    city.queue.clear();
+    city.production_progress
+        .insert("unit:settler".to_string(), 10.0);
+    (game, cid)
+}
+
+fn banked_agent(gene: bool) -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_banked_settler_resumes();
+    if gene {
+        ai.enable_settler_claims_ask_the_site_gate();
+    }
+    ai
+}
+
+#[test]
+fn settler_claims_ask_the_site_gate_ships_off_and_is_registered() {
+    opt_in_off_in_both_controllers(TAG, |ai| ai.settler_claims_ask_the_site_gate);
+}
+
+/// The banked claim: with every seat gone it takes the Settler back off; on,
+/// the gate holds the city.
+#[test]
+fn the_banked_settler_waits_where_the_gate_finds_no_seat() {
+    let (base, cid) = idle_capital_with_banked_settler();
+    let off = banked_agent(false);
+    let plan = off.assess(&base, 0);
+    let mut stranded = base.clone();
+    refuse_every_plot(&mut stranded);
+    assert!(
+        off.base.has_practical_settle_site(&stranded, 0),
+        "fixture: a legal plot remains"
+    );
+    let mut off = off;
+    let mut g = stranded.clone();
+    off.claim_banked_settler(&mut g, 0, &plan);
+    assert_eq!(
+        queued_settlers(&g),
+        vec![cid],
+        "off: the banked Settler is taken back"
+    );
+
+    let mut on = banked_agent(true);
+    let journal = Journal::recording();
+    on.attach_journal(journal.handle());
+    let mut g = stranded.clone();
+    on.claim_banked_settler(&mut g, 0, &plan);
+    assert!(queued_settlers(&g).is_empty(), "on: no seat, no Settler");
+    let lines = journal_details(&journal);
+    assert!(lines.iter().any(|line| line.contains(TAG)), "{lines:?}");
+}

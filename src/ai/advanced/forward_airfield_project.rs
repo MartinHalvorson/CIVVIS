@@ -85,7 +85,7 @@ impl AdvancedAi {
         let major = |owner: usize| {
             g.players
                 .get(owner)
-                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                .is_some_and(|p| p.alive && p.is_major())
         };
         if foe == pid || !major(foe) || g.same_team(pid, foe) || !g.is_at_war(pid, foe) {
             return None;
@@ -97,7 +97,7 @@ impl AdvancedAi {
                     && city.is_capital
                     && g.players
                         .get(city.original_owner)
-                        .is_some_and(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                        .is_some_and(|p| p.is_major())
                     && g.players[pid].explored.contains(&city.pos)
             })
             .min_by_key(|city| (Some(city.id) != plan.target_city, city.id))
@@ -110,7 +110,6 @@ impl AdvancedAi {
             || plan.strategy != GrandStrategy::Conquest
             || plan.threatened_city.is_some()
             || self.threatened_city(g, pid).is_some()
-            || self.war_plan.is_some()
             || self
                 .air_surge_plan
                 .as_ref()
@@ -332,7 +331,6 @@ impl AdvancedAi {
                     && unit.hp >= 75
                     && !g.is_embarked(unit)
                     && unit.linked_to.is_none()
-                    && !self.amphibious_locked(**uid)
             })
             .map(|uid| land_distances(g, pid, g.units[uid].pos, danger))
             .collect();
@@ -536,7 +534,6 @@ impl AdvancedAi {
             || unit.hp < 75
             || g.is_embarked(unit)
             || unit.linked_to.is_some()
-            || self.amphibious_locked(uid)
             || self.guard_is_reserved_for_civilian(uid)
             || g.player_city_ids(pid)
                 .iter()

@@ -78,6 +78,14 @@ starting work has the same guarantee synchronously: `start` fetches, updates
 the management worktree, and creates the new task worktree from that exact
 `origin/main` SHA.
 
+A dirty `main` checkout does not stop `start`. The new worktree is made from
+the fetched `origin/main`, never from that checkout, so `start` says which
+checkout holds the uncommitted files and how many, leaves them alone, and goes
+on. It repairs no background service that time, because services run out of the
+`main` checkout and it is stale. Any other failure to update `main` still stops
+it. A service switched off with `launchctl disable` is never rewritten or
+reloaded, by `start`, `bootstrap` or the timer.
+
 The guard rejects all pushes or deletions of `main`, new development branches
 that do not use the fleet naming convention, and non-fast-forward updates to a
 task branch. It permits tags and non-`main` branch deletion so completed and
@@ -85,6 +93,46 @@ legacy branches can be cleaned up. This is a local safety boundary, not a
 replacement for GitHub branch protection: a user can bypass a hook, and a new
 clone has no hook until it is installed. The repository-owner ruleset remains
 the authoritative enforcement boundary.
+
+### Recovering a clone that keeps downloading game logs
+
+The `ledger` branch holds game logs that can exceed 30 GiB. A network
+failure used to leave an incomplete pack in Git's object directory. A
+five-minute timer could start another full download at the next attempt.
+
+The refresh worker fetches the ledger separately with `--filter=blob:none`.
+It fetches the results table and small batches of missing summaries. Logs
+stay available on demand. The ordinary branch fetch excludes the ledger
+even if the first request timed out. After the first successful ledger
+fetch, the worker adds `^refs/heads/ledger` to the standard wildcard
+`remote.origin.fetch` mapping in this clone. That protects older jobs too.
+Single-branch and custom mappings retain their settings.
+
+On each refresh, before taking the lock or contacting GitHub, the worker
+checks the clone's shared object directory for interrupted Git downloads.
+It removes only closed, single-link temporary packs with a Git pack header
+and at least one hour without a write. It skips uncertain files, including
+on Unix hosts where `lsof` is unavailable. Windows checks for exclusive
+access. A scheduled refresh defers downloads below 2 GiB free. The JSON
+report gives the number of bytes removed in `reclaimed_pack_bytes`.
+
+A working scheduled service updates its own copy from `origin/main`.
+An older worker that cannot finish its fetch cannot receive the update.
+From a current CIVVIS checkout on that computer, run the following once
+for each affected clone, using the path to any of its worktrees.
+
+```bash
+python3 tools/civvis_collab.py refresh --repo /path/to/affected/clone --json
+```
+
+If the machine has only old checkouts, copy the current
+`tools/civvis_collab.py` from a trusted checkout to a temporary location
+and run that file with the same arguments. The worker runs standalone.
+This also works before there is room to fetch a new checkout. Leave
+ongoing transfers alone. A dirty management tree blocks updating its
+files, while the worker can still refresh its own copy. Check the next
+scheduled report and free space. Never remove the object directory,
+ordinary packs, indexes, branches or uncommitted work to make room.
 
 ## Identities and names
 
@@ -320,9 +368,12 @@ hold:
 
 `ship` then marks the pull request ready as it stands, and waits for the two
 checks that the transition starts again (`collaboration-policy` and
-`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+`overwrite-guard`, each well under a minute) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why 50, and what was
+`ship --merge-main` takes the old path regardless. A pull request already
+marked ready is resumed on the head it has, unless a required check failed on
+that head and `main` has moved since: then `ship` merges `main` and starts a
+new run, because the old one can only fail again. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
 of 95 gate runs in nine days that re-tested such a merge, none failed for what
 the merge joined, and the squash still runs the whole gate on `main`.
@@ -389,7 +440,7 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
 `CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
@@ -398,6 +449,73 @@ speed needs and the tests do not: on a gate runner the test binaries took
 16.9 minutes to build with it and 11.4 without, and the whole run is about a
 quarter shorter although the unit tests then run an eighth slower (#7327,
 #7409). Leave it out when building a simulator to measure.
+
+`CARGO_PROFILE_CI_CODEGEN_UNITS=256` is for the build after the first, and the
+gate does not set it. A local build keeps the compiler's incremental cache,
+which reuses a codegen unit whole or not at all, and the profile's 16 units
+are each a sixteenth of the crate. Measured on one gate runner with the cache
+on, the two settings one after the other (#7410): after each of four edits,
+two of a gene's module and two of its tests, building and running that gene's
+tests took 118 to 201 s with 256 units and 212 to 518 s with 16. The first
+build was the same (705 and 710 s), and the whole suite runs in the same
+time. The gate builds from nothing, where more units do not help (#7327),
+and the profile also builds the simulators that are measured and played, so
+the setting is on this command and nowhere else. Use the one command for the
+whole of a task, with a test filter after it while iterating: a build with a
+different setting is a second build from nothing.
+
+While you work you do not need every test built to run the ones your change
+is nearest to:
+
+```bash
+python3 tools/harness_share.py --changed
+python3 tools/harness_share.py --only src/game/city.rs src/game/city
+python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs -- cargo test --profile ci --locked --lib settle
+```
+
+`--changed` is the one to run before a push: the tests in every file of the
+library your branch changed (committed or not), and the small test modules
+beside those files. From 12-09 to 12-15 the gate failed on a unit test 70
+times; in 39 of them a failing test was in a file the pull request itself
+had changed, a test nobody had run. `--changed` would have built it, and a
+median of 68 tests with it. `--only` is for the files you name.
+
+It is the one to run before a push of the site's files too. The library
+takes `web/assets/app*.js`, `web/index.html` and a dozen files of `beta/` in
+whole (`include_str!`) and has tests that hold their text to things, so a
+change to the site's script can fail a Rust test with no Rust in it: three
+pull requests did on 12-15, each learning it from the gate ten minutes after
+the push. `--changed` builds every file of the library that reads a file
+your branch changed outside `src/`, with the tests beside it (for the site's
+script, the 385 beside `src/server.rs`: about three minutes from nothing).
+
+`cargo test` builds all eleven thousand unit tests into one binary before it
+runs the one you asked for, and a test harness is compiled like a program:
+what its tests do not reach is not built. `--only` switches every other test
+off for the length of the build (`tools/harness_share.py` says how, and it is
+how the gate builds its two shares), so the build holds the tests of the
+files and directories you name and no other. Each from nothing on one gate
+runner (#7734): the tests of `src/rules/tests.rs` built in 44 s and 3.6 GB,
+of `src/game/victory_conditions.rs` in 78 s and 4.3 GB, of
+`src/ai/advanced/tests/settling_tests.rs` in 141 s and 5.5 GB, of
+`src/server/tests.rs` in 160 s and 5.9 GB, where every test is 442 s and one
+compiler process of 10.6 GB. A machine that cannot hold the whole build
+beside its other work can hold these, so what a test says need not wait for
+a push and a gate.
+
+A file is that file and a directory is every file under it; with no command
+it runs the gate's. After the first build the next is short, because the
+`ci` profile builds incrementally on your own machine: on a 16 GB laptop the
+tests of `settling_tests.rs` took 96 s from nothing, 26 s after a changed
+line in the test file and 52 s after one in a source file it reaches. It
+builds into `target/harness-share` and nowhere else,
+and the tool's own account says why that matters. It rewrites the working
+tree while it builds and puts it back: a file you change in that time keeps
+your change, and if the process is killed outright,
+`python3 tools/harness_share.py --undo` switches the tests back on and
+touches nothing else. This is for the loop; the checklist's command above is
+still what a pull request reports, and the gate runs every test whatever you
+ran.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
@@ -413,9 +531,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (with a
-`cargo check` of the merged result), pushes the finished commit, marks the PR
-ready, arms squash auto-merge, and waits for `cargo-test` and
+`ship` is the completion boundary. It merges the latest `main` once (it
+compiles nothing here: `rust-warnings` says within minutes whether the merged
+result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
@@ -423,12 +541,41 @@ merges even when the head trails `main` by a few commits, and the push to
 `main` reruns the full gate on the actual squash result. Chasing the trunk is
 what used to prevent convergence entirely — every refreshed head cancels the
 in-flight CI run and restarts the gate from zero, and on 2026-08-06 that
-killed 58 of 133 cargo-test runs (44%). `ship` refreshes the head in exactly
+killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
+less often the longer it has waited, up to once a minute, because every
+computer's requests come out of one hourly allowance; when GitHub says that is
+used up, `ship` asks again every five minutes instead of stopping. `ship`
+refreshes the head in exactly
 two cases: GitHub reports a real conflict (resolved by a local merge, then
 revalidation), or the branch has fallen `STALE_BASE_LIMIT` (150) commits
 behind, where a merge would be a tree no CI run has approximated. It never
 invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
+
+Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
+of it once it is ready, with the same function, and refuses in a few seconds what
+the check would refuse a minute and a half later: an unticked box or an
+unwritten summary, a changed path that `Claimed paths:` does not cover, an
+ownership field left unfilled or not the branch's, and a title or description
+that names a person, a personal computer, a mailbox, a home directory or the
+repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
+link), and lines that another open PR rewrites too (agree on it in the older
+PR, then name it under `Coordinated with:`). It asks `main`'s copy of the overwrite guard too, which answers in a
+tenth of a second: a branch that deletes 25 lines another PR merged in the last
+week is refused until the body says `Supersedes: #N`. Fix the body with
+`gh pr edit` and run `ship` again. Who GitHub would credit for the commits is
+left to the check.
+
+**Never fetch with `--depth` in a clone you work in.** One
+`git fetch --depth=1 origin <commit>` of a commit that is already on `main`
+cuts the history of the whole clone at that commit, for every worktree that
+shares it and without a word: `git log`, `blame` and `merge-base` stop there,
+and every older line reads as that commit's. The gate's workflows fetch source
+revisions that way in a clone made for one run; copy the command without the
+`--depth`. `start` and `ship` mend a clone it has happened to when the history
+is still on disk (`mend_cut_history`), and say so. They look at the commits
+alone first, a fifth of a second, and read every file of the history only in a
+clone whose `main` is cut.
 
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
@@ -446,6 +593,17 @@ required checks are pending or successful and whose GitHub activity is within
 45 minutes. Failed/cancelled checks, drafts, closed PRs and inactive PRs yield
 their turn. Other files do not join this queue. This includes registry metadata
 edits because they share the same contended file.
+
+Older means both things: the lower number, and marked ready first. A pull
+request gets its number when its task starts and may be marked ready hours
+later, so the number alone made a pull request that was ready and green wait
+for every older draft that became ready after it, and for the gate each of
+them then ran: 83 minutes for #7378 on 2026-12-13, behind five. `ship` asks
+GitHub when each was marked ready and does not wait for one that came later,
+and says so once. When a time cannot be read, the number decides as before.
+The number is still part of the rule so that this `ship` and an earlier one
+can never each be waiting for the other (`ready_first` in
+`tools/civvis_collab.py`).
 
 Waiting preserves the task head and CI, and suspends an already armed
 auto-merge request until its turn arrives. Registry membership is cached by
@@ -536,16 +694,57 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-runs the library's unit tests; `rust-target-tests` runs the binaries' own
-tests, the integration tests and the doc-tests; `rust-tool-tests` runs the
-developer tools' tests; `rust-warnings` holds the crate at zero compiler
-warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
+and `rust-unit-tests-second` run the library's unit tests, half each (below);
+`rust-target-tests` runs the binaries' own
+tests, the integration tests, the doc-tests and the developer tools' tests,
+all from one build with the `developer-tools` feature on and without
+optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
+runner, though the tests themselves take 32 s and not 5); `rust-warnings`
+compiles every target without that feature and holds the crate at zero
+compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
 `cargo-test`. When a pull request's `cargo-test` fails on its last step, the
 failure to read is the sibling job it names. A red run of the Rust tests
 names every failing test, not the first one (`--no-fail-fast`): read the
 whole list and fix all of it before pushing again, and pass the same flag to
-`cargo nextest run` locally for the same reason.
+`cargo test` locally for the same reason. The unit tests run there as they do
+locally, in one process (a process to each took half as long
+again); one `main` commit in sixteen also runs them a process each, which is
+where each test's time is printed.
+
+The gate builds the unit tests in two shares, and only the gate does. One
+harness with every test in it was the gate's longest build and its largest
+(442 s and 10.6 GB of a runner's 15.6 GB on 2026-12-15, the memory growing
+about 0.2 GB a day), and what a harness's tests do not reach is not
+compiled: with every second test the same runner built it in 352 to 371 s
+and 8.3 GB. So `cargo-test` builds the odd tests and `rust-unit-tests-second`
+the even ones, counted in the order of their files and lines:
+`tools/harness_share.py` switches the other share's tests off for the length
+of the build (`#[test]` becomes `#[cfg(any())]` on the same line), puts the
+sources back, and runs what it built. Every test is in exactly one share;
+`tools/test_harness_share.py` checks that on the tree, and fails on a
+`#[cfg(any())]` line anywhere in `src`, so a share cannot be committed. What
+this asks of a change:
+
+- Write `#[test]` on a line of its own, as every test already is.
+- Do not call a `#[test]` function from another function: the two can land
+  in different shares, and then one share does not compile though the whole
+  crate does. Give the shared part a function of its own.
+- A share is built with its lints capped, because a helper that only the
+  other share's tests call is unused in it. `rust-warnings` still compiles
+  everything and fails on any warning.
+- A test that fails in either job is run locally as before
+  (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
+
+A push to `main` asks the same question a pull request does, and a stricter
+one: the Rust jobs stop after their checkout when the merge changed nothing
+under a Rust folder *and* no line of Rust names a file it changed
+(`tools/ci_scope.py --named-in-rust`). The Rust in the tree is then what the
+merge before it left, and that merge has a run of its own. So a green run on
+`main` can be one that tested no Rust: `civvis_collab.py start` reads back to
+the newest run that did before it says `main` is sound, and anything else that
+asks should too (the step `The crate compiles without warnings` of
+`rust-warnings` is `skipped` in a run that did not).
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
@@ -559,10 +758,67 @@ checks failed". `why --pr N` answers for another pull request and
 The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
-on every change and answers in about a minute. A new job added to `tests.yml`
+on every change, runs the tooling's own tests last, and answers in about two
+minutes. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
-`tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
-`tools/civvis_collab.py` says which it is.
+`tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
+`HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
+
+On a pull request without Rust, `cargo-test` runs the site's tests itself and
+`published-build` ends as soon as it knows that. (`cargo-test` had nothing to
+do there but wait for it: a mean 310 s of a second runner on each of 49 such
+pull requests on 2026-12-24.) Both jobs run them through
+`.github/actions/site-checks`, and what follows holds wherever they ran; a
+failure is read in `cargo-test`'s log then.
+
+`published-build`, the site's own check (a compile of the browser engine
+and every test in `beta/`), holds a pull request in its own way. That last
+step waits for it and holds it to a pass, with one way out: a failure that
+the `main` the pull request was tested with has too is not the change's, and
+is not held against it. Every commit of `main` has a run of its own, so the
+step reads the same job there (and waits for it, if it has not finished) and
+says which it found:
+
+```text
+not held against this change: published-build: failed here and on the main this was tested with, …
+the gate does not pass: published-build: failure, and it did not fail on the main this was tested with: …
+```
+
+The way out is as wide as what `main` fails and no wider. The job is some
+thirty test scripts and the steps around them: a step that failed here and
+not on that `main`, or a test script that failed here and not there, is the
+pull request's, and is held against it.
+
+```text
+the gate does not pass: published-build: it failed on the main this was tested with too, but not only as it failed there: idle_frames_test.py failed here and did not fail there. …
+```
+
+(`beta/run_tests.py` leaves the names of the scripts that failed on the job
+as an annotation, and the step reads them back from both runs.) Until
+2026-12-15 one failure on `main` excused the whole job: `main` failed one
+script for 36 minutes that day, a README edited by hand, and a pull request
+that broke a different script merged in them, which left `main` red again.
+
+So a red site on `main` stops nobody, and a pull request that breaks a page
+or a page's test does not merge. It was advisory until 2026-12-14, and in
+three days four pull requests merged with it red for what they had changed
+(a deploy list, the README, the Home page); `main` stayed red for hours each
+time and eleven later pull requests merged through it. Every pull request
+is held, a change to tooling too: the site's tests import from `tools/` and
+read files there. For a change to documents or tooling that is three minutes
+where the gate took one.
+
+When the second line is yours, `why` prints the tests that failed.
+`beta/run_tests.py` has already run each failed test a second time by
+itself, so a failure that reaches the gate happened twice. If it is still
+nothing the change did (the runner, the date), `main` would fail it now as
+well: re-run the failed job of `main`'s newest run of `cargo-test`
+(`gh run rerun ID --failed`), and when it is red there, re-run yours; it
+passes on the comparison. The comparison is of the job and not of each
+test, so while `main` is red for one test a pull request that breaks
+another is let through; fix a red `main` first. `ship` waits this job out
+and does not stop early at its failure, since the gate may yet excuse it
+(`HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py`).
 
 `ship` does not wait for that last step to announce what one of those jobs
 has already settled. From the moment a job that `cargo-test` or `paired-cost`
@@ -579,13 +835,19 @@ test and that test is the authority, but it was also the test the gate failed
 on most, 11 branches in ten days, each learning of it at the end of the
 build. `python3 tools/shared_sort_lint.py` reads the same source by the same
 steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
-so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
-baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+baseline while `paired-cost` compiles the candidate (each as one crate with
+only the two commands that are played, `tools/speed_program.py`), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
+So is a change: a push that leaves the pull request's engine change as it was
+(a merge of `main`, a mended test, a document) stands on the reading that
+passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
+not measured. `tools/engine_change.py` decides both, and says how to have a
+change measured again.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
@@ -607,6 +869,18 @@ static test holds the page to the inputs it names, as
 `beta/changed_paths_test.py` does for that one: a skip is sound only while
 nothing outside the list can change the answer.
 
+The job runs every test script in `beta/` with `python3 beta/run_tests.py`:
+each as `python3 <script>` in a process of its own, four at a time, and a red
+run names every script that failed. It was a loop that ran them one after
+another and stopped at the first failure; side by side the suite takes about
+230 s of the runner where it took 370 to 390 (#7497). Several scripts drive a
+browser, and one that is short of processor can miss a wait it meets alone,
+so a script that fails beside the others is run again by itself and that
+verdict counts: red then green is a warning that names the script. Run it the
+same way before pushing a change to the site, or with names
+(`python3 beta/run_tests.py debugger_test 'elo_*'`); `--jobs 1` is the old
+order.
+
 For about an hour on 2026-07-25 this ran on two self-hosted runners instead.
 That was a workaround for the repository being *private* with unpaid metered
 minutes, when every hosted job died in three seconds on *"recent account
@@ -618,6 +892,34 @@ on somebody's own machine. Workflow runs from outside contributors already
 require approval (`Settings → Actions → Fork pull request workflows`), and that
 setting should stay on.
 
+### An experiment on a runner
+
+To measure something that needs a hosted runner (a build's time, a setting,
+what GitHub does with a workflow), use a pull request made for it and never
+merged:
+
+- `start` a task whose one claimed path is a new workflow,
+  `.github/workflows/exp-<name>.yml`, triggered `on: pull_request` with a
+  `paths:` filter that names that file. Title the pull request
+  `Experiment (not for merge): <the question>` and leave it a draft.
+- A pull request that changes nothing else does not start the Rust suite
+  (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
+  a tree that holds such a file, so its `repository-ratchets` is red, and
+  `cargo-test` with it. That is expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  the Rust suite starts as for any pull request; cancel that run by hand when
+  it tells you nothing.
+- Use **one runner**, with the arms one after the other on it. Runners differ
+  by a third on the same build, so arms on separate runners need many repeats
+  to say what one machine says once, and the account runs forty jobs at a
+  time for the whole fleet: four runners held for forty-five minutes is a
+  tenth of it. Check that a figure measures what it claims before repeating
+  it (a build with the cache off is not a rebuild: cargo from 1.100 on ignores
+  a profile's `incremental = true` when `CI` is set).
+- Close it with the figures in a comment written from the runs' logs, run by
+  run, including the runs that measured nothing and why, and delete the
+  branch. The comment is the record: link it from the pull request that acts
+  on it.
+
 ### Quality and queue hygiene
 
 The rust-quality workflow runs beside cargo-test on pull requests and pushes
@@ -626,7 +928,10 @@ and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
 --locked -- -D warnings, but it does not make unrelated work unmergeable;
-every new Rust change must leave its own files clean.
+every new Rust change must leave its own files clean. The first half is asked
+on your machine too, in a second or two: the pre-push hook notes a line whose
+layout the job will refuse, and lets the push go on, and `ship` refuses it.
+Both give the `rustfmt` command that puts it right.
 
 2026-08-27 (#2659): the tree is rustfmt-clean. `cargo fmt --check` and
 per-file `rustfmt --check --edition 2021` are both silent over src, tests and
@@ -662,9 +967,12 @@ locally at any time:
 python3 tools/civvis_collab.py audit
 ```
 
-`collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it uses every core, and takes
-file names or globs when you want only part of it:
+It reads the description, so it starts again at every edit of one, and it does
+nothing else. Every test file under `tools/` runs in `repository-ratchets`, once
+for each commit (until 2026-12-24 at every edit too). Run the same suite
+locally before you push a tooling change; it runs six files at a time
+(every core on a hosted runner), and takes file names or globs when you want
+only part of it:
 
 ```bash
 python3 tools/run_tool_tests.py
@@ -735,6 +1043,21 @@ development checkout or task branch.
 The spectator supervisor already follows the right shape: it builds canonical
 `origin/main` in a private worktree and preserves active developer checkouts.
 Keep runtime files and generated outputs ignored and local.
+
+### The checkouts that follow `main`
+
+`tools/civvis_sync.sh` moves `~/CIVVIS` and `~/civvis-spectator-src` to
+`origin/main`, then checks whether this disk holds work GitHub lacks. The checks
+take 20 to 50 minutes on a busy computer and launchd starts no second sweep
+beside a running one, so the job goes on following `main` every fifteen minutes
+until its checks are done. A checkout with uncommitted files, or one a live game
+runs from, is left where it is.
+
+To refresh `origin/main` by hand use `git fetch origin main`. ⚠ Never write
+`git fetch origin main:refs/remotes/origin/main`: these clones set `fetch.prune`,
+and git then takes the short name for a branch GitHub no longer has and deletes
+`origin/main` in every worktree at once (2026-12-23). With a destination, the
+source has to be `refs/heads/main`.
 
 ### The worktree audit
 
@@ -846,6 +1169,43 @@ else, and leave the wording of the README as its owner wrote it.
 A test may be scoped this way only when the file it reads is changed on
 `main` outside a pull request; `tools/test_no_personal_information.py`,
 which answers for the files a pull request changes, is the other one.
+
+`start` ends with one more line of that kind, for a fault no pull request
+shows at all: `note: civvis.ai is not publishing`. The site is published
+from `main` on a schedule (`to-test-auto-30`), and when that run fails
+nothing merged afterwards reaches civvis.ai/test or the front page, while
+every pull request stays green. On 2026-12-14 it failed 19 times in a row
+over twelve hours before anybody looked. The line appears once the two
+newest runs that tried have both failed (cancelled runs say nothing), gives
+the time of the first of them, the step the newest stopped at and the
+command that prints why (`python3 tools/civvis_collab.py why --run <id>`),
+and goes at the first run that succeeds. Runs that began before a repair
+merged still fail, so look for a repair that is open or merged within the
+hour before starting one.
+
+One failed run is said too, as what it is:
+`note: civvis.ai's newest publish failed at "<step>"`. A single failure can
+be followed by a green run (it was once in the nine days to 2026-12-15), so
+that line asks for no repair; it is there because the other three times the
+failure stood until somebody mended it, and on 2026-12-15 a script error on
+`main` had stopped the publish for forty minutes before a line that waited
+for three runs would have said a word. The step tells you where to look:
+"Check the test lane plays" is the page's own scripts, "Build the test lane"
+the engine or the bundle. `ship` ends with the same line after a merge,
+because merged is not published and the session that just merged is the one
+that will go looking for its change on the site.
+
+The commonest cause has a line of its own, days earlier. The publish
+refuses a bundle over its budget (`beta/publish.sh`), and no check of a pull
+request builds the bundle, so the change that crosses the budget merges
+green. Each published lane carries its sizes (civvis.ai/test/build.json),
+and `start` reads them: from 97% of the budget it says
+`note: civvis.ai's bundle is at N% of its budget`, with the bytes left. At
+the engine's growth of late 2026 that is about five days before the site
+would stop. `beta/README.md`, "Weight", says what the budget counts and
+where weight was found before. A second line of the same kind is for the
+engine alone, against the 25 MiB that is the largest file Cloudflare Pages
+serves, a limit no budget of ours moves.
 
 ## Hotspots and conflict reduction
 

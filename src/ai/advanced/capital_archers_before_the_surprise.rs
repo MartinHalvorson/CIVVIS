@@ -106,11 +106,11 @@
 //! at 3.5x. Rome's shooters stood within two tiles of it at t19-20 and
 //! t29-33, none at t21-26 or t28, while two Inca Warriors stood within three
 //! tiles at t27-28; the City Center held a shooter at t32 and t43-48 only.
-//! The 11-12 Gran Colombia census in `advanced/centre_keeps_its_garrison.rs`
-//! counts our soldiers stepping out of a threatened centre on 29% of turns.
+//! Over 62 live Deity games of 2026-11-12 our soldiers stepped out of a
+//! threatened centre on 29% of turns.
 //!
-//! Off: nothing changes. The watch itself is recorded when either this gene,
-//! the walls gene or `capital-watch-arms-the-slinger` is on. Grep the journal
+//! Off: nothing changes. The watch itself is recorded when this gene or
+//! the walls gene is on. Grep the journal
 //! for `capital-archers-before-the-surprise:`.
 
 use super::capital_walls_before_the_surprise::{CAPITAL_WALLS_SETTLER_TURNS, CAPITAL_WATCH_TILES};
@@ -176,7 +176,7 @@ impl AdvancedAi {
 
     /// Either version of the gene.
     pub(super) fn capital_archers_on(&self) -> bool {
-        self.capital_archers_before_the_surprise || self.capital_archers_before_the_surprise_2
+        self.capital_archers_before_the_surprise_2
     }
 
     /// Version two's door: the game is still in its opening (Online turn
@@ -202,15 +202,27 @@ impl AdvancedAi {
     /// [`CAPITAL_ARCHERS_DOOR_TILES`] of the original capital at `at`. Runs
     /// with the capital watch at turn start. Exact no-op with version two
     /// off.
-    pub(super) fn remember_capital_archers_door(&mut self, g: &Game, pid: usize, at: Pos) {
+    pub(super) fn remember_capital_archers_door_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        at: Pos,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.capital_archers_before_the_surprise_2 {
             return;
         }
-        let owners: Vec<usize> = Self::capital_watch_seen(g, pid, at, CAPITAL_ARCHERS_DOOR_TILES)
-            .map(|unit| unit.owner)
-            .collect();
-        for owner in owners {
-            self.capital_archers_door_sightings.insert(owner, g.turn);
+        for unit in g.units.values() {
+            if Self::capital_watch_suspect(g, pid, unit.owner)
+                && g.rules.units[unit.kind].is_land_soldier()
+                && g.wdist(unit.pos, at) <= CAPITAL_ARCHERS_DOOR_TILES
+            {
+                let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+                if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    self.capital_archers_door_sightings
+                        .insert(unit.owner, g.turn);
+                }
+            }
         }
     }
 

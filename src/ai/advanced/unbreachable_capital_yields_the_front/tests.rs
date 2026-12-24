@@ -168,7 +168,6 @@ fn assess_moves_the_campaign_off_the_unbreachable_capital() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn - 1,
-            rush: false,
         });
         let plan = ai.assess(&g, 0);
         (plan.target_player, plan.target_city, capital, town)

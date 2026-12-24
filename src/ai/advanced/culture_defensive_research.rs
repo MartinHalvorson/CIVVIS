@@ -41,7 +41,6 @@ impl AdvancedAi {
             && !v.diplomatic
             && !v.religious
             && crate::mirror::modeled_major_player_count(g) == 2
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
     }
 
     fn native_duel_next_wall(g: &Game, wall_city: u32) -> Option<(u32, Item, Name)> {
@@ -68,7 +67,12 @@ impl AdvancedAi {
         if !self.native_duel_wall_profile(g, pid) {
             return None;
         }
-        Self::native_duel_next_wall(g, Self::capital_watch_city(g, pid)?)
+        let capital = Self::capital_watch_city(g, pid)?;
+        // `duel-war-learns-the-castle-3`: an unwalled capital's first tier,
+        // Ancient Walls behind Masonry. `None` with the gene off. See
+        // `advanced/duel_war_learns_the_castle_3.rs`.
+        Self::native_duel_next_wall(g, capital)
+            .or_else(|| self.duel_castle_3_ancient_wall(g, capital))
     }
 
     /// Being at peace does not put the captured frontier back in our hands.
@@ -588,15 +592,7 @@ impl AdvancedAi {
         }
         // Preserve the Culture recovery warning and give a recovering
         // Domination empire the same chance to unlock its first defenses.
-        if plan.strategy == GrandStrategy::Recovery
-            && g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
-        {
+        if plan.strategy == GrandStrategy::Recovery && g.at_war_with_a_major(pid) {
             return Some(masonry);
         }
         // Research and construction need lead time. A visible land attacker

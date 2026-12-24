@@ -45,7 +45,7 @@ const EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY: f64 = 20.0;
 impl AdvancedAi {
     /// One version of the coastal-city family plays at a time.
     pub(super) fn coastal_city_sites_on(&self) -> bool {
-        self.coastal_city_sites || self.coastal_city_sites_2
+        self.coastal_city_sites_2
     }
 
     /// The prefilter and final settlement forecast read one city-site water
@@ -87,17 +87,61 @@ impl AdvancedAi {
     /// A Harbor is placed on `coast`, not merely any water tile.  Keeping the
     /// predicate this narrow means an ocean-only shore does not receive a
     /// bonus for a port it cannot build.
+    #[inline]
+    pub(super) fn has_harbor_coast_indexed(
+        g: &Game,
+        idx: usize,
+        tiles: &[crate::world::Tile],
+    ) -> bool {
+        let coast = crate::name!("coast");
+        g.map
+            .neighbor_indices(idx)
+            .as_slice()
+            .iter()
+            .any(|&ni| tiles[ni as usize].terrain == coast)
+    }
+
     pub(super) fn has_harbor_coast(g: &Game, pos: Pos) -> bool {
+        if let Some(idx) = g.map.tiles.index_of(pos) {
+            return Self::has_harbor_coast_indexed(g, idx, g.map.tiles.values().as_slice());
+        }
+        let coast = crate::name!("coast");
         g.nbrs(pos).iter().any(|neighbor| {
             g.map
                 .get(*neighbor)
-                .is_some_and(|tile| tile.terrain == "coast")
+                .is_some_and(|tile| tile.terrain == coast)
         })
     }
 
     /// The score family's complete contribution at a city site.  Version 1
     /// pays the missing coast baseline; version 2 adds the strongest
     /// water-resource adjacency around a prospective coastal district plot.
+    pub(super) fn coastal_city_site_bonus_indexed(
+        &self,
+        g: &Game,
+        pos: Pos,
+        center_idx: Option<usize>,
+        positions_indexed: &[(Pos, usize)],
+        tiles: &[crate::world::Tile],
+    ) -> f64 {
+        if !self.coastal_city_sites_on() {
+            return 0.0;
+        }
+        let harbor = match center_idx {
+            Some(idx) => Self::has_harbor_coast_indexed(g, idx, tiles),
+            None => Self::has_harbor_coast(g, pos),
+        };
+        if !harbor {
+            return 0.0;
+        }
+        let resource = if self.coastal_city_sites_2 {
+            Self::coastal_resource_site_value_indexed(g, center_idx, positions_indexed, tiles)
+        } else {
+            0.0
+        };
+        COASTAL_CITY_SITE_BASE + resource
+    }
+
     pub(super) fn coastal_city_site_bonus(&self, g: &Game, pos: Pos, positions: &[Pos]) -> f64 {
         if !self.coastal_city_sites_on() || !Self::has_harbor_coast(g, pos) {
             return 0.0;
@@ -108,6 +152,45 @@ impl AdvancedAi {
             0.0
         };
         COASTAL_CITY_SITE_BASE + resource
+    }
+
+    #[inline]
+    fn coastal_tile_water_resources(
+        g: &Game,
+        idx: usize,
+        tiles: &[crate::world::Tile],
+        tables: &crate::game::MovementTables,
+    ) -> f64 {
+        let mut count = 0usize;
+        for &ni in g.map.neighbor_indices(idx).as_slice() {
+            let nt = &tiles[ni as usize];
+            if nt.resource.is_some() && tables.is_water(nt) {
+                count += 1;
+            }
+        }
+        count as f64
+    }
+
+    fn coastal_resource_site_value_indexed(
+        g: &Game,
+        center_idx: Option<usize>,
+        positions_indexed: &[(Pos, usize)],
+        tiles: &[crate::world::Tile],
+    ) -> f64 {
+        let coast = crate::name!("coast");
+        let tables = g.movement_tables();
+        let mut best = 0.0f64;
+        if let Some(ci) = center_idx {
+            if tiles[ci].terrain == coast {
+                best = best.max(Self::coastal_tile_water_resources(g, ci, tiles, tables));
+            }
+        }
+        for &(_, idx) in positions_indexed {
+            if tiles[idx].terrain == coast {
+                best = best.max(Self::coastal_tile_water_resources(g, idx, tiles, tables));
+            }
+        }
+        (best * COASTAL_RESOURCE_SITE_VALUE).min(COASTAL_RESOURCE_SITE_CAP)
     }
 
     /// Version 2's resource refinement, using the same `is_water &&
@@ -137,12 +220,40 @@ impl AdvancedAi {
     /// family does.  Its old six-point coast term already covers a dry coastal
     /// site; only a fresh coastal site needs the base restored, while version
     /// 2 always needs its resource refinement carried into the shortlist.
-    pub(super) fn coastal_city_site_prefilter_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.coastal_city_sites_on() || !Self::has_harbor_coast(g, pos) {
+    pub(super) fn coastal_city_site_prefilter_bonus_indexed(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        center_idx: Option<usize>,
+    ) -> f64 {
+        if !self.coastal_city_sites_on() {
             return 0.0;
         }
-        let positions = g.wdisk(pos, 2);
-        let family_value = self.coastal_city_site_bonus(g, pos, &positions);
+        let tiles = g.map.tiles.values().as_slice();
+        let harbor = match center_idx {
+            Some(idx) => Self::has_harbor_coast_indexed(g, idx, tiles),
+            None => Self::has_harbor_coast(g, pos),
+        };
+        if !harbor {
+            return 0.0;
+        }
+        let resource = if self.coastal_city_sites_2 {
+            let coast = crate::name!("coast");
+            let tables = g.movement_tables();
+            let mut best = 0.0f64;
+            g.map.for_each_disk(pos, 2, |p| {
+                if let Some(idx) = g.map.tiles.index_of(p) {
+                    if tiles[idx].terrain == coast {
+                        best = best.max(Self::coastal_tile_water_resources(g, idx, tiles, tables));
+                    }
+                }
+            });
+            (best * COASTAL_RESOURCE_SITE_VALUE).min(COASTAL_RESOURCE_SITE_CAP)
+        } else {
+            0.0
+        };
+        let family_value = COASTAL_CITY_SITE_BASE + resource;
         let existing_coast_credit = if Self::settlement_prefilter_has_fresh_water(g, pid, pos) {
             0.0
         } else {
@@ -195,59 +306,6 @@ mod tests {
         assert!(
             (actual - expected).abs() < 1e-9,
             "expected {expected:.6}, got {actual:.6}"
-        );
-    }
-
-    #[test]
-    fn coastal_city_sites_repair_the_full_score_and_keep_the_prefilter_aligned() {
-        let (mut game, center, coast) = flat_board();
-        let fish = game
-            .nbrs(coast)
-            .into_iter()
-            .find(|position| {
-                game.map.get(*position).is_some() && game.wdist(center, *position) == 2
-            })
-            .expect("the coast tile has a radius-two neighbour");
-        game.map.tiles.get_mut(&coast).unwrap().terrain = Name::new("coast");
-        let fish_tile = game.map.tiles.get_mut(&fish).unwrap();
-        fish_tile.terrain = Name::new("coast");
-        fish_tile.resource = Some(Name::new("fish"));
-
-        let stock = AdvancedAi::new();
-        let mut first = AdvancedAi::new();
-        first.enable_coastal_city_sites();
-        let mut second = AdvancedAi::new();
-        second.enable_coastal_city_sites_2();
-        assert!(
-            !second.coastal_city_sites,
-            "version 2 selects itself instead of stacking two family flags"
-        );
-
-        let stock_static = stock.settlement_static_value_uncached(&game, 0, center);
-        let first_static = first.settlement_static_value_uncached(&game, 0, center);
-        let second_static = second.settlement_static_value_uncached(&game, 0, center);
-        assert_close(first_static - stock_static, COASTAL_CITY_SITE_BASE);
-        assert_close(second_static - first_static, COASTAL_RESOURCE_SITE_VALUE);
-
-        let stock_legacy = stock.legacy_settle_value(&game, 0, center);
-        let first_legacy = first.legacy_settle_value(&game, 0, center);
-        assert_close(first_legacy - stock_legacy, COASTAL_CITY_SITE_BASE);
-
-        let stock_prefilter = AdvancedAi::settlement_prefilter_score(&game, 0, center);
-        assert_close(
-            first.settlement_prefilter_score_for(&game, 0, center),
-            stock_prefilter,
-        );
-        assert_close(
-            second.settlement_prefilter_score_for(&game, 0, center),
-            stock_prefilter + COASTAL_RESOURCE_SITE_VALUE,
-        );
-
-        let (plain, inland, _) = flat_board();
-        assert_close(
-            first.settlement_static_value_uncached(&plain, 0, inland)
-                - stock.settlement_static_value_uncached(&plain, 0, inland),
-            0.0,
         );
     }
 

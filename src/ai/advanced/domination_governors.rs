@@ -1,8 +1,4 @@
-//! Give a Domination economy its first science/culture governor after the
-//! non-founder religious defense has reached Citadel of God, before it can
-//! train Apostles that benefit from Patron Saint.
-//!
-//! ## `domination-seat-appoints-pingala-first`
+//! `domination-seat-appoints-pingala-first`
 //!
 //! A Domination target spends its first Governor titles on Pingala, seated
 //! in its largest city, and on her Researcher promotion, instead of the
@@ -98,29 +94,6 @@ impl AdvancedAi {
                 .get("pingala")
                 .is_some_and(|state| state.promotions.contains("researcher"))
             && !self.domination_pingala_owes_connoisseur(g, pid, strategy)
-    }
-
-    pub(super) fn domination_needs_economic_governor(&self, g: &Game, pid: usize) -> bool {
-        // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
-        self.conquest_or_score_seat(g)
-            && g.players[pid]
-                .governor_roster
-                .get("moksha")
-                .is_some_and(|state| state.promotions.contains("citadel_of_god"))
-            && !g.player_city_ids(pid).into_iter().any(|cid| {
-                let city = &g.cities[&cid];
-                city.buildings.iter().any(|building| {
-                    g.building_is_family(*building, crate::name!("temple"))
-                        && !city.pillaged_buildings.contains(building)
-                })
-            })
-            && !g.players[pid]
-                .governor_roster
-                .get("pingala")
-                .is_some_and(|state| {
-                    state.promotions.contains("researcher")
-                        && state.promotions.contains("connoisseur")
-                })
     }
 }
 

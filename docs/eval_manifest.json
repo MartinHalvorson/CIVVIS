@@ -1,19 +1,19 @@
 {
   "coverage": {
-    "named": 38,
+    "named": 33,
     "never_named": 0,
     "never_named_treatments": [],
-    "withholdable": 38
+    "withholdable": 33
   },
   "derived": {
     "firaxis_only_count": 35,
-    "live_bridge_count": 73,
-    "native_engine_repair_count": 38,
-    "withholdable_live_count": 38
+    "live_bridge_count": 68,
+    "native_engine_repair_count": 33,
+    "withholdable_live_count": 33
   },
   "genome_coverage": {
-    "measured_by_a_screen": 72,
-    "resolved_by_a_screen": 16,
+    "measured_by_a_screen": 50,
+    "resolved_by_a_screen": 14,
     "unreachable_by_any_screen": 43,
     "unreachable_toggles": [
       "activation_keeps_its_building",
@@ -127,7 +127,7 @@
       ]
     },
     "ENGINE_REPAIR_ECONOMY_TREATMENTS": {
-      "declared_count": 14,
+      "declared_count": 11,
       "items": [
         "escort-unstick",
         "buildings-before-projects",
@@ -136,17 +136,14 @@
         "wide-map-capacity",
         "amenity-project-preemption",
         "amenity-district-path",
-        "housing-research",
         "district-coverage",
         "slot-kind-tiebreak",
-        "loyalty-rate-alarm",
         "one-launch-pad",
-        "settler-target-hysteresis",
         "culture-building-debt"
       ]
     },
     "ENGINE_REPAIR_TREATMENTS": {
-      "declared_count": 38,
+      "declared_count": 33,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -156,12 +153,10 @@
         "blind-objective-units",
         "relief-targets-the-siege",
         "army-target-weighs-enemy",
-        "peacetime-deterrence",
         "war-economy",
         "bounded-recovery",
         "siege-commitment",
         "garrison-under-fire",
-        "strike-opening",
         "recon-replacement",
         "barbarian-scouts-are-scouts",
         "barbarian-bargain",
@@ -176,12 +171,9 @@
         "wide-map-capacity",
         "amenity-project-preemption",
         "amenity-district-path",
-        "housing-research",
         "district-coverage",
         "slot-kind-tiebreak",
-        "loyalty-rate-alarm",
         "one-launch-pad",
-        "settler-target-hysteresis",
         "culture-building-debt",
         "barbarian-settler-capture",
         "relief-column-marches",
@@ -189,7 +181,7 @@
       ]
     },
     "ENGINE_REPAIR_WAR_TREATMENTS": {
-      "declared_count": 24,
+      "declared_count": 22,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -199,12 +191,10 @@
         "blind-objective-units",
         "relief-targets-the-siege",
         "army-target-weighs-enemy",
-        "peacetime-deterrence",
         "war-economy",
         "bounded-recovery",
         "siege-commitment",
         "garrison-under-fire",
-        "strike-opening",
         "recon-replacement",
         "barbarian-scouts-are-scouts",
         "barbarian-bargain",
@@ -258,7 +248,7 @@
       ]
     },
     "LIVE_BRIDGE_TREATMENTS": {
-      "declared_count": 73,
+      "declared_count": 68,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -268,12 +258,10 @@
         "blind-objective-units",
         "relief-targets-the-siege",
         "army-target-weighs-enemy",
-        "peacetime-deterrence",
         "war-economy",
         "bounded-recovery",
         "siege-commitment",
         "garrison-under-fire",
-        "strike-opening",
         "recon-replacement",
         "barbarian-scouts-are-scouts",
         "barbarian-bargain",
@@ -288,12 +276,9 @@
         "wide-map-capacity",
         "amenity-project-preemption",
         "amenity-district-path",
-        "housing-research",
         "district-coverage",
         "slot-kind-tiebreak",
-        "loyalty-rate-alarm",
         "one-launch-pad",
-        "settler-target-hysteresis",
         "culture-building-debt",
         "live-trader-route",
         "live-religious-purchase",

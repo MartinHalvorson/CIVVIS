@@ -29,6 +29,37 @@ fn score(center: Yields) -> f64 {
 }
 
 #[test]
+fn mali_counts_desert_food_and_faith_before_assigning_the_first_citizen() {
+    let mut g = board();
+    let ai = AdvancedAi::new();
+    g.players[0].civ = "Rome".to_string();
+    let center = g.map.tiles.get_mut(&SITE).unwrap();
+    center.terrain = crate::name!("desert");
+    let ring = g.nbrs(SITE).into_iter().collect::<Vec<_>>();
+    for (i, &pos) in ring.iter().take(2).enumerate() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("desert");
+        tile.hills = i == 1;
+    }
+    let baseline = AdvancedAi::settlement_prefilter_score(&g, 0, SITE);
+    g.players[0].civ = "Mali".to_string();
+    let bonus = Yields {
+        food: 2.0,
+        faith: 2.0,
+        ..Yields::default()
+    };
+    let extra = AdvancedAi::PREFILTER_CENTER_WEIGHT * AdvancedAi::settlement_yield_value(bonus);
+    assert!((AdvancedAi::settlement_prefilter_score(&g, 0, SITE) - baseline - extra).abs() < 1e-9);
+    let expected = Yields {
+        food: 4.0,
+        production: 1.0,
+        faith: 2.0,
+        ..Yields::default()
+    };
+    assert_eq!(isolated_score(&ai, &g), score(expected));
+}
+
+#[test]
 fn the_shortlist_and_growth_forecast_clear_only_the_center() {
     let mut g = board();
     let ai = AdvancedAi::new();

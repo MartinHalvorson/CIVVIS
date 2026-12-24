@@ -2,11 +2,11 @@
 //! with cavalry behind it.
 //!
 //! ★★★★ THE CONTROLLER NEVER REACHES THE AIR AT ALL. Every road to a late war
-//! in this file walks the melee ladder: `choose_war_plan` builds its package
-//! out of units that are `is_melee_capable()` and explicitly skips
-//! `domain == "air"`, and its unlock ranking sorts by **cheapest remaining
-//! research first**, so it can only ever appoint the next tech along — never a
-//! three-step beeline. The engine, meanwhile, implements the whole air layer:
+//! walked the melee ladder: the timed war's `choose_war_plan` (since removed)
+//! built its package out of units that are `is_melee_capable()` and
+//! explicitly skipped `domain == "air"`, and its unlock ranking sorted by
+//! **cheapest remaining research first**, so it could only ever appoint the
+//! next tech along — never a three-step beeline. The engine, meanwhile, implements the whole air layer:
 //! `Action::AirStrike`, `Action::AirPillage`, `Action::AirRebase`,
 //! interception, and `air_slots` on the City Center and the Aerodrome. The
 //! tactical layer already flies what it is given (`UnitDoctrine::AirStrike`,
@@ -41,15 +41,14 @@
 //! preference — `promotion_class` `light_cavalry` / `heavy_cavalry` — because
 //! their 4–5 movement is what turns an emptied city into a captured one inside
 //! the window the wing keeps it emptied, and because `cavalry: true` means
-//! they ignore the zone of control that the melee package negotiates tile by
+//! they ignore the zone of control that melee bodies negotiate tile by
 //! tile. When the empire owns neither Horses nor Iron the surge falls back to
 //! the strongest melee body it can actually build, and says so.
 //!
 //! **Bounded on purpose.** The surge is one appointment at a time, on one
-//! objective city, and it stands down for the same reasons the timed war does:
-//! the objective changes hands, the target dies, diplomacy makes the war
-//! illegal, the launch slips past the endgame reserve, or home Recovery
-//! persists. It never opens a second front — [`AdvancedAi::air_surge_open`]
+//! objective city, and it stands down when the objective changes hands, the
+//! target dies, diplomacy makes the war illegal, the launch slips past the
+//! endgame reserve, or home Recovery persists. It never opens a second front — [`AdvancedAi::air_surge_open`]
 //! refuses while two or more major wars are already on.
 //!
 //! Off by default: registry row `air-surge`. It reaches the genome
@@ -125,8 +124,9 @@ pub(crate) const AIR_SURGE_CAVALRY_FLOOR: f64 = 0.8;
 /// bodies continue to build behind the opening captures.
 pub(crate) const AIR_SURGE_LAUNCH_BODIES: usize = 2;
 /// Standard turns that must remain after the estimated launch, or the
-/// appointment is not made and a live one stands down. The melee package
-/// reserves forty; the wing needs less because it does not march.
+/// appointment is not made and a live one stands down. The timed war's melee
+/// package (since removed) reserved forty; the wing needs less because it
+/// does not march.
 pub(crate) const AIR_SURGE_ENDGAME_RESERVE: u32 = 30;
 /// Standard turns the appointment waits for Aluminum after the breakthrough
 /// before it gives the wing up. `radio` reveals the deposits one tech
@@ -176,9 +176,8 @@ pub(crate) const AIR_SURGE_ABORT_COOLDOWN: u32 = 15;
 /// stands down.
 pub(crate) const AIR_SURGE_RECOVERY_LIMIT: u8 = 2;
 /// What a claimed package item is worth against the ordinary production
-/// ranking. The melee package prices its breach element at 8_500 and its
-/// bodies at 8_000; the wing sits between them so a live timed war keeps
-/// first claim on a shared queue.
+/// ranking. The values sat between the timed war's (since removed) breach
+/// element at 8_500 and its bodies at 8_000.
 pub(crate) const AIR_SURGE_AERODROME_VALUE: f64 = 8_400.0;
 pub(crate) const AIR_SURGE_BOMBER_VALUE: f64 = 8_200.0;
 pub(crate) const AIR_SURGE_BODY_VALUE: f64 = 7_900.0;
@@ -350,11 +349,6 @@ impl AirSurgeCoverage {
         Self::with_radius(g, pid, radius)
     }
 
-    pub(super) fn fielded(g: &Game, pid: usize) -> Option<Self> {
-        let radius = Self::launch_radius(g, pid)?;
-        Some(Self::with_radius(g, pid, Some(radius)))
-    }
-
     pub(super) fn reaches(&self, g: &Game, objective: Pos) -> bool {
         self.radius.is_some_and(|radius| {
             self.bases
@@ -390,7 +384,7 @@ impl AdvancedAi {
     /// `science_victory_drive_2` replaces its v1), so every gate that used to
     /// read the v1 flag reads this instead.
     pub(crate) fn air_surge_enabled(&self) -> bool {
-        self.air_surge || self.air_surge_2
+        self.air_surge_2
     }
 
     /// `air-surge-2`: the target the diplomacy pass should consult when the
@@ -580,12 +574,37 @@ impl AdvancedAi {
     /// and carriers. Their coordinates can reach beyond their city centers;
     /// share the rebase engine's ownership and pillage rules.
     fn air_surge_bases(g: &Game, pid: usize) -> Vec<Pos> {
-        g.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|position| g.air_capacity_at(pid, *position) > 0)
-            .collect()
+        let airstrip = crate::name!("airstrip");
+        let aerodrome_family = g.district_family(crate::name!("aerodrome"));
+        let carrier = crate::name!("aircraft_carrier");
+        let mut bases: Vec<Pos> = Vec::new();
+        for city in g.cities.values() {
+            if city.owner == pid && g.map.get(city.pos).is_some() {
+                bases.push(city.pos);
+            }
+        }
+        for unit in g.units.values() {
+            if unit.owner == pid
+                && unit.kind == carrier
+                && g.map.get(unit.pos).is_some()
+                && g.air_capacity_at(pid, unit.pos) > 0
+            {
+                bases.push(unit.pos);
+            }
+        }
+        for tile in g.map.tiles.values().as_slice() {
+            if !tile.pillaged
+                && (tile.improvement == Some(airstrip)
+                    || tile
+                        .district
+                        .is_some_and(|district| g.district_family(district) == aerodrome_family))
+                && g.air_capacity_at(pid, tile.pos) > 0
+            {
+                bases.push(tile.pos);
+            }
+        }
+        g.map.tiles.sort_positions(&mut bases);
+        bases
     }
 
     /// Plan with the trainable generation until a launch wing exists. Once
@@ -962,18 +981,15 @@ impl AdvancedAi {
 
     /// Whether the empire may open a surge at all this turn.
     ///
-    /// Deliberately the same shape as `may_form_war_plan`: one appointment,
-    /// no second front, no surge while the homeland is already in trouble, and
-    /// nothing that cannot finish before the endgame reserve.
+    /// One appointment, no second front, no surge while the homeland is
+    /// already in trouble, and nothing that cannot finish before the endgame
+    /// reserve.
     pub(crate) fn air_surge_open(&self, g: &Game, pid: usize) -> bool {
         if !self.air_surge_enabled()
             || self.air_surge_plan.is_some()
             // A stand-down whose cause is still true must not be undone by the
             // very call that recorded it. See `AIR_SURGE_ABORT_COOLDOWN`.
             || g.turn < self.air_surge_cooldown_until
-            // The melee appointment has the same claim on the empire's idle
-            // queues; whichever was appointed first keeps them.
-            || self.war_plan.is_some()
             || g.turn < self.peace_until
             || g.player_city_ids(pid).len() < 2
             || self.threatened_city(g, pid).is_some()
@@ -1016,11 +1032,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .map(|player| player.id)
             .collect()
@@ -1029,10 +1041,8 @@ impl AdvancedAi {
     /// Research turns to the breakthrough, and production turns for the
     /// package the empire does not yet hold, at today's science and production.
     ///
-    /// Deliberately the same arithmetic the melee appointment uses
-    /// (`war_remaining_research_cost` over `war_science_per_turn`), so the two
-    /// lanes agree about what "in time" means. The wing does not march, so
-    /// there is no third term.
+    /// Research is `war_remaining_research_cost` over `war_science_per_turn`.
+    /// The wing does not march, so there is no march term.
     pub(crate) fn air_surge_launch_estimate(&self, g: &Game, pid: usize) -> (u32, u32) {
         let research = (Self::war_remaining_research_cost(g, pid, Name::new(AIR_SURGE_GOAL_TECH))
             / Self::war_science_per_turn(g, pid))
@@ -1142,8 +1152,7 @@ impl AdvancedAi {
         for target in g.players.iter().filter(|player| {
             player.id != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
+                && player.is_major()
                 && front.is_none_or(|enemy| player.id == enemy)
                 && self.campaign_target_legal(g, pid, player.id)
         }) {
@@ -1879,14 +1888,7 @@ impl AdvancedAi {
             if !self.air_surge_2
                 || self.active_victory_target(g) != Some(VictoryTarget::Domination)
                 || !techs.contains(&crate::name!("education"))
-                // `siege-tier-yields-to-the-bombers`: Ballistics sits behind
-                // Gunpowder and Metal Casting, off the Advanced Flight path,
-                // so waiting for it made the Bombard tier the surge's entry
-                // fee. See `window_yields_to_the_bombers`. Version 2 keeps
-                // this half of version 1.
-                || (!techs.contains(&crate::name!("ballistics"))
-                    && !self.siege_tier_yields_to_the_bombers
-                    && !self.siege_tier_yields_to_the_bombers_2)
+                || !techs.contains(&crate::name!("ballistics"))
                 || techs.contains(&crate::name!("industrialization"))
                 || techs.contains(&Name::new(AIR_SURGE_GOAL_TECH))
                 || g.player_city_ids(pid).len() < 2
@@ -2005,10 +2007,9 @@ impl AdvancedAi {
         self.air_surge_status = status;
     }
 
-    /// Once the package is ready the surge owns the grand strategy, exactly
-    /// as an appointed timed war does. An appointment made during an existing
-    /// war enters Exploit immediately, even with no bombers, so readiness must
-    /// gate that phase too. Otherwise it abandons a live ground siege for an
+    /// Once the package is ready the surge owns the grand strategy. An
+    /// appointment made during an existing war enters Exploit immediately,
+    /// even with no bombers, so readiness must gate that phase too. Otherwise it abandons a live ground siege for an
     /// air objective the wing cannot yet attack.
     pub(crate) fn apply_air_surge_to_strategy(
         &mut self,
@@ -2054,10 +2055,7 @@ impl AdvancedAi {
         if self.capital_prey_opens_a_front_2
             && plan.target_player.is_some_and(|rival| {
                 rival != surge.target_player
-                    && self
-                        .capital_prey_beside_the_front(g, pid, self.one_war_front())
-                        .0
-                        == Some(rival)
+                    && self.capital_prey_beside_the_front(g, pid, None).0 == Some(rival)
             })
         {
             return;
@@ -2066,7 +2064,6 @@ impl AdvancedAi {
             plan.strategy = GrandStrategy::Conquest;
             plan.target_player = Some(surge.target_player);
             plan.target_city = Some(surge.objective_city);
-            plan.rush = false;
         }
     }
 
@@ -2165,7 +2162,7 @@ impl AdvancedAi {
             || city.owner == pid
             || g.players
                 .get(city.owner)
-                .is_none_or(|owner| !owner.alive || owner.is_minor || owner.is_barbarian)
+                .is_none_or(|owner| !owner.alive || !owner.is_major())
             || (fought && city.owner != surge.target_player)
             || (!g.is_at_war(pid, city.owner) && !self.campaign_target_legal(g, pid, city.owner))
             || !Self::air_surge_in_range(g, pid, city.pos)
@@ -2186,19 +2183,6 @@ impl AdvancedAi {
                    "the land army is already aimed there; one objective for wing and army");
         }
         self.air_surge_plan = Some(next);
-    }
-
-    /// Candidate-only scoring for the existing package tests. The live
-    /// governor additionally accounts for the candidate city's current queue.
-    #[cfg(test)]
-    pub(crate) fn air_surge_production_value(
-        &self,
-        g: &Game,
-        pid: usize,
-        item: &Item,
-        turns: f64,
-    ) -> Option<f64> {
-        self.air_surge_package_value(g, pid, item, turns, self.air_surge_status)
     }
 
     /// A queue is still a requirement until it finishes. Exclude this city's
@@ -2596,17 +2580,10 @@ impl AdvancedAi {
                     continue;
                 }
                 let turns = Self::air_surge_item_turns(g, pid, cid, &item);
-                // `surge-fields-the-bombers`: the field goes where the launch
-                // wing trains fastest, its own turns and the wing's.
-                let rank = if wants_field {
-                    turns + self.surge_launch_wing_turns(g, pid, cid)
-                } else {
-                    turns
-                };
                 if best.as_ref().is_none_or(|(old, old_city, _, _)| {
-                    rank < *old || (rank == *old && cid < *old_city)
+                    turns < *old || (turns == *old && cid < *old_city)
                 }) {
-                    best = Some((rank, cid, item, turns));
+                    best = Some((turns, cid, item, turns));
                 }
             }
         }
@@ -2703,15 +2680,6 @@ impl AdvancedAi {
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
         let held = [confirmed_defense_city, threatened, air_cover_queue];
-        // `surge-fields-the-bombers`: an airfield city buys a Bomber when the
-        // treasury carries it, beside whatever the queues train.
-        if self.surge_fields_the_bombers
-            && self.air_surge_status.aerodromes > 0
-            && self.air_surge_status.bombers_committed < self.air_wing_bomber_goal(g, pid)
-            && self.surge_buy_a_bomber(g, pid, threatened)
-        {
-            self.air_surge_status = self.air_surge_status(g, pid, &plan);
-        }
         let status = self.air_surge_status;
         let field = Self::air_surge_field(g, pid);
         let bomber = Self::air_surge_bomber(g, pid);
@@ -2736,23 +2704,17 @@ impl AdvancedAi {
             return true;
         }
         let launch_missing = AIR_SURGE_LAUNCH_BOMBERS.saturating_sub(status.bombers_committed);
-        // `surge-fields-the-bombers`: a second field may carry the whole wing
-        // still missing, not only the launch pair. The launch pair as shipped.
-        let wing_missing = self.surge_wing_missing(
-            launch_missing,
-            bomber_goal.saturating_sub(status.bombers_committed),
-        );
         let wing_turns = |city| {
             let item = Item::Unit { unit: bomber? };
             let rate = (g.city_yields(city).production * g.item_prod_mult(pid, city, Some(&item)))
                 .max(0.1);
-            Some(wing_missing as f64 * g.item_cost_for_city(pid, city, &item) / rate)
+            Some(launch_missing as f64 * g.item_cost_for_city(pid, city, &item) / rate)
         };
         // A single slow base can monopolize the whole wing while the rest of
         // the empire trains escorts. Permit one faster alternative, including
         // its construction cost, before the launch wing is committed.
         let existing_wing_turns =
-            (status.aerodromes_committed == 1 && status.metal_ready && wing_missing > 0)
+            (status.aerodromes_committed == 1 && status.metal_ready && launch_missing > 0)
                 .then(|| {
                     g.player_city_ids(pid)
                         .into_iter()
@@ -2791,7 +2753,7 @@ impl AdvancedAi {
             && launch_missing >= 2)
             .then(|| {
                 let eta = Self::air_surge_research_eta(g, pid);
-                let per_bomber = |city| Some(wing_turns(city)? / wing_missing as f64);
+                let per_bomber = |city| Some(wing_turns(city)? / launch_missing as f64);
                 g.player_city_ids(pid)
                     .into_iter()
                     .filter(|cid| {
@@ -2884,15 +2846,8 @@ impl AdvancedAi {
                 if build_turns > remaining + f64::EPSILON {
                     continue;
                 }
-                // `surge-fields-the-bombers`: a field is ordered by its own
-                // turns and the launch wing's in that city.
-                let order_turns = if rank == 0 {
-                    build_turns + self.surge_launch_wing_turns(g, pid, cid)
-                } else {
-                    build_turns
-                };
                 let key = format!("{item:?}");
-                let candidate = (rank, order_turns, cid, key, item, build_turns);
+                let candidate = (rank, build_turns, cid, key, item, build_turns);
                 if best.as_ref().is_none_or(|old| {
                     (candidate.0, candidate.1, candidate.2, &candidate.3)
                         < (old.0, old.1, old.2, &old.3)
@@ -3217,11 +3172,6 @@ mod urgent_denial_opening_tests;
 
 #[cfg(test)]
 mod field_slot_tests;
-
-pub(crate) mod bomber_wing;
-
-#[cfg(test)]
-mod bomber_wing_tests;
 
 #[cfg(test)]
 mod wing_grows_tests;

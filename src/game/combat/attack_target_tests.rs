@@ -72,7 +72,7 @@ fn attack_edges_keep_their_price_on_rough_ground_roads_and_coasts() {
 }
 
 #[test]
-fn cliffs_still_block_disembarkation_until_a_harbor_opens() {
+fn cliffs_block_an_assault_from_the_sea_except_on_a_city() {
     let mut g = Game::new_full(2, 26, 18, 739_502, 100, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
@@ -102,7 +102,15 @@ fn cliffs_still_block_disembarkation_until_a_harbor_opens() {
     assert!(!g.attack_reach(uid).contains(&land));
     g.map.tiles.get_mut(&start).unwrap().district = Some(crate::name!("harbor"));
     check(&g, uid, 2);
-    assert!(g.attack_reach(uid).contains(&land));
-    g.map.tiles.get_mut(&start).unwrap().pillaged = true;
-    assert!(!g.attack_reach(uid).contains(&land));
+    assert!(
+        !g.attack_reach(uid).contains(&land),
+        "a Harbor at the foot of a cliff does not open it"
+    );
+    g.map.tiles.get_mut(&start).unwrap().district = None;
+    g.found_city_for(1, land, None);
+    check(&g, uid, 3);
+    assert!(
+        g.attack_reach(uid).contains(&land),
+        "a city on the cliff can be stormed from the water"
+    );
 }

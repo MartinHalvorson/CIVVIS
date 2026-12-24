@@ -19,7 +19,6 @@ fn board() -> Game {
 fn controller(target: VictoryTarget) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
     ai.enable_deny_while_targeted();
-    ai.enable_denial_outranks_expansion();
     ai.enable_counter_in_lane();
     ai
 }

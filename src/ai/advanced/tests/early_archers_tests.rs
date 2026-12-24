@@ -60,7 +60,6 @@ fn exact_ground_search_prefers_the_high_value_kill_over_a_static_tie() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -69,27 +68,6 @@ fn exact_ground_search_prefers_the_high_value_kill_over_a_static_tie() {
         ai.base.exchange_score(&game, robot, targets[1], true),
         "the static evaluator intentionally sees two one-hit kills"
     );
-    let warrior_value = ai.tactical_attack_value(
-        &game,
-        0,
-        robot,
-        &Action::Ranged {
-            unit: robot,
-            target: targets[0],
-        },
-        &plan,
-    );
-    let armor_value = ai.tactical_attack_value(
-        &game,
-        0,
-        robot,
-        &Action::Ranged {
-            unit: robot,
-            target: targets[1],
-        },
-        &plan,
-    );
-    assert!(armor_value > warrior_value + 100.0);
     assert!(ai.advanced_military_step(&mut game, 0, robot, &plan));
     assert!(!game.units.contains_key(&armor));
     assert!(game.units.contains_key(&warrior));

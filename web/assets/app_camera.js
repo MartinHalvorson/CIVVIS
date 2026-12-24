@@ -8,7 +8,6 @@
 // the map itself drew nearest the camera.
 function unitMapPoint(p, nearX = null, nearY = null) {
   const t = TMAP.get(key(p));
-  if (MOBIUS_H) return mobiusUnitMapPoint(p, nearX, nearY, t ? elev(t) : 0);
   const x = wrapX(S * SQ3 * (p[0] + p[1] / 2), nearX);
   const y = wrapY(S * 1.5 * p[1], nearY);
   return {x, y, lift:t ? elev(t) : 0};
@@ -74,8 +73,7 @@ function advanceCameraFollow(now = performance.now()) {
   const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
   if (!unit) { stopCameraFollow(); return false; }
   const subject = animatedUnitMapPoint(unit, now);
-  mobiusFollowCut(subject);
-  let gx = subject.x, gy = subject.y;
+  const gx = mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x, gy = subject.y;
   const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
   cameraFollowMotionLast = now;
   const ease = 1 - Math.pow(.025, dt / 1000);
@@ -183,8 +181,8 @@ function activeAreaCenter(st, player, now = performance.now()) {
   let track = activeAreaTrack;
   if (!track || track.seed !== st.seed || track.player !== player || st.turn < track.turn)
     track = activeAreaTrack = {seed:st.seed, player, turn:st.turn, center:null,
-                               aimedAt:-Infinity, memory:new Map(), tally:null, seen:null};
-  if (track.seen !== st) { activeAreaRemember(track, st, player); track.seen = st; }
+                               aimedAt:-Infinity, memory:new Map(), tally:null, seen:new WeakSet()};
+  if (!track.seen.has(st)) { activeAreaRemember(track, st, player); track.seen.add(st); }
   track.turn = st.turn;
   if (track.center && now - track.aimedAt < ACTIVE_AREA.holdMs) return track.center;
   const {best, bestHeat, areaHeat} = hottestCameraArea(activeAreaSpots(track, st, player));
@@ -272,22 +270,20 @@ function watchedEmpireSubjects(player) {
     ...state.cities.filter(city => enemies.has(city.owner)),
     ...state.units.filter(unit => enemies.has(unit.owner) && militaryUnit(unit)),
   ];
-  const nearEmpire = unit => owned.some(pos => whexDist(pos, unit.pos) <= 2) ||
-    cities.some(city => whexDist(city.pos, unit.pos) <= 5);
+  const nearEmpire = unit =>
+    (typeof TMAP !== "undefined" && TMAP.get(key(unit.pos))?.owner === player) ||
+    cities.some(city => whexDist(city.pos, unit.pos) <= 5) ||
+    owned.some(pos => whexDist(pos, unit.pos) <= 2);
   const grouped = unit => units.some(other => other.id !== unit.id &&
     whexDist(other.pos, unit.pos) <= 3);
   const atWarFront = unit => enemies.size > 0 &&
     hostileSubjects.some(enemy => whexDist(enemy.pos, unit.pos) <= 6);
   const turn = Number(state.turn) || 0;
   const importantUnits = units.filter(unit => {
-    const near = nearEmpire(unit), group = grouped(unit), front = atWarFront(unit);
     const importantByRole = EMPIRE_STRATEGIC_UNITS.has(unit.type) ||
       Number(unit.formation) > 0 || Number(unit.level) >= 3 ||
       unit.linked_to !== null && unit.linked_to !== undefined;
-    const isolatedRecon = EMPIRE_RECON_UNITS.has(unit.type) &&
-      !near && !group && !front && !importantByRole;
-    const important = !isolatedRecon &&
-      (near || group || front || importantByRole);
+    const important = importantByRole || nearEmpire(unit) || grouped(unit) || atWarFront(unit);
     if (important) watchedEmpireUnitUntil.set(unit.id, turn + 3);
     return important || (watchedEmpireUnitUntil.get(unit.id) || -1) >= turn;
   });
@@ -306,18 +302,56 @@ function watchedEmpireSubjects(player) {
   return result;
 }
 
+// ------------------------------------------------ how close a whole world is
+// The whole planet and its atmosphere in the picture, and only just (operator,
+// 2026-12-22: "the whole planet (+ atmosphere) should be in view but just
+// barely. this makes action on the planet a bit more visible").
+//
+// The globe is drawn about the middle of the map area (`planetStageCenter`),
+// so what it has room for is the distance from there to the nearest edge
+// nothing stands on. It used to be fitted into `observedFrameRect`, which
+// keeps nominal strips for a masthead, a rail, a minimap and a dock that a
+// fitted map area already stops short of: the ball filled 84% of the height
+// of the map in a 1440x900 window and 55% in a 1024x768 one.
+//
+// The atmosphere is painted out to this many of the world's own radii: the
+// rim in `drawPlanetMap` and `PLANET_GPU_OVERLAY_RIM_FS`.
+const PLANET_ATMOSPHERE_REACH = 1.05;
+// The last answer given. A camera standing at exactly this zoom is showing
+// the whole world, and nothing else has to remember that it is.
+let planetWholeShot = null;
+function planetWholeScale() {
+  const [x, y] = planetStageCenter();
+  const stage = Math.min(x, y, MAPW - x, MAPH - y);
+  const open = mapFocusBounds();
+  const clear = Math.min(x - open.left, open.right - x, y - open.top, open.bottom - y);
+  // A map area set by hand can put the panels over the middle of itself. No
+  // zoom clears those, so they never cost the world more than half its size.
+  const reach = Math.max(1, clear, stage / 2);
+  return planetWholeShot = planetScaleClamp(
+    reach / PLANET_ATMOSPHERE_REACH / (WW() / (2 * Math.PI)));
+}
+// A shot this close has no margin to lose, so it follows the map area: the
+// panels settle around a world after it has been framed, a window is resized,
+// a panel is shut. Only the zoom is taken again, so a turning world does not
+// lose its place, and only for a camera still on the whole-world shot: one the
+// viewer has zoomed, or one on its way somewhere, is left where it is.
+function keepWholePlanetInView() {
+  if (planetWholeShot === null || !planetMap() || tetraNetIsOpen()) return;
+  if (cam.scale !== planetWholeShot || cameraFlight || cameraZoom) return;
+  const before = cam.scale;
+  cam.scale = planetWholeScale();
+  // The panels moved, not a hand. The painted ground serves until they are
+  // still, as it does through a zoom: a new one is not made inside a click.
+  if (cam.scale !== before && typeof PLANET_GPU !== "undefined" && PLANET_GPU?.map)
+    PLANET_GPU.map.cameraMovedAt = performance.now();
+}
+
 // Moving to a simpler display mode is also an explicit return to the atlas:
 // cancel close-up tracking, put north back at the top, and fit one complete
 // copy of the world inside the unobstructed map stage. Deriving the bounds from
 // the tiles keeps this correct for both cylindrical and bounded scripts.
 function fitPlanetView() {
-  const frame = observedFrameRect();
-  const padding = Math.min(32, (frame.right - frame.left) * .06,
-                           (frame.bottom - frame.top) * .08);
-  const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
-  const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
-  const radius = WW() / (2 * Math.PI);
-  const projectedWidth = radius * 2, projectedHeight = radius * 2;
   cameraFlight = null; cameraZoom = null; clearCameraInertia();
   // Framing the world means framing *this* world, so the camera comes back in
   // from wherever in the system it had wandered to.
@@ -325,10 +359,146 @@ function fitPlanetView() {
   // Fitting one whole world in the stage is fitting an object in it, so on a
   // world nobody has proved round this lands on the chart's own stop instead —
   // "the whole world" is not a shot that exists yet.
-  cam.scale = planetScaleClamp(Math.min(usableWidth / projectedWidth,
-                                        usableHeight / projectedHeight));
-  cam.x = S * SQ3 * state.map.width / 2;
+  cam.scale = planetWholeScale();
   cam.y = S * 1.5 * (state.map.height - 1) / 2;
+  // Half a world fits in the shot, so which half is the whole question. The
+  // middle of the sheet is the answer only for a globe that cannot say yet
+  // where anybody lives; `ensurePlanetGeometry` asks again when it can.
+  planetFacingOwed = planetMap() && !planetReady();
+  cam.x = planetOpeningColumn() ?? S * SQ3 * state.map.width / 2;
+}
+
+// ------------------------------------------------ the face a world opens on
+// A globe in the stage shows half a world, and it used to open on whichever
+// half lay under the middle of the sheet. A watched game can be over in less
+// than one turn of the world, so one that opened on its ocean played most of
+// itself on the far side (operator, 2026-12-22: "sometimes it starts viewing
+// ocean and misses most of the game").
+//
+// So the whole-world shot faces the land most of the watched civilizations
+// live on, at the bearing that puts the most of their ground squarely in
+// front of the viewer. A world that is about to turn opens east of that
+// bearing instead (operator, the same day: "starting viewing the right side
+// of the major landmass might work well as the planet spins"): the ground
+// travels west to east, so what is centred at the start is the first thing
+// carried away, while a landmass met from its eastern side is carried across
+// the whole stage.
+//
+// How far east was chosen on sixteen six-player Continents games recorded on
+// the published build (2026-12-22, eight and a half seconds a game, a quarter
+// turn of the world) and replayed under each opening. The share of the
+// civilizations' ground facing the viewer, each civilization counted once,
+// over a whole game and over its first three seconds: 0.26 and 0.21 from the
+// middle of the sheet, 0.30 and 0.37 faced squarely, 0.34 and 0.38 opened as
+// far east as their ground reaches, which is the rule here, where the best
+// any opening could do was 0.36 and 0.40. Half of them live on the far side
+// of such a world whichever way it is turned.
+//
+// Only the longitude is chosen. The camera stays on the equator, where the
+// turn shows both hemispheres alike for the rest of the game.
+const PLANET_OPENING_BEARINGS = 180;                   // every two degrees
+const PLANET_OPENING_LEAD_MIN = Math.PI / 12;          // fifteen degrees
+const PLANET_OPENING_LEAD_MAX = Math.PI / 4;           // forty-five
+let planetFacingOwed = false;
+// The civilizations' own ground: every city of each one being watched, and
+// where a civilization that has founded nothing yet is standing.
+function planetOpeningSubjects() {
+  const subjects = [];
+  for (const id of observedPlayerIds()) {
+    const cities = state.cities.filter(city => city.owner === id);
+    if (cities.length) subjects.push(...cities);
+    else {
+      const anchor = playerAnchor(id);
+      if (anchor) subjects.push({pos:anchor.pos, owner:id});
+    }
+  }
+  return subjects;
+}
+// The subjects standing on the landmass most of the civilizations live on:
+// the most civilizations first, then the most of their ground, then the most
+// land. Only the land somebody stands on is walked. Subjects with no land
+// under any of them (a people still at sea) are all there is to face.
+function planetOpeningLandmass(subjects) {
+  const land = new Set();
+  for (const tile of state.map.tiles)
+    if (tile && tile.terrain && tile.terrain !== "unknown" && !isWater(tile)) land.add(key(tile.pos));
+  const home = new Map(), masses = [];
+  for (const subject of subjects) {
+    const start = key(subject.pos);
+    if (!land.has(start)) continue;
+    let mass = home.get(start);
+    if (!mass) {
+      mass = {tiles:0, civs:new Set(), subjects:[]};
+      masses.push(mass);
+      home.set(start, mass);
+      const stack = [start];
+      while (stack.length) {
+        mass.tiles++;
+        for (const next of PLANET.cells.get(stack.pop())?.nbrs || [])
+          if (land.has(next) && !home.has(next)) { home.set(next, mass); stack.push(next); }
+      }
+    }
+    mass.civs.add(subject.owner);
+    mass.subjects.push(subject);
+  }
+  let best = null;
+  for (const mass of masses) {
+    const order = best && (mass.civs.size - best.civs.size ||
+      mass.subjects.length - best.subjects.length || mass.tiles - best.tiles);
+    if (!best || order > 0) best = mass;
+  }
+  return best ? best.subjects : subjects;
+}
+// The camera column a whole-world shot opens on, or null where there is
+// nothing to choose between: no geometry yet, nobody to face, or a camera
+// looking straight down the pole, which the turn carries nothing across.
+function planetOpeningColumn() {
+  if (!planetReady()) return null;
+  const centers = planetOpeningLandmass(planetOpeningSubjects())
+    .map(subject => PLANET.cells.get(key(subject.pos))?.center).filter(Boolean);
+  if (!centers.length) return null;
+  // The point of the globe that faces the viewer with the camera on longitude
+  // zero. The pitch and the roll ride round the pole with the camera, so the
+  // point facing the viewer from any other longitude is this one turned about
+  // the pole by it.
+  const [x0, y0, z0] = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:0})).out;
+  if (Math.hypot(x0, y0) < 1e-6) return null;
+  const facingFrom = longitude => {
+    const cos = Math.cos(longitude), sin = Math.sin(longitude);
+    return [cos * x0 - sin * y0, sin * x0 + cos * y0, z0];
+  };
+  // Ground square to the viewer counts in full and ground near the limb for
+  // little, twice over: it is both foreshortened and about to leave. Ground
+  // behind the world counts for nothing.
+  let facing = 0, most = -1;
+  for (let step = 0; step < PLANET_OPENING_BEARINGS; step++) {
+    const longitude = 2 * Math.PI * step / PLANET_OPENING_BEARINGS - Math.PI;
+    const out = facingFrom(longitude);
+    let seen = 0;
+    for (const center of centers) {
+      const toward = dot3(out, center);
+      if (toward > 0) seen += toward * toward;
+    }
+    if (seen > most) { most = seen; facing = longitude; }
+  }
+  // A world that holds still opens on that bearing. One that is going to turn
+  // opens east of it by as far east as their ground reaches, which puts the
+  // easternmost of it in the middle of the picture. That reach is measured
+  // across the picture, so ground near a pole (which hardly moves) asks for
+  // nothing. Never less than fifteen degrees, so even one city is still
+  // arriving, and never more than forty-five, so the bearing itself is in
+  // plain view.
+  let lead = 0;
+  if (WORLD_SPIN && spinAvailable()) {
+    const out = facingFrom(facing), reach = Math.hypot(out[0], out[1]);
+    let east = 0;
+    for (const center of centers)
+      if (dot3(out, center) > 0)
+        east = Math.max(east, (out[0] * center[1] - out[1] * center[0]) / reach);
+    lead = Math.min(PLANET_OPENING_LEAD_MAX,
+                    Math.max(PLANET_OPENING_LEAD_MIN, Math.asin(Math.min(1, east))));
+  }
+  return (facing + lead + Math.PI) / (2 * Math.PI) * WW();
 }
 
 function setFullWorldView() {
@@ -348,24 +518,19 @@ function fitFullWorldView(preservePresentation = false) {
     return;
   }
 
-  const centers = state.map.tiles.map(tile => ({
-    x:wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2)),
-    y:wrapY(S * 1.5 * tile.pos[1]),
-  }));
-  // Fit in the frame the map is actually seen in. A world at any bearing then
-  // lands inside the stage instead of having its corners cut off, and a hex
-  // turns with the board, so hex extents in that frame are the same at every
-  // bearing — at north-up this is the axis-aligned fit it has always been.
-  const rotated = centers.map(point => ({
-    x:COSR * point.x - SINR * point.y,
-    y:SINR * point.x + COSR * point.y,
-  }));
+  // Fit in the frame the map is actually seen in (single pass, zero temp arrays).
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const tile of state.map.tiles) {
+    const cx = wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2));
+    const cy = wrapY(S * 1.5 * tile.pos[1]);
+    const rx = COSR * cx - SINR * cy, ry = SINR * cx + COSR * cy;
+    if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+    if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+  }
   const halfWidth = S * SQ3 / 2, halfHeight = S;
-  const minX = Math.min(...rotated.map(point => point.x)) - halfWidth;
-  const maxX = Math.max(...rotated.map(point => point.x)) + halfWidth;
-  const minY = Math.min(...rotated.map(point => point.y)) - halfHeight;
-  const maxY = Math.max(...rotated.map(point => point.y)) + halfHeight;
-  const frame = observedFrameRect();
+  minX -= halfWidth; maxX += halfWidth;
+  minY -= halfHeight; maxY += halfHeight;
+  const frame = state.map.zones ? mapFocusBounds() : observedFrameRect();
   const padding = Math.min(32, (frame.right - frame.left) * .06,
                            (frame.bottom - frame.top) * .08);
   const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
@@ -458,7 +623,6 @@ function unwrapObservedPoints(anchors) {
     x:S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2),
     y:S * 1.5 * anchor.pos[1],
   }));
-  if (MOBIUS_H) return mobiusUnwrapPoints(points);
   points = unwrapPointAxis(points, "x", WW(), mapWrapsX());
   return unwrapPointAxis(points, "y", WH(), mapWrapsY());
 }
@@ -572,8 +736,7 @@ function observedPlanetViewGoal(anchors, maximum, centerOnLand, focusIndex) {
   // scout on the far side of the world asks for a fit wider than the world is.
   // The whole globe is the widest shot there is: past it the camera is leaving
   // for the system, which is never what framing somebody's empire meant.
-  const projected = WW() / Math.PI;
-  const wholeWorld = Math.min(usableWidth / projected, usableHeight / projected);
+  const wholeWorld = planetWholeScale();
   const scale = planetScaleClamp(Math.max(wholeWorld, Math.min(maximum, fitX, fitY)));
   return {
     x,
@@ -586,11 +749,14 @@ function isPangaeaOverview(st) {
   return st?.spectate && st.map?.script === "pangaea" && !Number.isInteger(st.view_player);
 }
 function setObservedPlayersView(smooth = false) {
+  // Whatever frame was owed, this is it; only `fitPlanetView` can owe another.
+  planetFacingOwed = false;
   const watched = Number.isInteger(state?.view_player);
   // Framing the whole of a round world is the right shot only when the whole
   // of it is being watched. A seat has seen the ground it walked and nothing
   // else, so opening on the globe put a new single-player game on a stage with
   // none of that seat's own ground anywhere on it — a blank map on turn one.
+  if (state?.map?.zones && !watched) return fitFullWorldView();
   const landmass = isPangaeaOverview(state) ? mainLandmassTiles() : [];
   if (planetMap() && !watched && !landmass.length) { fitPlanetView(); return; }
   const anchors = landmass.length ? landmass : watched
@@ -617,32 +783,63 @@ function setObservedPlayersView(smooth = false) {
   cameraFlight = null;
   cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
 }
+let mainLandmassCache = null;
 function mainLandmassTiles() {
   if (!state) return [];
   const globe = planetMap();
   if (globe && !planetReady()) return [];
-  const land = new Map(state.map.tiles
-    .filter(t => t.terrain && t.terrain !== "unknown" && !isWater(t))
-    .map(t => [key(t.pos), t]));
-  const seen = new Set();
-  let main = [];
-  for (const tile of land.values()) {
-    const start = key(tile.pos);
-    if (seen.has(start)) continue;
-    const stack = [tile], component = [];
-    seen.add(start);
-    while (stack.length) {
-      const cur = stack.pop();
-      component.push(cur);
-      const neighborKeys = globe ? PLANET.cells.get(key(cur.pos))?.nbrs || [] :
-        DIRS.map(d => key(worldCanonPos([cur.pos[0] + d[0], cur.pos[1] + d[1]])));
-      for (const k of neighborKeys) {
-        const next = land.get(k);
-        if (next && !seen.has(k)) { seen.add(k); stack.push(next); }
+  const tiles = state.map.tiles, planet = globe ? PLANET : null;
+  const width = state.map.width || 0, height = state.map.height || 0;
+  const isLand = t => !!(t && t.terrain && t.terrain !== "unknown" && !isWater(t));
+  const cached = mainLandmassCache;
+  if (cached && cached.planet === planet && cached.globe === globe &&
+      cached.width === width && cached.height === height && cached.len === tiles.length) {
+    let topologySame = true;
+    const {pos, landMask} = cached;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (!t || t.pos[0] !== pos[i * 2] || t.pos[1] !== pos[i * 2 + 1] ||
+          (isLand(t) ? 1 : 0) !== landMask[i]) {
+        topologySame = false; break;
       }
     }
-    if (component.length > main.length) main = component;
+    if (topologySame) {
+      const out = new Array(cached.mainIdx.length);
+      for (let k = 0; k < cached.mainIdx.length; k++) out[k] = tiles[cached.mainIdx[k]];
+      return out;
+    }
   }
+  const land = new Map(), idxByKey = new Map();
+  const pos = new Int32Array(tiles.length * 2), landMask = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if (!t) continue;
+    pos[i * 2] = t.pos[0]; pos[i * 2 + 1] = t.pos[1];
+    if (!isLand(t)) continue;
+    landMask[i] = 1;
+    const k = key(t.pos);
+    land.set(k, t);
+    idxByKey.set(k, i);
+  }
+  const seen = new Set();
+  let main = [], mainIdx = [];
+  for (const [start] of land) {
+    if (seen.has(start)) continue;
+    const stack = [start], component = [], compIdx = [];
+    seen.add(start);
+    while (stack.length) {
+      const ck = stack.pop(), cur = land.get(ck);
+      component.push(cur);
+      compIdx.push(idxByKey.get(ck));
+      const neighborKeys = globe ? PLANET.cells.get(ck)?.nbrs || [] :
+        DIRS.map(d => key(worldCanonPos([cur.pos[0] + d[0], cur.pos[1] + d[1]])));
+      for (const k of neighborKeys) {
+        if (land.has(k) && !seen.has(k)) { seen.add(k); stack.push(k); }
+      }
+    }
+    if (component.length > main.length) { main = component; mainIdx = compIdx; }
+  }
+  mainLandmassCache = {planet, globe, width, height, len: tiles.length, pos, landMask, mainIdx: Int32Array.from(mainIdx)};
   return main;
 }
 function mainLandmassAnchor() {
@@ -678,4 +875,93 @@ function mainLandmassAnchor() {
     const score = dx * dx + (tile.pos[1] - centerRow) ** 2;
     return !best || score < best.score ? { tile, score } : best;
   }, null).tile;
+}
+
+function portalTrailSegments(path) {
+  const segments = [];
+  let first = 0;
+  for (let i = 1; i <= path.length; i++) {
+    if (i < path.length && hexDistUI(path[i - 1], path[i]) <= 1) continue;
+    if (i - first >= 2) segments.push(path.slice(first, i));
+    first = i;
+  }
+  return segments;
+}
+
+// Gates are public geometry, like a map edge. Terrain and units still come
+// only from the player's own chart. Leave the gaps between disks empty.
+function portalCell(q, r) {
+  for (const zone of state.map.zones) {
+    const x = q - zone.center[0], y = r - zone.center[1];
+    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(x+y)) > zone.radius) continue;
+    if (x*x + x*y + y*y <= (zone.radius - 1)**2) return true;
+    return zone.gates.some(gate => gate.tiles.some(([a, b]) => a === q && b === r));
+  }
+  return false;
+}
+
+// Paint the full threshold on the ground. Keep the numbers upright and
+// outside the playable tiles, even when zoomed out to the whole board.
+const portalBadges = [];
+function drawPortalZones() {
+  portalBadges.length = 0;
+  const zones = state.map.zones;
+  const pitch = cameraTiltProjection();
+  function screen(pos) {
+    const [x, y] = hexXY(...pos);
+    return [MAPW / 2 + x * cam.scale, MAPH / 2 + y * cam.scale * pitch];
+  }
+  const tileSize = S * cam.scale;
+  const badge = Math.min(14, Math.max(8, tileSize * 1.55));
+  cx.save();
+  cx.lineJoin = "round";
+  for (const zone of zones) {
+    for (const gate of zone.gates) {
+      for (const pos of gate.tiles) {
+        const [x, y] = hexXY(...pos);
+        const tile = TMAP.get(key(pos));
+        hexPath(x, y - (tile ? elev(tile) : 0), S * .92);
+        cx.fillStyle = "rgba(30,223,224,.2)"; cx.fill();
+        cx.lineWidth = Math.max(2.6 / cam.scale, S * .16);
+        cx.strokeStyle = "#082c3c"; cx.stroke();
+        cx.lineWidth = Math.max(1.2 / cam.scale, S * .085);
+        cx.strokeStyle = "#6ef9f2"; cx.stroke();
+      }
+    }
+  }
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  zones.forEach((zone, index) => {
+    const [x, y] = screen(zone.center);
+    const span = zone.radius * tileSize;
+    if (x < -2*span - 40 || x > MAPW + 2*span + 40 ||
+        y < -2*span - 40 || y > MAPH + 2*span + 40) return;
+    const [q, r] = zone.center;
+    const [left, top] = screen([q - zone.radius / 2, r - zone.radius]);
+    const title = span > 54 ? "ZONE " + (index + 1) : String(index + 1);
+    cx.font = "700 " + Math.round(badge * 1.23) + "px system-ui, sans-serif";
+    const w = cx.measureText(title).width + 14;
+    cx.beginPath();
+    cx.roundRect(left - 3, top - badge, w, badge * 2, 5);
+    cx.fillStyle = "#101b28"; cx.fill();
+    cx.lineWidth = 1.3; cx.strokeStyle = "#e6ba6a"; cx.stroke();
+    cx.fillStyle = "#ffdf9e"; cx.fillText(title, left - 3 + w / 2, top);
+    for (const gate of zone.gates) {
+      const lane = Math.floor(gate.tiles.length / 2);
+      const [gx, gy] = screen(gate.tiles[lane]);
+      const dx = gx - x, dy = gy - y;
+      const out = (tileSize + badge + 3) / Math.max(1, Math.hypot(dx, dy));
+      const bx = gx + dx * out, by = gy + dy * out;
+      if (bx < -badge || bx > MAPW + badge || by < -badge || by > MAPH + badge) continue;
+      const back = zones[gate.to - 1].gates.find(g => g.to === index + 1);
+      portalBadges.push({x:bx, y:by, radius:badge, dest:back.tiles[lane]});
+      cx.beginPath(); cx.moveTo(gx, gy); cx.lineTo(bx, by);
+      cx.strokeStyle = "#70f7ee"; cx.lineWidth = 1.6; cx.stroke();
+      cx.beginPath(); cx.arc(bx, by, badge, 0, 2 * Math.PI);
+      cx.fillStyle = "#073440"; cx.fill(); cx.stroke();
+      cx.fillStyle = "#eeffff";
+      cx.fillText(String(gate.to), bx, by, badge * 1.6);
+    }
+  });
+  cx.restore();
 }

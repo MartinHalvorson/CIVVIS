@@ -1,9 +1,29 @@
 //! Evaluate a next-turn strike only when a candidate could need it.
 
 use super::*;
+use crate::ai::attack_envelopes::{
+    board_min_road_step_cost, envelope_unit_flags, EnvelopeUnitFlags as ProjectionUnitFlags,
+    ENV_U_AIR as PROJ_U_AIR, ENV_U_COMBAT as PROJ_U_COMBAT, ENV_U_MELEE as PROJ_U_MELEE,
+    ENV_U_RANGED as PROJ_U_RANGED, ENV_U_SEA as PROJ_U_SEA, ENV_U_SIEGE as PROJ_U_SIEGE,
+};
 use crate::ai::IncomingDamage;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
+
+thread_local! {
+    static PROJ_HOSTILE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
+        const { RefCell::new(Vec::new()) };
+    static PROJ_DISK_CANDS_SCRATCH: RefCell<Vec<crate::ai::attack_envelopes::HostileDiskCandidate>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+#[inline]
+fn with_projection_unit_flags<R>(
+    rules: &crate::rules::Rules,
+    f: impl FnOnce(&ProjectionUnitFlags) -> R,
+) -> R {
+    f(envelope_unit_flags(rules))
+}
 
 // The thread-local table and each open frame share these projections. A
 // retained raw Arc is both the first answer and the invalidation key.
@@ -24,7 +44,18 @@ impl Projection {
         })
     }
 
+    #[cfg(test)]
     fn covers(&self, g: &Game, pid: usize, pos: Pos) -> bool {
+        self.covers_with_width(g, pid, pos, None)
+    }
+
+    fn covers_with_width(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        flat_cylinder_width: Option<i32>,
+    ) -> bool {
         if let Some(reach) = self.combined.get() {
             return reach.contains(&pos);
         }
@@ -33,8 +64,19 @@ impl Projection {
         // movement to attack is in that flood. The sight disk also includes
         // the attack range from its farthest tile. See envelope_board_change.
         if let Some((origin, radius)) = self.bounds {
-            if g.wdist_capped(origin, pos, radius) > radius {
+            if radius < 0 {
                 return false;
+            }
+            if radius < i32::MAX {
+                let out_of_range = if let Some(width) = flat_cylinder_width {
+                    (pos.1 - origin.1).abs() > radius
+                        || crate::hex::wdistance(origin, pos, width) > radius
+                } else {
+                    g.wdist_capped(origin, pos, radius) > radius
+                };
+                if out_of_range {
+                    return false;
+                }
             }
         }
         if self.raw.as_ref().is_some_and(|reach| reach.contains(&pos)) {
@@ -62,9 +104,13 @@ impl Projections {
         pid: usize,
         pos: Pos,
     ) -> impl Iterator<Item = u32> + 'a {
-        self.0
-            .iter()
-            .filter_map(move |row| row.covers(g, pid, pos).then_some(row.id))
+        let flat_cylinder_width = (g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
+        self.0.iter().filter_map(move |row| {
+            row.covers_with_width(g, pid, pos, flat_cylinder_width)
+                .then_some(row.id)
+        })
     }
 
     pub(super) fn damage(&self, g: &Game, pid: usize, uid: u32, pos: Pos) -> IncomingDamage {
@@ -83,20 +129,296 @@ impl Projections {
 #[derive(Default)]
 pub(super) struct MovementReachCache {
     table: Option<(Arc<AttackEnvelopes>, Projections)>,
-    enemies: BTreeMap<(usize, u32), Rc<Projection>>,
+    // A locked enemy has no raw row, but can move next turn. Moving one
+    // of our blockers can change its projected strikes without changing
+    // the shared raw table. Only these tables need the board fingerprint.
+    locked_board: Option<u64>,
+    enemies: crate::fast_map::FastMap<(usize, u32), Rc<Projection>>,
 }
 
 impl MovementReachCache {
     pub(super) fn project(&mut self, ai: &BasicAi, g: &Game, pid: usize) -> Projections {
         let source = ai.enemy_attack_envelopes(g, pid);
+        let stamp = OnceCell::new();
+        let board = || *stamp.get_or_init(|| BasicAi::attack_envelope_fingerprint(g, None));
         if let Some((old, table)) = self.table.as_ref() {
-            if Arc::ptr_eq(old, &source) {
+            if Arc::ptr_eq(old, &source) && self.locked_board.is_none_or(|prior| prior == board()) {
                 if ai.envelope_cache_across_own_moves {
                     for row in table.0.iter() {
                         row.complete(g, pid);
                     }
                 }
                 return table.clone();
+            }
+        }
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            let table = Projections(Rc::new(Vec::new()));
+            self.locked_board = None;
+            self.table = Some((source, table.clone()));
+            return table;
+        }
+        if self.enemies.len() > 1024 {
+            self.enemies.clear();
+        }
+        let _memo = g.query_memo();
+        let store = ai
+            .enemy_envelope_cache
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
+        let mut rows = Vec::with_capacity(source.len());
+        // Both rosters are in unit id order. A locked unit can have no raw
+        // reach but still attack on a fresh turn, so walk the whole roster.
+        let mut raw = source.iter().peekable();
+        with_projection_unit_flags(&g.rules, |uflags| {
+            let flags = uflags.flags.as_slice();
+            let mut push_hostile = |id: u32, unit: &crate::game::Unit, f: u8| {
+                while raw.peek().is_some_and(|(other, _)| *other < id) {
+                    raw.next();
+                }
+                let reach = raw
+                    .next_if(|(other, _)| *other == id)
+                    .map(|(_, reach)| reach);
+                if let Some(reach) = reach {
+                    if let Some(hit) = self.enemies.get(&(pid, id)) {
+                        if hit.raw.as_ref().is_some_and(|old| Arc::ptr_eq(old, reach)) {
+                            if ai.envelope_cache_across_own_moves {
+                                hit.complete(g, pid);
+                            }
+                            rows.push(Rc::clone(hit));
+                            return;
+                        }
+                    }
+                }
+                let is_air = (f & PROJ_U_AIR) != 0;
+                if is_air {
+                    if let Some(reach) = reach {
+                        // Air units' strike reach equals `attack_reach(id)`
+                        // verbatim (`battle_planner::strike_reach_reading`).
+                        let bounds = store
+                            .get(&id)
+                            .filter(|entry| Arc::ptr_eq(&entry.reach, reach))
+                            .and_then(|entry| entry.air)
+                            .map(|(_, origin, range)| (origin, range));
+                        let combined = OnceCell::new();
+                        let _ = combined.set(Arc::clone(reach));
+                        let row = Rc::new(Projection {
+                            id,
+                            raw: Some(Arc::clone(reach)),
+                            bounds,
+                            combined,
+                        });
+                        self.enemies.insert((pid, id), Rc::clone(&row));
+                        rows.push(row);
+                        return;
+                    }
+                }
+                let bounds = if let Some(reach) = reach {
+                    store
+                        .get(&id)
+                        .filter(|entry| Arc::ptr_eq(&entry.reach, reach))
+                        .and_then(|entry| entry.sight)
+                } else if !ai.envelope_cache_across_own_moves {
+                    BasicAi::single_unit_reach_bound(g, unit)
+                } else {
+                    None
+                };
+                let row = Rc::new(Projection {
+                    id,
+                    raw: reach.cloned(),
+                    bounds,
+                    combined: OnceCell::new(),
+                });
+                // Preserve the original read time when the evaluator deliberately
+                // shares a snapshot across moves, or there is no trusted bound.
+                if ai.envelope_cache_across_own_moves || bounds.is_none() {
+                    row.complete(g, pid);
+                }
+                if reach.is_some() {
+                    self.enemies.insert((pid, id), Rc::clone(&row));
+                }
+                rows.push(row);
+            };
+            if let Some(mask) = war_mask {
+                if mask.is_power_of_two() {
+                    let owner = mask.trailing_zeros() as usize;
+                    g.units.with_owner_ids(owner, |uids| {
+                        for &uid in uids {
+                            let Some(unit) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & PROJ_U_COMBAT) == 0 {
+                                continue;
+                            }
+                            if uflags.is_stealthy_with_flags(f, unit)
+                                && !g.unit_detected_by(unit, pid)
+                            {
+                                continue;
+                            }
+                            push_hostile(uid, unit, f);
+                        }
+                    });
+                } else {
+                    let mut hostile = PROJ_HOSTILE_UNITS_SCRATCH
+                        .with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    hostile.clear();
+                    let mut m = mask;
+                    while m != 0 {
+                        let owner = m.trailing_zeros() as usize;
+                        m &= m - 1;
+                        g.units.with_owner_ids(owner, |uids| {
+                            for &uid in uids {
+                                let Some(unit) = g.units.get(&uid) else {
+                                    continue;
+                                };
+                                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                                if (f & PROJ_U_COMBAT) != 0 {
+                                    hostile.push((uid, f));
+                                }
+                            }
+                        });
+                    }
+                    hostile.sort_unstable();
+                    for &(uid, f) in &hostile {
+                        let Some(unit) = g.units.get(&uid) else {
+                            continue;
+                        };
+                        if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid)
+                        {
+                            continue;
+                        }
+                        push_hostile(uid, unit, f);
+                    }
+                    hostile.clear();
+                    PROJ_HOSTILE_UNITS_SCRATCH.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if hostile.capacity() > slot.capacity() {
+                            *slot = hostile;
+                        }
+                    });
+                }
+            } else {
+                for unit in g.units.values() {
+                    if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
+                        continue;
+                    }
+                    let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    if (f & PROJ_U_COMBAT) == 0 {
+                        continue;
+                    }
+                    if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
+                        continue;
+                    }
+                    push_hostile(unit.id, unit, f);
+                }
+            }
+        });
+        // Every nonempty raw row has a projection. Any extra rows are
+        // fresh-turn only. Keep deliberate snapshot sharing unchanged.
+        self.locked_board =
+            (!ai.envelope_cache_across_own_moves && rows.len() > source.len()).then(board);
+        let table = Projections(Rc::new(rows));
+        self.table = Some((source, table.clone()));
+        table
+    }
+
+    /// Disk-scoped counterpart to [`Self::project`]: only resolves hostile
+    /// combatants whose upper-bound reach intersects `disk(center, disk_radius)`,
+    /// plus lightweight membership entries for any detected hostile combatant
+    /// standing on `target` (so `MovementRiskFrame::attack_reward` keeps exact
+    /// `includes(enemy.id)` behavior).
+    pub(super) fn project_for_disk(
+        &mut self,
+        ai: &BasicAi,
+        g: &Game,
+        pid: usize,
+        center: Pos,
+        disk_radius: i32,
+        target: Pos,
+    ) -> Projections {
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return Projections(Rc::new(Vec::new()));
+        }
+        let mut cands =
+            PROJ_DISK_CANDS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        let Some(any_stealth) =
+            BasicAi::hostile_disk_candidates(g, pid, center, disk_radius, &mut cands)
+        else {
+            cands.clear();
+            PROJ_DISK_CANDS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if cands.capacity() > slot.capacity() {
+                    *slot = cands;
+                }
+            });
+            return self.project(ai, g, pid);
+        };
+        let append_target_only = |rows: &mut Vec<Rc<Projection>>, uflags: &ProjectionUnitFlags| {
+            let flags = uflags.flags.as_slice();
+            for &id in g.unit_ids_at(target) {
+                if rows.iter().any(|r| r.id == id) {
+                    continue;
+                }
+                let Some(unit) = g.units.get(&id) else {
+                    continue;
+                };
+                if unit.owner == pid || !g.is_at_war(pid, unit.owner) {
+                    continue;
+                }
+                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                if (f & PROJ_U_COMBAT) == 0 {
+                    continue;
+                }
+                if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
+                    continue;
+                }
+                // `radius = -1` rejects every `covers_with_width` tile without
+                // flooding while preserving `includes(id)` and `retain(...)`.
+                rows.push(Rc::new(Projection {
+                    id,
+                    raw: None,
+                    bounds: Some((unit.pos, -1)),
+                    combined: OnceCell::new(),
+                }));
+            }
+        };
+        if cands.is_empty() {
+            PROJ_DISK_CANDS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if cands.capacity() > slot.capacity() {
+                    *slot = cands;
+                }
+            });
+            let mut rows = Vec::new();
+            if !g.unit_ids_at(target).is_empty() {
+                with_projection_unit_flags(&g.rules, |uflags| {
+                    append_target_only(&mut rows, uflags);
+                });
+            }
+            return Projections(Rc::new(rows));
+        }
+
+        let (source, is_full_table) =
+            ai.enemy_attack_envelopes_for_disk_candidates(g, pid, &cands, any_stealth);
+        if is_full_table {
+            if let Some((old, table)) = self.table.as_ref() {
+                if Arc::ptr_eq(old, &source)
+                    && self
+                        .locked_board
+                        .is_none_or(|prior| prior == BasicAi::attack_envelope_fingerprint(g, None))
+                {
+                    cands.clear();
+                    PROJ_DISK_CANDS_SCRATCH.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if cands.capacity() > slot.capacity() {
+                            *slot = cands;
+                        }
+                    });
+                    return table.clone();
+                }
             }
         }
         if self.enemies.len() > 1024 {
@@ -107,65 +429,212 @@ impl MovementReachCache {
             .enemy_envelope_cache
             .lock()
             .unwrap_or_else(|err| err.into_inner());
-        let mut war = crate::ai::WarMemo::new(g, pid);
-        let mut rows = Vec::with_capacity(source.len());
-        // Both rosters are in unit id order. A locked unit can have no raw
-        // reach but still attack on a fresh turn, so walk the whole roster.
+        let mut rows = Vec::with_capacity(cands.len());
         let mut raw = source.iter().peekable();
-        for unit in g.units.values() {
-            if unit.owner == pid || !war.at_war_with(unit.owner) {
-                continue;
-            }
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military"
-                || !(spec.is_melee_capable() || spec.has_ranged_attack())
-                || !g.unit_visible_to(unit.id, pid)
-            {
-                continue;
-            }
-            let id = unit.id;
-            while raw.peek().is_some_and(|(other, _)| *other < id) {
-                raw.next();
-            }
-            let reach = raw
-                .next_if(|(other, _)| *other == id)
-                .map(|(_, reach)| reach);
-            if let Some(reach) = reach {
-                if let Some(hit) = self.enemies.get(&(pid, id)) {
-                    if hit.raw.as_ref().is_some_and(|old| Arc::ptr_eq(old, reach)) {
-                        if ai.envelope_cache_across_own_moves {
-                            hit.complete(g, pid);
+        with_projection_unit_flags(&g.rules, |uflags| {
+            let flags = uflags.flags.as_slice();
+            for cand in &cands {
+                let id = cand.uid;
+                let Some(unit) = g.units.get(&id) else {
+                    continue;
+                };
+                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                if (f & PROJ_U_COMBAT) == 0 {
+                    continue;
+                }
+                if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
+                    continue;
+                }
+                while raw.peek().is_some_and(|(other, _)| *other < id) {
+                    raw.next();
+                }
+                let reach = raw
+                    .next_if(|(other, _)| *other == id)
+                    .map(|(_, reach)| reach);
+                if let Some(reach) = reach {
+                    if let Some(hit) = self.enemies.get(&(pid, id)) {
+                        if hit.raw.as_ref().is_some_and(|old| Arc::ptr_eq(old, reach)) {
+                            rows.push(Rc::clone(hit));
+                            continue;
                         }
-                        rows.push(Rc::clone(hit));
+                    }
+                }
+                if cand.is_air() {
+                    if let Some(reach) = reach {
+                        let combined = OnceCell::new();
+                        let _ = combined.set(Arc::clone(reach));
+                        let row = Rc::new(Projection {
+                            id,
+                            raw: Some(Arc::clone(reach)),
+                            bounds: Some((cand.origin, cand.bound)),
+                            combined,
+                        });
+                        self.enemies.insert((pid, id), Rc::clone(&row));
+                        rows.push(row);
                         continue;
                     }
                 }
+                let bounds = if let Some(reach) = reach {
+                    store
+                        .get(&id)
+                        .filter(|entry| Arc::ptr_eq(&entry.reach, reach))
+                        .and_then(|entry| entry.sight)
+                        .or(Some((cand.origin, cand.bound)))
+                } else {
+                    Some((cand.origin, cand.bound))
+                };
+                let row = Rc::new(Projection {
+                    id,
+                    raw: reach.cloned(),
+                    bounds,
+                    combined: OnceCell::new(),
+                });
+                if reach.is_some() {
+                    self.enemies.insert((pid, id), Rc::clone(&row));
+                }
+                rows.push(row);
             }
-            let bounds = reach.and_then(|reach| {
-                store
-                    .get(&id)
-                    .filter(|entry| Arc::ptr_eq(&entry.reach, reach))
-                    .and_then(|entry| entry.sight)
-            });
-            let row = Rc::new(Projection {
-                id,
-                raw: reach.cloned(),
-                bounds,
-                combined: OnceCell::new(),
-            });
-            // Preserve the original read time when the evaluator deliberately
-            // shares a snapshot across moves, or there is no trusted bound.
-            if ai.envelope_cache_across_own_moves || bounds.is_none() {
-                row.complete(g, pid);
+            if !g.unit_ids_at(target).is_empty() {
+                append_target_only(&mut rows, uflags);
             }
-            if reach.is_some() {
-                self.enemies.insert((pid, id), Rc::clone(&row));
+        });
+        cands.clear();
+        PROJ_DISK_CANDS_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if cands.capacity() > slot.capacity() {
+                *slot = cands;
             }
-            rows.push(row);
+        });
+        Projections(Rc::new(rows))
+    }
+
+    pub(super) fn any_hostile_combatant_can_reach_disk(
+        g: &Game,
+        pid: usize,
+        center: Pos,
+        disk_radius: i32,
+    ) -> Option<bool> {
+        if let Some(cached) =
+            BasicAi::any_hostile_combatant_can_reach_disk_cached(g, pid, center, disk_radius)
+        {
+            return Some(cached);
         }
-        let table = Projections(Rc::new(rows));
-        self.table = Some((source, table.clone()));
-        table
+        if g.map.sphere().is_some() || g.map.topology != crate::world::Topology::Cylinder {
+            return None;
+        }
+        let width = g.map.width;
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return Some(false);
+        }
+        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
+        with_projection_unit_flags(&g.rules, |table| {
+            if !table.strictly_positive_moves_and_costs
+                || table.min_non_road_step_cost <= 0.0
+                || table.min_road_step_cost <= 0.0
+            {
+                return None;
+            }
+            let flags = table.flags.as_slice();
+            let min_non_road = table.min_non_road_step_cost;
+            let min_road = board_min_road_step_cost(g, table);
+            let unit_reaches_disk = |unit: &crate::game::Unit, f: u8| -> bool {
+                if (f & PROJ_U_AIR) != 0 {
+                    let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                    let range = g.unit_attack_range(unit.id);
+                    let bound = range.saturating_add(disk_radius);
+                    range > 0
+                        && (origin.1 - center.1).abs() <= bound
+                        && crate::hex::wdistance(origin, center, width) <= bound
+                } else {
+                    let max_moves = g.unit_max_moves(unit.id);
+                    if max_moves <= 0.0 {
+                        false
+                    } else if !max_moves.is_finite() {
+                        true
+                    } else {
+                        let strike_range = if (f & PROJ_U_RANGED) != 0 {
+                            let r = g.unit_attack_range(unit.id);
+                            if (f & PROJ_U_MELEE) != 0 {
+                                r.max(1)
+                            } else {
+                                r
+                            }
+                        } else {
+                            1
+                        };
+                        if strike_range <= 0 {
+                            false
+                        } else {
+                            let max_steps = if (f & PROJ_U_SIEGE) != 0
+                                && (f & PROJ_U_MELEE) == 0
+                                && !g.siege_may_attack_after_moving(unit)
+                            {
+                                0
+                            } else {
+                                let min_step = if (f & PROJ_U_SEA) != 0 {
+                                    min_non_road
+                                } else {
+                                    min_road
+                                };
+                                if min_step >= min_non_road {
+                                    ((max_moves / min_step) + 1e-9).floor() as i32
+                                } else {
+                                    let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
+                                    if start_road == 0 {
+                                        if max_moves <= min_non_road {
+                                            0
+                                        } else {
+                                            1 + (((max_moves - min_non_road) / min_step) + 1e-9)
+                                                .floor()
+                                                as i32
+                                        }
+                                    } else {
+                                        ((max_moves / min_step) + 1e-9).floor() as i32
+                                    }
+                                }
+                            };
+                            let bound = max_steps
+                                .saturating_add(strike_range)
+                                .saturating_add(disk_radius);
+                            (unit.pos.1 - center.1).abs() <= bound
+                                && crate::hex::wdistance(unit.pos, center, width) <= bound
+                        }
+                    }
+                }
+            };
+            if let Some(mut mask) = war_mask {
+                let mut found = false;
+                while mask != 0 && !found {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    g.units.with_owner_ids(owner, |uids| {
+                        for &uid in uids {
+                            let Some(unit) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & PROJ_U_COMBAT) != 0 && unit_reaches_disk(unit, f) {
+                                found = true;
+                                break;
+                            }
+                        }
+                    });
+                }
+                Some(found)
+            } else {
+                for unit in g.units.values() {
+                    if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
+                        continue;
+                    }
+                    let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    if (f & PROJ_U_COMBAT) != 0 && unit_reaches_disk(unit, f) {
+                        return Some(true);
+                    }
+                }
+                Some(false)
+            }
+        })
     }
 }
 

@@ -89,11 +89,23 @@ impl BasicAi {
 
     /// How many tiles of this empire a per-tile pantheon effect would be paid
     /// on. Zero for an effect that is not paid per tile.
+    ///
+    /// Every one of these is a plot yield (`EFFECT_ADJUST_PLOT_YIELD`), paid
+    /// only while a citizen works the plot, and citizens work three rings
+    /// however far the borders reach. A plot in ring four or five counts for
+    /// nothing.
     fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
+        let workable_plots = || {
+            g.player_city_ids(pid).into_iter().flat_map(move |cid| {
+                let city = &g.cities[&cid];
+                city.owned_tiles.iter().copied().filter(move |&position| {
+                    g.wdist_capped(city.pos, position, crate::game::CITY_WORK_RANGE)
+                        <= crate::game::CITY_WORK_RANGE
+                })
+            })
+        };
         let worked_by = |improvement: &str, classes: &[&str]| -> f64 {
-            g.player_city_ids(pid)
-                .into_iter()
-                .flat_map(|cid| g.cities[&cid].owned_tiles.clone())
+            workable_plots()
                 .filter(|position| {
                     g.map.get(*position).is_some_and(|tile| {
                         !tile.pillaged
@@ -109,9 +121,7 @@ impl BasicAi {
                 .count() as f64
         };
         let any_improved = |classes: &[&str]| -> f64 {
-            g.player_city_ids(pid)
-                .into_iter()
-                .flat_map(|cid| g.cities[&cid].owned_tiles.clone())
+            workable_plots()
                 .filter(|position| {
                     g.map.get(*position).is_some_and(|tile| {
                         !tile.pillaged
@@ -130,9 +140,7 @@ impl BasicAi {
         // one `MODIFIER_CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD` each over a plot
         // test, so one closure answers all three.
         let owned_plots = |test: &dyn Fn(&crate::world::Tile, Pos) -> bool| -> f64 {
-            g.player_city_ids(pid)
-                .into_iter()
-                .flat_map(|cid| g.cities[&cid].owned_tiles.clone())
+            workable_plots()
                 .filter(|position| {
                     g.map
                         .get(*position)
@@ -169,8 +177,8 @@ impl BasicAi {
             // ⚠ The three Holy Site adjacency pantheons — Desert Folklore,
             // Dance of the Aurora, Sacred Path — are deliberately NOT priced
             // here, and the reason is the shape of this function rather than
-            // laziness. Everything above is paid on every qualifying tile the
-            // empire owns, so counting them IS the payout. An adjacency is paid
+            // laziness. Everything above is paid on every qualifying plot a
+            // citizen can work, so counting them IS the payout. An adjacency is paid
             // on at most the six plots around one district, so multiplying the
             // amount by "desert tiles owned" would price Desert Folklore at ten
             // times what it can ever pay on a desert start, which is exactly
@@ -406,6 +414,12 @@ impl BasicAi {
                     pantheons.push(belief.to_string());
                 }
             }
+            if self.fertility_rites_last {
+                if let Some(at) = pantheons.iter().position(|b| b == "fertility_rites") {
+                    let last = pantheons.remove(at);
+                    pantheons.push(last);
+                }
+            }
             // The shipped order is a prior, not an answer: it still decides
             // between candidates the land is silent about, so an empire with
             // nothing to work chooses exactly what it chose before. See
@@ -596,13 +610,17 @@ impl BasicAi {
         if !threshold_reached {
             return 0;
         }
-        let mut recruits: Vec<Action> = g.legal_great_person_recruit_actions(pid);
+        let mut keyed: Vec<(String, Action)> = g
+            .legal_great_person_recruit_actions(pid)
+            .into_iter()
+            .map(|action| (format!("{action:?}"), action))
+            .collect();
         // Determinism matters for same-seed evaluation. The rules map order is
         // stable today, but make the intended order explicit at this boundary.
-        recruits.sort_by_shared(|left, right| format!("{left:?}").cmp(&format!("{right:?}")));
-        recruits
+        keyed.sort_by_shared(|left, right| left.0.cmp(&right.0));
+        keyed
             .into_iter()
-            .filter(|action| g.apply(pid, action).is_ok())
+            .filter(|(_, action)| g.apply(pid, action).is_ok())
             .count()
     }
 
@@ -615,30 +633,17 @@ impl BasicAi {
     /// recovering — it just is not the MOST urgent one if something else is
     /// visibly bleeding out faster.
     ///
-    /// Returns `None` when the flag is off, so a frozen controller keeps the old
-    /// level-only behaviour exactly.
+    /// The level threshold alone: the rate-ranked reading (`loyalty-rate-alarm`)
+    /// was removed on 2026-12-18 after it lost in the tournament.
     pub(crate) fn loyalty_emergency(&self, g: &Game, cid: u32) -> Option<f64> {
         let city = g.cities.get(&cid)?;
-        if !self.loyalty_rate_alarm {
-            // Frozen behaviour: the level threshold alone, exactly as before.
-            return (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(city.loyalty);
-        }
-        let rate = g.city_loyalty_per_turn(city);
-        if rate < -f64::EPSILON {
-            // Turns of headroom left at the current rate.
-            return Some((city.loyalty / -rate).max(0.0));
-        }
-        // Stable or recovering: only the old level threshold still flags it, and
-        // it ranks behind anything actually falling.
-        (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(f64::MAX / 2.0)
+        (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(city.loyalty)
     }
 
     /// The turns a spared Governor's runway is measured against: the turns
     /// until `cid` flips.
     ///
-    /// [`Self::loyalty_emergency`] returns turns only while
-    /// `loyalty_rate_alarm` is on. The live tourney withholds that gene, and
-    /// then it returns the Loyalty LEVEL, so `culture-keeps-pingala-home`'s
+    /// [`Self::loyalty_emergency`] returns the Loyalty LEVEL, so `culture-keeps-pingala-home`'s
     /// runway of about eight Online turns read as "leave below 8 Loyalty":
     /// Pingala reached Mediolanum at 6.6 Loyalty (t43, flipped t49) and
     /// Damascus at 4.5 (t62, flipped t64), each bleeding 6-11 a turn for
@@ -710,13 +715,9 @@ impl BasicAi {
             .player_city_ids(pid)
             .into_iter()
             .filter(|city| !g.players[pid].governors.contains(city))
-            .filter(|city| self.loyalty_emergency(g, *city).is_some())
-            .min_by(|left, right| {
-                self.loyalty_emergency(g, *left)
-                    .unwrap_or(f64::MAX)
-                    .total_cmp(&self.loyalty_emergency(g, *right).unwrap_or(f64::MAX))
-                    .then(left.cmp(right))
-            });
+            .filter_map(|city| self.loyalty_emergency(g, city).map(|emerg| (emerg, city)))
+            .min_by(|(le, lc), (re, rc)| le.total_cmp(re).then(lc.cmp(rc)))
+            .map(|(_, city)| city);
         let Some(target) = target else { return false };
         let target_loyalty = g.cities[&target].loyalty;
         // `victor_first_for_a_short_runway`: a city that flips before an
@@ -725,14 +726,14 @@ impl BasicAi {
             && self
                 .loyalty_emergency(g, target)
                 .is_some_and(|turns| turns < VICTOR_SHORT_RUNWAY_TURNS);
-        let mut eligible: Vec<_> = g
+        let eligible: Vec<_> = g
             .legal_governor_reassign_actions(pid, Some(target))
             .into_iter()
             .filter_map(|action| {
                 let Action::ReassignGovernor { governor, city } = &action else {
                     return None;
                 };
-                if *city != target || !self.capital_governor_may_depart(g, pid, governor) {
+                if *city != target {
                     return None;
                 }
                 let state = &g.players[pid].governor_roster[governor];
@@ -775,23 +776,6 @@ impl BasicAi {
                 ))
             })
             .collect();
-        // `curator-sits-with-the-works`: a Pingala holding Curator goes only
-        // when no other Governor can. Off, every eligible Governor stays.
-        if self.curator_keeps_his_seat {
-            let curator = |governor: &Name| {
-                *governor == "pingala"
-                    && g.players[pid]
-                        .governor_roster
-                        .get("pingala")
-                        .is_some_and(|state| state.promotions.contains("curator"))
-            };
-            if eligible
-                .iter()
-                .any(|(_, _, _, governor, _)| !curator(&governor.0))
-            {
-                eligible.retain(|(_, _, _, governor, _)| !curator(&governor.0));
-            }
-        }
         let action = eligible
             .into_iter()
             .max_by(|left, right| {

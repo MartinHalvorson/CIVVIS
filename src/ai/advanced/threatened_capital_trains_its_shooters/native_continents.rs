@@ -15,8 +15,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(u32, Item)> {
-        if self.threatened_capital_trains_its_shooters
-            || pid != MIRRORED_SEAT
+        if pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
             || g.is_arena()
             || g.difficulty != "deity"
@@ -66,9 +65,7 @@ impl AdvancedAi {
             }
             let other = &g.players[unit.owner];
             if !other.alive
-                || other.is_minor
-                || other.is_barbarian
-                || other.is_free_city
+                || !other.is_major()
                 || !g.is_at_war(pid, unit.owner)
                 || unit.hp < 40
                 || !g.host_observed.contains(&unit.pos)

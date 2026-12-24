@@ -24,6 +24,36 @@ fn board() -> (Game, u32, u32) {
     (g, enemy, ours)
 }
 
+/// Two planners may miss the outer key on the same change. The second
+/// sees a warmed enemy store and no delta, but may only reuse the table
+/// built for that store, never one it read before the first miss.
+#[test]
+fn parallel_planners_reuse_only_the_table_for_their_board() {
+    let (war, enemy, _) = board();
+    let ai = BasicAi::new();
+    let mut peace = war.clone();
+    peace.at_war.clear();
+    let expected = EnvelopeReach::from_tiles(war.attack_reach(enemy));
+    assert!(ai.enemy_attack_envelopes(&peace, 0).is_empty());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            let (planner, war, peace) = (ai.clone(), war.clone(), peace.clone());
+            let expected = &expected;
+            scope.spawn(move || {
+                for _ in 0..128 {
+                    let table = planner.enemy_attack_envelopes(&war, 0);
+                    let (_, reach) = table
+                        .iter()
+                        .find(|(id, _)| *id == enemy)
+                        .expect("the peace table must not leak into a wartime branch");
+                    assert_eq!(reach.as_ref(), expected);
+                    assert!(planner.enemy_attack_envelopes(&peace, 0).is_empty());
+                }
+            });
+        }
+    });
+}
+
 /// The outer table is handed back whole on a key hit, so its key moves with
 /// every input the per-enemy delta and stamp track.
 #[test]
@@ -162,4 +192,184 @@ fn a_local_change_invalidates_an_unread_entry_before_it_returns() {
     g.remove_unit(enemy);
     ai.enemy_attack_envelopes(&g, 1);
     assert!(!ai.enemy_envelope_cache.lock().unwrap().contains_key(&enemy));
+}
+
+/// ★★★ What an envelope keeps itself by must hold every unit that can change
+/// it. On a board several turns into a native game, take each hostile unit and
+/// every other unit within six tiles that stands outside its sensitive tiles:
+/// with that unit gone the hostile's reach must be what it was. One ring past
+/// the flood was not enough. A unit two tiles beyond it stopped the hostile with
+/// its zone of control on the tile between, and when it walked away the kept
+/// envelope stayed short (`CIVVIS_ENVELOPE_AUDIT`, barbarian Scouts and
+/// Warriors on 6 Deity games from turn 2).
+#[test]
+fn no_unit_outside_the_sensitive_tiles_changes_a_reach() {
+    use crate::ai::run_game;
+    use crate::game::GameOptions;
+    let mut checked = 0;
+    for seed in [
+        3_770_101, 3_770_102, 3_770_103, 3_770_104, 3_770_105, 3_770_106,
+    ] {
+        let mut g = Game::new_with(GameOptions {
+            speed: "online".to_string(),
+            ..GameOptions::new(4, 44, 28, seed, 40, 3)
+        });
+        let mut ais: Vec<crate::ai::advanced::AdvancedAi> = (0..g.players.len())
+            .map(|_| crate::ai::advanced::AdvancedAi::new())
+            .collect();
+        run_game(&mut g, &mut ais);
+        let hostiles: Vec<u32> = g.units.keys().copied().collect();
+        for uid in hostiles {
+            let reach = g.attack_reach(uid);
+            if reach.is_empty() {
+                continue;
+            }
+            let unit = g.units[&uid].clone();
+            let flood = g.cached_attack_reach_from_flood((g.turn, 0), uid);
+            let sensitive = BasicAi::envelope_sensitive_tiles(&g, &unit, flood.flood());
+            let others: Vec<u32> = g
+                .units
+                .values()
+                .filter(|other| {
+                    other.id != uid
+                        && g.wdist(other.pos, unit.pos) <= 6
+                        && !sensitive.contains(&other.pos)
+                })
+                .map(|other| other.id)
+                .collect();
+            for other in others {
+                let mut without = g.clone();
+                without.remove_unit(other);
+                checked += 1;
+                assert_eq!(
+                    without.attack_reach(uid),
+                    reach,
+                    "seed {seed}: unit {other} outside the sensitive tiles of {uid} changed its reach"
+                );
+            }
+        }
+    }
+    assert!(checked > 0, "the boards must hold units to remove");
+}
+
+/// ★ An enemy's reach reads what its owner knows: with Cartography a Galley
+/// enters the Ocean beside it. A kept envelope must not be handed to a board
+/// on which its owner knows something else. A fog-honest decision view shows
+/// a rival without the technology the board it came from gives it, over the
+/// same tiles and units, so nothing the envelope keeps itself by moves
+/// (`CIVVIS_DANGER_FIELD_AUDIT`: a city-state Spearman kept four tiles past
+/// the coast on a view that gave its owner no technology, 8-player Deity
+/// small continents, turn 126).
+#[test]
+fn an_envelope_is_kept_only_while_its_owner_knows_the_same() {
+    let (mut g, enemy, ours) = board();
+    let centre = g.units[&enemy].pos;
+    let far = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| g.wdist(*pos, centre) >= 8)
+        .unwrap();
+    g.relocate(ours, far);
+    let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in positions {
+        let d = g.wdist(pos, centre);
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        if d <= 1 {
+            tile.terrain = crate::name!("coast");
+        } else if d <= 4 {
+            tile.terrain = crate::name!("ocean");
+        }
+    }
+    g.remove_unit(enemy);
+    let galley = g.spawn_test_unit("galley", 1, centre);
+    let reach_on = |ai: &BasicAi, g: &Game| {
+        ai.enemy_attack_envelopes(g, 0)
+            .iter()
+            .find(|(id, _)| *id == galley)
+            .map(|(_, reach)| std::sync::Arc::clone(reach))
+            .expect("the galley is in the table")
+    };
+    let mut sailing = g.clone();
+    sailing.players[1].techs.insert(crate::name!("cartography"));
+    let coastal = EnvelopeReach::from_tiles(g.attack_reach(galley));
+    let oceanic = EnvelopeReach::from_tiles(sailing.attack_reach(galley));
+    assert_ne!(
+        coastal, oceanic,
+        "fixture: Cartography takes the Galley out"
+    );
+
+    let ai = BasicAi::new();
+    assert_eq!(*reach_on(&ai, &sailing), oceanic);
+    assert_eq!(
+        *reach_on(&ai, &g),
+        coastal,
+        "a board whose rival lacks Cartography gets its own reach"
+    );
+    assert_eq!(*reach_on(&ai, &sailing), oceanic);
+}
+
+/// A globe is what civvis.ai plays on, and asked for one tile it is given
+/// only the enemies near enough to matter. They are the ones the whole table
+/// names for that tile, with the same reach, wherever on the globe it is:
+/// beside a corner of five neighbours, along a road, or out of sight.
+#[test]
+fn a_globes_tile_is_given_every_enemy_the_whole_table_names() {
+    let (mut g, _, _) = board();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map = crate::world::WorldMap::globe(6);
+    let all: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    let corners: Vec<Pos> = all
+        .iter()
+        .copied()
+        .filter(|pos| g.nbrs(*pos).into_iter().count() == 5)
+        .collect();
+    for (at, tile) in g.map.tiles.values_mut().enumerate() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.owner_city = None;
+        tile.road = u8::from(at % 3 != 0);
+    }
+    for (kind, pos) in [
+        ("warrior", corners[0]),
+        ("horseman", corners[7]),
+        ("archer", all[all.len() / 2]),
+        ("catapult", all[all.len() / 3]),
+        ("bomber", all[all.len() / 5]),
+    ] {
+        g.spawn_test_unit(kind, 1, pos);
+    }
+    let whole = BasicAi::new().enemy_attack_envelopes(&g, 0);
+    assert!(whole.len() >= 4, "the enemies can strike: {}", whole.len());
+    let mut struck = 0;
+    for &tile in &all {
+        let expected: Vec<_> = whole
+            .iter()
+            .filter(|(_, reach)| reach.contains(&tile))
+            .cloned()
+            .collect();
+        let ai = BasicAi::new();
+        assert_eq!(*ai.enemy_attack_envelopes_for_tile(&g, 0, tile), expected);
+        for radius in [0, 2] {
+            let mut near = Vec::new();
+            BasicAi::hostile_disk_candidates(&g, 0, tile, radius, &mut near)
+                .expect("a globe is measured");
+            for (uid, reach) in whole.iter() {
+                if reach.iter().any(|pos| g.wdist(*pos, tile) <= radius) {
+                    assert!(near.iter().any(|candidate| candidate.uid == *uid));
+                }
+            }
+            assert!(near.windows(2).all(|pair| pair[0].uid < pair[1].uid));
+        }
+        struck += usize::from(!expected.is_empty());
+    }
+    assert!(
+        struck > 0 && struck < all.len(),
+        "{struck} of {}",
+        all.len()
+    );
 }

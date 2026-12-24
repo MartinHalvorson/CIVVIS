@@ -69,6 +69,57 @@ use crate::Pos;
 /// the same as `culture-road-builds-its-triggers`' Farm.
 pub(super) const SCIENCE_ROAD_IMPROVEMENT_PREMIUM: f64 = 20.0;
 
+#[derive(Clone, Copy)]
+enum BuilderBoostTrigger {
+    Improvement(Name),
+    ImprovementOnResource(Name),
+    ImproveResource(Name),
+}
+
+struct ScienceRoadBoostEntry {
+    tech: Name,
+    trigger: BuilderBoostTrigger,
+}
+
+struct ScienceRoadBoostCache {
+    builder_entries: Box<[ScienceRoadBoostEntry]>,
+}
+
+impl ScienceRoadBoostCache {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let mut builder_entries = Vec::new();
+        for (&tech, spec) in &rules.techs {
+            let Some(boost) = spec.boost.as_ref() else {
+                continue;
+            };
+            let trigger = if let Some(named) = boost.trigger.strip_prefix("improvement:") {
+                BuilderBoostTrigger::Improvement(Name::new(named))
+            } else if let Some(named) = boost.trigger.strip_prefix("improvement_on_resource:") {
+                BuilderBoostTrigger::ImprovementOnResource(Name::new(named))
+            } else if let Some(wanted) = boost.trigger.strip_prefix("improve_resource:") {
+                BuilderBoostTrigger::ImproveResource(Name::new(wanted))
+            } else {
+                continue;
+            };
+            builder_entries.push(ScienceRoadBoostEntry { tech, trigger });
+        }
+        Self {
+            builder_entries: builder_entries.into_boxed_slice(),
+        }
+    }
+}
+
+#[inline]
+fn with_science_road_boost_cache<R>(
+    rules: &crate::rules::Rules,
+    f: impl FnOnce(Option<&ScienceRoadBoostCache>) -> R,
+) -> R {
+    let cache = rules
+        .science_road_boost_cache
+        .get_or_init(|| ScienceRoadBoostCache::build(rules));
+    f(Some(cache))
+}
+
 impl AdvancedAi {
     /// On, an active Science target, the lane still open, Rocketry unknown.
     pub(super) fn science_road_builds_active(&self, g: &Game, pid: usize) -> bool {
@@ -127,22 +178,66 @@ impl AdvancedAi {
         if !self.science_road_builds_active(g, pid) {
             return 0.0;
         }
-        let resource = tile.resource.as_deref();
-        let short = self
-            .science_road_build_shortfall(g, pid, |trigger| {
-                if let Some(named) = trigger.strip_prefix("improvement:") {
-                    named == improvement
-                } else if let Some(named) = trigger.strip_prefix("improvement_on_resource:") {
-                    named == improvement && resource.is_some()
-                } else if let Some(wanted) = trigger.strip_prefix("improve_resource:") {
-                    resource == Some(wanted) && Self::improvement_connects(g, improvement, wanted)
-                } else {
-                    false
+        let resource = tile.resource;
+        let resource_str = resource.map(Name::as_str);
+        let imp_name = Name::new(improvement);
+        let short = with_science_road_boost_cache(&g.rules, |cache| {
+            let mut max_short: Option<i64> = None;
+            if let Some(cache) = cache {
+                for entry in &cache.builder_entries {
+                    let matched = match entry.trigger {
+                        BuilderBoostTrigger::Improvement(named) => named == imp_name,
+                        BuilderBoostTrigger::ImprovementOnResource(named) => {
+                            named == imp_name && resource.is_some()
+                        }
+                        BuilderBoostTrigger::ImproveResource(wanted) => {
+                            resource == Some(wanted)
+                                && Self::improvement_connects(g, improvement, wanted.as_str())
+                        }
+                    };
+                    if !matched || !self.science_road_tech_near(g, pid, entry.tech.as_str()) {
+                        continue;
+                    }
+                    let Some(boost) = g
+                        .rules
+                        .techs
+                        .get_interned(entry.tech)
+                        .and_then(|spec| spec.boost.as_ref())
+                    else {
+                        continue;
+                    };
+                    let (have, need) = g.boost_progress(pid, boost);
+                    if let Some(short) = Game::boost_shortfall(have, need) {
+                        max_short = Some(max_short.map_or(short, |prev| prev.max(short)));
+                    }
                 }
-            })
-            .into_iter()
-            .map(|(_, _, short)| short)
-            .max();
+            } else {
+                for (tech, spec) in &g.rules.techs {
+                    let Some(boost) = spec.boost.as_ref() else {
+                        continue;
+                    };
+                    let trigger = boost.trigger.as_str();
+                    let matched = if let Some(named) = trigger.strip_prefix("improvement:") {
+                        named == improvement
+                    } else if let Some(named) = trigger.strip_prefix("improvement_on_resource:") {
+                        named == improvement && resource_str.is_some()
+                    } else if let Some(wanted) = trigger.strip_prefix("improve_resource:") {
+                        resource_str == Some(wanted)
+                            && Self::improvement_connects(g, improvement, wanted)
+                    } else {
+                        false
+                    };
+                    if !matched || !self.science_road_tech_near(g, pid, tech.as_str()) {
+                        continue;
+                    }
+                    let (have, need) = g.boost_progress(pid, boost);
+                    if let Some(short) = Game::boost_shortfall(have, need) {
+                        max_short = Some(max_short.map_or(short, |prev| prev.max(short)));
+                    }
+                }
+            }
+            max_short
+        });
         let Some(short) = short else {
             return 0.0;
         };

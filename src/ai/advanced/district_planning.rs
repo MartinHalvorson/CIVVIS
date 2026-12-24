@@ -37,6 +37,7 @@
 //! Off, every touched path is unchanged.
 
 use super::{AdvancedAi, EmpireCounts, GrandStrategy, StrategicPlan, VictoryTarget};
+use crate::ai::BasicAi;
 use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;
@@ -227,6 +228,12 @@ impl AdvancedAi {
             if Self::compounding_district(g, district) {
                 continue;
             }
+            // `encampment-seals-the-pass`: an Encampment sited on a frontier
+            // pass keeps its gate tile rather than moving to a clean non-pass
+            // plot.
+            if self.encampment_seal_bonus(g, pid, g.district_family(district).as_str(), pos) > 0.0 {
+                continue;
+            }
             let slack = RESITE_ADJACENCY_SLACK;
             // Undo the placement on the board, then read the clean sites
             // with the foundation gone.
@@ -255,9 +262,14 @@ impl AdvancedAi {
                 })
                 .filter(|(_, value)| *value >= here - slack)
                 .filter(|(site, _)| Self::keeps_the_coast_credit(g, pid, district, pos, *site))
+                .filter(|(site, _)| Self::keeps_dry_ground(g, cid, pos, *site))
                 .max_by(|left, right| {
                     left.1
                         .total_cmp(&right.1)
+                        .then_with(|| {
+                            Self::site_lowland_risk(g, right.0)
+                                .cmp(&Self::site_lowland_risk(g, left.0))
+                        })
                         .then_with(|| right.0.cmp(&left.0))
                 });
             let moved = clean.is_some_and(|(site, _)| {
@@ -291,7 +303,10 @@ impl AdvancedAi {
 
     /// Break an exact tie on the final native order. Chengdu (060847Z,
     /// turn 79) placed a +4 Campus on a worked 1 Food / 5 Production mill
-    /// despite an unused +4 offer. Deciding here keeps the planner's queue,
+    /// despite an unused +4 offer. A Campus can also replace a strong
+    /// worked plot before its first Builder arrives. At turn 27 in
+    /// civvis-t12-20261220T105534Z the +2 Campus covered a worked 2 Food,
+    /// 2 Production forested hill. Deciding here keeps the planner's queue,
     /// other cities' production previews and the original board intact.
     pub fn native_worked_improvement_site(
         &self,
@@ -319,7 +334,7 @@ impl AdvancedAi {
         };
         if city.owner != pid
             || tile.owner_city != Some(cid)
-            || tile.improvement.is_none()
+            || (tile.improvement.is_none() && district != "campus")
             || tile.pillaged
             || !worked.contains(&from)
             || g.civ_district_variant(pid, district.as_str()) != district
@@ -339,7 +354,7 @@ impl AdvancedAi {
             return None;
         }
 
-        // Require a stronger plot than an ordinary three-yield improvement.
+        // Keep the same yield floor for worked ground with or without an improvement.
         let old = g.workable_tile_yields(from);
         if old.food + old.production < 4.0 {
             return None;
@@ -360,6 +375,11 @@ impl AdvancedAi {
                     || tile.coastal_lowland != 0
                     || tile.flooded
                     || tile.submerged
+                    // Do not undo the opening planner's volcano avoidance
+                    // when choosing the final host order.
+                    || (district == "campus"
+                        && g.disaster_intensity() > 0
+                        && BasicAi::exposed_to_eruption(g, site))
                     || !available(site)
                 {
                     return None;
@@ -410,13 +430,47 @@ impl AdvancedAi {
         true
     }
 
+    /// `districts-price-the-improvement`: flood-exposure rank of a tile
+    /// (0 dry, 1 = 3m lowland, 2 = 2m lowland, 3 = 1m lowland, 4 flooded,
+    /// 5 submerged).
+    pub(super) fn site_lowland_risk(g: &Game, pos: Pos) -> u8 {
+        let Some(tile) = g.map.get(pos) else {
+            return 0;
+        };
+        if tile.submerged {
+            5
+        } else if tile.flooded {
+            4
+        } else if tile.coastal_lowland > 0 {
+            4u8.saturating_sub(tile.coastal_lowland.min(3))
+        } else {
+            0
+        }
+    }
+
+    /// `districts-price-the-improvement`: never re-site a fresh district from
+    /// dry ground onto floodable coastal lowland (or to a worse flood band)
+    /// while the city has no unpillaged Flood Barrier. In live Deity Science
+    /// `civvis-t12-20261213T231830Z` (t140), `spaceport-above-the-sea` placed
+    /// Tbilisi's Spaceport on dry inland `(52, 24)`, then
+    /// `resite_bulldozing_districts` moved it off a Mahavihara onto 2m coastal
+    /// lowland `(52, 27)` despite an equally clean dry plot `(53, 27)`; the
+    /// completed Spaceport submerged at t170 right after Moon Landing.
+    pub(super) fn keeps_dry_ground(g: &Game, cid: u32, from: Pos, to: Pos) -> bool {
+        let barrier = crate::name!("flood_barrier");
+        if g.cities.get(&cid).is_some_and(|city| {
+            city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier)
+        }) {
+            return true;
+        }
+        Self::site_lowland_risk(g, to) <= Self::site_lowland_risk(g, from)
+    }
+
     /// `districts-price-the-improvement`, interim guard for Indonesia's Great
     /// Nusantara (+1 Campus, Holy Site, Industrial Zone and Theater adjacency
-    /// per two adjacent Coast or Lake tiles on the host). The model's
-    /// adjacency does not carry that term until `nusantara-reads-the-coast`
-    /// adds it, so a re-site never moves one of those districts to a plot
-    /// with fewer Coast/Lake pairs than the one it leaves. Every other seat
-    /// and district passes.
+    /// per two adjacent Coast or Lake tiles on the host). A re-site never
+    /// moves one of those districts to a plot with fewer Coast/Lake pairs
+    /// than the one it leaves. Every other seat and district passes.
     pub(super) fn keeps_the_coast_credit(
         g: &Game,
         pid: usize,
@@ -589,8 +643,6 @@ impl AdvancedAi {
             }),
             None,
         ));
-        // `nusantara-reads-the-coast`: see `Game::nusantara_site_term`.
-        yields.add(g.nusantara_site_term(district, pos));
         yields
     }
 
@@ -630,10 +682,15 @@ impl AdvancedAi {
     /// Every Industrial Zone position that can still benefit from a support
     /// district or Hansa Commercial Hub partner: a standing/started Zone plus
     /// the fresh legal candidates.
-    fn industrial_zone_positions(g: &Game, pid: usize, cid: u32) -> Vec<Pos> {
+    fn industrial_zone_positions(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        variant: Name,
+        purchasable_ring3: &[(Pos, f64)],
+    ) -> Vec<Pos> {
         let city = &g.cities[&cid];
         let industrial_zone = crate::name!("industrial_zone");
-        let variant = g.civ_district_variant(pid, "industrial_zone");
         let mut positions: Vec<Pos> = city
             .districts
             .iter()
@@ -659,10 +716,12 @@ impl AdvancedAi {
             // an owned support or Hansa partner. Include only plots the engine
             // would sell and whose physical placement rule accepts, so a
             // support never chases fog or somebody else's land.
-            positions.extend(g.wdisk(city.pos, 3).into_iter().filter(|pos| {
-                g.plot_purchase_cost(pid, cid, *pos).is_some()
-                    && g.plot_fits_placement(pid, variant, *pos, city.pos)
-            }));
+            positions.extend(
+                purchasable_ring3
+                    .iter()
+                    .map(|&(pos, _)| pos)
+                    .filter(|pos| g.plot_fits_placement(pid, variant, *pos, city.pos)),
+            );
         }
         positions.sort();
         positions.dedup();
@@ -676,39 +735,97 @@ impl AdvancedAi {
     /// the cluster the plan needs to construct. A support with no positive
     /// marginal effect is not admitted at all, which prevents random
     /// zero-yield Aqueducts and Dams from becoming fake development goals.
-    fn industrial_support_value(
+    #[allow(clippy::too_many_arguments)]
+    fn industrial_support_value_in_place(
         &self,
-        g: &Game,
+        board: &mut Game,
         pid: usize,
         cid: u32,
         plan: &StrategicPlan,
+        iz_variant: Name,
+        iz_before: &[(Pos, f64)],
         support: Name,
         pos: Pos,
     ) -> f64 {
-        let variant = g.civ_district_variant(pid, "industrial_zone");
-        let positions = Self::industrial_zone_positions(g, pid, cid);
-        let mut after = g.speculative_clone();
-        Self::reserve_plan_foundation(&mut after, pid, cid, pos, support);
-        positions
-            .into_iter()
-            // The support itself may also have been an otherwise legal IZ
-            // tile. Once it becomes an Aqueduct/Dam/Canal/Commercial Hub it
-            // is no longer a candidate for the Zone it supports.
-            .filter(|zone| *zone != pos)
-            .map(|zone| {
-                let before = self.yield_value(
-                    Self::projected_district_yields(g, variant, zone),
-                    plan.strategy,
-                );
-                let after = self.yield_value(
-                    Self::projected_district_yields(&after, variant, zone),
-                    plan.strategy,
-                );
-                (after - before).max(0.0)
-            })
-            .max_by(f64::total_cmp)
-            .unwrap_or(0.0)
-            * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
+        // District adjacency only inspects direct hex neighbors (distance 1),
+        // so placing a support foundation at `pos` cannot change any zone
+        // farther away.
+        let mut adjacent_zones = [((0, 0), 0.0_f64); 6];
+        let mut adj_len = 0usize;
+        for &(zone, before) in iz_before {
+            if zone != pos && board.wdist(pos, zone) == 1 {
+                adjacent_zones[adj_len] = (zone, before);
+                adj_len += 1;
+            }
+        }
+        if adj_len == 0 {
+            return 0.0;
+        }
+        let preserve_feature =
+            board.players[pid].civ == "Vietnam" && board.rules.districts[support].specialty;
+        let pushed_owned = {
+            let city = board.cities.get_mut(&cid).expect("a planned city exists");
+            if !city.owned_tiles.contains(&pos) {
+                city.owned_tiles.push(pos);
+                true
+            } else {
+                false
+            }
+        };
+        let (prev_owner_city, prev_foundation, prev_improvement, prev_pillaged, prev_feature) = {
+            let tile = board
+                .map
+                .tiles
+                .get_mut(&pos)
+                .expect("a planned district site is on the map");
+            let saved = (
+                tile.owner_city,
+                tile.district_foundation,
+                tile.improvement,
+                tile.pillaged,
+                tile.feature,
+            );
+            tile.owner_city = Some(cid);
+            tile.district_foundation = Some(DistrictFoundation {
+                district: support,
+                cost: 0.0,
+            });
+            tile.improvement = None;
+            tile.pillaged = false;
+            if !preserve_feature {
+                tile.feature = None;
+            }
+            saved
+        };
+        let mut best_delta = 0.0_f64;
+        for &(zone, before) in &adjacent_zones[..adj_len] {
+            let after = self.yield_value(
+                Self::projected_district_yields(board, iz_variant, zone),
+                plan.strategy,
+            );
+            best_delta = best_delta.max((after - before).max(0.0));
+        }
+        {
+            let tile = board
+                .map
+                .tiles
+                .get_mut(&pos)
+                .expect("a planned district site is on the map");
+            tile.owner_city = prev_owner_city;
+            tile.district_foundation = prev_foundation;
+            tile.improvement = prev_improvement;
+            tile.pillaged = prev_pillaged;
+            tile.feature = prev_feature;
+        }
+        if pushed_owned {
+            board
+                .cities
+                .get_mut(&cid)
+                .expect("a planned city exists")
+                .owned_tiles
+                .pop();
+        }
+        best_delta * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
     }
 
     /// The plan is a small, private construction board.  It places one
@@ -729,7 +846,14 @@ impl AdvancedAi {
         cid: u32,
     ) -> Vec<PlannedDistrict> {
         let city = &g.cities[&cid];
-        let mut families = Self::city_missing_families(g, pid, plan, cid);
+        let mut families: Vec<(PlannedFamily, Name)> =
+            Self::city_missing_families(g, pid, plan, cid)
+                .into_iter()
+                .map(|requested| {
+                    let variant = g.civ_district_variant(pid, requested.family.as_str());
+                    (requested, variant)
+                })
+                .collect();
         if families.is_empty() {
             return Vec::new();
         }
@@ -757,32 +881,38 @@ impl AdvancedAi {
             || self.active_victory_target(g) == Some(VictoryTarget::Science))
             && families
                 .iter()
-                .any(|planned| planned.family == crate::name!("campus"));
+                .any(|(planned, _)| planned.family == crate::name!("campus"));
         let campus = crate::name!("campus");
         let industrial_zone = crate::name!("industrial_zone");
-        let mut planned_game = g.speculative_clone();
+        let iz_variant = g.civ_district_variant(pid, "industrial_zone");
+        // Clone `g` lazily only when we need to mutate a private planning
+        // board (either for in-place industrial support scoring or once a
+        // first district is reserved and more families remain).
+        let mut planned_game: Option<Game> = None;
         let mut plan_rows: Vec<PlannedDistrict> = Vec::with_capacity(families.len());
 
         while !families.is_empty() {
             // Until the Campus has a site, no smaller science-lane request
             // may take either its premium ground or its specialty slot.
-            let campus_due =
-                science_campus_first && families.iter().any(|planned| planned.family == campus);
+            let campus_due = science_campus_first
+                && families.iter().any(|(planned, _)| planned.family == campus);
+            let mut purchasable_ring3: Option<Vec<(Pos, f64)>> = None;
+            let mut iz_before: Option<Vec<(Pos, f64)>> = None;
             // (family index, variant, position, score, quoted price)
             let mut best: Option<(usize, Name, Pos, f64, Option<f64>)> = None;
-            for (index, requested) in families.iter().enumerate() {
+            for (index, &(requested, variant)) in families.iter().enumerate() {
                 if campus_due && requested.family != campus {
                     continue;
                 }
-                let variant = planned_game.civ_district_variant(pid, requested.family.as_str());
-                let planning_city = &planned_game.cities[&cid];
-                if !planned_game.city_accepts_new_district_site(planning_city, variant) {
+                let board: &Game = planned_game.as_ref().unwrap_or(g);
+                let planning_city = &board.cities[&cid];
+                if !board.city_accepts_new_district_site(planning_city, variant) {
                     continue;
                 }
-                let mut plots: Vec<(Pos, Option<f64>)> = planned_game
+                let mut plots: Vec<(Pos, Option<f64>)> = board
                     .district_sites(cid, variant)
                     .into_iter()
-                    .filter(|pos| planned_game.map.tiles[pos].district_foundation.is_none())
+                    .filter(|pos| board.map.tiles[pos].district_foundation.is_none())
                     .map(|pos| (pos, None))
                     .collect();
                 // Core districts and a Hansa Commercial Hub partner can name
@@ -790,22 +920,89 @@ impl AdvancedAi {
                 // support stays owned-only: its value is the IZ cluster it
                 // unlocks, not an excuse to buy filler ground.
                 if requested.role != PlannedDistrictRole::IndustrialSupport {
-                    for pos in planned_game.wdisk(planning_city.pos, 3) {
-                        if let Some(cost) = planned_game.plot_purchase_cost(pid, cid, pos) {
-                            if planned_game.plot_fits_placement(
-                                pid,
-                                variant,
-                                pos,
-                                planning_city.pos,
-                            ) {
-                                plots.push((pos, Some(cost)));
-                            }
+                    let ring3 = purchasable_ring3.get_or_insert_with(|| {
+                        board
+                            .wdisk(planning_city.pos, 3)
+                            .into_iter()
+                            .filter_map(|pos| {
+                                board
+                                    .plot_purchase_cost(pid, cid, pos)
+                                    .map(|cost| (pos, cost))
+                            })
+                            .collect()
+                    });
+                    for &(pos, cost) in ring3.iter() {
+                        if board.plot_fits_placement(pid, variant, pos, planning_city.pos) {
+                            plots.push((pos, Some(cost)));
                         }
                     }
                 }
+                if plots.is_empty() {
+                    continue;
+                }
+                let supports_industrial = matches!(
+                    requested.role,
+                    PlannedDistrictRole::IndustrialSupport | PlannedDistrictRole::IndustrialPartner
+                );
+                if supports_industrial && iz_before.is_none() {
+                    let ring3 = purchasable_ring3.get_or_insert_with(|| {
+                        board
+                            .wdisk(planning_city.pos, 3)
+                            .into_iter()
+                            .filter_map(|pos| {
+                                board
+                                    .plot_purchase_cost(pid, cid, pos)
+                                    .map(|cost| (pos, cost))
+                            })
+                            .collect()
+                    });
+                    let positions =
+                        Self::industrial_zone_positions(board, pid, cid, iz_variant, ring3);
+                    iz_before = Some(
+                        positions
+                            .into_iter()
+                            .map(|zone| {
+                                (
+                                    zone,
+                                    self.yield_value(
+                                        Self::projected_district_yields(board, iz_variant, zone),
+                                        plan.strategy,
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    );
+                }
                 for (pos, price) in plots {
+                    let support_value = if supports_industrial {
+                        let iz_slice = iz_before.as_deref().unwrap_or(&[]);
+                        if iz_slice.is_empty() {
+                            0.0
+                        } else {
+                            let board_mut =
+                                planned_game.get_or_insert_with(|| g.speculative_clone());
+                            self.industrial_support_value_in_place(
+                                board_mut,
+                                pid,
+                                cid,
+                                plan,
+                                iz_variant,
+                                iz_slice,
+                                requested.family,
+                                pos,
+                            )
+                        }
+                    } else {
+                        0.0
+                    };
+                    // A support district must create real Industrial value;
+                    // without that proof it is not a plan candidate at all.
+                    if supports_industrial && support_value <= f64::EPSILON {
+                        continue;
+                    }
+                    let board: &Game = planned_game.as_ref().unwrap_or(g);
                     let lane = self.yield_value(
-                        Self::projected_district_yields(&planned_game, variant, pos),
+                        Self::projected_district_yields(board, variant, pos),
                         plan.strategy,
                     );
                     let lost = if citizens.worked_tiles.contains(&pos)
@@ -817,28 +1014,6 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
-                    let supports_industrial = matches!(
-                        requested.role,
-                        PlannedDistrictRole::IndustrialSupport
-                            | PlannedDistrictRole::IndustrialPartner
-                    );
-                    let support_value = if supports_industrial {
-                        self.industrial_support_value(
-                            &planned_game,
-                            pid,
-                            cid,
-                            plan,
-                            requested.family,
-                            pos,
-                        )
-                    } else {
-                        0.0
-                    };
-                    // A support district must create real Industrial value;
-                    // without that proof it is not a plan candidate at all.
-                    if supports_industrial && support_value <= f64::EPSILON {
-                        continue;
-                    }
                     let industrial_foundation = if requested.family == industrial_zone {
                         PLAN_INDUSTRIAL_FOUNDATION_VALUE
                     } else {
@@ -846,13 +1021,7 @@ impl AdvancedAi {
                     };
                     let score =
                         requested.weight * (lane - lost) + support_value + industrial_foundation
-                            - self.seowon_site_loss_value(
-                                &planned_game,
-                                pid,
-                                variant,
-                                pos,
-                                plan.strategy,
-                            )
+                            - self.seowon_site_loss_value(board, pid, variant, pos, plan.strategy)
                             - price.unwrap_or(0.0) * PLAN_PURCHASE_WEIGHT;
                     let replace =
                         best.as_ref()
@@ -873,7 +1042,7 @@ impl AdvancedAi {
                 let unavailable = if campus_due {
                     families
                         .iter()
-                        .position(|planned| planned.family == campus)
+                        .position(|(planned, _)| planned.family == campus)
                         .expect("the due Campus is still requested")
                 } else {
                     0
@@ -881,7 +1050,7 @@ impl AdvancedAi {
                 families.remove(unavailable);
                 continue;
             };
-            let requested = families.remove(index);
+            let (requested, _) = families.remove(index);
             let order = plan_rows.len();
             plan_rows.push(PlannedDistrict {
                 district,
@@ -895,7 +1064,10 @@ impl AdvancedAi {
                 purchase,
                 owned_fallback: None,
             });
-            Self::reserve_plan_foundation(&mut planned_game, pid, cid, pos, district);
+            if !families.is_empty() {
+                let board_mut = planned_game.get_or_insert_with(|| g.speculative_clone());
+                Self::reserve_plan_foundation(board_mut, pid, cid, pos, district);
+            }
         }
 
         // A head on unowned ground still leaves the menu a real candidate:
@@ -994,7 +1166,10 @@ impl AdvancedAi {
             }
             let held_for = reserved.get(pos);
             let squatting = held_for.is_some_and(|family| *family != g.district_family(*district));
-            if squatting && remaining[district] > 1 {
+            let seals_pass =
+                self.encampment_seal_bonus(g, pid, g.district_family(*district).as_str(), *pos)
+                    > 0.0;
+            if squatting && !seals_pass && remaining[district] > 1 {
                 *remaining.get_mut(district).expect("counted above") -= 1;
                 return false;
             }

@@ -145,77 +145,6 @@ fn only_a_rival_at_least_as_strong_as_us_is_befriended() {
     );
 }
 
-/// `friendship-spares-the-target`: the strongest rival, named by the
-/// plan as the campaign's target, is passed over for the next.
-#[test]
-fn the_campaign_target_is_not_befriended() {
-    let mut game = three_majors();
-    let mut ai = AdvancedAi::new();
-    ai.enable_befriend_the_strongest();
-    ai.plan = Some(super::super::StrategicPlan {
-        strategy: super::super::GrandStrategy::Conquest,
-        target_player: Some(2),
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    });
-    let mut v1 = game.clone();
-    ai.propose_protective_friendship(&mut v1, 0);
-    assert!(
-        v1.pending_deals
-            .iter()
-            .any(|deal| deal.from == 0 && deal.to == 2),
-        "without the gene the target is asked"
-    );
-
-    ai.enable_friendship_spares_the_target();
-    ai.propose_protective_friendship(&mut game, 0);
-    let deal = game
-        .pending_deals
-        .iter()
-        .find(|deal| deal.from == 0)
-        .expect("another rival is asked");
-    assert_eq!(deal.to, 1, "the campaign target is passed over");
-}
-
-/// `friendship-spares-the-prey`: with the strongest rival befriended,
-/// a rival under half our power is not asked next.
-#[test]
-fn a_rival_weak_enough_to_be_prey_is_not_befriended() {
-    let mut game = three_majors();
-    let capital = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..3 {
-        game.spawn_test_unit("warrior", 0, capital);
-    }
-    assert!(
-        game.military_power(1) < super::FRIENDSHIP_PREY_RATIO * game.military_power(0),
-        "fixture: major 1 is prey"
-    );
-    let mut ai = AdvancedAi::new();
-    ai.enable_befriend_the_strongest();
-    let mut off = game.clone();
-    ai.propose_protective_friendship(&mut off, 0);
-    off.turn += 3;
-    ai.propose_protective_friendship(&mut off, 0);
-    assert!(
-        off.pending_deals
-            .iter()
-            .any(|deal| deal.from == 0 && deal.to == 1),
-        "without the gene the prey is asked next"
-    );
-
-    ai.enable_friendship_spares_the_prey();
-    ai.propose_protective_friendship(&mut game, 0);
-    game.turn += 3;
-    ai.propose_protective_friendship(&mut game, 0);
-    assert!(
-        !game.pending_deals.iter().any(|deal| deal.to == 1),
-        "the prey is left to the conquest"
-    );
-}
-
 /// Found `faith` for `founder` and have the capitals of `followers`
 /// follow it.
 fn found_faith(game: &mut Game, founder: usize, faith: &str, followers: &[usize]) {
@@ -432,79 +361,6 @@ fn a_lapsed_friend_held_back_is_journalled_with_its_gate() {
     );
 }
 
-/// `friendship-refuses-the-racer`: a racer's offer of friendship is
-/// refused with the gene and priced as before without it. Native King
-/// Domination seat 30700000 accepted France's offer at t128 and t149
-/// while France's culture read 45% and 64% and lost to it at t161.
-#[test]
-fn a_racer_s_offer_of_friendship_is_refused() {
-    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
-    use crate::game::{DiplomaticDeal, ObservedPublicEmpireStats};
-    use std::sync::Arc;
-    let mut game = three_majors();
-    // Seat 1 one visitor short of the largest other staycation.
-    let stats = Arc::make_mut(&mut game.observed_public_empire_stats);
-    for (pid, foreign) in [(0, 0), (1, 19), (2, 0)] {
-        stats.insert(
-            pid,
-            ObservedPublicEmpireStats {
-                domestic_tourists: Some(20),
-                foreign_tourists: Some(foreign),
-                ..Default::default()
-            },
-        );
-    }
-    let offer = |from: usize| DiplomaticDeal {
-        id: 1,
-        from,
-        to: 0,
-        give_gold: 0.0,
-        request_gold: 0.0,
-        open_borders: false,
-        friendship: true,
-        peace: false,
-        alliance: None,
-        defensive_pact: false,
-        joint_war_target: None,
-        promise: None,
-        demand: false,
-        expires: game.turn + 1,
-    };
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut on = AdvancedAi::new();
-    on.enable_friendship_refuses_the_racer();
-    let off = AdvancedAi::new();
-    assert!(on.friend_is_racing(&game, 1), "fixture: seat 1 is racing");
-    assert_eq!(
-        on.incoming_deal_value(&game, 0, &offer(1), &plan),
-        -1_000.0,
-        "on: the racer's offer is refused"
-    );
-    assert!(
-        off.incoming_deal_value(&game, 0, &offer(1), &plan) > 0.0,
-        "off: priced as before"
-    );
-    assert!(
-        on.incoming_deal_value(&game, 0, &offer(2), &plan) > 0.0,
-        "on: a rival that is not racing is priced as before"
-    );
-}
-
-#[test]
-fn friendship_refuses_the_racer_is_opt_in() {
-    opt_in_off_in_both_controllers("friendship-refuses-the-racer", |ai| {
-        ai.friendship_refuses_the_racer
-    });
-}
-
 #[test]
 fn friendship_keeps_the_peace_is_opt_in() {
     opt_in_off_in_both_controllers("friendship-keeps-the-peace", |ai| {
@@ -539,6 +395,7 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
                 from,
                 to,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 // An alliance proposal bundles the friendship, as the
                 // alliance desk's does; the other pending deal is a
@@ -572,4 +429,74 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
         !run(Some((0, 1, false))),
         "nor does a pending deal without an alliance (a passage sale)"
     );
+}
+
+/// An active `city_campaign` plan bars both offering and accepting a
+/// friendship or alliance with that campaign's target, while leaving other
+/// rivals untouched.
+#[test]
+fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
+    use crate::ai::advanced::city_campaign::CampaignPlan;
+    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
+    use crate::game::DiplomaticDeal;
+
+    let mut game = three_majors();
+    let target_city = game.player_city_ids(2)[0];
+    let mut ai = AdvancedAi::new();
+    ai.enable_befriend_the_strongest();
+    ai.enable_city_campaign_3();
+    ai.campaign = Some(CampaignPlan {
+        target: 2,
+        cities: vec![target_city],
+        requirement: 40.0,
+        bodies: 3,
+        planned: game.turn,
+        declared: None,
+        taken: 0,
+    });
+
+    // Outgoing: strongest rival (2) is skipped in favour of rival 1.
+    ai.propose_protective_friendship(&mut game, 0);
+    assert!(
+        !game
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 2 && deal.friendship),
+        "never offer friendship to the active campaign target"
+    );
+    assert!(
+        game.pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "other rivals stay eligible"
+    );
+
+    // Incoming: refuse a friendship from the active campaign target even
+    // when the strategic plan is still Expansion.
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    let incoming = DiplomaticDeal {
+        id: 1,
+        from: 2,
+        to: 0,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship: true,
+        peace: false,
+        alliance: None,
+        defensive_pact: false,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires: game.turn + 5,
+    };
+    assert_eq!(ai.incoming_deal_value(&game, 0, &incoming, &plan), -1_000.0);
 }

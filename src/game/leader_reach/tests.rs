@@ -1,0 +1,242 @@
+use super::*;
+
+/// Three seats on flat grass, a city each: 0 at (10, 12), 1 at (16, 12) and 2
+/// far off at (40, 12). Everyone has met, nobody has a unit.
+fn board(civ: &str, leader: Option<&str>) -> (Game, [u32; 3]) {
+    let mut g = Game::new_full(3, 60, 24, 77_310, 200, 0, false);
+    for pid in 0..3 {
+        for unit in g.player_unit_ids(pid) {
+            g.remove_unit(unit);
+        }
+    }
+    let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in everywhere {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    let cities = [(10, 12), (16, 12), (40, 12)];
+    let mut ids = [0; 3];
+    for (pid, pos) in cities.into_iter().enumerate() {
+        ids[pid] = g.place_city(pid, pos, None);
+    }
+    for (pid, name) in [civ, "Egypt", "Sumeria"].into_iter().enumerate() {
+        g.players[pid].civ = name.to_string();
+    }
+    if let Some(leader) = leader {
+        Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+            .insert(0, leader.to_string());
+    }
+    (g, ids)
+}
+
+fn boosts(g: &Game) -> (usize, usize) {
+    let player = &g.players[0];
+    (player.boosted_techs.len(), player.boosted_civics.len())
+}
+
+#[test]
+fn a_mongolian_post_stands_as_the_route_starts_and_outlasts_it() {
+    let (mut g, [_, egypt, _]) = board("Mongolia", None);
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    let before = g.diplomatic_visibility(0, 1);
+    let trader = g.spawn_unit("trader", 0, (10, 12));
+    g.do_trade_route(0, trader, egypt).unwrap();
+    // A level for the route and one for the post, as the live game shows.
+    assert_eq!(g.diplomatic_visibility(0, 1), before + 2.0);
+    g.routes.clear();
+    assert_eq!(g.diplomatic_visibility(0, 1), before + 1.0);
+    assert_eq!(g.diplomatic_visibility(0, 2), before);
+    // The route's end finds the post there already.
+    g.establish_trading_post(0, egypt);
+    assert_eq!(g.diplomatic_visibility(0, 1), before + 1.0);
+
+    let (mut rome, [_, egypt, _]) = board("Rome", None);
+    rome.plant_ortoo_post(0, egypt);
+    assert!(!rome.players[0]
+        .counters
+        .contains_key(&format!("trading_post_city:{egypt}")));
+    rome.establish_trading_post(0, egypt);
+    assert_eq!(rome.diplomatic_visibility(0, 1), before);
+}
+
+#[test]
+fn a_live_board_leaves_the_post_to_the_host() {
+    let (mut g, [_, egypt, _]) = board("Mongolia", Some("LEADER_KUBLAI_KHAN_MONGOLIA"));
+    g.host_observed = Arc::new(BTreeSet::from([(10, 12)]));
+    g.plant_ortoo_post(0, egypt);
+    assert_eq!(boosts(&g), (0, 0));
+    g.host_observed = Default::default();
+    g.plant_ortoo_post(0, egypt);
+    assert_eq!(boosts(&g), (1, 1));
+}
+
+#[test]
+fn kublai_is_boosted_once_for_each_civilization() {
+    for (civ, leader) in [
+        ("Mongolia", "LEADER_KUBLAI_KHAN_MONGOLIA"),
+        ("China", "LEADER_KUBLAI_KHAN_CHINA"),
+    ] {
+        let (mut g, [_, egypt, sumeria]) = board(civ, Some(leader));
+        g.establish_trading_post(0, egypt);
+        assert_eq!(boosts(&g), (1, 1), "{leader}");
+        g.establish_trading_post(0, egypt);
+        assert_eq!(boosts(&g), (1, 1), "{leader}");
+        g.establish_trading_post(0, sumeria);
+        assert_eq!(boosts(&g), (2, 2), "{leader}");
+    }
+    let (mut genghis, [_, egypt, _]) = board("Mongolia", None);
+    genghis.establish_trading_post(0, egypt);
+    assert_eq!(boosts(&genghis), (0, 0));
+}
+
+/// Room for Writings in seat 0's city.
+fn open_a_library(g: &mut Game, cid: u32) {
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("great_library"), (9, 12));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("palace"));
+}
+
+fn hang_three_works(g: &mut Game) {
+    for _ in 0..3 {
+        g.grant_great_work(0, "writing", 1, "homer");
+    }
+}
+
+#[test]
+fn each_great_work_of_eleanors_takes_a_loyalty_within_nine_tiles() {
+    for leader in ["LEADER_ELEANOR_FRANCE", "LEADER_ELEANOR_ENGLAND"] {
+        let (mut g, [paris, egypt, sumeria]) = board("France", Some(leader));
+        open_a_library(&mut g, paris);
+        let near = g.city_loyalty_per_turn(&g.cities[&egypt]);
+        let far = g.city_loyalty_per_turn(&g.cities[&sumeria]);
+        let own = g.city_loyalty_per_turn(&g.cities[&paris]);
+        hang_three_works(&mut g);
+        let housed: usize = g
+            .housed_great_works(0)
+            .values()
+            .flat_map(|works| works.values())
+            .sum();
+        assert_eq!(housed, 3);
+        assert_eq!(g.city_loyalty_per_turn(&g.cities[&egypt]), near - 3.0);
+        assert_eq!(g.city_loyalty_per_turn(&g.cities[&sumeria]), far);
+        assert_eq!(g.city_loyalty_per_turn(&g.cities[&paris]), own);
+        // One context for the whole empire reads the same.
+        let ctx = g.loyalty_empire_ctx(1);
+        assert_eq!(
+            g.city_loyalty_per_turn_with_ctx(&g.cities[&egypt], Some(&ctx)),
+            near - 3.0
+        );
+    }
+    let (mut catherine, [paris, egypt, _]) = board("France", None);
+    open_a_library(&mut catherine, paris);
+    let near = catherine.city_loyalty_per_turn(&catherine.cities[&egypt]);
+    hang_three_works(&mut catherine);
+    assert_eq!(
+        catherine.city_loyalty_per_turn(&catherine.cities[&egypt]),
+        near
+    );
+}
+
+#[test]
+fn a_city_that_falls_to_eleanors_pressure_is_never_a_free_city() {
+    let fall = |leader: Option<&str>| {
+        let (mut g, [paris, egypt, _]) = board("France", leader);
+        g.cities.get_mut(&paris).unwrap().pop = 20;
+        let city = g.cities.get_mut(&egypt).unwrap();
+        city.pop = 1;
+        city.loyalty = 0.5;
+        city.is_capital = false;
+        assert!(g.city_loyalty_per_turn(&g.cities[&egypt]) < -0.5);
+        g.process_loyalty(1);
+        let city = &g.cities[&egypt];
+        (g.players[city.owner].is_free_city, city.owner, city.loyalty)
+    };
+    assert_eq!(fall(Some("LEADER_ELEANOR_FRANCE")), (false, 0, 100.0));
+    assert!(fall(None).0);
+}
+
+#[test]
+fn eleanor_takes_only_what_she_presses_on_hardest() {
+    let (g, _) = board("France", Some("LEADER_ELEANOR_FRANCE"));
+    assert_eq!(
+        g.court_claims(&BTreeMap::from([(0, 5.0), (2, 3.0)])),
+        Some(0)
+    );
+    assert_eq!(g.court_claims(&BTreeMap::from([(0, 5.0), (2, 7.0)])), None);
+    assert_eq!(g.court_claims(&BTreeMap::new()), None);
+}
+
+#[test]
+fn a_mapuche_kill_shakes_the_city_whose_land_it_was_on() {
+    let after = |civ: &str, age: &str, war: bool, fallen: Pos| {
+        let (mut g, [_, egypt, _]) = board(civ, None);
+        if war {
+            g.at_war.insert((0, 1));
+        }
+        g.players[1].age = age.to_string();
+        g.shake_city_with_a_kill(0, fallen);
+        g.cities[&egypt].loyalty
+    };
+    let beside = (17, 12);
+    assert_eq!(after("Mapuche", "normal", true, beside), 80.0);
+    assert_eq!(after("Mapuche", "golden", true, beside), 60.0);
+    assert_eq!(after("Mapuche", "heroic", true, beside), 60.0);
+    assert_eq!(after("Mapuche", "normal", false, beside), 100.0);
+    assert_eq!(after("Mapuche", "normal", true, (25, 12)), 100.0);
+    assert_eq!(after("Rome", "golden", true, beside), 100.0);
+}
+
+#[test]
+fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
+    let sent = |leader: Option<&str>, district: &str, faith: Option<&str>| {
+        let (mut g, [mbanza, ..]) = board("Kongo", leader);
+        if let Some(faith) = faith {
+            g.cities
+                .get_mut(&mbanza)
+                .unwrap()
+                .pressure
+                .insert(faith.to_string(), 5000.0);
+        }
+        g.send_convert_apostle(0, mbanza, Name::new(district));
+        g.player_unit_ids(0)
+            .into_iter()
+            .map(|uid| {
+                (
+                    g.units[&uid].kind.to_string(),
+                    g.units[&uid].religion.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let faith = Some("Buddhism");
+    let apostle = vec![("apostle".to_string(), Some("Buddhism".to_string()))];
+    assert_eq!(sent(None, "mbanza", faith), apostle);
+    assert_eq!(sent(None, "theater_square", faith), apostle);
+    assert!(sent(None, "campus", faith).is_empty());
+    assert!(sent(None, "mbanza", None).is_empty());
+    assert!(sent(Some("LEADER_NZINGA_MBANDE"), "mbanza", faith).is_empty());
+}
+
+#[test]
+fn cyrus_holds_an_occupied_city_with_five_loyalty_more() {
+    let held = |civ: &str, leader: Option<&str>| {
+        let (mut g, [_, egypt, _]) = board(civ, leader);
+        g.transfer_city(egypt, 0, true);
+        g.cities.get_mut(&egypt).unwrap().occupied_from = Some(1);
+        g.spawn_unit("warrior", 0, (16, 12));
+        g.city_loyalty_per_turn(&g.cities[&egypt])
+    };
+    let rome = held("Rome", None);
+    assert_eq!(held("Persia", None), rome + 5.0);
+    assert_eq!(held("Persia", Some("LEADER_NADER_SHAH")), rome);
+}

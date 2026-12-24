@@ -1452,4 +1452,255 @@ do
 	assert(env.ExposedMembers.CivvisView.seat == 0 and table.concat(views, " ") == "0 nil 0")
 end
 
+-- Panels hidden when the person ended their turn that flash visible on a CIVVIS
+-- turn are NOT force-shown by glassDown, and custom offsets are preserved.
+do
+	local cover, world, did, handlers, env = load(config({ HotseatSeeThrough = true }))
+	start(handlers, world)
+	world.hidden["/InGame/SelectedUnit"] = true
+	local hud = env.ContextPtr:LookUpControl("/InGame/HUD")
+	local savedOx, savedOy = 12, 34
+	hud.GetOffsetX = function() return savedOx end
+	hud.GetOffsetY = function() return savedOy end
+	local lastOx, lastOy = nil, nil
+	local origSetOffset = hud.SetOffsetVal
+	hud.SetOffsetVal = function(self, x, y) lastOx, lastOy = x, y; return origSetOffset(self, x, y) end
+	personEnds(handlers, world)
+	-- Simulate SelectedUnit flashing visible mid-wait on a CIVVIS turn.
+	world.hidden["/InGame/SelectedUnit"] = false
+	cover.glassEnforce()
+	assert(world.hidden["/InGame/SelectedUnit"] == true, "hidden again during CIVVIS turn")
+	cover.glassDown("person_start")
+	assert(world.hidden["/InGame/SelectedUnit"] == true,
+		"panel hidden at wait start is not force-shown when person turn resumes")
+	assert(lastOx == 12 and lastOy == 34, "original staged control offset is restored")
+end
+
+-- 7. glassUp syncs the hold BEFORE glassEnforce so armed map layers and the
+-- minimap stay up even when a wait is entered with holding == nil (e.g. first
+-- turn before harness/hold latched, or resumed session).
+do
+	local cover, world, did, handlers, env, views, panels = viewGame(ALL)
+	-- Do NOT call start() (or clear holding before personEnds) so holding starts nil.
+	world.pid, world.turn, world.active = 0, 1, { [0] = true }
+	assert(cover.holding == nil and cover.viewSeat == nil)
+	personEnds(handlers, world)
+	assert(cover.viewHeld(), "hold synced before glassEnforce")
+	for _, path in ipairs({ "/InGame/BannerAndFlags", "/InGame/WorldViewIconsManager", "/InGame/MapPinManager" }) do
+		assert(world.hidden[path] ~= true, path .. " not latched hidden when entering wait with holding == nil")
+	end
+	assert(world.hidden["/InGame/HUD"] ~= true and panels.MinimapPanel.hidden == false,
+		"minimap stayed up when entering wait with holding == nil")
+	assert(cover.glassDrawn(cover.glass) == "HUD+BannerAndFlags+WorldViewIconsManager+MapPinManager",
+		"got " .. tostring(cover.glassDrawn(cover.glass)))
+end
+
+-- 8. Cover notifies observer of waiting state and requests an end-of-wait
+-- sweep when returning to the person's turn.
+do
+	local waitCalls, sweepCalls = {}, {}
+	local cover, world, did, handlers = viewGame(ALL, nil)
+	local obs = cover and world -- keep references
+	local cover2, world2, did2, handlers2, env2 = load(config({ HotseatSeeThrough = true }), function(env)
+		env.ExposedMembers.CivvisObserver.waiting = function(on)
+			waitCalls[#waitCalls + 1] = on
+		end
+		env.ExposedMembers.CivvisObserver.sweep = function(force)
+			sweepCalls[#sweepCalls + 1] = force
+			return true
+		end
+	end)
+	start(handlers2, world2)
+	personEnds(handlers2, world2)
+	assert(#waitCalls == 1 and waitCalls[1] == true, "glassUp notifies observer waiting(true)")
+	-- Simulate a frame observer slip during the wait.
+	cover2.glass.slips.frame = 1
+	world2.pid, world2.turn, world2.active, world2.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers2.LocalPlayerChanged(0, 2)
+	handlers2.LocalPlayerTurnBegin()
+	assert(#sweepCalls == 1 and sweepCalls[1] == true, "onTurnBegin sweeps with force=true after slip")
+	world2.paused[0] = false
+	handlers2.PlayerChange_Close(0)
+	assert(#waitCalls == 2 and waitCalls[2] == false, "glassDown notifies observer waiting(false)")
+end
+
+-- 9. CivvisHotseatObserver fog-leak regression tests:
+-- (a) waiting(true) enables refresh while player == held using Game.GetPlayers fallback
+-- (b) seat & AI/Barbarian turn changes clear stale `told` and reset REFRESH_CAP per turn owner
+-- (c) UnitMoved(stateChange+locallyVisible), UnitTeleported, UnitEmbarkedStateChanged,
+--     UnitUpgraded, UnitFormCorps, UnitFormArmy, UnitCaptured, CombatVisBegin refresh fogged
+--     units and are never suppressed by `told`
+-- (d) fail-closed when PlayersVisibility throws & fallback to Players[owner]:GetUnits():FindID
+-- (e) sweep() cleans up capped/pending/forced waits and is a no-op on clean waits
+do
+	local observer, player, set, heard = 0, 0, {}, {}
+	local units = {
+		[1] = { [11] = { 30, 30 }, [12] = { 32, 32 } },
+		[2] = { [21] = { 40, 40 } },
+		[63] = { [7] = { 31, 30 } },
+	}
+	local sees = {}
+	local visThrow = false
+	local useUnitManager = true
+	local function source(prefix)
+		return setmetatable({}, { __index = function(_, name)
+			return { Add = function(f) heard[prefix .. name] = f end }
+		end })
+	end
+	local function makeUnit(owner, id)
+		local at = units[owner] and units[owner][id]
+		if at == nil then return nil end
+		return { GetX = function() return at[1] end, GetY = function() return at[2] end }
+	end
+	local env = {
+		pcall = pcall, tostring = tostring, type = type, ipairs = ipairs, pairs = pairs,
+		print = function() end,
+		ExposedMembers = {},
+		RevealedState = { HIDDEN = 0, REVEALED = 1, VISIBLE = 2 },
+		ComponentType = { UNIT = 1, CITY = 2 },
+		PlayerManager = { SetLocalObserverTo = function(pid)
+			set[#set + 1] = pid
+			observer = pid
+		end },
+		Game = {
+			GetLocalObserver = function() return observer end,
+			GetLocalPlayer = function() return player end,
+			GetPlayers = function()
+				return {
+					{ GetID = function() return 0 end },
+					{ GetID = function() return 1 end },
+					{ GetID = function() return 2 end },
+				}
+			end,
+		},
+		UnitManager = { GetUnit = function(owner, id)
+			if not useUnitManager then return nil end
+			return makeUnit(owner, id)
+		end },
+		Players = setmetatable({}, { __index = function(_, owner)
+			return { GetUnits = function()
+				return { FindID = function(_, id) return makeUnit(owner, id) end }
+			end }
+		end }),
+		PlayersVisibility = { [0] = {
+			IsVisible = function(_, x, y)
+				if visThrow then error("vis unavailable") end
+				return sees[x .. "," .. y] == true
+			end,
+			IsUnitVisible = function(_, u)
+				if visThrow then error("vis unavailable") end
+				return sees[u:GetX() .. "," .. u:GetY()] == true
+			end,
+		} },
+		GameEvents = source("GameEvents."),
+		Events = source("Events."),
+	}
+	local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
+	setfenv(chunk, env)
+	chunk()
+	local o = env.ExposedMembers.CivvisObserver
+	local publish = heard["Events.GameCoreEventPublishComplete"]
+	local function refreshes() return select(4, o.kept()) end
+
+	assert(o.hold(0) == true)
+	-- (a) Post-LocalPlayerTurnEnd gap (player still 0, playing nil) with waiting(true):
+	-- refreshes using Game.GetPlayers alive fallback seat 1.
+	assert(o.waiting(true) == true)
+	heard["Events.UnitVisibilityChanged"](1, 11, 2)
+	publish()
+	assert(refreshes() == 1 and set[1] == 1 and set[2] == 0 and observer == 0,
+		"waiting(true) refreshes even while player == held and playing == nil")
+
+	-- (b) Seat change (1 -> 2) with observer staying 0 clears stale `told`:
+	-- Seat 1 marks 63:7 at (31,30), then Seat 2 sees 63:7 at (31,30) -> must refresh!
+	player = 1
+	heard["Events.LocalPlayerChanged"](1, 0)
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	publish()
+	assert(refreshes() == 2, "seat 1 sighting refreshes")
+	player = 2
+	heard["Events.LocalPlayerChanged"](2, 1)
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	publish()
+	assert(refreshes() == 3, "seat 2 sighting of same unit/plot must not be dropped as stale told echo")
+
+	-- AI/Barbarian turn start clears `told` AND gets a fresh REFRESH_CAP bucket.
+	heard["GameEvents.PlayerTurnStarted"](63)
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	publish()
+	assert(refreshes() == 4, "barbarian turn start clears told and refreshes")
+
+	-- (c) Model-creation / replacement / combat events refresh even at same plot,
+	-- never suppressed by `told`.
+	local r = refreshes()
+	heard["Events.UnitMoved"](1, 11, 30, 30, true, false) -- stateChange=false: clears told only
+	publish()
+	assert(refreshes() == r, "non-visibility-changing move does not bounce")
+	heard["Events.UnitMoved"](1, 11, 30, 30, true, true)
+	publish()
+	assert(refreshes() == r + 1, "visibility-changing locallyVisible move refreshes")
+	heard["Events.UnitTeleported"](1, 11, 30, 30)
+	publish()
+	assert(refreshes() == r + 2, "UnitTeleported refreshes")
+	heard["Events.UnitEmbarkedStateChanged"](1, 11, true)
+	publish()
+	assert(refreshes() == r + 3, "UnitEmbarkedStateChanged refreshes")
+	heard["Events.UnitUpgraded"](1, 11)
+	publish()
+	assert(refreshes() == r + 4, "UnitUpgraded refreshes")
+	heard["Events.UnitFormCorps"](1, 11)
+	publish()
+	assert(refreshes() == r + 5, "UnitFormCorps refreshes")
+	heard["Events.UnitFormArmy"](1, 11)
+	publish()
+	assert(refreshes() == r + 6, "UnitFormArmy refreshes")
+	heard["Events.UnitCaptured"](2, 11, 2, 1)
+	publish()
+	assert(refreshes() == r + 7, "UnitCaptured refreshes")
+	heard["Events.CombatVisBegin"]({
+		[0] = { playerID = 1, componentID = 12, componentType = 1 },
+		[1] = { playerID = 2, componentID = 99, componentType = 2 }, -- city ignored
+	})
+	publish()
+	assert(refreshes() == r + 8, "CombatVisBegin refreshes fogged combatant unit")
+
+	-- (d) Fail-closed when PlayersVisibility throws, and Players:GetUnits:FindID fallback.
+	r = refreshes()
+	visThrow = true
+	useUnitManager = false
+	heard["Events.UnitAddedToMap"](2, 21, 40, 40)
+	publish()
+	assert(refreshes() == r + 1, "fail-closed on vis error + Players FindID fallback")
+	visThrow = false
+	useUnitManager = true
+
+	-- (e) sweep(): no-op on clean wait, bounces when pending or forced.
+	r = refreshes()
+	assert(o.sweep(false) == false and refreshes() == r, "clean wait sweep is no-op")
+	heard["Events.UnitAddedToMap"](2, 21, 40, 40) -- pending without publish yet
+	assert(o.sweep(false) == true and refreshes() == r + 1 and observer == 0, "pending unit swept")
+	assert(o.sweep(true) == true and refreshes() == r + 2 and observer == 0, "forced sweep bounces once")
+
+	-- Per-turn-owner cap reset: start a fresh turnOwner (seat 2), exhaust cap
+	-- (24), then AI turn 4 still refreshes, and sweep(false) cleans up waitCapped.
+	heard["GameEvents.PlayerTurnStarted"](2)
+	r = refreshes()
+	local capBefore = select(7, o.kept())
+	for i = 1, 25 do
+		units[2][21] = { 40 + i, 40 }
+		heard["Events.UnitVisibilityChanged"](2, 21, 2)
+		publish()
+	end
+	assert(refreshes() == r + 24 and select(7, o.kept()) == capBefore + 1, "cap 24 on current turnOwner")
+	-- Rollover to AI turn 4 gets fresh cap!
+	heard["GameEvents.PlayerTurnStarted"](4)
+	units[2][21] = { 80, 40 }
+	heard["Events.UnitVisibilityChanged"](2, 21, 2)
+	publish()
+	assert(refreshes() == r + 25, "AI rollover turn gets fresh refresh budget")
+	-- Because waitCapped > 0 from seat 2, sweep(false) performs one final clean bounce.
+	assert(o.sweep(false) == true and refreshes() == r + 26 and observer == 0, "capped wait triggers end-of-wait sweep")
+	assert(o.sweep(false) == false and refreshes() == r + 26, "second sweep is no-op")
+end
+
 print("hotseat_see_through_test: ok")

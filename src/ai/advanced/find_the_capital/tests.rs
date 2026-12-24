@@ -105,7 +105,6 @@ fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     // Shaka t237: an old discovery force already held one body, but that
     // body could not scout the post the healthy helicopter had selected.
@@ -316,7 +315,6 @@ fn the_board_sends_a_fast_body_when_no_scout_is_free() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let assigned = |ai: &AdvancedAi| {
         ai.objective_board()
@@ -373,7 +371,6 @@ fn under_the_unseen_capital_gene_a_slow_body_takes_the_hunt() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let assigned = |ai: &AdvancedAi| {
         ai.objective_board()
@@ -424,7 +421,6 @@ fn competing_scout_goals() -> (Game, AdvancedAi, u32, StrategicPlan, Pos) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, scout, plan, goal)
 }
@@ -498,40 +494,4 @@ fn a_capital_lead_respects_the_explorers_retired_goals() {
         .or_default()
         .insert(goal, g.turn + 5);
     assert_eq!(ai.rival_lead_goal(&g, 0, scout), None);
-}
-
-#[test]
-fn a_crossing_member_does_not_hide_another_free_capital_scout() {
-    use super::super::amphibious_siege_train::{AmphibiousPhase, AmphibiousTrain};
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let (mut g, mut ai, locked, plan, goal) = competing_scout_goals();
-    let free = g.spawn_test_unit("scout", 0, at(8, 11));
-    assert!(g.wdist(g.units[&locked].pos, goal) < g.wdist(g.units[&free].pos, goal));
-    ai.enable_amphibious_siege_train_2();
-    let port = g.player_city_ids(0)[0];
-    ai.amphibious_train = Some(AmphibiousTrain {
-        target: g.player_city_ids(1)[0],
-        target_pos: g.cities[&g.player_city_ids(1)[0]].pos,
-        port,
-        port_pos: g.cities[&port].pos,
-        landing: goal,
-        lane: Vec::new(),
-        members: BTreeSet::from([locked]),
-        phase: AmphibiousPhase::Assemble,
-        formed: g.turn,
-        ford: false,
-        progress: BTreeMap::new(),
-        progress_turn: g.turn,
-    });
-    assert!(ai.amphibious_locked(locked));
-    ai.board_rebuild_force_groups(&g, 0, &plan);
-    let hunt = ai
-        .objective_board()
-        .forces
-        .iter()
-        .find(|force| force.objective_key == ObjectiveKey::FindCapital(1))
-        .expect("the free Scout must take the hunt while the nearest Scout keeps its crossing");
-    assert!(hunt.units.contains(&free));
-    assert!(!hunt.units.contains(&locked));
 }

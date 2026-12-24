@@ -212,4 +212,52 @@ dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 eq(activate, nil);
 eq(ExposedMembers.CivvisHandicapReports, nil);
 hotseat = true;
+
+-- Unique Warrior replacement (e.g. Aztec Eagle Warrior), Base/R&F missing
+-- pantheon unit modifiers, and failed AttachModifierByID not poisoning the save.
+do
+	fresh();
+	local spawned = {};
+	local origInit = UnitManager.InitUnitValidAdjacentHex;
+	UnitManager.InitUnitValidAdjacentHex = function(pid, unitType, x, y, r)
+		spawned[#spawned + 1] = unitType;
+		Players[pid].count = Players[pid].count + 1;
+	end;
+	local origMods = GameInfo.Modifiers;
+	GameInfo.Modifiers = setmetatable({}, { __index = function(_, key)
+		if key:find("BOOSTS") or key:find("FERTILITY_RITES") or key:find("RELIGIOUS_SETTLEMENTS") then
+			return nil;
+		end
+		return true;
+	end });
+	GameInfo.CivilizationTraits = function()
+		local done = false;
+		return function()
+			if not done then done = true; return { CivilizationType = "CIVILIZATION_AZTEC", TraitType = "TRAIT_AZTEC_UU" }; end
+		end;
+	end;
+	GameInfo.UnitReplaces = function()
+		local done = false;
+		return function()
+			if not done then done = true; return { ReplacesUnitType = "UNIT_WARRIOR", CivUniqueUnitType = "UNIT_AZTEC_EAGLE_WARRIOR" }; end
+		end;
+	end;
+	GameInfo.Units = { UNIT_AZTEC_EAGLE_WARRIOR = { TraitType = "TRAIT_AZTEC_UU" } };
+	PlayerConfigurations = setmetatable({}, { __index = function(_, pid)
+		return { GetCivilizationTypeName = function() return pid == 1 and "CIVILIZATION_AZTEC" or "CIVILIZATION_ROME" end };
+	end });
+	dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+	activate(1);
+	eq(#Players[1].mods, 7);
+	eq(#spawned, 4);
+	eq(spawned[1], "UNIT_AZTEC_EAGLE_WARRIOR");
+	-- Failed attachment must not stamp CivvisHandicapLevel.
+	Players[1] = human(true);
+	Players[1].AttachModifierByID = function() return false; end;
+	dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+	activate(1);
+	eq(Players[1]:GetProperty("CivvisHandicapLevel"), nil);
+	UnitManager.InitUnitValidAdjacentHex = origInit;
+	GameInfo.Modifiers = origMods;
+end
 print("hotseat_handicap_test: ok");

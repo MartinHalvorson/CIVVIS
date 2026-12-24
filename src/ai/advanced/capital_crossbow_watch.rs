@@ -45,7 +45,6 @@ impl AdvancedAi {
             || v.diplomatic
             || v.religious
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || g.are_friends(pid, 1)
             || g.are_allied(pid, 1)
         {
@@ -195,6 +194,17 @@ impl AdvancedAi {
                 return None;
             }
         }
+        Self::capital_archer_upgrade_price(g, pid, cid, from, to, unlocked)
+    }
+
+    fn capital_archer_upgrade_price(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        from: Name,
+        to: Name,
+        unlocked: bool,
+    ) -> Option<f64> {
         let center = g.cities[&cid].pos;
         let near = |u: &crate::game::Unit| {
             g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE)
@@ -308,7 +318,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 10,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, first, second, own)
     }

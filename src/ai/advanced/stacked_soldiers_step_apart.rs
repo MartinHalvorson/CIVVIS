@@ -214,18 +214,7 @@ impl AdvancedAi {
     ) -> usize {
         let usual_keeper = self.step_apart_keeper(g, layer);
         let capital_keeper = Self::native_capital_stack_keeper(g, pid, tile, layer);
-        // `walls-down-stack-keeps-the-melee`: a walls-down centre under threat
-        // keeps the melee soldier that lends it the most defence. See
-        // `advanced/walls_down_stack_keeps_the_melee.rs`. `None` with the gene
-        // off.
-        let melee_keeper = match capital_keeper {
-            Some(_) => None,
-            None => self.walls_down_melee_keeper(g, pid, tile, layer, usual_keeper),
-        };
-        if let Some(melee) = melee_keeper {
-            self.note_walls_down_melee_keeper(g, pid, tile, melee, usual_keeper);
-        }
-        let keeper = capital_keeper.or(melee_keeper).unwrap_or(usual_keeper);
+        let keeper = capital_keeper.unwrap_or(usual_keeper);
         let movers: Vec<u32> = layer
             .iter()
             .copied()
@@ -249,9 +238,6 @@ impl AdvancedAi {
             let open = options.len();
             let mut moved = false;
             for (score, to, _) in options {
-                if capital_keeper.is_some() && self.base.priced_risk_refuses(g, uid, tile, to) {
-                    continue;
-                }
                 if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                     continue;
                 }

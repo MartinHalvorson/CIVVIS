@@ -45,8 +45,14 @@ def node(script: str):
 
 
 def moves_section() -> str:
-    return cut("app_setup.js", "// ---- A finished move is let go of, drawn or not",
-               "// ---- A page that cannot hold its frame rate sheds what the reader barely sees")
+    # The rule alone: its heading, its note and its one block, to the brace
+    # that closes the block. The cut used to run on to the next heading this
+    # file knew, 700 lines further down, and so ran in node whatever anyone
+    # had since put in between. On 2026-12-15 that was a cache of the page's
+    # text fitting (#7949), which wraps a function the page defines and node
+    # on three stand-ins does not: both tests here failed on a name they have
+    # nothing to do with.
+    return cut("app_setup.js", "// ---- A finished move is let go of, drawn or not", "\n}\n") + "\n}\n"
 
 
 def box_section() -> str:
@@ -65,6 +71,13 @@ class FinishedMovesGo(unittest.TestCase):
             "let animTick = function (now) { seen.push([now, [...anim.moves.keys()].sort()]); };\n"
         )
         return node(stand_in + moves_section() + f"\nanimTick({now});\nconsole.log(JSON.stringify(seen));\n")
+
+    def test_what_is_run_is_the_rule_and_nothing_after_it(self):
+        code = [line for line in moves_section().splitlines() if line.strip() and not line.startswith("//")]
+        self.assertEqual((code[0], code[-1]), ("{", "}"))
+        self.assertLess(len(code), 15, "the rule is one short block")
+        self.assertEqual(sum("anim.moves.delete(" in line for line in code), 1)
+        self.assertEqual(sum(line.lstrip().startswith("animTick = function") for line in code), 1)
 
     def test_a_move_whose_time_has_run_is_let_go_of_before_the_frame(self):
         moves = {

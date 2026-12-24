@@ -47,6 +47,79 @@ fn fog(g: &mut Game, pos: Pos) {
 }
 
 #[test]
+fn only_an_unknown_extension_of_land_without_visible_water_qualifies() {
+    let (mut g, _) = board();
+    let site = (4, 7);
+    let n = g.nbrs(site);
+    let edge = super::Ground::LandEdge;
+    assert!(!edge.accepts(&g, site));
+    fog(&mut g, site);
+    for &p in &n {
+        fog(&mut g, p);
+    }
+    assert!(!edge.accepts(&g, site));
+    for &p in n.iter().take(2) {
+        let tile = g.map.tiles.get_mut(&p).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        assert!(edge.accepts(&g, site));
+    }
+    for terrain in [crate::name!("coast"), crate::name!("ocean")] {
+        g.map.tiles.get_mut(&n[2]).unwrap().terrain = terrain;
+        assert!(!edge.accepts(&g, site));
+    }
+}
+
+#[test]
+fn an_ocean_guess_yields_only_to_a_usable_nearby_land_frontier() {
+    let (mut g, uid) = board();
+    let home = g.units[&uid].pos;
+    let ai = agent(true);
+    let edge = ai.exhaustion_legal_site(&g, 0, uid, 6, None, true).unwrap();
+    let destination = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&p| g.wdist(home, p) == 7 && g.wdist(edge, p) > 5)
+        .unwrap();
+    let n = g.nbrs(destination);
+    let sea = n[0];
+    // The fog around the proposed site can itself touch the land frontier.
+    // Keep the test's alternate site unique even as the coast changes.
+    Arc::make_mut(&mut g.blocked_city_sites).extend(n.iter().copied());
+    for &p in &n {
+        fog(&mut g, p);
+    }
+    fog(&mut g, destination);
+    fog(&mut g, edge);
+    for p in g.nbrs(edge) {
+        let tile = g.map.tiles.get_mut(&p).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let choose = |ai: &AdvancedAi, g: &Game, avoid| {
+        ai.reconsider_ocean_site(g, 0, uid, destination, avoid, &mut Default::default())
+    };
+    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("ocean");
+    assert_eq!(choose(&ai, &g, None), destination);
+    Arc::make_mut(&mut g.host_observed).insert(home);
+    g.difficulty = "king".to_owned();
+    assert_eq!(choose(&agent(false), &g, None), destination);
+    assert_eq!(choose(&ai, &g, None), edge);
+    assert_eq!(choose(&ai, &g, Some(edge)), destination);
+    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    assert_eq!(choose(&ai, &g, None), destination);
+    g.map.tiles.get_mut(&n[1]).unwrap().terrain = crate::name!("coast");
+    assert_eq!(choose(&ai, &g, None), edge);
+    g.map.tiles.get_mut(&n[2]).unwrap().terrain = crate::name!("grassland");
+    assert_eq!(choose(&ai, &g, None), destination);
+    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("ocean");
+    g.cities.clear();
+    assert_eq!(choose(&ai, &g, None), destination);
+}
+
+#[test]
 fn the_stock_agent_starts_without_the_gene_and_the_toggles_are_twins() {
     assert!(!AdvancedAi::new().settler_fallback_takes_seen_ground);
     assert!(!AdvancedAi::legacy().settler_fallback_takes_seen_ground);
@@ -189,6 +262,48 @@ fn the_seen_legal_tier_passes_over_unseen_plots() {
     assert_ne!(seen, first);
     assert!(!AdvancedAi::plot_is_unseen(&g, seen));
     assert!(ai.base.valid_settle_site(&g, 0, seen));
+}
+
+#[test]
+fn only_a_provisional_native_fog_march_rechecks_nearby_confirmed_land() {
+    let (mut g, uid) = board();
+    g.difficulty = "prince".into();
+    let mut ai = agent(true);
+    let here = g.units[&uid].pos;
+    let target = g
+        .wdisk(here, 9)
+        .into_iter()
+        .find(|pos| g.wdist(here, *pos) > 6 && ai.base.valid_settle_site(&g, 0, *pos))
+        .unwrap();
+    let check = |ai: &AdvancedAi, g: &Game, avoided| {
+        ai.revealed_alternative_to_fog(g, 0, uid, target, avoided, &mut Default::default())
+    };
+    let mut known = g.clone();
+    fog(&mut g, target);
+    ai.settler_relaxed_targets.insert(uid, target);
+    assert_eq!(check(&ai, &g, None), None);
+    Arc::make_mut(&mut g.host_observed).insert(here);
+    let site = check(&ai, &g, None).expect("the board still has nearby known ground");
+    assert!(g.wdist(here, site) <= 6);
+    assert!(!AdvancedAi::plot_is_unseen(&g, site));
+    assert!(ai.base.valid_settle_site(&g, 0, site));
+    ai.settler_capture_scars.insert(site, g.turn + 3);
+    assert_ne!(check(&ai, &g, None), Some(site));
+    ai.settler_capture_scars.clear();
+    ai.settler_dead_sites
+        .entry(uid)
+        .or_default()
+        .insert(site, g.turn + 3);
+    assert_ne!(check(&ai, &g, None), Some(site));
+    ai.settler_dead_sites.remove(&uid);
+    assert_ne!(check(&ai, &g, Some(site)), Some(site));
+    Arc::make_mut(&mut known.host_observed).insert(here);
+    assert_eq!(check(&ai, &known, None), None);
+    ai.settler_relaxed_targets.remove(&uid);
+    assert_eq!(check(&ai, &g, None), None);
+    ai.settler_relaxed_targets.insert(uid, target);
+    ai.disable_settler_fallback_takes_seen_ground();
+    assert_eq!(check(&ai, &g, None), None);
 }
 
 /// The whole fallback with the gene on, over a board where every other

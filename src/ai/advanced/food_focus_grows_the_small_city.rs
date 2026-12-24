@@ -61,6 +61,22 @@
 //! training a Settler: no widened request, and a growing focus is released.
 //! A capital stalled at zero surplus keeps #4003's focus.
 //!
+//! **Version four (in place): a stalled capital keeps the focus until a
+//! citizen arrives.** Version three's release read any surplus above zero as
+//! growth, and a stalled capital's surplus is above zero only because of the
+//! focus. In 485 live games of 2026-12-12 to 22, 77 capitals were favoured and
+//! released before turn 60, 199 times, 177 of them within a turn. The surplus
+//! went 0.14 -> 2.70 -> 0.45 for a Production of 9.0 -> 7.5 -> 9.4; 74% were back
+//! at zero or below, and 13% of the cycles brought a citizen. The 23 capitals
+//! with 15 or more turns at zero stood at 3.0 citizens on turn 60 against 6.4
+//! in the 395 with none (5 of 23 won). In civvis-t12-20261222T095224Z the
+//! capital worked an Incense desert (one Faith) beside an unworked Cattle
+//! tile (three Food) and still had two citizens on turn 56.
+//!
+//! The control mod now exports the citizens a city had when it was favoured
+//! at zero (`food_focus_stalled_pop`), and the settler pump's release waits
+//! for one more. Housing, damage, six citizens and turn 130 release as before.
+//!
 //! **A finish due this turn.** In `civvis-t11-20261211T210830Z`, turn 36,
 //! a Campus needed six more Production. The Food request moved a worker
 //! from 1 Food / 2 Production to 2 / 1 and left the Campus at 43/44.

@@ -129,7 +129,9 @@
 //!   a rival's Science that turn eight Apostle charges short. So where the
 //!   host's rows price the known work
 //!   (`AdvancedAi::campaign_charges_known`), every spreader beyond
-//!   [`SURPLUS_COVER`] charges for each charge that work asks charts too.
+//!   [`SURPLUS_COVER`] charges for each charge that work asks can chart too.
+//!   Reserve the actual charges of units left to spread before sending
+//!   extra scouts. Keep the ordinary scout share even in a tight race.
 //!
 //! Off, for a seat aiming elsewhere, or before the founding, nothing changes.
 
@@ -173,10 +175,12 @@ impl BasicAi {
         let Some(seat) = g.players.get(pid) else {
             return 0;
         };
-        g.cities
-            .values()
-            .filter(|city| city.owner == rival && seat.explored.contains(&city.pos))
-            .count()
+        let live_known = g.cities.with_ids_for_owner(rival, |cids| {
+            cids.iter()
+                .filter(|cid| seat.explored.contains(&g.cities[cid].pos))
+                .count()
+        });
+        live_known
             + seat
                 .remembered_cities
                 .values()
@@ -204,9 +208,7 @@ impl BasicAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && Self::rival_is_under_charted(g, pid, rival.id)
@@ -294,14 +296,7 @@ impl AdvancedAi {
             || !self.base.contact_fleet
             || unit.hp < CHARTING_SHIP_MIN_HP
             || !BasicAi::naval_recon_can_cross_ocean(g, pid)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
             || g.player_city_ids(pid)
                 .into_iter()
                 .any(|city| g.wdist(unit.pos, g.cities[&city].pos) <= 3)
@@ -372,6 +367,37 @@ impl AdvancedAi {
             && g.players[pid].techs.contains(&crate::name!("buttress"))
     }
 
+    /// When the founder has spreaders ready for a sea crossing, make
+    /// Cartography a goal. A score bonus cannot compete against a named
+    /// peacetime upgrade. Persia (T12 20261215T113524Z) had converted both
+    /// known rivals by turn 90. It knew Cartography on turn 104 and met
+    /// the last of the five on turn 126, with a large corps already out.
+    /// Only count our faith's units with a charge beyond the one they
+    /// keep for scouting or religious combat.
+    pub(super) fn religion_corps_needs_ocean(&self, g: &Game, pid: usize) -> bool {
+        let player = &g.players[pid];
+        if !self.religion_seat_charts_the_rivals_active(g, pid)
+            || player.techs.contains(&crate::name!("cartography"))
+            || g.at_war_with_a_major(pid)
+            || BasicAi::contact_fleet_missing_majors(g, pid).0 == 0
+        {
+            return false;
+        }
+        let ready = g.units.values().filter(|unit| {
+            unit.owner == pid
+                && unit.charges > 1
+                && matches!(unit.kind.as_str(), "missionary" | "apostle")
+                && unit.religion == player.religion
+        });
+        ready.take(2).count() == 2
+            && player.explored.iter().any(|pos| {
+                g.map
+                    .tiles
+                    .get(pos)
+                    .is_some_and(|tile| tile.terrain == crate::name!("ocean"))
+            })
+    }
+
     /// What the gene adds to `tech` in the research score: zero, or
     /// [`CARTOGRAPHY_VALUE`] for a step toward Cartography while a living
     /// major is unmet, unlocated or under-charted and the empire is coastal.
@@ -418,9 +444,7 @@ impl AdvancedAi {
         let unmet = g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.same_team(pid, rival.id)
                 && !g.has_met(pid, rival.id)
         });
@@ -459,11 +483,36 @@ impl AdvancedAi {
         self.religious_step_toward_range(g, pid, uid, goal, 0)
     }
 
+    /// Cap the extra scouts by what the remaining units can actually cover.
+    /// Persia had 130 charges on 34 units in civvis-t12-20261215T113524Z.
+    /// Pricing each scout at three could send even the last Apostle away.
+    /// The corps is sorted by charges, so reserve from the full end first.
+    fn surplus_scouts(&self, corps: &[(i32, u32)], seekers: &[u32], demand: u32) -> usize {
+        let supply: u32 = corps.iter().map(|(charges, _)| *charges as u32).sum();
+        let mut reserve = SURPLUS_COVER.saturating_mul(demand);
+        let estimate = (supply.saturating_sub(reserve) / CHARGES_PER_SPREADER) as usize;
+        if estimate == 0 {
+            return 0;
+        }
+        let mut slots = corps.len();
+        for &(charges, id) in corps.iter().rev() {
+            if reserve == 0 {
+                break;
+            }
+            if !seekers.contains(&id) {
+                reserve = reserve.saturating_sub(charges as u32);
+            }
+            slots -= 1;
+        }
+        estimate.min(slots)
+    }
+
     /// Whether `uid` is one of the corps' scouts this turn and has ground to
     /// chart, in which case it walks there instead of spreading. The scouts
     /// are the spreaders of our faith with the fewest charges left (then the
     /// oldest), one for each met rival still under-charted, capped at one in
-    /// every [`SCOUT_SHARE`] of the corps.
+    /// every [`SCOUT_SHARE`] of the corps, plus any larger surplus the
+    /// observed pressure leaves available.
     pub(super) fn religion_seat_scout_charts(
         &self,
         g: &mut Game,
@@ -482,44 +531,30 @@ impl AdvancedAi {
         if under_charted == 0 {
             return false;
         }
-        let mut corps: Vec<(i32, u32)> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && matches!(unit.kind.as_str(), "missionary" | "apostle")
-                    && unit.charges > 0
-                    && unit.religion.as_deref() == Some(religion)
+        let by_owner = g.units.by_owner_arc();
+        let mut corps: Vec<(i32, u32)> = by_owner
+            .get(pid)
+            .map(|uids| {
+                uids.iter()
+                    .filter_map(|&id| {
+                        let unit = &g.units[&id];
+                        (matches!(unit.kind.as_str(), "missionary" | "apostle")
+                            && unit.charges > 0
+                            && unit.religion.as_deref() == Some(religion))
+                        .then_some((unit.charges, unit.id))
+                    })
+                    .collect()
             })
-            .map(|unit| (unit.charges, unit.id))
-            .collect();
+            .unwrap_or_default();
         corps.sort();
-        let supply: u32 = corps.iter().map(|(charges, _)| *charges as u32).sum();
-        let surplus = Self::campaign_charges_known(g, pid, religion).map_or(0, |demand| {
-            (supply.saturating_sub(SURPLUS_COVER * demand) / CHARGES_PER_SPREADER) as usize
-        });
-        // `spreaders-spread-before-they-chart`: the rivals that already have
-        // a seeker of their own need no scout as well. Zero off.
-        let seeking = self.scouts_left_to_the_seekers(g, pid, religion, offensive);
+        let seekers = self.charting_seekers(g, pid, religion, offensive);
+        let surplus = Self::campaign_charges_known(g, pid, religion)
+            .map_or(0, |demand| self.surplus_scouts(&corps, &seekers, demand));
         let scouts = under_charted
             .min(corps.len() / SCOUT_SHARE)
-            .saturating_sub(seeking)
+            .saturating_sub(seekers.len())
             .max(surplus);
-        // `spreaders-spread-before-they-chart-2`: the quota after every
-        // searcher already out, from the spreaders that are not searching.
-        // `None` off.
-        let picked = match self.scouts_after_the_searchers(
-            g,
-            pid,
-            religion,
-            offensive,
-            &corps,
-            under_charted,
-            surplus,
-        ) {
-            Some(picked) => picked.contains(&uid),
-            None => corps.iter().take(scouts).any(|(_, id)| *id == uid),
-        };
+        let picked = corps.iter().take(scouts).any(|(_, id)| *id == uid);
         if !picked {
             return false;
         }
@@ -562,27 +597,25 @@ impl AdvancedAi {
             for rival in g.players.iter().filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && BasicAi::rival_is_under_charted(g, pid, rival.id)
             }) {
-                let anchors: Vec<Pos> = g
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == rival.id && seat.explored.contains(&city.pos))
-                    .map(|city| city.pos)
-                    .chain(
-                        seat.remembered_cities
-                            .values()
-                            .filter(|city| {
-                                city.owner == rival.id && !g.cities.contains_key(&city.id)
-                            })
-                            .map(|city| city.pos),
-                    )
-                    .collect();
+                let mut anchors: Vec<Pos> = g.cities.with_ids_for_owner(rival.id, |cids| {
+                    cids.iter()
+                        .filter_map(|cid| {
+                            let pos = g.cities[cid].pos;
+                            seat.explored.contains(&pos).then_some(pos)
+                        })
+                        .collect()
+                });
+                anchors.extend(
+                    seat.remembered_cities
+                        .values()
+                        .filter(|city| city.owner == rival.id && !g.cities.contains_key(&city.id))
+                        .map(|city| city.pos),
+                );
                 unlocated |= anchors.is_empty();
                 for anchor in anchors {
                     let reach = g.wdist(origin, anchor);

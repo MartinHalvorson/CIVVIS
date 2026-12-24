@@ -153,6 +153,44 @@ pub const SCIENCE_DRIVE_GOLD_RESERVE: (f64, f64) = (100.0, 25.0);
 /// Value of a tech on the way to the launch city's production techs while
 /// Rocketry is still unknown.
 pub const SCIENCE_DRIVE_PRODUCTION_TECH: f64 = 400.0;
+/// Value of a tech on the way to Chemistry (Research Labs) on an assigned
+/// driving Science seat once Industrialization is known and Universities stand.
+pub const SCIENCE_DRIVE_CHEMISTRY_TECH: f64 = 850.0;
+/// Minimum standing Universities before an assigned Science seat prioritizes
+/// Chemistry ahead of Electricity/Radio after Industrialization.
+const SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES: usize = 1;
+/// Assigned driving Science seat credit for a missing Campus once expansion
+/// has cleared its first three cities.
+const SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS: f64 = 350.0;
+/// Assigned driving Science seat bonus for a Campus plot that clears
+/// Rationalism's raw adjacency threshold (`>= 4.0`).
+const SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS: f64 = 280.0;
+/// Assigned driving Science seat credits for missing Campus buildings across
+/// the empire so Universities and Research Labs outrank Banks/Chanceries/fillers.
+const SCIENCE_DRIVE_ASSIGNED_BUILDING_BONUS: [(&str, f64); 3] = [
+    ("library", 120.0),
+    ("university", 240.0),
+    ("research_lab", 1_350.0),
+];
+/// Assigned driving Science seat credit for a fuelled Power Plant that powers
+/// at least one unpowered Research Lab or Factory in regional reach.
+const SCIENCE_DRIVE_ASSIGNED_PLANT_BONUS: f64 = 900.0;
+/// Assigned driving Science seat credit for Campus Research Grants in mature
+/// Campus cities whose local research chain is complete.
+const SCIENCE_DRIVE_ASSIGNED_CRG_BONUS: f64 = 650.0;
+/// Minimum city Production/turn before mature Campus Research Grants outranks
+/// ordinary city development.
+const SCIENCE_DRIVE_CRG_MIN_PRODUCTION: f64 = 22.0;
+/// Standard turn (Online turn 110) fallback from which mature Campus cities
+/// may run boosted Campus Research Grants if Industrialization is still pending.
+const SCIENCE_DRIVE_CRG_START_STANDARD: u32 = 165;
+/// Penalty on an assigned driving Science seat for non-science power-drawing
+/// buildings (e.g. Stock Exchanges) and redundant Factories that drain Coal
+/// away from Research Labs.
+const SCIENCE_DRIVE_POWER_DRAIN_PENALTY: f64 = -1_400.0;
+/// Mild penalty on an assigned driving Science seat for mid-game Gold/Spy
+/// filler buildings (Bank, Chancery) when the treasury is already solvent.
+const SCIENCE_DRIVE_SOLVENT_FILLER_PENALTY: f64 = -350.0;
 /// The launch city's Spaceport, on top of the first-pad rung.
 pub const SCIENCE_DRIVE_PAD_BONUS: f64 = 2_000.0;
 /// The launch city's first Industrial Zone.
@@ -293,9 +331,6 @@ impl AdvancedAi {
     /// Spaceports); every other read of an assigned lane, the objective
     /// resolutions included, keeps reading `victory_target`.
     pub(super) fn raced_target(&self) -> Option<VictoryTarget> {
-        if self.victory_portfolio && self.portfolio_specializing() == Some(true) {
-            return self.portfolio_target();
-        }
         // `science-drive-answers-the-launch`: while the answer drives, the
         // space race's keys read Science beside the assigned lane.
         if self.science_drive.is_some_and(|drive| drive.answering) {
@@ -380,7 +415,7 @@ impl AdvancedAi {
         for rival in g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
         {
             standing.best_rival_science = standing
                 .best_rival_science
@@ -401,12 +436,6 @@ impl AdvancedAi {
     /// no-op while the gene is off (the state is cleared). Called once a
     /// turn from `take_turn_inner`, before the plan is assessed.
     pub(super) fn maintain_science_drive(&mut self, g: &Game, pid: usize) {
-        if self.portfolio_specializing().is_some()
-            && self.portfolio_target() != Some(VictoryTarget::Science)
-        {
-            self.science_drive = None;
-            return;
-        }
         if !self.science_drive_enabled() || !g.victory_conditions.science {
             self.science_drive = None;
             return;
@@ -437,15 +466,12 @@ impl AdvancedAi {
         let review = g.standard_duration(SCIENCE_DRIVE_REVIEW).max(1);
         let start = Self::science_drive_start(g);
         let launch_committed = self.adaptive_science_launch_committed(g, pid);
-        let portfolio_science = self.portfolio_specializing() == Some(true)
-            && self.portfolio_target() == Some(VictoryTarget::Science);
         let due = match self.science_drive {
             Some(drive) => g.turn.saturating_sub(drive.reviewed) >= review,
             None => {
                 assigned
                     || answering
                     || leading_open
-                    || portfolio_science
                     || launch_committed
                     || (g.turn >= start && (g.turn - start).is_multiple_of(review))
             }
@@ -460,7 +486,6 @@ impl AdvancedAi {
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
         let driving = assigned
-            || portfolio_science
             || adaptive_science_plan
             || from_the_pad
             || match self.science_drive {
@@ -592,7 +617,7 @@ impl AdvancedAi {
     /// station could start before 231, and Gran Colombia won at 233.
     /// `false` with both genes off.
     pub(super) fn answer_holds_the_pad(&self, g: &Game, pid: usize) -> bool {
-        if !self.science_drive_answers_from_the_pad && !self.science_drive_answers_from_the_pad_2 {
+        if !self.science_drive_answers_from_the_pad_2 {
             return false;
         }
         let slack = usize::from(self.science_drive_answers_from_the_pad_2);
@@ -601,11 +626,7 @@ impl AdvancedAi {
             && g.players
                 .iter()
                 .filter(|rival| {
-                    rival.id != pid
-                        && rival.alive
-                        && !rival.is_minor
-                        && !rival.is_barbarian
-                        && g.has_met(pid, rival.id)
+                    rival.id != pid && rival.alive && rival.is_major() && g.has_met(pid, rival.id)
                 })
                 .all(|rival| Self::science_denial_stages(g, rival.id) <= ours + slack)
     }
@@ -617,8 +638,7 @@ impl AdvancedAi {
         g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && g.has_met(pid, rival.id)
                 && [
                     "launch_earth_satellite",
@@ -742,7 +762,9 @@ impl AdvancedAi {
 
     /// Value of `tech` to a driving seat beyond the chain milestone (which
     /// `tech_value` prices at 900 through `raced_target`): before Rocketry,
-    /// the techs on the way to the launch city's Factory and Power Plant.
+    /// the techs on the way to the launch city's Factory and Power Plant, and
+    /// once an assigned Science seat knows Industrialization with Universities
+    /// standing, the path to Chemistry (Research Labs) ahead of Radio/Electricity.
     pub(super) fn science_drive_tech_bonus(&self, g: &Game, pid: usize, tech: &str) -> f64 {
         if !self.science_drive_active() {
             return 0.0;
@@ -751,11 +773,35 @@ impl AdvancedAi {
         if techs.contains(&crate::name!("rocketry")) || g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA {
             return 0.0;
         }
+        if self.victory_target == Some(VictoryTarget::Science)
+            && techs.contains(&crate::name!("industrialization"))
+            && !techs.contains(&crate::name!("chemistry"))
+            && Self::science_drive_universities(g, pid) >= SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES
+        {
+            return if self.tech_leads_to(g, tech, "chemistry") {
+                SCIENCE_DRIVE_CHEMISTRY_TECH
+            } else {
+                0.0
+            };
+        }
         ["industrialization", "electricity"]
             .into_iter()
             .filter(|goal| !techs.contains(&Name::new(goal)) && self.tech_leads_to(g, tech, goal))
             .map(|_| SCIENCE_DRIVE_PRODUCTION_TECH)
             .sum()
+    }
+
+    pub(super) fn science_drive_universities(g: &Game, pid: usize) -> usize {
+        g.cities
+            .values()
+            .filter(|city| {
+                city.owner == pid
+                    && city
+                        .buildings
+                        .iter()
+                        .any(|b| Self::base_building(g, b) == "university")
+            })
+            .count()
     }
 
     /// The race's bottleneck, priced in the launch city: the zone chain
@@ -768,7 +814,9 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> f64 {
-        if self.keep_native_royal_society(g, pid, cid, item) {
+        if self.keep_native_royal_society(g, pid, cid, item)
+            || self.keep_royal_society_launch_item(g, pid, cid, item)
+        {
             return SCIENCE_DRIVE_PAD_BONUS;
         }
         if self.science_victory_drive_2 {
@@ -777,52 +825,186 @@ impl AdvancedAi {
         let Some(drive) = self.science_drive else {
             return 0.0;
         };
+        let assigned_bonus = if drive.assigned {
+            self.science_drive_assigned_economy_bonus(g, pid, cid, drive.launch_city, item)
+        } else {
+            0.0
+        };
         if drive.launch_city != Some(cid) {
-            return 0.0;
+            return assigned_bonus;
         }
         let city = &g.cities[&cid];
         let player = &g.players[pid];
         let rocketry = player.techs.contains(&crate::name!("rocketry"));
         let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA;
-        match item {
-            Item::District { district, .. } => {
-                let family = g.district_family(*district);
-                if family == "spaceport" {
-                    if rocketry && !city.districts.contains_key(crate::name!("spaceport")) {
-                        SCIENCE_DRIVE_PAD_BONUS
+        assigned_bonus
+            + match item {
+                Item::District { district, .. } => {
+                    let family = g.district_family(*district);
+                    if family == "spaceport" {
+                        if rocketry && !city.districts.contains_key(crate::name!("spaceport")) {
+                            SCIENCE_DRIVE_PAD_BONUS
+                        } else {
+                            0.0
+                        }
+                    } else if family == "industrial_zone"
+                        && industrial
+                        && !city
+                            .districts
+                            .keys()
+                            .any(|held| g.district_family(*held) == "industrial_zone")
+                    {
+                        SCIENCE_DRIVE_ZONE_BONUS
                     } else {
                         0.0
                     }
-                } else if family == "industrial_zone"
-                    && industrial
-                    && !city
-                        .districts
-                        .keys()
-                        .any(|held| g.district_family(*held) == "industrial_zone")
-                {
-                    SCIENCE_DRIVE_ZONE_BONUS
-                } else {
-                    0.0
                 }
+                Item::Building { building } if industrial => {
+                    let base = Self::base_building(g, building);
+                    let held_power_plant = city
+                        .buildings
+                        .iter()
+                        .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
+                    if POWER_PLANTS.contains(&base) && held_power_plant {
+                        return assigned_bonus;
+                    }
+                    if base == "military_academy"
+                        && !player.civics.contains(&crate::name!("space_race"))
+                    {
+                        return assigned_bonus;
+                    }
+                    SCIENCE_DRIVE_BUILDING_BONUS
+                        .iter()
+                        .find(|(name, _)| *name == base)
+                        .map_or(0.0, |(_, bonus)| *bonus)
+                }
+                _ => 0.0,
             }
-            Item::Building { building } if industrial => {
-                let base = Self::base_building(g, building);
-                let held_power_plant = city
-                    .buildings
-                    .iter()
-                    .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
-                if POWER_PLANTS.contains(&base) && held_power_plant {
-                    return 0.0;
-                }
-                if base == "military_academy"
-                    && !player.civics.contains(&crate::name!("space_race"))
+    }
+
+    /// Empire-wide mid-game economy adjustments for an assigned Science seat:
+    /// prices missing Campuses (and Rationalism's `>= 4` raw adjacency gate),
+    /// Campus buildings (especially Research Labs with their powered half),
+    /// fuelled Power Plants for dark Labs/Factories, and mature Campus Research
+    /// Grants; penalizes Coal-cannibalizing non-science power drains (Stock
+    /// Exchanges, redundant Factories) and solvent mid-game filler.
+    fn science_drive_assigned_economy_bonus(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        launch_city: Option<u32>,
+        item: &Item,
+    ) -> f64 {
+        let Some(city) = g.cities.get(&cid).filter(|c| c.owner == pid) else {
+            return 0.0;
+        };
+        let player = &g.players[pid];
+        let solvent = player.gold_per_turn >= 0.0 || player.gold >= 100.0;
+        match item {
+            Item::District { district, pos } => {
+                let campus_open = player.techs.contains(&crate::name!("education"))
+                    || g.turn >= g.standard_duration(110);
+                if g.district_family(*district) != "campus"
+                    || !campus_open
+                    || g.city_has_district_family(city, crate::name!("campus"))
+                    || g.cities.values().filter(|c| c.owner == pid).count() < 5
                 {
                     return 0.0;
                 }
-                SCIENCE_DRIVE_BUILDING_BONUS
-                    .iter()
-                    .find(|(name, _)| *name == base)
-                    .map_or(0.0, |(_, bonus)| *bonus)
+                let raw_adj: f64 = g
+                    .district_adjacency_sources(*district, *pos)
+                    .into_iter()
+                    .filter(|src| src.source != "adjacency_bonus")
+                    .map(|src| src.yields.science)
+                    .sum();
+                SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS
+                    + if raw_adj >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD {
+                        SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS
+                    } else {
+                        0.0
+                    }
+            }
+            Item::Building { building } => {
+                let base = Self::base_building(g, building);
+                if g.city_has_district_family(city, crate::name!("campus")) {
+                    if let Some((_, bonus)) = SCIENCE_DRIVE_ASSIGNED_BUILDING_BONUS
+                        .iter()
+                        .find(|(name, _)| *name == base)
+                    {
+                        if !city
+                            .buildings
+                            .iter()
+                            .any(|held| Self::base_building(g, held) == base)
+                        {
+                            return *bonus;
+                        }
+                    }
+                }
+                if POWER_PLANTS.contains(&base) {
+                    let held_plant = city
+                        .buildings
+                        .iter()
+                        .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
+                    let fuel = match base {
+                        "coal_power_plant" => "coal",
+                        "oil_power_plant" => "oil",
+                        _ => "uranium",
+                    };
+                    let has_fuel = g.strategic_resource_rate(pid, fuel) > 0.0
+                        || g.strategic_stockpile(pid, Name::new(fuel)) >= 4.0;
+                    if !held_plant
+                        && has_fuel
+                        && !self.diplomatic_lane_refuses_fossil_power(base)
+                        && Self::plant_new_power(g, pid, cid) > 0
+                    {
+                        return SCIENCE_DRIVE_ASSIGNED_PLANT_BONUS;
+                    }
+                    return 0.0;
+                }
+                if base == "factory" {
+                    // Non-launch redundant Factories add 0 regional Production
+                    // while burning 2 Power/turn (0.5 Coal/t) away from Labs.
+                    if launch_city != Some(cid) && Self::factory_new_reach(g, pid, cid) == 0 {
+                        return SCIENCE_DRIVE_POWER_DRAIN_PENALTY;
+                    }
+                    return 0.0;
+                }
+                let Some(spec) = g.rules.buildings.get_interned(*building) else {
+                    return 0.0;
+                };
+                if spec.power > 0.0 && solvent && base != "research_lab" {
+                    return SCIENCE_DRIVE_POWER_DRAIN_PENALTY;
+                }
+                if matches!(base, "bank" | "chancery")
+                    && player.gold_per_turn >= 15.0
+                    && player.gold >= 100.0
+                {
+                    return SCIENCE_DRIVE_SOLVENT_FILLER_PENALTY;
+                }
+                0.0
+            }
+            Item::Project { project } if project == "campus_research_grants" => {
+                let crg_open = player.techs.contains(&crate::name!("industrialization"))
+                    || g.turn >= g.standard_duration(SCIENCE_DRIVE_CRG_START_STANDARD);
+                if !g.city_has_district_family(city, crate::name!("campus"))
+                    || !crg_open
+                    || g.city_yields(cid).production < SCIENCE_DRIVE_CRG_MIN_PRODUCTION
+                {
+                    return 0.0;
+                }
+                let building_owed = ["library", "university", "research_lab", "workshop"]
+                    .into_iter()
+                    .any(|fam| crate::ai::BasicAi::civ_building(g, pid, cid, fam).is_some());
+                if building_owed {
+                    return 0.0;
+                }
+                if launch_city == Some(cid)
+                    && Self::science_drive_project_building_debt(g, pid, cid)
+                {
+                    return 0.0;
+                }
+                SCIENCE_DRIVE_ASSIGNED_CRG_BONUS
             }
             _ => 0.0,
         }
@@ -938,8 +1120,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && g.has_met(pid, rival.id)
                     && rival.science_projects.contains("exoplanet_expedition")
             })

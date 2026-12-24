@@ -11,22 +11,32 @@ transfer to the host has been measured negative
 seat is the only instrument that answers the question the project asks, and
 it had no way to hold a control.
 
-This page is that instrument: a screen names ONE gene; every game of the
-ladder is dealt an on/off arm of it from its own run tag; the ledger records
-the arm; and `live_ledger.py screen` reads both arms back with intervals.
+This page is that instrument: a screen names up to four genes; every game of
+the ladder is dealt an on/off arm of each from its own run tag; the ledger
+records the arms; and `live_screen.py read` gives each gene's effect with the
+others, and the game's setup, held equal.
 
 ## What a screen is
 
-- **One gene per screen, one arm per game.** `~/.civvis-live-screen-gene`
-  holds one registry tag (or the policy file's `CIVVIS_SCREEN_GENE=` line).
-  The supervisor reads it at the no-game batch boundary, exactly as it reads
-  the force-on file, and passes `--screen-gene <tag>` to
-  `civ6_civvis_climb.py`.
+- **Up to four genes per screen, one arm of each per game.**
+  `~/.civvis-live-screen-gene` holds one line of registry tags with commas
+  between them (or the policy file's `CIVVIS_SCREEN_GENE=` line). The
+  supervisor reads it at the no-game batch boundary, exactly as it reads the
+  force-on file, and passes `--screen-gene <tag,tag>` to
+  `civ6_civvis_climb.py`. Every game counts for every gene in it, so four
+  genes learn four times as much from the same games.
+- **Two genes that change the same decision do not share a game.** Their
+  effects could not be told apart. `deploy/live-screen-rules.txt` names the
+  decisions each gene changes; two genes share a game only when both are on
+  that list with no decision in common and are not versions of one gene
+  (`live_screen.deal`). The earlier one in the slot is dealt; the other is
+  reported idle. One gene alone needs no entry. The list switches nothing on.
 - **The arm is dealt by the tag.** `civ6_civvis_climb.screen_arm` hashes
   `<stem tag>|<gene>|<difficulty>|<lane>` (BLAKE2b) and reads the parity:
   `on` or `off`. The stem tag of `civvis-<stamp>-contN` is `civvis-<stamp>`,
   so every autosave continuation of a game inherits the game's arm by
-  construction. Nobody chooses; the ledger can re-derive every arm from the
+  construction. The gene is in the hash, so each gene has a coin of its own.
+  Nobody chooses; the ledger can re-derive every arm from the
   tag; both arms are interleaved through the same days, rungs and builds.
 - **The arm equal to the gene's live default is unarmed.** The other is the
   gene's one flag: `--civvis-without <tag>` for a gene that ships on (every
@@ -34,26 +44,36 @@ the arm; and `live_ledger.py screen` reads both arms back with intervals.
   opt-in the ledger turns on), `--civvis-with <tag>` for one that ships off
   (a repair the ledger holds off, or an opt-in it does not turn on).
   `python3 tools/genes.py arm <tag>` prints the live default and the flag.
-- **The summary records it.** `screen_gene` and `screen_arm` (`on`/`off`)
-  sit beside `forced`/`withheld` on every summary, and
+- **The summary records it.** `screen_arms` (`{"tag": "on"}`) names every gene
+  dealt, `screen_idle` every gene in the slot that was not and why, and
+  `screen_gene` / `screen_arm` the first gene alone, as before there were
+  several. They sit beside `forced`/`withheld` on every summary, and
   `genome_treatments` carries what the decider PLAYED (`treatments`,
   `ledger_withheld`, `forced` from its `genome` line), which `why.log` never
   brought to the ledger branch before.
 
 ## Starting and stopping a screen
 
-    printf 'live-move-refusal-break' > ~/.civvis-live-screen-gene   # start
+    python3 tools/live_screen.py check a-gene,b-gene                # try a slot
+    printf 'a-gene,b-gene' > ~/.civvis-live-screen-gene             # start
+    python3 tools/live_screen.py check                              # what it deals
     rm ~/.civvis-live-screen-gene                                   # stop
 
 No newline is needed; a trailing one is stripped as the force-on file's is,
-but any OTHER whitespace, a comma-separated bundle, or a tag that is also this
-batch's `--with`/`--without` drops the screen for that batch. Unlike the
-force-on file, a bad screen never refuses the batch: an undealt screen is
-exactly deployment, and a typo must not stop an unattended ladder. The climb
-checks the tag against the registry and the ledger before any build
-(`genes.live_arm`): a production gene, an unknown tag, or a gene with no live
-arm is refused as a screen with a line on stderr, and the batch plays
-unarmed.
+but any OTHER whitespace drops the screen for that batch. A tag that is also
+in this batch's `--with`/`--without`, that the registry does not know, or that
+has no live arm (a production gene) loses its place and the others are still
+dealt. Unlike the force-on file, a bad screen never refuses the batch: an
+undealt screen is exactly deployment, and a typo must not stop an unattended
+ladder.
+
+**An idle slot is loud.** On 2026-12-22 the slot named a gene that a pull
+request had put on the force list the night before, and every game compared
+nothing until somebody read the supervisor's log. `LIVE SCREEN SLOT IDLE` with
+the gene and the reason now stands in the supervisor's log, the climb's
+output, the first lines of `live_status.py`, and the summary, and
+`live_screen.py check` exits 1. A pull request that arms a gene of
+`deploy/live-screen-rules.txt` fails `tools/test_live_screen.py`.
 
 The screen takes effect at the next batch boundary on each machine (the
 supervisor reads the file once per batch, before build and launch). Because
@@ -65,11 +85,48 @@ unassigned.
 
 ## Reading a screen
 
+    python3 tools/live_screen.py read --since 2026-12-23      # every gene dealt
+    python3 tools/live_screen.py read a-gene --level deity    # one gene, one level
+
+`read` fetches the summaries it lacks (seconds, not the logs) and fits every
+gene at once with the level, map, rival AI, victory lane and closed victories
+held equal, so an uneven deal of easy games is not read as an effect. The
+games of the 30 days before `--since` only say what a setup is worth. It
+prints the raw difference beside the balanced one, the pairs whose joint
+effect is not the sum of the two, and the |z| a verdict needs, which rises
+with the number of genes read together.
+
+Each gene is read twice: on **wins**, and on a **grade** from 0 to 1 that is
+0.3 of the result and 0.7 of the board at turn 150 (science, production,
+population and cities against the best rival; `live_screen.grade`). A game over
+before turn 150 is graded on its result. Over the 1,634 finished games from
+2026-12-01 to 12-23, comparing levels and rival AIs whose strength is known
+(`live_screen.py power`):
+
+| Difference between games | Games the grade needs | Same sign as wins, clear differences |
+|---|---|---|
+| Level and rival AI | 2.1 times fewer (1.8 to 2.6) | 13 of 13 |
+| Rival AI, Immortal and Deity only | 2.9 times fewer (2.1 to 4.2) | 8 of 8 |
+| Victory lane, which acts late | none saved (0.7, 0.3 to 1.3) | 6 of 6 |
+
+So the grade decides sooner on a gene that acts before about turn 150, and
+wins decide one that acts later. When the two disagree in sign, wins decide.
+
+Two checks on the reader. Genes that do not exist, dealt over the real games
+of the ledger, read |z| over 1.96 in 2% to 5% of 600 tries at 100 or more
+games, where 5% is right. And `war-learns-the-castle` (12-11 to 12-22), known
+to do nothing, reads 43.5% on and 41.3% off, +0.7 points balanced (-5.9 to
++7.3). The 39% on, 41% off published first took each game's result from its
+first segment: 28 games won after a reload had counted as losses.
+
+`live_ledger.py` has the older reading, one gene at a time, with the
+intermediate KPIs:
+
     python3 tools/live_ledger.py pull
     python3 tools/live_ledger.py screen live-move-refusal-break --since 2026-09-02
     python3 tools/live_ledger.py kpis --last 30 --gene live-move-refusal-break
 
-Both commands read the ledger as GAMES, not rows: `<tag>-contN` segments are
+These read the ledger as GAMES, not rows: `<tag>-contN` segments are
 joined back to their stem. The outcome, last turn and played genome are the
 final segment's; the opening reading (`cities_at_60`) and every turn reading
 come from the first segment that holds them; combat is summed; boosts
@@ -77,7 +134,7 @@ accumulate across segments and are read against the final tree. A game whose
 stem never reached the ledger (a frozen run is killed before it publishes) is
 reported as segment-only (`*` in `kpis`) and its opening readings are absent.
 
-The arm of a game is the dealt `screen_arm` when the game was screened for
+The arm of a game is its dealt arm (`screen_arms`) when the game was screened for
 that gene — an unarmed run of a screened gene IS its default arm — else the
 batch-wide `forced` (on) or `withheld` (off) word, else unassigned, which the
 report counts and excludes.
@@ -113,6 +170,15 @@ difference.
 
 ## Gotchas, each measured once
 
+- **Games stop for hours without a sound.** From 2026-12-13 to 12-23 the live
+  Mac went without a game for 110 hours in outages of over an hour, against
+  4.6 hours in all shorter gaps together. The operator's halts were 24.5 of
+  them, the computer being off or hung about 43, and a **locked screen 42**:
+  the games were turned on while it was locked, and every attempt waited.
+  `civvis-games on` and `status` now say so, the ladder keeper names the lock
+  and stops restarting a supervisor that only waits for it, and
+  `live_status.py` opens with the hours since the last game ended. Unlock the
+  Mac after a halt; nothing here may do it.
 - `tools/ops/civvis-verified-head-launcher.sh` UNSETS `CIVVIS_WITH`,
   `CIVVIS_WITHOUT`, `CIVVIS_WITH_FILE` and now `CIVVIS_SCREEN_GENE` before
   handing over; only the policy file's honoured keys survive. Use the screen

@@ -1,4 +1,4 @@
-//! Hold a Trader's route for a turn when the host says it has no movement left.
+//! Hold a Trader's route and origin change when it has no movement left.
 //!
 //! Civilization VI starts a trade route only for a Trader with movement to
 //! spend. A Trader bought with Gold arrives with none, and one that changed its
@@ -21,6 +21,11 @@
 //! a pair the host did not list. On turn 121 the pair (10,15) -> (23,19) was
 //! refused with no movement left and accepted on turn 122.
 //!
+//! TradeOriginChooser.lua:87 asks CanStartOperation before a transfer.
+//! In civvis-t11-20261206T170141Z Trader 7012362 at (20,35) had zero
+//! movement on turn 148. The host refused (27,33) in frames 1 and 2,
+//! then accepted the same transfer with two movement on turn 149.
+//!
 //! The planning board keeps the Trader and its chosen route, so nothing else
 //! is planned for it; only the request to the host waits. The next turn's
 //! opening frame shows the Trader with its movement and the same route goes
@@ -30,15 +35,20 @@
 use super::Order;
 use civvis::mirror::StateSnapshot;
 
-/// Remove `TRADE_ROUTE` orders for Traders the host reports with no movement
-/// left this turn. Returns how many were held.
+/// Remove departures and transfers for Traders the host reports with no
+/// movement left this turn. Returns how many were held.
 pub(super) fn hold_routes(orders: &mut Vec<Order>, state: &StateSnapshot) -> usize {
     if !state.seat.moves_at_turn_start {
         return 0;
     }
     let before = orders.len();
     orders.retain(|order| {
-        if order.kind != "unit" || order.verb.as_deref() != Some("TRADE_ROUTE") {
+        if order.kind != "unit"
+            || !matches!(
+                order.verb.as_deref(),
+                Some("TRADE_ROUTE" | "TELEPORT_TO_CITY")
+            )
+        {
             return true;
         }
         let Some(subject) = order.subject else {

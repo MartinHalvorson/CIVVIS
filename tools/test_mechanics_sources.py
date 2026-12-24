@@ -70,9 +70,13 @@ def rows() -> list[dict]:
 @lru_cache(maxsize=None)
 def rust_test_names() -> set[str]:
     names = set()
-    for path in (REPO / "src").rglob("*.rs"):
-        for found in re.finditer(r"\bfn\s+([a-z0-9_]+)\s*\(", path.read_text(encoding="utf-8", errors="replace")):
-            names.add(found.group(1))
+    for folder in ("src", "crates"):
+        base = REPO / folder
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*.rs"):
+            for found in re.finditer(r"\bfn\s+([a-z0-9_]+)\s*\(", path.read_text(encoding="utf-8", errors="replace")):
+                names.add(found.group(1))
     return names
 
 

@@ -64,41 +64,6 @@ fn board(strategy: GrandStrategy) -> (Game, u32) {
 }
 
 #[test]
-fn domination_counters_route_both_threats_without_optional_switches() {
-    for strategy in [GrandStrategy::Culture, GrandStrategy::Religion] {
-        let (g, objective) = board(strategy);
-        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        assert!(
-            !ai.deny_while_targeted
-                && !ai.denial_outranks_expansion
-                && !ai.counter_culture_by_conquest
-        );
-        assert_eq!(
-            ai.rival_pressure(&g, 1),
-            (
-                strategy,
-                if strategy == GrandStrategy::Religion {
-                    75
-                } else {
-                    78
-                }
-            )
-        );
-        assert!(ai.denial_is_urgent(&g, 1));
-        assert_eq!(ai.victory_denial(&g, 0), Some((1, GrandStrategy::Conquest)));
-        assert_eq!(ai.denial_target(&g, 0), Some((1, GrandStrategy::Conquest)));
-        let plan = ai.assess(&g, 0);
-        assert_eq!(plan.strategy, GrandStrategy::Conquest, "{plan:?}");
-        assert_eq!(plan.target_player, Some(1));
-        assert_eq!(plan.target_city, Some(objective));
-        assert_eq!(
-            ai.active_victory_target(&g),
-            Some(VictoryTarget::Domination)
-        );
-    }
-}
-
-#[test]
 fn domination_counters_do_not_wait_for_a_slower_capital_race() {
     for strategy in [GrandStrategy::Culture, GrandStrategy::Religion] {
         let (g, _) = board(strategy);
@@ -193,11 +158,7 @@ fn domination_religious_counter_tracks_the_living_major_match_point() {
     let (mut g, _) = board(GrandStrategy::Religion);
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     for (living, threshold) in [(4, 75), (3, 66), (2, 50)] {
-        for p in g
-            .players
-            .iter_mut()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-        {
+        for p in g.players.iter_mut().filter(|p| p.is_major()) {
             p.alive = p.id < living;
         }
         assert!(ai.domination_counter_pressure(

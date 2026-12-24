@@ -24,6 +24,7 @@ impl BasicAi {
             || self.minor
             || self.barb
             || self.exclude_space_race
+            || !g.victory_conditions.science
         {
             return None;
         }

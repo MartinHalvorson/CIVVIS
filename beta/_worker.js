@@ -4,8 +4,9 @@
 //
 //   /              the STABLE lane — the promoted build, deliberately chosen:
 //                  the viewer at /, the landing page at /home, the pages of
-//                  Charts/ under /charts, Tournaments at /tournaments,
-//                  the native binaries at /download
+//                  Charts/ under /charts (Tournaments among them since
+//                  2026-12-20, at /charts/tournaments; /tournaments
+//                  forwards there), the native binaries at /download
 //   /test/...      the HEAD lane — the same pages, republished automatically
 //                  from the latest main: /test, /test/home, /test/download
 //
@@ -224,8 +225,8 @@ async function fileReport(request, env, url, lane) {
   // guessing game. Absence (old bundle, test harness) is fine: unstamped.
   let build = "";
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (shipped.ok) build = (await shipped.json()).short || "";
+    const shipped = await laneBuild(env, url, lane);
+    if (shipped) build = shipped.short || "";
   } catch {}
 
   // The browser line is consent-gated: `device` arrives only when the
@@ -263,13 +264,12 @@ async function fileReport(request, env, url, lane) {
   });
 }
 
-// Every compressible file of the game page but the page itself. publish.sh
-// writes a `.br` beside each at brotli's slowest setting, and build.json's
-// `download_bytes` — the Build size the viewer shows — counts those copies;
+// Every compressible file of the game page but the page itself, which has
+// its own rule (`PAGE_COPY`). publish.sh writes a `.br` beside each at
+// brotli's slowest setting, and build.json's `download_bytes` — the Build
+// size the viewer shows — counts those copies;
 // Cloudflare's own on-the-fly compression favours speed and comes out about
-// 30% larger on the engine. HTML is left out because the edge re-encodes every
-// text/html response whatever this sends (an 85,864-byte copy of the page went
-// out as 109,582 bytes, the page unchanged), so a copy would be work for nothing.
+// 30% larger on the engine.
 const PRECOMPRESSED =
   /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css))$/;
 // And the bank a first visit's world comes from
@@ -281,34 +281,253 @@ const PRECOMPRESSED =
 // as its text. A world is 140 KB that way where it is 190 KB in gzip
 // (2026-12-06).
 const BANKED = /^((?:\/test)?\/assets\/openings\/[^/]+\.json)\.gz$/;
+// Engine deltas (`beta/engine_delta.mjs`) also carry a brotli copy beside each
+// `.bin.gz`: `<hash16>.bin.br`, compressed from the raw CVD1 bytes at brotli
+// quality 11. `worker.js` already checks for gzip magic before gunzipping, so a
+// browser that accepts brotli receives raw CVD1 bytes after transport decode,
+// saving ~20-25% over the wire and skipping client-side gunzip.
+const DELTA = /^((?:\/test)?\/assets\/engine-deltas\/[^/]+\.bin)\.gz$/;
+
+// A page's copy: `index.html.br` beside `index.html`, for every page of a
+// lane. The edge packs a page itself at brotli's quality 4, a quarter larger
+// than the slowest setting makes it: on 2026-12-23 the site's eleven pages
+// were 629 KB that way and 508 KB the other. It did so to a page sent ready
+// packed too (2026-11-18: an 85,864-byte copy went out as 109,582 bytes).
+// Cloudflare documents that it leaves the packing of an answer alone where
+// the answer says `no-transform`, so a page's copy says so, and
+// `beta/live_check.py` says after each publish whether it was left alone.
+//
+// Only a page's own address, the one with the slash: Pages forwards the
+// others to it. And only in a lane whose build.json says it has the copies
+// (`page_copies`). For up to a week Pages answers an address a deployment has
+// no file at with the file an earlier one had there (the note at `ENGINE`),
+// and a lane built with no brotli would be sent that build's pages.
+const PAGE_COPY = /^(\/test)?\/(?:[a-z][a-z0-9-]*\/){0,2}$/;
+// A chart or lane page's JSON sidecar (e.g. `/charts/civ-analytics/tables.json`):
+// precompressed at brotli quality 11 alongside the page's `index.html.br` and
+// gated on `page_copies` for the same retention reason as `PAGE_COPY`.
+const PAGE_SIDECAR =
+  /^(\/test)?\/(?!assets\/)((?:[a-z][a-z0-9-]*\/){1,2})[a-z0-9][a-z0-9._-]*\.json$/;
+const PAGE_CACHE = "public, max-age=0, must-revalidate";
 
 /// The file whose brotli copy answers a request, if publish.sh may have
-/// written one: the file asked for, or the text of one of the bank's.
+/// written one: the file asked for, or the text of one of the bank's or a
+/// delta's raw CVD1 bytes.
 function precompressedPath(pathname) {
   if (PRECOMPRESSED.test(pathname)) return pathname;
   const banked = BANKED.exec(pathname);
-  return banked ? banked[1] : null;
+  if (banked) return banked[1];
+  const delta = DELTA.exec(pathname);
+  return delta ? delta[1] : null;
 }
 
-/// The harder-compressed copy of this file, if there is one and the browser
-/// can read it. Workers rewrites a request's own `Accept-Encoding`, so what the
-/// visitor's browser actually said comes from `request.cf`.
-async function precompressedCopy(request, env, url) {
-  const path = precompressedPath(url.pathname);
-  if (request.method !== "GET" || !path) return null;
-  const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
-  if (!/\bbr\b/.test(accepted)) return null;
+// The engine is the one file that also has a gzip copy, `civvis.wasm.gz`
+// (publish.sh), and the one file a deployment may hold in no other form:
+// beta/upload_tree.py leaves the engine itself out of what is uploaded, for
+// the /test lane every time and for any lane whose engine is too large.
+//
+// Cloudflare Pages takes no file over 25 MiB. The engine was 17.9 MB on
+// 2026-12-15 and growing by about a megabyte a day, and past 25 MiB the
+// file itself cannot be uploaded at all: a publish that tried would fail,
+// and nothing would reach the site until the engine shrank. Its brotli copy
+// was 3.8 MB that day and its gzip copy 5.9 MB, and every browser reads one
+// or the other. So the engine is answered from a copy: the brotli copy to
+// what reads brotli, and the gzip copy to everything else, said to be gzip,
+// which a request that names no encoding has agreed to take (RFC 9110,
+// 12.5.3), and which costs no CPU here where decoding 18 MB would. (The edge
+// in front of this Worker decodes a copy for a client that did not ask for
+// its encoding: seen on the live site that day, where a request naming no
+// encoding was answered from the brotli copy with the engine's 17,895,104
+// bytes.)
+//
+// The file itself is asked for only of a deployment that has no gzip copy,
+// which is one built before there was such a copy. A deployment that has the
+// copy is never asked for the file, whether it holds it or not, because what
+// Pages says of the file cannot be told from what it keeps of an earlier
+// deployment. For up to a week Pages goes on answering an address it has
+// served a file at with that file, after a deployment has dropped it, with
+// a 200 and nothing that says so. On 2026-12-15, the first day the /test
+// engine was left out of the upload, a request at /test/civvis.wasm that
+// read neither encoding was sent 18,121,334 bytes, an earlier deployment's
+// engine, where the lane's engine was 18,204,805: this Worker had asked for
+// the file first and taken the gzip copy only on a 404, which never came.
+// (The same address with a query it had not been asked with got the 404.)
+// The copies are in every deployment, and each is that deployment's engine
+// byte for byte: upload_tree.py proves both before it leaves an engine out.
+const ENGINE = /^(?:\/test)?\/civvis\.wasm$/;
+
+/// The file of the deployment at `pathname`, or null. Pages answers an
+/// unknown path with a page (its 404 page, or the root page), never with
+/// nothing, so only what is not a page counts as a file.
+async function deployedFile(env, url, pathname) {
   const file = new URL(url);
-  file.pathname = `${path}.br`;
+  file.pathname = pathname;
   file.search = "";
-  const copy = await env.ASSETS.fetch(new Request(file, {
+  const found = await env.ASSETS.fetch(new Request(file, {
     method: "GET",
     headers: { "Accept-Encoding": "identity" },
   }));
-  // Pages answers an unknown path with the root page, and a build made on a
-  // machine without brotli has no copies, so only a real file counts.
-  if (!copy.ok || /text\/html/.test(copy.headers.get("Content-Type") || "")) return null;
-  return copy;
+  if (found.ok && !/text\/html/.test(found.headers.get("Content-Type") || "")) return found;
+  await found.body?.cancel();
+  return null;
+}
+
+/// The harder-compressed copy of this file, if there is one and the browser
+/// can read it: `{ copy, encoding }`. Workers rewrites a request's own
+/// `Accept-Encoding`, so what the visitor's browser actually said comes from
+/// `request.cf`. A build made on a machine without brotli has no `.br`
+/// copies.
+async function precompressedCopy(request, env, url) {
+  const page = PAGE_COPY.exec(url.pathname);
+  const direct = page ? null : precompressedPath(url.pathname);
+  const sidecar = !page && !direct ? PAGE_SIDECAR.exec(url.pathname) : null;
+  const path = page ? `${url.pathname}index.html` : (direct || (sidecar ? url.pathname : null));
+  if (request.method !== "GET" || !path) return null;
+  const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
+  if (!/\bbr\b/.test(accepted)) return null;
+  const gatedLane = page ? (page[1] || "") : (sidecar ? (sidecar[1] || "") : null);
+  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) return null;
+  const copy = await deployedFile(env, url, `${path}.br`);
+  return copy ? { copy, encoding: "br", page: Boolean(page), sidecar: Boolean(sidecar) } : null;
+}
+
+/// The engine for a request its brotli copy did not answer: the gzip copy,
+/// as gzip, from any deployment that has one, whatever the request reads
+/// and whether it asks for the engine or only about it (HEAD). Null from a
+/// deployment with no such copy, which is then asked for the file. The copy
+/// is asked for first and the file not at all: see the note at `ENGINE`.
+async function engineFromItsGzipCopy(request, env, url) {
+  if (!ENGINE.test(url.pathname) || (request.method !== "GET" && request.method !== "HEAD")) return null;
+  const copy = await deployedFile(env, url, `${url.pathname}.gz`);
+  return copy ? { copy, encoding: "gzip" } : null;
+}
+
+// A file asked for by its version (`civvis.wasm?v=<sha256>`) is told to be
+// kept for a year, because the version is the file's own bytes hashed
+// (beta/cache_bust.py): changed bytes always have another address. That is
+// true of the deployment the page came from, and it is not always the one
+// that answers.
+//
+// For some seconds after a deploy the deployment before goes on answering
+// some requests. On 2026-12-15 the publish's check of the live site
+// (beta/live_check.py) asked for /test/civvis.wasm?v=72de4c7f..., six
+// seconds after the deploy step ended and after both lanes' build.json
+// showed the new build. It was sent 18,942,357 bytes with the sha256
+// 61d12372...: the engine of the deployment before, byte for byte by that
+// deployment's own record, and told to keep it for a year. Twenty seconds
+// later the same address had the engine it names. A browser in those
+// seconds keeps the older file under the newer address, and of a file that
+// changes seldom goes on using it until the file changes again.
+//
+// The other way round needs no such seconds. A page left open across a
+// deploy asks the new deployment for the versions it was built with, and
+// was sent the new files under the old addresses to keep: wrong for that
+// browser from the day a lane is promoted back to the build that had them.
+//
+// And it is not one browser's matter. Cloudflare, in front of this Worker,
+// keeps an answer for a `.js`, a picture or a `.gz` at its edge as long as
+// the answer says it may be kept, and sends that copy to whoever asks next
+// without asking here (2026-12-15: 21 of the 55 versioned files the site's
+// pages ask for came from such a copy, the oldest 18 hours old). A wrong
+// file told to be kept for a year is everyone's who is served from there.
+//
+// So each lane says what it holds, by version: `versions.json` at its root
+// (beta/held_versions.py writes it last, of every file such an address can
+// name). Every deployment that has this rule has the file, an empty list
+// where it could not be written (beta/publish.sh), so what is read here is
+// this deployment's own and never one Pages kept of an earlier deployment
+// (the note at `ENGINE`). An answer is one to keep only when the version
+// asked for is the one held.
+//
+// Where the lane holds the file at another version, what is sent is known
+// not to be what the address names, and nothing is to keep it: `no-store`.
+// Asked about again is not enough there. Cloudflare turns a `max-age=0` on
+// such a file into four hours for the browser (`max-age=14400,
+// must-revalidate`, as /shim.js was answered that day), and four hours of
+// an older script under a newer page is a site that stays broken through
+// a reload. Where this deployment cannot say (no list, a file the list
+// does not name, a `v` that is no version) the answer is the moving
+// pointer it always was, asked about again.
+//
+// A version is the file's whole sha256, or its first sixteen digits or
+// more: the opening bank and the engine's differences are asked for by
+// sixteen (beta/bake_openings.mjs, beta/engine_delta.mjs).
+const VERSION = /^[0-9a-f]{16,64}$/;
+const LANE_FILE = /^(\/test)?\/(.+)$/;
+
+// The lists read, by the asset layer they were read of and then by lane:
+// one read for as long as this copy of the Worker lives. A copy of the
+// Worker serves one deployment, and its asset layer is that deployment's.
+// A list that could not be read is not remembered, so the next request
+// reads it again. What is remembered is a list once read, never a read in
+// flight: a read belongs to the request that began it, and a request that
+// ends (a visitor who goes away) takes what it was reading with it, so
+// another request waiting on the same read could be left with no answer.
+// Requests that come together before the first read is done each read it.
+const HELD = new WeakMap();
+
+// The lane build manifests read, by asset layer and then by lane: one read
+// for as long as this copy of the Worker lives, mirroring `HELD` above. A
+// manifest that could not be read is not remembered, and only the resolved
+// object (never an in-flight read) is cached so a cancelled visitor request
+// cannot strand another request.
+const BUILDS = new WeakMap();
+
+async function readBuild(env, url, lane) {
+  const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
+  if (!shipped.ok) return null;
+  const parsed = await shipped.json();
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+}
+
+async function laneBuild(env, url, lane) {
+  let lanes = BUILDS.get(env.ASSETS);
+  if (!lanes) BUILDS.set(env.ASSETS, lanes = new Map());
+  if (lanes.has(lane)) return lanes.get(lane);
+  const build = await readBuild(env, url, lane).catch(() => null);
+  if (build) lanes.set(lane, build);
+  return build;
+}
+
+/// What `lane` of this deployment holds, a Map of each file's address in
+/// the lane to its sha256, or null from a deployment that does not say.
+async function readHeld(env, url, lane) {
+  const found = await deployedFile(env, url, `${lane}/versions.json`);
+  if (!found) return null;
+  const listed = await found.json();
+  if (!listed || typeof listed !== "object" || Array.isArray(listed)) return null;
+  const held = new Map();
+  for (const [name, version] of Object.entries(listed)) {
+    if (typeof version === "string" && /^[0-9a-f]{64}$/.test(version)) held.set(name, version);
+  }
+  return held;
+}
+
+async function heldVersions(env, url, lane) {
+  let lanes = HELD.get(env.ASSETS);
+  if (!lanes) HELD.set(env.ASSETS, lanes = new Map());
+  if (lanes.has(lane)) return lanes.get(lane);
+  const held = await readHeld(env, url, lane).catch(() => null);
+  if (held) lanes.set(lane, held);
+  return held;
+}
+
+/// What this deployment holds of the file a versioned address names:
+/// "asked" when it is the version asked for, "other" when the lane holds
+/// the file at another, and null when it cannot say.
+async function versionHeld(env, url) {
+  const version = url.searchParams.get("v") || "";
+  const file = LANE_FILE.exec(url.pathname);
+  if (!VERSION.test(version) || !file) return null;
+  let name;
+  try {
+    name = decodeURIComponent(file[2]);
+  } catch {
+    return null;
+  }
+  const held = (await heldVersions(env, url, file[1] || ""))?.get(name);
+  if (!held) return null;
+  return held.startsWith(version) ? "asked" : "other";
 }
 
 // The address of one of a lane's pages: `<lane>/<name>` or, for a page in a
@@ -345,7 +564,10 @@ const PAGE_ADDRESS =
 // experiments") and its address followed the name, to /experiments, and on
 // 2026-11-26 it took its name and its address back once more (operator:
 // "change experiments back to tournaments"). So /experiments is one more
-// address it has left, and /tournaments is where it is.
+// address it has left, and /tournaments was where it was until 2026-12-20,
+// when it became a page of Charts/ (operator: "lets move tournaments under
+// charts/") and its address followed the list once more, to
+// /charts/tournaments. So /tournaments is an address it has left as well.
 //
 // AI Interpretability was named Civ AI Interpretability on 2026-11-24
 // (operator: "please change AI interpretability to "Civ AI
@@ -365,6 +587,7 @@ const MOVED = {
   "charts/ai-interpretability": "charts/civ-ai-interpretability",
   experiments: "tournaments",
   "auto-tourneys": "tournaments",
+  tournaments: "charts/tournaments",
   "charts/random-ai-charts": "charts/unreviewed-gen-ai-charts",
 };
 
@@ -374,10 +597,12 @@ const MOVED = {
 // 2026-11-26. A lane pinned to a revision from in between has the page at
 // the address it had then, and the address the page went back to forwards
 // to it, as it did then: the front page, until the name is promoted, has the
-// page at /experiments. This is asked of the address an address's moves end
-// at, once the lane has the page at none of them, so /auto-tourneys reaches
-// /experiments in such a lane as well. Once no lane can be pinned to such a
-// revision the entry can go.
+// page at /experiments. This is asked of every address on the way an
+// address's moves take (the address asked first), once the lane has the
+// page at none of them, so /auto-tourneys reaches /experiments in such a
+// lane as well. Until 2026-12-20 it was asked only of the address the moves
+// end at, which was the address gone back to; the page has moved on from it
+// since. Once no lane can be pinned to such a revision the entry can go.
 const BETWEEN = {
   tournaments: ["auto-tourneys", "experiments"],
 };
@@ -432,8 +657,8 @@ async function simulatorAnswer(request, env, url) {
   }
   let carried = false;
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (shipped.ok) carried = Array.isArray((await shipped.json()).simulator_pages);
+    const shipped = await laneBuild(env, url, lane);
+    if (shipped) carried = Array.isArray(shipped.simulator_pages);
   } catch {
     carried = false;
   }
@@ -478,8 +703,8 @@ async function simulatorAnswer(request, env, url) {
 /// An address the lane does not list is then one of three things. An address
 /// its page has left (`MOVED`) forwards to the page, when this lane has the
 /// page at an address it moved to since: the first one it lists, following
-/// the moves in order, or else at one it had in between two stays at the
-/// address the moves end at (`BETWEEN`). A folder of the site list (`/charts`) opens the first page the
+/// the moves in order, or else at one it had in between two stays at an
+/// address on the way (`BETWEEN`). A folder of the site list (`/charts`) opens the first page the
 /// lane lists in it, as Charts/ does in the list itself: the folder has no
 /// page of its own. Anything else is a page the lane does not have.
 async function pageAnswer(request, env, url) {
@@ -490,14 +715,15 @@ async function pageAnswer(request, env, url) {
   if (!lane && name === "test") return null;
   let pages;
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (!shipped.ok) return null;
-    pages = (await shipped.json()).pages;
+    const shipped = await laneBuild(env, url, lane);
+    if (!shipped) return null;
+    pages = shipped.pages;
   } catch {
     return null;
   }
   if (!Array.isArray(pages) || pages.includes(name)) return null;
   let now = name;
+  const way = [name];
   if (Object.hasOwn(MOVED, name)) {
     // Move by move, to the first address this lane has the page at. No
     // address is in the table twice over (a test holds it to that), so the
@@ -505,12 +731,14 @@ async function pageAnswer(request, env, url) {
     for (let moves = 0; Object.hasOwn(MOVED, now) && moves < 16; moves += 1) {
       now = MOVED[now];
       if (pages.includes(now)) return { moved: `${lane}/${now}/` };
+      way.push(now);
     }
   }
-  // Or the lane is from days between two stays at the address the moves end
-  // at (the address asked, when it has none): the page is where it was then.
-  if (Object.hasOwn(BETWEEN, now)) {
-    const away = BETWEEN[now].find((page) => pages.includes(page));
+  // Or the lane is from days between two stays at an address on the way
+  // (the address asked first): the page is where it was then.
+  const back = way.find((address) => Object.hasOwn(BETWEEN, address));
+  if (back !== undefined) {
+    const away = BETWEEN[back].find((page) => pages.includes(page));
     return away ? { moved: `${lane}/${away}/` } : { absent: true };
   }
   if (now !== name) return { absent: true };
@@ -533,20 +761,27 @@ async function pageAnswer(request, env, url) {
 // Only an exact match counts: a lane can be promoted back to an older build,
 // and an `If-Modified-Since` later than that build is not proof the copy the
 // browser holds is still the one served.
+const STAMPS = new WeakMap();
+
 async function laneStamp(env, url) {
   const lane = url.pathname === "/test" || url.pathname.startsWith("/test/") ? "/test" : "";
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (!shipped.ok) return null;
-    const build = await shipped.json();
+    const build = await laneBuild(env, url, lane);
+    if (!build) return null;
+    if (STAMPS.has(build)) return STAMPS.get(build);
     const id = String(build.commit || build.short || "").slice(0, 12);
     const at = Date.parse(build.built_at || "");
-    if (!id && !Number.isFinite(at)) return null;
+    if (!id && !Number.isFinite(at)) {
+      STAMPS.set(build, null);
+      return null;
+    }
     const when = Number.isFinite(at) ? Math.floor(at / 1000) : null;
-    return {
+    const stamp = {
       etag: `W/"${[lane.slice(1) || "stable", id, when === null ? "" : when.toString(36)].filter(Boolean).join("-")}"`,
       lastModified: when === null ? null : new Date(when * 1000).toUTCString(),
     };
+    STAMPS.set(build, stamp);
+    return stamp;
   } catch {
     return null;
   }
@@ -608,7 +843,7 @@ async function asset(request, env, gated) {
   if (simulator?.moved) {
     const headers = new Headers({
       Location: simulator.moved,
-      "Cache-Control": "public, max-age=0, must-revalidate",
+      "Cache-Control": PAGE_CACHE,
     });
     if (gated) headers.set("X-Robots-Tag", "noindex");
     return new Response(null, { status: simulator.status, headers });
@@ -627,7 +862,7 @@ async function asset(request, env, gated) {
   if (answer?.moved) {
     const headers = new Headers({
       Location: `${answer.moved}${url.search}`,
-      "Cache-Control": "public, max-age=0, must-revalidate",
+      "Cache-Control": PAGE_CACHE,
     });
     if (gated) headers.set("X-Robots-Tag", "noindex");
     return new Response(null, { status: 301, headers });
@@ -640,8 +875,44 @@ async function asset(request, env, gated) {
     request = new Request(url, { method: request.method, headers: request.headers });
   }
   const path = url.pathname;
-  const copy = await precompressedCopy(request, env, url);
-  const response = copy || await env.ASSETS.fetch(request);
+  // Conditional revalidation fast path for known HTML pages and their JSON
+  // sidecars: when the client's validator already matches this lane's cached
+  // `build.json` stamp, answer 304 directly without paying an
+  // `env.ASSETS.fetch` round-trip.
+  if (!absent && (request.method === "GET" || request.method === "HEAD") &&
+      (request.headers.has("If-None-Match") || request.headers.has("If-Modified-Since"))) {
+    const isViewer = VIEWER_ADDRESS.test(path);
+    const pageMatch = !isViewer ? PAGE_ADDRESS.exec(path) : null;
+    const sidecarMatch = !isViewer && !pageMatch ? PAGE_SIDECAR.exec(path) : null;
+    const lane = path === "/test" || path.startsWith("/test/") ? "/test" : "";
+    const build = (isViewer || pageMatch || sidecarMatch) ? await laneBuild(env, url, lane) : null;
+    const knownPage = isViewer || Boolean(
+      pageMatch && Array.isArray(build?.pages) && build.pages.includes(pageMatch[2]),
+    );
+    const sidecarPage = sidecarMatch ? sidecarMatch[2].replace(/\/$/, "") : null;
+    const knownSidecar = Boolean(
+      sidecarMatch && build?.page_copies === true &&
+      Array.isArray(build?.pages) && build.pages.includes(sidecarPage),
+    );
+    if (knownPage || knownSidecar) {
+      const stamp = await laneStamp(env, url);
+      if (stamp && unchanged(request, stamp)) {
+        const headers = new Headers({
+          "Cache-Control": knownSidecar ? `${PAGE_CACHE}, no-transform` : PAGE_CACHE,
+          ETag: stamp.etag,
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "strict-origin-when-cross-origin",
+        });
+        if (knownPage) headers.set("Link", PAGE_LINK);
+        if (stamp.lastModified) headers.set("Last-Modified", stamp.lastModified);
+        if (gated) headers.set("X-Robots-Tag", "noindex");
+        return new Response(null, { status: 304, headers });
+      }
+    }
+  }
+  const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);
+  const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
+  const copy = Boolean(encoded);
   const headers = new Headers(response.headers);
 
   if (headers.has("Link") && /text\/html/.test(headers.get("Content-Type") || "")) headers.set("Link", PAGE_LINK);
@@ -653,28 +924,80 @@ async function asset(request, env, gated) {
     // `WebAssembly.instantiateStreaming` refuses anything else.
     headers.set("Content-Type", "application/wasm");
   }
-  const versionedBuildFile = url.searchParams.has("v") && (
-    path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
-  );
-  if (versionedBuildFile) {
+  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
+  const versionedBuildFile = url.searchParams.has("v") && buildFile;
+  const held = versionedBuildFile && (response.ok || response.status === 304) ? await versionHeld(env, url) : null;
+  if (held === "asked") {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
+    // Only the file itself, though, or word that the browser's copy of it is
+    // still good (a 304, whose `Cache-Control` the browser puts on the copy
+    // it holds). An answer that the file is not here is true of this
+    // deployment and not of the address: a browser told to keep a 404 for a
+    // year would not ask again when a later deployment has the file.
+    //
+    // And only when `v` is the version this deployment holds of the file
+    // (the note at `VERSION`): an address that names another build's bytes
+    // has been answered with this build's, which are not what it names.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (held === "other") {
+    // The file, at a version that is not the one the address names: for
+    // this visit, and for no cache (the note at `VERSION`). A 304 too: it
+    // says the copy the browser holds is this deployment's file, which is
+    // not what the address names, and a `max-age=0` on it would leave that
+    // copy in place, and four hours fresh once Cloudflare has rewritten it.
+    headers.set("Cache-Control", "no-store");
+  } else if (buildFile && (response.status === 404 || response.status === 410)) {
+    // No such file: true of this deployment, and not of the address. For
+    // some seconds after a deploy the deployment before answers some of a
+    // new page's requests, and a file that is new with the build is not
+    // there. Said with `max-age=0` that answer reached a browser as four
+    // hours: Cloudflare lifts a lower `max-age` to the zone's own on a
+    // script, a picture or a `.gz` (2026-12-15: `max-age=14400` on a 404 at
+    // a `.js` address), and a browser that keeps "no such file" for four
+    // hours goes that long without a script the site has. `no-store` is
+    // passed on as it is (the same day, of the branch above), and keeps the
+    // answer out of the edge's cache too.
+    headers.set("Cache-Control", "no-store");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
     // every visit so an old page or hand-written URL cannot pin a past build.
-    headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+    headers.set("Cache-Control", PAGE_CACHE);
   }
   if (copy) {
-    headers.set("Content-Encoding", "br");
+    headers.set("Content-Encoding", encoded.encoding);
     headers.set("Vary", "Accept-Encoding");
-    const served = precompressedPath(path);
+    const served = precompressedPath(path) || path;
     if (served.endsWith(".js")) headers.set("Content-Type", "text/javascript; charset=utf-8");
     if (served.endsWith(".json")) headers.set("Content-Type", "application/json");
     if (served.endsWith(".css")) headers.set("Content-Type", "text/css; charset=utf-8");
+    if (served.endsWith(".bin")) headers.set("Content-Type", "application/octet-stream");
+    if (encoded.sidecar) {
+      headers.set("Content-Type", "application/json");
+      headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);
+      headers.delete("ETag");
+      headers.delete("Last-Modified");
+      const stamp = await laneStamp(env, url);
+      if (stamp) headers.set("ETag", stamp.etag);
+      if (stamp?.lastModified) headers.set("Last-Modified", stamp.lastModified);
+    }
+    if (encoded.page) {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);
+      headers.set("Link", PAGE_LINK);
+      // The page's validator is its lane's build, whichever way it is sent. A
+      // browser that asked with it has been answered already, above.
+      headers.delete("ETag");
+      headers.delete("Last-Modified");
+      const stamp = await laneStamp(env, url);
+      if (stamp) headers.set("ETag", stamp.etag);
+      if (stamp?.lastModified) headers.set("Last-Modified", stamp.lastModified);
+    }
     // `manual`: these bytes are already encoded, so the runtime must not encode
     // them again or decode them to re-encode at a weaker setting.
-    return new Response(response.body, { status: response.status, headers, encodeBody: "manual" });
+    const body = request.method === "HEAD" ? null : response.body;
+    if (!body) await response.body?.cancel();
+    return new Response(body, { status: response.status, headers, encodeBody: "manual" });
   }
   const page = /text\/html/.test(headers.get("Content-Type") || "");
   if (page && !absent && response.status === 200 && (request.method === "GET" || request.method === "HEAD")) {

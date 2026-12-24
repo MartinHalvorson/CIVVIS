@@ -2,8 +2,8 @@
 //! peace exemption once it has stalled.
 //!
 //! Under `air-surge-2` the wing's own front (`air_surge_holds_front`) is
-//! exempt from the peace desk's fatigue clause, from
-//! `peace-when-the-war-does-not-pay` and from the war board's handoffs, and
+//! exempt from the peace desk's fatigue clause and from the war board's
+//! handoffs, and
 //! an incoming peace offer from its target is refused as one that pins the
 //! objective. A surge stands itself down only when its objective changes
 //! hands, its target dies, or peace closes the war, so a declared surge

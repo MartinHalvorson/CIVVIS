@@ -94,8 +94,18 @@ back on for every Civ AI at a table (`Session::set_fog_honest`), because the
 operator asked that AI play there be fog honest "pretty much always". The turn
 box's **Fog-honest AI** row that could set a table to False for the world on
 screen came off on 2026-11-26 (operator: "this should alawys be true"), so
-every site world plays fog-honest; the engine's setting stays for the tools. City-states, barbarians and
-TrainingWheels are `BasicAi` and read the whole board either way.
+every site world plays fog-honest; the engine's setting stays for the tools.
+
+Since 2026-12-13 a roster agent is fog-honest as built, not only at a site
+table (`through_fog` in `src/strategies.rs`; operator: "we should abide by
+honest play at all times, even when testing"). The Elo tables
+(`strategy_elo`) seated the rows as built, on the whole board, and now seat
+them through fog like every other table; `enable_native_deployment` still
+names the whole-board arm and nothing rated plays it. TrainingWheels, the
+scripted `BasicAi`, plays through fog as well: its script writes the turn on
+the same fog-redacted view and the orders are replayed on the board
+(`ai::player::scripted::ScriptedSeat`). City-states and barbarians are the
+game's own `BasicAi` and read the whole board.
 
 ### Policy and envoy production default (2026-08-17)
 
@@ -442,6 +452,10 @@ Retired on 2026-08-23 (#2357). The gene screen prices behaviours now
   under fog
 - `POST /action` body `{"action": {"type": "end_turn"}}` — applies, runs the
   AI opponents, returns the new state (+`error` string on illegal actions)
+- `POST /travel` body `{"orders": [{"unit": 12, "to": [31, 8]}]}` — walks each
+  unit toward its tile as far as this turn lets it, in the order given, and
+  returns the new state once, with `movement_paths` and, in `walks`, the orders
+  that found no route
 - `GET /rules` — the full ruleset (techs, units, costs, ...)
 - `POST /new` body `{"seed": 7, "num_players": 4}` — fresh game; selecting a
   player count also applies its full stock Civ VI map profile: 2 = Duel

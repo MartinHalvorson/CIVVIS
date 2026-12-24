@@ -16,6 +16,10 @@ fn an_older_exhausted_settler_prices_the_remaining_walk() {
     let mut ai = AdvancedAi::new();
     ai.enable_engine_repairs();
     ai.enable_settler_never_idles();
+    // `napoleon-camps-protect-each-other` adds +12 at distance 4–5 and -6 per
+    // tile past 6 from `home`, which would pull even the unpriced fallback to
+    // the nearer site; withhold it so this test isolates `settle_sooner`.
+    ai.disable_napoleon_camps_protect_each_other();
     ai.settle_sooner = false;
     ai.settler_walk_started.insert(settler, 30);
     let unpriced = ai.settler_exhaustion_target(&g, 0, settler).unwrap();

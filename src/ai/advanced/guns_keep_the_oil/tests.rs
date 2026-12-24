@@ -44,7 +44,6 @@ fn fixture(stock: f64, income: f64, techs: &[&str]) -> (Game, AdvancedAi, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     });
     (g, ai, city)
 }

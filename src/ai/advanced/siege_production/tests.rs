@@ -48,7 +48,6 @@ pub(super) fn siege_gap_case() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, home, target)
 }
@@ -288,7 +287,7 @@ fn a_full_army_can_add_missing_siege_for_medieval_walls() {
             -2_000.0
         );
     }
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
 }
 
@@ -296,7 +295,7 @@ fn a_full_army_can_add_missing_siege_for_medieval_walls() {
 fn delegated_domination_reserves_one_real_wall_breaker() {
     let (mut g, mut ai, plan, home, target) = siege_gap_case();
     ai.enable_lane_delegates_production_2();
-    assert!(ai.lane_delegates_now(Some(VictoryTarget::Domination), true));
+    assert!(ai.lane_delegates_now(Some(VictoryTarget::Domination)));
     assert!(ai
         .reserve_delegated_domination_siege(&mut g, 0, &plan)
         .is_some());
@@ -564,40 +563,6 @@ fn delegated_domination_reserves_another_gun_when_the_first_cannot_breach() {
 }
 
 #[test]
-fn delegated_siege_reservation_survives_an_appointed_war_plan() {
-    let (mut g, mut ai, plan, home, target) = siege_gap_case();
-    ai.enable_lane_delegates_production_2();
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: target,
-        breakthrough_tech: crate::name!("engineering"),
-        assault_unit: crate::name!("catapult"),
-        predecessor: None,
-        breach_unit: None,
-        estimated_research_turns: 0,
-        estimated_production_turns: 3,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 2,
-        phase: WarPhase::Strike,
-        appointed_turn: g.turn - 5,
-        tech_turn: Some(g.turn - 4),
-        declared_turn: Some(g.turn - 3),
-        last_reviewed_turn: g.turn,
-        recovery_assessments: 0,
-    });
-
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut g, 0, &plan)
-        .is_some());
-    assert_eq!(
-        g.cities[&home].queue.first(),
-        Some(&Item::Unit {
-            unit: crate::name!("catapult"),
-        })
-    );
-}
-
-#[test]
 fn invested_wall_breaker_survives_a_later_city_order_unless_defense_claims_it() {
     let (mut g, ai, plan, home, target) = siege_gap_case();
     let catapult = Item::Unit {
@@ -721,12 +686,11 @@ fn peaceful_wall_free_and_disabled_domination_plans_keep_the_army_ceiling() {
     }
 }
 
-/// See `HEAVY_WALL_SIEGE_CAP`: three guns that cannot breach Renaissance
-/// Walls in time close the ordinary shortfall reservation; the gene keeps
-/// reserving against heavy walls, and never past its own cap.
+/// Three guns that cannot breach Renaissance Walls in time close the
+/// shortfall reservation.
 #[test]
-fn a_train_that_cannot_breach_heavy_walls_keeps_reserving_guns() {
-    use super::{HEAVY_WALL_HP, HEAVY_WALL_SIEGE_CAP, SHORTFALL_SIEGE_CAP};
+fn a_train_that_cannot_breach_heavy_walls_stops_at_the_shortfall_cap() {
+    use super::{HEAVY_WALL_HP, SHORTFALL_SIEGE_CAP};
     let case = || {
         let (mut g, mut ai, plan, home, target) = siege_gap_case();
         ai.enable_lane_delegates_production_2();
@@ -756,29 +720,6 @@ fn a_train_that_cannot_breach_heavy_walls_keeps_reserving_guns() {
         ai.reserve_delegated_domination_siege(&mut g, 0, &plan)
             .is_none(),
         "the ordinary cap is spent"
-    );
-
-    let (mut g, mut ai, plan, home, _, _) = case();
-    ai.enable_siege_train_scales_with_walls();
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut g, 0, &plan)
-        .is_some());
-    assert!(matches!(
-        g.cities[&home].queue.first(),
-        Some(Item::Unit { unit }) if g.rules.units[unit].siege
-    ));
-
-    let (mut g, mut ai, plan, _, target, _) = case();
-    ai.enable_siege_train_scales_with_walls();
-    let pos = g.cities[&target].pos;
-    for offset in 0..2 {
-        g.spawn_unit("catapult", 0, (pos.0 - 3, pos.1 + offset));
-    }
-    assert_eq!(ai.counts(&g, 0).siege, HEAVY_WALL_SIEGE_CAP);
-    assert!(
-        ai.reserve_delegated_domination_siege(&mut g, 0, &plan)
-            .is_none(),
-        "the heavy-wall cap is spent too"
     );
 }
 
@@ -815,55 +756,18 @@ fn the_first_breaker_is_reserved_while_the_army_stages() {
         .is_none());
 }
 
-/// See `SUPPLY_WALL_HP`: under `breaker-supply-scales` a high-walled target
-/// takes a second gun while one already stands, the strongest buildable.
+/// A high-walled target takes no second gun while one already stands.
 #[test]
-fn a_high_walled_target_is_supplied_with_guns_in_parallel() {
-    for gene in [false, true] {
-        let (mut g, mut ai, plan, home, target) = siege_gap_case();
-        ai.enable_lane_delegates_production_2();
-        if gene {
-            ai.enable_breaker_supply_scales();
-        }
-        g.players[0]
-            .techs
-            .insert(crate::name::Name::new("military_engineering"));
-        assert!(g.city_max_wall_hp(&g.cities[&target]) >= super::SUPPLY_WALL_HP);
-        // One gun already in the field.
-        g.spawn_unit("catapult", 0, g.cities[&home].pos);
-        let reserved = ai.reserve_delegated_domination_siege(&mut g, 0, &plan);
-        assert_eq!(reserved.is_some(), gene, "gene {gene}");
-        if gene {
-            assert_eq!(
-                g.cities[&home].queue.first(),
-                Some(&Item::Unit {
-                    unit: crate::name!("trebuchet"),
-                }),
-                "the strongest gun the city can build"
-            );
-        }
-    }
-}
-
-/// See `SUPPLY_STRENGTH_WINDOW`: under `breaker-supply-scales-2` a
-/// high-walled original capital takes a second gun while one already
-/// stands; a high-walled town does not.
-#[test]
-fn version_two_supplies_only_a_capital_in_parallel() {
-    for capital in [false, true] {
-        let (mut g, mut ai, plan, _home, target) = siege_gap_case();
-        ai.enable_lane_delegates_production_2();
-        ai.enable_breaker_supply_scales_2();
-        g.players[0]
-            .techs
-            .insert(crate::name::Name::new("military_engineering"));
-        g.cities.get_mut(&target).unwrap().is_capital = capital;
-        assert!(g.city_max_wall_hp(&g.cities[&target]) >= super::SUPPLY_WALL_HP);
-        let home = g.player_city_ids(0)[0];
-        g.spawn_unit("catapult", 0, g.cities[&home].pos);
-        let reserved = ai.reserve_delegated_domination_siege(&mut g, 0, &plan);
-        assert_eq!(reserved.is_some(), capital, "capital {capital}");
-    }
+fn a_high_walled_target_takes_no_second_gun_while_one_stands() {
+    let (mut g, mut ai, plan, home, _target) = siege_gap_case();
+    ai.enable_lane_delegates_production_2();
+    g.players[0]
+        .techs
+        .insert(crate::name::Name::new("military_engineering"));
+    g.spawn_unit("catapult", 0, g.cities[&home].pos);
+    assert!(ai
+        .reserve_delegated_domination_siege(&mut g, 0, &plan)
+        .is_none());
 }
 
 /// `breaker-reads-the-march`: a gun's road is priced at the share of its
@@ -976,122 +880,5 @@ fn a_housing_bound_citys_fresh_granary_is_not_given_to_the_siege_gun_under_the_g
         reserve(&mut roomy, &plan, true),
         Some((home, gun)),
         "room to grow: the fresh Granary is routine again"
-    );
-}
-
-/// `breaker-spares-the-backlog-builder`: the breaker reservation does not
-/// take the Builder `backlog-builder-takes-the-queue` set at the head while
-/// the worked backlog still wants it; with the gene off it does (live
-/// Immortal civvis-20261104T204728Z t154-182: "Bogota trains a Builder for
-/// the worked backlog" then "gives its fresh builder queue to the siege gun"
-/// every turn, two Catapults built while 12 worked tiles stood unimproved).
-/// Once the backlog is covered the fresh Builder is routine again.
-#[test]
-fn the_backlog_builder_is_not_given_to_the_siege_gun_under_the_gene() {
-    let builder = Item::Unit {
-        unit: crate::name!("builder"),
-    };
-    let gun = Item::Unit {
-        unit: crate::name!("catapult"),
-    };
-    // The capital (25 Production) has just queued the backlog's Builder; a
-    // remote one-Production city is idle; both work bare hills a Mine would
-    // improve; no Builder stands afield; the walled target needs a breaker.
-    let case = |covered: bool| {
-        let (mut g, _, plan, home, target) = siege_gap_case();
-        for uid in g.player_unit_ids(0) {
-            if g.units[&uid].kind == "builder" {
-                g.remove_unit(uid);
-            }
-        }
-        let home_pos = g.cities[&home].pos;
-        let target_pos = g.cities[&target].pos;
-        let remote_pos = g
-            .map
-            .tiles
-            .iter()
-            .filter(|(pos, tile)| {
-                g.wdist(**pos, home_pos) >= 6
-                    && g.wdist(**pos, target_pos) >= 6
-                    && g.rules.is_passable(tile)
-                    && !g.rules.is_water(tile)
-            })
-            .map(|(pos, _)| *pos)
-            .next()
-            .expect("a remote land site");
-        let remote = g.found_city_for(0, remote_pos, None);
-        g.players[0].techs.insert(crate::name!("mining"));
-        for cid in [home, remote] {
-            let center = g.cities[&cid].pos;
-            for position in g.cities[&cid].owned_tiles.iter().copied() {
-                if position == center || g.map.tiles[&position].district.is_some() {
-                    continue;
-                }
-                let tile = g.map.tiles.get_mut(&position).unwrap();
-                tile.terrain = crate::name!("grassland");
-                tile.hills = true;
-                tile.feature = None;
-                tile.resource = None;
-                tile.improvement = None;
-            }
-            g.cities.get_mut(&cid).unwrap().pop = 4;
-        }
-        if covered {
-            // Two Builders afield cover the eight worked hills.
-            for _ in 0..2 {
-                g.spawn_unit("builder", 0, home_pos);
-            }
-        }
-        g.apply(
-            0,
-            &Action::Produce {
-                city: home,
-                item: builder.clone(),
-            },
-        )
-        .expect("the capital can start its Builder");
-        assert_eq!(g.item_invested_production(home, &builder), 0.0);
-        assert!(
-            crate::ai::BasicAi::unimproved_worked_tiles(&g, 0) >= 4,
-            "fixture: a worked backlog"
-        );
-        for (cid, production) in [(home, 25.0), (remote, 1.0)] {
-            let before = g.city_yields(cid).production;
-            std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
-                .entry(cid)
-                .or_default()
-                .production += production - before;
-        }
-        (g, plan, home, remote)
-    };
-    let reserve = |g: &mut Game, plan: &StrategicPlan, gene: bool| {
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        ai.enable_builders_cover_the_worked_backlog();
-        ai.enable_backlog_builder_takes_the_queue();
-        if gene {
-            ai.enable_breaker_spares_the_backlog_builder();
-        }
-        ai.reserve_delegated_domination_siege(g, 0, plan)
-    };
-
-    let (mut off, plan, home, _) = case(false);
-    assert_eq!(
-        reserve(&mut off, &plan, false),
-        Some((home, gun.clone())),
-        "off: the fresh backlog Builder yields to the timely siege gun"
-    );
-    let (mut on, plan, home, remote) = case(false);
-    assert_eq!(
-        reserve(&mut on, &plan, true),
-        Some((remote, gun.clone())),
-        "on: the gun goes to the slow idle city"
-    );
-    assert_eq!(on.cities[&home].queue.first(), Some(&builder));
-
-    let (mut covered, plan, home, _) = case(true);
-    assert_eq!(
-        reserve(&mut covered, &plan, true),
-        Some((home, gun)),
-        "a covered backlog: the fresh Builder is routine again"
     );
 }

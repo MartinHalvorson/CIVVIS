@@ -8,39 +8,6 @@
 use super::*;
 
 #[test]
-fn timed_war_finisher_captures_the_open_objective_same_turn() {
-    let (mut game, _, objective) = timed_war_fixture(940_010);
-    clear_military(&mut game, 0);
-    for unit in game.player_unit_ids(1) {
-        game.remove_unit(unit);
-    }
-    game.at_war.insert((0, 1));
-    game.cities.get_mut(&objective).unwrap().hp = 0;
-    let objective_pos = game.cities[&objective].pos;
-    let adjacent = game
-        .nbrs(objective_pos)
-        .into_iter()
-        .find(|position| g_is_open_land(&game, *position) && game.unit_ids_at(*position).is_empty())
-        .unwrap();
-    let body = game.spawn_test_unit("giant_death_robot", 0, adjacent);
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    let mut plan = timed_plan(
-        &game,
-        objective,
-        crate::name!("nuclear_fusion"),
-        crate::name!("giant_death_robot"),
-        None,
-        None,
-        WarPhase::Exploit,
-    );
-    plan.declared_turn = Some(game.turn);
-    ai.war_plan = Some(plan);
-    assert_eq!(ai.timed_war_finisher_step(&mut game, 0, body), Some(true));
-    assert_eq!(game.cities[&objective].owner, 0);
-}
-
-#[test]
 fn fleet_objective_treats_embarked_enemies_as_naval_contacts() {
     let mut g = Game::new_full(2, 24, 16, 93, 80, 0, false);
     let (anchor, contact) = g
@@ -72,7 +39,6 @@ fn fleet_objective_treats_embarked_enemies_as_naval_contacts() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let objective =
         AdvancedAi::new().domain_objective(&g, 0, &plan, ForceDomain::Sea, anchor, &[1]);
@@ -109,7 +75,6 @@ fn fleet_uses_an_adjacent_water_approach_for_coastal_city_capture() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let objective =
         AdvancedAi::new().domain_objective(&g, 0, &plan, ForceDomain::Sea, approach, &[1]);
@@ -144,7 +109,6 @@ fn force_readiness_excludes_aircraft_from_ground_armies() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -188,7 +152,6 @@ fn command_radius_is_a_group_diameter_not_a_transitive_chain() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -258,7 +221,6 @@ fn local_superiority_prices_the_objective_city_defense() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.rebuild_force_groups(&game, 0, &plan);
     let order = ai
@@ -288,123 +250,6 @@ fn local_superiority_prices_the_objective_city_defense() {
             .posture,
         ForcePosture::Engage,
         "a forcing city capture must override the otherwise inferior local ratio"
-    );
-}
-
-/// The defect this exists for: the movement score charged for the threat a
-/// tile accepts and credited nothing for the attack it opens, so a melee
-/// unit never volunteered for the tile it has to occupy to swing.
-#[test]
-fn a_tile_is_worth_the_attack_it_opens() {
-    let (mut game, _capital, home) = empire_with_a_capital(71_106);
-    let ours = game.spawn_test_unit("warrior", 0, anchor_at(&game, home, 2));
-    let target = anchor_at(&game, home, 4);
-    let theirs = game.spawn_test_unit("warrior", 1, target);
-
-    let group = ForceGroup {
-        id: ours,
-        domain: ForceDomain::Land,
-        units: vec![ours],
-        anchor: game.units[&ours].pos,
-        objective: target,
-        focus_target: Some(target),
-        posture: ForcePosture::Engage,
-        readiness: 1.0,
-        local_strength_ratio: 1.0,
-    };
-    let enemies = vec![1usize];
-    let adjacent = game
-        .nbrs(target)
-        .into_iter()
-        .find(|position| game.map.get(*position).is_some())
-        .expect("a tile beside the enemy");
-
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!ai.strike_opening, "the shipped default must be unchanged");
-    assert_eq!(
-        ai.strike_opening_value(StrikeOpening {
-            g: &game,
-            pid: 0,
-            uid: ours,
-            tile: adjacent,
-            group: &group,
-            enemies: &enemies,
-            visible: None,
-        }),
-        0.0,
-        "the shipped agent credits nothing"
-    );
-
-    ai.enable_strike_opening();
-    let in_contact = ai.strike_opening_value(StrikeOpening {
-        g: &game,
-        pid: 0,
-        uid: ours,
-        tile: adjacent,
-        group: &group,
-        enemies: &enemies,
-        visible: None,
-    });
-    assert!(
-        in_contact > 0.0,
-        "a tile that puts the target in reach must be worth something: {in_contact}"
-    );
-    // Two even warriors: odds are 0.5, so the credit is half the scale.
-    assert!(
-        (in_contact - STRIKE_OPENING_SCALE * 30.0 * 0.5).abs() < 1.5,
-        "even odds should pay about half the scale, got {in_contact}"
-    );
-
-    // A tile out of reach opens nothing.
-    let far = anchor_at(&game, home, 1);
-    assert_eq!(
-        ai.strike_opening_value(StrikeOpening {
-            g: &game,
-            pid: 0,
-            uid: ours,
-            tile: far,
-            group: &group,
-            enemies: &enemies,
-            visible: None,
-        }),
-        0.0,
-        "a tile the target cannot be struck from is worth nothing"
-    );
-
-    // Only while prosecuting. A group that is holding is not paid to close.
-    let holding = ForceGroup {
-        posture: ForcePosture::Hold,
-        ..group.clone()
-    };
-    assert_eq!(
-        ai.strike_opening_value(StrikeOpening {
-            g: &game,
-            pid: 0,
-            uid: ours,
-            tile: adjacent,
-            group: &holding,
-            enemies: &enemies,
-            visible: None,
-        }),
-        0.0,
-        "a held group must not be pulled into contact"
-    );
-
-    // A wounded defender is worth more than a fresh one, because the odds
-    // of the strike are better.
-    game.units.get_mut(&theirs).unwrap().hp = 30;
-    let wounded = ai.strike_opening_value(StrikeOpening {
-        g: &game,
-        pid: 0,
-        uid: ours,
-        tile: adjacent,
-        group: &group,
-        enemies: &enemies,
-        visible: None,
-    });
-    assert!(
-        wounded > in_contact,
-        "pouncing on a wounded target must score higher: {wounded} vs {in_contact}"
     );
 }
 
@@ -470,7 +315,6 @@ fn global_recovery_holds_an_unthreatened_front_but_keeps_a_forcing_finish() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let recovery = StrategicPlan {
         strategy: GrandStrategy::Recovery,
@@ -594,7 +438,6 @@ fn bomber_exact_result_search_prefers_a_kill_over_static_strength() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -622,6 +465,9 @@ fn bomber_planners_choose_high_value_air_pillage_over_low_value_strikes() {
         .map(|(position, _)| *position)
         .unwrap();
     let enemy_city = game.found_city_for(1, enemy_center, None);
+    // A garrison keeps the strike on the city low-value: a blow on an empty
+    // city runs to 200 as the host's does (#8222) and outweighs the airstrip.
+    let garrison = game.spawn_test_unit("infantry", 1, enemy_center);
     let target = game
         .nbrs(enemy_center)
         .into_iter()
@@ -662,7 +508,6 @@ fn bomber_planners_choose_high_value_air_pillage_over_low_value_strikes() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     assert_eq!(
@@ -680,6 +525,7 @@ fn bomber_planners_choose_high_value_air_pillage_over_low_value_strikes() {
         .into_iter()
         .find(|position| *position != target && game.map.get(*position).is_some())
         .unwrap();
+    game.remove_unit(garrison);
     game.spawn_test_unit("modern_armor", 0, capture_post);
     game.cities.get_mut(&enemy_city).unwrap().hp = 80;
     assert_eq!(
@@ -743,7 +589,6 @@ fn jet_planners_priority_target_escorted_air_defenses() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     assert_eq!(
@@ -854,7 +699,6 @@ fn armies_and_fleets_receive_domain_specific_shared_orders() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.rebuild_force_groups(&g, 0, &plan);
@@ -896,7 +740,7 @@ fn city_state_wars_receive_a_campaign_target_and_combined_arms_orders() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("test map has a city-state");
     let target_city = g.player_city_ids(minor)[0];
@@ -1212,7 +1056,6 @@ fn recon_explores_independently_while_combat_roles_form_the_army() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.rebuild_force_groups(&g, 0, &plan);
@@ -1304,7 +1147,6 @@ fn force_replans_focus_after_each_battlefield_action() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.rebuild_force_groups(&g, 0, &plan);
@@ -1406,7 +1248,6 @@ fn a_charted_village_preempts_a_prewar_campaign_staging_order() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.battlefront_observation = false;
@@ -1502,7 +1343,6 @@ fn a_relief_column_aims_at_the_siege_not_at_its_own_doorstep() {
         threatened_city: Some(cid),
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let enemies = [1usize];
 
@@ -1574,7 +1414,6 @@ fn a_relief_column_beyond_the_threat_radius_advances_on_the_siege() {
         threatened_city: Some(capital),
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let group_of = |ai: &AdvancedAi, unit: u32| -> ForceGroup {
         ai.force_groups()
@@ -1682,7 +1521,6 @@ fn a_relief_columns_focus_is_a_combatant_not_a_civilian() {
         threatened_city: Some(capital),
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let calm = StrategicPlan {
         threatened_city: None,
