@@ -224,7 +224,7 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.alive && player.is_minor && !player.is_barbarian)
+        .find(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .expect("fixture needs a city-state");
     game.turn = 80;
@@ -311,7 +311,7 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         let minors: Vec<usize> = game
             .players
             .iter()
-            .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_city_state())
             .map(|player| player.id)
             .collect();
         assert_eq!(minors.len(), 2, "the fixture needs two city-states");
@@ -344,6 +344,7 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 30.0,
+        rival: None,
     }]);
     AdvancedAi::new().advanced_envoys(&mut wrong_nobel, 0, GrandStrategy::Science, None);
     assert_eq!(wrong_nobel.envoys_at(0, peace_target), 0);
@@ -355,6 +356,7 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 30.0,
+        rival: None,
     }]);
     AdvancedAi::new().advanced_envoys(&mut peace, 0, GrandStrategy::Science, None);
     assert_eq!(
@@ -372,6 +374,7 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 30.0,
+        rival: None,
     }]);
     AdvancedAi::new().advanced_envoys(&mut expiring, 0, GrandStrategy::Science, None);
     assert_eq!(
@@ -970,6 +973,7 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     propose(&mut wrong_nobel, &plan);
     assert!(
@@ -983,6 +987,7 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     propose(&mut peace, &plan);
     let proposal = peace
@@ -999,6 +1004,7 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     propose(&mut expiring, &plan);
     assert!(
@@ -1275,7 +1281,7 @@ fn pricing_the_suzerainty_wins_more_city_states_with_the_same_envoys() {
             let minors: Vec<usize> = g
                 .players
                 .iter()
-                .filter(|player| player.is_minor && !player.is_barbarian)
+                .filter(|player| player.is_city_state())
                 .map(|player| player.id)
                 .collect();
             for minor in &minors {
@@ -1324,7 +1330,7 @@ fn the_live_seat_banks_an_envoy_it_has_no_use_for() {
         let minors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .map(|player| player.id)
             .collect();
         assert!(minors.len() >= 2, "the fixture needs two city-states");
@@ -1405,7 +1411,7 @@ fn live_envoy_bank_invests_the_pool_above_its_liquidity_reserve() {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert!(minors.len() >= 2, "the fixture needs two city-states");
@@ -1448,7 +1454,7 @@ fn live_envoy_bank_keeps_the_price_of_a_derived_war_reclaim() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.alive && player.is_minor && !player.is_barbarian)
+        .find(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture needs a city-state");
     game.record_contact(0, 1);
@@ -1481,7 +1487,7 @@ fn live_envoy_bank_spends_past_the_reserve_for_an_active_campaigns_suzerain() {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
+        .filter(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert!(minors.len() >= 2, "the fixture needs two city-states");
@@ -1533,7 +1539,7 @@ fn live_envoys_reach_another_city_states_yield_tier_before_padding_a_secure_suze
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert!(city_states.len() >= 2, "the fixture needs two city-states");
@@ -1574,7 +1580,7 @@ fn live_envoys_still_defend_a_one_envoy_suzerainty_margin() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture needs a city-state");
     for player in 0..game.players.len() {
@@ -1604,7 +1610,7 @@ fn diplomatic_strategy_concentrates_envoys_into_a_suzerainty() {
     let city_states: Vec<usize> = g
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     for city_state in city_states {
@@ -1638,7 +1644,7 @@ fn envoy_strategy_prices_the_next_active_building_threshold_per_envoy() {
     let states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     let hattusa = states[0];
@@ -1667,7 +1673,7 @@ fn religious_envoys_prefer_yerevan_but_skip_a_bonus_shared_by_economic_alliance(
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(minors.len(), 2);
@@ -1708,7 +1714,7 @@ fn strategic_envoys_ignore_an_unmet_city_states_identity() {
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);

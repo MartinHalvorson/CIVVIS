@@ -27,9 +27,14 @@
 //!
 //! **What the gene does.** While the seat races Science (`raced_target`), the
 //! class's live offer is one of [`WAITED_OUT`], and a space person of the
-//! class has not yet been seen leaving the offer, the bridge drops the class's
-//! recruit orders (a recruit spends the bank; patronage pays Gold or Faith,
-//! keeps it, and is left alone). Once the banked points meet the live cost it
+//! class has not yet been seen leaving the offer, the seat holds the points.
+//! Patronage spends the whole earned points too. On 225622Z t164 we paid
+//! for Paxton with 599 points and von Braun appeared in the same turn with
+//! zero points left. Keep both currencies available for other purchases.
+//! Leave a Scientist in play when the expected return includes a full
+//! Eureka on the fixed launch path. Schrödinger on 202614Z t136 gave
+//! Rocketry, Lasers and Guidance Systems.
+//! Once the banked points meet the live cost the bridge
 //! sends `gp_pass` naming that individual. The space people themselves,
 //! and everyone outside the pool, are untouched. "Seen leaving": the gene
 //! remembers each class's last live offer across frames, and a space person
@@ -87,16 +92,10 @@ impl AdvancedAi {
             return Vec::new();
         }
         self.note_space_person_offers(g, pid);
-        if self.raced_target() != Some(VictoryTarget::Science) {
-            return Vec::new();
-        }
         CLASSES
             .iter()
             .filter_map(|&(kind, class)| {
-                let individual = g.live_great_person_offer_individual(pid, kind)?;
-                if !WAITED_OUT.contains(&(kind, individual)) || !self.space_person_ahead(kind) {
-                    return None;
-                }
+                let individual = self.waited_space_offer(g, pid, kind)?;
                 let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
                 let due = points + f64::EPSILON >= g.gp_cost(pid, kind);
                 Some((
@@ -136,12 +135,73 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether a space person of `kind` has not yet been seen leaving the
-    /// offer.
-    fn space_person_ahead(&self, kind: &str) -> bool {
+    /// One decision for both the spending plan and the final host orders.
+    /// Planning precedes the bridge's memory update. If the new person
+    /// replaced our last space specialist, release the bank immediately.
+    pub(super) fn waited_space_offer<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+        kind: &str,
+    ) -> Option<&'a str> {
+        if !self.space_person_is_worth_the_wait
+            || !matches!(kind, "engineer" | "scientist")
+            || self.raced_target() != Some(VictoryTarget::Science)
+        {
+            return None;
+        }
+        let now = g.live_great_person_offer_individual(pid, kind)?;
+        if !WAITED_OUT.contains(&(kind, now))
+            || (kind == "scientist" && self.launch_eureka_expected(g, pid, now))
+        {
+            return None;
+        }
+        let last = self.space_person_last_offers.get(kind).map(String::as_str);
         SPACE_PEOPLE
             .iter()
-            .any(|&(k, name)| k == kind && !self.space_people_gone.contains(name))
+            .any(|&(k, name)| {
+                k == kind && Some(name) != last && !self.space_people_gone.contains(name)
+            })
+            .then_some(now)
+    }
+
+    /// The host draws three Atomic or Information Eurekas for Schrödinger
+    /// and grants all remaining Information Eurekas for Salam. Count a hit
+    /// only where the observed price can still absorb the full credit.
+    /// Satellites and Nanotechnology cover the fixed launch prerequisites.
+    /// Do not assume which branch will reach a hidden Future technology.
+    fn launch_eureka_expected(&self, g: &Game, pid: usize, individual: &str) -> bool {
+        let first_era = match individual {
+            "erwin_schrodinger" => 6,
+            "abdus_salam" => 7,
+            _ => return false,
+        };
+        if g.live_great_person_offer_blocker(pid, "scientist")
+            .is_some()
+        {
+            return false;
+        }
+        let player = &g.players[pid];
+        let (mut pool, mut useful) = (0, 0);
+        for (&tech, entry) in g.rules.techs.iter() {
+            if !(first_era..=7).contains(&entry.era)
+                || player.techs.contains(&tech)
+                || player.boosted_techs.contains(&tech)
+            {
+                continue;
+            }
+            pool += 1;
+            if (self.tech_leads_to(g, tech.as_str(), "satellites")
+                || self.tech_leads_to(g, tech.as_str(), "nanotechnology"))
+                && g.host_remaining_research_cost(pid, tech)
+                    .is_some_and(|left| left > 0.0 && left >= g.node_boost_credit(pid, tech, true))
+            {
+                useful += 1;
+            }
+        }
+        // Estimate one or more useful draws without replacement.
+        let draws = if first_era == 6 { pool.min(3) } else { pool };
+        pool > 0 && useful * draws >= pool
     }
 }
 

@@ -872,10 +872,7 @@ impl StrategicAi {
             .players
             .iter()
             .filter(|minor| {
-                minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && g.suzerain_of(minor.id) == Some(rival)
+                minor.alive && minor.is_city_state() && g.suzerain_of(minor.id) == Some(rival)
             })
             .count() as i64;
         let diplomacy = (player.dvp * 5 + suzerain * 6).clamp(0, 100) as i32;

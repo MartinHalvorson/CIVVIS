@@ -940,7 +940,7 @@ fn mark_strikes_from_stands_inner(
                         let h = if idx == usize::MAX {
                             0
                         } else {
-                            g.blocker_height_at(idx, &tiles[idx], see_through_woods)
+                            g.blocker_height_at(&tiles[idx], see_through_woods)
                         };
                         ring1_blocker[k] = h;
                         h
@@ -1929,7 +1929,8 @@ impl DangerField {
 
 /// The danger field at one tile for one of our units, on a fresh frame.
 /// `DangerField` is the cached form the planner uses; this is the reading
-/// alone, for a caller asking about one tile.
+/// alone, for a test asking about one tile.
+#[cfg(test)]
 pub(super) fn danger(g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
     DangerField::new(g, pid).danger(tile, uid)
 }

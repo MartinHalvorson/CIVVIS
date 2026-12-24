@@ -3213,3 +3213,55 @@ The engine before this change measures **15,907 decisions /
 `0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
+
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
+
+The engine before this change measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v95 (2026-12-24) — what things cost, and what makes a city strong
+
+Rules corrections found by comparing prices, upkeep and city Strength with live
+games on the same turn. A pillaged building still costs its upkeep and a Corps
+pays the half as a whole Gold. Mercenary Companies prices support units,
+Theocracy's discount reaches buildings, and the district discount counts
+finished districts when a technology or a civic completes. An upgraded Corps
+counts with its bonus toward every city's Strength, and an aircraft does not
+count. The anchor builds districts and pays the upkeep.
+
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v96 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
+
+Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
+`0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
+`Civ6Common.lua`) and live games (`src/game/embarkation.rs`,
+`src/game/movement.rs`, `src/game/religion.rs`, `src/game/actions.rs`,
+`src/game/actions/legal.rs`, `src/game/actions/combat.rs`). Disembarking from
+any owned water plot waives the `+2` `MOVEMENT_EMBARK_COST` surcharge while
+unowned water and open-land embarks still pay it; religious theological combat
+cannot enter foreign intact defensible districts (Encampment, Thanh, Ikanda,
+Oppidum); and melee attacks check territory access / closed borders before
+entering a neutral plot. The anchor crosses coastal water on the Islands
+profile and fights around borders and forts.
+
+The engine before this change measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

@@ -164,6 +164,7 @@ fn formations_can_be_bought_directly_for_full_constituent_cost() {
     game.relocate(bought, open_land);
 
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     // 40 * 3 * 2 * 0.85 = 204, rounded down to PURCHASE_DIVISOR = 5 -> 200.
     assert_eq!(
         game.unit_purchase_cost_for_formation(0, city, "warrior", 2, "faith"),
@@ -2016,10 +2017,13 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
     install_district(&mut game, city, position, "industrial_zone");
     game.cities.get_mut(&city).unwrap().buildings =
         vec![crate::name!("factory"), crate::name!("nuclear_power_plant")];
+    game.game_speed = GameSpeed::Standard;
     game.cities.get_mut(&city).unwrap().reactor_age = 10;
     game.process_reactors(0);
     assert_eq!(game.cities[&city].reactor_age, 11);
-    assert_eq!(game.reactor_accident_risk(city), 0.0005);
+    // Eleven turns old: past the 10 of the mildest accident alone, which is
+    // expected once in the game's 120 turns.
+    assert!((game.reactor_accident_risk(city) - 1.0 / 120.0).abs() < 1e-12);
 
     let recommission = Item::Project {
         project: crate::name!("recommission_reactor"),
@@ -2040,8 +2044,8 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
     assert!(game.cities[&city]
         .pillaged_buildings
         .contains(&Name::new("nuclear_power_plant")));
-    assert_eq!(game.cities[&city].pop, 4);
-    assert!(game.map.tiles[&position].fallout_until >= game.turn + 20);
+    assert_eq!(game.cities[&city].pop, 5, "only a meltdown kills citizens");
+    assert_eq!(game.map.tiles[&position].fallout_until, game.turn + 10);
     assert_eq!(
         game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
         Yields::default()
@@ -2051,7 +2055,8 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
         game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
         restored_yields
     );
-    assert_eq!(game.units[&worker].hp, 60);
+    // `UNIT_KILLED_CIVILIAN` 50: the Builder is gone or unharmed.
+    assert!(game.units.get(&worker).is_none_or(|unit| unit.hp == 100));
     assert_eq!(game.players[0].counters["reactor_accident:2"], 1);
 }
 
@@ -2127,6 +2132,7 @@ fn climate_accords_projects_consume_the_exact_host_power_plant() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 100.0,
+        rival: None,
     }]);
     assert!(
         !game.can_produce(0, city, &coal),

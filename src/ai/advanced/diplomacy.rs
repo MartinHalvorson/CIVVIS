@@ -474,16 +474,10 @@ impl AdvancedAi {
         let nobel_peace_alliance_pays =
             self.nobel_peace_favor_score_value(g, pid, 1.0, 1.0) > f64::EPSILON;
         // `research-alliance-first`: the kind is Research and the cadence is
-        // not waited for while a Research Alliance is worth waiting for; no
-        // other kind is proposed while it is not yet legal on our tree. Off,
+        // not waited for while a Research Alliance is worth having. Off,
         // `Stock`. See `advanced/research_alliance.rs`.
-        let research_lane = self.research_alliance_lane(g, pid);
-        if research_lane == research_alliance::ResearchAllianceLane::Wait
-            && !self.culture_seat_allies_on()
-        {
-            return;
-        }
-        let research_first = research_lane == research_alliance::ResearchAllianceLane::Research;
+        let research_first = self.research_alliance_lane(g, pid)
+            == research_alliance::ResearchAllianceLane::Research;
         if (!nobel_peace_alliance_pays && !research_first && g.turn % 12 != pid as u32 % 12)
             || !g.players[pid]
                 .civics
@@ -502,9 +496,6 @@ impl AdvancedAi {
                 GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
             }
         };
-        if kind == "research" && g.tree_effect(pid, "research_agreements") <= 0.0 {
-            return;
-        }
         // Empty when `science-threat-denial` is off, so the partner filter
         // below is unchanged.
         let science_threats = self.science_threat_seats(g, pid);
@@ -536,7 +527,6 @@ impl AdvancedAi {
                     && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
                     && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
@@ -1423,9 +1413,7 @@ impl AdvancedAi {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && !minor.is_free_city
+                    && minor.is_city_state()
                     && g.has_met(pid, minor.id)
                     && g.is_at_war(pid, minor.id)
                     && !g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -2530,9 +2518,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|minor| {
                 if !minor.alive
-                    || !minor.is_minor
-                    || minor.is_barbarian
-                    || minor.is_free_city
+                    || !minor.is_city_state()
                     || !g.has_met(pid, minor.id)
                     || !g.is_at_war(pid, minor.id)
                     || g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))

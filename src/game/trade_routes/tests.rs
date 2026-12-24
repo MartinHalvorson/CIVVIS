@@ -36,12 +36,7 @@ fn only_distinct_major_contacts_count_and_only_for_portugal() {
     for pid in [0, 1, 2] {
         game.players[pid].met.clear();
     }
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian && !p.is_free_city)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     game.record_contact(minor, 0);
     assert!(game.has_met(0, minor));
     assert_eq!(game.trade_capacity(0), 0);

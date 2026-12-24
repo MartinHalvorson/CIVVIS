@@ -10,7 +10,6 @@ mod native_settlement_loyalty;
 mod player_view;
 pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
-pub(crate) use player_view::TerrainFlagsTable;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -498,12 +497,8 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
-pub(crate) use actions::{BuildingDistrictLookup, PurchaseRuleTables};
 mod city;
-pub(crate) use city::{
-    BuildingYieldTable, CachedDistrictAdj, CitizenRuleTables, ProductionRuleTables,
-    WorkedYieldTables, CITY_WORK_RANGE,
-};
+pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -556,19 +551,18 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
-/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
-mod fuel_shortage;
-/// What an Envoy costs in Influence. See `game/influence.rs`.
-mod influence;
-/// One step of a board cache key's fold. See `game/key_mix.rs`.
-mod key_mix;
-pub(crate) use city_states::CachedCityStateTypes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
+mod fuel_shortage;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
 mod great_commanders;
+/// What an Envoy costs in Influence. See `game/influence.rs`.
+mod influence;
+/// One step of a board cache key's fold. See `game/key_mix.rs`.
+mod key_mix;
 pub use great_commanders::{GreatCommander, Leads};
 /// What Australia and Brazil get out of Appeal, and Pedro's Great Person
 /// refund. See `game/leader_appeal.rs`.
@@ -629,7 +623,6 @@ pub use black_swan::{BlackSwan, BlackSwanKind};
 /// Embarkation: embarked units and their strength. See
 /// `game/embarkation.rs`.
 mod embarkation;
-pub(crate) use embarkation::EmbarkUnitTables;
 /// Eras: historic moments, era score, dedications and golden ages. See
 /// `game/eras.rs`.
 mod eras;
@@ -664,7 +657,6 @@ mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
-pub(crate) use policy_cards::PolicyCatalog;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
@@ -673,7 +665,6 @@ pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod religion;
-pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
@@ -690,14 +681,12 @@ mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
-pub(crate) use tourism::TourismRuleTables;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
-pub(crate) use turn::TurnUnitLandMilitary;
 /// What a unique unit fights with beside its numbers. See
 /// `game/unit_abilities.rs`.
 mod unit_abilities;
@@ -707,7 +696,6 @@ mod unit_upgrades;
 /// Units: creating, removing and transferring units, and placing them off a
 /// move. See `game/units.rs`.
 mod units;
-pub(crate) use units::ImpFortificationTable;
 /// Victory: which victories are open, the races, the winner, and how a
 /// game ends. See `game/victory.rs`.
 mod victory;
@@ -727,7 +715,6 @@ mod war_weariness;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
-pub(crate) use zone_of_control::ZocTables;
 
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
@@ -4099,6 +4086,8 @@ pub struct TraversalClass {
 pub struct RoutingCache {
     stamp: u64,
     zones: Vec<(TraversalClass, std::sync::Arc<Vec<u32>>)>,
+    /// Geographical land areas for city spacing, independent of unit movement.
+    founding_areas: Option<(u64, Arc<city::founding_range::LandAreas>)>,
     paths: Vec<PlannedRoute>,
     /// Reverse distance fields shared by units with the same traversal and
     /// border access. A large goal set (unexplored tiles, landing sites, or a
@@ -4153,6 +4142,7 @@ impl Clone for RoutingCache {
         Self {
             stamp: self.stamp,
             zones: self.zones.clone(),
+            founding_areas: self.founding_areas.clone(),
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,
@@ -6188,13 +6178,11 @@ mod city_roster {
         owner: usize,
         geom: u64,
         owned: u64,
-        centre: u64,
     }
 
     impl CityVisionEntry {
         const CITY_GEOM_BASE: u64 = 0x6b;
         const CITY_OWNED_BASE: u64 = 0x6c;
-        const CITY_CENTRE_BASE: u64 = 0x6d;
 
         #[inline]
         fn of(city: &City) -> Self {
@@ -6233,17 +6221,10 @@ mod city_roster {
             for position in &city.owned_tiles {
                 owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
             }
-            let centre = vision_key(&[
-                Self::CITY_CENTRE_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-            ]);
             Self {
                 owner: city.owner,
                 geom,
                 owned,
-                centre,
             }
         }
     }
@@ -6252,12 +6233,10 @@ mod city_roster {
     struct OwnerVisionBucket {
         count: u32,
         owned_sum: u64,
-        centre_sum: u64,
         owned_stamp: u64,
-        centre_stamp: u64,
     }
 
-    /// a fixed ring around each of its city-states' centres. Every stamp is a
+    /// Every city fact a sight derivation reads, folded once. Every stamp is a
     /// pure commutative wrapping-sum function of the roster so full rebuilds
     /// and single-city incremental patches produce bit-identical signatures.
     #[derive(Clone, Default)]
@@ -6274,7 +6253,7 @@ mod city_roster {
         /// Wrapping sum of per-city geometry keys.
         geom_sum: u64,
         /// Per owner: city count, wrapping sums, and precomputed stamps so
-        /// `owned(owner)` / `centres(owner)` are zero-hash reads.
+        /// `owned(owner)` is a zero-hash read.
         owners: Vec<OwnerVisionBucket>,
         /// Per-city cached entries in ascending `city.id` order for O(log C)
         /// incremental patch lookup on `Cities::get_mut`.
@@ -6284,7 +6263,6 @@ mod city_roster {
     impl CityVisionStamps {
         const GEOMETRY_BASE: u64 = 0x67;
         const OWNED_BASE: u64 = 0x68;
-        const CENTRE_BASE: u64 = 0x69;
         const INPUT_BASE: u64 = 0x6a;
 
         /// The empty chain for one owner. An owner with no cities and an owner
@@ -6299,14 +6277,6 @@ mod city_roster {
             match self.owners.get(owner) {
                 Some(b) if b.count > 0 => b.owned_stamp,
                 _ => Self::owner_seed(Self::OWNED_BASE, owner),
-            }
-        }
-
-        #[inline]
-        pub(super) fn centres(&self, owner: usize) -> u64 {
-            match self.owners.get(owner) {
-                Some(b) if b.count > 0 => b.centre_stamp,
-                _ => Self::owner_seed(Self::CENTRE_BASE, owner),
             }
         }
 
@@ -6337,15 +6307,8 @@ mod city_roster {
                         u64::from(b.count),
                         b.owned_sum,
                     ]);
-                    let centres = vision_key(&[
-                        Self::CENTRE_BASE,
-                        owner as u64,
-                        u64::from(b.count),
-                        b.centre_sum,
-                    ]);
                     b.owned_stamp = owned;
-                    b.centre_stamp = centres;
-                    input = vision_key(&[input, owner as u64, owned, centres]);
+                    input = vision_key(&[input, owner as u64, owned]);
                 }
             }
             self.input = input;
@@ -6370,7 +6333,6 @@ mod city_roster {
                 let b = &mut stamps.owners[entry.owner];
                 b.count += 1;
                 b.owned_sum = b.owned_sum.wrapping_add(entry.owned);
-                b.centre_sum = b.centre_sum.wrapping_add(entry.centre);
                 stamps.per_city.push((city.id, entry));
             }
             stamps.finalize();
@@ -6418,7 +6380,6 @@ mod city_roster {
                 let ob = &mut stamps.owners[old.owner];
                 ob.count -= 1;
                 ob.owned_sum = ob.owned_sum.wrapping_sub(old.owned);
-                ob.centre_sum = ob.centre_sum.wrapping_sub(old.centre);
                 if fresh.owner >= stamps.owners.len() {
                     stamps
                         .owners
@@ -6427,7 +6388,6 @@ mod city_roster {
                 let nb = &mut stamps.owners[fresh.owner];
                 nb.count += 1;
                 nb.owned_sum = nb.owned_sum.wrapping_add(fresh.owned);
-                nb.centre_sum = nb.centre_sum.wrapping_add(fresh.centre);
                 stamps.per_city[slot].1 = fresh;
             };
             let first_slot = patched
@@ -6449,7 +6409,6 @@ mod city_roster {
                 debug_assert_eq!(patched.input, expected.input);
                 for owner in 0..patched.owners.len().max(expected.owners.len()) {
                     debug_assert_eq!(patched.owned(owner), expected.owned(owner));
-                    debug_assert_eq!(patched.centres(owner), expected.centres(owner));
                 }
             }
             Arc::new(patched)
@@ -7108,6 +7067,19 @@ pub struct Spy {
     pub sources_until: u32,
     #[serde(default)]
     pub captured_by: Option<usize>,
+}
+
+/// A player's completed districts as the district discount counts them.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct DistrictTally {
+    /// Completed districts of the specialty families unlocked at the time.
+    pub completed: u16,
+    /// Completed districts by family.
+    pub families: Vec<(Name, u16)>,
+}
+
+fn is_zero_u16(count: &u16) -> bool {
+    *count == 0
 }
 
 /// The host's own verdict on a mirrored unit's upgrade — the loose and strict
@@ -8135,6 +8107,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -9190,6 +9166,9 @@ const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
 const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+/// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
+/// they move, look around or fight.
+const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9230,6 +9209,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
+                        RULE_HOT_GP_SEAFARER
+                    }
                     _ => 0,
                 }
             } else {
@@ -9368,6 +9350,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
+    }
+
+    /// True if a Great Person may have changed this seat's ships.
+    #[inline]
+    pub(crate) fn has_seafarer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
     }
 
     /// True if any `great_work:*` rule counter may exist.
@@ -9608,6 +9596,12 @@ pub struct Player {
     /// the world. Barbarians are nobody's acquaintance and are left out.
     #[serde(default)]
     pub met: BTreeSet<usize>,
+    /// City-states this seat first met while at war with them. Such a one never
+    /// shows its Suzerain what it sees, after the peace either: in complete
+    /// live Deity games none of 32 spells as Suzerain of one did, and all 282
+    /// of the others did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub met_at_war: Vec<usize>,
     pub alive: bool,
     pub is_minor: bool,
     #[serde(default)]
@@ -9677,6 +9671,13 @@ pub struct Player {
     pub secret_society: Option<String>,
     #[serde(default)]
     pub prophet_pending: bool,
+    /// What the district discount counts, as of the last technology or civic.
+    /// `None` on a board that has completed neither since it was set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub district_tally: Option<DistrictTally>,
+    /// Districts finished in the turn processing under way.
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub districts_finished_now: u16,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -9870,6 +9871,12 @@ impl Player {
         !self.is_minor && !self.is_barbarian && !self.is_free_city
     }
 
+    /// A city-state. The Barbarians and the Free Cities are minor seats too,
+    /// and the Free Cities seat is also marked barbarian.
+    pub fn is_city_state(&self) -> bool {
+        self.is_minor && !self.is_barbarian
+    }
+
     fn new(id: usize, civ: &str, is_minor: bool) -> Player {
         Player {
             id,
@@ -9930,6 +9937,8 @@ impl Player {
             religion_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
+            district_tally: None,
+            districts_finished_now: 0,
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -9974,6 +9983,7 @@ impl Player {
             mass_driver_ore: None,
             mass_driver_shots: 0,
             envoys: Vec::new(),
+            met_at_war: Vec::new(),
             counters: Counters::default(),
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
@@ -10669,6 +10679,13 @@ pub struct GameOptions {
     /// the native rival beelines the space branch and launches its first
     /// satellite knowing ~50 techs, the live Firaxis AI knowing ~59.
     pub ai_space_tech_floor: Option<u32>,
+    /// ⭐ How a [`Self::handicap_exempt`] seat gets a luxury from a handicapped
+    /// AI major: it asks only while one of its cities is short of Amenities,
+    /// this percentage of its trade turns finds the rival willing, and no
+    /// rival offers one unasked. `None` — the default, and every live game —
+    /// leaves the market open. A calibration knob for `gene_screen
+    /// --rival-luxury-sales`; see `rival_luxury_sales`.
+    pub ai_luxury_sale_pct: Option<u32>,
     /// ⭐ Every handicapped AI major leaves the Statue of Liberty alone: it is
     /// never a site the seat may build on ([`Game::wonder_left_to_others`]).
     /// `false` — the default, and every live game — changes nothing. A
@@ -10849,6 +10866,7 @@ impl GameOptions {
             ai_late_science_pct: None,
             ai_yield_curve: None,
             ai_space_tech_floor: None,
+            ai_luxury_sale_pct: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
             ai_contests_diplomacy: false,
@@ -11797,6 +11815,10 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// The host's own seats play RHAI v5, by the mod id the game reported at
+    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
+    /// reconstruction. Not carried in a save: the run's seat event has it.
+    pub rivals_play_rhai_5: bool,
     /// Exact foreign Spaceport parents carried by the native plot export.
     /// A nearby reconstructed city is not evidence that it hosts this pad.
     /// No row for inferred or unknown parents, or for the model board.
@@ -12141,6 +12163,9 @@ pub struct Game {
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_space_tech_floor: Option<u32>,
+    /// `GameOptions::ai_luxury_sale_pct`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_luxury_sale_pct: Option<u32>,
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
@@ -12555,6 +12580,8 @@ struct GameSer {
     ai_yield_curve: Option<RivalYieldCurve>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_luxury_sale_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12875,6 +12902,7 @@ impl From<GameSer> for Game {
             ai_late_science_pct: s.ai_late_science_pct,
             ai_yield_curve: s.ai_yield_curve,
             ai_space_tech_floor: s.ai_space_tech_floor,
+            ai_luxury_sale_pct: s.ai_luxury_sale_pct,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
             ai_contests_diplomacy: s.ai_contests_diplomacy,
@@ -13021,6 +13049,7 @@ impl From<GameSer> for Game {
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
@@ -13191,6 +13220,7 @@ impl From<Game> for GameSer {
             ai_late_science_pct: g.ai_late_science_pct,
             ai_yield_curve: g.ai_yield_curve,
             ai_space_tech_floor: g.ai_space_tech_floor,
+            ai_luxury_sale_pct: g.ai_luxury_sale_pct,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
             ai_contests_diplomacy: g.ai_contests_diplomacy,
@@ -13575,6 +13605,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -13751,6 +13782,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -13874,6 +13906,7 @@ impl Game {
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 observed_appeal: Arc::new(BTreeMap::new()),
@@ -14948,7 +14981,7 @@ impl Game {
         let minors: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian && player.alive)
+            .filter(|player| player.is_city_state() && player.alive)
             .map(|player| player.id)
             .collect();
         let mut contested: f64 = 0.0;
@@ -15599,8 +15632,8 @@ impl Game {
             if self.at_war.contains(&pair(a, b)) {
                 return true;
             }
-            let a_client = pa.is_minor && !pa.is_barbarian;
-            let b_client = pb.is_minor && !pb.is_barbarian;
+            let a_client = pa.is_city_state();
+            let b_client = pb.is_city_state();
             if !a_client && !b_client {
                 return false;
             }
@@ -15626,8 +15659,8 @@ impl Game {
         if self.at_war.contains(&pair(a, b)) {
             return true;
         }
-        let a_client = pa.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
-        let b_client = pb.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
+        let a_client = pa.is_some_and(|seat| seat.is_city_state());
+        let b_client = pb.is_some_and(|seat| seat.is_city_state());
         if !a_client && !b_client {
             return false;
         }
@@ -15647,7 +15680,7 @@ impl Game {
         let controller = |player: usize| {
             self.players
                 .get(player)
-                .filter(|candidate| candidate.is_minor && !candidate.is_barbarian)
+                .filter(|candidate| candidate.is_city_state())
                 .and_then(|_| self.suzerain_of(player))
                 .unwrap_or(player)
         };
@@ -17179,9 +17212,11 @@ impl Game {
                             / 100.0;
                     }
                 }
+                if spec.class == "military" {
+                    bonus += f64::from(city.keepsakes.military_unit_production_pct) / 100.0;
+                }
                 if spec.class == "military" && !player.counters.is_empty() {
                     let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
-                    bonus += of("great_person:military_unit_production_pct");
                     match spec.promotion_class.as_str() {
                         "naval_ranged" => {
                             bonus += of("great_person:naval_ranged_production_pct");
@@ -17264,8 +17299,7 @@ impl Game {
                         / 100.0;
                 }
                 // `MINOR_CIV_PRODUCTION_WALLS`: 200% on all three tiers.
-                if player.is_minor
-                    && !player.is_barbarian
+                if player.is_city_state()
                     && matches!(
                         building.as_str(),
                         "walls" | "medieval_walls" | "renaissance_walls"
@@ -17347,7 +17381,7 @@ impl Game {
                     }
                 };
                 bonus += civ_pct / 100.0;
-                if player.is_minor && !player.is_barbarian {
+                if player.is_city_state() {
                     bonus += self.city_state_district_production_pct(pid, family.as_str()) / 100.0;
                 }
             }
@@ -18158,9 +18192,7 @@ impl Game {
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
         self.players
             .iter()
-            .filter(|player| {
-                player.is_minor && !player.is_barbarian && self.suzerain_of(player.id) == Some(pid)
-            })
+            .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))
             .map(|player| player.id)
             .collect()
     }
@@ -18643,9 +18675,7 @@ impl Game {
         // assignment time so old saves with a stale city id cannot reactivate
         // an aura or panic a turn after the city is gone.
         let valid_assignment = city_owner == pid
-            || (governor == crate::name!("amani")
-                && self.players[city_owner].is_minor
-                && !self.players[city_owner].is_barbarian);
+            || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
         valid_assignment.then_some(city_id)
     }
 
@@ -18665,8 +18695,7 @@ impl Game {
     fn amani_city_state_for_effect(&self, pid: usize, effect: &str) -> Option<(u32, usize)> {
         let city_id = self.established_governor_city(pid, crate::name!("amani"))?;
         let city = self.cities.get(&city_id)?;
-        (self.players[city.owner].is_minor
-            && !self.players[city.owner].is_barbarian
+        (self.players[city.owner].is_city_state()
             && self.governor_effect(pid, city_id, effect) > 0.0)
             .then_some((city_id, city.owner))
     }
@@ -18732,9 +18761,7 @@ impl Game {
                 continue;
             };
             let valid_assignment = city_owner == pid
-                || (governor == crate::name!("amani")
-                    && self.players[city_owner].is_minor
-                    && !self.players[city_owner].is_barbarian);
+                || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
             if !valid_assignment {
                 continue;
             }
@@ -19015,7 +19042,7 @@ impl Game {
             return;
         }
 
-        let city_state = self.players[defeated].is_minor && !self.players[defeated].is_barbarian;
+        let city_state = self.players[defeated].is_city_state();
         if !city_state {
             let leading_score = self
                 .players
@@ -20147,6 +20174,7 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_luxury_sales;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 

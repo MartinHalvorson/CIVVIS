@@ -317,7 +317,10 @@ fn formation_upgrade_applies_policy_and_resource_costs() {
     game.apply(0, &action).unwrap();
     assert_eq!(game.units[&warrior].kind, "swordsman");
     assert_eq!(game.units[&warrior].formation, 2);
-    assert_eq!(game.players[0].counters["strongest_unit_built"], 35);
+    assert_eq!(
+        game.players[0].counters["strongest_unit_built"], 52,
+        "an upgraded Army counts with its 17"
+    );
     assert!(game.players[0].gold.abs() < 1e-9);
     assert!(game.strategic_stockpile(0, crate::name!("iron")).abs() < 1e-9);
 }
@@ -4350,11 +4353,18 @@ fn encampments_initialize_strike_pillage_and_repair_independently() {
     )
     .unwrap();
     assert!(g.cities[&cid].encampment_pillaged);
-    let repair = Item::Project {
-        project: crate::name!("repair_encampment"),
+    // It is repaired as a district, once the attacker is off it. The project
+    // that mends walls is not offered beside a pillaged Encampment.
+    let repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: encampment_pos,
     };
-    assert!(!g.can_produce(0, cid, &repair));
+    let walls = Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    };
     g.turn = g.cities[&cid].encampment_last_attacked + 3;
+    assert!(!g.can_produce(0, cid, &walls));
+    g.remove_unit(attacker);
     assert!(g.can_produce(0, cid, &repair));
     assert!(g.complete_item(0, cid, &repair));
     assert_eq!(g.cities[&cid].encampment_hp, 100);

@@ -898,7 +898,7 @@ fn default_decision_arm() -> DecisionArm<'static> {
 }
 
 #[test]
-fn host_peace_backoff_matches_firaxis_retry_window() {
+fn host_peace_backoff_matches_the_mods_floor() {
     let mut retries = HostPeaceRetries::default();
     let mut state = StateSnapshot {
         turn: 58,
@@ -920,19 +920,14 @@ fn host_peace_backoff_matches_firaxis_retry_window() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    for turn in 59..63 {
-        state.turn = turn;
-        let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-        assert!(
-            orders.is_empty(),
-            "turn {turn} remains inside host cooldown"
-        );
-        assert_eq!(deferred, vec![2]);
-    }
-
-    state.turn = 63;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the fifth turn is legal again");
+    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert_eq!(deferred, vec![2]);
+
+    state.turn = 60;
+    let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
+    assert_eq!(orders.len(), 1, "the second turn is legal again");
     assert!(deferred.is_empty());
 }
 
@@ -9773,7 +9768,7 @@ fn city_state_war_and_peace_orders_name_the_firaxis_seat() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .expect("Nazca must occupy a mirrored city-state seat")
         .id;
 
@@ -9853,7 +9848,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         .game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     let (geneva, kabul) = (seats[0], seats[1]);
@@ -10018,7 +10013,7 @@ fn banked_secure_envoys_do_not_cross_the_live_order_boundary() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("Auckland must occupy a mirrored city-state seat");
     assert_eq!(mirror.game.envoys_at(0, auckland), 8);
@@ -10200,7 +10195,7 @@ fn a_levy_names_the_firaxis_city_state() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .expect("Kabul occupies the mirrored city-state seat")
         .id;
     assert_eq!(mirror.game.suzerain_of(kabul), Some(0));

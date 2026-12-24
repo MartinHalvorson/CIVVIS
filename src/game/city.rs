@@ -16,7 +16,7 @@ type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementS
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
-pub(crate) use citizens::{CitizenRuleTables, CITY_WORK_RANGE};
+pub(crate) use citizens::CITY_WORK_RANGE;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
@@ -26,6 +26,8 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+/// The minimum distance between City Centers depends on land connectivity.
+pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
@@ -2316,10 +2318,8 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        for c in self.cities.values() {
-            if self.wdist(c.pos, u.pos) < 4 {
-                return false;
-            }
+        if self.within_city_range(u.pos) {
+            return false;
         }
         // A tile can still name a city that has since been razed or removed
         // (the live gene screen of 2026-10-19 panicked here, seed 99001+ on
@@ -2393,7 +2393,7 @@ impl Game {
     /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
     /// the owner history/model, with the base-three fallback when no ranged
     /// unit is known.
-    pub(in crate::game) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
+    pub(crate) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
         let owner = self.cities[&cid].owner;
         let cards = self.policy_effect(owner, crate::name!("city_ranged"));
         if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
@@ -2469,7 +2469,9 @@ impl Game {
     /// Who holds a City Center or an Encampment: ten less than the strongest
     /// unit its owner ever built, or the unit standing in it if that is more.
     /// A garrison counts its own strength and its corps or army's, less its
-    /// wounds; what it would add in a fight of its own does not count.
+    /// wounds; what it would add in a fight of its own does not count. Neither
+    /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
+    /// (civvis-20261223T082112Z, turn 152).
     pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
         let strongest_built = self.players[owner]
             .counters
@@ -2479,7 +2481,9 @@ impl Game {
                 self.units
                     .values()
                     .filter(|u| u.owner == owner)
-                    .map(|u| self.rules.units[u.kind].strength)
+                    .map(|u| &self.rules.units[u.kind])
+                    .filter(|spec| spec.domain.as_deref() != Some("air"))
+                    .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });
         let garrison = self
@@ -2488,8 +2492,10 @@ impl Game {
             .filter_map(|id| {
                 let u = &self.units[id];
                 let spec = &self.rules.units[u.kind];
-                (u.owner == owner && spec.class == "military")
-                    .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+                (u.owner == owner
+                    && spec.class == "military"
+                    && spec.domain.as_deref() != Some("air"))
+                .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
             })
             .fold(0.0, f64::max);
         (strongest_built - 10.0).max(garrison).max(10.0)
@@ -5763,7 +5769,7 @@ impl Game {
             hash ^= hash >> 29;
         };
         for player in self.players.iter() {
-            if player.is_minor && !player.is_barbarian {
+            if player.is_city_state() {
                 mix(player.id as u64);
                 mix(self
                     .suzerain_of(player.id)
@@ -7466,7 +7472,7 @@ impl Game {
         let suz = self
             .players
             .iter()
-            .filter(|m| m.is_minor && !m.is_barbarian && m.alive)
+            .filter(|m| m.is_city_state() && m.alive)
             .filter(|m| self.suzerain_of(m.id) == Some(owner))
             .count() as f64;
         ys.culture *= 1.0 + 0.05 * suz; // Surrounded by Glory
@@ -7817,9 +7823,7 @@ impl Game {
         let suzerains = self
             .players
             .iter()
-            .filter(|minor| {
-                minor.is_minor && !minor.is_barbarian && self.suzerain_of(minor.id) == Some(owner)
-            })
+            .filter(|minor| minor.is_city_state() && self.suzerain_of(minor.id) == Some(owner))
             .count() as f64;
         pct.science += suzerains * science_pct_per_suzerain;
         pct.culture += suzerains * culture_pct_per_suzerain;
@@ -8298,6 +8302,20 @@ impl Game {
             pct.science += scottish_happiness * happy_science;
             pct.production += scottish_happiness * happy_production;
         }
+        // Ibn Khaldun, `EFFECT_ADJUST_CITY_HAPPINESS_YIELD` on five yields and
+        // not on Food: 2% where a city is happy and 4% where it is ecstatic.
+        // The host's own band went from 10% to 12% the turn after Mahendraparvata
+        // used him (civvis-20261223T060358Z, turn 83). Phanom Rung, founded on
+        // turn 88, stayed at 10% and 20%.
+        if city.keepsakes.happiness_yield_pct != 0 {
+            let khaldun =
+                f64::from(city.keepsakes.happiness_yield_pct) * self.happiness_scale(city);
+            pct.science += khaldun;
+            pct.culture += khaldun;
+            pct.faith += khaldun;
+            pct.gold += khaldun;
+            pct.production += khaldun;
+        }
         // Loyalty bands the non-Food yields only. `LoyaltyLevels.YieldChange`
         // (-25% / -50% / -100%) never reaches Food; the level's `GrowthChange`
         // (0.75 / 0.25 / 0) is what a disloyal city pays, and
@@ -8478,7 +8496,7 @@ impl Game {
             || (self
                 .players
                 .get(territory_owner)
-                .is_some_and(|owner| owner.is_minor && !owner.is_barbarian)
+                .is_some_and(|owner| owner.is_city_state())
                 && self.suzerain_of(territory_owner) == Some(pid))
     }
 
@@ -9817,7 +9835,7 @@ mod adj_yield_mask_tests {
         let minor = game
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("minor city-state")
             .id;
         let mcid = game.cities.ids_for_owner(minor)[0];
@@ -9893,7 +9911,7 @@ mod adj_yield_mask_tests {
         let minor = game
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("minor city-state")
             .id;
         game.players[minor].civ = "Mexico City".to_string();

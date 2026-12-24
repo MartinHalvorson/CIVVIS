@@ -628,7 +628,7 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!(
         game.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         12
     );
@@ -2013,7 +2013,7 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("a city-state");
     g.players[0].envoys.clear();
@@ -2265,7 +2265,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     // City-state elimination grievances are public only to leaders that
@@ -2310,7 +2310,7 @@ fn city_state_liberation_envoys_and_border_growth_scale_by_world_era() {
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -2949,6 +2949,20 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
         g.item_cost_for_city(0, city, &warrior_item),
         normal_cost * 0.5
     );
+    // Online prices from the menus logged while it was in force.
+    let speed = std::mem::replace(&mut g.game_speed, GameSpeed::Online);
+    for (unit, price) in [
+        ("scout", 8.0),
+        ("battering_ram", 16.0),
+        ("siege_tower", 25.0),
+        ("builder", 25.0),
+    ] {
+        let unit = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert_eq!(g.item_cost_for_city(0, city, &unit), price, "{unit:?}");
+    }
+    g.game_speed = speed;
 
     // Trade Policy A pays the CHOSEN player's destination city, not the
     // sender: the shipped effect is `EFFECT_ADJUST_TRADE_ROUTE_YIELD_FROM_OTHERS`
@@ -4827,6 +4841,7 @@ fn a_mirrored_competition_pays_nothing_natively() {
         ends: game.turn + 20,
         ours: 40.0,
         leader: 40.0,
+        rival: None,
     }]);
     assert!(
         game.host_competition(0, "EMERGENCY_WORLDS_FAIR").is_some(),

@@ -4343,6 +4343,31 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
 }
 
 #[test]
+fn the_board_knows_when_its_rivals_play_rhai_5() {
+    for (raw, expected) in [
+        (
+            r#"{"rival_mods":["7c2356d0-dec0-476d-9e7b-02d697dde6b2"]}"#,
+            true,
+        ),
+        (
+            r#"{"rival_mods":["FCB99437-A1B3-4F9A-9681-832CF5D66E5E"]}"#,
+            true,
+        ),
+        // RHAI v3.
+        (
+            r#"{"rival_mods":["2501be3e-9780-4e9f-9506-4ff71cf076cb"]}"#,
+            false,
+        ),
+        (r#"{"rival_mods":[]}"#, false),
+        ("{}", false),
+    ] {
+        let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
+        apply_seat_rules(&mut game, &serde_json::from_str(raw).unwrap());
+        assert_eq!(game.rivals_play_rhai_5, expected, "{raw}");
+    }
+}
+
+#[test]
 fn initializing_host_power_cannot_erase_a_visible_starting_warrior() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 1,
@@ -7378,7 +7403,7 @@ fn dormant_free_cities_does_not_turn_kabul_into_a_turn_one_enemy() {
             .game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         0,
         "an empty Firaxis Free Cities placeholder must consume no city-state seat"
@@ -7460,7 +7485,7 @@ fn a_city_state_met_later_uses_a_seat_reserved_by_the_lobby() {
             .game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         2
     );

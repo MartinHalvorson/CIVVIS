@@ -86,8 +86,24 @@
 //! the racer's rule: a competition it trails and can still win. An assigned
 //! Diplomatic seat is untouched. Off, nothing changes. Grep the journal for
 //! `handed-lane-keeps-the-competition:`.
+//!
+//! **The racer's claim, corrected (2026-12-24).** World Games ran to their end
+//! in 17 of the 64 live games of 2026-12-20..24 at hand, and we won five. One
+//! was lost 200 to 250 by a seat making 280 Production a turn (one project is
+//! 100), `civvis-20261223T052403Z`: it stood level with a rival on five of the
+//! twenty turns, and level counted as first; two turns behind, no single city
+//! could finish both projects in the five turns left, and it had eleven. The
+//! four of the ranked games against RHAI were lost by 250 to 2,200, which this
+//! does not mend.
+//! - A rival level with us is one to pass ([`HostCompetition::rival`], where
+//!   the export says it). Our own lead still ends the claim.
+//! - The projects may be shared: while the seat needs no more than
+//!   [`SHARED_PROJECTS_A_POINT`] for each point first place pays, they count
+//!   as finishable when our cities together finish them in time, and a further
+//!   city is lent, one a turn, only while the cities already at it cannot.
 
 use super::*;
+use crate::game::HostCompetition;
 
 /// The fewest cities a seat holds before one of them is lent to a
 /// competition (the wonder claim's own floor).
@@ -96,6 +112,34 @@ pub(super) const DIPLO_COMPETITION_MIN_CITIES: usize = 3;
 /// The competition projects the claim takes: Production in, score out, and
 /// nothing of ours given up.
 const DIPLO_COMPETITION_PROJECTS: [&str; 3] = ["send_aid", "train_athletes", "train_astronauts"];
+
+/// The most projects a racer seat shares between its cities for each
+/// Diplomatic point first place pays: 600 Production at Online speed, about
+/// what a wonder of the era with points of its own costs.
+const SHARED_PROJECTS_A_POINT: f64 = 6.0;
+
+/// The projects of `per_project` score that put us alone in first place; zero
+/// when we lead. A rival whose score is not known is taken as level only while
+/// nobody has scored.
+fn projects_to_first(competition: &HostCompetition, per_project: f64) -> f64 {
+    let ahead = match competition.rival {
+        Some(rival) => competition.ours > rival.max(0.0),
+        None => competition.ours >= competition.leader && competition.leader > 0.0,
+    };
+    if ahead {
+        return 0.0;
+    }
+    ((competition.leader - competition.ours).max(0.0) / per_project).floor() + 1.0
+}
+
+/// The projects a city that takes `turns_each` for one finishes in `left` turns.
+fn finished_in(left: f64, turns_each: f64) -> f64 {
+    if turns_each.is_finite() {
+        (left / turns_each.max(1.0)).floor()
+    } else {
+        0.0
+    }
+}
 
 /// Whether `item` is one of the claim's competition projects.
 fn competition_project(item: &Item) -> bool {
@@ -140,21 +184,88 @@ impl AdvancedAi {
     }
 
     /// `racer-seat-claims-the-competition`: whether a racer seat takes this
-    /// competition: behind in it (or no member has scored), with the projects
-    /// that take first place all finishable in the turns it has left.
+    /// competition: not alone in first place, with the projects that put it
+    /// there all finishable in the turns left, by this city alone or, up to
+    /// [`SHARED_PROJECTS_A_POINT`] for each of `points`, by all our cities:
+    /// `together` finish that many.
     fn racer_competition_open(
-        competition: &crate::game::HostCompetition,
+        competition: &HostCompetition,
         per_project: f64,
         turns_each: f64,
         left: f64,
+        points: f64,
+        together: impl FnOnce() -> f64,
     ) -> bool {
         if per_project <= 0.0 || !turns_each.is_finite() {
             return false;
         }
-        let behind = competition.ours < competition.leader || competition.leader <= 0.0;
-        let projects =
-            ((competition.leader - competition.ours).max(0.0) / per_project).floor() + 1.0;
-        behind && projects * turns_each.max(1.0) <= left
+        let projects = projects_to_first(competition, per_project);
+        projects > 0.0
+            && (projects <= finished_in(left, turns_each)
+                || (projects <= SHARED_PROJECTS_A_POINT * points && projects <= together()))
+    }
+
+    /// The projects our calm cities (those `item` can be built in) finish
+    /// between them in `left` turns; with `at_it`, only the cities that have
+    /// it in production.
+    fn projects_together(
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        item: &Item,
+        left: f64,
+        at_it: bool,
+    ) -> f64 {
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                let working = city.queue.first() == Some(item);
+                if at_it {
+                    return working;
+                }
+                plan.threatened_city != Some(*cid)
+                    && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
+                    && (working || g.can_produce(pid, *cid, item))
+            })
+            .map(|cid| finished_in(left, Self::project_turns(g, pid, cid, item)))
+            .sum()
+    }
+
+    /// The turns `cid` takes for one whole project, from nothing.
+    fn project_turns(g: &Game, pid: usize, cid: u32, item: &Item) -> f64 {
+        (g.item_cost_for_city(pid, cid, item) / g.city_yields(cid).production.max(0.5)).ceil()
+    }
+
+    /// Whether a racer seat with a competition project already in production
+    /// lends one more city: the cities at it finish too few projects to take
+    /// first place in the turns left.
+    fn racer_lends_another(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        if self.competition_claim_races(g) != Some(true) {
+            return false;
+        }
+        let heads: Vec<&Item> = g
+            .player_city_ids(pid)
+            .iter()
+            .filter_map(|cid| g.cities[cid].queue.first())
+            .filter(|head| competition_project(head))
+            .collect();
+        let Some(Item::Project { project }) = heads.first() else {
+            return false;
+        };
+        let Some(spec) = g.rules.projects.get(project) else {
+            return false;
+        };
+        spec.host_competition_kinds()
+            .filter_map(|kind| Some((kind, g.host_competition(pid, kind)?)))
+            .any(|(kind, competition)| {
+                let points = Game::competition_victory_points(kind) as f64;
+                let left = competition.ends.saturating_sub(g.turn) as f64;
+                let projects = projects_to_first(&competition, spec.competition_score);
+                points > 0.0
+                    && projects <= SHARED_PROJECTS_A_POINT * points
+                    && projects > Self::projects_together(g, pid, plan, heads[0], left, true)
+            })
     }
 
     /// The competition project `cid` would claim: the item, the points first
@@ -169,11 +280,13 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64, f64)> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        if !self.diplo_competition_claim_on(g) {
+        // A project below counts only for a running competition, so with none
+        // there is no build list to read.
+        if !g.any_host_competition(pid) || !self.diplo_competition_claim_on(g) {
             return None;
         }
+        // One memo for the whole sweep; see `Game::query_memo`.
+        let _memo = g.query_memo();
         let city = g.cities.get(&cid)?;
         if city.owner != pid
             || plan.threatened_city == Some(cid)
@@ -199,10 +312,7 @@ impl AdvancedAi {
                 });
                 // `racer-seat-claims-the-competition`: a racer seat takes only
                 // a competition it trails and can still win.
-                let racer = racer.then(|| {
-                    let cost = g.item_cost_for_city(pid, cid, &item);
-                    (cost / production).ceil()
-                });
+                let racer = racer.then(|| Self::project_turns(g, pid, cid, &item));
                 // The competition it serves that pays the most, with the
                 // turns that one has left.
                 let (points, left) = spec
@@ -217,6 +327,8 @@ impl AdvancedAi {
                                 spec.competition_score,
                                 turns_each,
                                 left,
+                                points,
+                                || Self::projects_together(g, pid, plan, &item, left, false),
                             )
                         });
                         (points > 0.0 && open).then_some((points, left))
@@ -262,12 +374,20 @@ impl AdvancedAi {
         if city_ids
             .iter()
             .any(|cid| g.cities[cid].queue.first().is_some_and(competition_project))
+            && !self.racer_lends_another(g, pid, plan)
         {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
+            if g.cities[&cid]
+                .queue
+                .first()
+                .is_some_and(competition_project)
+            {
+                continue;
+            }
             let Some((item, points, turns)) = self.diplo_competition_item(g, pid, cid, plan) else {
                 continue;
             };
