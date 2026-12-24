@@ -6099,3 +6099,33 @@ Republic's only.
 **Finest Hour** paid 50% Production toward Modern and Atomic air units.
 `Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
 database has only the +5 Combat Strength.
+
+## Cliffs: which ones there are, and what opens them (2026-12-24)
+
+A cliff stands on one edge between a Hills plot and the sea
+(`MountainsCliffs.lua:276`), and no unit embarks or lands across it.
+
+**The live board had none.** `src/mirror/board.rs` cleared the generated map's
+cliffs and said the game offers no way to read the real ones. It does: the
+shipped `PlotToolTip` prints its "Cliff" line from `Plot:IsWOfCliff`,
+`IsNWOfCliff` and `IsNEOfCliff`. They are now exported as `cf`, in the bits of
+the river mask `rv`, and written by `apply_cliffs`.
+
+Ordered steps between land and water, first frame of the turn, in 56 logged
+seats of 2026-12-22, and whether the host walked straight across:
+
+| Land side | Water side | Crossed | Did not |
+|---|---|---:|---:|
+| flat, open | open | 2,231 | 218 |
+| flat, own City Center | open | 527 | 63 |
+| flat, open | Harbor | 80 | 8 |
+| Hills, open | open | 683 | 762 |
+| Hills, own City Center | open | 169 | 19 |
+| Hills, open | Harbor | 24 | 51 |
+
+**A City Center opens the cliffs it stands on; a Harbor opens none.** Hills with
+a city cross as flat ground does (90%), and Hills beside a Harbor as rarely as
+any other Hills (32% v 47%). The engine had it the other way round: a Harbor
+opened its edge, and a ship built in a Hills city could not cross its cliff.
+Commando units and the Golden Gate Bridge still cross, as before.
+`embarkation_facility_at`, the shore's Movement cost, is unchanged.
