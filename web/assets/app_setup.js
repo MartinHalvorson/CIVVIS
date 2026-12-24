@@ -2245,6 +2245,182 @@ function planetMiniPatchPath(seams, cells, color, screen) {
   return true;
 }
 
+// ---- The minimap's ground is looked up, not painted
+//
+// It was the outlines of some 45 colours, each filled and stroked again wherever the
+// camera went. The graphics process paints a path that wide as a mask of its own, on
+// its one thread, and a minimap 163 pixels a side took it 19 ms on a 4 GB laptop
+// (2026-12-23, "The minimap cost more than the map" in docs/VIEWER_SMOOTHNESS.md).
+// So the page works the picture out by itself: a pixel is a direction,
+// `planetMiniLookMap` says which cell lies that way, and one small picture is handed
+// over. A pixel is looked up once, at its middle, and four times more where the one
+// beside it has another colour.
+//
+// The map of directions is the ball folded onto an eight-sided solid and opened
+// flat, a square with some two of its places to a degree. It takes 40 ms to draw up
+// the first time there, which is no thing to add to a page's opening: it is done in
+// moments the page has to spare (`planetMiniLookSoon`), and until then the ground is
+// painted.
+const PLANET_MINI_LOOK_SIDE = 512;
+// Of a world with more cells than this many are smaller than a pixel, and one of
+// them would stand for its neighbours: that one is painted still.
+const PLANET_MINI_LOOK_MOST = 20000;
+let PLANET_MINI_LOOK = null;
+function* planetMiniLookMap(index) {
+  const side = PLANET_MINI_LOOK_SIDE, half = side / 2, {entries} = index, {first, across} = planetMiniSeams(index);
+  const map = new Uint16Array(side * side), inward = new Float64Array(3 * first[entries.length]);
+  entries.forEach(({edges}, cell) => edges.forEach(({normal, sign}, edge) => {
+    for (let axis = 0; axis < 3; axis++) inward[3 * (first[cell] + edge) + axis] = sign * normal[axis];
+  }));
+  yield;
+  const wayOf = (column, row) => {
+    const x = (2 * column + 1) / side - 1, y = (2 * row + 1) / side - 1, z = 1 - Math.abs(x) - Math.abs(y);
+    return z < 0 ? [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1), z] : [x, y, z];
+  };
+  const within = (edge, x, y, z) => inward[3 * edge] * x + inward[3 * edge + 1] * y + inward[3 * edge + 2] * z;
+  // The cell that way: from one near it, over whichever side it lies furthest beyond.
+  const cellAt = (cell, x, y, z) => {
+    for (let steps = 0; steps < side; steps++) {
+      let beyond = 0, next = -1;
+      for (let edge = first[cell]; edge < first[cell + 1]; edge++) {
+        const inside = within(edge, x, y, z);
+        if (inside < beyond && across[edge] >= 0) { beyond = inside; next = across[edge]; }
+      }
+      if (next < 0) return cell;
+      cell = next;
+    }
+    const long = Math.hypot(x, y, z);
+    return entries.indexOf(planetMiniCellAt([x / long, y / long, z / long], index));
+  };
+  // Along a row the way is a straight line but where it goes over an edge of the
+  // solid, so it is said at once how many of the places ahead a cell still holds.
+  for (let row = 0, rowCell = 0; row < side; row++) {
+    const near = Math.min(row, side - 1 - row);
+    let cell = rowCell = cellAt(rowCell, ...wayOf(0, row));
+    for (const [from, to] of [[0, half - near], [half - near, half], [half, half + near], [half + near, side]]) {
+      if (from >= to) continue;
+      const [x0, y0, z0] = wayOf(from, row), [x1, y1, z1] = wayOf(to - 1, row), many = Math.max(1, to - 1 - from);
+      const sx = (x1 - x0) / many, sy = (y1 - y0) / many, sz = (z1 - z0) / many;
+      for (let column = from; column < to;) {
+        const x = x0 + (column - from) * sx, y = y0 + (column - from) * sy, z = z0 + (column - from) * sz;
+        cell = cellAt(cell, x, y, z);
+        let ahead = to - column;
+        for (let edge = first[cell]; edge < first[cell + 1]; edge++) {
+          const slope = within(edge, sx, sy, sz);
+          if (slope < 0) ahead = Math.min(ahead, 1 + Math.max(0, Math.floor(within(edge, x, y, z) / -slope)));
+        }
+        map.fill(cell, row * side + column, row * side + column + ahead);
+        column += ahead;
+      }
+    }
+    if (row % 8 === 7) yield;
+  }
+  index.look = map;
+}
+const PLANET_MINI_LOOK_SLICE_MS = 4, PLANET_MINI_LOOK_WAIT_MS = 2000;
+function planetMiniLookSoon(index, projection, width, height) {
+  if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
+  index.lookFor = [projection, width, height];
+  const drawnUp = planetMiniLookMap(index);
+  const ask = () => typeof requestIdleCallback === "function"
+    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, 50);
+  const some = () => {
+    if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
+    const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
+    while (!index.look && performance.now() < until) drawnUp.next();
+    if (index.look) PLANET_MINI_LOOK = planetMiniLookStage(...index.lookFor); else ask();
+  };
+  ask();
+}
+// What of the picture stays the same while the camera moves: which way each pixel
+// looks (toward the viewer, right, up; one more of them than pixels each way, for
+// the looks between), where each row begins and ends, and the pixels the globe's
+// edge crosses with how much of each is globe.
+function planetMiniLookStage(projection, width, height) {
+  const {kind, centerX, centerY, half} = projection, globe = kind === "globe", wide = width + 1;
+  const ways = new Float32Array(3 * wide * (height + 1)), spans = new Uint32Array(2 * height), rim = [], image = new ImageData(width, height);
+  const out = new Uint32Array(image.data.buffer).fill(0xff0f1107);
+  for (let y = 0, at = 0; y <= height; y++) for (let x = 0; x < wide; x++, at += 3) {
+    let h = ((x + .5) / DPR - centerX) / half, v = (centerY - (y + .5) / DPR) / half;
+    const away = Math.sqrt(h * h + v * v), part = globe ? Math.min(1, half * DPR * (1 - away) + .5) : Math.abs(h) <= 1 && Math.abs(v) <= 1 ? 1 : 0;
+    if (globe) {
+      if (away > 1) { h /= away; v /= away; }
+      ways[at] = Math.sqrt(Math.max(0, 1 - h * h - v * v)); ways[at + 1] = h; ways[at + 2] = v;
+    } else {
+      const angle = Math.min(Math.PI, away * AZIMUTHAL_MINI_SQUARE_HALF), k = away > 1e-6 ? Math.sin(angle) / away : AZIMUTHAL_MINI_SQUARE_HALF;
+      ways[at] = Math.cos(angle); ways[at + 1] = h * k; ways[at + 2] = v * k;
+    }
+    if (!(part > 0) || x === width || y === height) continue;
+    const pixel = y * width + x;
+    if (!spans[2 * y + 1]) spans[2 * y] = pixel;
+    spans[2 * y + 1] = pixel + 1;
+    if (part < 1) rim.push(pixel, Math.round(part * 256));
+  }
+  return {kind, width, height, dpr:DPR, ways, spans, rim, image, out, middles:new Uint32Array(width * height), shade:null, index:null, key:""};
+}
+// The minimap's ground as a picture; null where it has to be painted. `key` names
+// everything it depends on: while that is the same the picture there is will do.
+function planetMiniLooked(projection, index, key) {
+  const {entries} = index;
+  if (entries.length > PLANET_MINI_LOOK_MOST || typeof ImageData !== "function") return null;
+  const width = Math.max(1, Math.round(projection.width * DPR)), height = Math.max(1, Math.round(projection.height * DPR));
+  if (!index.look) { planetMiniLookSoon(index, projection, width, height); return null; }
+  let held = PLANET_MINI_LOOK;
+  if (!held || held.kind !== projection.kind || held.width !== width || held.height !== height || held.dpr !== DPR)
+    held = PLANET_MINI_LOOK = planetMiniLookStage(projection, width, height);
+  if (held.index === index && held.key === key) return held.image;
+  if (held.shade?.length !== entries.length) held.shade = new Uint32Array(entries.length);
+  for (let cell = 0; cell < entries.length; cell++) {
+    const [red, green, blue] = entries[cell].color;
+    held.shade[cell] = 255 << 24 | (blue + .5 | 0) << 16 | (green + .5 | 0) << 8 | (red + .5 | 0);
+  }
+  planetMiniLookFill(held, index.look, projection.basis);
+  held.index = index; held.key = key;
+  return held.image;
+}
+function planetMiniLookFill({ways, spans, rim, out, middles, shade, width, height}, map, basis) {
+  const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up;
+  const side = PLANET_MINI_LOOK_SIDE, half = side / 2, wide = 3 * (width + 1);
+  const look = (x, y, z) => {
+    const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, k = half / (ax + ay + (z < 0 ? -z : z));
+    let column = x * k, row = y * k;
+    if (z < 0) { column = half - ay * k; if (x < 0) column = -column; row = half - ax * k; if (y < 0) row = -row; }
+    column = column + half | 0; row = row + half | 0;
+    return shade[map[(row < side ? row : side - 1) * side + (column < side ? column : side - 1)]];
+  };
+  for (let y = 0; y < height; y++)
+    for (let pixel = spans[2 * y], end = spans[2 * y + 1], at = 3 * (pixel + y); pixel < end; pixel++, at += 3) {
+      const z = ways[at], h = ways[at + 1], v = ways[at + 2];
+      middles[pixel] = look(ox * z + rx * h + ux * v, oy * z + ry * h + uy * v, oz * z + rz * h + uz * v);
+    }
+  for (let y = 0; y < height; y++)
+    for (let begin = spans[2 * y], end = spans[2 * y + 1], pixel = begin, at = 3 * (pixel + y); pixel < end; pixel++, at += 3) {
+      const own = middles[pixel];
+      if ((pixel === begin || middles[pixel - 1] === own) && (pixel === end - 1 || middles[pixel + 1] === own) &&
+          (y === 0 || middles[pixel - width] === own) && (y === height - 1 || middles[pixel + width] === own)) {
+        out[pixel] = own;
+        continue;
+      }
+      // An eighth of a pixel one way and three the other, four times round.
+      const z = ways[at], h = ways[at + 1], v = ways[at + 2];
+      const az = (ways[at + 3] - z) / 8, ah = (ways[at + 4] - h) / 8, av = (ways[at + 5] - v) / 8;
+      const dz = (ways[at + wide] - z) / 8, dh = (ways[at + wide + 1] - h) / 8, dv = (ways[at + wide + 2] - v) / 8;
+      let odd = 0x20002, even = 2;
+      for (let turn = 0, across = -1, down = -3; turn < 4; turn++) {
+        const lz = z + across * az + down * dz, lh = h + across * ah + down * dh, lv = v + across * av + down * dv;
+        const c = look(ox * lz + rx * lh + ux * lv, oy * lz + ry * lh + uy * lv, oz * lz + rz * lh + uz * lv);
+        odd += c & 0xff00ff; even += c >>> 8 & 255;
+        const was = across; across = -down; down = was;
+      }
+      out[pixel] = 255 << 24 | odd >>> 2 & 0xff00ff | even >>> 2 << 8;
+    }
+  // The globe's edge goes over to the dark round it within a pixel.
+  for (let at = 0; at < rim.length; at += 2) {
+    const c = out[rim[at]], part = rim[at + 1], rest = 256 - part;
+    out[rim[at]] = 255 << 24 | (c & 0xff00ff) * part + 0x0f0007 * rest >>> 8 & 0xff00ff | ((c >>> 8 & 255) * part + 0x11 * rest >>> 8) << 8;
+  }
+}
+
 // Where every empire's name belongs. A turn moves the borders of one empire or
 // two, so a spectator's page keeps what it worked out for the rest: finding
 // every territory again was a thirtieth of a slow computer's turn (2026-12-22,
@@ -5448,7 +5624,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // view, most of it bare parchment), and so is one closer than the largest face
 // serves, PLANET_SOFT_STRETCH times what that is sharpest for.
 const PLANET_SOFT_TILES = 1000;
-const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_MINI_FACE = 256, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
+const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
@@ -5715,61 +5891,6 @@ function planetSoftDraw(gpu, frame) {
   }
   soft.image = stage.image;
   stage.fresh = false;
-}
-function planetSoftInk(hex) { const [red, green, blue] = rgbOf(hex); return (255 << 24 | blue << 16 | green << 8 | red) >>> 0; }
-// The minimap's ground, from the same squares: every tile of the world is on
-// it, a few pixels each, so a pixel is the middle of two looks, a quarter in
-// from two of its corners.
-function planetSoftMini(projection, index, spectator) {
-  const map = PLANET_GPU?.soft && PLANET_GPU.map, soft = map?.soft;
-  if (!soft || map.planet !== PLANET) return null;
-  const width = Math.round(projection.width * DPR), height = Math.round(projection.height * DPR), globe = projection.kind === "globe", looks = DPR > 1.5 ? 1 : 2, aside = looks > 1 ? [.25, .75] : [.5];
-  const bare = globe ? planetSoftInk(spectator ? "#12305c" : PARCH) : planetSoftInk("#07110f");
-  let held = soft.mini;
-  if (held?.kind !== projection.kind || held.width !== width || held.height !== height || held.dpr !== DPR) {
-    const count = width * height * looks, across = new Float32Array(count), along = new Float32Array(count), toward = new Float32Array(count).fill(-2);
-    for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++) for (let look = 0; look < looks; look++, at++) {
-      const h = ((x + aside[look]) / DPR - projection.centerX) / projection.half, v = (projection.centerY - (y + aside[looks - 1 - look]) / DPR) / projection.half;
-      const away = Math.hypot(h, v), angle = away * AZIMUTHAL_MINI_SQUARE_HALF;
-      if (globe ? away >= 1 : Math.abs(h) > 1 || Math.abs(v) > 1 || angle >= Math.PI) continue;
-      const k = globe ? 1 : angle > 1e-6 ? Math.sin(angle) / away : AZIMUTHAL_MINI_SQUARE_HALF;
-      across[at] = h * k; along[at] = v * k; toward[at] = globe ? Math.sqrt(1 - away * away) : Math.cos(angle);
-    }
-    const image = new ImageData(width, height);
-    held = soft.mini = {kind:projection.kind, width, height, dpr:DPR, across, along, toward, image, out:new Uint32Array(image.data.buffer), colour:null, looks};
-  }
-  if (held.colour?.length !== index.entries.length) held.colour = new Uint32Array(index.entries.length);
-  index.entries.forEach(({color}, cell) => {
-    held.colour[cell] = color ? (255 << 24 | (color[2] + .5 | 0) << 16 | (color[1] + .5 | 0) << 8 | color[0] + .5 | 0) >>> 0 : bare;
-  });
-  if (held.planet !== PLANET) {
-    const rough = {radius:1, faceSize:PLANET_SOFT_MINI_FACE};
-    Object.assign(held, {planet:PLANET, ids:[0, 1, 2, 3, 4, 5].map(face => planetSoftFaceIds(map, rough, face)), column:planetSoftColumn(rough.faceSize)});
-  }
-  planetSoftMiniFill(held, projection.basis, PLANET_SOFT_MINI_FACE, bare);
-  return held.image;
-}
-function planetSoftMiniFill({across, along, toward, out, colour, looks, ids, column}, basis, size, bare) {
-  const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, steps = PLANET_SOFT_STEPS, ground = 0xff0f1107;
-  for (let pixel = 0, at = 0; pixel < out.length; pixel++) {
-    let red = 0, green = 0, blue = 0;
-    for (let look = 0; look < looks; look++, at++) {
-      const z = toward[at], h = across[at], w = along[at];
-      let c = ground;
-      if (z >= -1) {
-        const dx = ox * z + rx * h + ux * w, dy = oy * z + ry * h + uy * w, dz = oz * z + rz * h + uz * w;
-        const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, az = dz < 0 ? -dz : dz;
-        let face = 0, s = 0, t = 0, major = 0;
-        if (ax >= ay && ax >= az) { major = ax; t = -dy; if (dx > 0) s = -dz; else { face = 1; s = dz; } }
-        else if (ay >= az) { major = ay; s = dx; if (dy > 0) { face = 2; t = dz; } else { face = 3; t = -dz; } }
-        else { major = az; t = -dy; if (dz > 0) { face = 4; s = dx; } else { face = 5; s = -dx; } }
-        const scale = steps / major, cell = ids[face][(column[t * scale + steps | 0] + 8 >> 4) * size + (column[s * scale + steps | 0] + 8 >> 4)];
-        c = cell === 65535 ? bare : colour[cell];
-      }
-      red += c & 255; green += c >>> 8 & 255; blue += c >>> 16 & 255;
-    }
-    out[pixel] = -16777216 | (blue / looks | 0) << 16 | (green / looks | 0) << 8 | (red / looks | 0);
-  }
 }
 // ---- Zoomed in, only the squares on the stage are kept --------------------
 //

@@ -26995,7 +26995,7 @@ function drawPlanetMini() {
     ? `${projection.kind}|${projection.width}|${projection.height}|${DPR}|${spectator ? 1 : 0}|${index.colorSerial || 0}|${bOut[0].toFixed(5)},${bOut[1].toFixed(5)},${bOut[2].toFixed(5)}|${bRight[0].toFixed(5)},${bRight[1].toFixed(5)},${bRight[2].toFixed(5)}`
     : "";
   const landmarks = () => drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
-  const looked = canCacheBg && typeof planetSoftMini === "function" ? planetSoftMini(projection, index, spectator) : null;
+  const looked = canCacheBg && typeof planetMiniLooked === "function" ? planetMiniLooked(projection, index, bgKey) : null;
   const bgHit = Boolean(looked) || canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
   if (!bgHit) {
     const mainMx = mx2;
@@ -27060,10 +27060,11 @@ function drawPlanetMini() {
     if (canCacheBg) { PLANET_MINI_BG.index = index; PLANET_MINI_BG.key = bgKey; }
   }
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (looked) { mx2.putImageData(looked, 0, 0); landmarks(); }
+  if (looked) mx2.putImageData(looked, 0, 0);
   else if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
+  if (looked) landmarks();
   drawMiniFallout(pos => {
     const cell = PLANET.cells.get(key(pos)), point = cell && planetMiniScreenPoint(cell.center, projection);
     return point && planetMiniContains(point, projection, 2) ? point : null;

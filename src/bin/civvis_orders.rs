@@ -4601,16 +4601,17 @@ fn great_person_orders_led(
         // post (or holds beside it) and is never retired while it leads.
         if let Some(post) = led.get(&unit.id) {
             stall.generals_leading += 1;
+            let spent = state.seat.moves_at_turn_start && unit.moves <= 0.0;
             // A held General is still named: the control mod's own Great
             // Person pass retires any General no row claims (live 093211Z t55).
             orders.push(match post {
-                Some(tile) => Order {
+                Some(tile) if !spent => Order {
                     kind: "unit",
                     subject: Some(unit.id),
                     verb: Some("MOVE_TO".to_string()),
                     pos: Some(*tile),
                 },
-                None => Order {
+                _ => Order {
                     kind: "unit",
                     subject: Some(unit.id),
                     verb: Some("KEEP_GREAT_PERSON".to_string()),
@@ -4699,12 +4700,17 @@ fn great_person_orders_led(
             .filter(|plot| plot.slot_open != Some(false))
             .min_by_key(|plot| (plot.slot_open != Some(true), plot.distance, plot.y, plot.x));
         if let Some(target) = target {
-            orders.push(Order {
-                kind: "unit",
-                subject: Some(unit.id),
-                verb: Some("MOVE_TO".to_string()),
-                pos: Some((target.x, target.y)),
-            });
+            // A freshly recruited or already-walked Great Person reports
+            // `moves == 0` when `moves_at_turn_start` is true; sending MOVE_TO
+            // only hits `order_refused: move_unit_spent` -> `did_not_move`.
+            if !(state.seat.moves_at_turn_start && unit.moves <= 0.0) {
+                orders.push(Order {
+                    kind: "unit",
+                    subject: Some(unit.id),
+                    verb: Some("MOVE_TO".to_string()),
+                    pos: Some((target.x, target.y)),
+                });
+            }
         } else {
             // The host offered no plot anywhere — or every highlighted tile is
             // known-full while the empty slots sit somewhere unmappable (a
@@ -7019,6 +7025,17 @@ fn decide(
     if deferred_tile_work > 0 {
         note_bits.push(format!("deferred_tile_work={deferred_tile_work}"));
     }
+    let deferred_unowned_improves = defer_unowned_same_frame_improvements(
+        &mut orders,
+        snapshot,
+        state,
+        &mirror_state.game.rules,
+    );
+    if deferred_unowned_improves > 0 {
+        note_bits.push(format!(
+            "deferred_unowned_improves={deferred_unowned_improves}"
+        ));
+    }
 
     // Cancel inverses only on the commands the host can receive. An earlier
     // speculative move withheld by the same-turn filters cannot depend on the
@@ -9235,6 +9252,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "peace_response",
     "peace_result",
     "improved",
+    "improvement_replacement_started",
     "levy",
     "repair_result",
     // The host safety pass may replace the planner's Settler destination. Its
@@ -9936,6 +9954,129 @@ fn strike_reserve_released(
     }) == Some("strike_reserve_released")
 }
 
+/// Defer same-frame `IMPROVE:<type>` orders on plots that are unowned in the
+/// host's opening tile snapshot (`plot.o < 0`), unless the improvement carries
+/// `CanBuildOutsideTerritory="1"` (`Base/Assets/Gameplay/Data/Improvements.xml`).
+///
+/// Within one planning frame, CIVVIS can simulate `FOUND_CITY` or `SEND_ENVOY`
+/// (which expands a City-State's borders) and immediately issue `IMPROVE` on
+/// the newly claimed tile. In Civ VI, `FOUND_CITY`/`SEND_ENVOY` settles
+/// asynchronously after unit orders run, so the host refuses `IMPROVE` with
+/// `tile_owner: -1`. Leaving any preceding `MOVE_TO` in place lets the Builder
+/// step into position and improve once the host actually owns the tile.
+fn defer_unowned_same_frame_improvements(
+    orders: &mut Vec<Order>,
+    snapshot: &civvis::mirror::Snapshot,
+    state: &civvis::mirror::StateSnapshot,
+    rules: &civvis::rules::Rules,
+) -> usize {
+    let mut expected_pos: std::collections::BTreeMap<i64, (i32, i32)> =
+        state.units.iter().map(|u| (u.id, (u.x, u.y))).collect();
+    let before = orders.len();
+    orders.retain(|order| {
+        if order.kind != "unit" {
+            return true;
+        }
+        let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+            return true;
+        };
+        if verb == "MOVE_TO" {
+            if let Some(pos) = order.pos {
+                expected_pos.insert(unit, pos);
+            }
+            return true;
+        }
+        let Some(civ6_imp) = verb.strip_prefix("IMPROVE:") else {
+            return true;
+        };
+        let Some(site) = order.pos.or_else(|| expected_pos.get(&unit).copied()) else {
+            return true;
+        };
+        let Some(plot) = snapshot.plot(site) else {
+            return true;
+        };
+        if plot.o >= 0 {
+            return true;
+        }
+        improvement_allowed_outside_territory(civ6_imp, rules)
+    });
+    before - orders.len()
+}
+
+fn improvement_allowed_outside_territory(civ6_imp: &str, rules: &civvis::rules::Rules) -> bool {
+    if matches!(
+        civ6_imp,
+        "IMPROVEMENT_FORT"
+            | "IMPROVEMENT_AIRSTRIP"
+            | "IMPROVEMENT_ROMAN_FORT"
+            | "IMPROVEMENT_MOUNTAIN_TUNNEL"
+            | "IMPROVEMENT_MAORI_PA"
+            | "IMPROVEMENT_MOUNTAIN_ROAD"
+            | "IMPROVEMENT_VAMPIRE_CASTLE"
+            | "IMPROVEMENT_MISSILE_SILO"
+            | "IMPROVEMENT_SEASTEAD"
+            | "IMPROVEMENT_OFFSHORE_WIND_FARM"
+    ) {
+        return true;
+    }
+    rules.improvements.iter().any(|(name, spec)| {
+        spec.can_build_outside_territory && civ6_improvement_type(name) == civ6_imp
+    })
+}
+
+/// Whether another friendly unit or city of our seat eliminated the target at
+/// `target` on `turn` (`defender_killed: true`) and no enemy remains there in
+/// `after`. In a same-frame multi-attacker volley, follow-up strikes whose
+/// target was already killed by a sibling strike cannot produce their own
+/// `combat` event (or receive a targetless `host_refused_strike`); grading
+/// them `Unverifiable` keeps overkill out of failure tallies and refusal bans.
+fn sibling_killed_target_at(
+    evidence: &[serde_json::Value],
+    turn: u32,
+    before: &civvis::mirror::StateSnapshot,
+    after: &civvis::mirror::StateSnapshot,
+    attacker: i64,
+    target: Option<(i32, i32)>,
+) -> bool {
+    let Some((x, y)) = target else {
+        return false;
+    };
+    let local_player = before.seat.local_player;
+    if local_player < 0 {
+        return false;
+    }
+    let enemy_gone = !foreign_units(after).any(|u| (u.x, u.y) == (x, y))
+        && foreign_city_at(after, (x, y)).is_none();
+    if !enemy_gone {
+        return false;
+    }
+    evidence.iter().any(|event| {
+        event.get("kind").and_then(|k| k.as_str()) == Some("combat")
+            && event.get("turn").and_then(|t| t.as_u64()) == Some(u64::from(turn))
+            && event.get("defender_killed").and_then(|v| v.as_bool()) == Some(true)
+            && event
+                .get("attacker")
+                .and_then(|a| a.get("player"))
+                .and_then(|p| p.as_i64())
+                == Some(i64::from(local_player))
+            && event
+                .get("attacker")
+                .and_then(|a| a.get("id"))
+                .and_then(|id| id.as_i64())
+                .is_some_and(|other| other != attacker)
+            && event
+                .get("defender")
+                .and_then(|d| d.get("x"))
+                .and_then(|v| v.as_i64())
+                == Some(i64::from(x))
+            && event
+                .get("defender")
+                .and_then(|d| d.get("y"))
+                .and_then(|v| v.as_i64())
+                == Some(i64::from(y))
+    })
+}
+
 fn combat_evidence(
     evidence: &[serde_json::Value],
     turn: u32,
@@ -10380,10 +10521,38 @@ fn verify_unit_order(
                         Verdict::Failed("moved_away".to_string())
                     }
                 }
-                (Some(_), None) => {
-                    // A settler that walked onto its site and founded is consumed
-                    // by the order it was walking for.
-                    if own_city_at(after, want).is_some() && own_city_at(before, want).is_none() {
+                (Some(was), None) => {
+                    // A settler that walked onto its site and founded, or a
+                    // builder that walked onto its site and improved it with
+                    // its last charge, is consumed by the order it was walking
+                    // for.
+                    let founded_on_want =
+                        own_city_at(after, want).is_some() && own_city_at(before, want).is_none();
+                    let improved_on_want = was.kind == "UNIT_BUILDER"
+                        && later.same_turn_orders.iter().any(|other| {
+                            other.subject == Some(id)
+                                && other.kind == "unit"
+                                && other.verb.as_deref().is_some_and(|v| {
+                                    v.starts_with("IMPROVE:")
+                                        || matches!(
+                                            v,
+                                            "REMOVE_FEATURE"
+                                                | "HARVEST_RESOURCE"
+                                                | "PLANT_FOREST"
+                                                | "CLEAR_CONTAMINATION"
+                                        )
+                                })
+                        })
+                        && evidence.iter().any(|event| {
+                            event.get("kind").and_then(|k| k.as_str()) == Some("improved")
+                                && event.get("turn").and_then(|t| t.as_u64())
+                                    == Some(u64::from(turn))
+                                && event.get("x").and_then(|x| x.as_i64())
+                                    == Some(i64::from(want.0))
+                                && event.get("y").and_then(|y| y.as_i64())
+                                    == Some(i64::from(want.1))
+                        });
+                    if founded_on_want || improved_on_want {
                         Verdict::Verified
                     } else {
                         gone()
@@ -10467,6 +10636,14 @@ fn verify_unit_order(
                 // The host kept the reserve without issuing the request,
                 // or gave an air callback without an attributable target or
                 // infrastructure result. Neither proves combat or refusal.
+                Verdict::Unverifiable
+            } else if matches!(verb, "ATTACK" | "RANGE_ATTACK")
+                && (refusal.is_none() || refusal.as_deref() == Some("host_refused_strike"))
+                && sibling_killed_target_at(evidence, turn, before, after, id, order.pos)
+            {
+                // Another friendly unit killed the target on this plot during
+                // the same turn; this follow-up strike was superseded by
+                // overkill rather than refused or misattributed.
                 Verdict::Unverifiable
             } else {
                 // The host's own reason when it gave one; see
@@ -10624,7 +10801,40 @@ fn verify_unit_order(
                         && event["artifact"].as_i64().is_some_and(|index| index >= 0)
                         && event["turn"].as_u64() == Some(u64::from(turn))
                 });
-            if now.is_none() || charges_spent || tile_shows || improved_event || extraction_pending
+            // Replacing an incompatible improvement on a newly revealed
+            // strategic resource (`Base/Assets/Gameplay/Data/UnitOperations.xml`
+            // `UNITOPERATION_REMOVE_IMPROVEMENT` followed by next-turn
+            // `UNITOPERATION_BUILD_IMPROVEMENT`) spends no charge on the clear
+            // turn; the host emits `improvement_replacement_started` and clears
+            // `previous` on the plot.
+            let replacement_started = op == "IMPROVE"
+                && !arg.is_empty()
+                && evidence.iter().any(|event| {
+                    event.get("kind").and_then(|k| k.as_str())
+                        == Some("improvement_replacement_started")
+                        && event.get("turn").and_then(|t| t.as_u64()) == Some(u64::from(turn))
+                        && event.get("unit").and_then(|u| u.as_i64()) == Some(id)
+                        && event.get("want").and_then(|w| w.as_str()) == Some(arg)
+                        && event
+                            .get("x")
+                            .and_then(|x| x.as_i64())
+                            .zip(event.get("y").and_then(|y| y.as_i64()))
+                            .and_then(|(x, y)| {
+                                Some((i32::try_from(x).ok()?, i32::try_from(y).ok()?))
+                            })
+                            .is_some_and(|pos| {
+                                let prev = event.get("previous").and_then(|p| p.as_str());
+                                tiles.plot(pos).is_none_or(|plot| {
+                                    prev.is_none_or(|old| plot.im.as_deref() != Some(old))
+                                })
+                            })
+                });
+            if now.is_none()
+                || charges_spent
+                || tile_shows
+                || improved_event
+                || extraction_pending
+                || replacement_started
             {
                 Verdict::Verified
             } else {

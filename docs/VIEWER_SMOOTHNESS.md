@@ -2924,7 +2924,8 @@ painted once, on the six squares of a cube, and each pixel looks up which tile i
 on, that tile's colour, and the ink over it. So `planetSoftGl` keeps the squares in
 memory, handed over by the same calls from the same painting, and `planetSoftFill`
 does for each pixel what the ground's shaders do, in whole numbers, two channels at
-a time. The minimap's ground is looked up the same way.
+a time. The minimap's ground was looked up the same way, and is now on every page
+("The minimap cost more than the map").
 
 - Toward the globe's edge a pixel covers several texels, and one of them made
   borders a row of dots. There it reads a copy at half or a quarter of the size.
@@ -3562,12 +3563,16 @@ the laptop was busy):
 
 | a unit's move | before | after |
 |---|---|---|
-| maps painted, turn 51 and 101 | 2.2, 2.0 | 1, 1 |
-| the map's script, turn 51 | 16.3, 16.9 ms | 10.8, 8.5 ms |
-| the map's script, turn 101 | 38.0, 47.7 ms | 22.4, 23.8 ms |
+| maps painted, turn 51 and 101 | 2.3, 2.0 | 1, 1 |
+| the map's script, turn 51 | 27.8, 27.2 ms | 12.5, 12.1 ms |
+| the map's script, turn 101 | 10.8, 13.8 ms | 7.5, 11.3 ms |
 
-At turn 101 a paint sends about 47,000 canvas calls on to the graphics thread, so a move
-sends that many fewer. The first world of a played game is painted once less too.
+The first world of a played game is painted once less too.
+
+(Corrected the same evening. This table and a figure of 47,000 canvas calls a paint were
+first taken with a stand-in for WebGL that the page turned down, so it drew all of the
+ground on the canvas, as it does only where a browser has no WebGL. With one it accepts,
+a paint at turn 101 sends some 1,300 calls.)
 
 The same orders were given to the page before and after, with the clock held and the dice
 fixed: 118 orders over three games, one of them with less motion asked for. After every
@@ -3623,6 +3628,55 @@ one after another.
 `beta/travel_test.py` plays the page's half against a stand-in for the engine;
 `travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
 to the walk the page used to ask for.
+
+## The minimap cost more than the map (2026-12-23)
+
+The minimap's ground was painted as shapes: the outline of every patch of a colour, some
+45 colours, each filled and stroked, again wherever the camera went. The page keeps an eye
+on what that costs its own thread and paints it less often when it is dear. It cannot see
+what it costs the graphics process, which paints a path that wide as a mask of its own, on
+the one thread that also puts the map on the screen.
+
+The commands the page sends for it, written down over 24 frames of a dragged globe (a
+player's world at turn 101, 163 pixels a side at 1.25 pixels a point), were given again to
+real canvases on the 4 GB laptop's Adreno, on a page with nothing else on it:
+
+| one minimap a frame, two runs | before | after |
+|---|---|---|
+| lean page, the graphics process | +13.2, +13.5 ms | +3.4, +2.1 ms |
+| every effect, the graphics process | +21.7, +19.3 ms | +7.2 ms (one run) |
+| lean page, pictures a second | 31 to 60 | 60, 61 |
+| every effect, pictures a second | 28 to 52 | 60 |
+| lean page, the page's script | 3.3 to 3.7 ms and more | 5.0 to 5.8 ms |
+
+("And more": the old script's figure is for sending the commands, without working the
+shapes out, some 2 ms more in Node. The new one's is all of it.) The page paints the minimap once or twice for an order and once a turn, up to
+thirty times a second under a hand on the camera, and ten times a second as the globe
+turns by itself where the page is not lean.
+
+The ground is a picture now, worked out by the page (`planetMiniLooked`, app_setup.js),
+and the graphics process is handed 204 by 204 pixels. Each pixel is a direction, and a
+square map of all directions says which cell lies that way. A pixel is looked up once; only
+where the one beside it has another colour, a tenth of them, is it looked up four times
+more and given the middle of the four. The outline of what the camera sees, the cities and
+the wonders' rings are painted over it as before.
+
+- **It looks the same.** Set side by side at three times the size, the painted and the
+  looked-up minimap cannot be told apart but by which way a pixel on an edge went. One look
+  a pixel can: coasts are a row of steps.
+- **The opening is not slower for it.** The map of directions takes 40 ms the first time on
+  the laptop, so it is drawn up in idle moments, 4 ms at a go, and the ground is painted
+  until it is there.
+- **One way for every page.** A page without a graphics processor had a look-up of its own,
+  from the squares of its globe, at two looks for every pixel: 5.4 ms in Node where this is
+  1.6. It uses this one.
+- A world of more than 20,000 cells is painted still, for many of its cells are smaller than
+  a pixel.
+
+Not measured: a real game in a browser, or another graphics processor.
+
+`beta/minimap_look_test.py` holds the map of directions to a search of every cell and each
+pixel to the directions worked out afresh, on an uneven world.
 
 ## Stage 1: Opt-in OffscreenCanvas worker ground-patch bake (`?worker-bake=1`, 2026-12-24)
 
