@@ -7058,6 +7058,9 @@
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  /* A watched table has no leader's opinion to mark, and the place kept for
+     the mark is a sixth of the room a phone has for a civ's name. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down))) .agenda-mark { display: none; }
   /* Every road at once, in as many columns as its own fitter picks. */
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
