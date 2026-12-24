@@ -3139,3 +3139,16 @@ The engine before this change measures **16,266 decisions /
 `0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v89 (2026-12-24) — Barbarian camps are as sparse as in live games
+
+A rules correction (`src/game/barbarians.rs`): a try for a new camp draws two
+plots and gives up when neither can hold one, one Scout's report raises one
+party, and a camp that lost its Scout raises another. The counts behind it are
+in `docs/FIDELITY.md`. The anchor's seats meet fewer Barbarians.
+
+The engine before this change measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

@@ -8138,7 +8138,7 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // turn's complete picture: the turn is acknowledged, and the next asked for,
 // after it. One picture does when the turn is light, and where another moving
 // picture would cost a third of a turn: on a canvas, without a graphics
-// processor. The other pages that watch a world draw on what `render` leaves.
+// processor. Three Fronts adds its own panel to the complete picture (`finishTurnPicture`).
 // A turn too heavy for two pictures takes three: what stands beside the map (its
 // minimap, the side panel, the victory tracker) has one of its own, and the
 // standings and all else are the complete one.
@@ -8147,7 +8147,7 @@ const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refr
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
-    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts");
 }
 function completeTurn() {
   const st = panelsOwed, began = performance.now(), sides = sidesOwed && st === state;

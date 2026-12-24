@@ -1195,3 +1195,25 @@ start and two a side from a Renaissance one:
 
 From a Medieval start the founder's team beat the Diplomatic one 8 to 3, so
 teams change plans from the Renaissance.
+
+### A banked victory is followed by another (2026-12-24)
+
+A lobby can require two to six kinds of victory from one civilization. A seat
+that finished the one it was playing for went on playing for it. It now goes on
+to Diplomacy, then Culture, Science and Score, whichever is open and not banked.
+
+Six players at Prince, two victories required, the change drawn per seat (wins
+of games):
+
+| Lobby | Stays on the banked one (the old rule) | Diplomacy next | Science next |
+|---|---:|---:|---:|
+| Every victory open | 61 of 646 | **157 of 674** | 56 of 324 |
+| Diplomacy closed | 20 of 269 | **54 of 229** | 46 of 222 |
+
+With Diplomacy closed the two orders differ only in which of Science and Culture
+follows a banked Score or Religion, and the default player opens on Culture, so
+both send it to Science.
+
+On 24 games of the site's own table (`clock_export --field site
+--required-victories 2`) the winner finished on turn 210 on average, against 231
+before, and none ran to the turn limit, against four.

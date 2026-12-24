@@ -1094,6 +1094,42 @@ def resolve_orders_bin(requested: str | None) -> Path | None:
     return None
 
 
+def engine_blocked(binary: Path, run=None) -> str | None:
+    """Why this computer does not run the decider, for a person; None when it does.
+
+    macOS and Windows can refuse a downloaded program, or kill it as it starts. The
+    harness went on without one: every CIVVIS seat then waited for an answer on every
+    turn and played on the mod's few own rules, and nothing said so. Started with no
+    arguments the decider prints its usage and exits (4 ms). A slow start is no
+    refusal, and neither is an exit code of its own.
+
+    ⚠ The window shows the last line, and reads "permission denied" and its like as
+    Civ VI's folder being locked (`civvis_play_app.failure_kind`): not in these words.
+    """
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        code = (run or subprocess.run)([str(binary)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=WARM_TIMEOUT_S, **extra).returncode
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as error:
+        why = f"error {getattr(error, 'winerror', None) or error.errno}"
+    else:
+        # Killed by a signal, or a Windows status like 0xC0000022.
+        if 0 <= code < 0xC0000000:
+            return None
+        why = f"stopped at once, signal {-code}" if code < 0 else f"stopped at once, 0x{code:08X}"
+    if sys.platform == "darwin":
+        ask = ("Open System Settings, Privacy & Security, and allow CIVVIS there if it is listed. "
+               "If not, download CIVVIS again.")
+    elif os.name == "nt":
+        ask = ("Open Windows Security, Virus & threat protection, Protection history, and allow "
+               f"{binary.name} there if it is listed. If not, download CIVVIS again.")
+    else:
+        ask = f"Try it by hand: {binary}"
+    return f"This computer did not run {binary.name}, the program that decides CIVVIS's moves ({why}). {ask}"
+
+
 #: Seconds a warm-up launch (`warm_binary`) may take before it is given up.
 WARM_TIMEOUT_S = 120.0
 
@@ -5213,6 +5249,9 @@ def run_manual(args: argparse.Namespace) -> int:
             log("no civvis_orders binary found; pass --orders-bin or build one "
                 "(cargo build --release --locked --bin civvis_orders)")
             return 4
+        if (blocked := engine_blocked(binary)) is not None:
+            log(blocked)
+            return 4
         binary = freeze_binary(binary, run_dir)
         live_genome(args, binary, run_dir, log)
         civ_at_install = set(env.game_pids())
@@ -6097,6 +6136,9 @@ def run(args: argparse.Namespace) -> int:
                 "(heavy.sh 4 cargo build --release --locked --bin civvis_orders)")
             return 4
         if not args.attach:
+            if (blocked := engine_blocked(binary)) is not None:
+                log(blocked)
+                return 4
             binary = freeze_binary(binary, run_dir)
         elif (run_dir / ORDERS_NAME).is_file():
             binary = run_dir / ORDERS_NAME
