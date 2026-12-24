@@ -2714,6 +2714,46 @@ In Doctor Strange it is within the noise, or a picture a second. Three of its wo
 Chromium were the same to the last byte; in WebKit 70 and 79 of 489,000 bytes differed, by up to 22, at
 the corners of ice.
 
+## A flat map seen from afar inked every landmark by hand (2026-12-24)
+
+With a whole world in view a tile is 3 to 13 pixels wide. Its hill, mine, badge or district was still
+inked as it is on a tile that fills the screen: some sixty canvas calls each, for 600 to 1,800 tiles, on
+every turn. In a world of Doctor Strange that was a third of a drawing.
+
+Most of those tiles are alike. The 600 to 940 marked tiles of a large world there are of 170 to 250
+kinds, and the 64 commonest kinds cover about four tiles of five (on a watched flat world 94 of a
+hundred). So a kind is painted once on a sheet, at 1.75 times the size it is shown, and stamped wherever it stands
+(`flatMarkStamper`, `web/assets/app_setup.js`). What makes a kind is the key of the globe's own marks. A
+kind seen for the first time is inked on the page and painted on the sheet after that drawing, 24 at most,
+the commonest first. A map nearer than half a pixel a unit, or a turned one, is inked as before.
+
+A watched flat world with full effects, 1366x768, turns 30 to 100, both arms at the same moment, medians
+of 5 rounds, before / after:
+
+| | 1/4 speed | full speed |
+| --- | --- | --- |
+| pictures a second | 7.5 / 8.4 (more in 5 of 5) | 54.3 / 58.4 (5 of 5) |
+| turns a second | 7.3 / 8.1 (5 of 5) | 21.0 / 20.3 (0 of 5) |
+| page's thread, a turn | 137 / 124 ms | 34.0 / 31.1 ms |
+| graphics process, a turn | 21.4 / 17.4 ms | 20.9 / 16.6 ms |
+
+At full speed more pictures are shown between two turns, and the turns come 3% slower. In WebKit one
+drawing of such a world, late in a game, went from 32 to 18 ms. In Doctor Strange the ground of a drawing
+is 21 to 25% cheaper (four pairs, at 1/2 and 1/4 speed). At 1/2 speed that is 0.5 to 3.4 more pictures
+a second in the busiest twelve seconds (more in all eight windows compared), and at 1/4 speed it does not
+show: its worlds change so fast that some eight kinds are new in every drawing.
+
+- The picture is the same one, smoothed differently: 0.6 to 3.6% of the pixels of a world differ by more
+  than 16 of 255. Enlarged side by side, what shows is that the edge of a wonder is no longer speckled.
+- Pictures made at 1.5 to 2 times the size they are shown differ least from the inked map; at once and at
+  three times that size from a quarter more to twice as many pixels differ.
+- A square is wider than its hex, because the glow round a wonder on a hill fades out 59 units up. The
+  first squares ended 45 units from the middle and cut it off; reading the edge of every square in a
+  played world showed it.
+- The sheet is 0.9 to 4.5 MB at one pixel a point, 16 at most, and goes when a globe takes the map's place.
+- What is left in a drawing of Doctor Strange is spread thin: settlements 1.0 ms of 5.9, the fog .8, the
+  stamps .8, the names of cities .6.
+
 ## The flat map's ground was painted again on every frame (2026-12-22)
 
 A civilization that has not been round its world sees a flat chart, and so does
