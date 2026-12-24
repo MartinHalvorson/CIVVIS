@@ -823,6 +823,52 @@ class AttemptDeciderPreflightTests(_Harness, unittest.TestCase):
                           "without": ["disabled-policy", "screen-row"],
                           "victory": "domination", "strategy": ""}, checked.call_args.kwargs)
 
+    def test_batch_preflight_skips_duplicate_decider_spawn_and_caches_verified_arm(self):
+        import civ6_preflight
+        climb.check_attempt_decider = self.saved["check_attempt_decider"]
+        preflight_cmds: list[list[str]] = []
+
+        def fake_run(cmd, timeout=60.0):
+            if any("civ6_preflight.py" in str(word) for word in cmd):
+                preflight_cmds.append(list(cmd))
+                return "preflight clear (0 warning(s))\n"
+            return "deadbeef"
+
+        climb.run = fake_run
+        # 1. Two attempts with identical frozen binary SHA and identical arm:
+        #    batch preflight passes --skip-decider (no --orders-bin spawn), and
+        #    check_decider runs exactly ONCE across both attempts.
+        with mock.patch.object(civ6_preflight, "check_decider") as checked, \
+             mock.patch.object(climb, "stamp", side_effect=["20261224T010000Z", "20261224T020000Z"]), \
+             mock.patch.object(climb, "screen_words", return_value=["--civvis-with", "arm-a"]):
+            code, _rows = self.climb_with(
+                [{"last_turn": 150}, {"last_turn": 160}], attempts=2,
+                argv_extra=["--no-build", "--victory", "domination"])
+        self.assertEqual(1, code)
+        self.assertEqual(len(preflight_cmds), 1)
+        self.assertIn("--skip-decider", preflight_cmds[0])
+        self.assertNotIn("--orders-bin", preflight_cmds[0])
+        checked.assert_called_once()
+
+        # 2. Two attempts where a live-screen coin flip deals a DIFFERENT arm on
+        #    attempt 2: check_decider probes each distinct arm once (2 calls total).
+        with mock.patch.object(civ6_preflight, "check_decider") as checked_two, \
+             mock.patch.object(climb, "stamp", side_effect=["20261224T030000Z", "20261224T040000Z"]), \
+             mock.patch.object(
+                 climb, "screen_words",
+                 side_effect=lambda _args, tag: (
+                     ["--civvis-with", "arm-a"] if "030000Z" in tag
+                     else ["--civvis-without", "arm-a"]
+                 ),
+             ):
+            code2, _rows2 = self.climb_with(
+                [{"last_turn": 150}, {"last_turn": 160}], attempts=2,
+                argv_extra=["--no-build", "--victory", "domination"])
+        self.assertEqual(1, code2)
+        self.assertEqual(checked_two.call_count, 2)
+        self.assertEqual(checked_two.call_args_list[0].kwargs["with_"], ["arm-a"])
+        self.assertEqual(checked_two.call_args_list[1].kwargs["without"], ["arm-a"])
+
     def test_rejected_arm_never_starts_a_player_or_records_a_game(self):
         climb.check_attempt_decider = lambda *args: False
         with mock.patch.object(climb.subprocess, "Popen") as player:
