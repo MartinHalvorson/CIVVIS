@@ -708,6 +708,10 @@ impl Game {
                 return;
             }
             self.players[pid].alive = false;
+            self.active_trade_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
+            self.pending_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
             self.sync_war_log();
             self.check_last_civ_standing();
             return;
@@ -732,6 +736,10 @@ impl Game {
             return;
         }
         self.players[pid].alive = false;
+        self.active_trade_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
+        self.pending_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
         for city in self.cities.values_mut() {
             if city.occupied_from == Some(pid) {
                 city.occupied_from = None;
