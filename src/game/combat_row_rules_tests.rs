@@ -228,6 +228,10 @@ fn a_janissary_takes_a_citizen_of_a_city_its_owner_founded() {
     };
     game.cities.get_mut(&city).unwrap().pop = 1;
     assert!(!game.can_produce(0, city, &item), "PrereqPopulation is 2");
+    game.cities.get_mut(&city).unwrap().pop = 2;
+    assert!(game.can_produce(0, city, &item));
+    assert!(game.complete_item(0, city, &item));
+    assert_eq!(game.cities[&city].pop, 2, "a city of two keeps both");
     game.cities.get_mut(&city).unwrap().pop = 4;
     assert!(game.can_produce(0, city, &item));
     assert!(game.complete_item(0, city, &item));

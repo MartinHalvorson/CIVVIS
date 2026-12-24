@@ -6524,7 +6524,7 @@ Sixteen places where the engine had a rule narrower or wider than its row:
 | The Maori in a Pa | `TRAIT_MAORI_PA` heals a unit that moved or fought | not modelled |
 | Walls of an Encampment | open to Basil's cavalry and Akkad's infantry as a city's are | a Ram only |
 | Barbary Corsair | `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0 | 3 |
-| Janissary | `PrereqPopulation` 2, and a Citizen of a city its owner founded | free |
+| Janissary | `PrereqPopulation` 2, and a Citizen of a city of three or more its owner founded (live: 47 of 47; a city of two kept both, 5 of 5; counted for #9491) | free |
 | Minas Geraes | `AntiAirCombat` 95 | none |
 | Polder | `MovementChange` 2 | entered for 1 |
 | Oppidum | `PlunderType` none | the Industrial Zone's 25 Science |

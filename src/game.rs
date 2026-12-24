@@ -18846,12 +18846,14 @@ impl Game {
 
     /// Whether training `unit` here takes a Citizen: any Settler without
     /// Magnus's Provision, and a Janissary in a city its owner founded
-    /// (`JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES`).
+    /// (`JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES`). A city of two keeps
+    /// both: 47 of 47 larger cities paid in live games, 0 of 5 of that size.
     fn unit_takes_a_citizen(&self, pid: usize, cid: u32, unit: Name) -> bool {
         if unit == crate::name!("settler") {
             return self.settler_consumes_population(pid, cid);
         }
-        self.unit_needs_two_citizens(unit) && self.cities[&cid].original_owner == pid
+        let city = &self.cities[&cid];
+        self.unit_needs_two_citizens(unit) && city.original_owner == pid && city.pop >= 3
     }
 
     fn sync_governor_cities(&mut self, pid: usize) {
