@@ -15,8 +15,49 @@ fn stalled() -> (Game, AdvancedAi) {
             let _ = g.apply(pid, &Action::FoundCity { unit: settler });
         }
     }
-    g.turn = g.standard_duration(STALLED_CONQUEST_STANDARD);
+    g.turn = g
+        .standard_duration(STALLED_CONQUEST_STANDARD)
+        .max(g.max_turns.min(g.game_speed.turn_limit()) / 2);
     (g, AdvancedAi::targeting(VictoryTarget::Domination))
+}
+
+#[test]
+fn deity_waits_for_specialization_while_king_with_early_spec_hands_over_at_clock() {
+    let (mut g, mut ai) = stalled();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    ai.enable_stalled_conquest_takes_science();
+    ai.enable_domination_specializes_earlier();
+    g.turn = g.standard_duration(STALLED_CONQUEST_STANDARD);
+    assert_eq!(g.turn, 119);
+    g.difficulty = "deity".to_string();
+    assert!(!ai.phase_specialization_active(&g));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "Deity does not retire Domination at t119 before specialization starts at t125"
+    );
+    g.turn = g.max_turns.min(g.game_speed.turn_limit()) / 2;
+    assert_eq!(g.turn, 125);
+    assert!(ai.phase_specialization_active(&g));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+
+    let (mut king, mut king_ai) = stalled();
+    king.game_speed = crate::setup::GameSpeed::Online;
+    king.max_turns = king.game_speed.turn_limit();
+    king.difficulty = "king".to_string();
+    king.turn = king.standard_duration(STALLED_CONQUEST_STANDARD);
+    king_ai.enable_stalled_conquest_takes_science();
+    king_ai.enable_domination_specializes_earlier();
+    assert!(king_ai.phase_specialization_active(&king));
+    king_ai.hand_over_a_stalled_conquest(&king, 0);
+    assert_eq!(
+        king_ai.victory_target,
+        Some(VictoryTarget::Science),
+        "King with domination-specializes-earlier still hands over at the t119 clock"
+    );
 }
 
 #[test]

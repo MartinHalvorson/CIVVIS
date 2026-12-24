@@ -4,7 +4,7 @@ if not civvisGame then
     if ExposedMembers then
         ExposedMembers.CivvisRivalsObserve = nil
         ExposedMembers.CivvisRivalsBeyond = nil
-        ExposedMembers.CivvisRivalsBeyondCivics = nil
+        ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
         ExposedMembers.CivvisRivalsWars = nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
@@ -13,9 +13,9 @@ if not civvisGame then
 end
 
 -- The technologies a rival still needs past Mars, as far as the tree shows them
--- to that rival (TechTree.lua:1248, :1423). While something on the way is still
--- hidden, everything up to the Information Era counts too: finishing those is
--- what uncovers it. Plain indexes only.
+-- to that rival (TechTree.lua:1248, :1423). If the path is hidden, also
+-- return the visible, unfinished Future Era choices separately from the
+-- Information Era branches. Only plain indexes cross into gameplay.
 local function beyond(id)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
     -- The live tree names a technology by its hash, the player's calls by its index.
@@ -34,43 +34,27 @@ local function beyond(id)
         if info and not techs:HasTech(info.Index) then need(info.Index) break end
     end
     if hidden then
+        local visible = {}
         for row in GameInfo.Technologies() do
-            if row.EraType == "ERA_INFORMATION" then need(row.Index) end
+            if row.EraType == "ERA_INFORMATION" then
+                need(row.Index)
+            elseif row.EraType == "ERA_FUTURE" and not row.Repeatable
+                and techs:IsTechRevealed(row.Index) and not techs:HasTech(row.Index) then
+                visible[#visible+1] = row.Index
+            end
         end
+        return list, visible
     end
     return list
 end
--- The Future Era civic a diplomatic rival still needs (`CIVIC_GLOBAL_WARMING_MITIGATION`),
--- as far as the live tree shows it to that rival (CivicsTree.lua:1423-1424, :1619-1623;
--- CivilopediaPage_Civic.lua:16). While something on the way is still hidden,
--- Information Era civics count too: finishing those is what uncovers it.
-local function beyondCivics(id)
-    local gameCulture = Game.GetCulture and Game.GetCulture()
-    local culture = Players[id] and Players[id]:GetCulture()
-    if not (gameCulture and gameCulture.GetActiveCivicNodes and culture) then return {} end
-    local needs, list, seen, hidden = {}, {}, {}, false
-    for _, node in ipairs(gameCulture:GetActiveCivicNodes() or {}) do
-        local info = GameInfo.Civics[node.CivicType]
-        if info then needs[info.Index] = node.PrereqCivicTypes end
-    end
-    local function need(index)
-        if seen[index] or culture:HasCivic(index) then return end
-        seen[index] = true
-        if culture.IsCivicRevealed and not culture:IsCivicRevealed(index) then hidden = true return end
-        list[#list+1] = index
-        for _, prereq in ipairs(needs[index] or {}) do
-            local info = GameInfo.Civics[prereq]
-            if info then need(info.Index) end
-        end
-    end
-    local goal = GameInfo.Civics.CIVIC_GLOBAL_WARMING_MITIGATION
-    if goal and not culture:HasCivic(goal.Index) then need(goal.Index) end
-    if hidden then
-        for row in GameInfo.Civics() do
-            if row.EraType == "ERA_INFORMATION" then need(row.Index) end
-        end
-    end
-    return list
+-- Whether the civic chooser offers a civic to this rival now (CivicsChooser.lua:68).
+local function civicOpen(id, index)
+    return Players[id]:GetCulture():CanProgress(index)
+end
+-- Whether its present government is one of the last two tiers.
+local function modern(id)
+    local row = GameInfo.Governments[Players[id]:GetCulture():GetCurrentGovernment()]
+    return row ~= nil and (row.Tier == "Tier3" or row.Tier == "Tier4")
 end
 -- The war one rival may declare on another player now, by the check behind the
 -- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
@@ -87,7 +71,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsWars = wars
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsBeyond = beyond
-    ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
+    ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
     ExposedMembers.CivvisRivalsCards = chooseCards
     ExposedMembers.CivvisRivalsCities = directCities
 end
@@ -145,8 +129,8 @@ local reasons = {
     TRADE = "An unused trade route can fund the main plan.",
     FLEET = "The empire is at war and at least half its cities are on the coast.",
     DENY_SPACE = "A rival has reached the Moon or gone farther. Spies can slow the space race.",
-    DENY_FAITH = "Another religion holds at least one in six of this empire's cities.",
-    DENY_VOTE = "A known rival is within four points of a diplomatic victory.",
+    DENY_FAITH = "At least one in six cities follows a rival religion.",
+    DENY_VOTE = "A rival this empire has met is within eight points of diplomatic victory.",
     DENY_TOUR = "A rival is drawing visitors close to the known tourism target. Culture raises the bar.",
 }
 

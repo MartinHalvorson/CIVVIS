@@ -2392,11 +2392,14 @@ function debugTravelLearnt() {
 let debugFitted = 0;
 function debugFit(bar) {
   const width = bar.clientWidth;
+  if (width <= 0) return;
   const stacked = width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   bar.classList.toggle("dbg-stacked", stacked);
   const fresh = width !== debugFitted;
   if (fresh) { debugFitted = width; bar.classList.remove("dbg-snug", "dbg-tight"); }
-  const deck = bar.querySelector(".dbg-deck"), has = name => bar.classList.contains(name);
+  const has = name => bar.classList.contains(name);
+  if (!fresh && has("dbg-tight")) return;
+  const deck = bar.querySelector(".dbg-deck");
   // A row of tools that cannot shrink any further runs on over what is
   // beside it without making the deck any taller: over the room kept for
   // what the box says, which the turn buttons' words give back, and then
@@ -9143,29 +9146,34 @@ const STRANGE_CARDS = [".strange-title", ".strange-right", ".strange-versus", ".
 function strangeCards() {
   const hud = strange.hud;
   const box = name => hud.querySelector(name).getBoundingClientRect();
+  // Batch all geometry reads before mutating CSS custom properties so we do
+  // not trigger an extra synchronous reflow mid-measurement.
   const title = box(".strange-title"), versus = box(".strange-versus"), column = box(".strange-right");
+  const turn = box(".strange-turn"), foot = box(".strange-send");
+  const omenEl = hud.querySelector(".strange-omen");
+  const omenBox = omenEl && !omenEl.hidden ? omenEl.getBoundingClientRect() : null;
   // The tree is drawn under the worlds' numbers, and the line stands low
   // enough to leave it room.
   strange.treeTop = Math.ceil(versus.bottom + 14);
-  if (hud.style.getPropertyValue("--strange-band") !== `${Math.ceil(versus.bottom)}px`)
-    hud.style.setProperty("--strange-band", `${Math.ceil(versus.bottom)}px`);
+  const bandPx = `${Math.ceil(versus.bottom)}px`;
+  if (hud.style.getPropertyValue("--strange-band") !== bandPx)
+    hud.style.setProperty("--strange-band", bandPx);
   // All 14,000,605 stands at the foot of the tree on the left, on the line
   // as the worlds' numbers do on the right, unless the turn written on the
   // line would be under it there: then it stands over the turn.
-  const turn = box(".strange-turn"), foot = box(".strange-send");
   const lift = turn.right > foot.left - 10 && turn.left < foot.right + 10 ? Math.ceil(turn.height) + 8 : 0;
-  if (hud.style.getPropertyValue("--strange-send-lift") !== `${lift}px`) hud.style.setProperty("--strange-send-lift", `${lift}px`);
+  const liftPx = `${lift}px`;
+  const liftChanged = hud.style.getPropertyValue("--strange-send-lift") !== liftPx;
+  if (liftChanged) hud.style.setProperty("--strange-send-lift", liftPx);
   strange.floor = Math.ceil(Math.max(title.bottom + 46, title.bottom + 10 + foot.height + 12 + lift, versus.bottom + 170));
   strange.cards = [{left: title.left, right: title.right, top: title.top, bottom: title.bottom, side: -1},
     {left: column.left, right: column.right, top: column.top, bottom: column.bottom, side: 1},
     {left: versus.left, right: versus.right, top: versus.top, bottom: versus.bottom, side: 1}];
   // And off what the black swan says while it says it.
-  for (const held of [hud.querySelector(".strange-omen")]) {
-    if (held.hidden) continue;
-    const said = held.getBoundingClientRect();
-    strange.cards.push({left: said.left, right: said.right, top: said.top, bottom: said.bottom, side: 1});
+  if (omenBox) {
+    strange.cards.push({left: omenBox.left, right: omenBox.right, top: omenBox.top, bottom: omenBox.bottom, side: 1});
   }
-  const all = box(".strange-send");
+  const all = liftChanged ? box(".strange-send") : foot;
   strange.cards.push({left: all.left, right: all.right, top: all.top, bottom: all.bottom, side: -1});
   strange.stale = false;
 }
@@ -9504,11 +9512,25 @@ function strangeDraw() {
   const sameAs = {};
   for (const group of strangeSame(open)) for (const letter of group.slice(1)) sameAs[letter] = group[0];
   const numbers = letter => panes[letter].numbers || {};
+  const colLeaders = new Map();
+  const colMaxFor = key => {
+    if (colLeaders.has(key)) return colLeaders.get(key);
+    let top = -Infinity, low = Infinity, ok = open.length >= 2;
+    if (ok) {
+      for (const other of open) {
+        const v = numbers(other)[key];
+        if (typeof v !== "number") { ok = false; break; }
+        if (v > top) top = v;
+        if (v < low) low = v;
+      }
+    }
+    const res = ok && low < top ? top : null;
+    colLeaders.set(key, res);
+    return res;
+  };
   const lead = (key, letter) => {
-    const values = open.map(other => numbers(other)[key]);
-    if (values.length < 2 || !values.every(other => typeof other === "number")) return false;
-    const top = Math.max(...values);
-    return numbers(letter)[key] === top && values.some(other => other < top);
+    const top = colMaxFor(key);
+    return top !== null && numbers(letter)[key] === top;
   };
   const lit = (on, text) => on ? `<span class="strange-lit">${text}</span>` : text;
   const whole = value => typeof value === "number" && Number.isFinite(value) ? STRANGE_WHOLE.format(Math.round(value) || 0) : "–";
@@ -9753,10 +9775,15 @@ function strangePaint(time) {
   const cam = strange.cam, limit = strangeLimit(), end = limit ?? Infinity;
   const first = Math.max(1, tree.first);
 
-  // The sky, with a glow over the line.
-  const glow = pen.createRadialGradient(g.cx, g.cy, 10, g.cx, g.cy, Math.max(g.W, g.H) * .62);
-  glow.addColorStop(0, "#12312b"); glow.addColorStop(.35, "#081712"); glow.addColorStop(1, "#03070a");
-  pen.fillStyle = glow;
+  // The sky, with a glow over the line (gradient cached per canvas geometry).
+  const glowKey = `${g.cx}|${g.cy}|${g.W}|${g.H}`;
+  if (strange._skyGlowKey !== glowKey || !strange._skyGlow) {
+    const glow = pen.createRadialGradient(g.cx, g.cy, 10, g.cx, g.cy, Math.max(g.W, g.H) * .62);
+    glow.addColorStop(0, "#12312b"); glow.addColorStop(.35, "#081712"); glow.addColorStop(1, "#03070a");
+    strange._skyGlow = glow;
+    strange._skyGlowKey = glowKey;
+  }
+  pen.fillStyle = strange._skyGlow;
   pen.fillRect(0, 0, g.W, g.H);
   // A black swan that has just struck lights the whole sky for a moment.
   if (struckFor < 900) {
@@ -11894,7 +11921,9 @@ function frontsSay(line) {
 // instead: a side's losses belong to a front only where the other side has
 // one major civilization (its city-states are counted with it), so a war of
 // two against two leaves its losses unsplit.
+let frontsRecordsCache = {st: null, records: null};
 function frontsRecords(st) {
+  if (frontsRecordsCache.st === st && frontsRecordsCache.records) return frontsRecordsCache.records;
   const majors = new Set(frontsMajors(st).map(player => player.id));
   // A city-state's war with a major is told on the wire. Barbarians keep no
   // ledger, and a Free City's war is everybody's.
@@ -11928,6 +11957,7 @@ function frontsRecords(st) {
         minor: !majors.has(one.player) || !majors.has(other.player), started: Math.max(one.entered ?? war.started, other.entered ?? war.started), ended, lost, last: null, at: null});
     }
   }
+  frontsRecordsCache = {st, records: out};
   return out;
 }
 
@@ -12227,9 +12257,12 @@ function frontsPositionPanel(panel) {
   const hud = document.getElementById("playerhud")?.getBoundingClientRect();
   const mini = document.getElementById("mini")?.getBoundingClientRect();
   const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
-  panel.style.setProperty("--fr-top", `${top}px`);
-  panel.style.setProperty("--fr-right", `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`);
-  panel.style.setProperty("--fr-bottom", `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`);
+  const topPx = `${top}px`;
+  const rightPx = `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const bottomPx = `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
+  if (panel.style.getPropertyValue("--fr-top") !== topPx) panel.style.setProperty("--fr-top", topPx);
+  if (panel.style.getPropertyValue("--fr-right") !== rightPx) panel.style.setProperty("--fr-right", rightPx);
+  if (panel.style.getPropertyValue("--fr-bottom") !== bottomPx) panel.style.setProperty("--fr-bottom", bottomPx);
 }
 
 // The cards, the shape and the wire, as they stand.
@@ -12240,19 +12273,26 @@ function frontsDraw() {
   if (!state) return;
   frontsPositionPanel(panel);
   panel.classList.toggle("is-folded", fronts.folded);
-  panel.querySelector(".fr-fold").textContent = fronts.folded ? "Show" : "Hide";
-  panel.querySelector(".fr-fold").setAttribute("aria-expanded", String(!fronts.folded));
-  panel.querySelector(".fr-turn").textContent = `Turn ${state.turn}`;
+  const foldBtn = panel.querySelector(".fr-fold");
+  const foldLabel = fronts.folded ? "Show" : "Hide";
+  if (foldBtn.textContent !== foldLabel) foldBtn.textContent = foldLabel;
+  const foldExp = String(!fronts.folded);
+  if (foldBtn.getAttribute("aria-expanded") !== foldExp) foldBtn.setAttribute("aria-expanded", foldExp);
+  const turnLabel = `Turn ${state.turn}`;
+  const turnEl = panel.querySelector(".fr-turn");
+  if (turnEl.textContent !== turnLabel) turnEl.textContent = turnLabel;
   if (fronts.folded) return;
   const seat = fronts.seat, majors = frontsMajors();
+  const records = frontsRecords(state);
   const esc = escapeAttr;
   const chip = id => `--fr-civ:${esc(pcol(id))}`;
-  panel.querySelector(".fr-civs").innerHTML = `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
+  const setHtml = (el, html) => { if (el.dataset.drawn !== html) { el.dataset.drawn = html; el.innerHTML = html; } };
+  setHtml(panel.querySelector(".fr-civs"), `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
     `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
-    `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join("");
+    `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
-  panel.querySelector(".fr-shape").innerHTML = shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
-    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}was ${esc(shape.was)}` : ""}</small>` : "") : "";
+  setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
+    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}was ${esc(shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
     `<li><span class="fr-t">T${line.turn}</span><span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span>` +
     (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
@@ -12260,7 +12300,7 @@ function frontsDraw() {
   const me = majors.find(player => player.id === seat);
   const cards = majors.filter(player => player.id !== seat).map(rival => {
     const id = rival.id, pair = fronts.politics?.get(frontsPair(seat, id));
-    const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(seat, id))
+    const record = records.filter(each => frontsPair(each.a, each.b) === frontsPair(seat, id))
       .sort((one, other) => one.started - other.started).pop();
     const gone = rival.alive === false;
     const war = !gone && !!pair?.war;
@@ -12284,28 +12324,28 @@ function frontsDraw() {
       `<div class="fr-card-head"><b>${esc(rival.civ)}</b><span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
       (lines.length ? lineList(lines, FRONTS_CARD_LINES) : `<div class="fr-none">${war ? "No fighting yet." : "Nothing to report."}</div>`) + `</article>`;
   });
-  panel.querySelector(".fr-cards").innerHTML = cards.join("");
+  setHtml(panel.querySelector(".fr-cards"), cards.join(""));
   // The wire: the wars the other three fight among themselves.
   const others = majors.filter(player => player.id !== seat);
   const pairs = [];
   for (let i = 0; i < others.length; i++) for (let j = i + 1; j < others.length; j++) {
     const a = others[i], b = others[j], pair = fronts.politics?.get(frontsPair(a.id, b.id));
     const gone = a.alive === false || b.alive === false;
-    const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
+    const record = records.filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
     const lost = record && record.lost[a.id] && record.lost[b.id] ? ` · lost ${record.lost[a.id].units}–${record.lost[b.id].units}` : "";
     const status = gone ? "—" : pair?.war ? `At war${record ? ` since T${record.started}` : ""}${lost}` : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not known to have met" : "Peace";
     pairs.push(`<div class="fr-pair${pair?.war && !gone ? " is-war" : ""}"><span>${esc(a.civ)} – ${esc(b.civ)}</span><span>${esc(status)}</span></div>`);
   }
   // Ongoing wars with city-states, anybody's.
-  for (const record of frontsRecords(state)) {
+  for (const record of records) {
     if (!record.minor || record.ended !== null) continue;
     pairs.push(`<div class="fr-pair is-war"><span>${esc(frontsName(record.a))} – ${esc(frontsName(record.b))} <small>(city-state)</small></span>` +
       `<span>At war since T${record.started}</span></div>`);
   }
   const wire = fronts.lines.filter(line => line.kind !== "mood" && line.kind !== "arms" &&
     frontsOnCard(line, seat) === null && !(line.a === seat && line.b === null));
-  panel.querySelector(".fr-wire").innerHTML = `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
-    (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`);
+  setHtml(panel.querySelector(".fr-wire"), `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
+    (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`));
 }
 
 function frontsMount() {

@@ -999,7 +999,12 @@ fn mark_strikes_from_stands_inner(
 /// tagged with [`STRUCTURE_SOURCE`], so `shared-danger` can split it too.
 type Blows = Arc<Vec<(Option<u32>, f64)>>;
 
-/// One source's blow before the roll (`DangerField::blow_pairs_at_hp`): a
+fn empty_blows_arc() -> Blows {
+    static EMPTY: std::sync::OnceLock<Blows> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+}
+
+/// One source's blow before the roll (`DangerField::blow_pairs_at_hp_into`): a
 /// movement hazard's planning damage, or a strike's two strengths as the
 /// engine resolves it, each already through its own side's wound penalty.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1129,6 +1134,9 @@ pub(super) struct DangerField {
     hostile_structures: Vec<HostileStructure>,
     /// (tile, our unit, remaining HP) → each source's expected blow there.
     cache: crate::fast_map::FastMap<(Pos, u32, i32), Blows>,
+    /// Reusable scratch buffer for `contributions_at_hp` so cache misses avoid
+    /// allocating an intermediate `Vec<(Option<u32>, BlowPair)>`.
+    blow_scratch: Vec<(Option<u32>, BlowPair)>,
     /// `strike-reach`: hostiles whose strike reach held a tile the movement
     /// flood did not. Zero with the gene off.
     pub(super) widened: u32,
@@ -1444,6 +1452,7 @@ impl DangerField {
             row_masks,
             hostile_structures: Self::collect_hostile_structures(g, pid),
             cache: crate::fast_map::FastMap::default(),
+            blow_scratch: Vec::new(),
             widened,
             shares: crate::fast_map::FastMap::default(),
             native_duel_city_trade: Self::native_duel_city_trade(g, pid),
@@ -1563,14 +1572,21 @@ impl DangerField {
             return Arc::clone(hit);
         }
         if !self.probe.units.contains_key(&uid) {
-            return Arc::new(Vec::new());
+            return empty_blows_arc();
         }
-        let out: Vec<(Option<u32>, f64)> = self
-            .blow_pairs_at_hp(tile, uid, hp)
-            .into_iter()
-            .map(|(source, pair)| (source, pair.expected()))
-            .collect();
-        let out = Arc::new(out);
+        let mut scratch = std::mem::take(&mut self.blow_scratch);
+        self.blow_pairs_at_hp_into(tile, uid, hp, &mut scratch);
+        let out = if scratch.is_empty() {
+            empty_blows_arc()
+        } else {
+            Arc::new(
+                scratch
+                    .iter()
+                    .map(|(source, pair)| (*source, pair.expected()))
+                    .collect(),
+            )
+        };
+        self.blow_scratch = scratch;
         self.cache.insert((tile, uid, hp), Arc::clone(&out));
         out
     }
@@ -1579,17 +1595,6 @@ impl DangerField {
     /// movement hazard's planning damage, or each strike's two strengths as
     /// the engine resolves them (the striker's through its own wound, ours
     /// through the wound at `hp`). Same sources, same order. Uncached.
-    pub(super) fn blow_pairs_at_hp(
-        &mut self,
-        tile: Pos,
-        uid: u32,
-        hp: i32,
-    ) -> Vec<(Option<u32>, BlowPair)> {
-        let mut out = Vec::new();
-        self.blow_pairs_at_hp_into(tile, uid, hp, &mut out);
-        out
-    }
-
     pub(super) fn blow_pairs_at_hp_into(
         &mut self,
         tile: Pos,
@@ -1841,7 +1846,7 @@ impl DangerField {
     }
 
     /// The field with the named enemies already dead.
-    fn danger_without(&mut self, tile: Pos, uid: u32, hp: i32, dead: &BTreeSet<u32>) -> f64 {
+    fn danger_without(&mut self, tile: Pos, uid: u32, hp: i32, dead: &[u32]) -> f64 {
         self.contributions_at_hp(tile, uid, hp)
             .iter()
             .filter(|(source, _)| source.is_none_or(|id| !dead.contains(&id)))
@@ -1866,7 +1871,7 @@ impl DangerField {
             .sum()
     }
 
-    fn upper_danger_without(&mut self, tile: Pos, uid: u32, hp: i32, dead: &BTreeSet<u32>) -> f64 {
+    fn upper_danger_without(&mut self, tile: Pos, uid: u32, hp: i32, dead: &[u32]) -> f64 {
         let blows = self.contributions_at_hp(tile, uid, hp);
         let alive = blows
             .iter()
@@ -2021,15 +2026,31 @@ pub(super) struct Blow {
     pub finishes: bool,
 }
 
+/// Stack-allocated set of killed target unit IDs (at most `MAX_TARGETS`).
+#[derive(Clone, Copy, Debug, Default)]
+struct DeadIds {
+    ids: [u32; MAX_TARGETS],
+    len: usize,
+}
+
+impl DeadIds {
+    #[inline]
+    fn as_slice(&self) -> &[u32] {
+        &self.ids[..self.len]
+    }
+}
+
 /// One partial sequence in the beam.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct BeamState {
-    blows: Vec<usize>,
+    blows: [usize; MAX_SHOOTERS],
+    blows_len: usize,
     spent: u32,
     /// End tiles taken by movers and by melee finishers stepping into the
     /// tile they emptied.
-    occupied: Vec<Pos>,
-    dealt: Vec<f64>,
+    occupied: [Pos; MAX_SHOOTERS],
+    occupied_len: usize,
+    dealt: [f64; MAX_TARGETS],
     killed: u32,
     /// Targets a melee blow has landed on: no ranged blow follows it there.
     melee_on: u32,
@@ -2037,7 +2058,8 @@ struct BeamState {
     /// Each striker's post-blow stand `(shooter, end_tile, hp_after_return)`
     /// for repricing reply costs whenever a later blow in the same sequence
     /// kills a hostile that would otherwise strike back.
-    reply_stands: Vec<(usize, Pos, f64)>,
+    reply_stands: [(usize, Pos, f64); MAX_SHOOTERS],
+    reply_stands_len: usize,
     reply_cost: f64,
     survives: bool,
     /// `ranged-kills-are-free`: targets a kill-only blow has landed on; the
@@ -2050,15 +2072,19 @@ struct BeamState {
 
 impl BeamState {
     fn empty(targets: usize) -> Self {
+        debug_assert!(targets <= MAX_TARGETS);
         BeamState {
-            blows: Vec::new(),
+            blows: [0; MAX_SHOOTERS],
+            blows_len: 0,
             spent: 0,
-            occupied: Vec::new(),
-            dealt: vec![0.0; targets],
+            occupied: [(0, 0); MAX_SHOOTERS],
+            occupied_len: 0,
+            dealt: [0.0; MAX_TARGETS],
             killed: 0,
             melee_on: 0,
             score: 0.0,
-            reply_stands: Vec::new(),
+            reply_stands: [(0, (0, 0), 0.0); MAX_SHOOTERS],
+            reply_stands_len: 0,
             reply_cost: 0.0,
             survives: true,
             kill_only_on: 0,
@@ -2066,14 +2092,25 @@ impl BeamState {
         }
     }
 
+    #[inline]
+    fn blows(&self) -> &[usize] {
+        &self.blows[..self.blows_len]
+    }
+
     /// The targets a kill mask has finished, by unit id.
-    fn dead_of(killed: u32, targets: &[Target]) -> BTreeSet<u32> {
-        targets
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| killed & (1 << index) != 0)
-            .map(|(_, target)| target.uid)
-            .collect()
+    #[inline]
+    fn dead_of(killed: u32, targets: &[Target]) -> DeadIds {
+        let mut dead = DeadIds::default();
+        let mut mask = killed;
+        while mask != 0 {
+            let index = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            if let Some(target) = targets.get(index) {
+                dead.ids[dead.len] = target.uid;
+                dead.len += 1;
+            }
+        }
+        dead
     }
 
     /// The sequence with `candidate` appended, or `None` where a veto or a
@@ -2098,7 +2135,7 @@ impl BeamState {
             return None;
         }
         let moves = candidate.from != shooter.pos;
-        if moves && self.occupied.contains(&candidate.from) {
+        if moves && self.occupied[..self.occupied_len].contains(&candidate.from) {
             return None;
         }
         let remaining = (f64::from(target.hp) - self.dealt[candidate.target]).max(1.0);
@@ -2164,7 +2201,7 @@ impl BeamState {
                 end,
                 shooter.uid,
                 (f64::from(shooter.hp) - returned).floor().max(1.0) as i32,
-                &dead,
+                dead.as_slice(),
             );
             own_reply_cost = if danger >= f64::from(shooter.hp) - returned {
                 death_value(shooter.cost)
@@ -2181,11 +2218,13 @@ impl BeamState {
         {
             return None;
         }
-        let mut next = self.clone();
-        next.blows.push(index);
+        let mut next = *self;
+        next.blows[next.blows_len] = index;
+        next.blows_len += 1;
         next.spent |= shooter_bit;
         if moves || (!candidate.ranged && kill) {
-            next.occupied.push(end);
+            next.occupied[next.occupied_len] = end;
+            next.occupied_len += 1;
         }
         next.dealt[candidate.target] = dealt;
         next.killed = killed;
@@ -2212,20 +2251,22 @@ impl BeamState {
         }
         next.score = self.score + gain - cost;
         if survival_after_sequence {
-            next.reply_stands
-                .push((candidate.shooter, end, f64::from(shooter.hp) - returned));
+            next.reply_stands[next.reply_stands_len] =
+                (candidate.shooter, end, f64::from(shooter.hp) - returned);
+            next.reply_stands_len += 1;
             next.reply_cost = 0.0;
             next.survives = true;
             let dead = Self::dead_of(killed, targets);
-            for (index, tile, hp) in &next.reply_stands {
-                let striker = &shooters[*index];
+            let dead_slice = dead.as_slice();
+            for &(index, tile, hp) in &next.reply_stands[..next.reply_stands_len] {
+                let striker = &shooters[index];
                 let incoming = field.upper_danger_without(
-                    *tile,
+                    tile,
                     striker.uid,
                     hp.floor().max(1.0) as i32,
-                    &dead,
+                    dead_slice,
                 );
-                let lethal = incoming >= *hp;
+                let lethal = incoming >= hp;
                 // `defenders-hold-the-walls`: a city's defender may be
                 // answered where it strikes.
                 next.survives &= striker.holds_walls
@@ -2242,22 +2283,28 @@ impl BeamState {
             next.score += self.reply_cost - next.reply_cost;
         } else {
             if !dies && !candidate.kill_only {
-                next.reply_stands
-                    .push((candidate.shooter, end, f64::from(shooter.hp) - returned));
+                next.reply_stands[next.reply_stands_len] =
+                    (candidate.shooter, end, f64::from(shooter.hp) - returned);
+                next.reply_stands_len += 1;
                 next.reply_cost = self.reply_cost + own_reply_cost;
             }
             // When this blow kills a new target, earlier strikers in the same
             // sequence no longer take counter-damage from that dead enemy.
             // Reprice their reply exposure using the same mean danger cost and
             // refund the eliminated counter-attack cost.
-            if kill && !self.reply_stands.is_empty() {
+            if kill && self.reply_stands_len > 0 {
                 let dead = Self::dead_of(killed, targets);
+                let dead_slice = dead.as_slice();
                 let mut repriced = 0.0;
-                for (index, tile, hp) in &next.reply_stands {
-                    let striker = &shooters[*index];
-                    let incoming =
-                        field.danger_without(*tile, striker.uid, hp.floor().max(1.0) as i32, &dead);
-                    repriced += if incoming >= *hp {
+                for &(index, tile, hp) in &next.reply_stands[..next.reply_stands_len] {
+                    let striker = &shooters[index];
+                    let incoming = field.danger_without(
+                        tile,
+                        striker.uid,
+                        hp.floor().max(1.0) as i32,
+                        dead_slice,
+                    );
+                    repriced += if incoming >= hp {
                         death_value(striker.cost)
                     } else {
                         DANGER_WEIGHT * loss_value(incoming, striker.cost)
@@ -2317,10 +2364,13 @@ fn search_kill_sequence(
     field: &mut DangerField,
     survival_after_sequence: bool,
 ) -> (Vec<usize>, f64) {
-    let mut beam = vec![BeamState::empty(targets.len())];
+    let mut beam = Vec::with_capacity(BEAM_WIDTH);
+    beam.push(BeamState::empty(targets.len()));
+    let mut next: Vec<BeamState> =
+        Vec::with_capacity(BEAM_WIDTH.saturating_mul(candidates.len().min(32)));
     let mut best: (Vec<usize>, f64) = (Vec::new(), 0.0);
     for _depth in 0..MAX_SHOOTERS.min(shooters.len()) {
-        let mut next: Vec<BeamState> = Vec::new();
+        next.clear();
         for state in &beam {
             for (index, candidate) in candidates.iter().enumerate() {
                 if let Some(extended) = state.extend(
@@ -2343,18 +2393,20 @@ fn search_kill_sequence(
         next.sort_by_shared(|a, b| {
             b.score
                 .total_cmp(&a.score)
-                .then_with(|| a.blows.cmp(&b.blows))
+                .then_with(|| a.blows().cmp(b.blows()))
         });
         next.truncate(BEAM_WIDTH);
         for state in &next {
             let terminal = state.terminal(shooters, targets, candidates);
             if terminal > best.1 + 1e-9
-                || (terminal > best.1 - 1e-9 && !best.0.is_empty() && state.blows < best.0)
+                || (terminal > best.1 - 1e-9
+                    && !best.0.is_empty()
+                    && state.blows() < best.0.as_slice())
             {
-                best = (state.blows.clone(), terminal);
+                best = (state.blows().to_vec(), terminal);
             }
         }
-        beam = next;
+        std::mem::swap(&mut beam, &mut next);
     }
     best
 }
@@ -2400,13 +2452,10 @@ fn doomed_shooters(
             } else {
                 candidate.from
             };
-            let dead = if kill {
-                BTreeSet::from([target.uid])
-            } else {
-                BTreeSet::new()
-            };
+            let dead_buf = [target.uid];
+            let dead: &[u32] = if kill { &dead_buf } else { &[] };
             let after =
-                field.upper_danger_without(end, shooter.uid, hp.floor().max(1.0) as i32, &dead);
+                field.upper_danger_without(end, shooter.uid, hp.floor().max(1.0) as i32, dead);
             if hp - after > 0.0 {
                 survivable = true;
                 break;
@@ -2782,7 +2831,7 @@ impl AdvancedAi {
             after.units.get(&uid).is_some_and(|unit| {
                 // Each source rounds independently; rounding only their sum
                 // can lose a lethal point when several enemies can reply.
-                let incoming = field.upper_danger_without(unit.pos, uid, unit.hp, &BTreeSet::new());
+                let incoming = field.upper_danger_without(unit.pos, uid, unit.hp, &[]);
                 let started_healthy = before
                     .units
                     .get(&uid)
@@ -3620,8 +3669,7 @@ impl AdvancedAi {
         let mut field = self.danger_field_speculative(&after, pid, self.strike_reach);
         for blow in blows {
             let survives = after.units.get(&blow.unit).is_some_and(|unit| {
-                let incoming =
-                    field.upper_danger_without(unit.pos, unit.id, unit.hp, &BTreeSet::new());
+                let incoming = field.upper_danger_without(unit.pos, unit.id, unit.hp, &[]);
                 incoming < f64::from(unit.hp)
                     && (g.units[&blow.unit].hp >= WOUNDED_STRIKER_HP || incoming <= NO_DANGER)
             });

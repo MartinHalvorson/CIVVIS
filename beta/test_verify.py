@@ -168,13 +168,15 @@ class ShimTablesTests(unittest.TestCase):
             self.skipTest("no npx here; neither does a publish on this machine print the shim again")
         publish = (self.ROOT / "beta" / "publish.sh").read_text(encoding="utf-8")
         package = re.search(r'^ESBUILD="([^"]+)"$', publish, re.MULTILINE)
-        call = re.search(r'npx --yes "\$ESBUILD" "\$out/shim\.js" "\$out/worker\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
+        shim_call = re.search(r'npx --yes "\$ESBUILD" "\$out/shim\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
+        worker_call = re.search(r'npx --yes "\$ESBUILD" "\$out/worker\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
         self.assertTrue(
-            package and call,
-            "beta/publish.sh no longer prints shim.js again the way this test follows; make it follow",
+            package and shim_call and worker_call,
+            "beta/publish.sh no longer prints shim.js and worker.js the way this test follows; make it follow",
         )
-        flags = [flag for flag in call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
-        self.assertTrue(flags, call.group(0))
+        shim_flags = [flag for flag in shim_call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
+        worker_flags = [flag for flag in worker_call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
+        self.assertTrue(shim_flags and worker_flags, (shim_call.group(0), worker_call.group(0)))
         shim = (self.ROOT / "beta" / "shim.js").read_text(encoding="utf-8")
         # Filled the way `bake_openings.mjs` and `engine_delta.mjs` fill them.
         for name, table in (("OPENING_BANK", self.BANK), ("ENGINE_DELTAS", self.TABLE)):
@@ -185,19 +187,22 @@ class ShimTablesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="civvis-shim-printed-") as work:
             (pathlib.Path(work) / "shim.js").write_text(shim, encoding="utf-8")
             shutil.copy(self.ROOT / "beta" / "worker.js", pathlib.Path(work) / "worker.js")
-            ran = subprocess.run(
-                [npx, "--yes", package.group(1), "shim.js", "worker.js", *flags, "--outdir=printed"],
-                cwd=work, capture_output=True, text=True, timeout=600,
-            )
-            if ran.returncode != 0 and "[ERROR]" not in ran.stderr:
-                self.skipTest(f"the minifier could not be had here: {ran.stderr.strip()[:300]}")
-            self.assertEqual(ran.returncode, 0, ran.stderr)
+            for target, flags in (("shim.js", shim_flags), ("worker.js", worker_flags)):
+                ran = subprocess.run(
+                    [npx, "--yes", package.group(1), target, *flags, "--outdir=printed"],
+                    cwd=work, capture_output=True, text=True, timeout=600,
+                )
+                if ran.returncode != 0 and "[ERROR]" not in ran.stderr:
+                    self.skipTest(f"the minifier could not be had here: {ran.stderr.strip()[:300]}")
+                self.assertEqual(ran.returncode, 0, ran.stderr)
             printed = (pathlib.Path(work) / "printed" / "shim.js").read_text(encoding="utf-8")
+            printed_worker = (pathlib.Path(work) / "printed" / "worker.js").read_text(encoding="utf-8")
         self.assertLess(len(printed), len(shim), "the pass printed nothing shorter")
+        self.assertLess(len(printed_worker), len((self.ROOT / "beta" / "worker.js").read_text(encoding="utf-8")))
         self.assertEqual(verify.shim_constants(printed, "OPENING_BANK"), [self.BANK])
         self.assertEqual(verify.shim_constants(printed, "ENGINE_DELTAS"), [self.TABLE])
         # What stopped the publish is in what was read: a JSON reader does not get through this bank.
-        declared = re.search(r"\bconst OPENING_BANK\s*=\s*", printed)
+        declared = re.search(r"(?:\bconst\s+|,\s*)OPENING_BANK\s*=\s*", printed)
         with self.assertRaises(ValueError):
             json.JSONDecoder().raw_decode(printed, declared.end())
 
@@ -579,6 +584,19 @@ class RestFileTests(unittest.TestCase):
             rest.write_text('{"tables": {}}', encoding="utf-8")
             self.assertIn("holds no tables", verify.rest_problem(lane, pages))
             rest.write_text('{"tables": {"8/any/all": {}}}', encoding="utf-8")
+            self.assertIsNone(verify.rest_problem(lane, pages))
+
+            # Other chart sidecar JSONs (e.g. details.json, genomes.json, games.json)
+            # are validated as non-empty JSON payloads without requiring a `tables` key.
+            interp = lane / "charts/civ-ai-interpretability"
+            interp.mkdir(parents=True)
+            (interp / "index.html").write_text('{"rest":"details.json"}', encoding="utf-8")
+            pages.append("charts/civ-ai-interpretability")
+            details = interp / "details.json"
+            self.assertIn("it is not there", verify.rest_problem(lane, pages))
+            details.write_text("{}", encoding="utf-8")
+            self.assertIn("is empty", verify.rest_problem(lane, pages))
+            details.write_text('{"genes":[]}', encoding="utf-8")
             self.assertIsNone(verify.rest_problem(lane, pages))
 
 

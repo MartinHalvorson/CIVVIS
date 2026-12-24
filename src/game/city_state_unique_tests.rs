@@ -662,6 +662,15 @@ fn carthage_mohenjo_daro_and_auckland_modify_their_native_systems() {
         game.city_housing(&game.cities[&city]),
         housing_without + 3.0,
     );
+    // A live board's own answer for the plot does not take the bonus away.
+    Arc::make_mut(&mut game.observed_fresh_water).insert(center, false);
+    assert_close(
+        game.city_housing(&game.cities[&city]),
+        housing_without + 3.0,
+    );
+    let index = game.map.tiles.index_of(center).unwrap();
+    assert!(game.city_site_water_indexed(center, index, true).0);
+    assert!(!game.city_site_water_indexed(center, index, false).0);
 
     let water = game.cities[&city]
         .owned_tiles

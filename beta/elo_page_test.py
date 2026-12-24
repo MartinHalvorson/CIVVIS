@@ -435,6 +435,25 @@ class Verified(unittest.TestCase):
         self.assertTrue(math.isfinite(alone["holy"]["elo"]))
         self.assertGreater(alone["holy"]["elo"], 1000.0)
 
+    def test_a_centaur_beating_deity_once_rates_above_deity_not_pulled_to_prince(self):
+        # Placing a 1/1 winner against five held Deity AIs must center its
+        # regularization prior on the Deity opponents it faced, not on Prince
+        # (1000), which otherwise pulled a 1/1 Deity win ~128 Elo below Deity.
+        held = {("level", 4): 1000.0, ("level", 8): 1674.0}
+        centaur = ("centaur", "dev", 48, "jack")
+        placed = elo_page.fit_tables([([(centaur, 1), (("level", 8), 5)], centaur)], ("level", 4), held)
+        self.assertIsNotNone(placed)
+        elo, margin = placed[0][centaur]
+        self.assertGreater(elo, 1674.0)
+        self.assertGreater(margin, 0.0)
+
+    def test_simulator_standins_preserve_bounds(self):
+        points = [{"at": "2026-12-23T00:00:00Z", "ladder": {"prince": 1000.0, "deity": 1950.0},
+                   "ratings": {"civ6:prince": [1000.0, 0.0, ""], "civ6:deity": [1950.0, 120.0, "lower"]}}]
+        sim = {row["level"]: row for row in elo_page.simulator(points)}
+        self.assertEqual(sim[8]["bound"], "lower")
+        self.assertNotIn("bound", sim[4])
+
     def test_a_mod_and_prince_that_never_won_are_not_told_apart(self):
         # Both go 0-20 against our agent. Until #8484 Prince, with no prior of
         # its own, came out 350 to 500 above such a mod, and above a King that

@@ -55,15 +55,26 @@ local function buildOrder(row, kind)
         [CityOperationTypes.PARAM_QUEUE_DESTINATION_LOCATION] = 0}
 end
 
--- Of the tiles the game offers, the one with the best neighbors.
+-- Gathering Storm's coastal warning, available on a player's own plots
+-- (SettlerWarningIconManager.lua:65-72). A higher band floods later. A dry
+-- or protected site is preferable to any of them for a Spaceport.
+local function lowland(plot)
+    if not (plot and GameInfo.Buildings.BUILDING_FLOOD_BARRIER and TerrainManager
+        and TerrainManager.GetCoastalLowlandType and TerrainManager.IsProtected) then return nil end
+    local band = TerrainManager.GetCoastalLowlandType(plot)
+    if band and band >= 0 and TerrainManager.IsProtected(plot) == false then return band end
+end
 local function districtOrder(player, city, row, yield)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
-    local best, most
+    local best, highest, most
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot then
             local worth = read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, GameInfo.Yields[yield].Index)
-            if not best or worth > most or worth == most and index < best:GetIndex() then best, most = plot, worth end
+            local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
+            if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
+                best, highest, most = plot, height, worth
+            end
         end
     end
     if not best then return nil end
@@ -102,13 +113,29 @@ local function canWait(hash, atWar)
     return row ~= nil and not atWar and (row.Combat or 0) > 0
 end
 
+-- A completed but pillaged Spaceport needs work before it can launch.
+-- For a district the city already has, the production panel checks whether
+-- work can start now and whether the location is flooded. It keeps the plot
+-- (ProductionPanel.lua:386-404, 1910-1941, 1996).
+local function canBuildPort(site, port)
+    if site.port then return false end
+    if site.now == port.Hash then return true end
+    if not site.pillaged then return canMake(site.queue, port) end
+    -- Only interrupt work that can wait for a school. Keep soldiers even in peace.
+    if site.now and site.now ~= 0 and not canWait(site.now, true) then return false end
+    if not read(site.queue, "HasBeenPlaced", false, port.Hash) then return false end
+    local ready, results = site.queue:CanProduce(port.Hash, false, true)
+    local reasons = results and CityCommandResults and results[CityCommandResults.FAILURE_REASONS]
+    return ready == true and not (reasons and next(reasons))
+end
+
 -- The space race goes to the city that finishes it first. In 61 of 144 recorded
 -- programs the launches were in the rival's strongest city. In 40 another city
 -- made half as much Production again, or more.
 local launchNames = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE",
     "PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION", "PROJECT_LAUNCH_MARS_HYDROPONICS",
     "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
-local function spaceProgram(player, taken)
+local function spaceProgram(player, taken, ports)
     local stats, port = player:GetStats(), GameInfo.Districts.DISTRICT_SPACEPORT
     if not (stats and port) then return end
     local open, rows, left = {}, {}, 0
@@ -120,8 +147,12 @@ local function spaceProgram(player, taken)
         local queue = city:GetBuildQueue()
         local row = {city = city, queue = queue, now = queue:GetCurrentProductionTypeHash(),
             pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))}
-        for _, district in city:GetDistricts():Members() do
-            if district:GetType() == port.Index and read(district, "IsComplete", true) then row.port = true end
+        local districts = city:GetDistricts()
+        for _, district in districts:Members() do
+            if district:GetType() == port.Index and read(district, "IsComplete", true) then
+                row.pillaged = read(districts, "IsPillaged", false, port.Index)
+                row.port, ports[city:GetID()] = not row.pillaged, district
+            end
         end
         rows[#rows+1] = row
     end
@@ -154,7 +185,7 @@ local function spaceProgram(player, taken)
     -- one and have no tile for it: then the next best is asked.
     local sites = {}
     for _, row in ipairs(rows) do
-        if not row.port and not taken[row.city:GetID()] and (row.now == port.Hash or canMake(row.queue, port)) then
+        if not taken[row.city:GetID()] and canBuildPort(row, port) then
             row.ends = (read(row.queue, "GetDistrictCost", 0, port.Index) - read(row.queue, "GetDistrictProgress", 0, port.Index)
                 + left) / row.pace
             if row.now == port.Hash then ends = math.min(ends or math.huge, row.ends) end
@@ -167,7 +198,7 @@ local function spaceProgram(player, taken)
     end)
     for _, site in ipairs(sites) do
         if site.ends + 3 >= (ends or math.huge) then return end
-        local order = read(site.queue, "HasBeenPlaced", false, port.Hash) and buildOrder(port, "DISTRICT")
+        local order = (site.pillaged or read(site.queue, "HasBeenPlaced", false, port.Hash)) and buildOrder(port, "DISTRICT")
             or districtOrder(player, site.city, port, "YIELD_PRODUCTION")
         if order then
             taken[site.city:GetID()] = true
@@ -256,12 +287,79 @@ local function pastOpening(player)
     return turn * 50 >= 45 * (speed and speed.CostMultiplier or 100)
 end
 
+-- One city launches, and it makes about a fifth of its rival's Production. Great
+-- People carry the rest over: Stephanie Kwolek and Wernher von Braun double the pace
+-- of every launch, Carl Sagan and Sergei Korolev bring most of one. A player earns
+-- them with city projects, and a Campus project also turns 15% of its city's
+-- Production into Science, for which the next launch often waits.
+local spaceEngineers = {GREAT_PERSON_INDIVIDUAL_ROBERT_GODDARD = true, GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV = true,
+    GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN = true}
+local function peopleForSpace()
+    local people = Game.GetGreatPeople and Game.GetGreatPeople()
+    local scientist, engineer = false, false
+    for _, entry in ipairs(people and read(people, "GetTimeline", {}) or {}) do
+        local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
+        if person and (entry.Claimant == nil or entry.Claimant == -1) then
+            -- From the Atomic Era on the Scientists who help a launch are next in line.
+            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
+                >= GameInfo.Eras.ERA_ATOMIC.ChronologyIndex then scientist = true end
+            if spaceEngineers[person.GreatPersonIndividualType] then engineer = true end
+        end
+    end
+    return scientist, engineer
+end
+
+local function soldiers(player)
+    local count = 0
+    for _, unit in player:GetUnits():Members() do
+        if (GameInfo.Units[unit:GetType()].Combat or 0) > 0 then count = count + 1 end
+    end
+    return count
+end
+
+-- A Spaceport the rival already built can be on low ground. On one map
+-- the first coastal flood coincided with an expedition stopping at 900 of
+-- 1,050 Production. Use a gap between launches to protect that district.
+local function portBarrier(port, queue)
+    local barrier = GameInfo.Buildings.BUILDING_FLOOD_BARRIER
+    if not (barrier and Map.GetPlot and canMake(queue, barrier)) then return end
+    local x, y = read(port, "GetX"), read(port, "GetY")
+    if x and y and lowland(Map.GetPlot(x, y)) then return buildOrder(barrier, "BUILDING") end
+end
+
+-- Only a Temple lets a city train Apostles, and only an Apostle can launch the
+-- Inquisition that wins its own cities back. Every founder gets one Temple, in the
+-- most productive city that can start it.
+local function firstTemple(player, taken, atWar)
+    local own = read(read(player, "GetReligion"), "GetReligionTypeCreated", -1)
+    local faith = own >= 0 and GameInfo.Religions[own]
+    if not faith or faith.Pantheon then return end
+    local best, order, pace = nil, nil, -1
+    for _, city in player:GetCities():Members() do
+        local queue, buildings = city:GetBuildQueue(), city:GetBuildings()
+        local current = queue:GetCurrentProductionTypeHash()
+        for _, choice in ipairs(cityChoices.BUILDING_TEMPLE or {}) do
+            local row = choice.row
+            if current == row.Hash or read(buildings, "HasBuilding", false, row.Index) then return end
+            local free = not current or current == 0 or canWait(current, atWar)
+            local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+            if free and not taken[city:GetID()] and rate > pace and canMake(queue, row) then
+                best, order, pace = city, buildOrder(row, "BUILDING"), rate
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, order)
+    end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()
-    local taken = {}
-    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken) end
+    local taken, ports = {}, {}
+    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken, ports) end
     -- A rival that must defend itself keeps its own choices, all but the space race.
     local guard = support == "GUARD"
     local diplo, atWar = player:GetDiplomacy(), false
@@ -269,7 +367,18 @@ local function directCities(id, lane, job, support)
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
     local settled = pastOpening(player)
-    if settled and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar) end
+    if settled and not guard and job ~= "LASER" then
+        firstTemple(player, taken, atWar)
+        sendBuilders(player, taken, atWar)
+    end
+    local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
+    local science, engineer = false, false
+    if lane == "moonshot" and job ~= "LASER" and not guard and campus and zone then
+        science, engineer = peopleForSpace()
+        science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
+    end
+    -- With a soldier for every city the next one can wait too.
+    local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
@@ -283,7 +392,14 @@ local function directCities(id, lane, job, support)
             end
         end
         if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
-            order = nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
+            local port = ports[city:GetID()]
+            order = port and portBarrier(port, queue)
+                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
+        end
+        if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
+            and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then
+            if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
+            elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
         end
         if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
     end

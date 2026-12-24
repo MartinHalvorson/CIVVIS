@@ -441,7 +441,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
     def test_wave9_layout_read_ordering_and_sidebar_fast_paths(self):
         hud = code(function("app.js", "drawPlayerHud"))
         self.assertLess(hud.index("const mapHeight = mapArea.clientHeight;"),
-                        hud.index("patchHudMarkup(victoryHud, overview);"))
+                        hud.index("drawVictoryTracker();"))
         self.assertIn('setCssProp(mapArea.style, "--player-hud-height",', hud)
         reasoning = code(function("app.js", "drawReasoning"))
         self.assertLess(reasoning.index("if (keepViewport) {"),

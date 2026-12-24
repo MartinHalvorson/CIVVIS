@@ -6,6 +6,7 @@ Performance page."""
 from __future__ import annotations
 
 import contextlib
+import datetime
 import html
 import io
 import json
@@ -26,7 +27,7 @@ import performance_page
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
 PAGE = (BETA / "performance.html").read_text(encoding="utf-8")
-SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-control"'):PAGE.index('<section class="res-section" id="perf-speedup"')]
+SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-control"'):PAGE.index('<section class="res-section" id="perf-history"')]
 SCRIPT = PAGE[PAGE.index("// ---- CIVVIS computer control: game speed over time"):PAGE.index('document.getElementById("perf-empty").hidden = true;')]
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -419,6 +420,23 @@ class ThePage(unittest.TestCase):
         turn = dev.evaluate(look)
         self.assertEqual((turn["lines"], turn["ends"][1]), ([3, 3], turn["tiles"][1]))
 
+    def test_a_newest_day_that_stands_alone_has_a_dot_beside_each_label(self):
+        # On 2026-12-22, five days after the last: the seven days' figure was
+        # written at the chart's edge with nothing there.
+        days = [("2026-12-15", [14, 14, 14]), ("2026-12-16", [13, 13, 13]), ("2026-12-17", [13, 14, 15]), ("2026-12-22", [11, 12, 12])]
+        record = control_times.record([row for day, minutes in days for row in played(day, minutes)], 18000.0)
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-control-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        page.write_text(performance_page.fill(PAGE, {"control": record}), encoding="utf-8")
+        dev = pages_draw_test.browser(self)
+        pages_draw_test.opened(dev, page.as_uri(), 1280)
+        seen = dev.evaluate("""(() => { const box = document.getElementById("perf-control"), dots = [...box.querySelectorAll("circle.perf-lately")];
+          const labels = [...box.querySelectorAll("text.perf-now")], x = (node) => node.getBoundingClientRect();
+          return { dots: dots.length, lines: box.querySelectorAll("path.perf-lately").length, labels: labels.length,
+            gap: Math.min(...labels.map((label) => x(label).left)) - x(dots[0]).right }; })()""")
+        self.assertEqual((seen["dots"], seen["lines"], seen["labels"]), (1, 1, 2))
+        self.assertTrue(0 < seen["gap"] < 20, seen["gap"])
+
     def test_a_reading_of_more_than_seven_days_says_how_many(self):
         # The first games ran 250 turns in 39 minutes, the last 180 in 13: three
         # times faster a game and 2.2 times a turn.
@@ -474,6 +492,72 @@ class ThePage(unittest.TestCase):
         self.assertIn("https://civvis.ai/github/blob/main/docs/CONTROL_GAME_TIME.md", SECTION)
         self.assertTrue((ROOT / "docs/CONTROL_GAME_TIME.md").is_file())
         self.assertIn("https://civvis.ai/github/blob/ledger/results.jsonl", SECTION)
+
+
+class StoodStill(unittest.TestCase):
+    """Since when a time has got no faster. On 2026-12-23 the page read "2.9x
+    faster in 20 weeks, halving every 13 weeks" over six weeks of no change."""
+
+    @staticmethod
+    def weeks(*middles: float, games: int = 9) -> list[tuple[str, float]]:
+        """A week of games for each of `middles`, oldest first, the newest
+        ending on 2026-12-22: a game a day and some, a tenth either way."""
+        newest, times = datetime.date(2026, 12, 22), []
+        for back, middle in enumerate(reversed(middles)):
+            for game in range(games):
+                day = newest - datetime.timedelta(days=7 * back + game % 7)
+                times.append((day.isoformat(), middle * (0.9 + 0.2 * game / (games - 1))))
+        return times
+
+    def test_it_is_from_the_week_no_later_one_beat(self):
+        self.assertEqual(control_times.still(self.weeks(1300, 800, 790, 810, 780)), {"since": "2026-11-25", "low": 780, "high": 810})
+        # A better week long ago is no reason to call the rest slower.
+        self.assertEqual(control_times.still(self.weeks(1300, 700, 790, 810, 780))["since"], "2026-11-25")
+
+        # Three whole weeks are long enough, and two are not.
+        self.assertEqual(control_times.still(self.weeks(1300, 800, 790, 810))["since"], "2026-12-02")
+
+    def test_a_time_still_falling_a_short_rest_and_a_whole_record_have_none(self):
+        for held in (self.weeks(1300, 1100, 950, 800, 700), self.weeks(1300, 1300, 800, 790), self.weeks(800, 790, 810, 780), []):
+            self.assertIsNone(control_times.still(held))
+
+    def test_a_slow_drift_is_no_rest(self):
+        # Four parts in a hundred a week: no two neighbours stand apart.
+        self.assertIsNone(control_times.still(self.weeks(*(1000 * 0.96 ** week for week in range(8)), games=60)))
+
+    def test_a_week_of_few_games_neither_ends_it_nor_counts(self):
+        times = [(day, seconds) for day, seconds in self.weeks(1300, 800, 900, 810, 780) if not "2026-12-02" <= day <= "2026-12-08"]
+        self.assertEqual(control_times.still([*times, ("2026-12-03", 5000), ("2026-12-04", 5000)]), {"since": "2026-11-25", "low": 780, "high": 810})
+
+    def test_a_slower_week_ends_it_only_beyond_luck(self):
+        # The week before the newest was 8 parts in a hundred slower: five
+        # games of each could be luck, and two hundred are not.
+        self.assertEqual(control_times.still(self.weeks(1300, 800, 800, 864, 800, games=5))["since"], "2026-11-27")
+        self.assertIsNone(control_times.still(self.weeks(1300, 800, 800, 864, 800, games=200)))
+
+    def test_the_page_says_it_for_a_game_and_for_a_turn(self):
+        rows = [row for day, took, turns in (
+            ("2026-10-20", 30, 200), ("2026-10-27", 28, 200), ("2026-11-20", 14, 200), ("2026-11-27", 13, 180), ("2026-12-04", 13.5, 190),
+            ("2026-12-11", 13.8, 200), ("2026-12-18", 13.2, 190)) for row in played(day, [took - 0.4, took - 0.2, took, took + 0.2, took + 0.4], turns=turns)]
+        record = control_times.record(rows, 18000.0)
+        self.assertEqual(record["still"]["game"], {"since": "2026-11-20", "low": 780, "high": 840})
+        self.assertEqual(record["still"]["turn"]["since"], "2026-11-20")
+        dev = pages_draw_test.browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "page.html"
+            said = []
+            for control in (record, {**record, "still": {"game": None, "turn": None}}):
+                page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"control": control}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+                pages_draw_test.opened(dev, page.as_uri(), 1280)
+                for measure in ("game", "turn"):
+                    said.append(dev.evaluate("""(() => { document.querySelector('#perf-control-measure [data-measure="%s"]').click();
+                        return document.getElementById("perf-control-say").innerText; })()""" % measure))
+        self.assertEqual(said, [
+            "No faster since Nov 20: each week\u2019s median game has taken 13.0 to 14.0 min.",
+            "No faster since Nov 20: each week\u2019s median turn has taken 4.14 to 4.33 s.",
+            "The median game is 2.2x as fast as when the record began.",
+            "The median turn is 2.1x as fast as when the record began.",
+        ])
 
 
 if __name__ == "__main__":

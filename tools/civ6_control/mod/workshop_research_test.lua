@@ -175,6 +175,7 @@ end
 local function turnGS(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    h.env.GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED = options.goal
     if type(options.off) == "string" then
         h.off[options.off] = true
     elseif type(options.off) == "table" then
@@ -451,6 +452,61 @@ assert(not moonT.has[ID.ASTROLOGY] and not moonT.has[ID.CELESTIAL_NAVIGATION]
     "moonshot skips off-path religious, culture, naval and stealth branches")
 assert(moonSpent == 39370, "moonshot GS static cost expected 39370, got " .. moonSpent)
 
+-- Smart Materials and Offworld Mission draw their own prerequisites. A space
+-- rival with one of those targets still hidden should try the technologies
+-- that can lead into the Future Era before finishing the rest of the tree.
+do
+    local ready = closure({ID.NANOTECHNOLOGY, ID.ROBOTICS, ID.MACHINERY})
+    local options = {interface = true, futurePrereqs = {
+        [ID.SMART_MATERIALS] = {ID.NUCLEAR_FUSION},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS},
+    }}
+    for _, side in ipairs({ID.STEALTH_TECHNOLOGY, ID.TELECOMMUNICATIONS}) do
+        local t, h = turnGS(side, ready, options)
+        assert(t.now == ID.NUCLEAR_FUSION, "hidden Smart Materials: try Nuclear Fusion before " .. NAME[side])
+        for _, nextTech in ipairs({ID.SMART_MATERIALS, ID.OFFWORLD_MISSION}) do
+            t.has[t.now], t.now, h.turn = true, side, h.turn + 1
+            h:start(1)
+            assert(t.now == nextTech, "follow the revealed launch path")
+        end
+        t.has[t.now], t.now, h.turn = true, side, h.turn + 1
+        h:start(1)
+        assert(t.now == side and t.orders == 3, "give research back after Offworld Mission")
+    end
+
+    local flight = closure({ID.NANOTECHNOLOGY, ID.SATELLITES, ID.NUCLEAR_FUSION,
+        ID.GUIDANCE_SYSTEMS, ID.COMPUTERS, ID.MACHINERY})
+    flight[ID.SMART_MATERIALS] = true
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, flight, {interface = true, futurePrereqs = {
+        [ID.OFFWORLD_MISSION] = {ID.ROBOTICS},
+    }}).now == ID.ROBOTICS, "hidden Offworld Mission: try Robotics first")
+
+    -- A different draw, a modded tree or a blocked choice can still need either branch.
+    local shown = {interface = true, futurePrereqs = {
+        [ID.SMART_MATERIALS] = {ID.NANOTECHNOLOGY, ID.STEALTH_TECHNOLOGY, ID.NUCLEAR_FUSION},
+    }}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, ready, shown).orders == 0, "keep an actual revealed prerequisite")
+    options.blocked = {[ID.NUCLEAR_FUSION] = true}
+    assert(turnGS(ID.TELECOMMUNICATIONS, ready, options).orders == 0, "keep the fallback when no preferred choice is legal")
+    ready[ID.NUCLEAR_FUSION] = true
+    local step = {interface = true, futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY},
+        [ID.SMART_MATERIALS] = {ID.CYBERNETICS},
+        [ID.FUTURE_TECH] = {ID.NANOTECHNOLOGY},
+    }}
+    local t, h = turnGS(ID.TELECOMMUNICATIONS, ready, step)
+    assert(t.now == ID.CYBERNETICS, "a revealed Future Era technology can uncover Smart Materials")
+    t.has[t.now], t.now, h.turn = true, ID.TELECOMMUNICATIONS, h.turn + 1
+    h:start(1)
+    assert(t.now == ID.SMART_MATERIALS, "take Smart Materials as soon as Cybernetics uncovers it")
+
+    ready[ID.STEALTH_TECHNOLOGY], ready[ID.ASTROLOGY] = true, true
+    step.futurePrereqs[ID.SMART_MATERIALS] = {ID.TELECOMMUNICATIONS}
+    step.blocked = {[ID.CYBERNETICS] = true}
+    assert(turnGS(ID.CELESTIAL_NAVIGATION, ready, step).now == ID.TELECOMMUNICATIONS,
+        "a blocked technology and repeatable Future Tech cannot crowd out the remaining branch")
+end
+
 -- 2b. Tourist (Culture): Shipbuilding -> Education -> Printing -> Flight -> Radio -> Computers.
 local tourOrder, tourT, tourSpent = traceLane("tourist", ancientOpening)
 local tourIdx = indexMap(tourOrder)
@@ -633,6 +689,78 @@ assert(not scoreT.has[ID.ASTROLOGY] and not scoreT.has[ID.MACHINERY]
     "score skips specialist-only religious, military, culture and late-space branches")
 assert(scoreSpent == 19595 + COST[ID.BRONZE_WORKING] + COST[ID.THE_WHEEL],
     "score GS cost expected 19755 (19595 closure + seeded Bronze/Wheel), got " .. scoreSpent)
+
+-- 2g. The mixed lineup, dealt one lane a seat: every rival takes the way to the
+-- first launch, with the Research Lab on it, but the one that lives by war.
+local scholar = closure({ID.ASTROLOGY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY})
+local function mixed(now, has, options)
+    local got = {}
+    options = options or {}
+    for seat = 1, 5 do
+        options.mode, options.seat = options.mode or "mixed", seat
+        local t = turnGS(now, has, options)
+        got[NAME[t.now]] = (got[NAME[t.now]] or 0) + 1
+    end
+    return got
+end
+local onPath = closure({ID.ROCKETRY})
+for lineup, least in pairs({mixed = 4, strong = 4, split = 1}) do -- half of a split table is Firaxis' own
+    local on = 0
+    for name, count in pairs(mixed(ID.PRINTING, scholar, {mode = lineup})) do
+        if onPath[ID[name]] then on = on + count end
+    end
+    assert(on >= least, lineup .. ": " .. on .. " rivals on the way to Rocketry")
+end
+-- That one keeps the game's own choice.
+local learned = mixed(ID.PRINTING, closure({ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.CHEMISTRY}))
+assert(learned.PRINTING == 1, "one rival lives by war")
+-- Without a Science Victory each lane keeps its own list.
+local alone = mixed(ID.TELECOMMUNICATIONS, scholar, {off = "VICTORY_TECHNOLOGY"})
+assert(alone.PRINTING and alone.PRINTING >= 1, "the cultural rival still wants Printing")
+assert(not alone.TELECOMMUNICATIONS, "and the one that lives by war its guns")
+-- The Prophet race comes first for a religious rival.
+local early = mixed(ID.POTTERY, {})
+assert(early.ASTROLOGY == 1 and early.POTTERY == 4, "Astrology for the one that founds a religion")
+-- Past Rocketry a rival that is about to win another way follows its own lane.
+local voter = 0
+for seat = 1, 5 do
+    local t, h = turnGS(ID.PRINTING, scholar, {mode = "mixed", seat = seat})
+    for i in pairs(onPath) do t.has[i] = true end
+    h.players[seat].stats.GetDiplomaticVictoryPoints = constant(14)
+    t.now, h.turn = ID.PRINTING, h.turn + 1
+    h:start(seat)
+    if t.now == ID.ELECTRICITY then voter = voter + 1
+    else assert(t.now == ID.PRINTING or closure({ID.SATELLITES})[t.now] or closure({ID.ADVANCED_FLIGHT})[t.now]
+        or closure({ID.STEALTH_TECHNOLOGY})[t.now], "seat " .. seat .. " on " .. NAME[t.now]) end
+end
+assert(voter == 1, "one seat finishes its diplomatic victory, not " .. voter)
+
+-- With one point to go, take Seasteads even if the space program or the
+-- ordinary diplomatic path would have picked a different technology.
+do
+    local ready = closure({ID.ROCKETRY, ID.ADVANCED_FLIGHT, ID.NUCLEAR_FUSION})
+    local function pick(options, now, has)
+        options.mode, options.dvp = options.mode or "mixed", options.dvp or 19
+        options.futurePrereqs = {[ID.SEASTEADS] = {ID.NUCLEAR_FUSION}}
+        return turnGS(now or ID.SATELLITES, has or ready, options)
+    end
+    for _, mode in ipairs({"mixed", "split", "strong", "jack", "swing"}) do
+        local t = pick({mode = mode})
+        assert(t.now == ID.SEASTEADS and t.orders == 1, mode .. " can finish with Seasteads")
+    end
+    local active = pick({}, ID.SEASTEADS)
+    assert(active.now == ID.SEASTEADS and active.orders == 0, "keep working toward the last point")
+    assert(pick({goal = "16", dvp = 15}).now == ID.SEASTEADS, "use this game's target")
+    for _, options in ipairs({{dvp = 18}, {dvp = 20}, {goal = "21"}, {off = "VICTORY_DIPLOMATIC"},
+        {mode = "moonshot"}, {mode = "split", seat = 2}, {mode = "firaxis"}, {shuffled = 1},
+        {baseOnly = true}, {blocked = {[ID.SEASTEADS] = true}}}) do
+        assert(pick(options).now ~= ID.SEASTEADS, "no last point available to this rival")
+    end
+    assert(pick({}, nil, closure({ID.ROCKETRY, ID.ADVANCED_FLIGHT})).now ~= ID.SEASTEADS,
+        "wait for this game's missing prerequisite")
+    ready[ID.SEASTEADS] = true
+    assert(pick({}).now ~= ID.SEASTEADS, "already researched")
+end
 
 -- =========================================================================
 -- Part 3: Safety, tie-breaking, Base/XP1 ruleset & missing-API resilience

@@ -47,6 +47,15 @@ pub(crate) use yield_sources::BuildingYieldTable;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
 
+#[cfg(test)]
+mod fight_strength_tests;
+
+/// What a City Center or an Encampment loses to its wounds: a tenth of a point
+/// for each hundredth of its health gone, ten at the most.
+pub(in crate::game) fn district_wounds(hp: i32, max: i32) -> f64 {
+    10.0 * (1.0 - f64::from(hp.clamp(0, max)) / f64::from(max))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BuilderCandsTlsKey {
     rules_ptr: usize,
@@ -2234,6 +2243,22 @@ pub(super) struct CityTileYieldContext {
     city_mine_quarry_production: f64,
 }
 
+impl City {
+    /// Its Wonders that pay: every one it has but those in `ruined`.
+    #[inline]
+    pub(crate) fn working_wonders(&self) -> impl Iterator<Item = (&Name, &Pos)> {
+        let whole = self.ruined.is_empty();
+        self.wonders
+            .iter()
+            .filter(move |(wonder, _)| whole || !self.ruined.contains(*wonder))
+    }
+
+    #[inline]
+    pub(crate) fn wonder_works(&self, wonder: &Name) -> bool {
+        self.wonders.contains_key(wonder) && !self.ruined.contains(wonder)
+    }
+}
+
 impl Game {
     // -------------------------------------------------------- city helpers
 
@@ -2333,13 +2358,23 @@ impl Game {
         }
     }
 
-    /// Prefer a visible native city ranged strength. Otherwise use the owner
-    /// history/model, with the base-three fallback when no ranged unit is known.
+    /// The strength a city strikes with: the one it prints, less its wounds
+    /// (`docs/FIDELITY.md`, "The strength a city strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
-        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
-            return *strength;
-        }
+        let hp = self.cities[&cid].hp;
+        (self.city_printed_ranged_strength(cid) - district_wounds(hp, 200)).max(0.0)
+    }
+
+    /// The ranged strength a city or its Encampment starts from, wounds aside.
+    /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
+    /// the owner history/model, with the base-three fallback when no ranged
+    /// unit is known.
+    pub(in crate::game) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
         let owner = self.cities[&cid].owner;
+        let cards = self.policy_effect(owner, crate::name!("city_ranged"));
+        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
+            return *strength + cards;
+        }
         let current = self
             .units
             .values()
@@ -2352,10 +2387,25 @@ impl Game {
             .map(|v| *v as f64)
             .unwrap_or(current)
             .max(3.0);
-        base + self.policy_effect(owner, crate::name!("city_ranged"))
+        base + cards
     }
 
+    /// The strength a city defends with: the one on its banner, the ground it
+    /// stands on and its owner's difficulty bonus, less its wounds. The host
+    /// adds these three to a blow and prints none of them on the banner
+    /// (`docs/FIDELITY.md`, "The strength a city fights with").
     pub fn city_strength(&self, cid: u32) -> f64 {
+        let city = &self.cities[&cid];
+        (self.city_banner_strength(cid)
+            + self.tile_defense_bonus(city.pos)
+            + self.handicap_combat_strength(city.owner)
+            - district_wounds(city.hp, 200))
+        .max(0.0)
+    }
+
+    /// The strength on a city's banner: the host's own figure where the board
+    /// carries it, and the host's sum otherwise.
+    pub(crate) fn city_banner_strength(&self, cid: u32) -> f64 {
         if !self.observed_city_strength.is_empty() {
             if let Some(strength) = self.observed_city_strength.get(&cid) {
                 return strength.max(0.0);
@@ -2365,27 +2415,7 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
-        let strongest_built = player
-            .counters
-            .get("strongest_unit_built")
-            .map(|v| *v as f64)
-            .unwrap_or_else(|| {
-                self.units
-                    .values()
-                    .filter(|u| u.owner == owner)
-                    .map(|u| self.rules.units[u.kind].strength)
-                    .fold(20.0, f64::max)
-            });
-        let garrison = self
-            .unit_ids_at(city.pos)
-            .iter()
-            .filter_map(|id| {
-                let u = &self.units[id];
-                (u.owner == owner && self.rules.units[u.kind].class == "military")
-                    .then(|| self.unit_unembarked_strength(u))
-            })
-            .fold(0.0, f64::max);
-        let mut s = (strongest_built - 10.0).max(garrison).max(10.0);
+        let mut s = self.militia_or_garrison_strength(owner, city.pos);
         if city.wall_hp > 0 {
             // +3 combat strength per standing wall level (Civ 6)
             s += 3.0
@@ -2396,7 +2426,6 @@ impl Game {
                     .count() as f64;
         }
         s += 2.0 * self.city_defense_district_count(city) as f64;
-        s += self.tile_defense_bonus(city.pos);
         if self.city_has_palace(city) {
             s += 3.0;
         }
@@ -2410,8 +2439,36 @@ impl Game {
             s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
         }
         s += city_state_bonus;
-        let damaged_penalty = (10.0 - city.hp.clamp(0, 200) as f64 / 20.0).round();
-        (s - damaged_penalty).max(0.0)
+        s.max(0.0)
+    }
+
+    /// Who holds a City Center or an Encampment: ten less than the strongest
+    /// unit its owner ever built, or the unit standing in it if that is more.
+    /// A garrison counts its own strength and its corps or army's, less its
+    /// wounds; what it would add in a fight of its own does not count.
+    pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
+        let strongest_built = self.players[owner]
+            .counters
+            .get("strongest_unit_built")
+            .map(|v| *v as f64)
+            .unwrap_or_else(|| {
+                self.units
+                    .values()
+                    .filter(|u| u.owner == owner)
+                    .map(|u| self.rules.units[u.kind].strength)
+                    .fold(20.0, f64::max)
+            });
+        let garrison = self
+            .unit_ids_at(pos)
+            .iter()
+            .filter_map(|id| {
+                let u = &self.units[id];
+                let spec = &self.rules.units[u.kind];
+                (u.owner == owner && spec.class == "military")
+                    .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+            })
+            .fold(0.0, f64::max);
+        (strongest_built - 10.0).max(garrison).max(10.0)
     }
 
     /// A city cannot heal when every adjacent passable tile is occupied by a
@@ -3113,7 +3170,7 @@ impl Game {
         if !city.wonders.is_empty() {
             let w_slots = &tables.wonder_tile_yield_slot;
             let w_entries = &tables.wonder_tile_yield_entries;
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 let Some(slot) = w_slots.get(wonder.id() as usize).copied().flatten() else {
                     continue;
                 };
@@ -5211,9 +5268,8 @@ impl Game {
         }
         if !city.wonders.is_empty() {
             let city_wonder_effect = |effect: Name| {
-                city.wonders
-                    .keys()
-                    .map(|wonder| {
+                city.working_wonders()
+                    .map(|(wonder, _)| {
                         self.rules.wonders[wonder]
                             .effects
                             .get_name(effect)
@@ -6780,7 +6836,7 @@ impl Game {
     #[inline(never)]
     fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
         let tables = worked_yield_tables(&self.rules);
-        for &wonder in city.wonders.keys() {
+        for (&wonder, _) in city.working_wonders() {
             if let Some(wy) = tables.wonder_non_regional_yield(wonder) {
                 ys.add(wy);
             } else if (wonder.id() as usize) >= tables.wonder_non_regional_slot.len() {
@@ -7272,13 +7328,15 @@ impl Game {
                 {
                     continue;
                 }
-                if is_shrine {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += shrine_food;
+                // Choral Music pays a flat 2 for a Shrine and 4 for a Temple,
+                // so a Prasat's 6 Faith earns the Temple's 4.
+                let (family, food) = if is_shrine {
+                    (names.shrine, shrine_food)
                 } else {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += temple_food;
-                }
+                    (names.temple, temple_food)
+                };
+                ys.culture += self.rules.buildings[&family].yields.faith * choral_music;
+                ys.food += food;
             }
         }
         if need_wonders && wonder_faith > 0.0 {
@@ -7526,7 +7584,7 @@ impl Game {
         let mut local_sci = 0.0;
         let mut local_cul = 0.0;
         let mut local_faith = 0.0;
-        for &wonder in city.wonders.keys() {
+        for (&wonder, _) in city.working_wonders() {
             if let Some(row) = tables.wonder_local_pct_of(wonder) {
                 local_prod += row[0];
                 local_sci += row[1];
@@ -7569,11 +7627,7 @@ impl Game {
                 .cities
                 .values()
                 .filter(|source| source.owner == city.owner)
-                .find(|source| {
-                    source
-                        .wonders
-                        .contains_key(&names.amundsen_scott_research_station)
-                })
+                .find(|source| source.wonder_works(&names.amundsen_scott_research_station))
             {
                 let required = self.rules.wonders[names.amundsen_scott_research_station]
                     .effects
@@ -7805,7 +7859,9 @@ impl Game {
             };
         let has_palace = self.city_has_palace(city);
         if has_palace {
-            ys.add(tables.palace_yields);
+            if !city.ruined.contains(&crate::name!("palace")) {
+                ys.add(tables.palace_yields);
+            }
             if has_policy_effects {
                 if let Some(fp) = fast_policies {
                     ys.gold += fp.capital_gold;
@@ -7940,7 +7996,7 @@ impl Game {
         ys.add(iys);
         if incoming_routes > 0.0
             && !city.wonders.is_empty()
-            && city.wonders.contains_key(&names.university_of_sankore)
+            && city.wonder_works(&names.university_of_sankore)
         {
             ys.science += incoming_routes
                 * self.rules.wonders[names.university_of_sankore]
@@ -8250,6 +8306,12 @@ impl Game {
     /// after that city is captured it moves to another owned city. City-states
     /// likewise have a Palace even though their city is not an original
     /// capital for Domination Victory purposes.
+    /// Whether `city` has the Palace and a nuclear strike has not ruined it.
+    #[inline]
+    pub(super) fn palace_works(&self, city: &City) -> bool {
+        self.city_has_palace(city) && !city.ruined.contains(&crate::name!("palace"))
+    }
+
     pub(crate) fn city_has_palace(&self, city: &City) -> bool {
         if !self.observed_city_palaces.is_empty() {
             if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {

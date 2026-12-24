@@ -3651,8 +3651,10 @@ fn the_result_screen_offers_the_between_game_interval() {
             .matches("${finaleCountdownChoiceMarkup()}")
             .count(),
         3,
-        "all three endings — victory, a last city lost, a Tactics draw — offer the interval"
+        "a watched result, a last city lost and a played draw offer the interval"
     );
+    // A watched result has it beside its Pause; a played victory at its foot.
+    assert!(EMBEDDED_INDEX.contains("${SPEC ? \"\" : finaleCountdownChoiceMarkup()}"));
     let shim = include_str!("../../beta/shim.js");
     assert!(shim.contains(
         "if (changed && finaleEndsAt !== null) { finaleEndsAt = performance.now() + betweenGameCountdownMs; finaleHold += 1; }"
@@ -3722,7 +3724,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let state_assignment = render.find("state = st;").expect("install delivered state");
     let full_frame = render
         .find(
-            "drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
+            "drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
         )
         .expect("map, minimap, HUDs, and controls must repaint together");
     assert!(state_assignment < full_frame);
@@ -4453,6 +4455,133 @@ fn watching_as_one_civilization_shows_only_that_civilizations_reasoning() {
         thoughts.iter().all(|thought| thought["player"] == json!(1)),
         "another civilization's reasoning reached a fogged view"
     );
+}
+
+/// The browser build writes the reasoning out itself. It is the document the
+/// socket sends, for every reader and every cursor, inside a state that is
+/// otherwise unchanged.
+#[test]
+fn the_reasoning_written_as_text_is_the_same_document() {
+    let mut session = Session::new(watched_table());
+    for _ in 0..18 {
+        session.step();
+    }
+    // What needs escaping, and a thought with neither reason nor place.
+    session.journal.note(
+        crate::reasoning::Topic::Faith,
+        crate::reasoning::Level::Detail,
+        "a \"quoted\" \\ line\nof two — é".to_string(),
+        String::new(),
+        None,
+    );
+    let last = session.reasoning_json(0)["cursor"].as_u64().unwrap();
+    let mut kinds = [false; 4];
+    for seat in [None, Some(1), Some(2)] {
+        session.set_view_player(seat).expect("a major seat");
+        for cursor in [0, 1, last / 2, last - 1, last, last + 1, u64::MAX] {
+            let wanted = session.reasoning_json(cursor);
+            let text = session.reasoning_text(cursor);
+            let read: Value = serde_json::from_slice(&text).expect("the text is JSON");
+            assert_eq!(read, wanted, "seat {seat:?}, cursor {cursor}");
+            for thought in wanted["thoughts"].as_array().unwrap() {
+                kinds[usize::from(thought.get("detail").is_some())] = true;
+                kinds[2 + usize::from(thought.get("pos").is_some())] = true;
+            }
+
+            let mut document = session.state();
+            document["ai_reasoning"] = Value::Null;
+            let mut out = Vec::new();
+            let parts = [("ai_reasoning", text)];
+            crate::obs::write_document(&mut out, &document, None, &parts).unwrap();
+            document["ai_reasoning"] = wanted;
+            let read: Value = serde_json::from_slice(&out).expect("the document is JSON");
+            let plain = serde_json::to_vec(&document).unwrap();
+            assert_eq!(read, serde_json::from_slice::<Value>(&plain).unwrap());
+        }
+    }
+    assert_eq!(kinds, [true; 4], "with and without a reason, and a place");
+    let unwatched = Session::new(current());
+    let read: Value = serde_json::from_slice(&unwatched.reasoning_text(0)).unwrap();
+    assert_eq!(read, unwatched.reasoning_json(0));
+}
+
+/// What a browser's frame leaves out of its units and cities. The pages are held
+/// to this list by the site's own `unsent_fields_test.py`, which runs for a change
+/// to a page as well.
+const UNSENT: [&str; 25] = [
+    "air_patrol_pos",
+    "album_sales",
+    "attacks_left",
+    "bonus_moves",
+    "can_strike",
+    "captured_from",
+    "defending_districts",
+    "encampment_hp",
+    "encampment_pillaged",
+    "encampment_wall_hp",
+    "extra_first_promotion",
+    "fortify_turns",
+    "free_city",
+    "free_upkeep",
+    "host_embarked",
+    "levied_from",
+    "levied_until",
+    "occupied_from",
+    "product_capacity",
+    "production_cost",
+    "reactor_accident_risk",
+    "reactor_age",
+    "started_turn_in_zoc",
+    "xp_bonus_pct",
+    "zoc_stopped",
+];
+
+/// A browser's frame says of its units and cities what every other reader's
+/// does, less the fields no page names: to a spectator, a seat and a player.
+#[test]
+fn a_page_is_sent_all_but_what_no_page_reads() {
+    let mut watched = Session::new(watched_table());
+    for _ in 0..18 {
+        watched.step();
+    }
+    let played = Session::new(current());
+    let mut left_out = std::collections::BTreeSet::new();
+    let mut reader = |session: &Session| {
+        let (mut sent, marked) =
+            crate::obs::with_whole_map_as_text(None, Vec::new(), false, || session.state());
+        for (key, text) in marked.expect("the page's frame").take_parts() {
+            assert_eq!(sent[key], Value::Null, "{key} is not built twice");
+            sent[key] = serde_json::from_slice(&text).expect("the text is JSON");
+        }
+        // Asked for afterwards: what a page is spared, nobody else is.
+        let mut whole = session.state();
+        for list in ["units", "cities"] {
+            let whole = whole[list].as_array_mut().unwrap();
+            let sent = sent[list].as_array().unwrap();
+            assert_eq!(sent.len(), whole.len(), "{list}");
+            for (sent, whole) in sent.iter().zip(whole) {
+                whole.as_object_mut().unwrap().retain(|key, _| {
+                    let kept = sent.get(key).is_some();
+                    if !kept {
+                        left_out.insert(key.clone());
+                    }
+                    kept
+                });
+                assert_eq!(sent, whole, "{list}");
+            }
+        }
+        for document in [&mut sent, &mut whole] {
+            document["map"]["tiles"] = Value::Null;
+        }
+        assert_eq!(sent, whole, "the rest of the document is unchanged");
+        assert!(!sent["units"].as_array().unwrap().is_empty());
+        sent["cities"].as_array().unwrap().len()
+    };
+    assert!(reader(&watched) > 0);
+    watched.set_view_player(Some(1)).expect("a major seat");
+    assert!(reader(&watched) > 0);
+    reader(&played);
+    assert_eq!(left_out.iter().collect::<Vec<_>>(), UNSENT);
 }
 
 #[test]
@@ -11004,7 +11133,8 @@ fn the_map_edge_is_veiled_until_a_world_has_been_measured() {
     assert!(EMBEDDED_INDEX.contains("function holdCameraInBounds(x, y)"));
     assert!(EMBEDDED_INDEX.contains("function handOffCameraBounce()"));
     assert!(EMBEDDED_INDEX.contains("function settleCameraBounce(dt)"));
-    assert!(EMBEDDED_INDEX.contains("if (settleCameraBounce(dt)) active = true;"));
+    assert!(EMBEDDED_INDEX
+        .contains("if (settleCameraBounce(dt)) { active = true; worldTurnsAlone = false; }"));
     assert!(
         EMBEDDED_INDEX.contains("[cam.x, cam.y] = holdCameraInBounds("),
         "the drag paths must go through the rubber band"
@@ -11914,7 +12044,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     // A skipped paint is owed: when the camera stops the chart catches up.
     assert!(tick.contains("if (!cameraMoving && miniBehindCamera) {"));
     // Every turn still gets its complete chart, outside this budget.
-    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
+    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
 #[test]
@@ -12201,24 +12331,34 @@ fn browser_tile_yields_are_compact_electric_and_centered_at_sixty_three_percent(
     assert!(cluster.contains("const label = summary ? fmtYield(Number(amount)) : \"\";"));
     assert!(cluster.contains("const edge = sign => sign.r * (1 + YIELD_PLATE_PAD);"));
 
+    // Where the signs go, which the painter and the sheet of stamps both read.
+    let plan = EMBEDDED_INDEX
+        .split("function tileYieldPlan")
+        .nth(1)
+        .and_then(|tail| tail.split("function tileYieldRadius").next())
+        .expect("tile-yield plan");
+    assert!(plan.contains("const rows = yieldPipLayout(yields, r);"));
+    assert!(plan.contains("const visualRows = rows.slice().reverse();"));
+    assert!(plan.contains("const height = visualRows.reduce"));
+    assert!(plan.contains("const middle = strategicYieldCenterY(0);"));
+    assert!(plan.contains("width:Math.max(...visualRows.map(row => row.width))"));
+    assert!(plan.contains("let top = middle - height / 2;"));
+
     let renderer = EMBEDDED_INDEX
-        .split("function drawTileYields")
+        .split("function drawYieldCluster")
         .nth(1)
         .and_then(|tail| tail.split("function tri(").next())
         .expect("tile-yield renderer");
-    assert!(renderer.contains("const rows = yieldPipLayout(full, r);"));
     // The plate is painted once per cluster, under that cluster's signs.
-    assert!(renderer.contains("drawYieldPlate(cluster.signs, clusterX, cy);"));
-    assert!(renderer.contains("const visualRows = rows.slice().reverse();"));
+    assert!(renderer.contains("drawYieldPlate(signs, x, y, shadow);"));
     assert!(renderer.contains(
-        "drawYieldPip(sign.kind, clusterX + sign.x, cy + sign.y,\n          sign.r, sign.portion, sign.label);"
+        "drawYieldPip(sign.kind, x + sign.x, y + sign.y, sign.r, sign.portion, sign.label);"
     ));
-    assert!(renderer.contains("const totalHeight = visualRows.reduce"));
-    assert!(renderer.contains("const centerY = strategicYieldCenterY(y);"));
-    assert!(renderer.contains("const widestRow = Math.max(...visualRows.map(row => row.width));"));
-    assert!(renderer.contains("let top = centerY - totalHeight / 2;"));
-    assert!(renderer
-        .contains("if (worked) drawWorkedYieldRing(x, centerY, widestRow, totalHeight, r);"));
+    assert!(renderer.contains("plan = tileYieldPlan(tileYieldFull(t), r);"));
+    assert!(renderer.contains(
+        "if (worked) drawWorkedYieldRing(x, y + plan.middle, plan.width, plan.height, r);"
+    ));
+    assert!(renderer.contains("drawYieldCluster(cluster.signs, x + cluster.x, y + cluster.y);"));
     assert!(EMBEDDED_INDEX.contains("function drawYieldPipGlyph(kind, x, y, r)"));
     let placement = EMBEDDED_INDEX
         .split("function strategicYieldCenterY")
@@ -13882,7 +14022,8 @@ fn loading_a_human_save_from_the_exhibition_returns_control_to_the_player() {
         .as_array()
         .unwrap()
         .is_empty());
-    let outcome = crate::routes::action(&mut uploaded, &json!({"action": {"type": "end_turn"}}));
+    let end_turn = json!({"action": {"type": "end_turn"}});
+    let outcome = crate::routes::action(&mut uploaded, &end_turn, Session::state);
     assert!(outcome.out["error"].is_null(), "{}", outcome.out);
     assert_eq!(uploaded.game.turn, human.game.turn + 1);
     assert_eq!(uploaded.game.current, 0);
@@ -14592,10 +14733,10 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
         EMBEDDED_INDEX.contains("class=\"primary winner-again\" onclick=\"startNewSimulation()\"")
     );
     assert!(EMBEDDED_INDEX.contains("id=\"respawn\" role=\"timer\""));
-    // A simulation victory has its plain answers in one row, New Game,
-    // Pause here, One more turn and Charts, while a person at the keyboard
-    // retains the fuller three-way continuation. A draw has no
-    // victor/result to play on past and offers the next battle.
+    // A simulation victory has its count and Pause over the table and its
+    // plain answers, Charts and One more turn, in one row under it, while a
+    // person at the keyboard retains the fuller three-way continuation. A
+    // draw has no victor/result to play on past and offers the next battle.
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
@@ -14608,31 +14749,28 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
     // A result that already left one civilization has nothing to play on to.
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
-    // Pause here is the simulation's own pause, which already holds a
-    // result and its countdown, and it follows New Game.
+    // Pause is the simulation's own pause, which already holds a result and
+    // its countdown. It is the card's gold button and stands with the count
+    // (operator 2026-12-23: "we can drop "new game" and have pause / unpause
+    // be the gold box").
     assert!(EMBEDDED_INDEX.contains(
-        "id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n            title=\"Keep this result on screen. The next game waits until you unpause.\">Pause here</button>"
+        "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. The next game waits until you unpause.\">Pause</button>"
     ));
-    let row = &EMBEDDED_INDEX[EMBEDDED_INDEX.find("const winnerActions = SPEC").unwrap()..];
-    let new_game = row.find("id=\"finale-new-game\"").unwrap();
-    let pause_here = row.find("id=\"finale-pause\"").unwrap();
-    let one_more_turn = row.find("${oneMoreTurn}${gameStatsButton(st)}`").unwrap();
-    assert!(new_game < pause_here && pause_here < one_more_turn);
+    assert!(EMBEDDED_INDEX.contains("? `${gameStatsButton(st)}${oneMoreTurn}`"));
     // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
-        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause here\";"));
-    // The row takes as many answers as are on offer, two or three.
+        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
+    // The row takes as many answers as are on offer, one or two.
     assert!(EMBEDDED_INDEX.contains(
-        "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);"
+        "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px);"
     ));
     // The mirror beside a live Civilization VI game has its own pause.
     assert!(EMBEDDED_INDEX.contains("body.live-pause-available #finale-pause,"));
     // A hold on a result is not a wish for the next world to open
-    // stopped: New Game from a paused result starts a game that plays.
+    // stopped: a restart from a paused result starts a game that plays.
     assert!(EMBEDDED_INDEX.contains("const wasPaused = specPaused && !gameFinished(state);"));
-    assert!(EMBEDDED_INDEX.contains("id=\"finale-new-game\""));
-    assert!(EMBEDDED_INDEX.contains(">New Game</button>"));
+    assert!(!EMBEDDED_INDEX.contains("finale-new-game"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-look-around\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-next-victory\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-indefinite\""));
@@ -15595,7 +15733,7 @@ fn the_debugger_opens_on_the_debugger_view_and_single_player_is_a_switch() {
         // bar stay off.
         "if (SPEC || debuggerView()) sel = null;",
         // Nor in Edge of Tomorrow, whose seat is moved only by Auto-play.
-        "const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
+        "return debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
         "if (!state || SPEC || debuggerView()) { rail.classList.remove(\"on\"); return; }",
         // The keys that play the seat wait for Single player too: a stray
         // Enter must not end a turn that was only being read. Nor in Edge of
@@ -15637,7 +15775,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
         .find("  drawSoloHud();")
         .expect("the arrangement must be part of the render pass");
     let frame = EMBEDDED_INDEX
-        .find("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
+        .find("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
         .expect("the complete frame");
     assert!(solo < frame);
 
@@ -16038,12 +16176,12 @@ fn a_selected_city_shows_what_its_land_yields() {
             .count(),
         2
     );
-    // Over the GPU globe the Canvas above only walks every cell when some
-    // overlay asks it to. Without this the city's own tiles were never
-    // offered to the overlay, and nothing drew.
-    assert!(
-        EMBEDDED_APP_JS.contains("SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length")
-    );
+    // Over the GPU globe the Canvas above only walks the few cells its own
+    // layers need. The overlay finds the city's tiles by itself; without this
+    // they were never offered to it, and nothing drew.
+    assert!(EMBEDDED_APP_JS.contains("PLANET_HIT_FRAME = {cells, few, camera,"));
+    assert!(EMBEDDED_APP_SETUP_JS
+        .contains("if (alone) cells = showing(few, PLANET_GPU.map, city, r, worked, sight);"));
     // A globe cell found by key carries no `inradius` of its own; the price
     // was sized by one and drew at whatever size the last painter left.
     assert!(!EMBEDDED_APP_JS.contains("cell.inradius * .58"));
@@ -16611,9 +16749,8 @@ fn the_reasoning_feed_reaches_the_browser_build() {
         );
     }
     assert!(native.contains("observed[\"ai_reasoning\"] = session.reasoning_json(cursor);"));
-    assert!(browser.contains(
-        "o[\"ai_reasoning\"] = session.reasoning_json(cursor.parse::<u64>().unwrap_or(0));"
-    ));
+    assert!(browser.contains("session.reasoning_text(cursor.parse::<u64>().unwrap_or(0));"));
+    assert!(browser.contains("o[\"ai_reasoning\"] = Value::Null;"));
 }
 
 /// Every field `decorate` attaches to `/state` is either mirrored by the

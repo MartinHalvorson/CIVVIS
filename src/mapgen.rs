@@ -21,6 +21,7 @@ mod lakes;
 mod lowlands;
 mod mirror_world;
 mod natural_wonders;
+mod portals;
 mod resources;
 mod rivers;
 mod rows;
@@ -742,6 +743,7 @@ fn flat_land(
         }
         // Small Continents' ground, which is what the generator is handed.
         MapScript::MobiusStrip => unreachable!("a strip is drawn by its base script"),
+        MapScript::Portals => unreachable!("portals repeat a separate home board"),
     }
 }
 
@@ -2010,6 +2012,16 @@ pub fn generate_with_script_and_leader_starts(
     minor_starts: &[Option<TrueStartPoint>],
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
+    if script == MapScript::Portals {
+        return portals::generate(
+            rules,
+            width,
+            height,
+            num_major_spawns,
+            num_minor_spawns,
+            rng,
+        );
+    }
     // The world's shape is asked for separately from what fills it. Fixed
     // geography only means its coastline is sampled rather than rolled: the
     // same longitudes and latitudes can be laid onto a flat atlas or a globe.

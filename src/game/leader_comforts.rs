@@ -1,0 +1,178 @@
+//! Housing and Amenities a city has for its civilization and its leader.
+//!
+//! Each row is a trait of the shipped database. [`Game::add_leader_housing`]
+//! and [`Game::leader_amenities`] are what the city's own sums read.
+//!
+//! `docs/FIDELITY.md`, "Housing and Amenities of a civilization's own", has
+//! what the logged games showed.
+
+use super::*;
+
+/// A row of the table. One civilization has one at most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LeaderComfort {
+    /// Mayab: no Housing from fresh water or the coast, a whole Housing from
+    /// each Farm, and an Amenity for each luxury beside the City Center.
+    Maya,
+    /// Kupe's Voyage: +3 Housing and +1 Amenity from the Palace.
+    Kupe,
+    /// Grand Barays: +1 Amenity from an Aqueduct. Monasteries of the King: +2
+    /// Housing from a Holy Site on a river.
+    Khmer,
+    /// Dharma: +1 Amenity for each religion with a follower in the city.
+    India,
+    /// Great Turkish Bombard: +1 Amenity in a city the Ottomans did not found.
+    Ottomans,
+    /// Great Nusantara: +1 Amenity from an Entertainment Complex on the coast.
+    Indonesia,
+    /// Abraham Lincoln: +2 Amenities from an Industrial Zone.
+    Lincoln,
+}
+
+impl LeaderComfort {
+    fn of_civ(civ: &str) -> Option<Self> {
+        Some(match civ {
+            "Maya" => Self::Maya,
+            "Maori" => Self::Kupe,
+            "Khmer" => Self::Khmer,
+            "India" => Self::India,
+            "Ottomans" => Self::Ottomans,
+            "Indonesia" => Self::Indonesia,
+            "America" => Self::Lincoln,
+            _ => return None,
+        })
+    }
+
+    /// The leader the row belongs to, where the civilization has more than one
+    /// and the trait is the leader's. Each of them plays by default.
+    fn leader(self) -> Option<&'static str> {
+        match self {
+            Self::Lincoln => Some("LEADER_LINCOLN"),
+            _ => None,
+        }
+    }
+}
+
+impl Game {
+    #[inline]
+    fn leader_comfort(&self, pid: usize) -> Option<LeaderComfort> {
+        let player = &self.players[pid];
+        let row = LeaderComfort::of_civ(&player.civ)?;
+        if player.is_minor || player.is_barbarian {
+            return None;
+        }
+        if let (Some(leader), Some(observed)) = (row.leader(), self.observed_leader_types.get(&pid))
+        {
+            if observed != leader {
+                return None;
+            }
+        }
+        Some(row)
+    }
+
+    /// Whether the city's civilization has Amenities of its own, which the
+    /// luxury split has to know to tell one board from another.
+    #[inline]
+    pub(super) fn has_leader_amenities(&self, pid: usize) -> bool {
+        self.leader_comfort(pid).is_some()
+    }
+
+    /// Put `city`'s Housing right for its civilization and leader, once the
+    /// rules every city shares have been added up.
+    #[inline]
+    pub(super) fn add_leader_housing(
+        &self,
+        city: &City,
+        has_aqueduct: bool,
+        sources: &mut HousingSources,
+    ) {
+        match self.leader_comfort(city.owner) {
+            Some(LeaderComfort::Maya) => {
+                sources.water = Self::city_housing_floor(false, false, has_aqueduct);
+                let farm = crate::name!("farm");
+                let farms = city.owned_tiles.iter().filter(|&&at| {
+                    self.map
+                        .get(at)
+                        .is_some_and(|tile| tile.improvement == Some(farm) && !tile.pillaged)
+                        && self.wdist_capped(city.pos, at, 3) <= 3
+                });
+                sources.improvements += 0.5 * farms.count() as f64;
+            }
+            Some(LeaderComfort::Kupe) if self.city_has_palace(city) => {
+                sources.buildings += 3.0;
+            }
+            Some(LeaderComfort::Khmer) => {
+                let on_a_river = self
+                    .active_districts_of(city, crate::name!("holy_site"))
+                    .filter(|&at| self.map.get(at).is_some_and(Tile::has_river));
+                sources.districts += 2.0 * on_a_river.count() as f64;
+            }
+            _ => {}
+        }
+    }
+
+    /// The Amenities `city` has for its civilization and leader.
+    #[inline]
+    pub(super) fn leader_amenities(&self, city: &City) -> f64 {
+        let Some(row) = self.leader_comfort(city.owner) else {
+            return 0.0;
+        };
+        match row {
+            LeaderComfort::Maya => {
+                let luxuries = self.nbrs(city.pos).into_iter().filter(|&beside| {
+                    self.map
+                        .get(beside)
+                        .and_then(|tile| tile.resource)
+                        .is_some_and(|resource| self.rules.resources[resource].class == "luxury")
+                });
+                luxuries.count() as f64
+            }
+            LeaderComfort::Kupe => f64::from(u8::from(self.city_has_palace(city))),
+            LeaderComfort::Khmer => self
+                .active_districts_of(city, crate::name!("aqueduct"))
+                .count() as f64,
+            LeaderComfort::India => {
+                let followed = city
+                    .pressure
+                    .keys()
+                    .filter(|religion| self.religious_followers_in_city(city, religion) >= 1.0);
+                followed.count() as f64
+            }
+            LeaderComfort::Ottomans => f64::from(u8::from(city.original_owner != city.owner)),
+            LeaderComfort::Indonesia => {
+                let on_the_coast = self
+                    .active_districts_of(city, crate::name!("entertainment_complex"))
+                    .filter(|&at| {
+                        self.nbrs(at).into_iter().any(|beside| {
+                            self.map.get(beside).is_some_and(|tile| {
+                                tile.terrain == crate::name!("coast")
+                                    || tile.terrain == crate::name!("ocean")
+                            })
+                        })
+                    });
+                on_the_coast.count() as f64
+            }
+            LeaderComfort::Lincoln => {
+                2.0 * self
+                    .active_districts_of(city, crate::name!("industrial_zone"))
+                    .count() as f64
+            }
+        }
+    }
+
+    /// Where `city` has a working district of `family`.
+    fn active_districts_of<'a>(
+        &'a self,
+        city: &'a City,
+        family: Name,
+    ) -> impl Iterator<Item = Pos> + 'a {
+        city.districts
+            .iter()
+            .filter(move |(district, _)| self.district_is_family(**district, family))
+            .map(|(_, at)| *at)
+            .filter(|at| self.map.get(*at).is_some_and(|tile| !tile.pillaged))
+    }
+}
+
+#[cfg(test)]
+mod tests;

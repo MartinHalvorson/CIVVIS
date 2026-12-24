@@ -2447,7 +2447,9 @@ impl Session {
         params.turn_structure = game.turn_structure;
         params.map_script = game.map_script;
         params.map_topology = match game.map.topology {
-            crate::world::Topology::Cylinder => MapTopology::Flat,
+            crate::world::Topology::Cylinder | crate::world::Topology::Portals { .. } => {
+                MapTopology::Flat
+            }
             crate::world::Topology::Mobius => MapTopology::Mobius,
             _ => MapTopology::Planet,
         };
@@ -2700,11 +2702,10 @@ impl Session {
         // see, and nobody can read a rival's mind. The redaction is done here,
         // on the wire, rather than by hiding rows in the browser — the same
         // rule the observation itself follows for an unmet civ.
-        let seat = self.view_player;
         let thoughts: Vec<&crate::reasoning::Thought> = delta
             .thoughts
             .iter()
-            .filter(|thought| seat.is_none_or(|pid| thought.player == pid))
+            .filter(|thought| self.may_read(thought))
             .collect();
         json!({
             "cursor": delta.cursor,
@@ -2735,6 +2736,60 @@ impl Session {
                 value
             }).collect::<Vec<_>>(),
         })
+    }
+
+    /// Whether whoever watches this game may read `thought`: a seat reads its
+    /// own civilization's, a spectator everyone's.
+    fn may_read(&self, thought: &crate::reasoning::Thought) -> bool {
+        self.view_player.is_none_or(|pid| thought.player == pid)
+    }
+
+    /// The document [`Session::reasoning_json`] builds, written out as JSON.
+    ///
+    /// ★★★ THE REASONING IS THE LARGEST PART OF A TURN'S DOCUMENT: 138 of 513
+    /// KB between turns 60 and 150 of a site game (2026-12-23). Each line of it
+    /// was copied out of the journal, copied again into a tree of eight
+    /// allocated keys, and written out from that tree.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn reasoning_text(&self, cursor: u64) -> Vec<u8> {
+        use crate::obs::frame_text::{write_string, write_whole};
+        fn field(out: &mut Vec<u8>, name: &str, value: u64) {
+            out.extend_from_slice(name.as_bytes());
+            write_whole(out, value);
+        }
+        fn text(out: &mut Vec<u8>, name: &str, value: &str) {
+            out.extend_from_slice(name.as_bytes());
+            // Writing a string to memory cannot fail.
+            let _ = write_string(out, value);
+        }
+        let mut out = b"{\"thoughts\":[".to_vec();
+        let mut first = true;
+        let delta = self.journal.each_since(cursor, |thought| {
+            if !self.may_read(thought) {
+                return;
+            }
+            if !std::mem::take(&mut first) {
+                out.push(b',');
+            }
+            field(&mut out, "{\"id\":", thought.id);
+            field(&mut out, ",\"turn\":", u64::from(thought.turn));
+            field(&mut out, ",\"player\":", thought.player as u64);
+            text(&mut out, ",\"topic\":", thought.topic.as_str());
+            text(&mut out, ",\"level\":", thought.level.as_str());
+            text(&mut out, ",\"headline\":", &thought.headline);
+            if !thought.detail.is_empty() {
+                text(&mut out, ",\"detail\":", &thought.detail);
+            }
+            if let Some((q, r)) = thought.focus {
+                out.extend_from_slice(format!(",\"pos\":[{q},{r}]").as_bytes());
+            }
+            out.push(b'}');
+        });
+        field(&mut out, "],\"cursor\":", delta.cursor);
+        field(&mut out, ",\"dropped\":", delta.dropped);
+        field(&mut out, ",\"truncated_turns\":", delta.truncated_turns);
+        out.extend_from_slice(format!(",\"reset\":{}}}", delta.reset).as_bytes());
+        out
     }
 
     fn plan_json(&self, plan: &crate::ai::PlanReport) -> Value {
@@ -3793,8 +3848,8 @@ fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
-    let save = crate::protocol::save_value(game).map_err(std::io::Error::other)?;
-    let bytes = serde_json::to_vec(&save).map_err(std::io::Error::other)?;
+    let mut bytes = Vec::new();
+    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
@@ -5593,8 +5648,11 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         }
         ("GET", "/save") => {
             let session = lock_or_recover(&sh.session);
-            let save = crate::routes::save(&session);
-            respond_json(stream, &save);
+            let mut save = Vec::new();
+            if !crate::routes::save(&session, &mut save) {
+                save = b"null".to_vec();
+            }
+            respond(stream, "200 OK", "application/json", &save);
         }
         // The district adjacency calculator over the live game: every
         // buildable district for a city's civilization, every legal plot,
@@ -5840,8 +5898,9 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         // remembered on the seat so a run continued in chunks stays one agent.
         ("POST", "/autoplay") => {
             let mut session = lock_or_recover(&sh.session);
+            let identity = Some(process_identity());
             let outcome =
-                match crate::routes::autoplay(&mut session, &parsed, Some(process_identity())) {
+                match crate::routes::autoplay(&mut session, &parsed, identity, Session::state) {
                     Ok(outcome) => outcome,
                     Err(error) => {
                         drop(session);
@@ -5879,7 +5938,7 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("POST", "/action") => {
             let mut session = lock_or_recover(&sh.session);
             let spectating = session.params.spectate;
-            let outcome = crate::routes::action(&mut session, &parsed);
+            let outcome = crate::routes::action(&mut session, &parsed, Session::state);
             let autosave = outcome.autosave_due(spectating);
             let mut out = outcome.out;
             // Civ 6 autosaves at the top of every turn, and the reason is the

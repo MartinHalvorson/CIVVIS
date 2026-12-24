@@ -80,14 +80,19 @@ class RivalsBuild(unittest.TestCase):
         self.assertRegex(gameplay, r"local war = warOrder\(player:GetID\(\), target\)\n"
                                    r"    if war then diplo:DeclareWarOn\(target, war, true\) end")
         self.assertIn("diplo.IsDiplomaticActionValid", (self.content / "CivvisReport.lua").read_text(encoding="utf-8"))
-        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs\)\n"
+        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs, choice and choice\.lastPoint\)\n"
                                    r"    if order then techs:SetResearchingTech\(order\) end")
         chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
         self.assertIn("and techs:CanResearch(index) and", chosen)
-        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), lane, culture\)\n"
+        self.assertIn("if techs:CanResearch(point.Index) then return point.Index end", chosen)
+        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), culture, .*\)\n"
                                    r"    if order then culture:SetProgressingCivic\(order\) end")
         chosen_civic = re.search(r"local function civicOrder\(.*?\nend\n", gameplay, re.S).group()
-        self.assertIn("and culture:CanProgress(index) and", chosen_civic)
+        self.assertIn("and civicOpen(id, index) and", chosen_civic)
+        self.assertIn("if civicOpen(id, point.Index) then return point.Index end", chosen_civic)
+        # The game script has no such call: asking it there switched every order off.
+        code = re.sub(r"--.*", "", (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8"))
+        self.assertNotIn("CanProgress", code)
         civics_data = json.loads((rivals.DATA / "civics.json").read_text(encoding="utf-8"))
         known_civics = {"CIVIC_" + key.upper() for key in civics_data}
         referenced = set(re.findall(r'"(CIVIC_[A-Z0-9_]+)"', (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8")))

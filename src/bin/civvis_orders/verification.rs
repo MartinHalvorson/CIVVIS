@@ -184,6 +184,7 @@ fn verify_order_with_context(
                 fortified: context.later_fortified,
                 moved: context.later_moved,
                 move_reached: context.later_move_reached,
+                states: context.later_states,
                 same_turn_orders: context.same_turn_orders,
             },
         ),
@@ -430,33 +431,35 @@ fn verify_order_with_context(
             Some(None) => Verdict::Unverifiable,
             None => failed("player_unseen".to_string()),
         },
-        // The host's `GetDeclaredFriendshipTurn` crosses on every rival
-        // (#2590). The rival answers inside the session, so `not_friends`
-        // covers a refusal as well as a session that never opened.
-        "friendship" => match order.subject.and_then(|p| friendship_turn_of(after, p)) {
-            Some(Some(since)) if since >= turn as i64 => Verdict::Verified,
-            Some(Some(_)) => failed("not_friends".to_string()),
-            Some(None) => Verdict::Unverifiable,
-            None => failed("player_unseen".to_string()),
-        },
-        // The planner's alliance: the agent asks the declared friendship first
-        // and the alliance once it stands (`CivvisAllianceStep`), so either
-        // landing proves the order -- the host's diplomatic state reads ALLIED,
-        // or a friendship declared this turn crossed. `not_allied` covers a
-        // refusal as well as a session that never opened.
-        "alliance" => {
-            let rival = order
+        // CivvisAllianceStep can land the alliance or its prerequisite friendship.
+        "friendship" | "alliance" => {
+            let Some(rival) = order
                 .subject
-                .and_then(|p| after.rivals.iter().find(|r| r.player as i64 == p));
-            match rival {
-                None => failed("player_unseen".to_string()),
-                Some(r) if r.diplomatic_state.as_deref() == Some("DIPLO_STATE_ALLIED") => {
-                    Verdict::Verified
-                }
-                Some(r) if r.friendship_turn.is_some_and(|since| since >= turn as i64) => {
-                    Verdict::Verified
-                }
-                Some(_) => failed("not_allied".to_string()),
+                .and_then(|p| after.rivals.iter().find(|r| r.player as i64 == p))
+            else {
+                return failed("player_unseen".to_string());
+            };
+            let state = rival
+                .diplomatic_state
+                .as_deref()
+                .map(|s| s.strip_prefix("DIPLO_STATE_").unwrap_or(s));
+            // GetDeclaredFriendshipTurn can stamp the day a friendship expires.
+            // On t72 of civvis-20261224T012700Z Macedon already reported 72
+            // before the ask, and still reported 72 while Unfriendly on t73.
+            // Only older exports without a state rely on the date alone.
+            let declared = rival
+                .friendship_turn
+                .is_some_and(|since| since >= i64::from(turn))
+                && matches!(state, None | Some("DECLARED_FRIEND" | "ALLIED"));
+            let alliance = order.kind == "alliance";
+            if !rival.at_war && (declared || (alliance && state == Some("ALLIED"))) {
+                Verdict::Verified
+            } else if alliance {
+                failed("not_allied".to_string())
+            } else if rival.friendship_turn.is_none() {
+                Verdict::Unverifiable
+            } else {
+                failed("not_friends".to_string())
             }
         }
         "governor_appoint" | "governor_assign" => {

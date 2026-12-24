@@ -1155,7 +1155,7 @@ class WorldSpinPace(unittest.TestCase):
         elapsed = "now - (cameraMotionLast || now - 16)"
         self.assertIn(f"const dt = Math.max(1, Math.min(50, {elapsed}));\n"
                       f"  const spinDt = worldSpinStep({elapsed});\n  cameraMotionLast = now;", motion)
-        self.assertIn("if (advanceWorldSpin(spinDt)) active = true;", motion)
+        self.assertIn("if (advanceWorldSpin(spinDt)) active = worldTurnsAlone = true;", motion)
         self.assertEqual(motion.count("spinDt"), 2)
 
 
@@ -1202,7 +1202,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
+            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const cs = drawPlanetCityStamp(screen, 200, 120, 3.8, '#8844aa', '#10151d', true, false);\n"
@@ -1305,7 +1306,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
+            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const keys = [...cityBadgeSheet.places.keys()];\n"
@@ -1425,7 +1427,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn('const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
-        self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('markCanvas.getContext("2d", readOut ? {willReadFrequently: true} : bakeOpts)', res)
         lines = function("app_setup.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
@@ -1559,7 +1561,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const makeCtx = () => ({drawImage(){}, fillRect(){}, clearRect(){}, setTransform(){},\n"
             "  strokeText(){}, fillText(){}, measureText: s => ({width: s.length * 8}),\n"
             "  getImageData: (x, y, w, h) => ({data: new Uint8Array(w * h * 4).fill(255)})});\n"
-            "const document = {createElement() { const c = {width: 0, height: 0, getContext: makeCtx}; created.push(c); return c; }};\n"
+            "const document = {createElement() { const c = {width: 0, height: 0, getContext(kind, asked) { c.asked = asked; return makeCtx(); }}; created.push(c); return c; }};\n"
             "const CIV6_UNIT_ICON_ATLAS = {naturalWidth: 128, naturalHeight: 128}, CIV6_UNIT_ICON_ATLAS_READY = true;\n"
             "const CIV6_UNIT_ICON_COLUMNS = 2, CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_ALPHA_FLOOR = 16;\n"
             "const CIV6_UNIT_ICON_INDEX = new Map([['warrior', 0], ['archer', 1]]);\n"
@@ -1586,6 +1588,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const firstIconEvictedZeroed = firstIcon.width === 0 && firstIcon.height === 0;\n"
             "const keepFlag = civ6UnitFlagPlate('base', '#keep');\n"
             "const evictFlag = civ6UnitFlagPlate('base', '#evict');\n"
+            "const inMemory = [firstIcon, keepFlag].map(c => !!c.asked?.willReadFrequently);\n"
             "civ6UnitFlagPlate('base', '#keep');\n"
             "for (let i = 0; i < 47; i++) civ6UnitFlagPlate('base', '#f' + i);\n"
             "const flagSizeLean = CIV6_FLAG_PLATE_TINTS.size;\n"
@@ -1607,7 +1610,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const wonderEvictedZeroed = w1.width === 0 && w1.height === 0 && w2.width === 100 && w3.width === 100;\n"
             "console.log(JSON.stringify({unitSheetZeroed, flagSheetZeroed, iconSizeLean, firstIconEvictedZeroed,\n"
             "  flagSizeLean, keepFlagLive, evictFlagZeroed, labelSizeLean, firstLabelZeroed, dprClearedAll,\n"
-            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed}));\n"
+            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed, inMemory}));\n"
         )
         self.assertTrue(out["unitSheetZeroed"])
         self.assertTrue(out["flagSheetZeroed"])
@@ -1623,6 +1626,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["ssFull"], 3)
         self.assertTrue(out["tempCanvasesZeroed"])
         self.assertTrue(out["wonderEvictedZeroed"])
+        # A flag's picture is painted on a canvas in memory. From one that is not, each
+        # icon and plate was fetched back from the graphics processor for it: 5 ms a flag.
+        self.assertEqual(out["inMemory"], [True, True])
         # No canvas of the whole mark atlas (38-67 MB) to upload squares of.
         self.assertNotIn("UNPACK_SKIP_PIXELS", function("app.js", "planetGpuMapMarks"))
 
@@ -2273,16 +2279,18 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const baseSet = new Set(['7,0']);\n"
             "const PLANET_GPU = { map: {} };\n"
             "const planetGpuMapOverlayKeys = () => baseSet;\n"
+            "const cam = { scale: 1 };\n"
             "const TMAP = new Map(Array.from({length: 10}, (_, i) => [i + ',0', {pos: [i, 0]}]));\n"
             "const projected = [];\n"
             "const planetCellEntry = t => { projected.push(key(t.pos)); return {tile: t, center: {z: 0.5}}; };\n"
             + function("app.js", "planetGpuMapOverlayWalksCells") + "\n}\n"
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
-            "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "SHOW_YIELDS = cityY = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = cityY = false;\n"
+            "intel = [1]; const walksIntel = planetGpuMapOverlayWalksCells(); intel = [];\n"
             "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
             "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
-            "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
+            "const overlayEntries = planetGpuMapOverlayCells({chart: true}, 1, 0, 0, 100, new Set(), true);\n"
             "const baseUnmutated = baseSet.size === 1;\n"
             # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
             "let dotCalls = 0;\n"
@@ -2295,7 +2303,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  TMAP.set(i+',0', {pos: [i,0]});\n"
             "}\n"
             "const PLANET = { cells: chainCells };\n"
-            "const cam = { scale: 1 }, planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
+            "const planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
             "const planetEarthCenter = () => [200, 200], planetGroundInputY = y => y, planetGroundPoint = p => p;\n"
             "const planetViewBasis = () => ({right: [1,0,0], up: [0,1,0], out: [0,0,1]});\n"
             "const pointInsidePlanetCell = (sx, sy, pts) => pts[0].id === 10;\n"
@@ -2325,7 +2333,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksTint, walksSettler,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksIntel, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2333,7 +2341,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["r2"], [[5, 5], [6, 5], [7, 5]])
         self.assertTrue(out["cacheSame"])
         self.assertFalse(out["walksSparse"])
-        self.assertTrue(out["walksYields"])
+        self.assertFalse(out["walksYields"])  # they find their own tiles (beta/tile_yield_sheet_test.py)
+        self.assertTrue(out["walksIntel"])
         self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])
@@ -3067,7 +3076,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(app.count("drawAnimationFrame("), 2)
         # A turn that opens with nobody to order does not paint the map again.
         self.assertIn("advanceToNextActionUnit(true, true);", function("app.js", "openTurnIfNew"))
-        self.assertIn("sel = null; if (!painted) draw();", function("app.js", "advanceToNextActionUnit"))
+        self.assertIn("if (!painted) { draw(); drawSide(); drawUbar(); }", function("app.js", "advanceToNextActionUnit"))
 
     def test_wave23_globe_inradius_labels_yields_and_orbits(self):
         palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")

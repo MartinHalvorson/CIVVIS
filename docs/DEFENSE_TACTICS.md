@@ -156,8 +156,8 @@ the summary of `civvis-t8-20261127T042704Z` (decider 760a9ab1), not from
 
 `src/ai/advanced/stacked_shooter_steps_out.rs`, opt-in. At the start of our
 unit turn, before `shooters-man-the-capital` and the battle plan, each City
-Center of ours where a shooter shares the tile with another of our combat
-units (a ship in port counts: the engine's reading of the host rule, `Game::shooter_stacked_in_city`, counts any unit with strength), while an enemy land soldier (barbarians included, recon not) stands in sight
+Center of ours where crowding prevents a shooter from firing, while an enemy
+land soldier (including barbarians, excluding recon) stands in sight
 within four tiles, keeps one soldier on the centre (a civilian's guard if one
 is there, else the best shooter) and steps every other one onto the best
 free tile beside it (water for a ship): a tile with a shot this turn first,
@@ -165,6 +165,14 @@ then the fewest enemy melee beside it, then cover, then our own ground. A
 stack with no open tile beside it stands, and the journal says so. The battle plan and
 `shooters-man-the-capital` then see shooters that can fire. Off, nothing
 runs.
+
+**Port garrisons.** A City Center has room for one land combat unit and
+one ship. On turn 83 of `civvis-t12-20261221T040414Z`, a Crossbowman
+and a Quadrireme in the same city hit a Frigate for 8 and 7 damage.
+Both spent an attack and stayed on the centre. On turn 53 of
+`civvis-t12-20261220T212532Z`, an Archer beside a Galley hit a
+Crossbowman for 46. The engine and the step-out pass now use the same
+stacking check. If either combat slot is overcrowded, the block remains.
 
 **What it moves on the ledger.** The direct reading is the share of
 shooter-turns with a target that fire (`events.jsonl`, `census/idle.py` in the archive: 49% in the eliminated
@@ -191,7 +199,7 @@ summary's `forced` before changing it. A live screen
 (`~/.civvis-live-screen-gene`, `docs/LIVE_SCREEN.md`) is the clean A/B; the
 slot was held by `religion-seat-takes-the-faith-beliefs` on 11-27.
 
-**What was verified.** Eleven unit tests (`stacked_shooter_steps_out/tests.rs`),
+**Original November checks.** Eleven unit tests (`stacked_shooter_steps_out/tests.rs`),
 among them a whole turn of the live-like seat (battle planner and
 `shooters-man-the-capital` on) in which two stacked Archers fire none of
 their shots with the gene off and both with it on, a Galley in port that

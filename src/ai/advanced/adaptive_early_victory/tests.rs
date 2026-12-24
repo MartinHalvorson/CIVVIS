@@ -160,20 +160,16 @@ fn religion_opens_where_diplomacy_is_closed() {
                 "{players} at {rung}"
             );
             g.victory_conditions.diplomatic = false;
-            let culture_first = level && players > 4;
-            assert_eq!(
-                choice(&g),
-                Some(if culture_first {
-                    VictoryTarget::Culture
-                } else {
-                    VictoryTarget::Religion
-                }),
-                "{players} at {rung}"
-            );
+            let first = match (level, players) {
+                (true, 5..) => VictoryTarget::Culture,
+                (false, 4..) => VictoryTarget::Science,
+                _ => VictoryTarget::Religion,
+            };
+            assert_eq!(choice(&g), Some(first), "{players} at {rung}");
             g.players[0].prophet_pending = true;
             assert_eq!(
-                choice(&g) == Some(VictoryTarget::Culture),
-                culture_first,
+                choice(&g),
+                Some(first),
                 "a Prophet in hand does not change the lobby"
             );
             g.players[0].prophet_pending = false;
