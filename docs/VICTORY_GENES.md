@@ -1403,3 +1403,34 @@ at turn 75 for Culture won 19 of 157 at Emperor, 16 of 216 at Immortal and 10 of
 follows the same rule and was not played.
 
 In duels, in teams and on a live Civilization VI board nothing changes.
+
+### A duel is not lost to a Missionary (2026-12-24)
+
+A Religious Victory needs every other civilization to follow the faith. In a
+duel that is one civilization. A quarter of duels between two default players
+ended that way (106 of 411, around turn 109), and half of those where each seat
+was dealt a victory at random (174 of 355).
+
+`faith-war-at-match-point-2` already answers it: soldiers condemn the spreaders
+at our cities, and a defensive war opens when they are about to turn our
+majority. The gene is off by default, because the screen that sets defaults
+seats six players and reads -0.4 points for it there. With
+`adaptive-early-victory` a computer player now plays it for the whole of a duel
+in which Religious Victory is open.
+
+The same maps on both builds (Prince, 44x26, three city-states), wins against a
+rival assigned Religion:
+
+| Seat | Before | After |
+|---|---:|---:|
+| the default player | 69 of 177 | **88 of 177** |
+| assigned another victory | 8 of 79 | **35 of 79** |
+
+Religious endings fell from 197 to 102 of 335 duels and from 174 to 49 of 355.
+Two default players break even with or without it (77 wins with the gene to 71
+without, one on each side): what they no longer lose to Religion they lose to
+conquest and to the World Congress. A version that still accepted friendship
+from a stronger rival did no better (56.4% against 56.0%).
+
+With three players or more, in games with Religious Victory closed and on a live
+Civilization VI board nothing changes.
