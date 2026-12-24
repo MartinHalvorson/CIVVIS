@@ -340,6 +340,9 @@ impl Game {
                     .filter_map(|player| player.government.clone())
                     .collect::<BTreeSet<_>>(),
             ));
+            // Here and in the Deforestation Treaty A is the ban and B the
+            // bonus, against the habit of the others (`ResolutionEffects`,
+            // `WhichEffect` 1 is `WC_RES_BUILDING_PRODUCTION_BAN`).
             push(Self::congress_resolution(
                 "global_energy_treaty",
                 "Global Energy Treaty",

@@ -344,6 +344,28 @@ impl Game {
             && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
     }
 
+    /// `EFFECT_GRANT_YIELD_PER_UNIT_COST`: a share of what a unit that is not a
+    /// civilian cost. The Basilikoi Paides pays 25% as Science in its city, and
+    /// Ambiorix (`TRAIT_GRANT_CULTURE_UNIT_TRAINED`) 20% as Culture in all of
+    /// his. The cost is this game speed's, which is what the city paid.
+    fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, item: &Item) {
+        let science_pct = self.city_building_effect(
+            &self.cities[&cid],
+            crate::name!("science_per_unit_cost_pct"),
+        );
+        let culture_pct = if self.has_ability(pid, "hallstatt_culture") {
+            20.0
+        } else {
+            0.0
+        };
+        if science_pct > 0.0 || culture_pct > 0.0 {
+            let cost = self.item_cost(item);
+            let player = &mut self.players[pid];
+            player.research_overflow += cost * science_pct / 100.0;
+            player.civic_overflow += cost * culture_pct / 100.0;
+        }
+    }
+
     pub(super) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Formation { unit, formation } => {
@@ -361,11 +383,7 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
-                let science_pct = self.city_building_effect(
-                    &self.cities[&cid],
-                    crate::name!("science_per_unit_cost_pct"),
-                );
-                self.players[pid].research_overflow += self.item_cost(item) * science_pct / 100.0;
+                self.pay_for_a_trained_unit(pid, cid, item);
                 if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
                         self.set_unit_formation(second, *formation);
@@ -408,12 +426,7 @@ impl Game {
                     self.rules.units[unit].class.as_str(),
                     "military" | "support"
                 ) {
-                    let science_pct = self.city_building_effect(
-                        &self.cities[&cid],
-                        crate::name!("science_per_unit_cost_pct"),
-                    );
-                    self.players[pid].research_overflow +=
-                        self.rules.units[unit].cost * science_pct / 100.0;
+                    self.pay_for_a_trained_unit(pid, cid, item);
                 }
                 let extra_copy =
                     self.has_scythian_training_copy(pid, *unit) || self.arsenal_copies(pid, *unit);
@@ -642,7 +655,6 @@ impl Game {
                         && self.district_is_family(district, crate::name!("holy_site"));
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
-                    || (self.players[pid].civ == "Gaul" && spec.specialty)
                     || self.leader_claims_land_around(pid, district)
                 {
                     self.culture_bomb(cid, *pos);
