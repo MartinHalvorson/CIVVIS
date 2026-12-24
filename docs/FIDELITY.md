@@ -5104,6 +5104,54 @@ board, the next turn's yields are exact this often:
 | Culture | 10% | 77% |
 | Gold | 27% | 77% |
 
+## War Weariness: who tires, and which cities pay (2026-12-24)
+
+The shipped data names the parameters and not how they combine. The engine added
+1 to 3 points a fight, took off 50 a turn, and charged an Amenity for every 400,
+so no war ever cost one. In 342 live games, 263 had some, on 13,961 turns, with
+up to 15 Amenities gone from one city.
+
+**What a fight adds.** The host reports each city's loss and every fight. Over
+stretches of eight turns or more in one war, points gained plus the 50 a turn
+that decay takes come to
+
+`(WARMONGER_BASE 16 + Eras.WarmongerPoints x WarmongerPercent) x place`
+
+for each fight the side itself starts. The percentage is the casus belli's.
+Fitted freely, war by war, it lands on the shipped value: 1.5 for a Surprise War
+(88 stretches), 0.5 for a Holy War (9), 0.25 to 0.5 for a Golden Age War (4). An
+error of 117 points is what counting whole Amenities costs by itself; the free
+fit's median error is 118 (r2 0.97), and with the shipped percentages it is 150.
+
+| The fight | Fitted weight | Fights | Used |
+|---|---|---|---|
+| Our unit attacks, own land | 0.8-1.1 | 459 | 1 |
+| Our unit attacks, enemy or neutral land | 1.6-2.1 | 409 | 2 |
+| The same, and it kills | 2.7-4.7 | 265 | 3 |
+| Our unit attacks a district, enemy land | 2.1-2.2 | 855 | 2 |
+| Our city or Encampment shoots, any land | 2.0-2.2 | 549 | 2 |
+| We are attacked | 0.0 | 2,431 | 0 |
+| We lose the unit attacked | 0.1-0.2 | 261 | 0 |
+
+So `PER_UNIT_KILLED` 3 stands in place of the 2 abroad, for the side that kills;
+charging 3 more for each kill misses by 202 to 260. It was charged to the loser.
+
+**Decay** is as shipped and does not scale with game speed: 2,000 at a treaty,
+200 a turn at peace, 50 at war. A war with a city-state alone decays at the
+peace rate, and its fights cost the 16 without the era: 16.7 fitted, on 95 turns
+only.
+
+**Which cities pay.** The empire loses one Amenity for each 400 points, not one
+in every city. Captured cities pay first, those whose first owner is still an
+enemy before the rest; then the most populous. Each pays up to the Amenities it
+needs, and captured ones 1 more, or 3 while their first owner is an enemy
+(`LOSS_OVER_REQ_AMENITIES_*`). That gives every city's figure on 13,024 of the
+13,961 turns (93%). Most of the turns shown to miss had the right cities and a
+different order between two of them.
+
+Not settled: five Protectorate Wars fit 0.75 or more where the shipped percentage
+is 0. The engine uses the shipped value.
+
 ## Favor lost to capitals and to carbon (2026-12-23)
 
 The host prints where each turn's Favor comes from. Over 60 live games of
@@ -5258,7 +5306,7 @@ progress, so the choice of price is not confirmed by a host reading.
 | `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
 | `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
 | `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
-| `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India and for a unit lost to it |
+| `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India |
 
 In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
 
@@ -5829,3 +5877,59 @@ A pillaged one adds nothing. Saladin the Sultan has neither.
 
 **Not modelled:** the Sultan's doubled flanking and support, and any use the
 planner could make of these rules beyond the yields and prices it already reads.
+
+## What five more civilizations are given
+
+More shipped rows that no rule of ours read, from an audit another agent left on
+#9137. None of these has been seen in a live game: they follow the rows and the
+in-game text.
+
+| Row | What it does |
+|---|---|
+| `TRAIT_(CIVIC, TECHNOLOGY)_BOOST_WONDER_ERA` 1 | China: a random Eureka and Inspiration of a Wonder's era when it is finished |
+| `TRAIT_FREE_TECH_BOOST_WRITING` | Phoenicia: the Eureka of Writing, here with the capital, before which nothing is researched |
+| `TRAIT_COASTAL_CITIES_FULL_LOYALTY` | Phoenicia: a coastal city it founded on its capital's continent stays at 100 Loyalty |
+| `TRADE_ROUTE_GOVERNMENT_DISTRICT` and `_TIER_1` to `_3_BUILDING` 1 | Dido: a Trade Route for the Government Plaza and one for each building in it |
+| `TRAIT_GREAT_SCIENTIST_UNIVERSITY_MODIFIER`, `TRAIT_GREAT_ENGINEER_FACTORY_MODIFIER` 1 | Sweden: a point from each University and each Factory |
+| `TRAIT_GREATPERSON_FAVOR_MODIFIER` 50 | Sweden: 50 Favor for a Great Person "on Standard Speed", so 25 on Online, as other one-time payouts |
+| `BYZANTIUM_GREATPROPHETPOINTS` 1 | Byzantium: a point from each city with a Holy Site |
+| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it |
+
+A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
+water beside the City Center, as elsewhere in the engine.
+
+**Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
+move of the capital and the embarked Settlers' rules beyond their sight; that
+Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
+that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
+came to his capital on the first turn of every new world era in both logged games
+played as him (12 of 12), but the engine keeps no unit for a General.
+
+## What the Statue, Stonehenge and Forts give (2026-12-24)
+
+From a comparison of every building, Wonder, unit promotion and city-state row in
+the database the game loads with what the engine does. Promotions and city-states
+had no difference. These did:
+
+| Rule | Shipped | CIVVIS had |
+|---|---|---|
+| Statue of Liberty | no Settler: `Expansion1_Expansion2.xml` deletes `STATUELIBERTY_GRANTSETTLERS`, and the Gathering Storm text names none | 2 Settlers |
+| `STONEHENGE_ALTERNATE_GRANT_APOSTLE` | an Apostle for a player who can earn no Great Prophet | nothing |
+| Chancery | Influence, and Science for a caught Spy | also 1 level of spy defense, which only the Consulate has |
+| Fort, Great Wall | 4 Defense Strength and 2 turns of fortification at once | the strength only |
+| Alhambra | the same as a Fort | the strength only |
+| Mont St. Michel | 6 Defense Strength and 2 turns of fortification (`Buildings.DefenseModifier`, `GrantFortification`) | nothing |
+
+**The Statue.** In six logged games our seat finished it, and in none did the
+number of its Settlers change.
+
+**Stonehenge.** Thirteen logged games finished it, and one rule fits them all. The
+Prophet comes first, if one can still be earned. If none can after that, the one
+just received included, an Apostle comes too, provided there is a religion for it:
+the city's majority, or else the player's own. So a city that already followed a
+rival's faith brought both (t93, t140 and t141 of three games), a founder got the
+Apostle alone (t61, t102), a seat too late for any Prophet got an Apostle of its
+city's Sikhism, and seven cities without a religion got none.
+
+The fort rows are read from the database and the in-game text; no logged game
+shows a unit on one.

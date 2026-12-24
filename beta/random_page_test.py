@@ -31,6 +31,7 @@ import time
 import unittest
 
 import pages_draw_test
+import race_clock
 
 BETA = pathlib.Path(__file__).resolve().parent
 PAGE = (BETA / "random.html").read_text(encoding="utf-8")
@@ -48,7 +49,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-clock", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -1187,6 +1188,68 @@ class LikeWithLike(VictoriesRead):
         few = drawn({**known, "rows": []})
         self.assertEqual((few["shown"], few["says"], few["dots"]), (True, "No leader has been met in 50 games yet.", []))
         self.assertFalse(drawn(None)["shown"])
+
+    def test_the_clock_says_by_which_turn_a_win_comes_in_time(self):
+        # Rivals win from turn 170 to 200, by Science but for every fourth.
+        games = [(170 + i % 31, False, 2 if i % 4 == 0 else 1) for i in range(310)]
+        games += [(168, True, 4)] * 5 + [(172, True, 3)] * 9 + [(192, True, 1), (140, False, 0), (170, False, 6)]
+        said = race_clock.clock(games, 6, 250, 6)
+
+        def drawn(clock, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-clock-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "race_clock": clock})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const box = document.getElementById("civ-clock"), at = (n) => n.getBoundingClientRect(), field = box.querySelector(".clock-field");
+              if (!field) return { shown: !box.hidden };
+              const f = at(field), of = (n) => (at(n).left - f.left) / f.width, tip = document.getElementById("rnd-civ-tip"), told = () => field.getAttribute("aria-label");
+              const first = told(), key = (name) => field.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+              field.focus(); key("PageUp"); const later = [told(), tip.textContent, of(box.querySelector(".clock-hand"))]; key("ArrowLeft"); const back = told(); field.blur();
+              field.dispatchEvent(new PointerEvent("pointermove", { clientX: f.left, clientY: f.top + 50, bubbles: true })); const pointed = told();
+              box.querySelector("details").open = true;
+              const spots = [...box.querySelectorAll(".clock-axis span"), box.querySelector(".clock-said")].filter((n) => at(n).width).map((n) => [at(n).left, at(n).right]);
+              return { shown: !box.hidden, says: document.getElementById("civ-clock-says").textContent, key: document.getElementById("civ-clock-key").textContent, first, later, back, pointed,
+                layers: [...field.querySelectorAll(".clock-lost")].map((n) => n.style.getPropertyValue("--ink")), line: field.querySelector(".clock-open").getAttribute("d"), half: of(field.querySelector(".clock-half")),
+                rows: [...box.querySelectorAll(".clock-row")].map((row) => ({ says: row.querySelector("p").textContent, high: at(row.querySelector(".clock-strip")).height, bricks: row.querySelector("path").getAttribute("d").split("M").length - 1,
+                  mid: row.querySelector(".clock-mid") && of(row.querySelector(".clock-mid")) })),
+                table: [...box.querySelectorAll("table tr")].map((tr) => [...tr.children].map((td) => td.textContent)), over: document.getElementById("civ-clock-over").textContent,
+                axis: spots.slice(0, -1).every((s, i) => !i || s[0] > spots[i - 1][1]), inside: spots.every((s) => s[0] >= f.left - 1 && s[1] <= f.right + 1),
+                past: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()""")
+        seen = drawn(said)
+        self.assertTrue(seen["shown"])
+        self.assertEqual(said["open"][185 - 100], 48.7)
+        self.assertEqual(seen["says"], "A win at turn 170 comes in time in 97% of games; at turn 185, in half; at turn 200, in 0%.")
+        self.assertEqual(seen["key"], "Lost to Science75%Lost to Culture25%")
+        self.assertEqual(seen["layers"], ["var(--v-science)", "var(--v-culture)"])
+        # The line is the games open, at one step a turn, its half marked.
+        points = [tuple(map(float, point.split(","))) for point in seen["line"][1:].split("L")]
+        self.assertEqual(points, [(i, round(100 - v, 1)) for i, v in enumerate(said["open"])])
+        self.assertAlmostEqual(seen["half"], 85 / 150, delta=0.002)
+        self.assertRegex(seen["first"], r"^Turn 185: 49% of games still open \(\u00b15\.\d\)\. Won by a rival: Science 39%, Culture 13%\.$")
+        # By the keyboard and under the pointer it tells the turn it is on.
+        self.assertTrue(seen["later"][0].startswith("Turn 195: "))
+        self.assertTrue(seen["later"][1].startswith("Turn 195"))
+        self.assertAlmostEqual(seen["later"][2], 95 / 150, delta=0.002)
+        self.assertTrue(seen["back"].startswith("Turn 194: "))
+        self.assertEqual(seen["pointed"], "Turn 100: 100% of games still open. Won by a rival: none.")
+        # CIVVIS's wins, the soonest kind first, a brick each at one height.
+        self.assertEqual([row["says"] for row in seen["rows"]], ["Religious 5 half by turn 168, 100% open", "Diplomatic 9 half by turn 172, 91% open", "Science 1"])
+        self.assertEqual([row["bricks"] for row in seen["rows"]], [5, 9, 1])
+        self.assertEqual([round(row["high"]) - 1 for row in seen["rows"]], [20, 36, 4])
+        self.assertAlmostEqual(seen["rows"][1]["mid"], 72 / 150, delta=0.003)
+        self.assertEqual(seen["table"][0], ["Turn", "Still open", "95% range", "Science", "Culture"])
+        self.assertEqual((seen["table"][1][0], seen["table"][-1][:2]), ("160", ["250", "0%"]))
+        self.assertTrue(seen["over"].startswith("Over 327 finished Deity games, 310 of them won by a rival, "))
+        for width in (1280, 390, 320):
+            seen = drawn(said, width)
+            self.assertLessEqual(seen["past"], 0, width)
+            self.assertTrue(seen["axis"], width)
+            self.assertTrue(seen["inside"], width)
+        self.assertFalse(drawn(None)["shown"])
+        # Few games say so, where the page's others would.
+        self.assertTrue(drawn(race_clock.clock(games[:12], 6, 250, 6))["shown"])
 
     def test_the_leaders_that_win_are_ranked_by_how_often_and_how(self):
         def drawn(beat, width=1280):

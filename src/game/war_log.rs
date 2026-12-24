@@ -468,12 +468,6 @@ impl Game {
     /// A military unit lost in a war it belongs to. Barbarian skirmishes are
     /// deliberately outside the ledger: that war never starts and never ends,
     /// so counting it would swamp the wars that were chosen.
-    /// Record one unit lost, and charge its owner for it.
-    /// `WAR_WEARINESS_PER_UNIT_KILLED` is 3 -- the largest per-event source
-    /// after a WMD launch, and the reason a grinding war turns a people
-    /// against it even when the fighting goes well. The weariness lands on the
-    /// side that lost the unit, and rides the same policy and government
-    /// reductions every other source does.
     pub(super) fn record_war_unit_loss(
         &mut self,
         killer: usize,
@@ -498,17 +492,6 @@ impl Game {
                 _ => "",
             }
         );
-        if self.at_war_with_any_civilization(victim_owner) {
-            let home = self
-                .map
-                .get(at)
-                .and_then(|tile| tile.owner_city)
-                .and_then(|cid| self.cities.get(&cid))
-                .is_some_and(|city| city.owner == victim_owner);
-            let multiplier = self.war_weariness_multiplier(victim_owner, home)
-                * self.leader_enemy_weariness(killer);
-            self.add_war_weariness(victim_owner, 3.0 * multiplier);
-        }
         let turn = self.turn;
         if let Some((war, _, _)) = self.war_ledger(killer, victim_owner) {
             war.record_theater_site(turn, at);
