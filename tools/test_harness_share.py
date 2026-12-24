@@ -186,7 +186,7 @@ class TheTree(unittest.TestCase):
         # `#[cfg(any())]` is what the split writes over a test that is not
         # its share's. In a commit it is a test switched off for everybody.
         held = []
-        for top in ("src", "tests"):
+        for top in ("src", "crates", "tests"):
             for path in sorted((ROOT / top).rglob("*.rs")):
                 data = path.read_bytes()
                 if share.NOT_THIS_SHARE not in data:
@@ -1074,6 +1074,40 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertEqual(self.changed(STAND_IN_RUN="101").returncode, 101)
         self.assertEqual(self.changed(STAND_IN_BUILD="101").returncode, 101)
 
+    def test_a_changed_workspace_crate_or_data_it_reads_runs_its_tests(self):
+        self.git("checkout", "-q", "main")
+        (self.tmp / "crates" / "civvis-rules" / "src").mkdir(parents=True)
+        (self.tmp / "data").mkdir(exist_ok=True)
+        (self.tmp / "crates" / "civvis-rules" / "Cargo.toml").write_text(
+            '[package]\nname = "civvis-rules"\nversion = "0.6.0"\n', encoding="utf-8"
+        )
+        (self.tmp / "crates" / "civvis-rules" / "src" / "rules.rs").write_bytes(
+            b'const UNITS: &str = include_str!("../../../data/units.json");\n#[test]\nfn units() {}\n'
+        )
+        (self.tmp / "data" / "units.json").write_bytes(b'{"warrior": {}}\n')
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "main has workspace crate")
+        self.git("checkout", "-q", "-B", "work")
+
+        self.assert_nothing_to_build("no file of the library differs")
+        # Editing a data file read by the workspace crate triggers `cargo test -p civvis-rules`.
+        self.edit("data/units.json")
+        done = self.changed()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("changed: workspace crate civvis-rules (data/units.json)", done.stdout)
+        self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
+                            for line in self.seen()), self.seen())
+
+        # Editing the workspace crate directly also triggers it.
+        (self.tmp / "seen.txt").unlink()
+        self.git("checkout", "-q", "--", "data/units.json")
+        self.edit("crates/civvis-rules/src/rules.rs")
+        done = self.changed()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("changed: workspace crate civvis-rules (crates/civvis-rules/src/rules.rs)", done.stdout)
+        self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
+                            for line in self.seen()), self.seen())
+
     def test_a_file_changed_while_the_build_ran_keeps_the_change(self):
         self.edit("src/game/city.rs")
         done = self.changed(STAND_IN_EDIT="src/ai/mod.rs")
@@ -1098,9 +1132,9 @@ class WhatIsBesideAFileOfTheRealTree(unittest.TestCase):
         self.assertEqual(share.beside(ROOT, [ROOT / "src" / "lib.rs"]), [])
 
     def test_counting_a_file_and_a_directory(self):
-        rules = ROOT / "src" / "rules"
-        self.assertEqual(share.tests_in(rules), sum(share.tests_in(path) for path in rules.rglob("*.rs")))
-        self.assertGreater(share.tests_in(rules / "tests.rs"), 0)
+        mapgen = ROOT / "src" / "mapgen"
+        self.assertEqual(share.tests_in(mapgen), sum(share.tests_in(path) for path in mapgen.rglob("*.rs")))
+        self.assertGreater(share.tests_in(mapgen / "river_tests.rs"), 0)
         self.assertEqual(share.tests_in(ROOT / "src" / "no_such_file.rs"), 0)
 
 
@@ -1134,7 +1168,7 @@ class WhereItIsSaid(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn(str(share.OWN_TARGET), text.split('"""', 2)[1])
         for path in ("src/game/city/tests.rs", "src/ai/advanced/tests/settling_tests.rs", "src/mapgen",
-                     "src/game/city", "src/rules/tests.rs", "src/server/tests.rs",
+                     "src/game/city", "crates/civvis-rules/src/rules/tests.rs", "src/server/tests.rs",
                      "src/game/victory_conditions.rs"):
             self.assertTrue((ROOT / path).exists(), f"the tool's examples name {path}")
 

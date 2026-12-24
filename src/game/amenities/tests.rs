@@ -325,3 +325,35 @@ fn two_cities_powered_on_one_turn_change_the_luxury_key() {
         );
     }
 }
+
+/// Its city had one Amenity more than the Lakes beside it on 135 of 135
+/// city-turns of five live games: "within one tile" has the Wonder's own Lake.
+#[test]
+fn huey_teocalli_counts_the_lake_it_stands_on() {
+    let mut game = Game::new_full(1, 24, 16, 95_021, 250, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    let at = game.nbrs(game.cities[&city].pos)[0];
+    for near in game.wdisk(at, 1) {
+        game.map.tiles.get_mut(&near).unwrap().terrain = crate::name!("grassland");
+    }
+    game.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("lake");
+    let huey = crate::name!("huey_teocalli");
+    let without = game.city_local_amenities(&game.cities[&city]);
+    game.map.tiles.get_mut(&at).unwrap().wonder = Some(huey);
+    game.cities.get_mut(&city).unwrap().wonders.insert(huey, at);
+    let paid = |game: &Game| game.city_local_amenities(&game.cities[&city]) - without;
+    assert_eq!(paid(&game), 1);
+    for (beside, near) in game.nbrs(at).into_iter().skip(1).take(2).enumerate() {
+        if near == game.cities[&city].pos {
+            continue;
+        }
+        let before = paid(&game);
+        game.map.tiles.get_mut(&near).unwrap().terrain = crate::name!("lake");
+        assert_eq!(paid(&game), before + 1, "Lake {beside}");
+    }
+}

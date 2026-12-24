@@ -114,7 +114,7 @@ class WhatStandsOnAName(unittest.TestCase):
     def loop(self, setting: str, on: str = "true") -> list:
         body = cut("app.js", "    // What the page's canvas holds lies over all the overlay draws", "    const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);")
         return node(STATE.replace("ON", on) + """
-const gpuOverlay = ON, cx = {save() {}, clip() {}}, planetPath = () => {}, isNaturalWonder = f => f === "peak", healthFigureLegible = (_, size) => size * 2 >= 6;
+const DPR = 2, gpuOverlay = ON, cx = {save() {}, clip() {}}, planetPath = () => {}, isNaturalWonder = f => f === "peak", healthFigureLegible = (_, size, scale) => size * scale >= 6;
 let cuts = 0; const planetGpuOverlayCutTo = points => { cuts++; return true; };
 const unit = ({x = 0, y = 0, r = 9, inradius = 14, stacked = false, feature = null, clipped = false, walking = null, unitAlpha = 1}) => {
   cuts = 0; const cell = {center: {x, y}, tile: {feature}}, stack = {stacked}, outline = 1.2, ux = walking?.x ?? x, uy = walking?.y ?? y, commandTokenClip = clipped, clipCell = clipped ? {points: [1, 2, 3]} : null;
@@ -227,7 +227,7 @@ drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new
     def badges(self, marks: str, on: str = "true") -> dict:
         body = cut("app.js", "    const onMark = marked > 0", "    // Up close there is room for the whole plate")
         return node(STATE.replace("ON", on) + "const gpuOverlay = ON;".replace("ON", on) + marks + cut("app.js", "  const marked = gpuOverlay", "  for (const city of state.cities) {") + """
-const paged = [], cx = {}, bannerColor = 0, cityOutline = 0, isCapital = false, r = 8, city = {}, pcol2 = () => 0, drawCityIconGlow = () => {}, drawCityIcon = () => {};
+const DPR = 1.25, paged = [], cx = {}, bannerColor = 0, cityOutline = 0, isCapital = false, r = 8, city = {}, pcol2 = () => 0, drawCityIconGlow = () => {}, drawCityIcon = () => {};
 for (const [x, cityState] of [[100, false], [300, false], [500, true]]) { const cell = {center: {x, y: 50}}, drawPlanetCityStamp = () => { paged.push(!planetGpuOverlayActive()); return true; };
 """ + body + """
 planetGpuOverlayInked(x + 190, 40, 20, 20); }   // its name, which runs over the next city

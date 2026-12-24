@@ -117,6 +117,43 @@ yields, free units or combat mechanics of its own carries those extra steps in
 Scale of Cheating stars cell on the ELO tables explains the audited rules
 changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`).
 
+### How a mod's steps are counted (2026-12-24)
+
+Operator, 2026-12-24: "please reevaluate the cheat level of rhai. maybe it
+should just be 4 star for lv 8, if there are no additoinal cheats used beyond
+the standard edity cheats." There are more, at every level from Prince, in both
+versions. The rule for how many stars they add:
+
+- Apply the mod's files, at its default settings, to a copy of the shipped
+  database, and list what only an AI player gets. A row that no player can ever
+  meet (it asks for an era before Medieval and a Future civic) steers the AI's
+  choices and is not a bonus. A rule changed for every player is not one either.
+- Price that in Gold a turn, other yields at 2 Gold (the game's own
+  `GOLD_EQUIVALENT_OTHER_YIELDS`), for the mod's rivals in our real games.
+- Divide by what one difficulty step is worth to the same rivals on the same
+  turn, and round to a whole step. A mod with any such bonus gets at least one.
+
+| Rivals, turns 75 to 150 | Army | Upkeep saved, Gold a turn | Steps, low to high | Middle |
+| --- | ---: | ---: | ---: | ---: |
+| RHAI v3.2.8, Prince | 9–12 | 8–23 | 0.2–0.8 | 0.4–0.5 |
+| RHAI v3.2.8, Deity | 24–26 | 32–90 | 0.3–1.4 | 0.7–1.0 |
+| RHAI v5.222, Prince | 16–18 | 14–37 | 0.3–1.1 | 0.6–0.7 |
+| RHAI v5.222, Deity | 26–28 | 34–86 | 0.3–2.0 | 0.8–1.3 |
+
+So both are one step. v5 stood at two until this count; two is only the high end
+of its last row, at turn 150.
+
+This is an estimate, from real games of 2026-12, up to 22 a version at Prince and
+12 at Deity. Our logs show only the rival units our seat could see (a twentieth
+to a quarter), so upkeep is the seen units' saving times 70% to all of the army.
+Nobody logged what RHAI paid for a unit: v3 is taken to spend 10% to 40% of its
+Gold on upgrades, v5 30% to 80% on units and upgrades, and at the high end a
+tenth more for replacements. The extra Amenities run from nothing
+to half the cities one band happier. Left out, for want of a price: strategic
+resources, siege units that move and shoot, spies, Tourism, and the Settlers and
+Builders from Immortal up; and, on the other side, a difficulty step's Combat
+Strength, XP and starting units.
+
 ### Real Strategy v2.3.1 (`real-strategy`) — +0 steps (`0–4` stars)
 
 No AI-only rules changes or cheats: changes AI preference lists (`AiLists`,
@@ -140,13 +177,13 @@ excluded):
 
 | Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v3.2.8 AI-only bonuses on top of Firaxis |
 | --- | ---: | ---: | --- | --- |
-| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): +1 extra Amenity per Luxury (`LAI_Main3.sql`); free per-city strategics (+1/t Horses, Iron, Coal, Oil, Aluminum, Uranium and +2/t Niter from Turn 1, stacking again at Mil Eng / Industrialization / Chemistry / Combined Arms / Nuclear Fusion, plus +12 Aluminum and +4 Uranium at Future Tech); -1/-2/-4 unit maintenance; 35% gold and 35% resource upgrade discounts and -20% strategic unit cost; free permanent Rationalism at Ideology; +30% Aqueduct/Spaceport and +40% Canal production; +10 captured-city Loyalty and +1 Builder movement; AI-only policy/belief city yield boosts (+2 Gold Colonization/Veterancy, +1/+4 Science Natural Philosophy, +8 Production Craftsmen, +2 Science Future Counter Culture, duplicate first Envoy on Fascism/Oligarchy, +3–7 Faith on Defender of the Faith / Just War / Holy Order / worship beliefs, +3 Gold on tier-3 Ideologies); Gandhi AI +15×difficulty Production/city at Scientific Theory; 2 free Anti-Air Guns per Spaceport (`MajorStartingUnits`, `AiOnly=1`); free capital AA Gun / Mobile SAM at Advanced Ballistics / Guidance Systems / Nanotechnology (plus shared diplomacy and fuel-penalty tweaks) |
-| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus Classical +2 Oil/city (+10 stockpile cap) and +1 extra AA Gun per Spaceport |
-| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus Classical +1–2/city all strategics (+20 cap) and +4 extra AA Guns per Spaceport |
-| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats (+1 step) plus 2nd extra Amenity per Luxury at Economics, Classical +3–7/city all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport |
+| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): each Luxury serves 1 more city (`LAI_Main3.sql`); extra strategics from each source (+1/t Horses, Iron, Coal, Oil, Aluminum, Uranium and +2/t Niter from Turn 1, stacking again at Mil Eng / Industrialization / Chemistry / Combined Arms / Nuclear Fusion, plus +12 Aluminum and +4 Uranium at Future Tech); -1/-2/-4 unit maintenance; 35% gold and 35% resource upgrade discounts and -20% strategic unit cost; free permanent Rationalism at Ideology; +30% Aqueduct/Spaceport and +40% Canal production; +10 captured-city Loyalty and +1 Builder movement; AI-only policy/belief city yield boosts (+2 Gold Colonization/Veterancy, before the Medieval era +1/+4 Science Natural Philosophy and +8 Production Craftsmen, +2 Science Future Counter Culture, duplicate first Envoy on Fascism/Oligarchy, +3–7 Faith on Defender of the Faith / Just War / Holy Order / worship beliefs, +3 Gold on tier-3 Ideologies); Gandhi AI +15×difficulty Production/city at Scientific Theory; 2 free Anti-Air Guns per Spaceport (`MajorStartingUnits`, `AiOnly=1`); free capital AA Gun / Mobile SAM at Advanced Ballistics / Guidance Systems / Nanotechnology (plus shared diplomacy and fuel-penalty tweaks) |
+| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus Classical +2 Oil a source (+10 stockpile cap) and +1 extra AA Gun per Spaceport |
+| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus Classical +1–2 a source all strategics (+20 cap) and +4 extra AA Guns per Spaceport |
+| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats (+1 step) plus a 2nd extra city per Luxury at Economics, Classical +3–7 a source all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport |
 | Lv 8 Deity | 4 | 5 | ★★★★★ | Immortal mod tier (+1 step) plus extra Apprenticeship free Builder, +7 extra AA Guns & +2 Supply Convoys per Spaceport, and free AA Gun / Mobile SAM on late buildings and Space projects |
 
-### RHAI v5.222 Beta (`rhai-5`) — +2 steps (`2–6` stars)
+### RHAI v5.222 Beta (`rhai-5`) — +1 step (`1–5` stars)
 
 Audited against the pinned Workshop files (`RHAI_V5_Beta.modinfo`, default
 single-player Gathering Storm settings from `core/GameSetup/RH_Parameter_Setup.sql`:
@@ -158,11 +195,33 @@ as `RH_POLV_AUX_REQ_S` are excluded):
 
 | Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v5 AI-only bonuses on top of Firaxis |
 | --- | ---: | ---: | --- | --- |
-| Lv 4 Prince | 0 | 2 | ★★ | Always-on mod base (+2 steps): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, anytime Faith-buying of Settlers/Builders without Monumentality, 70% hidden gold vault, instant remote tile improvements and buildings); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards (up to 95%/85% off); -20% strategic unit cost; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; +1 extra Amenity per Luxury; free per-city strategic resources; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape and +1 permanent Diplomatic Visibility (+3 Combat Strength); free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty and +1 Builder movement; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
-| Lv 5 King | 1 | 3 | ★★★ | Base mod cheats (+2 steps) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil/city (+10 cap) |
-| Lv 6 Emperor | 2 | 4 | ★★★★ | Base mod cheats (+2 steps) plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
-| Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
-| Lv 8 Deity | 4 | 6 | ★★★★★★ | Immortal mod tier (+2 steps) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
+| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, 75% off the next unit for each one lost (12 at most, for 30 turns at Standard speed) and the price back for a bought unit lost within 10, anytime Faith-buying of Settlers/Builders without Monumentality, 70% hidden gold vault, instant remote tile improvements and buildings); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards (up to 95%/85% off); -20% strategic unit cost; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; each Luxury serves 1 more city; extra strategic resources from each source; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape, and +1 Diplomatic Visibility (+3 Combat Strength) only over a civilization where it has a Spy with Linguist or Disguise; free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty and +1 Builder movement; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
+| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil a source (+10 cap) |
+| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus +16% Tourism, Classical +1–2 a source all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
+| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats plus Immortal tier (+1 step): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), a 2nd extra city per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7 a source all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
+| Lv 8 Deity | 4 | 5 | ★★★★★ | Immortal mod tier (+1 step) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
+
+### RHAI with no bonuses (`rhai-fair`, `rhai-5-fair`) — +0 steps (`0–4` stars)
+
+Operator, 2026-12-24: "yes non cheating RHAI should be on the table." Both
+versions, made on each host from the author's pinned files
+(`tools/civ6_control/rival_fair.py`; `rival_mods.py fetch rhai-5-fair`):
+
+- Every row that pays only an AI player is pointed at a requirement nobody meets:
+  112 `Modifiers` rows of v3, 167 of v5. AI-only penalties go with them. The
+  free Anti-Air Guns and Supply Convoys at a Spaceport are dropped.
+- v5's "Multiplayer Mode" is fixed at "Safe: + AI planning", of which the author
+  says "Nothing acts directly on units or cities". The scripts above it move
+  Gold, units and buildings for the AI, the Settler discount among them. They
+  also do its scripted buying and settling, which the author calls "The biggest
+  gain of any step". So this is v5 as a planner: it loses more than its bonuses.
+- What the mods change for every player stays (above, and below for v5), and so
+  does what only narrows the AI's choices.
+
+`tools/rival_mod_audit.py` applies a mod to a copy of the game's database at every
+speed and lists what only an AI player gets: 112 rows for v3, 159 for v5 at its
+default setting, none for either build. A game says which it played by the
+build's own mod ID.
 
 **Rules it changes for every player, ours too (read 2026-12-24).** The table
 above is what RHAI hands its AI players. Its data files also rewrite rows of the
@@ -219,7 +278,7 @@ than the list price, so a discount buys more rather than only costing less:
 | Corps/Army | 30% off (the audit's ~25–40%) |
 | Siege Move-and-Shoot | every siege unit the chair owns |
 
-Not modelled yet: free per-city strategics and the extra Luxury Amenity,
+Not modelled yet: the extra strategics and the extra Luxury Amenity,
 Tourism, Faith-bought Settlers and Builders, free Settlers and Builders from
 buildings, the gold vault, credit-buying, instant remote improvements, spies,
 Diplomatic Visibility, captured Loyalty, Builder movement, free Rationalism
@@ -238,12 +297,13 @@ against five `firaxis-faithful` chairs (`--handicap rivals --rival-chairs 5
 | + `--rival-mod rhai-5` | 27 (56%) | 0 | Science t164 |
 | + `--rival-host-tactics --rival-war-pace 400` | 24 (50%) | 7 (15%) | Science t168 |
 | + `--rival-war-pace 1500` | 21 (44%) | 14 (29%) | Science t163 |
-| **+ `--rival-war-pace 1500`, no `--rival-rung` (the +2 steps)** | **4 (8%)** | **16 (33%)** | **Science t144** |
+| **+ `--rival-war-pace 1500`, no `--rival-rung` (+2 steps)** | **4 (8%)** | **16 (33%)** | **Science t144** |
 | Live RHAI v5.222, Lv 6–8 (12-15/16) | 0 of 10 | 7 of 20 at Lv 4–8 | Science, median t178 |
 
 The last setting is the RHAI v5 Deity field the training screen plays: the
-Firaxis-calibrated field (yields two rungs down) raised by the two steps the
-Scale gives RHAI v5, warring at fifteen times the live-fitted hazard with the
+Firaxis-calibrated field (yields two rungs down) raised by two steps, what the
+Scale gave RHAI v5 until 2026-12-24 (one now; the field keeps two, the setting it
+was compared with live games at), warring at fifteen times the live-fitted hazard with the
 host's tactics, as live RHAI does (it took our capital in 10 of 20 games and
 accepted 9% of our peace offers, against Firaxis's 28%).
 
@@ -263,7 +323,7 @@ change that saves cities reads as nothing there, because few are ever in danger.
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
-| +3 Combat Strength | RHAI's extra level of Diplomatic Visibility |
+| +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
 | Genome: a frozen list (`rhai_live_chairs.txt`) | the published defaults of 2026-12-22 |
 
 The list is frozen because live RHAI stays as it is when our defaults move. The

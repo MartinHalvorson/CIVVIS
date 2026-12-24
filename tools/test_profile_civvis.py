@@ -433,7 +433,7 @@ class TheShapeComesFromTheScreen(unittest.TestCase):
         `Sphere::distance` and `arc_is_clear` that the batch never touches.
         """
         self.assertEqual(profiler.screen_topology(REPO), "flat")
-        source = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+        source = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
         self.assertIn("pub enum MapTopology", source)
         # Derived, not pinned: the screen is what decides it.
         screen = (REPO / "src" / "bin" / "gene_screen.rs").read_text(encoding="utf-8")
