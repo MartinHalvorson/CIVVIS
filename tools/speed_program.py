@@ -18,7 +18,9 @@ one runner on 2026-12-24 with `simulate` alone (#9290), each from nothing:
     the one crate          294 s    2.21 to 2.58 s
 
 with the same report but for its clock. It is the same code at the same
-settings, so it is the same speed; what is gone is what was never called.
+settings, so it is the same speed; what is gone is what was never called. With
+both commands, the first run of the workflow built its two in 190 and 230 s,
+on two runners; the eight measured runs before it had taken 266 to 413 s.
 
 Three files change: `Cargo.toml` loses its library and its other programs and
 names `src/lib.rs` as the program, `src/lib.rs` takes `src/main.rs` in as a
