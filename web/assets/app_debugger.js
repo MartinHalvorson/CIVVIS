@@ -499,9 +499,17 @@ const DEBUG_BAR_STYLE = `
     position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
     display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 999px;
     pointer-events: none; white-space: nowrap; font-size: 15px; font-weight: 800; letter-spacing: .02em;
-    color: #10140f; background: #ffd23f; border: 2px solid #ffffff;
-    animation: dbg-travel-call 1.6s ease-out infinite;
+    color: #10140f; border: 2px solid transparent;
   }
+  /* The words stand on the pill, and the pill on the ring: a pill of its own
+     that grows out from under it and fades. Growing and fading are the
+     compositor's to do; a shadow that spread had the page styled, painted and
+     laid in layers again for every picture. */
+  #debugbar .dbg-travel::before, #debugbar .dbg-travel::after {
+    content: ""; position: absolute; z-index: -1; inset: -2px; border-radius: 999px; background: #ffd23f;
+  }
+  #debugbar .dbg-travel::after { border: 2px solid #ffffff; box-shadow: 0 2px 10px #0009; }
+  #debugbar .dbg-travel::before { z-index: -2; inset: -18px; animation: dbg-travel-call 1.6s ease-out infinite; }
   /* On a split it stands between the two branches, over the turn numbers
      that are said there. */
   #debugbar.dbg-split-on .dbg-travel { z-index: 4; padding: 3px 16px; font-size: 14px; }
@@ -509,15 +517,16 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-travel i:first-child { --dbg-nudge: -4px; }
   #debugbar .dbg-travel i:last-child { --dbg-nudge: 4px; }
   @keyframes dbg-travel-call {
-    from { box-shadow: 0 2px 10px #0009, 0 0 0 0 #ffd23fd0; }
-    to { box-shadow: 0 2px 10px #0009, 0 0 0 16px #ffd23f00; }
+    from { opacity: .82; transform: scale(.83, .47); }
+    to { opacity: 0; transform: none; }
   }
   @keyframes dbg-travel-nudge { 50% { transform: translateX(var(--dbg-nudge)); } }
   /* Used once, it goes, and is not said again. */
   #debugbar .dbg-travel.dbg-travel-gone { animation: dbg-travel-gone .35s ease-in forwards; }
   @keyframes dbg-travel-gone { to { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
   @media (prefers-reduced-motion: reduce) {
-    #debugbar .dbg-travel, #debugbar .dbg-travel i { animation: none; box-shadow: 0 2px 10px #0009; }
+    #debugbar .dbg-travel, #debugbar .dbg-travel i, #debugbar .dbg-travel::before { animation: none; }
+    #debugbar .dbg-travel::before { display: none; }
   }
   /* Two halves on one turn of the trunk have one marker, ringed in both
      their colours. */
@@ -2516,6 +2525,7 @@ function drawDebugBar(measure = true) {
   bar.classList.toggle("dbg-split-on", debugSplit !== null);
   bar.classList.toggle("dbg-pane", DEBUG_PANE !== null);
   document.documentElement.classList.toggle("dbg-split-open", debugSplit !== null);
+  document.documentElement.classList.toggle("dbg-covered", debugSplit !== null && debugSplit.shown === true);
   const deck = debugSplit ? debugSplitDeck() : debugDeckNow();
   // A world of Doctor Strange's shows no bar (`STRANGE_PANE_STYLE`): what it
   // says to the host about its deck and its line is all of it that is used.
@@ -3140,6 +3150,11 @@ const DEBUG_SPLIT_STYLE = `
      showed until both are there (debugSplitReveal). Until then, and while a
      branch is being closed, nothing in the split takes a press. */
   #debugsplit.dbg-unseen { opacity: 0; }
+  /* Shown, the split and the bar over it cover all of the page's own world and
+     let none of it through. It is put out of sight as well: covered, its map,
+     its glass panels and their scrollers were still a third of the layers the
+     browser went over for every picture (docs/VIEWER_SMOOTHNESS.md). */
+  html.dbg-covered :is(#maparea, #side, #moments, #buildmark) { visibility: hidden; }
   #debugsplit.dbg-unseen > *, #debugsplit.dbg-closing > * { pointer-events: none; }
   #debugsplit .dbg-divider {
     display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 6px;
@@ -5794,6 +5809,8 @@ const STRANGE_SPARE_STILL_MS = 1500, STRANGE_SPARE_EVERY_MS = 1000;
 // strip left clear under the line of the open turn where no column between
 // the boxes shows where the worlds stand on it.
 const STRANGE_HEAD = 34, STRANGE_BOX_LEAST = 120;
+// How long a world nobody sees rests between two ticks of its page's clocks.
+const STRANGE_UNSEEN_TICK_MS = 250;
 // How high the note at the foot of the right third is that says how many
 // worlds run headless (`strangeGeometry`).
 const STRANGE_HEADLESS_NOTE = 26;
@@ -5887,6 +5904,8 @@ const STRANGE_VERSUS_SHORT = {population: "Pop", production: "Prod", science: "S
 const STRANGE_STYLE = `
   /* The bar is the split's one panel, so it stays where it is, unseen and deaf. */
   html.strange.dbg-split-open #debugbar { visibility: hidden !important; pointer-events: none !important; }
+  /* Unseen, its call to the timeline would still be drawn, picture after picture. */
+  html.strange #debugbar .dbg-travel { display: none; }
   html.strange #debugsplit {
     inset: 0 !important; display: block !important; overflow: hidden; background: #03070a;
     --strange-head: ${STRANGE_HEAD}px;
@@ -10351,6 +10370,17 @@ if (STRANGE_PANE) {
     const fit = syncDefaultMinimapGeometry;
     syncDefaultMinimapGeometry = function (...given) { if (!moving()) return fit.apply(this, given); };
   }
+  if (typeof animTick === "function") {
+    // A headless world has nothing to move. Its page's two clocks, the map's
+    // and the one that asks a watched world for turns, tick a few times a
+    // second instead of at every picture: seven such worlds asked for 870
+    // frames a second between them, standing still.
+    const frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = function (work) {
+      if ((work !== animTick && work.name !== "specFrame") || !headless()) return frame.call(window, work);
+      return setTimeout(() => frame.call(window, work), STRANGE_UNSEEN_TICK_MS);
+    };
+  }
 }
 if (STRANGE) {
   document.documentElement.classList.add("strange");
@@ -10610,9 +10640,14 @@ const TOMORROW_STYLE = `
   #tmr-jump:hover:not(:disabled) { background: linear-gradient(180deg, #ffc978, #e89a2c); }
   #tmr-jump:disabled { filter: grayscale(.7); box-shadow: none; }
   /* A lost loop that is being looked around waits on this button. */
-  #tmr-jump.tmr-due { animation: tmr-due 1.4s ease-in-out infinite; }
-  @keyframes tmr-due { 50% { box-shadow: 0 0 0 4px #f5a74255, 0 2px 14px #f5a74288; } }
-  @media (prefers-reduced-motion: reduce) { #tmr-jump.tmr-due { animation: none; box-shadow: 0 0 0 3px #f5a74266; } }
+  /* The glow comes and goes, and is not redrawn (\`.dbg-travel\`). */
+  #tmr-jump.tmr-due { position: relative; }
+  #tmr-jump.tmr-due::after {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+    box-shadow: 0 0 0 4px #f5a74255, 0 2px 14px #f5a74288; opacity: 0; animation: tmr-due 1.4s ease-in-out infinite;
+  }
+  @keyframes tmr-due { 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #tmr-jump.tmr-due::after { animation: none; opacity: .8; } }
   #tmr-wake {
     width: 100%; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; color: #c9d2da; background: #141c24; border: 1px solid #44525f;
     font-size: 11px; font-weight: 700; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis;

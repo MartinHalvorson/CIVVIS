@@ -1786,7 +1786,7 @@
         const extra = Number(w.other_losses) || 0;
         rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
           worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only"
-          + (extra > 0 ? " (plus " + fmt(extra) + (extra === 1 ? " elimination/concession" : " eliminations/concessions") + " in tables above)" : ""));
+          + (extra > 0 ? "; " + fmt(extra) + (extra === 1 ? " more was" : " more were") + " lost by elimination or conceded" : ""));
         rate.title = "Victory-ending games only (eliminations and early concessions have no victory turn and are counted in the benchmark tables above, not these histograms).";
       }
     };
