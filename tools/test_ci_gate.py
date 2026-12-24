@@ -1167,7 +1167,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertIn("      CLAIM_ONLY: ${{ github.event.action == 'opened' && "
                       "github.event.pull_request.changed_files == 0 }}\n", policy)
         steps = policy.split("      - ")[2:]
-        self.assertEqual(len(steps), 5)
+        self.assertEqual(len(steps), 6)
         for step in steps:
             with self.subTest(step=step.splitlines()[0]):
                 self.assertEqual("env.CLAIM_ONLY != 'true'" in step, "check-pr" not in step)

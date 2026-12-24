@@ -60,6 +60,7 @@ impl Game {
             + self.matchup_bonus(did, attacker, false)
             + self.tile_defense_bonus(target)
             + self.support_bonus(defender)
+            + self.ability_struck_in_melee(defender)
             + self.vs_bonus(defender.owner, attacker.owner);
         if self.crosses_river(attacker.pos, target) && unamphibious {
             def_base += 5.0;
@@ -130,8 +131,8 @@ impl Game {
     }
 
     /// What a shot at a city or an Encampment has beside its promotions: the
-    /// robot's cannon, and the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH`, +5
-    /// for Siege units.
+    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH`, +5 for
+    /// Siege units, and the shooter's own ability, less an enemy's beside it.
     pub(in crate::game) fn siege_trait_bonus(&self, unit: &Unit) -> f64 {
         self.gdr_siege_bonus(unit)
             + if self.rules.units[unit.kind].promotion_class == "siege"
@@ -141,6 +142,8 @@ impl Game {
             } else {
                 0.0
             }
+            + self.ability_against_district(unit)
+            - self.enemy_beside_penalty(unit)
     }
 
     pub(in crate::game) fn gdr_full_wall_damage(&self, unit: &Unit) -> bool {
@@ -218,8 +221,9 @@ impl Game {
         {
             bonus += 10.0;
         }
-        bonus += self.leader_strength_against_unit(u.owner, opponent, attacking);
-        bonus -= self.enemy_varu_penalty(u);
+        bonus += self.leader_strength_against_unit(u.owner, opponent, attacking)
+            + self.ability_matchup(u, opponent, attacking);
+        bonus -= self.enemy_beside_penalty(u);
         // These promotions name an opponent and no side
         // (`UnitPromotionModifiers`), so they count on defense too.
         if !u.promotions.is_empty() {
@@ -315,24 +319,6 @@ impl Game {
                 .sum::<f64>();
         }
         bonus
-    }
-
-    /// `VARU_NEGATIVE_COMBAT`: 5 off a unit for an enemy's Varu beside it.
-    fn enemy_varu_penalty(&self, u: &Unit) -> f64 {
-        if !self.players.iter().any(|player| player.civ == "India") {
-            return 0.0;
-        }
-        let beside = self.nbrs(u.pos).into_iter().any(|p| {
-            self.unit_ids_at(p).iter().any(|id| {
-                let other = &self.units[id];
-                other.kind == "varu" && self.is_at_war(other.owner, u.owner)
-            })
-        });
-        if beside {
-            5.0
-        } else {
-            0.0
-        }
     }
 
     pub(in crate::game) fn eagle_capture_chance(&self, uid: u32, opponent: &Unit) -> f64 {
@@ -449,6 +435,7 @@ impl Game {
                 }
             }
         }
+        self.ability_kill_yields(attacker, defeated.pos, strength);
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
@@ -520,9 +507,8 @@ impl Game {
         if !self.flanking_support_unlocked(owner) {
             return tegh;
         }
-        let multiplier = self
-            .promotion_effect(&self.units[&uid], crate::name!("flanking_multiplier"))
-            .max(1.0);
+        let multiplier =
+            self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
         let naval_multiplier =
             if self.rules.units[self.units[&uid].kind].domain.as_deref() == Some("sea") {
                 1.0 + self.players[owner]
@@ -550,9 +536,7 @@ impl Game {
                 u.owner == defender.owner && self.rules.units[u.kind].class == "military"
             })
             .count();
-        let multiplier = self
-            .promotion_effect(defender, crate::name!("support_multiplier"))
-            .max(1.0);
+        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"));
         2.0 * adjacent as f64 * multiplier
     }
 
@@ -836,7 +820,6 @@ impl Game {
         if military.is_empty() && city_id.is_none() {
             return Err("no combat target".into());
         }
-        self.consume_melee_attack(uid, target);
         // A unit garrisoned in a City Center cannot be targeted directly;
         // attacks hit the city and the garrison only affects its strength.
         if city_id.is_none() && !military.is_empty() {
@@ -854,19 +837,18 @@ impl Game {
                     ea.partial_cmp(&eb).unwrap()
                 })
                 .unwrap();
+            // The strengths live in `melee_exchange_strengths` so a controller
+            // can price this exact exchange before choosing to take it. They
+            // are read before the attack is paid for, because a Carolean
+            // fights by the Movement it still has.
+            let (att, ds) = self
+                .melee_exchange_strengths(uid, did)
+                .expect("both combatants exist at the blow");
+            self.consume_melee_attack(uid, target);
             let d = self.units[&did].clone();
             let attacker = self.units[&uid].clone();
             self.record_war_unit_participation(&attacker, d.owner);
             self.record_war_unit_participation(&d, attacker.owner);
-            // The strengths live in `melee_exchange_strengths` so a controller
-            // can price this exact exchange before choosing to take it. The
-            // unit has been consumed above, but nothing `consume_melee_attack`
-            // touches (attacks, movement, fortification) enters an attacker's
-            // strength, and it does not move the unit — so the shared reading
-            // is the reading this line always had.
-            let (att, ds) = self
-                .melee_exchange_strengths(uid, did)
-                .expect("both combatants exist at the blow");
             let dmg_out = damage(att, ds, &mut self.rng);
             let dmg_in = damage(ds, att, &mut self.rng);
             let (dmg_out, dmg_in) = settle_melee(dmg_out, d.hp, dmg_in, attacker.hp);
@@ -966,12 +948,14 @@ impl Game {
                 }
             }
         } else if let Some(cid) = city_id {
-            if self.cities[&cid].hp > 0 {
+            let strengths = (self.cities[&cid].hp > 0)
+                .then(|| self.city_melee_exchange_strengths(uid, cid).unwrap());
+            self.consume_melee_attack(uid, target);
+            if let Some((att, cs)) = strengths {
                 let attacker = self.units[&uid].clone();
                 let defender = self.cities[&cid].owner;
                 self.record_war_unit_participation(&attacker, defender);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
-                let (att, cs) = self.city_melee_exchange_strengths(uid, cid).unwrap();
                 let dmg_out = damage_to_city(att, cs, &mut self.rng);
                 let dmg_in = damage(cs, att, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
@@ -2150,7 +2134,8 @@ impl Game {
         let city = self.cities.get(&cid)?;
         let d = self.units.get(&uid)?;
         let def = effective_strength(
-            self.unit_strength(d, true) + self.ranged_defense_bonus(d, true),
+            self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
+                - self.enemy_beside_penalty(d),
             d.hp,
         ) + self.tile_defense_bonus(d.pos);
         let emergency_bonus = self.players[city.owner]

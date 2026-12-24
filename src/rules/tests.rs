@@ -484,6 +484,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
+    // 2026-12-24: fourteen unique units carry the part of their ability that is
+    // only a number (experience, Flanking, a free promotion, pay for a kill).
+    // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
+    // hash.
     // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
     // and war now do; the rules are in `game/leader_india.rs`.
     // 2026-12-24: what a running project does and what starting one takes.
@@ -502,7 +506,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // fortify whoever stands on them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:8516df6147745fe2"
+        "fnv1a64:ff9805cf001b81c1"
     );
 }
 

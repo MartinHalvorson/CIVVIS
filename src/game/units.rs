@@ -195,6 +195,15 @@ impl Game {
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
+        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
+        if spec
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .unwrap_or(0.0)
+            > 0.0
+        {
+            u.xp = u.xp.max(Self::promotion_threshold(u.level));
+        }
         if spec.class == "military"
             && !spec.promotion_class.is_empty()
             && self.alliance_partner(owner, "military", 3).is_some()
