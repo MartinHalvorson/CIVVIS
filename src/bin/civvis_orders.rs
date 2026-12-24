@@ -2689,8 +2689,8 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
     state
         .cities
         .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| (city.amenities_needed - city.amenities).max(0.0))
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
 }
 
@@ -2833,8 +2833,8 @@ fn luxury_copies_wanted(state: &civvis::mirror::StateSnapshot) -> usize {
     let worst = state
         .cities
         .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| city.amenities_needed - city.amenities)
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| needed - amenities)
         .fold(0.0, f64::max);
     (amenity_deficit(state) / LUXURY_CITIES_PER_COPY)
         .max(worst)
@@ -9742,17 +9742,6 @@ fn our_denounce_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> O
         .iter()
         .find(|r| r.player as i64 == player)
         .map(|r| r.our_denounce_turn)
-}
-
-/// The turn the host records our declared friendship with `player`
-/// (`GetDeclaredFriendshipTurn`, `<= 0` for none), shaped like
-/// [`our_denounce_turn_of`].
-fn friendship_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> Option<Option<i64>> {
-    state
-        .rivals
-        .iter()
-        .find(|r| r.player as i64 == player)
-        .map(|r| r.friendship_turn)
 }
 
 /// Whether this Great Person's own Great Works grew between the frames.

@@ -2150,6 +2150,26 @@ fn a_host_that_never_reported_amenities_says_nothing_rather_than_zero() {
         "the mod's -1 must be refused as firmly as an absent field"
     );
     assert_eq!(host_city_amenity_surplus(&state.cities[0]), None);
+    assert_eq!(state.cities[0].amenity_ledger(), None);
+
+    // Run civvis-t12-20261222T142711Z t135: four from Luxuries, one from an
+    // improvement, six lost to War Weariness. Not a failed read.
+    let weary: StateCity = serde_json::from_str(
+        r#"{"id":65536,"name":"Taumutu","x":3,"y":4,"pop":11,
+                "amenities":-1,"amenities_needed":6,"happiness_yield_mult":-40,
+                "amenities_luxuries":4,"amenities_improvements":1,
+                "amenities_war_weariness":6}"#,
+    )
+    .expect("a weary city deserializes");
+    assert_eq!(host_city_amenity_surplus(&weary), Some(-7));
+    let state = StateSnapshot {
+        turn: 135,
+        cities: vec![weary],
+        ..Default::default()
+    };
+    let report = host_amenity_report(&state);
+    assert!(report.contains("net -7"), "{report}");
+    assert!(report.contains("(1 short)"), "{report}");
 }
 
 /// The wire format is the risk: a Lua key that does not match the serde name
@@ -2308,6 +2328,18 @@ fn host_amenity_deficit_calibrates_planning_without_freezing_arena_gain() {
         after - before,
         expected_gain,
         "the additive host correction must retain the Entertainment Complex and Arena's modeled Amenities"
+    );
+
+    // War Weariness takes a city's own count below zero: still the host's word.
+    let mut weary = state.clone();
+    weary.cities[0].amenities = -2.0;
+    let rebuilt_weary = rebuild_from_state(&snapshot, &weary, 2, 91_001, 250, 0);
+    assert_eq!(
+        rebuilt_weary
+            .game
+            .city_amenity_surplus(&rebuilt_weary.game.cities[&cid]),
+        -8,
+        "the city in revolt must not read as the model's milder one"
     );
 
     let mut unavailable = state.clone();

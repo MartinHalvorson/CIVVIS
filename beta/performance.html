@@ -670,6 +670,16 @@
   /* A chart: its title and the plot. The plot is drawn by the script below
      at the width it is given. */
   .res-kind { margin-top: 12px; }
+  .res-fold { margin-top: 8px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); }
+  .res-fold > summary { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; cursor: pointer; list-style: none; }
+  .res-fold > summary::-webkit-details-marker { display: none; }
+  .res-fold > summary::before { content: ""; width: 0; height: 0; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent var(--accent); }
+  .res-fold[open] > summary::before { transform: rotate(90deg); }
+  .res-fold > summary:hover .res-kind-title { text-decoration: underline; }
+  .res-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .res-fold-say { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .res-fold[open] > summary { margin-bottom: 8px; }
+  @media (max-width: 719px) { .res-fold > summary { grid-template-columns: 9px minmax(0, 1fr); } .res-fold-say { grid-column: 2; } }
   .res-kind-title { margin: 0; color: #fff; font-size: 14px; font-weight: 700; }
   .res-plot { position: relative; min-height: 40px; margin-top: 6px; }
   .res-plot svg { display: block; overflow: visible; }
@@ -1582,6 +1592,31 @@
         </div>
       </section>
 
+      <!-- Each way of playing over time (operator 2026-11-24: "in civvis
+           performance, we should have charts studying the improvements
+           rates of each of these over time"). A small chart for each stop
+           of the line over them after the baseline: its readings by the
+           day they were taken, and the pace they have kept. The readings
+           are the same ledger's, worked out by `speedup_timeline.history`;
+           the self-play chart also draws the tournament's batches. No
+           figure is written here. Before the tables since 2026-12-24
+           (operator, asked what the page is for: "Headline, trend, then
+           folds"). -->
+      <section class="res-section" id="perf-history" aria-labelledby="perf-history-title" hidden>
+        <h2 class="rank-title" id="perf-history-title">Each way of playing, over time</h2>
+        <p class="rank-sub">The time one game takes, reading by reading. A steady pace of improvement is a straight line.</p>
+        <div class="perf-trends" id="perf-trends"></div>
+        <details class="res-details">
+          <summary>Every reading as a table</summary>
+          <div class="res-scroll">
+            <table class="rank-table" id="perf-history-table">
+              <thead><tr><th scope="col">Way of playing</th><th scope="col">Reading</th><th scope="col">Day</th><th scope="col">One game takes</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
       <!-- How many times faster than a game played by hand, the page's
            second part (operator 2026-11-22: "at the top of civvis performance
            we want to calculate a multiplier on the theoretical and
@@ -1593,13 +1628,16 @@
            the readings are `data/performance/speedup_timeline.json`, the
            ledger the speed timeline under the tables is drawn from, and
            `beta/speedup_timeline.py` works out every multiplier and the sum
-           shown beside it, so the tables and the line cannot disagree. -->
+           shown beside it, so the tables and the line cannot disagree.
+           The four tables are one press away each since 2026-12-24
+           (operator: "Headline, trend, then folds"), with the figure each
+           comes to on its closed line. -->
       <section class="res-section" id="perf-speedup" aria-labelledby="perf-speedup-title" hidden>
         <h2 class="rank-title" id="perf-speedup-title">Speedup over a game played by hand</h2>
         <p class="perf-speed-lede" id="perf-speed-lede"></p>
         <div class="perf-tiles perf-speed-tiles" id="perf-speed-tiles"></div>
-        <div class="res-kind">
-          <h3 class="res-kind-title">One game at a time</h3>
+        <details class="res-kind res-fold" id="perf-games">
+          <summary><h3 class="res-kind-title">One game at a time</h3><span class="res-fold-say" id="perf-games-say"></span></summary>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-games-table">
               <thead>
@@ -1612,9 +1650,9 @@
               <tbody></tbody>
             </table>
           </div>
-        </div>
-        <div class="res-kind" id="perf-throughput" hidden>
-          <h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3>
+        </details>
+        <details class="res-kind res-fold" id="perf-throughput" hidden>
+          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3><span class="res-fold-say" id="perf-throughput-say"></span></summary>
           <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
@@ -1628,7 +1666,7 @@
               <tbody></tbody>
             </table>
           </div>
-        </div>
+        </details>
         <!-- The same benchmarks, processor by processor (operator
              2026-11-22: "Add in a theoretical 9980, performance and m5
              ultra, m6. we should have a table in civvis performance that
@@ -1640,8 +1678,8 @@
              the table is written with them, a column for each one-core way
              of playing, and the age is counted on the day the page is
              read. -->
-        <div class="res-kind" id="perf-processors" hidden>
-          <h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3>
+        <details class="res-kind res-fold" id="perf-processors" hidden>
+          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3><span class="res-fold-say" id="perf-processors-say"></span></summary>
           <p class="rank-sub" id="perf-processors-sub">
             Experimental is the processor the benchmarks were run on.
             Theoretical is a calculation from two scores, not a run.
@@ -1661,7 +1699,7 @@
               The age is how old the readings are that a row&#8217;s figures rest on.
             </p>
           </details>
-        </div>
+        </details>
         <!-- What renting the rest of the way to each goal is estimated to
              cost (operator 2026-11-22: "Addd 1 billion x to the scaling
              scale as well. we should also estimate the cloud cost in $ to
@@ -1671,8 +1709,8 @@
              readings, and `speedup_timeline.rented` works out the rows.
              The words over the table are written with them, so that they
              name whose estimate it is. -->
-        <div class="res-kind" id="perf-cloud" hidden>
-          <h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3>
+        <details class="res-kind res-fold" id="perf-cloud" hidden>
+          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3><span class="res-fold-say" id="perf-cloud-say"></span></summary>
           <p class="rank-sub perf-cloud-sub" id="perf-cloud-sub"></p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-cloud-table">
@@ -1690,7 +1728,7 @@
             <summary>How it is worked out</summary>
             <p class="rank-note" id="perf-cloud-how"></p>
           </details>
-        </div>
+        </details>
         <details class="res-details">
           <summary>How each figure was measured</summary>
           <dl class="perf-from" id="perf-from"></dl>
@@ -1763,29 +1801,6 @@
             <a href="https://civvis.ai/github/blob/main/docs/GAMES_PER_MINUTE.md" target="_blank" rel="noreferrer">The games-per-minute test</a>
           </p>
         </div>
-      </section>
-
-      <!-- Each way of playing over time (operator 2026-11-24: "in civvis
-           performance, we should have charts studying the improvements
-           rates of each of these over time"). A small chart for each stop
-           of the line over them after the baseline: its readings by the
-           day they were taken, and the pace they have kept. The readings
-           are the same ledger's, worked out by `speedup_timeline.history`;
-           the self-play chart also draws the tournament's batches. No
-           figure is written here. -->
-      <section class="res-section" id="perf-history" aria-labelledby="perf-history-title" hidden>
-        <h2 class="rank-title" id="perf-history-title">Each way of playing, over time</h2>
-        <p class="rank-sub">The time one game takes, reading by reading. A steady pace of improvement is a straight line.</p>
-        <div class="perf-trends" id="perf-trends"></div>
-        <details class="res-details">
-          <summary>Every reading as a table</summary>
-          <div class="res-scroll">
-            <table class="rank-table" id="perf-history-table">
-              <thead><tr><th scope="col">Way of playing</th><th scope="col">Reading</th><th scope="col">Day</th><th scope="col">One game takes</th></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </details>
       </section>
 
       <!-- The path through one game (operator 2026-11-24: "we should try
@@ -2050,6 +2065,10 @@
           el("td", "perf-sum", text(row.sum)), el("td", "", row.goal ? text(row.goal) : "—"), el("td", "", row.taken ? day(row.taken) : "—"));
         games.append(tr);
       }
+      // What each table comes to, on its closed line.
+      const comesTo = (id, words) => { document.getElementById(id).textContent = words; };
+      const newest = speedGames[speedGames.length - 1];
+      if (newest) comesTo("perf-games-say", way(newest.key) + ": " + text(newest.times));
 
       // One machine, every core: the run, the theory, the goals.
       const TOLD = {
@@ -2072,6 +2091,7 @@
         body.append(tr);
       }
       document.getElementById("perf-throughput").hidden = !through.length;
+      if (answer) comesTo("perf-throughput-say", [answer.all && text(answer.all) + " measured", answer.theory && text(answer.theory) + " in theory"].filter(Boolean).join(", "));
 
       // The same benchmarks, processor by processor (operator 2026-11-22:
       // "we should have a table in civvis performance that has our
@@ -2194,6 +2214,8 @@
           document.getElementById("perf-processors-sub").append(" The scores are ", linked(text(site.name), site.address),
             "’s " + text(site.single_thread) + " and " + text(site.multithread) + (site.read ? ", read " + day(site.read) : "") + ".");
         }
+        const best = chips.reduce((top, row) => (numVal(row.times) > numVal(top.times) ? row : top), chips[0]);
+        comesTo("perf-processors-say", (chips.length > 1 ? chips.length + " processors, up to " : "") + text(best.times) + (best.kind === "measured" ? "" : " in theory"));
         document.getElementById("perf-processors").hidden = false;
       }
 
@@ -2241,8 +2263,19 @@
             summed(row.a_year, row.spot_a_year && "spot: " + text(row.spot_a_year)));
           rent.append(tr);
         }
+        const last = rents[rents.length - 1];
+        if (last.an_hour) comesTo("perf-cloud-say", "about " + text(last.an_hour) + " an hour to reach " + text(last.times));
         document.getElementById("perf-cloud").hidden = false;
       }
+
+      // A link to a folded table opens it, from this page or another.
+      const unfold = (hash) => {
+        const at = /^#[\w-]+$/.test(hash) && document.getElementById(hash.slice(1)), fold = at && at.closest(".res-fold");
+        if (fold) fold.open = true;
+      };
+      for (const a of document.querySelectorAll('a[href^="#perf-"]')) a.addEventListener("click", () => unfold(a.getAttribute("href")));
+      window.addEventListener("hashchange", () => unfold(location.hash));
+      unfold(location.hash);
 
       // How each figure was measured: the reading's own account. The
       // readings mark a command with backticks, which a page does not.
