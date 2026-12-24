@@ -1,0 +1,138 @@
+"""The CIVVIS engine in the computer rivals' seats of a game a person sets up.
+
+Two halves that never touch each other's files:
+
+* What the mod carries (`payload`): the script that opens and closes the rivals'
+  turns, its interface half, the agent once (`BODY`) and one short script a seat
+  that loads it. The same files for everybody, as a Steam Workshop item must be.
+* What the CIVVIS program leaves for it (`publish`, `tools/civ6_solo.py --person`):
+  each seat's settings, in a small database at a fixed path the scripts read when
+  the game loads (`workshop_loader.lua`).
+
+Without a running program the seats' scripts load no agent and mark no seat, so the
+game is Civ VI with whatever AI the mod otherwise gives it.
+
+`build` writes the files as a mod of their own, for a computer whose copy of
+CIVVIS AI fix does not carry them yet.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+from civ6_control import install, workshop
+
+#: Every computer player a standard game can have beside the person.
+SEATS = tuple(range(1, 12))
+#: The settings, one path per system (see `workshop.SHARED_DB`; Hot Seat keeps its own).
+SETTINGS = {"darwin": "/Users/Shared/CIVVIS/civvis-single-player.sqlite",
+            "win32": "C:/Users/Public/CIVVIS/civvis-single-player.sqlite"}
+#: The agent, once for every seat: Civ VI drops a script much above 1 MB, and eleven
+#: whole copies would make every subscriber's download eleven times the size.
+BODY = "CivvisSoloBody"
+MOD_NAME = "CivvisSinglePlayer"
+MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
+
+
+def settings_db() -> Path:
+    return Path(SETTINGS["win32" if workshop.env.on_windows() else "darwin"])
+
+
+def _source(name: str) -> str:
+    return install.installed_lua((install.MOD_SOURCE / name).read_text(encoding="utf-8"))
+
+
+def body() -> str:
+    return _source("CivvisControlAgent.lua")
+
+
+def body_sha256() -> str:
+    """Names the agent these tools were written with, in every seat's record."""
+    return hashlib.sha256(body().encode("utf-8")).hexdigest()
+
+
+def payload() -> dict[str, str]:
+    """The files, by name, exactly as a player gets them."""
+    context = (install.MOD_SOURCE / f"{install.SOLO_MARK}.xml").read_text(encoding="utf-8")
+    live, adapter = _source(f"{install.SOLO_LIVE}.lua"), _source(f"{install.SOLO_SEAT}.lua")
+    files = {f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
+             f"{install.SOLO_MARK}.lua": (workshop.loader(None, SETTINGS) + live
+                                          + _source(f"{install.SOLO_MARK}.lua")),
+             f"{install.SOLO_MARK}.xml": context,
+             f"{BODY}.lua": body()}
+    for seat in SEATS:
+        name = install.SOLO_AGENT.format(seat=seat)
+        files[f"{name}.lua"] = (
+            workshop.loader(seat, SETTINGS) + live
+            + "if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() then\n"
+            + adapter + f'include("{BODY}");\nend\n')
+        files[f"{name}.xml"] = context
+    return files
+
+
+def actions() -> str:
+    """The modinfo's in-game actions for `payload`."""
+    names = [install.SOLO_MARK] + [install.SOLO_AGENT.format(seat=seat) for seat in SEATS]
+    contexts = "".join(f"      <File>{name}.xml</File>\n" for name in names)
+    return (f'    <ImportFiles id="CivvisSoloBody">\n      <File>{BODY}.lua</File>\n    </ImportFiles>\n'
+            f'    <AddGameplayScripts id="CivvisSoloTurns">\n      <File>{install.SOLO_TURNS}.lua</File>\n'
+            f'    </AddGameplayScripts>\n    <AddUserInterfaces id="CivvisSoloSeats">\n'
+            f'      <Properties><Context>InGame</Context></Properties>\n{contexts}    </AddUserInterfaces>\n')
+
+
+def listed() -> str:
+    return "".join(f"    <File>{name}</File>\n" for name in payload())
+
+
+def modinfo() -> str:
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<Mod id="{MOD_ID}" version="1">
+  <Properties>
+    <Name>CIVVIS Single Player</Name>
+    <Teaser>The CIVVIS engine plays your computer rivals.</Teaser>
+    <Description>While the CIVVIS program runs beside the game, its engine plays the computer players of your Single Player games, with the bonuses your difficulty gives them and no others. Without it this mod does nothing.</Description>
+    <Authors>CIVVIS</Authors>
+    <EnabledByDefault>1</EnabledByDefault>
+    <CompatibleVersions>2.0</CompatibleVersions>
+    <AffectsSavedGames>0</AffectsSavedGames>
+  </Properties>
+  <InGameActions>
+{actions()}  </InGameActions>
+  <Files>
+{listed()}  </Files>
+</Mod>
+"""
+
+
+def build(target: Path) -> Path:
+    """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
+    target = Path(target)
+    target.mkdir(parents=True, exist_ok=True)
+    wanted = {**payload(), f"{MOD_NAME}.modinfo": modinfo()}
+    for old in target.iterdir():
+        if old.is_file() and old.name not in wanted:
+            old.unlink()
+    for name, text in wanted.items():
+        if name.endswith(".lua"):
+            install._write_script(target / name, text)
+        else:
+            (target / name).write_text(text, encoding="utf-8")
+    return target
+
+
+def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
+    """Every script's settings by seat, `workshop.BASE_SEAT` for the turn scripts."""
+    base = {key: config.get(key) for key in ("RunTag", "HarnessRun", "OrdersDb", "HarnessFreshSeconds")}
+    sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
+    for seat in SEATS:
+        own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)
+        # Lists of one kind of thing are all the loader reads back.
+        sets[seat] = {**own, **base, "RequireHarness": True,
+                      "RunTag": install.hotseat_seat_tag(config.get("RunTag"), seat)}
+    return sets
+
+
+def publish(config: dict, settings: dict, path: Path | None = None) -> Path:
+    return workshop.write_settings(seat_sets(config, settings), config.get("RunTag"),
+                                   settings_db() if path is None else Path(path))

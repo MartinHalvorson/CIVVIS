@@ -47,6 +47,19 @@ class Command(unittest.TestCase):
                 solo.HERE = here
 
 
+class Record(unittest.TestCase):
+    def test_a_game_of_the_rivals_is_never_a_result_of_ours(self) -> None:
+        import civ6_ladder
+        with tempfile.TemporaryDirectory() as folder:
+            solo.off_the_record(Path(folder))
+            summary = civ6_ladder.with_diagnostic(
+                {"tag": "solo-t", "difficulty": "DIFFICULTY_DEITY", "outcome": {"kind": "defeat"}},
+                Path(folder) / "summary.json")
+        state = {"attempts": [], "wins": {}}
+        self.assertFalse(civ6_ladder.apply(state, summary))
+        self.assertEqual(state["attempts"], [])
+
+
 class TurnScripts(unittest.TestCase):
     def test_a_seats_turn_opens_plays_and_closes(self) -> None:
         done = subprocess.run(["lua5.1", str(MOD / "solo_seat_test.lua")], capture_output=True, text=True)
