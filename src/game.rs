@@ -586,6 +586,9 @@ mod leader_production;
 /// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
 /// other civilizations' cities. See `game/leader_reach.rs`.
 mod leader_reach;
+/// The parts of nine leaders' traits that were still missing. See
+/// `game/leader_remainders.rs`.
+mod leader_remainders;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
@@ -14117,6 +14120,7 @@ impl Game {
             }
         }
         g.open_in_start_era();
+        g.maori_know_the_sea();
         g.open_age_thresholds();
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
@@ -16749,9 +16753,10 @@ impl Game {
             .city_at(inquisitor.pos)
             .filter(|cid| self.cities[cid].owner == pid)
             .ok_or_else(|| "Remove Heresy requires a friendly City Center".to_string())?;
+        let left = self.heresy_left(pid);
         for (name, pressure) in self.cities.get_mut(&cid).unwrap().pressure.iter_mut() {
             if *name != religion {
-                *pressure *= 0.25;
+                *pressure *= left;
             }
         }
         let unit = self.units.get_mut(&uid).unwrap();

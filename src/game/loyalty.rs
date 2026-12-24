@@ -1184,7 +1184,7 @@ impl Game {
 
         // Post-starvation terms for a freshly founded city (no governor,
         // no occupation, no districts, no wonders, optional Trajan monument).
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         delta += ctx.no_gov_loyalty;
         if has_trajan_monument {
             let monument = crate::name!("monument");
@@ -1469,7 +1469,7 @@ impl Game {
                 .cities
                 .values()
                 .any(|c| c.original_owner == pid && c.is_capital);
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         let surplus = self.speculative_new_city_amenity_surplus(
             pid,
             site,
@@ -1570,7 +1570,7 @@ impl Game {
                 }
             }
         }
-        if self.has_ability(pid, "trajans_column") && !is_minor {
+        if !is_minor && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument"));
             city.building_eras
                 .insert(crate::name!("monument"), self.world_era);

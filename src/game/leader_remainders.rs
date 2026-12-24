@@ -1,0 +1,155 @@
+//! The parts of nine leaders' and civilizations' traits that were still
+//! missing after the rest of each was in.
+//!
+//! - **Tamar** and **Gorgo**: half a dead unit's Combat Strength as Faith and
+//!   as Culture, when a unit of theirs kills it.
+//! - **Matthias Corvinus**: two Envoys with a city-state whose military he
+//!   levies, and a quarter of the bill to upgrade what he levied.
+//! - **Philip II**: an Inquisitor has one more charge and leaves nothing of
+//!   the other religions.
+//! - **Suleiman**: a Janissary costs the city that trains it a citizen.
+//! - **Kupe**: Sailing and Shipbuilding from the start, and a unit on a Pā
+//!   heals after acting.
+//! - **Vietnam** plants Woods from Medieval Faires.
+//! - **Trajan**, not Rome, has the free Monument; **Pericles**, not Greece,
+//!   the Culture of his city-states.
+//!
+//! `docs/FIDELITY.md`, "The rest of nine leaders' abilities", has the logged
+//! games each was read from.
+
+use super::*;
+
+/// `TRAIT_LEADER_FAITH_KILLS` and `UNIQUE_LEADER_CULTURE_KILLS`.
+const KILL_PCT: f64 = 50.0;
+/// `LEVY_MILITARY_TWO_FREE_ENVOYS`.
+const RAVEN_KING_ENVOYS: i64 = 2;
+/// What `LEVY_UNITUPGRADEDISCOUNT` leaves of an upgrade's price.
+const RAVEN_KING_UPGRADE_SHARE: f64 = 0.25;
+/// The base Remove Heresy's `ReligionEvictPercent`, 75, as what is left.
+const HERESY_LEFT: f64 = 0.25;
+/// The smallest city a Janissary takes a citizen from.
+const JANISSARY_SPARES_BELOW: i32 = 3;
+
+impl Game {
+    /// `leader` of `civ` plays `pid`; `by_default` where no leader was seen.
+    fn played_by(&self, pid: usize, civ: &str, leader: &str, by_default: bool) -> bool {
+        self.owns_civ_unique(pid, civ)
+            && match self.observed_leader_types.get(&pid) {
+                Some(observed) => observed == leader,
+                None => by_default,
+            }
+    }
+
+    /// Faith for Tamar and Culture for Gorgo, for a unit one of theirs killed.
+    /// A city's or an Encampment's shot pays neither.
+    pub(super) fn pay_leader_for_a_kill(&mut self, pid: usize, strength: f64) {
+        if self.played_by(pid, "Georgia", "LEADER_TAMAR", true) {
+            self.players[pid].faith += self.one_time_yield(strength * KILL_PCT / 100.0);
+        } else if self.played_by(pid, "Greece", "LEADER_GORGO", false) {
+            self.players[pid].civic_overflow += self.one_time_yield(strength * KILL_PCT / 100.0);
+        }
+    }
+
+    fn led_by_the_raven_king(&self, pid: usize) -> bool {
+        self.played_by(pid, "Hungary", "LEADER_MATTHIAS_CORVINUS", true)
+    }
+
+    /// The Envoys a levy brings. Like every Envoy that is not sent by hand,
+    /// they claim no tile.
+    pub(super) fn raven_king_envoys(&mut self, pid: usize, minor: usize) {
+        if !self.led_by_the_raven_king(pid) {
+            return;
+        }
+        let envoys = &mut self.players[pid].envoys;
+        match envoys.iter_mut().find(|(at, _)| *at == minor) {
+            Some((_, sent)) => *sent += RAVEN_KING_ENVOYS,
+            None => envoys.push((minor, RAVEN_KING_ENVOYS)),
+        }
+    }
+
+    /// The share of an upgrade's price that `unit`'s owner pays.
+    pub(super) fn leader_upgrade_share(&self, unit: &Unit) -> f64 {
+        if unit.levied_from.is_some() && self.led_by_the_raven_king(unit.owner) {
+            RAVEN_KING_UPGRADE_SHARE
+        } else {
+            1.0
+        }
+    }
+
+    fn led_by_philip(&self, pid: usize) -> bool {
+        self.played_by(pid, "Spain", "LEADER_PHILIP_II", true)
+    }
+
+    /// Charges an Inquisitor of `pid` has beyond its own.
+    pub(super) fn leader_inquisitor_charges(&self, pid: usize, kind: &str) -> i32 {
+        i32::from(kind == "inquisitor" && self.led_by_philip(pid))
+    }
+
+    /// What Remove Heresy leaves of every other religion's pressure.
+    pub(super) fn heresy_left(&self, pid: usize) -> f64 {
+        if self.led_by_philip(pid) {
+            0.0
+        } else {
+            HERESY_LEFT
+        }
+    }
+
+    /// `JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES`: trained or bought, in a
+    /// city its owner founded. A city of two keeps both.
+    pub(super) fn janissary_takes_a_citizen(&mut self, pid: usize, cid: u32, unit: &str) {
+        if unit != "janissary" || !self.owns_civ_unique(pid, "Ottomans") {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        if city.original_owner == pid && city.pop >= JANISSARY_SPARES_BELOW {
+            city.pop -= 1;
+        }
+    }
+
+    /// Mana's head start, once the start era has dealt its technologies.
+    pub(super) fn maori_know_the_sea(&mut self) {
+        for pid in 0..self.players.len() {
+            if self.has_ability(pid, "mana") {
+                self.players[pid]
+                    .techs
+                    .extend([crate::name!("sailing"), crate::name!("shipbuilding")]);
+            }
+        }
+    }
+
+    /// `TRAIT_MAORI_PA`: `unit` stands on a Pā and heals though it has acted.
+    pub(super) fn rests_on_a_pa(&self, unit: &Unit, tile: Option<&crate::world::Tile>) -> bool {
+        tile.is_some_and(|tile| {
+            !tile.pillaged && tile.improvement == Some(crate::name!("maori_pa"))
+        }) && self.has_ability(unit.owner, "mana")
+    }
+
+    /// Whether `pid` may plant Woods: Conservation, or Vietnam's
+    /// `TRAIT_PLANT_MEDIEVAL_WOODS`.
+    pub(super) fn may_plant_woods(&self, pid: usize) -> bool {
+        self.tree_effect(pid, "plant_woods") > 0.0
+            || (self.players[pid]
+                .civics
+                .contains(&crate::name!("medieval_faires"))
+                && self.owns_civ_unique(pid, "Vietnam"))
+    }
+
+    /// `TRAJANS_COLUMN_TRAIT`: a city `pid` founds has a Monument.
+    pub(super) fn founds_with_a_monument(&self, pid: usize) -> bool {
+        self.has_ability(pid, "trajans_column")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_TRAJAN")
+    }
+
+    /// Surrounded by Glory is Pericles's.
+    pub(super) fn surrounded_by_glory(&self, pid: usize) -> bool {
+        self.observed_leader_types
+            .get(&pid)
+            .is_none_or(|leader| leader == "LEADER_PERICLES")
+    }
+}
+
+#[cfg(test)]
+mod tests;

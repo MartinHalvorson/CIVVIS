@@ -8131,7 +8131,7 @@ impl Game {
             && (civ_platos_republic
                 || ((tables.rules_grant_platos_republic || !player.attached_modifiers.is_empty())
                     && self.has_ability(city.owner, "platos_republic")));
-        if has_platos {
+        if has_platos && self.surrounded_by_glory(city.owner) {
             self.add_platos_republic_culture(city.owner, &mut ys);
         }
         if !city.districts.is_empty()
