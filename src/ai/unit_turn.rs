@@ -2318,15 +2318,15 @@ impl BasicAi {
                 }
             }
             let target = Self::barbarian_assigned_target(g, uid)?;
-            if Self::barbarian_target_allowed(g, uid, target) {
-                if g.city_at(target)
+            if Self::barbarian_target_allowed(g, uid, target)
+                && (g
+                    .city_at(target)
                     .is_some_and(|cid| is_enemy(g.cities[&cid].owner))
                     || g.unit_ids_at(target)
                         .iter()
-                        .any(|other| is_enemy(g.units[other].owner))
-                {
-                    return Some(target);
-                }
+                        .any(|other| is_enemy(g.units[other].owner)))
+            {
+                return Some(target);
             }
         }
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
