@@ -195,6 +195,19 @@ if [ "$inline_scale" != 1 ]; then
   done
 fi
 
+case "$commit" in
+  1dd4defb496701e57cc03391a0684cb1c246d611) trial="" ;;
+  16ba79955199a1df44a214506e29d36cf54bcc66) trial="-Copt-level=2" ;;
+  250c0e9c4b70a67f81c509396621f528f0ef3911) trial="-Clto=fat" ;;
+  cc1adc9314d57436558659c4d1b360f721e0351f) trial="-Cllvm-args=-hotcoldsplit-cold-probability-denom=20" ;;
+  b0a131ec583a9ed6cb527d774c8be5612fcf1e54) trial="-Cllvm-args=-unroll-runtime=false -Cllvm-args=-unroll-threshold=60 -Cllvm-args=-unroll-allow-peeling=false" ;;
+  0ff3c51f3bbf4d2e4874b0f9a718698539a36a8c) trial="-Cllvm-args=-enable-merge-functions=true" ;;
+  dc41de6215ccb53a48c5b952f758a34f76af6179) trial="-Cllvm-args=-jump-threading-threshold=2 -Cllvm-args=-two-entry-phi-node-folding-threshold=2" ;;
+  fedbe68360672b02a97556667806a662165df681) trial="-Copt-level=s" ;;
+  *) echo "no trial for $commit" >&2; exit 1 ;;
+esac
+for word in $trial; do inline_args+=("$word"); done
+echo "==> trial words: ${trial:-none}"
 engine_build=(cargo rustc --lib
   --target wasm32-unknown-unknown --release --crate-type cdylib
   ${inline_args[@]+-- "${inline_args[@]}"})
