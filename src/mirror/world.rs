@@ -504,6 +504,8 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
     game.observed_climate = Some(crate::game::ObservedClimate {
         temperature: climate.temperature.filter(|value| value.is_finite()),
         co2_total: finite(climate.co2_total).map(|total| total * crate::game::Game::CO2_PER_POINT),
+        co2_rivals_per_turn: finite(climate.co2_rivals_per_turn)
+            .map(|rate| rate * crate::game::Game::CO2_PER_POINT),
         sea_level_turns: counted(climate.sea_level_turns),
         tiles_flooded: counted(climate.tiles_flooded),
         storm_pct: finite(climate.storm_pct),

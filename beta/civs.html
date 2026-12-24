@@ -490,6 +490,27 @@
   .civ-steps-ticks span { position: absolute; left: calc((var(--at) - 1) / 250 * 100%); transform: translateX(-50%); white-space: nowrap; }
   .civ-steps-ticks span:first-child { transform: none; }
   .civ-steps-ticks span:last-child { transform: translateX(-100%); }
+  .civ-levers .civ-lever { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 46px 108px; align-items: center; gap: 0 10px; }
+  .civ-lever.is-head { color: var(--faint); font-size: 11px; text-align: right; }
+  .civ-levers .civ-lever[hidden] { display: none; }
+  .civ-lever-axis { position: relative; height: 15px; }
+  .civ-lever-axis span { position: absolute; left: var(--at); transform: translateX(-50%); }
+  .civ-lever-track { position: relative; height: 16px; }
+  .civ-lever-track i { position: absolute; top: -3px; bottom: -3px; left: var(--zero); width: 1px; background: var(--border-strong); }
+  .civ-lever-track u { position: absolute; top: 6px; height: 4px; left: var(--from); width: var(--wide); border-radius: 2px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .civ-lever-track em { position: absolute; top: 3px; left: var(--at); width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); }
+  .civ-lever-points { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .civ-lever-now { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .civ-lever-now b { display: block; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--muted) var(--share), var(--border) var(--share)); }
+  @media (max-width: 719px) {
+    .civ-levers .civ-lever.is-head { display: none; }
+    .civ-levers .civ-steps-list .civ-lever { grid-template-columns: minmax(0, 1fr) 66px; gap: 4px 10px; }
+    .civ-lever .civ-step-name { white-space: normal; }
+    .civ-lever-track { grid-column: 1; grid-row: 2; }
+    .civ-lever-now { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr); white-space: nowrap; }
+    .civ-lever-now span::after { content: " had it"; }
+    .civ-lever-now b { display: none; }
+  }
   .civ-steps-note { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .civ-steps-note a { color: var(--accent); }
   /* On a narrow window the name and its turns share a line and the bar
@@ -913,6 +934,22 @@
       The big decisions of a game of <cite>Civilization VI</cite>, first turn to last, and CIVVIS&#8217;s win rate by what it did at each.
     </p>
     <span id="intro-read" hidden></span>
+
+    <!-- What to change first (operator 2026-12-23, asked what the page is
+         for: "Add a 'biggest levers' summary"): the four marks below whose
+         lead is largest past its 95% margin, each a link to its chart, with
+         how often CIVVIS gets there now. With no lead that clears it, it
+         says so. -->
+    <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
+      <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead, not proof of cause.</span></p>
+      <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Had it lately</span></div>
+      <ol class="civ-steps-list" id="civ-levers-list"></ol>
+      <details class="fine">
+        <summary>How it is counted</summary>
+        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. &#8220;Lately&#8221; is the 30 days to the newest game. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
+      </details>
+    </section>
 
     <!-- The decisions of a game, in the order it asks them (operator
          2026-11-24: "reflect on the top most important decisions a civ
@@ -1544,11 +1581,12 @@
       // weeks later), so a belief picked mostly in a good week looked like a
       // good belief beside every game together: Tithe's 15% led Pilgrimage's
       // 13%, whose games had begun in weeks that won 8% where Tithe's won 12%.
+      const FIRST = GAMES ? isoDay(GAMES.first) : 0;
+      const alike = (r) => Math.floor((FIRST + r[DAY] + 3) / 7) + "/" + r[DIPLO] + "/" + r[RULES] + "/" + r[AIM];
       const parIn = (kept) => {
-        const first = isoDay(GAMES.first), weeks = {};
-        const week = (r) => Math.floor((first + r[DAY] + 3) / 7) + "/" + r[DIPLO] + "/" + r[RULES] + "/" + r[AIM];
-        for (const r of kept) add(weeks, week(r), r[WON]);
-        return (r) => { const [g, w] = weeks[week(r)]; return w / g; };
+        const weeks = {};
+        for (const r of kept) add(weeks, alike(r), r[WON]);
+        return (r) => { const [g, w] = weeks[alike(r)]; return w / g; };
       };
       const tallied = (kept, key, par = parIn(kept)) => {
         const tally = {};
@@ -1556,6 +1594,95 @@
         return tally;
       };
       const SEAT = 1 / 6; // a self-play seat's par: one in six wins
+
+      // ---- The biggest levers: of the marks the charts below cut in two,
+      // the ones whose lead is largest past its 95% margin, at the level the
+      // page opens on whatever the filters pick. `has` says whether a game
+      // had it, or null where no log says; each cut is its chart's own
+      // (`ENDS`) and not the one that parts these games best.
+      const LEVERS = [
+        { to: "civ-city2", name: "A second city by turn 29", at: CITY2, has: (n) => n > 0 && n < 30 },
+        { to: "civ-city3", name: "A third city by turn 41", at: CITY3, has: (n) => n > 0 && n < 42 },
+        { to: "civ-cities50", name: "Five cities by turn 50", them: true, at: CITIES50, has: (n) => n > 4 },
+        { to: "civ-cities100", name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 },
+        { to: "civ-step-faith", name: "A religion founded", at: FOUNDER, has: (n, r) => n > 0 || r[FOLLOWER] > 0 },
+        { to: "civ-invaded", name: "No invasion by turn 75", at: INVADED, has: (n) => n === 0 || n > 75 },
+        { to: "civ-science100", name: "Half the leader\u2019s science at turn 100", at: SCIENCE100, has: (n) => n > 49 },
+      ];
+      // How much more often the games with a mark won than the rest, in
+      // points: within each week, victories allowed and aim, those averaged
+      // by the games they can compare, with half its 95% range. Par alone
+      // would understate it: a game is in its own par.
+      const leadOf = (kept, has) => {
+        const kinds = {};
+        let [with_, won, rest, lost] = [0, 0, 0, 0];
+        for (const [r, had] of kept.map((r) => [r, has(r)])) {
+          const k = kinds[alike(r)] || (kinds[alike(r)] = [0, 0, 0, 0]), side = had ? 0 : 2;
+          k[side] += 1;
+          k[side + 1] += r[WON];
+          if (had) { with_ += 1; won += r[WON]; } else { rest += 1; lost += r[WON]; }
+        }
+        let sum = 0, weight = 0, spread = 0;
+        for (const [g, w, h, l] of Object.values(kinds)) {
+          if (!g || !h) continue;
+          const by = g * h / (g + h), p = (w + l + 1) / (g + h + 2);
+          sum += by * (w / g - l / h);
+          weight += by;
+          spread += by * p * (1 - p);
+        }
+        return with_ < 30 || rest < 30 || !weight ? null
+          : { value: 100 * sum / weight, half: 196 * Math.sqrt(spread) / weight, sides: [[with_, won], [rest, lost]] };
+      };
+      const levers = () => {
+        const lv = levels.includes(Number(GAMES.level)) ? Number(GAMES.level) : levels[0];
+        const rows = GAMES.rows.filter((r) => r[LEVEL] === lv), newest = Math.max(...rows.map((r) => r[DAY]));
+        const read = LEVERS.map((lever) => {
+          const kept = lever.at < 0 ? [] : rows.filter((r) => r[lever.at] >= 0), has = (r) => lever.has(r[lever.at], r);
+          const late = kept.filter((r) => r[DAY] > newest - 30);
+          return { ...lever, lead: leadOf(kept, has), now: late.length ? late.filter(has).length / late.length : null };
+        }).filter((row) => row.lead);
+        const top = read.filter(({ lead }) => lead.value > lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
+        document.getElementById("civ-levers-level").textContent = levelName(lv);
+        document.getElementById("civ-levers-games").textContent = "Civilization VI\u2019s AI at " + levelName(lv) + ", " + fmt(rows.length) + " of them";
+        document.getElementById("civ-levers-of").textContent = fmt(LEVERS.length);
+        document.getElementById("civ-levers").hidden = false;
+        document.querySelector("#civ-levers .is-head").hidden = !top.length;
+        if (!top.length) {
+          document.getElementById("civ-levers-say").textContent = "No mark clearly goes with more wins yet.";
+          return;
+        }
+        const high = Math.max(...top.map(({ lead }) => lead.value + lead.half)) + 1, at = (v) => (100 * v / high).toFixed(2) + "%";
+        const signed = (v) => "+" + Math.round(v);
+        const [first] = top;
+        document.getElementById("civ-levers-say").textContent = "Start with " + first.name.charAt(0).toLowerCase() + first.name.slice(1) + ": games with " + (first.them ? "them" : "it")
+          + " won " + Math.round(first.lead.value) + " points more" + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them." : "it."));
+        const axis = document.getElementById("civ-levers-axis");
+        for (let v = 0; v <= high; v += high > 45 ? 20 : high > 22 ? 10 : 5) {
+          const mark = el("span", "", v ? signed(v) : "0");
+          mark.style.setProperty("--at", at(v));
+          axis.append(mark);
+        }
+        document.getElementById("civ-levers-list").replaceChildren(...top.map(({ to, name, lead, now }) => {
+          const li = el("li"), a = el("a", "civ-lever"), track = el("span", "civ-lever-track"), range = el("u"), dot = el("em");
+          a.href = "#" + to;
+          track.style.setProperty("--zero", at(0));
+          range.style.setProperty("--from", at(lead.value - lead.half));
+          range.style.setProperty("--wide", at(2 * lead.half));
+          dot.style.setProperty("--at", at(lead.value));
+          track.append(el("i"), range, dot);
+          const often = el("span", "civ-lever-now"), bar = el("b");
+          bar.style.setProperty("--share", pct(now || 0));
+          often.append(bar, el("span", "", now === null ? "\u2014" : pct(now)));
+          a.append(el("span", "civ-step-name", name), track, el("span", "civ-lever-points", signed(lead.value)), often);
+          const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
+          tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
+            + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + "."
+            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had it."));
+          li.append(a);
+          return li;
+        }));
+      };
+      if (GAMES) levers();
       // The games the filters pick, counted.
       const counted = () => {
         const out = { city2: {}, city3: {}, invaded: {}, religion: {}, aimed: {}, pantheon: {}, founder: {}, follower: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
