@@ -50,7 +50,8 @@ impl Game {
         (plays && self.uses_civ6_content(pid)).then_some(row)
     }
 
-    /// `declarer` chose a war of this kind.
+    /// `declarer` chose a war of this kind on a major civilization. The two
+    /// logged attacks of Cyrus on a city-state earned nothing.
     pub(super) fn leader_declared_war(&mut self, declarer: usize, casus_belli: &str) {
         let wanted = match self.war_leader(declarer) {
             Some(WarLeader::Cyrus) => "surprise_war",

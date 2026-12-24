@@ -537,9 +537,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
     // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
     // flow from data/modifiers.json.
+    // 2026-12-24: the notes of Persia, Scotland and Australia say what their
+    // leaders gain in the first ten turns of a war.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:89b08982893fe45d"
+        "fnv1a64:2a3c9c1bf704982a"
     );
 }
 

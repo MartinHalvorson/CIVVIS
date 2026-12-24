@@ -557,8 +557,10 @@ impl Game {
                 }
             }
         }
-        for declarer in &declared_principals {
-            self.leader_declared_war(*declarer, profile.id);
+        if !self.players[other].is_minor {
+            for declarer in &declared_principals {
+                self.leader_declared_war(*declarer, profile.id);
+            }
         }
         for player in received {
             self.leader_war_received(player);
