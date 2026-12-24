@@ -3217,7 +3217,9 @@ reporting remains open.**
    stale movement points, and cannot mutate the reconstructed game. Between
    state exports the audit advances its own local-unit shadow and removes
    recorded casualties; a previous host move is not left as a fabricated
-   blocker for the next one. Its JSON report keeps `observed`, `comparable`,
+   blocker for the next one. A step the unit left again on the same turn is
+   asked as a crossing, since stacking is checked where a move ends. The roster
+   size comes from the run's `seat` event. Its JSON report keeps `observed`, `comparable`,
    `model_allowed`, `model_refused`, `unverifiable`, and the full mismatching
    edges separate. Missing tiles, a missing mapping, and a non-adjacent or
    malformed event are uncertainty, never agreement.

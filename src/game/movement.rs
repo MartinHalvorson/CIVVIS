@@ -2809,6 +2809,18 @@ impl Game {
     /// unit or either endpoint is absent, or the event is not one map edge.
     /// The authoritative game is never changed.
     pub fn can_move_observed_step(&self, uid: u32, from: Pos, to: Pos) -> Option<bool> {
+        Some(self.observed_step_probe(uid, from, to)?.can_move(uid, to))
+    }
+
+    /// [`Self::can_move_observed_step`] for an edge the unit walked on from: a
+    /// tile it crossed, where a friend may stand, and not one it finished on.
+    pub fn can_cross_observed_step(&self, uid: u32, from: Pos, to: Pos) -> Option<bool> {
+        let probe = self.observed_step_probe(uid, from, to)?;
+        Some(probe.can_move_step(uid, to, false))
+    }
+
+    /// The isolated branch both readings of a host-observed edge are asked on.
+    fn observed_step_probe(&self, uid: u32, from: Pos, to: Pos) -> Option<Game> {
         if !self.units.contains_key(&uid)
             || !self.map.tiles.contains_key(&from)
             || !self.map.tiles.contains_key(&to)
@@ -2844,7 +2856,7 @@ impl Game {
             unit.host_embarked = None;
             unit.started_turn_in_zoc = false;
         }
-        Some(probe.can_move(uid, to))
+        Some(probe)
     }
 
     /// `can_move` for a hex in the middle of a longer walk, where the unit is
