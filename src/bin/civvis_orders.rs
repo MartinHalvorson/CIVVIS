@@ -74,6 +74,8 @@ mod trader_origin_coverage;
 mod unseen_fights;
 #[path = "civvis_orders/walk_steps.rs"]
 mod walk_steps;
+#[path = "civvis_orders/wonder_ground.rs"]
+mod wonder_ground;
 
 #[path = "civvis_orders/air_assault.rs"]
 mod air_assault;
@@ -6567,6 +6569,8 @@ fn decide(
     note_bits.push_count("spaceport_above_the_sea", safer_pads);
     let high_districts = native_district_high_ground::retarget(ai, mirror_state, &mut orders);
     note_bits.push_count("native_district_high_ground", high_districts);
+    let moved_wonders = wonder_ground::retarget(ai, mirror_state, &mut orders);
+    note_bits.push_count("wonder_ground", moved_wonders);
     let saved = worked_improvement::retarget(
         ai,
         mirror_state,
