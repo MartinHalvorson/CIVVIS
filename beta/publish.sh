@@ -168,7 +168,7 @@ if [ "$inline_scale" != 1 ]; then
   # The hot call site's (3000) is read only with a profile, which has its own
   # way of weighing a hot call: here it is an ordinary call's.
   for knob in inline-threshold=75 inlinehint-threshold=150 inlinecold-threshold=15 \
-      hot-callsite-threshold=250 locally-hot-callsite-threshold=525 \
+      hot-callsite-threshold=600 locally-hot-callsite-threshold=525 \
       inline-cold-callsite-threshold=5 inline-instr-cost=5 inline-call-penalty=25; do
     inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
   done
