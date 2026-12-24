@@ -10,6 +10,9 @@ use std::sync::Arc;
 /// stages, as a live one does: without it an enemy's stage is never offered.
 fn tour() -> (Game, u32, Pos, Pos) {
     let mut game = Game::new_full(3, 40, 24, 20_261_224, 250, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
     for tile in game.map.tiles.values_mut() {
         tile.terrain = name!("grassland");
         tile.hills = false;
@@ -74,4 +77,23 @@ fn an_enemy_stage_within_this_turns_reach_is_played() {
     game.at_war.insert((0, 1));
     game.relocate(band, (12, 6));
     assert_eq!(first(&game, band), Some(near));
+}
+
+/// Two enemy soldiers whose zones of control cover every road to the stage two
+/// tiles off. The band used to set out for it, stop after one tile and be sent
+/// home.
+#[test]
+fn a_stage_behind_enemy_soldiers_is_neither_first_nor_at_hand() {
+    let (mut game, band, near, far) = tour();
+    game.at_war.insert((0, 1));
+    game.relocate(band, (12, 6));
+    for post in [(13, 5), (13, 8)] {
+        game.spawn_test_unit("warrior", 1, post);
+    }
+    assert_eq!(first(&game, band), Some(far));
+    let mut ai = BasicAi::new();
+    ai.band_plays_the_stage_at_hand = true;
+    let taken = ai.rock_band_stage_at_hand(&mut game, 0, band, (12, 6));
+    assert_eq!(taken, None, "{near:?} is not at hand");
+    assert_eq!(game.units[&band].pos, (12, 6));
 }

@@ -20,30 +20,62 @@
 //! so this changes live play alone.
 //!
 //! So stages at peace are tried first, in the tour's own order. A stage in
-//! enemy land the band can still play this turn keeps its place, and with no
-//! other stage left the band goes there as before.
+//! enemy land keeps its place only if the band can walk there and play this
+//! turn, past the soldiers in its way: they stopped those bands after a tile or
+//! two, beside a stage two or three tiles off. With no other stage left the
+//! band goes there as before.
 
 use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::Pos;
+use std::collections::BTreeSet;
 
 impl BasicAi {
-    /// `ranked`, with the stages in enemy land the band cannot reach and play
-    /// this turn moved behind all the others.
+    /// `ranked`, with the stages in enemy land the band cannot play this turn
+    /// moved behind all the others.
     pub(crate) fn rock_band_enemy_land_last(
         g: &Game,
         pid: usize,
         uid: u32,
         ranked: Vec<Pos>,
     ) -> Vec<Pos> {
-        let moves = g.units.get(&uid).map_or(0.0, |unit| unit.moves_left);
-        let (mut open, enemy): (Vec<Pos>, Vec<Pos>) = ranked.into_iter().partition(|stage| {
-            Self::band_venue_host(g, *stage).is_none_or(|host| !g.is_at_war(pid, host))
-                || g.route_distance(uid, *stage, 0)
-                    .is_some_and(|steps| (steps as f64) < moves)
-        });
+        let last = Self::rock_band_enemy_stages_out_of_reach(g, pid, uid, &ranked);
+        if last.is_empty() {
+            return ranked;
+        }
+        let (mut open, enemy): (Vec<Pos>, Vec<Pos>) =
+            ranked.into_iter().partition(|stage| !last.contains(stage));
         open.extend(enemy);
         open
+    }
+
+    /// The stages in enemy land where the band cannot arrive this turn with
+    /// movement left, which a concert needs.
+    pub(crate) fn rock_band_enemy_stages_out_of_reach(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        stages: &[Pos],
+    ) -> BTreeSet<Pos> {
+        let mut enemy: BTreeSet<Pos> = stages
+            .iter()
+            .copied()
+            .filter(|stage| {
+                Self::band_venue_host(g, *stage).is_some_and(|host| g.is_at_war(pid, host))
+            })
+            .collect();
+        if enemy.is_empty() {
+            return enemy;
+        }
+        if let Some(band) = g.units.get(&uid).filter(|unit| unit.moves_left > 0.0) {
+            enemy.remove(&band.pos);
+        }
+        for (stage, left) in g.approach_arrivals(uid) {
+            if left > 0.0 {
+                enemy.remove(&stage);
+            }
+        }
+        enemy
     }
 }
 
