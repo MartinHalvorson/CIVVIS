@@ -380,15 +380,15 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // Fewer tiles than the map holds are fewer than the page has, and
             // a list of another length is sent whole.
             if marks.len() != tile_count && held_slice.is_some() {
-                let all = g.map.tiles.values().filter(on_map).enumerate();
+                let all = g.map.tiles.values().filter(on_map);
                 if let Some(text) = &mut text {
                     *text = TileText::new(true, tile_count);
-                    all.for_each(|(at, tile)| {
+                    all.enumerate().for_each(|(at, tile)| {
                         text.push(at, &tile_doc_in_sight(&tile_ctx, tile, &planned))
                     });
                 } else {
                     values = all
-                        .map(|(_, tile)| {
+                        .map(|tile| {
                             serde_json::to_value(tile_doc_in_sight(&tile_ctx, tile, &planned)).ok()
                         })
                         .collect();
