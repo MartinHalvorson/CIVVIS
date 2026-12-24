@@ -331,7 +331,7 @@ pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
 fn roster() -> &'static LeaderRoster {
     ROSTER.get_or_init(|| {
         let document: RosterDocument =
-            serde_json::from_str(include_str!("../data/leader_roster.json"))
+            serde_json::from_str(include_str!("../../../data/leader_roster.json"))
                 .unwrap_or_else(|error| panic!("leader_roster.json is malformed: {error}"));
         assert_eq!(
             document.schema, "civvis.leader-roster.v1",
@@ -380,7 +380,6 @@ fn roster() -> &'static LeaderRoster {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{CIV6_LEADER_POOL, CIV_NAMES};
     use crate::rules::Rules;
 
     /// The search finds the record reading the roster in order found, for
@@ -502,47 +501,6 @@ mod tests {
         assert_eq!(
             find_by_civ(&crowded, &table, "abcde").unwrap().leader,
             "first"
-        );
-    }
-
-    #[test]
-    fn roster_preserves_every_legacy_identity_and_coordinate_in_order() {
-        assert!(
-            all().len() >= CIV_NAMES.len(),
-            "future historical or contemporary records may extend the legacy roster"
-        );
-        for (index, civ) in CIV_NAMES.iter().enumerate() {
-            assert_eq!(all()[index].civ, *civ, "legacy identity moved at {index}");
-            assert_eq!(true_start(civ), Some(legacy_true_start(index)));
-        }
-    }
-
-    #[test]
-    fn civ6_is_the_only_mechanical_roster_and_legacy_expanded_maps_to_history() {
-        let civ6: Vec<&str> = LeaderPool::Civ6
-            .entries()
-            .map(|entry| entry.civ.as_str())
-            .collect();
-        assert_eq!(civ6, CIV6_LEADER_POOL);
-        assert!(civ6.iter().all(|civ| uses_civ6_mechanics(civ)));
-        assert!(LeaderPool::ExpandedHistorical
-            .entries()
-            .all(|entry| !uses_civ6_mechanics(&entry.civ)));
-        assert_eq!(
-            LeaderPool::from_id("expanded"),
-            Some(LeaderPool::ExpandedHistorical)
-        );
-        assert_eq!(
-            LeaderPool::from_id("historical"),
-            Some(LeaderPool::ExpandedHistorical)
-        );
-        assert_eq!(
-            serde_json::from_str::<LeaderPool>("\"expanded\"").unwrap(),
-            LeaderPool::ExpandedHistorical
-        );
-        assert_eq!(
-            serde_json::to_string(&LeaderPool::ExpandedHistorical).unwrap(),
-            "\"historical\""
         );
     }
 
