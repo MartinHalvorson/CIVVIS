@@ -26,14 +26,11 @@ import random
 import re
 import shutil
 import statistics
-import subprocess
 import tempfile
 import time
 import unittest
-import urllib.request
 
 import pages_draw_test
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 PAGE = (BETA / "random.html").read_text(encoding="utf-8")
@@ -769,67 +766,18 @@ class InChrome(unittest.TestCase):
         page = cls.stage / "index.html"
         page.write_text(filled, encoding="utf-8")
         cls.address = page.as_uri()
-        cls.profile = fresh_profile("civvis-unreviewed-profile-")
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
-            return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    target = next((page for page in json.load(answer)
-                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
-        cls.dev.call("Page.enable")
-        cls.dev.call("Runtime.enable")
+        with contextlib.suppress(unittest.SkipTest):  # without a Chrome each test says so itself
+            cls.dev = pages_draw_test.browser(cls)
+            cls.dev.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+            cls.chrome = True
 
     @classmethod
     def tearDownClass(cls):
-        if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
 
-class LikeWithLike(InChrome):
-    """Win rates read against the games of their own weeks and settings."""
-
-    #: From Monday 2026-11-02, (week, Diplomatic victory, victory aimed for,
-    #: games, won); the aims are places in `targets`, 0 for none.
-    #: Of the Science seat's fifty games, a rival won thirty with a Science
-    #: victory; of its nine wins three are Science ones and six Diplomatic.
-    PLAYED = [(0, 1, 6, 30, 0), (0, 1, 1, 10, 0),
-              (1, 1, 4, 40, 24), (1, 1, 2, 40, 4), (1, 1, 1, 20, 7), (1, 0, 1, 20, 2), (2, 0, 0, 20, 12)]
-
-    @classmethod
-    def record(cls) -> dict:
-        rows = []
-        for week, diplo, aim, games, won in cls.PLAYED:
-            for i in range(games):
-                science = i < won and (i == 0 or diplo == 0)   # won by Science: one with the Diplomatic victory on, two with it off
-                lost = 185 if i >= won and i % 4 else 0
-                rows.append([8, diplo, int(i < won), 7 * week + i % 7, aim, 150 if i % 2 == 0 else 0, 0, lost,
-                             170 if science else 0, 1 if science or lost else 3 if i < won else 0])
-        return {"games": {"fields": ["level", "diplo", "won", "day", "victory", "spaceport", "launches", "space_lost", "exoplanet", "ended"],
-                          "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
-                          "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]},
-                "self_play": None}
+class VictoriesRead(InChrome):
+    """The victories of a record, as the page says them and draws them."""
 
     #: The answer, each victory's row (its words, and where its bar ends and
     #: its par stands on the track), and the lines of both panels of wins.
@@ -859,6 +807,31 @@ class LikeWithLike(InChrome):
                 pass
             time.sleep(0.1)
         self.fail(f"the page never drew its victories ({self.dev.console[-5:]})")
+
+
+class LikeWithLike(VictoriesRead):
+    """Win rates read against the games of their own weeks and settings."""
+
+    #: From Monday 2026-11-02, (week, Diplomatic victory, victory aimed for,
+    #: games, won); the aims are places in `targets`, 0 for none.
+    #: Of the Science seat's fifty games, a rival won thirty with a Science
+    #: victory; of its nine wins three are Science ones and six Diplomatic.
+    PLAYED = [(0, 1, 6, 30, 0), (0, 1, 1, 10, 0),
+              (1, 1, 4, 40, 24), (1, 1, 2, 40, 4), (1, 1, 1, 20, 7), (1, 0, 1, 20, 2), (2, 0, 0, 20, 12)]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+        for week, diplo, aim, games, won in cls.PLAYED:
+            for i in range(games):
+                science = i < won and (i == 0 or diplo == 0)   # won by Science: one with the Diplomatic victory on, two with it off
+                lost = 185 if i >= won and i % 4 else 0
+                rows.append([8, diplo, int(i < won), 7 * week + i % 7, aim, 150 if i % 2 == 0 else 0, 0, lost,
+                             170 if science else 0, 1 if science or lost else 3 if i < won else 0])
+        return {"games": {"fields": ["level", "diplo", "won", "day", "victory", "spaceport", "launches", "space_lost", "exoplanet", "ended"],
+                          "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
+                          "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]},
+                "self_play": None}
 
     def test_what_self_play_says_is_set_against_the_game_itself(self):
         def drawn(carried, width=1280):
@@ -1328,7 +1301,7 @@ class LikeWithLike(InChrome):
         self.assertEqual(self.dev.console, [])
 
 
-class TheVictoriesOn(LikeWithLike):
+class TheVictoriesOn(VictoriesRead):
     """Games with the Religious victory off as well as the Diplomatic, which
     `diplo` calls 0 like those with the Diplomatic alone off."""
 
@@ -1366,9 +1339,6 @@ class TheVictoriesOn(LikeWithLike):
             self.assertEqual(seen["lines"]["CIVVIS won"], [f"Share of the games: {won} \u2192 {won}"], diplo)
             self.assertEqual([row[0] for row in seen["rows"]], [aimed], diplo)
             self.assertIn("40 games against Lv 8 Deity AI", self.dev.evaluate("document.getElementById('rnd-civ-counted').textContent"), diplo)
-
-    def test_the_space_race_is_our_science_victories_against_a_rivals(self):
-        self.skipTest("these games hold no space race")
 
     def test_a_bar_of_wins_has_its_par_across_it(self):
         self.read()
