@@ -1,26 +1,24 @@
 //! A power plant changes fuel only when it has to, and only to a fuel whose
 //! income can feed it for good.
 //!
-//! The worth of a conversion used to be the worth of a new plant, read off the
-//! stockpile of its fuel. Every city read the same stockpile, so when Coal ran
-//! low and Oil piled up they all converted, and a few turns later they all
-//! converted back. In four live games of 2026-12-24 (12 computer seats) 188
-//! conversions were ordered at 100 to 200 Production each, 126 of them in a
-//! city with full Power, and 81 undid one made within five turns. In
+//! In four live games of 2026-12-24 (12 computer seats) 188 conversions were
+//! ordered at 100 to 200 Production each, 126 of them in a city with full
+//! Power, and 81 undid one made within five turns. In
 //! `single-20261224T124449Z` seat 5, one plant changed fuel on 14 of the 16
-//! turns from t116.
+//! turns from t116. Two choices did it, and both now ask here:
+//!
+//! - the default build takes the cheapest repeatable project, and late in the
+//!   game that is a conversion (39 of 48 replayed starts);
+//! - the strategic scorer paid a conversion like a new plant, read off the
+//!   stockpile of its fuel. Every city read the same stockpile, so they all
+//!   converted together, and back (9 of 48).
 
 use super::*;
 
 /// The fuel `city`'s plant burns, or will once a queued conversion is done.
 fn fuel_ahead(city: &crate::game::City) -> Option<&'static str> {
     let converting = city.queue.first().and_then(|item| match item {
-        Item::Project { project } => match project.as_str() {
-            "convert_reactor_to_coal" => Some("coal"),
-            "convert_reactor_to_oil" => Some("oil"),
-            "convert_reactor_to_uranium" => Some("uranium"),
-            _ => None,
-        },
+        Item::Project { project } => AdvancedAi::reactor_switch_target(project.as_str()),
         _ => None,
     });
     converting.or_else(|| AdvancedAi::current_power_plant(city))
@@ -45,6 +43,16 @@ fn draw(g: &Game, city: &crate::game::City, fuel: &str) -> f64 {
 }
 
 impl AdvancedAi {
+    /// The fuel a conversion project changes a plant to.
+    pub(in crate::ai) fn reactor_switch_target(project: &str) -> Option<&'static str> {
+        match project {
+            "convert_reactor_to_coal" => Some("coal"),
+            "convert_reactor_to_oil" => Some("oil"),
+            "convert_reactor_to_uranium" => Some("uranium"),
+            _ => None,
+        }
+    }
+
     /// Whether converting `city`'s plant to `target` would gain it nothing.
     ///
     /// A city with full Power keeps its fossil plant. Any other conversion
@@ -55,7 +63,7 @@ impl AdvancedAi {
     ///
     /// Deity Greece 20261204T084335Z t168 is covered too: Athens left six Coal
     /// a turn for Uranium it had none of, and went dark.
-    pub(super) fn reactor_switch_gains_nothing(
+    pub(in crate::ai) fn reactor_switch_gains_nothing(
         g: &Game,
         pid: usize,
         city: &crate::game::City,
