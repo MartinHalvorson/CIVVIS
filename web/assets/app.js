@@ -5470,6 +5470,9 @@ function syncMiniCanvas() {
 }
 
 function resize() {
+  // The chart's frame may have a new size, which its observer hears of only
+  // after this picture: measured again here, or it is drawn at the old one.
+  miniCssSize = null;
   syncDefaultMinimapGeometry();
   // The widgets are placed first and the map area is measured against where
   // they landed, so a fitted area is never one window size out of date. The
@@ -5489,10 +5492,18 @@ function resize() {
   syncBuildMarkerPosition();
   if (pangaeaOverviewAutoFrame || (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
     setObservedPlayersView(false);
-  if (mapPaintHold) mapPaintHold.owed = true;
-  else { draw(); if (state) drawMini(); }
+  repaintMap();
 }
-window.addEventListener("resize", resize);
+// A new window size is laid out and painted once, before this returns: a page
+// that is told its size from inside a picture shows that picture. It was painted
+// by each step here and again a frame's work later, four times a size
+// (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+window.addEventListener("resize", () => paintMapOnceAfter(() => {
+  if (sidebarWidth !== null) setSidebarWidth(sidebarWidth);
+  resize();                   // so the refresh reads the place in view at this size
+  refreshSidebarGeometry();
+  placeLivePause();           // beside the panels where they now stand
+}, true));
 
 // The command deck has one movable boundary: its right edge. The first flex
 // track (or the compact layout's fixed left inset) owns the left edge, so a
@@ -5572,8 +5583,12 @@ function playerHudSidebarInset() {
   return Math.round(Math.min(Math.max(0, area.clientWidth - 8), right + 8));
 }
 
+// The deck's size when the page was last laid out around it.
+let sidebarDeckLaid = "";
+const sidebarDeckSize = () => `${sidebarDeck?.offsetWidth}x${sidebarDeck?.offsetHeight}`;
 function syncSidebarGeometry() {
   const width = area.clientWidth;
+  sidebarDeckLaid = sidebarDeckSize();
   const inset = playerHudSidebarInset();
   area.style.setProperty("--player-hud-left", `${inset}px`);
   area.classList.toggle("player-hud-compact", width <= PLAYER_HUD_COMPACT_WIDTH);
@@ -5583,6 +5598,8 @@ function syncSidebarGeometry() {
 }
 
 function refreshSidebarGeometry() {
+  // Whatever refresh was still to come is this one.
+  if (sidebarGeometryFrame) { cancelAnimationFrame(sidebarGeometryFrame); sidebarGeometryFrame = 0; }
   const priorFocus = state ? currentMapFocusWorld() : null;
   paintMapOnceAfter(() => {
     syncSidebarGeometry();
@@ -5662,12 +5679,8 @@ try {
   if (Number.isFinite(saved) && saved > 0) setSidebarWidth(saved);
 } catch (_) {}
 const sidebarGeometryObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver(() => scheduleSidebarGeometry()) : null;
+  ? new ResizeObserver(() => { if (sidebarDeckSize() !== sidebarDeckLaid) scheduleSidebarGeometry(); }) : null;
 sidebarGeometryObserver?.observe(sidebarDeck);
-window.addEventListener("resize", () => {
-  if (sidebarWidth !== null) setSidebarWidth(sidebarWidth);
-  else scheduleSidebarGeometry();
-});
 requestAnimationFrame(scheduleSidebarGeometry);
 
 // ── The turn plate's own width ─────────────────────────────────────────────
@@ -7734,7 +7747,6 @@ function placeLiveControls(box) {
   if (bottom !== edge) box.style.bottom = `${bottom}px`;
   return fits;
 }
-window.addEventListener("resize", placeLivePause);
 // The camera composes into the ground the live controls leave open, so when
 // they appear, grow, move or go, the ground at the old open centre is carried
 // to the new one, as a moving HUD edge does. Page-space, so a canvas that has
