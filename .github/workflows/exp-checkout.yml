@@ -5,53 +5,48 @@ on:
 permissions:
   contents: read
 jobs:
-  measure:
+  keep:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - name: Arms, one after another, three rounds
-        env:
-          TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -u
-          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          URL="https://github.com/$GITHUB_REPOSITORY"
-          arm() { # name, filter, extra patterns to leave out
-            local d="$RUNNER_TEMP/t" a b c; rm -rf "$d"; git init -q "$d"; cd "$d"
-            git config gc.auto 0; git remote add origin "$URL"; git config http.https://github.com/.extraheader "$AUTH"
-            git config remote.origin.promisor true; git config remote.origin.partialclonefilter "$2"
-            git config core.sparseCheckout true
-            { echo '/*'; echo '!/docs/eval/'; echo '!/docs/gene_screens/'; for x in $3; do echo "!/$x"; done; } > .git/info/sparse-checkout
-            a=$(date +%s.%N); git -c protocol.version=2 fetch -q --no-tags --filter="$2" --depth=1 origin "$SHA"
-            b=$(date +%s.%N); git checkout -q --force FETCH_HEAD; c=$(date +%s.%N)
-            echo "ARM $1: fetch $(echo "$b - $a" | bc) checkout $(echo "$c - $b" | bc) all $(echo "$c - $a" | bc) MB $(du -sm .git | cut -f1) files $(git ls-files -t | grep -c '^H') loose-or-packs $(ls .git/objects/pack/*.pack | wc -l)"
-            cd /
-          }
-          # What one file costs, the 45 largest and 25 small ones, each asked for by itself
-          rm -rf "$RUNNER_TEMP/t"; git init -q "$RUNNER_TEMP/t"; cd "$RUNNER_TEMP/t"
-          git config gc.auto 0; git remote add origin "$URL"; git config http.https://github.com/.extraheader "$AUTH"
-          git config remote.origin.promisor true; git config remote.origin.partialclonefilter blob:none
-          git -c protocol.version=2 fetch -q --no-tags --filter=blob:none --depth=1 origin "$SHA"
-          for f in docs/civ6_ladder.json beta/chess/vendor/stockfish-18-lite-single.wasm data/research/policy_tech.json web/assets/app.js web/assets/environment-feature-atlas.png tools/civ6_control/mod/CivvisControlAgent.lua web/assets/hidden-map-monsters.png src/ai/advanced.rs README.md Cargo.toml docs/VERSION_CONTROL.md docs/gene_ledger.json src/tests.rs src/game.rs tools/civvis_collab.py; do
-            a=$(date +%s.%N); git cat-file blob "FETCH_HEAD:$f" > /tmp/f || true; b=$(date +%s.%N)
-            echo "ARM file $(echo "$b - $a" | bc) s $(stat -c %s /tmp/f) $f"
-          done
-          arm none blob:none ""
-          # the objects of that checkout, packed as one, as a cache would bring them
-          cd "$RUNNER_TEMP/t"; a=$(date +%s.%N); tar cf - .git | zstd -T0 -3 -o "$RUNNER_TEMP/o.zst" -f -q; b=$(date +%s.%N)
-          echo "ARM saved $(du -m "$RUNNER_TEMP/o.zst" | cut -f1) MB in $(echo "$b - $a" | bc) s"
-          OLD="$SHA"; for back in 40 200; do
-            # objects as of `back` merges ago, then what this commit needs on top
-            rm -rf "$RUNNER_TEMP/t"; git init -q "$RUNNER_TEMP/t"; cd "$RUNNER_TEMP/t"; git config gc.auto 0; git remote add origin "$URL"; git config http.https://github.com/.extraheader "$AUTH"
-            git config remote.origin.promisor true; git config remote.origin.partialclonefilter blob:none; git config core.sparseCheckout true
-            printf '/*\n!/docs/eval/\n!/docs/gene_screens/\n' > .git/info/sparse-checkout
-            OLD=$(curl -s -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/commits?sha=main&per_page=1&page=$back" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["sha"])')
-            git -c protocol.version=2 fetch -q --no-tags --filter=blob:none --depth=1 origin "$OLD"; git checkout -q --force FETCH_HEAD; git ls-files -z | xargs -0 rm -f; rm -f .git/index
-            a=$(date +%s.%N); git -c protocol.version=2 fetch -q --no-tags --filter=blob:none --depth=1 origin "$SHA"
-            b=$(date +%s.%N); git checkout -q --force FETCH_HEAD; c=$(date +%s.%N)
-            echo "ARM from $back merges ago: fetch $(echo "$b - $a" | bc) checkout $(echo "$c - $b" | bc) MB $(du -sm .git | cut -f1)"
-          done
-          arm none blob:none ""
-          arm no-ladder blob:none "docs/civ6_ladder.json"
-          arm no-ladder-performance-policy-chess blob:none "docs/civ6_ladder.json docs/performance data/research/policy_tech.json beta/chess/vendor"
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - run: |
+          git log -1 --format='%H %cI'
+          mv .git/objects ~/git-objects; du -sm ~/git-objects; find ~/git-objects -type f | head
+      - uses: actions/cache/save@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-${{ github.run_id }}
+  use:
+    needs: keep
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        round: [1, 2, 3]
+    steps:
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+      - if: steps.objects.outputs.cache-matched-key != ''
+        run: echo "GIT_ALTERNATE_OBJECT_DIRECTORIES=$HOME/git-objects" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - run: |
+          git status --short | head -3; git ls-files -t | grep -c '^H'; du -sm .git; git fsck --connectivity-only 2>&1 | tail -2
+          git -c core.checkStat=minimal diff --stat HEAD | tail -1; git show HEAD:Cargo.toml | head -2
+          env -u GIT_ALTERNATE_OBJECT_DIRECTORIES git show HEAD:Cargo.toml | head -1
+          a=$(date +%s.%N); env -u GIT_ALTERNATE_OBJECT_DIRECTORIES git grep -c fn HEAD -- src/game.rs || true; echo "ARM without the variable $(echo "$(date +%s.%N) - $a" | bc)"
