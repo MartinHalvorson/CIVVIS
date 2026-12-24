@@ -989,9 +989,7 @@ impl Game {
         let awards: BTreeSet<(usize, usize)> = self
             .cities
             .values()
-            .filter(|city| {
-                self.players[city.owner].is_minor && !self.players[city.owner].is_barbarian
-            })
+            .filter(|city| self.players[city.owner].is_city_state())
             .filter_map(|city| {
                 let religion = self.city_religion(city)?;
                 let founder = self.religion_founder(religion)?;

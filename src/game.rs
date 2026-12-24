@@ -6337,13 +6337,11 @@ mod city_roster {
         owner: usize,
         geom: u64,
         owned: u64,
-        centre: u64,
     }
 
     impl CityVisionEntry {
         const CITY_GEOM_BASE: u64 = 0x6b;
         const CITY_OWNED_BASE: u64 = 0x6c;
-        const CITY_CENTRE_BASE: u64 = 0x6d;
 
         #[inline]
         fn of(city: &City) -> Self {
@@ -6382,17 +6380,10 @@ mod city_roster {
             for position in &city.owned_tiles {
                 owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
             }
-            let centre = vision_key(&[
-                Self::CITY_CENTRE_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-            ]);
             Self {
                 owner: city.owner,
                 geom,
                 owned,
-                centre,
             }
         }
     }
@@ -6401,12 +6392,10 @@ mod city_roster {
     struct OwnerVisionBucket {
         count: u32,
         owned_sum: u64,
-        centre_sum: u64,
         owned_stamp: u64,
-        centre_stamp: u64,
     }
 
-    /// a fixed ring around each of its city-states' centres. Every stamp is a
+    /// Every city fact a sight derivation reads, folded once. Every stamp is a
     /// pure commutative wrapping-sum function of the roster so full rebuilds
     /// and single-city incremental patches produce bit-identical signatures.
     #[derive(Clone, Default)]
@@ -6423,7 +6412,7 @@ mod city_roster {
         /// Wrapping sum of per-city geometry keys.
         geom_sum: u64,
         /// Per owner: city count, wrapping sums, and precomputed stamps so
-        /// `owned(owner)` / `centres(owner)` are zero-hash reads.
+        /// `owned(owner)` is a zero-hash read.
         owners: Vec<OwnerVisionBucket>,
         /// Per-city cached entries in ascending `city.id` order for O(log C)
         /// incremental patch lookup on `Cities::get_mut`.
@@ -6433,7 +6422,6 @@ mod city_roster {
     impl CityVisionStamps {
         const GEOMETRY_BASE: u64 = 0x67;
         const OWNED_BASE: u64 = 0x68;
-        const CENTRE_BASE: u64 = 0x69;
         const INPUT_BASE: u64 = 0x6a;
 
         /// The empty chain for one owner. An owner with no cities and an owner
@@ -6448,14 +6436,6 @@ mod city_roster {
             match self.owners.get(owner) {
                 Some(b) if b.count > 0 => b.owned_stamp,
                 _ => Self::owner_seed(Self::OWNED_BASE, owner),
-            }
-        }
-
-        #[inline]
-        pub(super) fn centres(&self, owner: usize) -> u64 {
-            match self.owners.get(owner) {
-                Some(b) if b.count > 0 => b.centre_stamp,
-                _ => Self::owner_seed(Self::CENTRE_BASE, owner),
             }
         }
 
@@ -6486,15 +6466,8 @@ mod city_roster {
                         u64::from(b.count),
                         b.owned_sum,
                     ]);
-                    let centres = vision_key(&[
-                        Self::CENTRE_BASE,
-                        owner as u64,
-                        u64::from(b.count),
-                        b.centre_sum,
-                    ]);
                     b.owned_stamp = owned;
-                    b.centre_stamp = centres;
-                    input = vision_key(&[input, owner as u64, owned, centres]);
+                    input = vision_key(&[input, owner as u64, owned]);
                 }
             }
             self.input = input;
@@ -6519,7 +6492,6 @@ mod city_roster {
                 let b = &mut stamps.owners[entry.owner];
                 b.count += 1;
                 b.owned_sum = b.owned_sum.wrapping_add(entry.owned);
-                b.centre_sum = b.centre_sum.wrapping_add(entry.centre);
                 stamps.per_city.push((city.id, entry));
             }
             stamps.finalize();
@@ -6567,7 +6539,6 @@ mod city_roster {
                 let ob = &mut stamps.owners[old.owner];
                 ob.count -= 1;
                 ob.owned_sum = ob.owned_sum.wrapping_sub(old.owned);
-                ob.centre_sum = ob.centre_sum.wrapping_sub(old.centre);
                 if fresh.owner >= stamps.owners.len() {
                     stamps
                         .owners
@@ -6576,7 +6547,6 @@ mod city_roster {
                 let nb = &mut stamps.owners[fresh.owner];
                 nb.count += 1;
                 nb.owned_sum = nb.owned_sum.wrapping_add(fresh.owned);
-                nb.centre_sum = nb.centre_sum.wrapping_add(fresh.centre);
                 stamps.per_city[slot].1 = fresh;
             };
             let first_slot = patched
@@ -6598,7 +6568,6 @@ mod city_roster {
                 debug_assert_eq!(patched.input, expected.input);
                 for owner in 0..patched.owners.len().max(expected.owners.len()) {
                     debug_assert_eq!(patched.owned(owner), expected.owned(owner));
-                    debug_assert_eq!(patched.centres(owner), expected.centres(owner));
                 }
             }
             Arc::new(patched)
@@ -9757,6 +9726,12 @@ pub struct Player {
     /// the world. Barbarians are nobody's acquaintance and are left out.
     #[serde(default)]
     pub met: BTreeSet<usize>,
+    /// City-states this seat first met while at war with them. Such a one never
+    /// shows its Suzerain what it sees, after the peace either: in complete
+    /// live Deity games none of 32 spells as Suzerain of one did, and all 282
+    /// of the others did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub met_at_war: Vec<usize>,
     pub alive: bool,
     pub is_minor: bool,
     #[serde(default)]
@@ -10019,6 +9994,12 @@ impl Player {
         !self.is_minor && !self.is_barbarian && !self.is_free_city
     }
 
+    /// A city-state. The Barbarians and the Free Cities are minor seats too,
+    /// and the Free Cities seat is also marked barbarian.
+    pub fn is_city_state(&self) -> bool {
+        self.is_minor && !self.is_barbarian
+    }
+
     fn new(id: usize, civ: &str, is_minor: bool) -> Player {
         Player {
             id,
@@ -10123,6 +10104,7 @@ impl Player {
             mass_driver_ore: None,
             mass_driver_shots: 0,
             envoys: Vec::new(),
+            met_at_war: Vec::new(),
             counters: Counters::default(),
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
@@ -10818,6 +10800,13 @@ pub struct GameOptions {
     /// the native rival beelines the space branch and launches its first
     /// satellite knowing ~50 techs, the live Firaxis AI knowing ~59.
     pub ai_space_tech_floor: Option<u32>,
+    /// ⭐ How a [`Self::handicap_exempt`] seat gets a luxury from a handicapped
+    /// AI major: it asks only while one of its cities is short of Amenities,
+    /// this percentage of its trade turns finds the rival willing, and no
+    /// rival offers one unasked. `None` — the default, and every live game —
+    /// leaves the market open. A calibration knob for `gene_screen
+    /// --rival-luxury-sales`; see `rival_luxury_sales`.
+    pub ai_luxury_sale_pct: Option<u32>,
     /// ⭐ Every handicapped AI major leaves the Statue of Liberty alone: it is
     /// never a site the seat may build on ([`Game::wonder_left_to_others`]).
     /// `false` — the default, and every live game — changes nothing. A
@@ -10998,6 +10987,7 @@ impl GameOptions {
             ai_late_science_pct: None,
             ai_yield_curve: None,
             ai_space_tech_floor: None,
+            ai_luxury_sale_pct: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
             ai_contests_diplomacy: false,
@@ -12290,6 +12280,9 @@ pub struct Game {
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_space_tech_floor: Option<u32>,
+    /// `GameOptions::ai_luxury_sale_pct`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_luxury_sale_pct: Option<u32>,
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
@@ -12704,6 +12697,8 @@ struct GameSer {
     ai_yield_curve: Option<RivalYieldCurve>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_luxury_sale_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -13024,6 +13019,7 @@ impl From<GameSer> for Game {
             ai_late_science_pct: s.ai_late_science_pct,
             ai_yield_curve: s.ai_yield_curve,
             ai_space_tech_floor: s.ai_space_tech_floor,
+            ai_luxury_sale_pct: s.ai_luxury_sale_pct,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
             ai_contests_diplomacy: s.ai_contests_diplomacy,
@@ -13340,6 +13336,7 @@ impl From<Game> for GameSer {
             ai_late_science_pct: g.ai_late_science_pct,
             ai_yield_curve: g.ai_yield_curve,
             ai_space_tech_floor: g.ai_space_tech_floor,
+            ai_luxury_sale_pct: g.ai_luxury_sale_pct,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
             ai_contests_diplomacy: g.ai_contests_diplomacy,
@@ -13724,6 +13721,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -13900,6 +13898,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -15312,7 +15311,7 @@ impl Game {
         let minors: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian && player.alive)
+            .filter(|player| player.is_city_state() && player.alive)
             .map(|player| player.id)
             .collect();
         let mut contested: f64 = 0.0;
@@ -15963,8 +15962,8 @@ impl Game {
             if self.at_war.contains(&pair(a, b)) {
                 return true;
             }
-            let a_client = pa.is_minor && !pa.is_barbarian;
-            let b_client = pb.is_minor && !pb.is_barbarian;
+            let a_client = pa.is_city_state();
+            let b_client = pb.is_city_state();
             if !a_client && !b_client {
                 return false;
             }
@@ -15990,8 +15989,8 @@ impl Game {
         if self.at_war.contains(&pair(a, b)) {
             return true;
         }
-        let a_client = pa.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
-        let b_client = pb.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
+        let a_client = pa.is_some_and(|seat| seat.is_city_state());
+        let b_client = pb.is_some_and(|seat| seat.is_city_state());
         if !a_client && !b_client {
             return false;
         }
@@ -16011,7 +16010,7 @@ impl Game {
         let controller = |player: usize| {
             self.players
                 .get(player)
-                .filter(|candidate| candidate.is_minor && !candidate.is_barbarian)
+                .filter(|candidate| candidate.is_city_state())
                 .and_then(|_| self.suzerain_of(player))
                 .unwrap_or(player)
         };
@@ -17638,8 +17637,7 @@ impl Game {
                         / 100.0;
                 }
                 // `MINOR_CIV_PRODUCTION_WALLS`: 200% on all three tiers.
-                if player.is_minor
-                    && !player.is_barbarian
+                if player.is_city_state()
                     && matches!(
                         building.as_str(),
                         "walls" | "medieval_walls" | "renaissance_walls"
@@ -17721,7 +17719,7 @@ impl Game {
                     }
                 };
                 bonus += civ_pct / 100.0;
-                if player.is_minor && !player.is_barbarian {
+                if player.is_city_state() {
                     bonus += self.city_state_district_production_pct(pid, family.as_str()) / 100.0;
                 }
             }
@@ -18532,9 +18530,7 @@ impl Game {
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
         self.players
             .iter()
-            .filter(|player| {
-                player.is_minor && !player.is_barbarian && self.suzerain_of(player.id) == Some(pid)
-            })
+            .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))
             .map(|player| player.id)
             .collect()
     }
@@ -19017,9 +19013,7 @@ impl Game {
         // assignment time so old saves with a stale city id cannot reactivate
         // an aura or panic a turn after the city is gone.
         let valid_assignment = city_owner == pid
-            || (governor == crate::name!("amani")
-                && self.players[city_owner].is_minor
-                && !self.players[city_owner].is_barbarian);
+            || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
         valid_assignment.then_some(city_id)
     }
 
@@ -19039,8 +19033,7 @@ impl Game {
     fn amani_city_state_for_effect(&self, pid: usize, effect: &str) -> Option<(u32, usize)> {
         let city_id = self.established_governor_city(pid, crate::name!("amani"))?;
         let city = self.cities.get(&city_id)?;
-        (self.players[city.owner].is_minor
-            && !self.players[city.owner].is_barbarian
+        (self.players[city.owner].is_city_state()
             && self.governor_effect(pid, city_id, effect) > 0.0)
             .then_some((city_id, city.owner))
     }
@@ -19106,9 +19099,7 @@ impl Game {
                 continue;
             };
             let valid_assignment = city_owner == pid
-                || (governor == crate::name!("amani")
-                    && self.players[city_owner].is_minor
-                    && !self.players[city_owner].is_barbarian);
+                || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
             if !valid_assignment {
                 continue;
             }
@@ -19389,7 +19380,7 @@ impl Game {
             return;
         }
 
-        let city_state = self.players[defeated].is_minor && !self.players[defeated].is_barbarian;
+        let city_state = self.players[defeated].is_city_state();
         if !city_state {
             let leading_score = self
                 .players
@@ -20524,6 +20515,7 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_luxury_sales;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 

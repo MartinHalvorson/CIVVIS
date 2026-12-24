@@ -1438,9 +1438,7 @@ impl AdvancedAi {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && !minor.is_free_city
+                    && minor.is_city_state()
                     && g.has_met(pid, minor.id)
                     && g.is_at_war(pid, minor.id)
                     && !g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -2545,9 +2543,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|minor| {
                 if !minor.alive
-                    || !minor.is_minor
-                    || minor.is_barbarian
-                    || minor.is_free_city
+                    || !minor.is_city_state()
                     || !g.has_met(pid, minor.id)
                     || !g.is_at_war(pid, minor.id)
                     || g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
