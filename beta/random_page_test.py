@@ -600,13 +600,21 @@ class TheEndings(unittest.TestCase):
         script = PAGE[PAGE.index("const ends = () =>"):PAGE.index("// ---- Live screens, gene by gene")]
         self.assertIn("own: share(rs, (r) => r[WON] && r[ENDED] === seat)", script)
         self.assertIn("diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP)", script)
-        self.assertIn("const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;", script)
-        # The Domination seat too (2026-12-09), its second panel the games a
-        # rival's Domination victory ended, and a column for those losses.
-        self.assertIn('["Domination", weekly(DOM), "Domination", "domination"]', script)
-        self.assertIn("domination: share(rs, lost(DOM)),", script)
-        self.assertIn('"Lost to Domination", "Lost to Score", "Lost otherwise"', script)
-        self.assertIn("cell(w.domination), cell(w.score), cell(w.otherwise)", script)
+        # Every rival victory has its own column, a Diplomatic one too: it was
+        # counted under "Lost otherwise", which the note keeps for games that
+        # name no victory (2026-12-24).
+        self.assertIn('names.map((name, i) => ["lost" + (i + 1), share(rs, (r) => !r[WON] && r[ENDED] === i + 1)])', script)
+        self.assertIn("otherwise: share(rs, (r) => !r[WON] && !(r[ENDED] > 0)),", script)
+        self.assertIn('...names.map((name) => "Lost to " + name), "Lost otherwise"', script)
+
+    def test_the_seats_drawn_come_off_the_games(self):
+        # Domination, drawn by name, was two empty panels at Deity while
+        # Culture's games had none (2026-12-24).
+        script = PAGE[PAGE.index("const ends = () =>"):PAGE.index("// ---- How many cities win")]
+        for name in ("Science", "Culture", "Religious", "Domination", "Score"):
+            self.assertNotIn('"' + name + '"', script)
+        self.assertIn('dealt(seat) >= FEW && points(weeks, "own", true).filter((p) => p.fig[1] >= FEW).length > 1', script)
+        self.assertIn("steady.length ? steady.slice(0, 3) : every.slice(0, 1)", script)
         self.assertIn("ends", drawn_below())
         self.assertIn('id="civ-ends-figures"', group("civs"))
 

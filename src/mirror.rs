@@ -260,6 +260,10 @@ pub struct Plot {
     /// [`apply_rivers`].
     #[serde(default)]
     pub rv: u8,
+    /// This plot's cliff edges, in the same bits as `rv`. Absent (0) on a plot
+    /// with none, and in every log from before 2026-12-24. See [`apply_cliffs`].
+    #[serde(default)]
+    pub cf: u8,
     /// Whether any of the six edges carries a river.
     ///
     /// Not derivable from `rv`: a river along only this plot's E, SE or SW edge
