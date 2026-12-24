@@ -2908,8 +2908,9 @@ function planetGpuOverlayFlush() {
 //
 // Two things on the page are paid for again on every frame the map under them
 // moves: the grain over the whole window (`body::after`, one blend of every
-// pixel at 3.5%) and the blur behind each panel (`backdrop-filter`, a second
-// drawing of whatever is under a panel that is nine tenths opaque itself).
+// pixel at 3.5%) and the blur behind a panel (`backdrop-filter`, a second
+// drawing of whatever is under a panel that is nine tenths opaque itself; the
+// panels that always stand over the map no longer have one).
 // On a fast graphics processor neither is noticed. On a slow one they are
 // half of a frame (index.html has the measurement), and the page cannot see
 // it: its own work is done in a few milliseconds and the rest is the

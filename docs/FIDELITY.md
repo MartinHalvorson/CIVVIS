@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
-(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
+(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -701,6 +701,22 @@ into Faith. Where only part of a kit is modelled, the missing part is a row in
 the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
+
+### Four Merchants with a luxury of their own
+
+Read against the game's loaded database on 2026-12-24 (#9249):
+
+| Individual | Shipped rows | Before |
+| --- | --- | --- |
+| John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
+| Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
+| Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
+| Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
+
+`EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
+they are `CityKeepsakes`: they go with the city, can be traded, and serve the
+empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -876,6 +892,43 @@ are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
 her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
 slots, and the district slot of Bi Sheng and Ada Lovelace.
 
+### What a Great Person costs ahead of the era (2026-12-24)
+
+The live seat exports each class's offer with its price, so the price can be
+read on the turn a new person replaces the last one. In 240 live Online games
+without the `rhai-5` mod (2026-12-11 to 2026-12-24), counting an offer only when
+no era turned between the two frames:
+
+| The person against the world era | Offers | Price |
+|---|---|---|
+| own era or older | 9,164 | the era's `GreatPersonBaseCost`, halved Online |
+| ahead, world in the Ancient era | 31 | the same bare price |
+| ahead, any later world era | 906 | × (1 + 0.3 n)^n for n eras ahead, then down to a multiple of 5 |
+| a Prophet, ahead or not | 221 | the bare price |
+
+No offer disagrees. The opening offers fit the second row: in all 213 games
+whose first turns are logged the nine of them stood at the bare price, the
+Medieval Engineer at 60 and the Industrial Musician at 210.
+
+The engine differed in three ways, all since the market was first written:
+
+- It charged the surcharge in the Ancient era. A game opened with its Engineer
+  at 153 points Online instead of 60, and its Scientist, General, Admiral and
+  Merchant at 39 instead of 30.
+- Writers, Artists and Musicians never paid it. All 107 live offers of theirs
+  ahead of a later world era did.
+- It kept the price whole instead of rounding down to a multiple of 5 (78 for 75).
+
+The rounding comes after the speed: a Medieval person in a Classical world asks
+75 Online, half of 156 rounded down, and not half of 155. Every log is Online, so
+that other speeds round to 5 as well is taken, not measured.
+
+An offer keeps its price while the eras turn, as here. The one thing that moved
+a standing price, 81 times, was a cut of exactly a fifth: somebody passed on the
+person, which the game's text says costs points that "apply as a discount" for
+everyone else. **Not modelled:** passing; a simulated player who does not want a
+person leaves the offer standing.
+
 ### The 31 remaining individuals
 
 Grouped by the one thing each would need.
@@ -895,8 +948,14 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products), Charles Darwin (Science
-from a natural wonder).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
+
+Charles Darwin was on that list until 2026-12-24, paid a free University and +2
+Science on every University. He now pays the shipped 500 Science for each
+Natural Wonder tile on or beside the best tile his owner has seen, the reading
+Galileo and Janaki Ammal already use. A live board no longer credits the
+Universities of a seat that has used him.
 
 ### The roster is drawn by (era, id), and adding rows moves two draws
 
@@ -928,7 +987,7 @@ forgotten what they gave. Nubia used Einstein on turn 109 of
 `civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
 each city with a Research Lab, before that city's percentages. Of the 65
 longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
-and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+and Omar Khayyam (Libraries), Newton (Universities), Einstein,
 Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
 and Trade Routes).
 
@@ -5466,6 +5525,31 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
+## What an age asks (2026-12-24)
+
+The live seat exports the era score that ends the era in a Normal Age and the
+score that ends it in a Golden one, with the score the era opened at. Over 312
+live Online games followed from their first turns, all 2,024 era changes fit
+
+    Normal = 10 + cities + 5 × past Golden Ages − 5 × past Dark Ages
+    Golden = Normal + 11
+
+counted from the score at the change, with the age just entered among the past
+ones, and every one of 313 games opens at 8 and 19: one city and the Ancient
+era's −3. It holds from Prince to Deity, with and without each of the mods those
+games ran, and no threshold moved inside an era.
+
+The shipped bases are 14 and 28, which the engine used at every speed. The game
+asks three quarters of them Online and leaves the shifts whole. The engine opened
+every game at 12 and 26, so the first Golden Age asked 26 points for what a live
+game gives at 19, and every later one 7 too many.
+
+**Not measured:** the other speeds, which keep the shipped bases. No table holds
+the three quarters. Players' reports disagree on whether it is the speed's: a
+Standard game of Rise and Fall opened at that expansion's whole base, while a
+Marathon game of March 2019 is described with the same 11 between Normal and
+Golden as here ([thread](https://forums.civfanatics.com/threads/the-golden-age-threshold-for-the-ancient-era-is-too-low.643450/)).
+
 ## Golden Ages that paid too little (2026-12-24)
 
 Four Dedications were missing rows of their Golden half. A Heroic Age pays them
@@ -5743,6 +5827,50 @@ Two things are taken, not measured: the ring around a shown city is seen with
 it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
+
+## Experience: how an award rounds, and where it stops (2026-12-24)
+
+`GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
+`EXPERIENCE_NOT_COMBAT_RANGED` 2, `EXPERIENCE_COMBAT_ATTACKER_BONUS` 1,
+`EXPERIENCE_KILL_BONUS` 2, `EXPERIENCE_MAXIMUM_ONE_COMBAT` 8) and leaves the
+arithmetic to the game's own code. 342 live games log our units' experience every
+turn, with 40,761 turns on which a unit fought once and had no promotion waiting.
+The engine paid the logged amount on 47% of them, and pays it on 75% now
+(`src/game/experience.rs`). Most of the rest are units trained beside a Barracks or
+Lighthouse, whose bonus the log does not record.
+
+| | Live | The engine before |
+|---|---|---|
+| Rounding | up, the base first and then the product with the bonuses | once, to the nearest |
+| Strength compared | the one the attacker used: Ranged Strength for a shot | melee Strength on both sides |
+| A kill doubles the Strength part | for the attacker | for both sides |
+| Surviving a city's shot | 2, whatever the unit's bonuses | 2 with the bonuses |
+| Experience past the next promotion | lost: 5,159 of 5,159 stopped exactly on it | kept |
+| A scout entering a tribal village | 5, no bonus | nothing |
+| A scout revealing a natural wonder | 10, no bonus | nothing |
+| A unit that has been upgraded | the next whole number, even when the award is whole | as any other |
+
+The last row is odd and well attested. Of 5,814 fights by upgraded units, 69% to
+74% paid exactly one more than the table says, against 5% to 7% for units that
+were trained as they are. It is not a percentage: under Oligarchy a base of 4
+(4.8) pays both kinds 5, while a base of 5 (6.0) pays a trained unit 6 and an
+upgraded one 7. A second or third upgrade adds nothing. That is what a tiny
+remainder in the unit's bonus would do before the game rounds up, so the engine
+keeps one (`UPGRADE_REMAINDER_PCT`).
+
+Healing was measured over the same games and needed no change: 5, 10, 15 and 20
+in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
+and nothing for a unit that moved.
+
+Not measured: whether Kabul's double award joins the other bonuses or multiplies
+them, and how a rival's difficulty bonus rounds.
+
+## Two bonuses that were half there (2026-12-24)
+
+| | Shipped | The engine before |
+|---|---|---|
+| Scripture | religious pressure +25%, and +50% once the religion's founder has Printing (`SCRIPTURE_SPEAD_STRENGTH`, `TechEnabledSpreadMultiplier`) | +25% |
+| Alfred Nobel | a Eureka, and 100 Great Person points by game speed toward every class (`GREATPERSON_GREAT_PERSON_FREE_POINTS`) | the Eureka |
 
 ## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
 
@@ -6032,3 +6160,33 @@ Republic's only.
 **Finest Hour** paid 50% Production toward Modern and Atomic air units.
 `Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
 database has only the +5 Combat Strength.
+
+## Cliffs: which ones there are, and what opens them (2026-12-24)
+
+A cliff stands on one edge between a Hills plot and the sea
+(`MountainsCliffs.lua:276`), and no unit embarks or lands across it.
+
+**The live board had none.** `src/mirror/board.rs` cleared the generated map's
+cliffs and said the game offers no way to read the real ones. It does: the
+shipped `PlotToolTip` prints its "Cliff" line from `Plot:IsWOfCliff`,
+`IsNWOfCliff` and `IsNEOfCliff`. They are now exported as `cf`, in the bits of
+the river mask `rv`, and written by `apply_cliffs`.
+
+Ordered steps between land and water, first frame of the turn, in 56 logged
+seats of 2026-12-22, and whether the host walked straight across:
+
+| Land side | Water side | Crossed | Did not |
+|---|---|---:|---:|
+| flat, open | open | 2,231 | 218 |
+| flat, own City Center | open | 527 | 63 |
+| flat, open | Harbor | 80 | 8 |
+| Hills, open | open | 683 | 762 |
+| Hills, own City Center | open | 169 | 19 |
+| Hills, open | Harbor | 24 | 51 |
+
+**A City Center opens the cliffs it stands on; a Harbor opens none.** Hills with
+a city cross as flat ground does (90%), and Hills beside a Harbor as rarely as
+any other Hills (32% v 47%). The engine had it the other way round: a Harbor
+opened its edge, and a ship built in a Hills city could not cross its cliff.
+Commando units and the Golden Gate Bridge still cross, as before.
+`embarkation_facility_at`, the shore's Movement cost, is unchanged.

@@ -65,3 +65,18 @@ fn passive_pressure_follows_the_speed_and_a_trade_routes_does_not() {
         close(gained(&mut game, target), holy_site);
     }
 }
+
+#[test]
+fn scripture_presses_a_quarter_harder_and_half_after_printing() {
+    let (mut game, _, target) = board(GameSpeed::Online);
+    game.players[0]
+        .religion_beliefs
+        .push(crate::name!("scripture"));
+    game.players[0].techs.remove(&crate::name!("printing"));
+    assert_eq!(gained(&mut game, target), 2.5);
+    // The founder's Printing counts, whoever holds the city it presses on.
+    game.players[1].techs.insert(crate::name!("printing"));
+    assert_eq!(gained(&mut game, target), 2.5);
+    game.players[0].techs.insert(crate::name!("printing"));
+    assert_eq!(gained(&mut game, target), 3.0);
+}

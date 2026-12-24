@@ -971,10 +971,15 @@ pub struct CityKeepsakes {
     /// provides, and how many tiles farther those reach.
     pub entertainment_amenities: i16,
     pub entertainment_reach: i16,
+    /// Copies of a luxury no map holds, which a Great Merchant left here.
+    pub jeans: i16,
+    pub perfume: i16,
+    pub cosmetics: i16,
+    pub toys: i16,
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 9] {
+    fn fields(&self) -> [i16; 13] {
         [
             self.housing,
             self.amenities,
@@ -985,7 +990,24 @@ impl CityKeepsakes {
             self.industry_reach,
             self.entertainment_amenities,
             self.entertainment_reach,
+            self.jeans,
+            self.perfume,
+            self.cosmetics,
+            self.toys,
         ]
+    }
+
+    /// The luxuries kept here, with the copies of each.
+    pub fn luxuries(&self) -> impl Iterator<Item = (Name, i32)> {
+        [
+            (crate::name!("jeans"), self.jeans),
+            (crate::name!("perfume"), self.perfume),
+            (crate::name!("cosmetics"), self.cosmetics),
+            (crate::name!("toys"), self.toys),
+        ]
+        .into_iter()
+        .filter(|(_, copies)| *copies > 0)
+        .map(|(luxury, copies)| (luxury, i32::from(copies)))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1002,6 +1024,10 @@ impl CityKeepsakes {
         self.industry_reach += other.industry_reach;
         self.entertainment_amenities += other.entertainment_amenities;
         self.entertainment_reach += other.entertainment_reach;
+        self.jeans += other.jeans;
+        self.perfume += other.perfume;
+        self.cosmetics += other.cosmetics;
+        self.toys += other.toys;
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.
@@ -2911,6 +2937,9 @@ pub struct GoodyRewardSpec {
     pub min_turn: u32,
     #[serde(default)]
     pub requires_city: bool,
+    /// Shipped `RequiresUnit`: only for a village a unit walked into.
+    #[serde(default)]
+    pub requires_unit: bool,
     #[serde(default)]
     pub reward: BTreeMap<String, f64>,
 }

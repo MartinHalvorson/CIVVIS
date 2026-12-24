@@ -1698,23 +1698,15 @@ def missing_live_game_citation(
     return [LIVE_GAME_CITATION_NOTICE.format(why=why)]
 
 
-def check_pr_action(event_path: Path, token: str, repository: str) -> int:
-    # A sibling in tools/, which is sys.path[0] whenever this script runs from
-    # the repository. Not at module level: see the note below the imports.
-    import commit_identity
+#: What two pull requests are compared on: for each other one that shares a
+#: path with this one, the lines it rewrites, and the numbers it coordinates with.
+OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
 
-    event = json.loads(event_path.read_text(encoding="utf-8"))
-    if "pull_request" not in event:
-        print("collaboration policy: non-PR event, nothing to validate")
-        return 0
 
-    current = dict(event["pull_request"])
-    current["headRefName"] = current.get("head", {}).get("ref", "")
-    current["isDraft"] = current.get("draft", False)
-    number = int(current["number"])
-    ranges = pr_file_ranges(repository, number, token)
-    files = sorted(ranges)
-    subjects = pr_commit_subjects(repository, number, token)
+def edits_of_other_prs(
+    repository: str, number: int, files: Sequence[str], token: str
+) -> OtherEdits:
+    """The open pull requests that share a path with `number`'s `files`."""
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
@@ -1740,6 +1732,27 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
             other_coordination[other_number] = split_coordination(
                 other_claims.get("coordinated", "")
             )
+    return other_ranges, other_coordination
+
+
+def check_pr_action(event_path: Path, token: str, repository: str) -> int:
+    # A sibling in tools/, which is sys.path[0] whenever this script runs from
+    # the repository. Not at module level: see the note below the imports.
+    import commit_identity
+
+    event = json.loads(event_path.read_text(encoding="utf-8"))
+    if "pull_request" not in event:
+        print("collaboration policy: non-PR event, nothing to validate")
+        return 0
+
+    current = dict(event["pull_request"])
+    current["headRefName"] = current.get("head", {}).get("ref", "")
+    current["isDraft"] = current.get("draft", False)
+    number = int(current["number"])
+    ranges = pr_file_ranges(repository, number, token)
+    files = sorted(ranges)
+    subjects = pr_commit_subjects(repository, number, token)
+    other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
     errors = validate_pr(
         current,
@@ -1857,6 +1870,26 @@ READ_SECONDS = 180.0
 def failed_on_the_wire(result: "subprocess.CompletedProcess[str]") -> bool:
     """Whether a failed `gh` read never got an answer (`WIRE_FAILURE`)."""
     return bool(result.returncode) and bool(WIRE_FAILURE.search(result.stderr or ""))
+
+
+def require_sign_in(root: Path) -> None:
+    """Stop unless `gh` is signed in to GitHub.
+
+    `gh auth status` asks GitHub's REST side, and calls every refusal "the
+    token in keyring is invalid", the hour's 5,000 REST requests being used up
+    too. On 2026-12-24 a `ship` ended on that with a good token, a finished
+    pull request and 4,291 of the hour's GraphQL requests left, the ones it
+    waits and merges with. `rate_limit` costs no request: it answers a good
+    token however many are left, and refuses a bad one.
+    """
+    status = run(("gh", "auth", "status"), cwd=root, check=False)
+    if not status.returncode:
+        return
+    if run(("gh", "api", "rate_limit"), cwd=root, check=False).returncode:
+        detail = (status.stderr or status.stdout or "").strip()
+        raise CommandError(f"gh auth status failed ({status.returncode}): {detail}")
+    print("GitHub refused `gh auth status`, but the sign-in is good: this hour's REST "
+          "requests are probably used up. Going on.", flush=True)
 
 
 def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
@@ -2290,6 +2323,68 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def branch_file_rows(repo: Path) -> List[Dict[str, Any]]:
+    """What this branch changes, as GitHub lists a pull request's files: a
+    name, and the patch from its first `@@` (none for a binary file)."""
+    text = git(repo, "-c", "core.quotepath=off", "-c", "diff.noprefix=false",
+               "-c", "diff.mnemonicPrefix=false", "diff", "-M", "--no-color", "--no-ext-diff",
+               "--unified=3", "origin/main...HEAD")
+    rows: List[Dict[str, Any]] = []
+    in_patch = False
+    for line in text.split("\n"):
+        if line.startswith("diff --git a/"):
+            # Until a line below says better: a new mode or a binary has none.
+            rows.append({"filename": line.rsplit(" b/", 1)[-1], "patch": None})
+            in_patch = False
+        elif not rows:
+            continue
+        elif in_patch or line.startswith("@@ "):
+            in_patch = True
+            rows[-1]["patch"] = line if rows[-1]["patch"] is None else rows[-1]["patch"] + "\n" + line
+    return rows
+
+
+def what_github_knows(repo: Path, pr: Dict[str, Any]) -> Dict[str, Any]:
+    """The rest of what `validate_pr` compares: this branch's lines, and those
+    of the other open pull requests that share a file with it.
+
+    ★ THE ONE QUESTION `ship` LEFT TO THE CHECK WAS THE ONE THAT STOPPED THE
+    MOST. In the 48 hours to 2026-12-24 12:55Z the ownership check refused a
+    pull request already marked ready 60 times, and 57 of those were only
+    this: "edits collide with PR #N on the same lines", on 51 pull requests.
+    The answer is one number in the description, and from the red check to the
+    next green one took 23 minutes on average and 8 at the median, because
+    `ship` had exited and its author was elsewhere. Asked here it takes three
+    or four seconds and some ten requests, with the author at hand.
+
+    A file whose patch GitHub does not give (too large) is compared whole by
+    the check, so it is here. When GitHub cannot be asked this is empty, and
+    the check is what says it.
+    """
+    try:
+        token = (run(("gh", "auth", "token"), cwd=repo, check=False).stdout or "").strip()
+        rows = branch_file_rows(repo)
+        if not token or not rows:
+            return {}
+        number = int(pr["number"])
+        ranges = file_ranges_of(rows)
+        for row in pr_file_rows(REPOSITORY, number, token):
+            if not row.get("patch") and str(row["filename"]) in ranges:
+                ranges[str(row["filename"])] = None
+        other_ranges, other_coordination = edits_of_other_prs(
+            REPOSITORY, number, sorted(ranges), token)
+    except Exception as exc:  # noqa: BLE001 - asking must never be what stops a ship
+        print(f"note: could not ask whose lines this task shares ({exc}); the check will",
+              file=sys.stderr)
+        return {}
+    return {
+        "ranges": ranges,
+        "other_ranges": other_ranges,
+        "other_coordination": other_coordination,
+        "added_lines": {str(row["filename"]): patch_added_lines(row["patch"] or "") for row in rows},
+    }
+
+
 def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     """What the required check would refuse about this pull request as a
     finished one, as far as this worktree can know it.
@@ -2311,9 +2406,8 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     commits' subjects. Asked as a pull request that is ready, because that is
     what `ship` is about to make it.
 
-    What the check knows and this does not is left to the check: the other
-    open pull requests' lines (the overlap rule), and who GitHub would credit
-    for the commits.
+    That includes the other open pull requests' lines (`what_github_knows`).
+    Who GitHub would credit for the commits is left to the check.
     """
     files = git(repo, "diff", "--name-only", "-M", "origin/main...HEAD").splitlines()
     subjects = git(repo, "log", "--format=%s", "origin/main..HEAD").splitlines()
@@ -2321,6 +2415,7 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
         {**pr, "isDraft": False},
         files=[name for name in files if name],
         commit_subjects=[subject for subject in subjects if subject],
+        **what_github_knows(repo, pr),
     )
 
 
@@ -2396,6 +2491,17 @@ def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
         if error not in errors:
             errors.append(error)
     return errors
+
+
+def layout_errors(repo: Path) -> List[str]:
+    """What the gate would refuse in the layout of this task's Rust, asked of
+    the gate's own tool before anything is sent (`rust_quality.layout_advice`)."""
+    try:
+        import rust_quality  # a sibling in tools/; see the note below the imports
+    except ImportError:
+        return []
+    advice = rust_quality.layout_advice(repo)
+    return [advice] if advice else []
 
 
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
@@ -3187,34 +3293,20 @@ def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
 
 
 def merge_current_main(repo: Path) -> bool:
-    """Integrate a newly advanced main and type-check the merged result.
+    """Integrate a newly advanced main, and leave compiling it to the gate.
 
-    This used to rerun the entire `cargo test --profile ci --locked` suite —
-    several local minutes per ship whenever the trunk had moved, duplicating
-    the full CI gate that runs on the pushed result minutes later anyway. The
-    author already validated the branch before shipping (AGENTS.md), and the
-    exact merged tree is what CI tests and auto-merge gates on. What a clean
-    auto-merge can still break locally is names and types drifting under the
-    diff, and `cargo check` catches that whole class in a fraction of the
-    time. A conflicted merge never reaches this path — it raises above, and
-    resolving plus revalidating it is on the author.
-
-    The type-check is skipped when nothing the task changes can reach the Rust
-    build. The merged tree then compiles exactly what `main` compiles, which
-    `main`'s own gate checks, and `cargo check` here was a cold build of the
-    whole crate (in a task worktree that never built it, on a laptop, several
-    minutes and about a gigabyte of `target/`) to learn nothing. The question
-    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
-    skip Rust for the same changes, so the two cannot disagree about which
-    paths those are.
-
-    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
-    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
-    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
-    commit made and not pushed. The second `ship` went through, because by
-    then the branch held `main` and this function had nothing to do: the
-    check had never been needed to ship, only to learn of a type error a few
-    minutes before the gate's own build of the same tree reports it.
+    Once this ran the whole `cargo test` here, and from 2026-08 to 2026-12 a
+    `cargo check` of the merged result, for the names and types a clean merge
+    can still break. ★ THE GATE READS THE SAME TREE FOR THE SAME THING AT ONCE:
+    `rust-warnings` has its answer about two minutes after the push, nothing
+    merges without it, and `ship` stops on it by name. Here the check was a
+    build from nothing in nearly every task worktree: 33 to 123 s in the eight
+    ships timed on the fleet's fastest machine, longer on its laptops, and
+    half a gigabyte of `target/` each. It was there to save a failure its gate
+    run, and none of the thirty or so ships whose output was still on that
+    machine had been stopped by it. In the 24 hours to 2026-12-24 12:40Z five
+    gate runs, on four branches, had a tree that did not compile: it had
+    stopped none of those either.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -3227,50 +3319,7 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    if not task_changes_rust_inputs(repo):
-        print(
-            "nothing this task changes can reach the Rust build "
-            "(tools/ci_scope.py); no type-check needed"
-        )
-    elif shutil.which("cargo") is None:
-        print(
-            "no `cargo` on this shell's PATH to type-check the merged result with; "
-            "the gate's build of it is the check"
-        )
-    else:
-        print("type-checking the merged result")
-        run(
-            ("cargo", "check", "--locked"),
-            cwd=repo,
-            capture=False,
-        )
     return True
-
-
-def task_changes_rust_inputs(repo: Path) -> bool:
-    """Whether the task's changes against `main` can affect the Rust build.
-
-    Compares the two trees, as the hosted gate does: once `main` is merged
-    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
-    not detected, so a Rust file moved under `docs/` still reports the path
-    it left. Anything unreadable or empty answers yes.
-    """
-    # A sibling in tools/. Not at module level: see the note below the imports.
-    try:
-        import ci_scope
-    except ImportError:
-        return True
-
-    listed = run(
-        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
-         "origin/main", "HEAD"),
-        check=False,
-    )
-    if listed.returncode:
-        return True
-    return ci_scope.requires_rust_gate(
-        [path for path in (listed.stdout or "").split("\0") if path]
-    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
@@ -3485,12 +3534,14 @@ def merge_author_email() -> str:
     on every commit `main` gained (6,800 of them). The account's own noreply
     address, `<number>+<login>@users.noreply.github.com`, credits the same
     account and says nothing else. "" when GitHub cannot be asked who is
-    signed in; the merge then goes ahead as it always did.
+    signed in; the merge then goes ahead as it always did. Asked through
+    GraphQL, as the merge is, which has an hourly limit of its own.
     """
     global _MERGE_AUTHOR_EMAIL
     if _MERGE_AUTHOR_EMAIL is None:
         asked = subprocess.run(
-            ("gh", "api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'),
+            ("gh", "api", "graphql", "-f", "query={viewer{databaseId login}}", "--jq",
+             '.data.viewer | "\\(.databaseId)+\\(.login)@users.noreply.github.com"'),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
         )
         answer = asked.stdout.strip() if asked.returncode == 0 else ""
@@ -3530,7 +3581,7 @@ def squash_merge_with_author(number: int, local_head: str,
     if not email:
         return None
     node = subprocess.run(
-        ("gh", "api", f"repos/{REPOSITORY}/pulls/{number}", "--jq", ".node_id"),
+        ("gh", "pr", "view", str(number), "--repo", REPOSITORY, "--json", "id", "--jq", ".id"),
         text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
     )
     if node.returncode or not node.stdout.strip():
@@ -3614,7 +3665,7 @@ def ship_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to ship a task")
-    run(("gh", "auth", "status"), cwd=root)
+    require_sign_in(root)
     branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     if not BRANCH_RE.fullmatch(branch):
         raise CommandError("ship must run from this task's conforming agent branch")
@@ -3629,11 +3680,6 @@ def ship_task(args: argparse.Namespace) -> int:
         check=False,
     ).returncode == 0:
         raise CommandError("the task has no file changes relative to main")
-
-    pr = current_pr(root)
-    errors = ship_errors(root, pr, branch)
-    if errors:
-        raise CommandError("; ".join(errors))
 
     budget = max(1.0, args.timeout_seconds)
     deadline = time.monotonic() + budget
@@ -3662,6 +3708,11 @@ def ship_task(args: argparse.Namespace) -> int:
             time.sleep(LIMIT_WAIT_SECONDS)
             # Time in which nothing could be seen is not time the checks took.
             deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
+
+    pr = look()
+    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
+    if errors:
+        raise CommandError("; ".join(errors))
 
     def rest(names: List[str]) -> None:
         """Leave the checks being waited for alone until the next look."""
@@ -4510,7 +4561,7 @@ def start_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to publish the draft claim")
-    run(("gh", "auth", "status"), cwd=root)
+    require_sign_in(root)
 
     configured_machine = git(root, "config", "--get", "civvis.machine", check=False)
     machine = args.machine or configured_machine

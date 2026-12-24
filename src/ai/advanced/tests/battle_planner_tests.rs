@@ -3793,7 +3793,7 @@ fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
 }
 
 /// ★★★★ A THOUSAND FAITH THAT NOTHING CAN SPEND. A seat with no religion and
-/// a bank of 900 Faith, forty percent of the way to a Scientist: the shipped
+/// a bank of 800 Faith, forty percent of the way to a Scientist: the shipped
 /// gate buys only a person 85% earned, so the Faith sits; with
 /// `idle_faith_patronage` the Faith buys the Scientist outright. Gold keeps
 /// its gate, a founder keeps its Faith, and a bank under 600 is not idle.
@@ -3825,7 +3825,9 @@ fn idle_faith_buys_a_great_person_outright_only_for_a_seat_with_no_religion() {
         .insert("scientist".to_string(), cost * 0.4);
     game.players[0].religion = None;
     game.players[0].gold = 0.0;
-    game.players[0].faith = 900.0;
+    // Enough for this Scientist and the reserve, and for nobody else: a person
+    // nobody has points toward costs 750 Faith, and 850 with the reserve.
+    game.players[0].faith = 800.0;
     let claimed = |game: &Game| {
         game.players[0]
             .gp_claimed
@@ -3841,14 +3843,14 @@ fn idle_faith_buys_a_great_person_outright_only_for_a_seat_with_no_religion() {
         0,
         "the shipped gate leaves a 40% race alone"
     );
-    assert_eq!(stock.players[0].faith, 900.0);
+    assert_eq!(stock.players[0].faith, 800.0);
 
     let mut ai = AdvancedAi::new();
     ai.enable_idle_faith_patronage();
     let mut idle = game.clone();
     ai.advanced_great_people(&mut idle, 0, GrandStrategy::Expansion);
     assert_eq!(claimed(&idle), 1, "idle Faith buys the Scientist");
-    assert!(idle.players[0].faith < 900.0, "…with Faith");
+    assert!(idle.players[0].faith < 800.0, "…with Faith");
 
     // A founder's Faith is not idle.
     let mut founder = game.clone();
@@ -7308,10 +7310,8 @@ fn camp_tile_buyout_is_a_registered_reversible_opt_in() {
     assert!(!ai.camp_tile_buyout);
 }
 
-/// Ground under an outpost no soldier of ours can walk into is a hole in the
-/// border with a deed attached. Civilization VI disperses an outpost on entry
-/// (`Improvements.xml`: `RemoveOnEntry="true"`), so reach is the whole
-/// question.
+/// The gene asks for a soldier within reach. A purchase removes the outpost
+/// without one, so this pins the gene's own caution, not a rule of the game.
 #[test]
 fn an_outpost_no_soldier_can_reach_is_not_bought() {
     let (mut game, city, target, _) = capital_beside_an_outpost();
@@ -7438,9 +7438,8 @@ fn the_spender_buys_the_outposts_ground_only_with_the_gene_on() {
         "the outpost's hex is annexed"
     );
     assert!(
-        on_game.barb_camps.contains_key(&target),
-        "and the outpost is still standing on it: Civilization VI disperses \
-         a camp on entry, never because the deed changed hands"
+        !on_game.barb_camps.contains_key(&target),
+        "and the outpost goes with the purchase, as in 9 of 9 live ones"
     );
 }
 

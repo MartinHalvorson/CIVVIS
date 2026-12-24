@@ -13025,11 +13025,20 @@ end
 local RIVER_W, RIVER_NW, RIVER_NE = 1, 2, 4;
 local RIVER_E, RIVER_SE, RIVER_SW = 8, 16, 32;
 
-local function riverMask(plot)
+-- ★★★★ CLIFFS ARE HELD THE SAME WAY, and are read by the same function with
+-- `edge = "Cliff"`: `IsWOfCliff`, `IsNWOfCliff` and `IsNEOfCliff` are what the
+-- shipped PlotToolTip reads for its "Cliff" line. No unit embarks or lands across
+-- one, except at a city on the hill. They were never exported, so the board
+-- planned those steps and the host walked the unit round: in 56 logged seats of
+-- 2026-12-22 a step between water and a Hills tile went another way 783 times
+-- in 1,819, and between water and flat ground 164 times in 3,353.
+local function riverMask(plot, edge)
+	edge = edge or "River";
+	local isW, isNW, isNE = "IsWOf" .. edge, "IsNWOf" .. edge, "IsNEOf" .. edge;
 	local mask = 0;
-	if try(function() return plot:IsWOfRiver(); end, false) then mask = mask + RIVER_W; end
-	if try(function() return plot:IsNWOfRiver(); end, false) then mask = mask + RIVER_NW; end
-	if try(function() return plot:IsNEOfRiver(); end, false) then mask = mask + RIVER_NE; end
+	if try(function() return plot[isW](plot); end, false) then mask = mask + RIVER_W; end
+	if try(function() return plot[isNW](plot); end, false) then mask = mask + RIVER_NW; end
+	if try(function() return plot[isNE](plot); end, false) then mask = mask + RIVER_NE; end
 	-- The engine stores the other three edges on the neighbouring plot. Querying
 	-- those flags reveals no hidden terrain: all three segments are visibly on
 	-- this revealed plot. Without them a boundary tile can report `ri=true` and
@@ -13044,13 +13053,13 @@ local function riverMask(plot)
 	local northeast = try(function()
 		return Map.GetAdjacentPlot(x, y, DirectionTypes.DIRECTION_NORTHEAST);
 	end);
-	if west ~= nil and try(function() return west:IsWOfRiver(); end, false) then
+	if west ~= nil and try(function() return west[isW](west); end, false) then
 		mask = mask + RIVER_E;
 	end
-	if northwest ~= nil and try(function() return northwest:IsNWOfRiver(); end, false) then
+	if northwest ~= nil and try(function() return northwest[isNW](northwest); end, false) then
 		mask = mask + RIVER_SE;
 	end
-	if northeast ~= nil and try(function() return northeast:IsNEOfRiver(); end, false) then
+	if northeast ~= nil and try(function() return northeast[isNE](northeast); end, false) then
 		mask = mask + RIVER_SW;
 	end
 	return mask;
@@ -13703,6 +13712,11 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- 2 = NW, 4 = NE. See `riverMask` above for why the other
 						-- three edges do not need sending.
 						rv = riverMask(plot),
+						-- The same six edges for cliffs; absent where the plot has none.
+						cf = (function()
+							local mask = riverMask(plot, "Cliff");
+							if mask ~= 0 then return mask; end
+						end)(),
 						-- Whether ANY of the six edges carries a river, which is not
 						-- derivable from `rv` alone: a river running only along this
 						-- plot's E, SE or SW edge is recorded on the NEIGHBOUR's
@@ -27298,7 +27312,12 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 		local function activationReachable(x, y)
 			return CivvisGreatPersonReachable(unit, x, y);
 		end
-		for _, idx in ipairs(plots) do
+		-- One path search a plot, nearest first, and none past the first that can be
+		-- reached. A Great General may be used almost anywhere: asked for all of its
+		-- plots, the host searched 3,101 paths and stood still for 14 s, twice in one
+		-- turn (single-20261224T124449Z seat 1 t139; AStar_APP.log).
+		local near = {};
+		for order, idx in ipairs(plots) do
 			local plot = try(function() return Map.GetPlotByIndex(idx); end, nil);
 			if plot ~= nil and ux ~= nil then
 				local rank = 1;
@@ -27316,16 +27335,23 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 						and CivvisComandante.usefulAt(comandanteTargets,
 							plot:GetX(), plot:GetY()) then
 					local px, py = plot:GetX(), plot:GetY();
-					if activationReachable(px, py) ~= false then
-						local d = try(function()
-							return Map.GetPlotDistance(ux, uy, px, py);
-						end, 9999);
-						if bestRank == nil or rank < bestRank
-								or (rank == bestRank and d < bestD) then
-							bestX, bestY, bestD, bestRank = px, py, d, rank;
-						end
-					end
+					local d = try(function()
+						return Map.GetPlotDistance(ux, uy, px, py);
+					end, 9999);
+					near[#near + 1] = { x = px, y = py, d = d, rank = rank, order = order };
 				end
+			end
+		end
+		table.sort(near, function(a, b)
+			if a.rank ~= b.rank then return a.rank < b.rank; end
+			if a.d ~= b.d then return a.d < b.d; end
+			return a.order < b.order;
+		end);
+		-- With this many nearer ones out of reach, it waits where it is.
+		for i = 1, math.min(#near, 60) do
+			if activationReachable(near[i].x, near[i].y) ~= false then
+				bestX, bestY, bestD, bestRank = near[i].x, near[i].y, near[i].d, near[i].rank;
+				break;
 			end
 		end
 		if bestX ~= nil then
@@ -32615,10 +32641,6 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.firstOrder(subject);
 				CivvisQueue.pending[subject].paced_first = true;
 				firstRun[subject] = { activates = row.verb == "ACTIVATE_GREAT_PERSON" };
-				if foundRetry[subject] ~= nil and tostring(row.verb or "") == "MOVE_TO" then
-					CivvisQueue.push(subject, foundRetry[subject], nil);
-					foundRetry[subject] = nil;
-				end
 			else
 				local dispatchIndex = index;
 				local bypass;
@@ -32659,12 +32681,23 @@ local function applyOrders(player, pid, turn, rows)
 						} or nil;
 						CivvisQueue.watch(subject, firstRun[subject].expect, origin, row.verb);
 					end
-					if queueOn and ok and foundRetry[subject] ~= nil
-							and tostring(row.verb or "") == "MOVE_TO" then
-						CivvisQueue.push(subject, foundRetry[subject], firstRun[subject].expect);
-						foundRetry[subject] = nil;
-					end
 				end
+			end
+		end
+	end
+	-- The refused founds go behind their settlers' walks, however the walk was
+	-- sent: at once, or itself queued behind an EXIT_FORMATION, a tile that has
+	-- to empty or a war request. Only a walk sent at once used to take its found
+	-- along; the others lost it without a word, and the city came a turn or more
+	-- late (`order_failed` FOUND_CITY `no_city` with no refusal beside it).
+	if queueOn then
+		for _, row in ipairs(rows) do
+			local subject = tonumber(row.subject);
+			local found = tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "MOVE_TO"
+				and subject ~= nil and foundRetry[subject] or nil;
+			if found ~= nil and firstRun[subject] and not firstRefused[subject] then
+				CivvisQueue.push(subject, found, firstRun[subject].expect);
+				foundRetry[subject] = nil;
 			end
 		end
 	end
