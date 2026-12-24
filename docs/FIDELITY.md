@@ -2351,6 +2351,32 @@ Read against the shipped rows on 2026-11-09.
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
 
+## What a city's religion exerts each turn (2026-12-24)
+
+The Holy City row above (2026-11-09) was read from the table alone. The host's own
+pressure rows show two things it does not say. Read from 342 logs, all at Online
+speed, 188 of which had the case: a city with exactly one city of our religion in
+range and no Trade Route of ours, one turn against the next.
+
+| The one source | Host adds | Cases | CIVVIS had |
+|---|---:|---:|---:|
+| City | 2 | 6,485 of 7,257 | 1 |
+| City with a Holy Site | 4 | 435 of 554 | 2 |
+| Holy City, no Holy Site | 8 | 7,424 of 7,826 | 4 |
+| Holy City with a Holy Site | 8 | 10,140 of 11,634 | 8 |
+| Trade Route, to its destination | 1 | 323 of 344 | 1 |
+| Trade Route, back to its origin | 0.5 | 156 of 177 | 0.5 |
+
+- **A Holy City's 4 takes the place of its Holy Site's 2.** We multiplied them.
+- **Passive pressure follows the game speed.** The row is 1 a turn
+  (`RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE`) and an Online turn adds 2. What a
+  Trade Route carries does not follow it.
+
+The other cases are mostly a second city of the religion that we could not see
+(10 is 8 and 2, 4 is 2 and 2), an established Moksha (16), and a Missionary's
+spread on the same turn. Only Online was measured. The other speeds divide by the
+same cost percentage, which keeps the shipped 1 at Standard.
+
 ## Closed: what a spread and a theological kill do to a city
 
 Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the
