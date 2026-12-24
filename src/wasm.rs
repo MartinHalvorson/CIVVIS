@@ -57,9 +57,10 @@ thread_local! {
     /// Multiple player turns share one game turn at Blitz and slower, so
     /// `(seed, turn, finished)` no longer identifies every paint boundary.
     static FRAME_SEQUENCE: Cell<u64> = const { Cell::new(0) };
-    /// The reasoning the answer being made carries, already written out: like
-    /// [`WHOLE_MAP`], text that takes a placeholder's place ([`sized_json`]).
-    static REASONING: Cell<Option<Vec<u8>>> = const { Cell::new(None) };
+    /// Parts of the answer being made that are already written out, by their
+    /// key in it: like [`WHOLE_MAP`], text that takes a placeholder's place
+    /// ([`sized_json`]).
+    static PARTS: Cell<Vec<(&'static str, Vec<u8>)>> = const { Cell::new(Vec::new()) };
     /// The browser has one viewer and one map baseline. Keep just the compact
     /// per-tile marks here rather than sending its immutable terrain back over
     /// the worker boundary on every rendered turn.
@@ -68,10 +69,10 @@ thread_local! {
     /// Where the tiles behind those marks stand, when they are a seat's: its
     /// list grows as it explores, and is patched by place.
     static BROWSER_TILE_PLACES: Cell<Vec<crate::Pos>> = const { Cell::new(Vec::new()) };
-    /// The whole map the answer being made carries, already written out. The
+    /// The tiles the answer being made carries, already written out. The
     /// route leaves a placeholder in the document and [`civvis_request`] puts
     /// the text in its place.
-    static WHOLE_MAP: Cell<Option<crate::obs::WholeMapText>> = const { Cell::new(None) };
+    static WHOLE_MAP: Cell<Option<crate::obs::TileText>> = const { Cell::new(None) };
     /// How many lists of tiles the page has been sent. A played world's page
     /// says which of them it holds by this number ([`state_for_page`]): one
     /// turn's many answers share a frame.
@@ -218,6 +219,15 @@ fn advance_one_frame(session: &mut Session, held: SpectatorFrame) -> u64 {
     budget
 }
 
+/// Answer with `text` where the document being made holds nothing under `key`.
+fn write_out(key: &'static str, text: Vec<u8>) {
+    PARTS.with(|held| {
+        let mut parts = held.take();
+        parts.push((key, text));
+        held.set(parts);
+    });
+}
+
 /// The fields [`decorate`](super::decorate) adds from `Shared`'s atomics.
 fn decorate_browser(o: &mut Value) {
     o["pace"] = json!(PACE.with(Cell::get));
@@ -308,48 +318,30 @@ fn deliver_browser_tiles(
     // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
     // without cloning a single `Vec<u64>`.
     if let Some(mut marked) = marked {
+        for (key, text) in marked.take_parts() {
+            write_out(key, text);
+        }
         let Some(Value::Object(map)) = state.get_mut("map") else {
             return;
         };
-        let Some(Value::Array(_)) = map.remove("tiles") else {
+        let Some(text) = marked.take_text() else {
             return;
         };
-        if let Some(text) = marked.take_text() {
-            map.insert("tiles".to_string(), Value::Null);
-            WHOLE_MAP.with(|held| held.set(Some(text)));
-            BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
-            return;
+        map.remove("tiles");
+        map.insert(text.key().to_string(), Value::Null);
+        if text.key() == "tiles_changed" {
+            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
+            if let Some(added) = marked.take_added() {
+                // The page puts its own tiles round the new ones, then writes
+                // in every tile that came. It checks that it holds as many as
+                // this says.
+                let known = marked.take_held().map_or(0, |held| held.len());
+                map.insert("tiles_known".to_string(), json!(known));
+                map.insert("tiles_added".to_string(), json!(added));
+            }
         }
-        let held = marked.take_held();
-        let known = held.as_ref().map_or(0, Vec::len);
-        let prior = held.filter(|prior| prior.len() == marked.marks.len());
-        let len = marked.marks.len();
+        WHOLE_MAP.with(|held| held.set(Some(text)));
         BROWSER_TILE_PLACES.set(std::mem::take(&mut marked.places));
-        if let Some(added) = marked.take_added() {
-            // The page puts its own tiles round the new ones, then writes in
-            // every tile below. It checks that it holds as many as this says.
-            let built = marked.take_built();
-            let changed = built.into_iter().map(|(at, tile)| json!([at, tile]));
-            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
-            map.insert("tiles_known".to_string(), json!(known));
-            map.insert("tiles_added".to_string(), json!(added));
-            map.insert("tiles_changed".to_string(), changed.collect());
-        } else if let Some(prior) = prior {
-            let mut changed = Vec::new();
-            for at in 0..len {
-                if prior[at] != marked.marks[at] {
-                    changed.push(json!([at, marked.take(at)]));
-                }
-            }
-            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
-            map.insert("tiles_changed".to_string(), Value::Array(changed));
-        } else {
-            let mut full = Vec::with_capacity(len);
-            for at in 0..len {
-                full.push(marked.take(at));
-            }
-            map.insert("tiles".to_string(), Value::Array(full));
-        }
         BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
         return;
     }
@@ -482,7 +474,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             if let Some(cursor) = query_value(target, "think") {
                 let text = session.reasoning_text(cursor.parse::<u64>().unwrap_or(0));
                 o["ai_reasoning"] = Value::Null;
-                REASONING.with(|held| held.set(Some(text)));
+                write_out("ai_reasoning", text);
             }
             decorate_browser(&mut o);
             // What the frame in this answer costs on the wall clock; the shim
@@ -815,14 +807,14 @@ fn sized(bytes: Vec<u8>) -> *mut u8 {
 /// Serialise `value` directly after a 4-byte length prefix so large frame
 /// documents never allocate a second copy in linear memory.
 ///
-/// `whole_map` is what `map.tiles` holds when the route wrote it out itself.
+/// `whole_map` is the tiles its `map` holds when the route wrote them out itself.
 fn sized_json(
     value: &Value,
-    whole_map: Option<&crate::obs::WholeMapText>,
+    whole_map: Option<&crate::obs::TileText>,
     hint: usize,
     record_state_len: bool,
 ) -> *mut u8 {
-    let reasoning = REASONING.with(Cell::take);
+    let parts = PARTS.with(Cell::take);
     let want = hint.max(4096) + whole_map.map_or(0, |text| text.len());
     let slot_free = RESPONSE_OUT.with(Cell::get).is_none();
     let mut out = if slot_free {
@@ -836,7 +828,7 @@ fn sized_json(
         Vec::with_capacity(want)
     };
     out.extend_from_slice(&[0u8; 4]);
-    let written = crate::obs::write_document(&mut out, value, whole_map, reasoning.as_deref());
+    let written = crate::obs::write_document(&mut out, value, whole_map, &parts);
     if let Err(error) = written {
         out.truncate(4);
         let fallback = format!("{{\"error\":\"cannot serialise the answer: {error}\"}}");

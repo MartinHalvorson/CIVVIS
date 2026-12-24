@@ -22,8 +22,8 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
     let source = include_str!("../obs.rs");
     for assignment in [
         "observation[\"map\"][\"tiles\"] = Value::Array(tiles);",
-        "observation[\"units\"] = Value::Array(units);",
-        "observation[\"cities\"] = Value::Array(cities);",
+        "observation[\"units\"] = units.answer(\"units\");",
+        "observation[\"cities\"] = cities.answer(\"cities\");",
         "observation[\"visible\"] = visible;",
         "observation[\"turn_visible\"] = if",
     ] {
@@ -2788,6 +2788,16 @@ fn world_politics_is_silent_on_a_battlefield() {
     assert_eq!(politics["attitudes"]["rows"], json!([]));
 }
 
+/// What a page is sent of its tiles, and the key it comes under.
+fn sent_tiles(frame: &mut FrameTileMarks) -> (&'static str, Value) {
+    let tiles = frame.take_text().expect("the tiles came as text");
+    let document = json!({"map": {tiles.key(): null}});
+    let mut out = Vec::new();
+    write_document(&mut out, &document, Some(&tiles), &[]).unwrap();
+    let mut document: Value = serde_json::from_slice(&out).expect("the text is JSON");
+    (tiles.key(), document["map"][tiles.key()].take())
+}
+
 /// A frame that marks its tiles builds, for every tile it sends, the very tile
 /// the document carries; it builds every tile for a page that holds none, and
 /// only the tiles whose mark moved for a page that holds a frame. The rest of
@@ -2811,7 +2821,6 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     }
     let observers: [fn(&Game, usize) -> Value; 2] =
         [observation_spectator, observation_player_view];
-    let mut whole_maps = 0;
     for observe in observers {
         let plain = observe(&game, 0);
         let tiles = plain["map"]["tiles"].as_array().expect("tiles").clone();
@@ -2828,21 +2837,31 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         expected["map"]["tiles"] = json!([]);
         assert_eq!(document, expected, "the rest of the document is unchanged");
 
-        // Asked for as text, a spectator's whole map is the same bytes the
-        // tree would have written. A seated view's is still built as tiles.
+        // Written out for the page, the whole map is the same bytes the tree
+        // would have written, where the document holds nothing. The other lists
+        // are read by `a_page_is_sent_all_but_what_no_page_reads`.
         let (mut document, marked) =
             with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
         assert_eq!(marked.marks, marks);
-        if let Some(text) = marked.take_text() {
-            document["map"]["tiles"] = Value::Null;
-            let mut out = Vec::new();
-            write_document(&mut out, &document, Some(&text), None).unwrap();
-            assert_eq!(out, serde_json::to_vec(&plain).unwrap());
-            whole_maps += 1;
-        } else {
-            assert_eq!(&marked.take(5), &tiles[5]);
+        let text = marked.take_text().expect("text");
+        assert_eq!(text.key(), "tiles");
+        document["map"]["tiles"] = Value::Null;
+        let mut expected = plain.clone();
+        let parts = marked.take_parts();
+        for (key, _) in &parts {
+            assert_eq!(document[*key], Value::Null, "{key} is not built twice");
         }
+        let parts: Vec<_> = parts
+            .into_iter()
+            .map(|(key, _)| (key, serde_json::to_vec(&plain[key]).unwrap()))
+            .collect();
+        let mut out = Vec::new();
+        write_document(&mut out, &document, Some(&text), &parts).unwrap();
+        assert_eq!(out, serde_json::to_vec(&expected).unwrap());
+        // A tile that is missing from a frame shows.
+        expected["map"]["tiles"][5] = Value::Null;
+        assert_ne!(out, serde_json::to_vec(&expected).unwrap());
 
         // Holding the same marks but two: only those two are built, and
         // nothing about an unchanged tile moves its mark.
@@ -2852,8 +2871,16 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         let (_, marked) =
             with_whole_map_as_text(Some(held), Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
-        assert!(marked.take_text().is_none(), "a patch is made of tiles");
         assert_eq!(marked.marks, marks);
+        let changed = json!([[3, tiles[3]], [9, tiles[9]]]);
+        assert_eq!(sent_tiles(&mut marked), ("tiles_changed", changed));
+        // The same for a reader that is handed trees.
+        let mut held = marks.clone();
+        held[3] ^= 1;
+        held[9] ^= 1;
+        let (_, marked) = with_tile_marks(Some(held), || observe(&game, 0));
+        let mut marked = marked.expect("marked");
+        assert!(marked.take_text().is_none(), "only the page reads text");
         for (at, tile) in tiles.iter().enumerate() {
             let built = marked.take(at);
             if at == 3 || at == 9 {
@@ -2868,8 +2895,6 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         let mut marked = marked.expect("marked");
         assert_eq!(&marked.take(0), &tiles[0]);
     }
-
-    assert_eq!(whole_maps, 1, "the spectator's map came as text");
 
     // A tile that changes marks apart.
     let (_, before) = with_tile_marks(None, || observation_spectator(&game, 0));
@@ -3346,7 +3371,9 @@ fn a_seat_that_finds_land_is_sent_only_what_is_new_or_changed() {
         let now = whole(&game);
         let mut answer = ask(&game, Some(marks.clone()), places.clone());
         let added = answer.take_added().expect("the list grew");
-        let built = answer.take_built();
+        let (key, built) = sent_tiles(&mut answer);
+        assert_eq!(key, "tiles_changed");
+        let built = built.as_array().unwrap();
         assert_eq!(added.len(), now.len() - page.len());
         assert!(!added.is_empty() && built.len() > added.len());
         assert!(built.len() < now.len(), "{} of {}", built.len(), now.len());
@@ -3358,8 +3385,8 @@ fn a_seat_that_finds_land_is_sent_only_what_is_new_or_changed() {
                 false => held.next().unwrap(),
             })
             .collect();
-        for (at, tile) in built {
-            next[at] = tile;
+        for entry in built {
+            next[entry[0].as_u64().unwrap() as usize] = entry[1].clone();
         }
         assert_eq!(next, now);
         (page, marks, places) = (next, answer.marks.clone(), answer.places.clone());
@@ -3378,7 +3405,7 @@ fn a_seat_that_finds_land_is_sent_only_what_is_new_or_changed() {
     assert_eq!(tiles_added(&fewer, fewer.len(), &places), None);
     let mut answer = ask(&game, Some(marks[1..].to_vec()), Vec::new());
     assert_eq!(answer.take_added(), None);
-    assert_eq!(answer.take_built().len(), page.len());
+    assert_eq!(sent_tiles(&mut answer), ("tiles", json!(page)));
 }
 
 #[test]

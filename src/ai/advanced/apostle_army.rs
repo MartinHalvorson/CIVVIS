@@ -44,6 +44,12 @@
 //! by turn 125 (z 6.0 and 6.4 on two sets of maps) with wins level (414 to
 //! 418).
 //!
+//! A rival unit inside its own City Center is no prey: neither the host nor
+//! the engine lets an Apostle attack it there. The hunt used to pick it all
+//! the same, and the refused attack ended the turn. In 24 simulated Deity
+//! games Apostles with charges to spend stood that way for 13% of their turns
+//! after turn 80, up to 38 in a row, beside a city they had come to convert.
+//!
 //! The first [`ARMY_CEILING`] Apostles and [`SCOUT_CEILING`] Missionaries are
 //! kept; later ones spend the charge as before. A city of ours that needs
 //! religious support within [`LOCAL_EMERGENCY`] tiles releases the charge.
@@ -509,7 +515,8 @@ impl AdvancedAi {
     }
 
     /// The rival religious unit this hunter goes for: visible, of another
-    /// faith, within `radius`, outside hostile land and one it beats.
+    /// faith, within `radius`, outside hostile land, in the open and one it
+    /// beats.
     /// The weakest of those in this turn's reach, else the nearest. A home
     /// guard takes only prey on home ground.
     fn army_prey(
@@ -532,6 +539,7 @@ impl AdvancedAi {
                     && g.wdist(hunter.pos, other.pos) <= radius
                     && !Self::hostile_land(g, pid, other.pos)
                     && (!home_only || Self::home_ground(g, pid, other.pos))
+                    && Self::prey_is_in_the_open(g, uid, other.pos)
                     && self.battlefront_unit_visible(g, pid, other.id)
                     && self.theology_fight_is_winnable(g, uid, other.pos)
             })
@@ -540,6 +548,18 @@ impl AdvancedAi {
                 (distance.max(HUNT_REACH), other.hp, distance, other.id)
             })
             .map(|other| other.pos)
+    }
+
+    /// Whether `uid` could fight a unit at `at`: never in another player's
+    /// City Center, which it cannot enter, and beside it only on a plot it can
+    /// enter now ([`Game::theological_target_open`]).
+    fn prey_is_in_the_open(g: &Game, uid: u32, at: Pos) -> bool {
+        let hunter = &g.units[&uid];
+        if g.wdist(hunter.pos, at) <= 1 {
+            return g.theological_target_open(uid, at);
+        }
+        g.city_at(at)
+            .is_none_or(|city| g.cities[&city].owner == hunter.owner)
     }
 
     /// Where an army Apostle stands with no prey in sight: beside the nearest

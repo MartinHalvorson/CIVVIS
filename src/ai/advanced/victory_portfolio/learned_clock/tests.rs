@@ -353,8 +353,9 @@ impl Own {
 /// one thing set, by the fit of the engine's own games where that reads it
 /// closest; otherwise by the fit that reads the setup, as far as each thing
 /// set is carried and as many at once as games played so read closer: on
-/// every road, or, with more at once at the stock table, on the roads the
-/// forecaster has a clock for. Never on a mirror, where none was recorded.
+/// every road, or, with more at once, on the roads the forecaster has a
+/// clock for; at another table as many as games played there bore out.
+/// Never on a mirror, where none was recorded.
 #[test]
 fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
     let record = record();
@@ -375,6 +376,24 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             .expect("how many at once where the forecaster has a clock")
             .max(SET_UP_TOGETHER as u64)
     );
+    // At another table: the counts of the games played there, and never more
+    // than at the stock table.
+    assert_eq!(
+        SET_UP_TOGETHER_ELSEWHERE as u64,
+        readers["together_elsewhere"]
+            .as_u64()
+            .expect("how many at once at another table")
+            .max(1)
+    );
+    assert_eq!(
+        SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED as u64,
+        readers["together_elsewhere_where_priced"]
+            .as_u64()
+            .expect("how many at once at another table where the forecaster has a clock")
+            .max(SET_UP_TOGETHER_ELSEWHERE as u64)
+    );
+    assert!(SET_UP_TOGETHER_ELSEWHERE <= SET_UP_TOGETHER);
+    assert!(SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED <= SET_UP_TOGETHER_WHERE_PRICED);
     assert_eq!(
         OWN_SETUPS_AT_EVERY_TABLE,
         readers["every_table"]
@@ -402,7 +421,7 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             let at_once = if stock {
                 SET_UP_TOGETHER_WHERE_PRICED
             } else {
-                SET_UP_TOGETHER
+                SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED
             };
             (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
                 .then_some(Fit::SetUp)
@@ -529,6 +548,7 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
         (1, 250, 1, false),
         (0, 400, 1, false),
         (2, 400, 1, false),
+        (2, 400, 2, false),
         (2, 400, 2, true),
     ] {
         let mut set = Vec::new();
@@ -557,11 +577,15 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             ..GameOptions::new(4, size.width, size.height, 914_356_900, limit, 0)
         });
         assert_eq!(own_settings(&elsewhere), Some(set.clone()));
-        // More at once than read closer on every road is read at the stock
-        // table alone: none was played with so many anywhere else.
+        // As many at once as games played at other tables bore out.
         assert_eq!(
             fitted_for(&elsewhere),
             OWN_SETUPS_AT_EVERY_TABLE && wanted(&set, false).is_some(),
+            "four majors at King from era {era} to turn {limit}"
+        );
+        assert_eq!(
+            only_where_priced(&elsewhere),
+            set.len() > SET_UP_TOGETHER_ELSEWHERE,
             "four majors at King from era {era} to turn {limit}"
         );
     }

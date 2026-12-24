@@ -1,7 +1,11 @@
 use super::*;
 
 fn power_game() -> (Game, u32) {
-    let mut game = Game::new_full(1, 30, 20, 880_144, 120, 0, false);
+    power_game_beside(0)
+}
+
+fn power_game_beside(city_states: usize) -> (Game, u32) {
+    let mut game = Game::new_full(1, 30, 20, 880_144, 120, city_states, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -232,6 +236,218 @@ fn the_empire_burns_each_fuel_once_rounded_up_to_whole_units() {
         assert_eq!(game.city_power_supply(&game.cities[&city]), demand);
         assert!(game.city_is_powered(&game.cities[&city]));
     }
+}
+
+/// A second city of ours `steps` from the first, on open land.
+fn second_city(game: &mut Game, first: u32, steps: std::ops::RangeInclusive<i32>) -> u32 {
+    let from = game.cities[&first].pos;
+    let at = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&at| {
+            steps.contains(&game.wdist(from, at))
+                && game.rules.is_passable(&game.map.tiles[&at])
+                && !game.rules.is_water(&game.map.tiles[&at])
+        })
+        .min()
+        .unwrap();
+    game.found_city_for(0, at, Some("Second Grid".to_string()))
+}
+
+/// A Campus with a Research Lab: 3 Power.
+fn lacks_three_power(game: &mut Game, city: u32) {
+    install_test_district(game, city, "campus");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("research_lab"));
+    assert_eq!(game.city_power_demand(&game.cities[&city]), 3.0);
+}
+
+#[test]
+fn a_unit_of_fuel_is_shared_only_where_its_plant_reaches() {
+    // Two cities, each with a coal plant of its own. Close by they round up
+    // once, and out of each other's reach each rounds up alone.
+    let burnt = |apart: bool| {
+        let (mut game, first) = power_game();
+        let steps = if apart { 12..=14 } else { 4..=5 };
+        let second = second_city(&mut game, first, steps);
+        for city in [first, second] {
+            install_power_plant(&mut game, city, "coal_power_plant");
+        }
+        for city in [first, second] {
+            lacks_three_power(&mut game, city);
+            install_test_district(&mut game, city, "entertainment_complex");
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .buildings
+                .push(crate::name!("stadium"));
+        }
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("coal"), 10.0);
+        game.process_power(0);
+        for city in [first, second] {
+            assert!(game.city_is_powered(&game.cities[&city]));
+        }
+        let lacking: Vec<f64> = [first, second]
+            .iter()
+            .map(|city| game.city_power_demand(&game.cities[city]))
+            .collect();
+        (lacking, game.players[0].power_fuel_consumed["coal"])
+    };
+    let (together, apart) = (burnt(false), burnt(true));
+    assert_eq!(together.0, apart.0);
+    let one_grid = (together.0.iter().sum::<f64>() / 4.0).ceil();
+    let two_grids: f64 = apart.0.iter().map(|power| (power / 4.0).ceil()).sum();
+    assert!(one_grid < two_grids);
+    assert_eq!((together.1, apart.1), (one_grid, two_grids));
+}
+
+/// Burn `coal` for the empire and read what each of `cities` was given.
+fn given(game: &mut Game, coal: f64, cities: &[u32]) -> Vec<f64> {
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), coal);
+    game.process_power(0);
+    cities
+        .iter()
+        .map(|city| game.city_power_supply(&game.cities[city]))
+        .collect()
+}
+
+/// civvis-t12-20261222T121758Z turns 196 to 212 and 173 more turns short of
+/// coal: a plant serves its own city, then the others in city order.
+#[test]
+fn a_short_plant_serves_its_own_city_and_then_in_city_order() {
+    let (mut game, first) = power_game();
+    let second = second_city(&mut game, first, 4..=5);
+    install_power_plant(&mut game, second, "coal_power_plant");
+    for city in [first, second] {
+        lacks_three_power(&mut game, city);
+    }
+    // The second city has the plant. One Power of its unit is left over.
+    assert_eq!(given(&mut game, 1.0, &[first, second]), [1.0, 3.0]);
+    assert_eq!(given(&mut game, 2.0, &[first, second]), [3.0, 3.0]);
+    // With a plant in each, the first city's burns first.
+    install_power_plant(&mut game, first, "coal_power_plant");
+    assert_eq!(given(&mut game, 1.0, &[first, second]), [3.0, 1.0]);
+}
+
+/// civvis-t12-20261222T123730Z-cont1 turns 191 to 201: 7 coal made 29 Power
+/// while Magnus's city drew on the plants and 28 once it did not.
+#[test]
+fn magnus_adds_power_to_a_unit_burnt_for_his_own_city() {
+    let (mut game, first) = power_game();
+    let second = second_city(&mut game, first, 4..=5);
+    install_power_plant(&mut game, first, "coal_power_plant");
+    lacks_three_power(&mut game, second);
+    install_test_district(&mut game, second, "commercial_hub");
+    let buildings = &mut game.cities.get_mut(&second).unwrap().buildings;
+    buildings.push(crate::name!("stock_exchange"));
+    assert!(game.city_power_demand(&game.cities[&second]) > 5.0);
+    let mut sits_in = |city: u32| {
+        game.turn = 10;
+        game.players[0].governor_roster.insert(
+            "magnus".to_string(),
+            GovernorState {
+                city: Some(city),
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: ["industrialist".to_string()].into_iter().collect(),
+            },
+        );
+        game.sync_governor_cities(0);
+        given(&mut game, 1.0, &[second])
+    };
+    // Beside the plant he adds nothing to what another city draws.
+    assert_eq!(sits_in(first), [4.0]);
+    assert_eq!(sits_in(second), [5.0]);
+}
+
+/// civvis-t12-20261222T183345Z turn 159: Mexico City's suzerain powered
+/// Vimayapura from plants 7 and 8 tiles off. civvis-t12-20261222T101856Z turn
+/// 163: the plant Tesla retired at powered Mtskheta at 9.
+#[test]
+fn mexico_city_and_tesla_carry_a_plants_power_three_tiles_farther() {
+    let (mut game, first) = power_game_beside(1);
+    install_power_plant(&mut game, first, "coal_power_plant");
+    let zone = game
+        .city_district_family_position(&game.cities[&first], crate::name!("industrial_zone"))
+        .unwrap();
+    let at = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&at| {
+            (7..=9).contains(&game.wdist(zone, at))
+                && game.rules.is_passable(&game.map.tiles[&at])
+                && !game.rules.is_water(&game.map.tiles[&at])
+        })
+        .min()
+        .unwrap();
+    let far = game.found_city_for(0, at, Some("Far Grid".to_string()));
+    lacks_three_power(&mut game, far);
+    assert_eq!(given(&mut game, 5.0, &[far]), [0.0]);
+    assert_eq!(game.reachable_fuel_power(&game.cities[&far]), 0.0);
+
+    let mut tesla = game.clone();
+    tesla
+        .cities
+        .get_mut(&first)
+        .unwrap()
+        .keepsakes
+        .industry_reach = 3;
+    assert_eq!(given(&mut tesla, 5.0, &[far]), [3.0]);
+    assert_eq!(tesla.players[0].power_fuel_consumed["coal"], 1.0);
+    assert_eq!(tesla.reachable_fuel_power(&tesla.cities[&far]), 16.0);
+
+    let minor = game
+        .players
+        .iter()
+        .find(|player| player.is_minor && !player.is_barbarian)
+        .expect("a city-state")
+        .id;
+    game.players[minor].civ = "Mexico City".to_string();
+    game.players[0].envoys.retain(|entry| entry.0 != minor);
+    game.players[0].envoys.push((minor, 3));
+    assert_eq!(game.suzerain_of(minor), Some(0));
+    assert_eq!(given(&mut game, 5.0, &[far]), [3.0]);
+}
+
+#[test]
+fn a_unit_of_fuel_emits_twice_as_much_on_online_speed() {
+    // The host's climate screen: 6.56 points a coal in a plant, and one Oil
+    // unit 3.92 every other turn.
+    let emitted = |speed: GameSpeed| {
+        let (mut game, city) = power_game();
+        game.game_speed = speed;
+        install_power_plant(&mut game, city, "coal_power_plant");
+        lacks_three_power(&mut game, city);
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("coal"), 1.0);
+        game.process_power(0);
+        let plant = game.players[0].co2_emissions;
+        let (mut game, city) = power_game();
+        game.game_speed = speed;
+        game.players[0]
+            .techs
+            .remove(&Name::new("advanced_power_cells"));
+        game.spawn_unit("infantry", 0, game.cities[&city].pos);
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("oil"), 1.0);
+        game.process_strategic_resources(0);
+        (plant, game.players[0].co2_emissions)
+    };
+    assert_eq!(emitted(GameSpeed::Standard), (3_280.0, 980.0));
+    assert_eq!(emitted(GameSpeed::Online), (6_560.0, 1_960.0));
 }
 
 #[test]

@@ -230,6 +230,8 @@ do
         takes(now or current, has, want, options)
     end
     seeks(ready, "MYSTICISM")
+    -- World Rankings includes the follower in slot 4. Slot 3 is the founder.
+    seeks(ready, "MYSTICISM", {unmet = 4})
     seeks(ready, "MYSTICISM", {mode = "split", seat = 1, turns = 2})
     takes(nil, ready, "MYSTICISM", {mode = "mixed", faith = true})
     seeks(ready, "MYSTICISM", {mode = "holy"})
@@ -241,7 +243,7 @@ do
     seeks(known("IDEOLOGY"), "CLASS_STRUGGLE", nil, "TOTALITARIANISM")
     for _, options in ipairs({{noFounder = true}, {noSite = true}, {temple = true}, {rocketry = true},
         {attack = true}, {larger = true},
-        {unmet = 3}, {unmet = 4}, {off = {"VICTORY_RELIGIOUS"}}, {mode = "siege"}, {mode = "moonshot"},
+        {unmet = 3}, {off = {"VICTORY_RELIGIOUS"}}, {mode = "siege"}, {mode = "moonshot"},
         {mode = "firaxis"}, {mode = "split", seat = 2}, {seat = 0}, {seat = 6}, {dvp = 19}, {shuffled = true},
         {missing = "report"}, {turns = 1}, {turns = 0}, {missing = "GetTurnsLeftOnCurrentCivic"},
         {closed = {MYSTICISM = true}}, {without = {FEUDALISM = true}}, {without = {THEOLOGY = true}}}) do

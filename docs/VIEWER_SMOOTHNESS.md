@@ -1598,6 +1598,40 @@ page nothing it could be seen to save (77.1 against 77.9 ms of work a turn at a
 quarter of this computer's speed, 6 pairs), and a panel opened late would have
 to ask for all it had missed.
 
+### Half of what a unit said was read by nobody
+
+Two hundred units a turn were 6,800 keys of a tree, 117 KB when written. Half of
+that was fourteen fields no page names (`extra_first_promotion`,
+`started_turn_in_zoc`, `host_embarked`, ...), nearly always zero: the engine
+needs them, and a unit is written whole because a save needs them too. Eleven
+fields of a city were the same, 16 KB.
+
+In a frame for the page those fields are left out (`no_page_reads` in
+`src/obs.rs`), and the units are written from the units themselves
+(`units_text`). A save, the socket's document and every other reader have all of
+them. `a_page_is_sent_all_but_what_no_page_reads` compares both documents field by
+field and holds the list of what is left out; `beta/unsent_fields_test.py` looks for
+each name of it in every script and page under `web/` and `beta/`, and runs for a
+change to a page, which the Rust suite does not.
+
+The document went from 513 to 438 KB a turn, and engine time 1.6% down again
+(8 of 8 pairs, -1.4 to -1.8), the same games.
+
+### And the other long lists
+
+Cities (90 KB), the tiles that changed (60) and the units' trails (32) were
+still trees. `src/obs/listed.rs` has a list that is either: `Listed` takes each
+entry's fields by name (`Fields::put`) and keeps them as a tree for whoever
+reads or adds to the document, or as text for the page. So a city's fields are
+named once, in `live_city`, for both. A patch's tiles are written as the first
+map's are (`TileText`), and `hand_over` passes every such text beside the marks.
+
+Engine time 3.7% down (8 of 8 pairs, -2.8 to -4.7), the same games, and the same
+document: 367 frames of three games were compared field by field with the old
+engine's, watching everybody and then one seat that kept finding land.
+
+What is still a tree is small: players (34 KB), the observed seat (11), events.
+
 ## Watching one civilization repainted the ground it could see (2026-12-22)
 
 "Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn

@@ -147,8 +147,8 @@ local function assess(player, turn)
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
     local choice = plan(s, old)
-    -- A Temple lets a founder buy Apostles. Count only the public majorities
-    -- already seen by this rival. Keep this turn's reason out of save data.
+    -- A Temple lets a founder buy Apostles. World Rankings counts every
+    -- converted civilization, but the rival must have met the founder.
     choice.needsTheology = s.enabled.holy and s.founded and s.sites > 0 and s.temples == 0
         and s.faithId ~= nil and 3 * s.faithWon >= s.majors
         and (s.mode == "holy" or not victories[s.mode]) and not s.rocketry and not s.launched
