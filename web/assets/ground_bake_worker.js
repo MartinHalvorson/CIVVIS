@@ -1,7 +1,6 @@
 "use strict";
-// Dedicated Web Worker for Stage 1 & Stage 2 off-main-thread globe ground
-// baking and mark-key computation (behind `?worker-bake=1`,
-// docs/VIEWER_SMOOTHNESS.md).
+// Paints the globe's ground beside the page (docs/VIEWER_SMOOTHNESS.md, "The
+// ground is painted in a worker, beside the page").
 //
 // Holds cell topology once per world (`initWorld`), applies incremental slim
 // tile deltas (`bakePatches`), computes incremental dirty `planetGpuMapMarkKeys`
@@ -14,6 +13,7 @@
   let sheet = null;
   let sheetCtx = null;
   let falloutGlow = null;
+  let cutout;   // see `clipsHaveHardEdges`; undefined until the first cell that is clipped
 
   function shared() {
     const api = scope.CIVVIS_GROUND_BAKE;
@@ -29,6 +29,7 @@
     sheet = null;
     sheetCtx = null;
     falloutGlow = null;
+    cutout = undefined;
   }
 
   function ensureSheet(width, height) {
@@ -117,6 +118,14 @@
       getFalloutGlow() {
         if (!falloutGlow) falloutGlow = api.createFalloutGlow((w, h) => new OffscreenCanvas(w, h));
         return falloutGlow;
+      },
+      // null where a clip will do
+      get cutout() {
+        if (cutout === undefined) {
+          cutout = new OffscreenCanvas(8, 8);
+          if (!api.clipsHaveHardEdges(cutout)) cutout = null;
+        }
+        return cutout;
       },
     };
   }
