@@ -648,11 +648,10 @@ impl AdvancedAi {
         } else {
             (exclude_radius >= 0 && !g.cities.is_empty()).then(|| {
                 let mut bits = TileBits::with_capacity(g.map.tiles.len());
+                let spacing = g.founding_spacing(min_dist);
                 for city in g.cities.values() {
-                    g.map.for_each_disk(city.pos, exclude_radius, |pos| {
-                        if let Some(index) = g.map.tiles.index_of(pos) {
-                            bits.insert(index);
-                        }
+                    g.for_each_excluded_site(&spacing, city.pos, |index| {
+                        bits.insert(index);
                     });
                 }
                 bits

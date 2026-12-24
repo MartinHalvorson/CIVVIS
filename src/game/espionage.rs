@@ -75,7 +75,7 @@ impl Game {
             }
         }
         (self.tree_effect(pid, "spy_capacity")
-            + self.civ_contextual_modifier_effect(pid, "spy_capacity")
+            + self.leader_spy_capacity(pid)
             + self.player_modifier_effect(pid, "spy_capacity")
             + self.empire_building_sum(pid, |building| {
                 building.effects.get("spy_capacity").copied().unwrap_or(0.0)
@@ -273,11 +273,24 @@ impl Game {
         self.spy_promotion_effect(spy, &format!("mission_level_{kind}")) as i64
     }
 
-    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
+    /// The Eurekas a Spy of `owner` can take from `target`: technologies the
+    /// target has and the owner has neither learned nor boosted. The host
+    /// refuses the mission without one ("No Tech Boost to steal").
+    fn stealable_tech_boosts(
+        &self,
+        owner: usize,
+        target: usize,
+    ) -> impl Iterator<Item = Name> + '_ {
+        let thief = &self.players[owner];
         self.players[target]
             .techs
             .iter()
-            .any(|tech| !self.players[owner].techs.contains(tech))
+            .filter(|tech| !thief.techs.contains(*tech) && !thief.boosted_techs.contains(*tech))
+            .copied()
+    }
+
+    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
+        self.stealable_tech_boosts(owner, target).next().is_some()
     }
 
     pub(super) fn spy_city_has_stealable_work(&self, owner: usize, cid: u32) -> bool {
@@ -765,8 +778,16 @@ impl Game {
     /// gives 4 turns for an 8-turn mission and 8 for a 16-turn Counterspy.
     pub(crate) fn spy_mission_duration(&self, spy: &Spy, kind: &str) -> Option<u32> {
         let (base_duration, _) = Self::spy_mission_spec(kind)?;
-        // EspionagePopup.lua:72 shows the complete, already discounted
-        // duration. Only trust this Spy's current offer. After a turn in a
+        let base = self.game_speed.scale(f64::from(base_duration));
+        // Counterspy is a fixed posting. GetTimeToComplete can quote six
+        // turns for a Linguist on Online, but GetSpyOperationEndTurn still
+        // schedules eight. The seven SPY_LINGUIST modifiers each name an
+        // operation, and none names UNITOPERATION_SPY_COUNTERSPY.
+        if kind == "counterspy" {
+            return Some(base as u32);
+        }
+        // EspionagePopup.lua:72 shows the already discounted duration for
+        // operations abroad. Only trust this Spy's current offer. After a turn in a
         // rollout, or with an older export, fall through to the rules.
         if let Some(turns) = self
             .current_spy_offer(spy.id, kind)
@@ -774,10 +795,6 @@ impl Game {
             .filter(|t| (1..=u32::from(u16::MAX)).contains(t))
         {
             return Some(turns);
-        }
-        let base = self.game_speed.scale(f64::from(base_duration));
-        if kind == "counterspy" {
-            return Some(base as u32);
         }
         Some(self.discounted_mission_turns(spy, base).max(1))
     }
@@ -863,15 +880,9 @@ impl Game {
     }
 
     fn steal_tech_boosts(&mut self, attacker: usize, defender: usize, count: usize) {
-        let candidates: Vec<Name> = self.players[defender]
-            .techs
-            .iter()
-            .filter(|tech| {
-                !self.players[attacker].techs.contains(*tech)
-                    && !self.players[attacker].boosted_techs.contains(*tech)
-            })
+        let candidates: Vec<Name> = self
+            .stealable_tech_boosts(attacker, defender)
             .take(count)
-            .cloned()
             .collect();
         for tech in candidates {
             self.grant_eureka(attacker, tech);
@@ -1008,33 +1019,27 @@ impl Game {
                 // Every mission whose effect scales with the Spy's level has
                 // its own _LEVEL_ parameter beside the base — Foment Unrest and
                 // Fabricate Scandal both do; this one has no such row, so the
-                // level term was invention.
-                let until = self.turn + self.standard_duration(6);
+                // level term was invention. It runs on the cost scale, 3 turns
+                // at Online. He loses his seat with it: recorded Governors read
+                // `city` -1 while they are out, and have to be sent back and
+                // establish all over again.
+                let turns = self.game_speed.scale(6.0).floor() as u32;
+                let until = self.turn + turns;
                 for state in self.players[defender]
                     .governor_roster
                     .values_mut()
                     .filter(|state| state.city == Some(city.id))
                 {
                     state.disabled_until = state.disabled_until.max(until);
+                    state.city = None;
                 }
+                self.sync_governor_cities(defender);
             }
+            // "Pillaging of the enemy Spaceport district", and nothing else: a
+            // project stops with the district and keeps its Production, as it
+            // does after an ordinary pillage.
             "disrupt_rocketry" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                let city = self.cities.get_mut(&city.id).unwrap();
-                if city.queue.first().is_some_and(|item| {
-                    matches!(item, Item::Project { project } if self.rules.projects.get(project.as_str()).is_some_and(|spec| spec.district == Some(crate::name!("spaceport"))))
-                }) {
-                    city.production = 0.0;
-                }
-                city.production_progress.retain(|key, _| {
-                    let Some(project) = key.strip_prefix("project:") else {
-                        return true;
-                    };
-                    self.rules
-                        .projects
-                        .get(project)
-                        .is_none_or(|spec| spec.district != Some(crate::name!("spaceport")))
-                });
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;

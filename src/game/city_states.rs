@@ -18,6 +18,9 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
 
+/// `LEVY_MILITARY_TURN_DURATION`, at Standard speed.
+const LEVY_TURNS: u32 = 30;
+
 struct CsKindMasksEntry {
     rules_weak: Weak<crate::rules::Rules>,
     minor_alive_mask: u64,
@@ -716,14 +719,6 @@ impl Game {
         if !self.can_send_envoy(pid, minor) {
             return Err("invalid city-state".into());
         }
-        let old_suzerain = self.suzerain_of_uncached(minor);
-        let canceled_levy = old_suzerain.is_some_and(|owner| {
-            owner != pid
-                && self
-                    .units
-                    .values()
-                    .any(|unit| unit.levied_from == Some(minor))
-        });
         // Diplomatic League reacts to the first envoy actually sent; Amani's
         // virtual Envoys do not consume that one-time trigger.
         let existing = self.raw_envoys_at(pid, minor);
@@ -760,12 +755,8 @@ impl Game {
                 self.religion_belief_effect(religion, crate::name!("envoy_religious_pressure"))
             })
             .unwrap_or(0.0);
-        let p = &mut self.players[pid];
-        p.envoys_free -= 1;
-        match p.envoys.iter_mut().find(|(m, _)| *m == minor) {
-            Some(e) => e.1 += amount,
-            None => p.envoys.push((minor, amount)),
-        }
+        self.players[pid].envoys_free -= 1;
+        self.land_envoys(pid, minor, amount);
         if papal_pressure > 0.0 {
             if let Some(city) = self.player_city_ids(minor).first().copied() {
                 if let Some(religion) = papal_religion {
@@ -797,6 +788,25 @@ impl Game {
                 self.expand_borders(city);
             }
         }
+        Ok(())
+    }
+
+    /// Put `amount` of `pid`'s Envoys in `minor`, sent or earned by a quest,
+    /// with the moments that a new Suzerain brings.
+    pub(super) fn land_envoys(&mut self, pid: usize, minor: usize, amount: i64) {
+        let old_suzerain = self.suzerain_of_uncached(minor);
+        let canceled_levy = old_suzerain.is_some_and(|owner| {
+            owner != pid
+                && self
+                    .units
+                    .values()
+                    .any(|unit| unit.levied_from == Some(minor))
+        });
+        let envoys = &mut self.players[pid].envoys;
+        match envoys.iter_mut().find(|(m, _)| *m == minor) {
+            Some(e) => e.1 += amount,
+            None => envoys.push((minor, amount)),
+        }
         let new_suzerain = self.suzerain_of_uncached(minor);
         if new_suzerain == Some(pid) && old_suzerain != Some(pid) {
             self.first_historic_moment(
@@ -815,7 +825,6 @@ impl Game {
                 );
             }
         }
-        Ok(())
     }
 
     /// Gold required to control all currently available military units of a
@@ -913,7 +922,9 @@ impl Game {
                 .collect()
         });
         self.players[pid].gold -= cost;
-        let levied_until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+        // Scaled as costs are, not as a deal's term is: 15 turns at Online
+        // (docs/FIDELITY.md, "What scales with the game speed, and how").
+        let levied_until = self.turn + self.game_speed.scale_whole(LEVY_TURNS);
         self.players[minor].levy_contract = Some((pid, levied_until));
         for unit_id in units {
             self.transfer_unit_owner(unit_id, pid);
@@ -923,6 +934,7 @@ impl Game {
             unit.moves_left = 0.0;
             unit.acted = true;
         }
+        self.raven_king_envoys(pid, minor);
         let near_enemy = self.cities.with_ids_for_owner(minor, |cids| {
             cids.iter().any(|&city_id| {
                 let city = &self.cities[&city_id];

@@ -1,5 +1,5 @@
 -- EXPERIMENT, never merged: which of the open changes each computer seat plays. The
--- build writes the deal in (`rivals.files`). Without one every seat plays all of them.
+-- build writes the deal in (`rivals.own_ai`). Without one every seat plays all of them.
 --   s #9150 Settlers and Traders, g #9176 second government, c #9202 siege units,
 --   r #9207 the conqueror's research
 local deal = nil

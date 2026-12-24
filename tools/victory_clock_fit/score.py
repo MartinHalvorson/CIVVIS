@@ -191,9 +191,10 @@ def draws_for(games):
 
 
 def intervals(corpus, before, after, samples, draws=None, seed=7):
-    """95% intervals for the two headline means, before and after, and for what the fit took
-    off each: the held-out games drawn again with replacement, whole games at a time, since
-    the readings of one game are not independent of each other."""
+    """95% intervals for the two headline means, before and after, for what the fit took
+    off each, and for what it took off the two together: the held-out games drawn again
+    with replacement, whole games at a time, since the readings of one game are not
+    independent of each other."""
     games = np.unique(corpus.sample["game"][samples])
     slot = np.full(len(corpus.games), -1)
     slot[games] = np.arange(len(games))
@@ -216,12 +217,21 @@ def intervals(corpus, before, after, samples, draws=None, seed=7):
         for key, (total, count) in totals.items():
             if key in drawn:
                 drawn[key].append(total[picks].sum(1) / count[picks].sum(1))
-    out = {}
+    out, both, taken_off = {}, 0.0, {}
     for name, key in names:
         mean = {arm: np.concatenate(drawn[name, arm]) for arm in ("before", "after")}
         mean["gain"] = mean["before"] - mean["after"]
         out[key] = {arm: [float(v) for v in np.percentile(values, [2.5, 97.5])]
                     for arm, values in mean.items()}
+        # A draw with no clock to average on a mean took nothing off it.
+        gain = np.nan_to_num(mean["gain"])
+        both = both + gain
+        taken_off[name] = {"mean": float(np.mean(gain)), "error": float(np.std(gain))}
+    # What the fit took off each mean and off the two together, draw by draw: the mean of
+    # the draws and their standard error.
+    out["taken_off"] = taken_off
+    out["together"] = {"gain": [float(v) for v in np.percentile(both, [2.5, 97.5])],
+                       "mean": float(np.mean(both)), "error": float(np.std(both))}
     return out
 
 

@@ -19,6 +19,12 @@ use super::*;
 use crate::game::combat_ledger::EdgeBlow;
 use crate::shared_sort::SharedSort;
 
+/// `CLASS_ANTI_AIR`. The Giant Death Robot shoots at aircraft too, but its one
+/// tag is its own.
+fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
+    spec.anti_air_strength > 0.0 && spec.promotion_class != "melee"
+}
+
 impl Game {
     /// The two strengths `do_attack` resolves a melee blow with, `(attacker,
     /// defender)`, each already through [`effective_strength`]. `None` when
@@ -200,13 +206,14 @@ impl Game {
         let other = &self.rules.units[opponent.kind];
         let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind)
             + self.matchup_bonus_against_player(u.owner, opponent.owner);
-        if spec.promotion_class == "anti_cavalry"
-            && (matches!(
-                other.promotion_class.as_str(),
-                "light_cavalry" | "heavy_cavalry"
-            ) || (other.cavalry && other.promotion_class == "ranged"))
-            && opponent.kind != "war_cart"
-        {
+        // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
+        // A War Cart has none of the three tags.
+        let mounted = (matches!(
+            other.promotion_class.as_str(),
+            "light_cavalry" | "heavy_cavalry"
+        ) || (other.cavalry && other.promotion_class == "ranged"))
+            && opponent.kind != "war_cart";
+        if spec.promotion_class == "anti_cavalry" && mounted {
             bonus += 10.0;
         }
         if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
@@ -269,7 +276,12 @@ impl Game {
                 bonus += self.promotion_effect(u, crate::name!("ranged_vs_naval"));
             }
             if attacking {
-                if matches!(other.promotion_class.as_str(), "melee" | "ranged") {
+                // `BATTLECRY_OPPONENT_REQUIREMENTS` has a third row that the
+                // promotion's text leaves out.
+                if matches!(
+                    other.promotion_class.as_str(),
+                    "melee" | "ranged" | "anti_cavalry"
+                ) {
                     bonus += self.promotion_effect(u, crate::name!("attack_vs_melee_ranged"));
                 }
                 if matches!(other.promotion_class.as_str(), "ranged" | "siege") {
@@ -304,10 +316,7 @@ impl Game {
                 }
             }
         }
-        if matches!(
-            other.promotion_class.as_str(),
-            "light_cavalry" | "heavy_cavalry"
-        ) {
+        if mounted {
             bonus += self
                 .nbrs(u.pos)
                 .into_iter()
@@ -324,6 +333,37 @@ impl Game {
                 .sum::<f64>();
         }
         bonus
+    }
+
+    /// The share of a melee blow that reaches a wall, a city's or an
+    /// Encampment's: 15%, or all of it beside a Battering Ram, for Basil's
+    /// cavalry at a city of its own faith and for Akkad's Suzerain.
+    pub(in crate::game) fn melee_wall_damage(
+        &self,
+        pid: usize,
+        spec: &crate::rules::UnitSpec,
+        cid: u32,
+        ram: bool,
+    ) -> f64 {
+        let basil_cavalry = || {
+            self.byzantium_uses_basil_kit(pid)
+                && spec.cavalry
+                && self.players[pid]
+                    .religion
+                    .as_deref()
+                    .is_some_and(|religion| {
+                        self.city_religion(&self.cities[&cid]) == Some(religion)
+                    })
+        };
+        let akkad = || {
+            self.grants_city_state_unique_bonus(pid, "Akkad")
+                && matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry")
+        };
+        if ram || basil_cavalry() || akkad() {
+            1.0
+        } else {
+            0.15
+        }
     }
 
     pub(in crate::game) fn eagle_capture_chance(&self, uid: u32, opponent: &Unit) -> f64 {
@@ -441,6 +481,7 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        self.pay_leader_for_a_kill(attacker.owner, strength);
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
@@ -514,18 +555,14 @@ impl Game {
         }
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
-        let naval_multiplier =
-            if self.rules.units[self.units[&uid].kind].domain.as_deref() == Some("sea") {
-                1.0 + self.players[owner]
-                    .counters
-                    .get("great_person:naval_flanking_bonus_pct")
-                    .copied()
-                    .unwrap_or(0) as f64
-                    / 100.0
-            } else {
-                1.0
-            };
-        2.0 * additional as f64 * multiplier * naval_multiplier + tegh
+        // Horatio Nelson's ships and Georgy Zhukov's land units.
+        let taught = match self.rules.units[self.units[&uid].kind].domain.as_deref() {
+            Some("sea") => self.great_person_bonus(owner, "great_person:naval_flanking_bonus_pct"),
+            Some("air") => 0.0,
+            _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
+        };
+        let person_multiplier = 1.0 + taught / 100.0;
+        2.0 * additional as f64 * multiplier * person_multiplier + tegh
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {
@@ -613,7 +650,7 @@ impl Game {
             cid,
             target,
             dealt,
-            if ram { 1.0 } else { 0.15 },
+            self.melee_wall_damage(pid, &spec, cid, ram),
             tower,
         );
         self.units.get_mut(&uid).unwrap().hp -= received;
@@ -769,6 +806,9 @@ impl Game {
         }
         if !self.unit_can_melee_target_domain(uid, target) {
             return Err("unit cannot attack into that domain".into());
+        }
+        if !self.melee_target_territory_open(&u, target) {
+            return Err("cannot melee attack across closed borders".into());
         }
         if !self.can_pay_melee_entry(uid, target) {
             return Err("not enough movement to attack".into());
@@ -948,7 +988,9 @@ impl Game {
                         Some(cid) => self.cities.get(&cid).map(|c| c.hp > 0).unwrap_or(false),
                         None => false,
                     };
-                    if !city_blocks {
+                    // A unit we are at peace with may still hold the tile: the
+                    // winner stays where it struck from.
+                    if !city_blocks && self.can_stop(uid, target) {
                         self.enter_tile(uid, target);
                     }
                 }
@@ -968,21 +1010,7 @@ impl Game {
                 // siege tower: only melee/anti-cavalry pour through the walls
                 let (ram, tower) =
                     self.siege_support_effects(pid, cid, target, &spec.promotion_class);
-                let basil_cavalry = self.byzantium_uses_basil_kit(pid)
-                    && spec.cavalry
-                    && self.players[pid]
-                        .religion
-                        .as_deref()
-                        .is_some_and(|religion| {
-                            self.city_religion(&self.cities[&cid]) == Some(religion)
-                        });
-                let akkad = self.grants_city_state_unique_bonus(pid, "Akkad")
-                    && matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry");
-                let mult = if ram || basil_cavalry || akkad {
-                    1.0
-                } else {
-                    0.15
-                };
+                let mult = self.melee_wall_damage(pid, &spec, cid, ram);
                 self.city_take_damage(pid, cid, dmg_out, mult, tower);
                 self.units.get_mut(&uid).unwrap().hp -= dmg_in;
                 if self.units[&uid].hp <= 0 {
@@ -1340,6 +1368,10 @@ impl Game {
         let attacker_spec = &self.rules.units[attacker.kind];
         let defender_spec = &self.rules.units[defender.kind];
         let mut bonus = self.air_matchup_bonus(attacker, defender);
+        // Cockpit Armor and Evasive Maneuvers name the opponent and no side.
+        if attacker_spec.domain.as_deref() == Some("air") && is_anti_air(defender_spec) {
+            bonus += self.promotion_effect(attacker, crate::name!("defend_anti_air"));
+        }
         if defender_spec.domain.as_deref() == Some("sea") {
             bonus += self.promotion_effect(attacker, crate::name!("air_vs_naval"));
         } else if defender_spec.domain.as_deref() != Some("air") {
@@ -1574,6 +1606,7 @@ impl Game {
                 if self.cities[&cid].hp <= 0 {
                     self.cities.get_mut(&cid).unwrap().hp = 1;
                 }
+                self.award_initiated_combat_xp(uid, 3.0);
             }
         } else if let Some(cid) = self.defending_district_at(target) {
             if self.cities[&cid].owner != pid && self.is_at_war(pid, self.cities[&cid].owner) {
@@ -1592,6 +1625,7 @@ impl Game {
                 if self.defending_district_state(cid, target).unwrap().hp <= 0 {
                     self.set_defending_district_hp(cid, target, 1);
                 }
+                self.award_initiated_combat_xp(uid, 3.0);
             }
         } else if let Some(defender_id) = self.units_at(target).into_iter().find(|id| {
             self.units[id].owner != pid
@@ -1625,6 +1659,13 @@ impl Game {
                 self.note_underdog_kill(pid, &attacker, &defender);
                 self.note_great_person_assisted_kill(pid, &attacker);
                 self.record_kill(pid, Some(&weapon), &defender);
+                self.note_barbarian_kill(uid);
+                self.kill_rewards(&attacker, &defender);
+                if self.has_ability(pid, "killer_of_cyrus") {
+                    if let Some(aircraft) = self.units.get_mut(&uid) {
+                        aircraft.hp = (aircraft.hp + 30).min(100);
+                    }
+                }
                 self.remove_unit(defender_id);
                 self.on_unit_lost(defender.owner);
             }
@@ -2300,5 +2341,91 @@ impl Game {
                 0.0
             };
         Some((effective_strength(attack, attacker.hp), defense))
+    }
+}
+
+#[cfg(test)]
+mod closed_border_and_stack_combat_tests {
+    use super::*;
+
+    fn flat_combat_game(players: usize) -> Game {
+        let mut game = Game::new_full(players, 24, 18, 19, 250, 0, true);
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        game.map.clear_rivers();
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.owner_city = None;
+            tile.district = None;
+            tile.road = 0;
+            tile.cliff_edges = [false; 6];
+        }
+        game.current = 0;
+        game
+    }
+
+    #[test]
+    fn melee_attack_refuses_hostile_in_closed_neutral_borders_and_allows_open_or_war() {
+        let mut game = flat_combat_game(2);
+        let barb = game.players.iter().find(|p| p.is_barbarian).unwrap().id;
+        let rival_city = crate::hex::offset_to_axial(10, 8);
+        let rival_coast = crate::hex::offset_to_axial(9, 8);
+        let open_coast = crate::hex::offset_to_axial(8, 8);
+        game.map.tiles.get_mut(&rival_coast).unwrap().terrain = crate::name!("coast");
+        game.map.tiles.get_mut(&open_coast).unwrap().terrain = crate::name!("coast");
+        let cid = game.place_city(1, rival_city, Some("Neutral".into()));
+        game.map.tiles.get_mut(&rival_coast).unwrap().owner_city = Some(cid);
+
+        let ironclad = game.spawn_test_unit("ironclad", 0, open_coast);
+        let _barb_galley = game.spawn_test_unit("galley", barb, rival_coast);
+
+        // Before Early Empire, neutral borders are still open.
+        assert!(game.melee_order_is_legal(0, ironclad, rival_coast));
+
+        // Once the border owner unlocks Early Empire, borders are enforced.
+        game.players[1].civics.insert(crate::name!("early_empire"));
+        assert!(
+            !game.melee_order_is_legal(0, ironclad, rival_coast),
+            "Ironclad must not melee-attack a Barbarian inside closed neutral Coast"
+        );
+        assert!(
+            game.apply(
+                0,
+                &Action::Attack {
+                    unit: ironclad,
+                    target: rival_coast,
+                },
+            )
+            .is_err(),
+            "do_attack must reject melee strike across closed neutral borders"
+        );
+
+        // With Open Borders from the plot owner, melee onto the Barbarian is legal.
+        game.players[1].open_borders_until.insert(0, game.turn + 30);
+        assert!(
+            game.melee_order_is_legal(0, ironclad, rival_coast),
+            "Open Borders lets Ironclad melee-attack the Barbarian on neutral Coast"
+        );
+
+        // Without Open Borders, fogged closed_borders marker also blocks melee.
+        game.players[1].open_borders_until.remove(&0);
+        game.map.tiles.get_mut(&rival_coast).unwrap().owner_city = None;
+        game.closed_borders.insert(rival_coast);
+        assert!(
+            !game.melee_order_is_legal(0, ironclad, rival_coast),
+            "closed_borders marker blocks melee strike into unseen neutral border"
+        );
+
+        // At war with the plot owner, melee is legal.
+        game.closed_borders.clear();
+        game.map.tiles.get_mut(&rival_coast).unwrap().owner_city = Some(cid);
+        game.at_war.insert(pair(0, 1));
+        assert!(
+            game.melee_order_is_legal(0, ironclad, rival_coast),
+            "at war with plot owner, melee attack onto the plot is legal"
+        );
     }
 }

@@ -694,7 +694,7 @@ fn repeated_parallel_lasers_finish_the_flight_before_the_old_one_queue_dispatch(
     let (mut g, a, b) = board();
     g.victory_conditions = crate::game::VictoryConditions::parse("science").unwrap();
     for cid in [a, b] {
-        production(&mut g, cid, 180.0);
+        production(&mut g, cid, 360.0);
     }
     let finish = |mut game: Game, modern: bool| {
         let ai = if modern {

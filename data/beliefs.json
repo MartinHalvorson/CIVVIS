@@ -27,7 +27,7 @@
   "founder": {
     "tithe": {"note":"+3 Gold per city following the religion","effects":{"gold_per_city":3}},
     "world_church": {"note":"+1 Culture per 4 followers","effects":{"culture_per_followers":0.25}},
-    "cross_cultural_dialogue": {"note":"+1 Science per 4 followers of this religion in other civilizations","effects":{"science_per_foreign_followers":0.25}},
+    "cross_cultural_dialogue": {"note":"+1 Science per 4 followers","effects":{"science_per_followers":0.25}},
     "pilgrimage": {"note":"+2 Faith per city following the religion","effects":{"faith_per_city":2}},
     "religious_unity": {"note":"first conversion of a city-state grants an Envoy","effects":{"envoy_first_city_state_conversion":1}},
     "lay_ministry": {"note":"+1 Faith for each Holy Site and +1 Culture for each Theater Square in cities following this religion","effects":{"faith_per_holy_site":1,"culture_per_theater_square":1}},
@@ -44,7 +44,7 @@
     "warrior_monks": {"note":"Warrior Monks may be purchased with Faith; completing a Holy Site triggers a Culture Bomb","effects":{"warrior_monk_purchase":1,"holy_site_culture_bomb":1}},
     "zen_meditation": {"note":"+1 Amenity in cities with two specialty districts","effects":{"amenity_two_specialty":1}},
     "divine_inspiration": {"note":"Wonders provide +4 Faith","effects":{"wonder_faith":4}},
-    "reliquaries": {"note":"Relics provide triple Faith and Tourism","effects":{"relic_faith_pct":300,"relic_tourism_pct":300}}
+    "reliquaries": {"note":"Relics provide triple Faith and Tourism","effects":{"relic_faith_pct":200,"relic_tourism_pct":200}}
   },
   "enhancer": {
     "holy_order": {"note":"Missionary and Apostle purchases cost 30% less","effects":{"religious_unit_faith_discount_pct":30}},

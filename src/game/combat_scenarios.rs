@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::PillageReward;
 
-fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
     controlled_game_of(2, seed)
 }
 
@@ -317,7 +317,10 @@ fn formation_upgrade_applies_policy_and_resource_costs() {
     game.apply(0, &action).unwrap();
     assert_eq!(game.units[&warrior].kind, "swordsman");
     assert_eq!(game.units[&warrior].formation, 2);
-    assert_eq!(game.players[0].counters["strongest_unit_built"], 35);
+    assert_eq!(
+        game.players[0].counters["strongest_unit_built"], 52,
+        "an upgraded Army counts with its 17"
+    );
     assert!(game.players[0].gold.abs() < 1e-9);
     assert!(game.strategic_stockpile(0, crate::name!("iron")).abs() < 1e-9);
 }
@@ -3014,8 +3017,9 @@ fn air_strikes_and_priority_targeting_damage_support_units_exactly() {
     stacked.apply(0, &priority).unwrap();
     assert_eq!(stacked.units[&medic].hp, 35);
     assert_eq!(stacked.units[&escort].hp, 100);
+    // `ABILITY_BYPASS_COMBAT_UNIT` is for every aircraft, the first included.
     let biplane = stacked.spawn_unit("biplane", 0, base);
-    assert!(!stacked.legal_actions(0).contains(&Action::PriorityTarget {
+    assert!(stacked.legal_actions(0).contains(&Action::PriorityTarget {
         unit: biplane,
         target,
     }));
@@ -3767,7 +3771,8 @@ fn corps_armies_and_linked_escorts_preserve_their_rules() {
     assert_eq!(g.units[&veteran].formation, 2);
     assert_eq!(g.units[&veteran].damage_dealt, 27);
     assert_eq!(g.units[&veteran].production_cost, 120.0);
-    assert_eq!(g.units[&veteran].hp, 70);
+    // The two current values averaged, a half rounded up: (60 + 90) / 2.
+    assert_eq!(g.units[&veteran].hp, 75);
     assert!(g.units[&veteran]
         .promotions
         .contains(&Name::new("amphibious")));
@@ -4350,11 +4355,18 @@ fn encampments_initialize_strike_pillage_and_repair_independently() {
     )
     .unwrap();
     assert!(g.cities[&cid].encampment_pillaged);
-    let repair = Item::Project {
-        project: crate::name!("repair_encampment"),
+    // It is repaired as a district, once the attacker is off it. The project
+    // that mends walls is not offered beside a pillaged Encampment.
+    let repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: encampment_pos,
     };
-    assert!(!g.can_produce(0, cid, &repair));
+    let walls = Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    };
     g.turn = g.cities[&cid].encampment_last_attacked + 3;
+    assert!(!g.can_produce(0, cid, &walls));
+    g.remove_unit(attacker);
     assert!(g.can_produce(0, cid, &repair));
     assert!(g.complete_item(0, cid, &repair));
     assert_eq!(g.cities[&cid].encampment_hp, 100);
@@ -4528,11 +4540,14 @@ fn norway_and_maori_use_their_stock_early_ocean_rules() {
     );
     g.remove_unit(longship);
 
+    // `TRAIT_EARLY_OCEAN_NAVIGATION` is over every unit of the player's. Two
+    // logged games as each Harald had embarked units on Ocean, Warriors,
+    // Settlers and Traders among them, with Shipbuilding and no Cartography.
     let warrior = g.spawn_unit("warrior", 0, land);
     g.relocate(warrior, coast);
     assert!(
-        !g.can_move(warrior, ocean),
-        "Knarr's early Ocean access is restricted to naval units"
+        g.can_move(warrior, ocean),
+        "Knarr takes embarked units across too"
     );
     g.remove_unit(warrior);
 
@@ -5591,80 +5606,54 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
-/// ★★★★★ A STRIKE IS ADDRESSED TO A PLOT AND THE HOST PICKS THE DEFENDER.
-///
-/// `civvis_orders` emits `Attack` and `RANGE_ATTACK` as bare coordinates, so
-/// the legality gates here are the only place a bystander can be spared. They
-/// were all existential (`.any()`): one at-war military unit made the plot
-/// legal and the unit beside it never got a vote — and when Civ 6 resolved
-/// the blow against THAT unit it started a war nobody declared, at 150
-/// grievances.
-///
-/// Measured 2026-08-29 over 95 live runs: of 3,832 deduped plot-addressed
-/// strikes, 24 were aimed at a plot whose own state frame showed a foreign
-/// unit we were at peace with, every one of them a civilian stacked with a
-/// barbarian — `civvis-20260827T183146Z` t53 at (56,35), a Brazilian
-/// MISSIONARY on a barbarian WARRIOR; `civvis-20260828T142735Z` t58 at
-/// (70,23), a Mongolian TRADER on a barbarian WARRIOR.
+/// The host resolves a blow at the enemy soldier on the plot, and a peaceful
+/// civilian beside it is neither hurt nor brought into a war. See
+/// `Game::peaceful_foreign_unit_at` for the live count.
 #[test]
-fn a_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
+fn a_blow_passes_over_the_peaceful_civilian_beside_an_enemy_soldier() {
     let (mut g, target, ring) = controlled_game_of(3, 3181);
     g.players[1].is_barbarian = true;
     g.barb_pid = Some(1);
-    g.spawn_unit("warrior", 1, target);
+    let barbarian = g.spawn_unit("warrior", 1, target);
     let bystander = g.spawn_unit("builder", 2, target);
-    assert!(
-        g.is_at_war(0, 1),
-        "the barbarian seat is at war with everyone"
-    );
-    assert!(!g.is_at_war(0, 2), "and Player 2 is not");
-    assert_eq!(g.units[&bystander].pos, target);
+    assert!(g.is_at_war(0, 1));
+    assert!(!g.is_at_war(0, 2));
 
     let archer = g.spawn_unit("archer", 0, ring[0]);
     let warrior = g.spawn_unit("warrior", 0, ring[1]);
-    let offered = |g: &Game| {
-        g.legal_actions(0).into_iter().any(|action| {
-            matches!(action, Action::Ranged { target: to, .. } | Action::Attack { target: to, .. }
-                if to == target)
-        })
+    let shot = Action::Ranged {
+        unit: archer,
+        target,
     };
-
-    assert!(
-        g.peaceful_foreign_unit_at(0, target),
-        "the Builder's owner is at peace with us"
-    );
-    assert!(
-        !offered(&g),
-        "no strike is offered at the barbarian while a Builder we are at peace with shares its plot"
-    );
-    assert!(!g.melee_order_is_legal(0, warrior, target));
-    assert_eq!(
-        g.apply(
-            0,
-            &Action::Ranged {
-                unit: archer,
-                target,
-            },
-        )
-        .unwrap_err(),
-        "a unit we are at peace with stands there",
-        "and the shot the picker did not propose is refused if it is sent anyway"
-    );
-
-    // The same plot and the same two defenders, with the Builder's owner at
-    // war: there is no bystander left to surprise.
-    g.at_war.insert(pair(0, 2));
     assert!(!g.peaceful_foreign_unit_at(0, target));
-    assert!(offered(&g));
+    assert!(g.legal_actions(0).contains(&shot));
     assert!(g.melee_order_is_legal(0, warrior, target));
+    g.apply(0, &shot).unwrap();
+    assert!(g.units[&barbarian].hp < 100);
+    assert_eq!(g.units[&bystander].hp, 100);
+    assert!(!g.is_at_war(0, 2), "nobody declared a war");
+
+    // The Builder still holds the tile, so the winner stays where it was.
+    g.units.get_mut(&barbarian).unwrap().hp = 1;
     g.apply(
         0,
-        &Action::Ranged {
-            unit: archer,
+        &Action::Attack {
+            unit: warrior,
             target,
         },
     )
     .unwrap();
+    assert!(!g.units.contains_key(&barbarian));
+    assert_eq!(g.units[&warrior].pos, ring[1]);
+    assert_eq!(g.units[&bystander].owner, 2);
+
+    // Alone, or beside a soldier we are at peace with, it is spared.
+    assert!(g.peaceful_foreign_unit_at(0, target));
+    assert!(!g.melee_order_is_legal(0, warrior, target));
+    g.remove_unit(bystander);
+    g.spawn_unit("warrior", 1, target);
+    g.spawn_unit("warrior", 2, target);
+    assert!(g.peaceful_foreign_unit_at(0, target));
 }
 
 /// The same veto on the other plot-addressed strike: a city's ranged attack
@@ -5679,7 +5668,7 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
     assert!(g.city_can_strike(&g.cities[&cid]));
     let target = ring[0];
     g.spawn_unit("warrior", 1, target);
-    g.spawn_unit("trader", 2, target);
+    let trader = g.spawn_unit("trader", 2, target);
     let strike = Action::CityStrike { city: cid, target };
 
     let offered = |g: &Game| {
@@ -5687,6 +5676,9 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
             .into_iter()
             .any(|action| matches!(action, Action::CityStrike { target: to, .. } if to == target))
     };
+    assert!(offered(&g), "the shot is at the Warrior, not the Trader");
+    g.remove_unit(trader);
+    g.spawn_unit("warrior", 2, target);
     assert!(!offered(&g));
     assert_eq!(
         g.apply(0, &strike).unwrap_err(),
@@ -5950,6 +5942,8 @@ fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
         assert_eq!(row.civ, civ);
         let (mut game, center, _ring) = controlled_game(31_438);
         let city = game.found_city_for(0, center, None);
+        // A Janissary wants a city of two.
+        game.cities.get_mut(&city).unwrap().pop = 2;
         game.players[0].civ = civ.to_string();
         game.players[0].gold = 100_000.0;
         let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));

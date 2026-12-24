@@ -3548,3 +3548,337 @@ fn consumed_builder_move_to_verifies_when_improved_on_destination() {
     assert_eq!(checks[0].verdict, Verdict::Verified);
     assert_eq!(checks[1].verdict, Verdict::Verified);
 }
+
+#[test]
+fn sibling_kill_still_unverifiable_when_a_different_hostile_walks_onto_the_tile_interturn() {
+    let mut before = frame(68);
+    before.seat.local_player = 0;
+    before.units = vec![
+        unit(393220, "UNIT_ARCHER", 42, 33),
+        unit(1441792, "UNIT_ARCHER", 42, 34),
+    ];
+    let mut killed_galley = unit(786439, "UNIT_GALLEY", 41, 33);
+    killed_galley.player = 4;
+    before.hostiles = vec![killed_galley];
+
+    // Another hostile ship (different id) enters (41, 33) during the interturn.
+    let mut after = frame(69);
+    after.seat.local_player = 0;
+    after.units = before.units.clone();
+    let mut replacement = unit(999999, "UNIT_GALLEY", 41, 33);
+    replacement.player = 4;
+    after.hostiles = vec![replacement];
+
+    let ranged = order("unit", Some(393220), Some("RANGE_ATTACK"), Some((41, 33)));
+    let sibling_kill = event(
+        r#"{"kind":"combat","turn":68,"attacker":{"id":1441792,"player":0},"defender":{"id":786439,"player":4,"x":41,"y":33},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            std::slice::from_ref(&sibling_kill)
+        ),
+        Verdict::Unverifiable
+    );
+
+    // If the exact same defender id is still alive on `after`, do not excuse it.
+    let mut still_alive = unit(786439, "UNIT_GALLEY", 41, 33);
+    still_alive.player = 4;
+    still_alive.hp = 50.0;
+    after.hostiles = vec![still_alive];
+    assert_eq!(
+        check(&ranged, &before, &after, &[sibling_kill]),
+        failed("attacker_unproven")
+    );
+}
+
+fn grass_snapshot(turn: u32, w: i32, h: i32) -> Snapshot {
+    Snapshot::from_chunks(&[TilesChunk {
+        turn,
+        width: w,
+        height: h,
+        chunk: 1,
+        plots: (0..h)
+            .flat_map(|y| {
+                (0..w).map(move |x| {
+                    serde_json::from_value(serde_json::json!({
+                        "x": x, "y": y, "t": "TERRAIN_GRASS"
+                    }))
+                    .unwrap()
+                })
+            })
+            .collect(),
+    }])
+}
+
+#[test]
+fn filter_live_fortify_drops_fortify_after_attack_range_attack_or_pillage() {
+    let snapshot = grass_snapshot(147, 12, 12);
+    let mut state = frame(147);
+    let mut treb = unit(10, "UNIT_TREBUCHET", 5, 5);
+    treb.moves = 2.0;
+    treb.max_moves = Some(2.0);
+    let mut cav = unit(11, "UNIT_HORSEMAN", 6, 5);
+    cav.moves = 4.0;
+    cav.max_moves = Some(4.0);
+    let mut idle = unit(12, "UNIT_WARRIOR", 7, 5);
+    idle.moves = 2.0;
+    idle.max_moves = Some(2.0);
+    state.units = vec![treb, cav, idle];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let planned = mirror.game.clone();
+
+    let mut orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(10),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((5, 7)),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(10),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(11),
+            verb: Some("PILLAGE".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(11),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(12),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+    ];
+    let dropped = filter_live_fortify_orders(&mut orders, &mirror, &planned, 0, &state);
+    assert_eq!(dropped, 2);
+    assert_eq!(orders.len(), 3);
+    assert!(orders
+        .iter()
+        .any(|o| o.subject == Some(12) && o.verb.as_deref() == Some("FORTIFY")));
+    assert!(!orders
+        .iter()
+        .any(|o| o.subject == Some(10) && o.verb.as_deref() == Some("FORTIFY")));
+    assert!(!orders
+        .iter()
+        .any(|o| o.subject == Some(11) && o.verb.as_deref() == Some("FORTIFY")));
+}
+
+#[test]
+fn cross_frame_fortify_after_earlier_frame_move_is_dropped_even_with_full_moves() {
+    let mut ai = civvis::ai::AdvancedAi::new();
+    ai.enable_fortify_waits_a_turn();
+    let mut refusals = HostMoveRefusals::default();
+    let mut state0 = frame(28);
+    state0.frame = 0;
+    state0.seat.moves_at_turn_start = true;
+    let mut u0 = unit(131073, "UNIT_WARRIOR", 54, 42);
+    u0.moves = 2.0;
+    u0.max_moves = Some(2.0);
+    state0.units = vec![u0];
+    let f0_orders = vec![Order {
+        kind: "unit",
+        subject: Some(131073),
+        verb: Some("MOVE_TO".into()),
+        pos: Some((54, 43)),
+    }];
+    refusals.record(&f0_orders, &state0, &Default::default());
+
+    // Frame 1 still exports stale full moves (`2/2`) while `activity == "operation"`.
+    let mut state1 = frame(28);
+    state1.frame = 1;
+    state1.seat.moves_at_turn_start = true;
+    let mut u1 = unit(131073, "UNIT_WARRIOR", 54, 43);
+    u1.moves = 2.0;
+    u1.max_moves = Some(2.0);
+    u1.activity = Some("operation".into());
+    state1.units = vec![u1];
+    let mut f1_orders = vec![Order {
+        kind: "unit",
+        subject: Some(131073),
+        verb: Some("FORTIFY".into()),
+        pos: None,
+    }];
+    let mut notes = Vec::new();
+    repeated_orders::drop_repeated_orders(&ai, &state1, &mut refusals, &mut f1_orders, &mut notes);
+    assert!(
+        f1_orders.is_empty(),
+        "cross-frame FORTIFY after MOVE_TO must drop"
+    );
+    assert!(notes
+        .iter()
+        .any(|n| n.contains("fortify_after_move_dropped=1")));
+}
+
+#[test]
+fn translate_running_pos_and_noop_drop_collapse_round_trip_while_keeping_act_and_retreat() {
+    let snapshot = grass_snapshot(63, 12, 12);
+    let a_off = (5, 5);
+    let b_off = (6, 5);
+    let c_off = (5, 6);
+    let a = civvis::hex::offset_to_axial(a_off.0, a_off.1);
+    let b = civvis::hex::offset_to_axial(b_off.0, b_off.1);
+    let mut state = frame(63);
+    let mut u1_s = unit(1001, "UNIT_ARCHER", a_off.0, a_off.1);
+    u1_s.moves = 2.0;
+    let mut u2_s = unit(1002, "UNIT_HORSEMAN", c_off.0, c_off.1);
+    u2_s.moves = 4.0;
+    state.units = vec![u1_s, u2_s];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let u1 = mirror.uid_of[&1001];
+    let u2 = mirror.uid_of[&1002];
+
+    // Pure round-trip A -> B -> A for u1, followed by u2 moving onto B:
+    // running_pos keeps the return leg B -> A, coalescing folds u1 to MOVE_TO A,
+    // and drop_noop_opening_moves removes u1's bounce so u2 cleanly takes B.
+    let mut running = std::collections::BTreeMap::new();
+    let raw: Vec<Order> = [
+        civvis::game::Action::Move { unit: u1, to: b },
+        civvis::game::Action::Move { unit: u1, to: a },
+        civvis::game::Action::Move { unit: u2, to: b },
+    ]
+    .iter()
+    .filter_map(|act| translate_with_pos(act, &mirror, &state, &mut running))
+    .collect();
+    assert_eq!(
+        raw.len(),
+        3,
+        "return step B -> A must not be dropped as self_tile_move"
+    );
+    let (mut orders, _, _) =
+        coalesce_unit_paths_except(raw, true, &Default::default(), &Default::default());
+    let dropped = drop_noop_opening_moves(&mut orders, &state);
+    assert_eq!(dropped, 1);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].subject, Some(1002));
+    assert_eq!(orders[0].pos, Some(b_off));
+
+    // Act-and-retreat: A -> B, PILLAGE, B -> A must keep all three orders.
+    let mut running2 = std::collections::BTreeMap::new();
+    let retreat: Vec<Order> = [
+        civvis::game::Action::Move { unit: u1, to: b },
+        civvis::game::Action::Pillage { unit: u1 },
+        civvis::game::Action::Move { unit: u1, to: a },
+    ]
+    .iter()
+    .filter_map(|act| translate_with_pos(act, &mirror, &state, &mut running2))
+    .collect();
+    let (mut retreat_orders, _, _) =
+        coalesce_unit_paths_except(retreat, true, &Default::default(), &Default::default());
+    assert_eq!(drop_noop_opening_moves(&mut retreat_orders, &state), 0);
+    assert_eq!(retreat_orders.len(), 3);
+    assert_eq!(retreat_orders[2].pos, Some(a_off));
+}
+
+#[test]
+fn same_frame_duplicate_move_collision_and_stacked_ranged_deferral() {
+    let snapshot = grass_snapshot(50, 12, 12);
+    let p_archer = (4, 4);
+    let p_horse = (6, 4);
+    let p_settler = (6, 5);
+    let shared_dest = (5, 4);
+    let mid_step = (5, 5);
+    let mut state = frame(50);
+    let mk = |id, kind: &str, (x, y), moves| {
+        let mut u = unit(id, kind, x, y);
+        u.moves = moves;
+        u.max_moves = Some(moves);
+        u
+    };
+    state.units = vec![
+        mk(101, "UNIT_ARCHER", p_archer, 2.0),
+        mk(102, "UNIT_WARRIOR", p_archer, 2.0),
+        mk(103, "UNIT_HORSEMAN", p_horse, 4.0),
+        mk(104, "UNIT_SETTLER", p_settler, 2.0),
+    ];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+
+    // Stationary RANGE_ATTACK while stacked with Warrior on exported board is deferred,
+    // even if Warrior moves off in the same frame.
+    let mut ranged_orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(102),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(101),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((8, 4)),
+        },
+    ];
+    assert_eq!(
+        defer_same_frame_stacked_ranged_attacks(&mut ranged_orders, &mirror),
+        1
+    );
+    assert_eq!(ranged_orders.len(), 1);
+
+    // If the shooter itself steps off first, keep its queued RANGE_ATTACK.
+    let mut step_then_shoot = vec![
+        Order {
+            kind: "unit",
+            subject: Some(101),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(mid_step),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(101),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((8, 4)),
+        },
+    ];
+    assert_eq!(
+        defer_same_frame_stacked_ranged_attacks(&mut step_then_shoot, &mirror),
+        0
+    );
+    assert_eq!(step_then_shoot.len(), 2);
+
+    // Two same-layer military units (Warrior 102 + Horseman 103) landing on `shared_dest`:
+    // Horseman trims back to its free intermediate step `mid_step`, while civilian Settler 104
+    // (different layer) is allowed to share `shared_dest`.
+    let mut walk_steps = std::collections::BTreeMap::new();
+    walk_steps.insert(103i64, vec![mid_step, shared_dest]);
+    let mut move_orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(102),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(103),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(104),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+    ];
+    assert_eq!(
+        resolve_same_frame_move_collisions(&mut move_orders, &walk_steps, &mirror, &state),
+        1
+    );
+    assert_eq!(move_orders.len(), 3);
+    assert_eq!(move_orders[0].pos, Some(shared_dest));
+    assert_eq!(move_orders[1].pos, Some(mid_step));
+    assert_eq!(move_orders[2].pos, Some(shared_dest));
+}

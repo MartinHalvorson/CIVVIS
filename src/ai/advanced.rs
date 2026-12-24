@@ -2276,6 +2276,19 @@ pub struct AdvancedAi {
     /// Optional counterfactual target pin `(settler_uid, target_pos)` used by
     /// `decision_corpus` rollouts; `None` in ordinary play.
     forced_settler_target: Option<(u32, Pos)>,
+    /// Optional schema-validated fog-honest war go/no-go & target-choice ranker
+    /// (`ai/decision_ranker.rs`). `None` by default so production play is unchanged.
+    war_decision_ranker: Option<Arc<crate::ai::decision_ranker::WarDecisionRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `war_decision_ranker` is attached.
+    war_decision_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Cached per-turn war ranker decision `(turn, chosen_override)` so multi-frame
+    /// observed-player turns stay consistent and never double-count one turn.
+    war_ranker_turn_decision:
+        std::cell::Cell<Option<(u32, Option<crate::ai::decision_ranker::WarDecisionOverride>)>>,
+    /// Optional single-turn counterfactual war intervention `(turn, override)`
+    /// used by `decision_corpus` rollouts; `None` in ordinary play.
+    forced_war_decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -2302,6 +2315,9 @@ pub struct AdvancedAi {
     /// Host work denials per Builder and exact plot, replaced per Native frame.
     /// A legacy operation with no plot applies to all sites for that Builder.
     refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
+    /// Native capture-risk holds, replaced on each frame. A walk that was
+    /// refused from one origin can be legal from a different position.
+    held_builder_steps: BTreeMap<u32, (Pos, BTreeSet<Pos>)>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
@@ -3854,7 +3870,7 @@ pub struct AdvancedAi {
     /// the founders. Natively a seat without a religion has almost no legal
     /// Faith sink: no religious units (the city's majority must be a
     /// religion it can buy for), Builders and Settlers need Monumentality,
-    /// soldiers need Theocracy or a Grand Master's Chapel, and Great Person
+    /// soldiers need a Grand Master's Chapel, and Great Person
     /// patronage (`advanced_great_people`) buys only a person already 85%
     /// earned (60% on its own lane). The Faith expires with the game.
     ///
@@ -5806,6 +5822,10 @@ pub struct AdvancedAi {
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
+    /// grants our Open Borders too. See
+    /// `bin/civvis_orders/friend_price.rs`. Off by default.
+    friend_gift_grants_borders: bool,
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
     friend_gift_expected: std::cell::Cell<Option<usize>>,
@@ -6501,6 +6521,8 @@ pub struct AdvancedAi {
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
     // ---- append: g-k ------------------------------------------------
+    /// This turn's reading of `advanced/table_guards_its_faith.rs`.
+    guards_its_faith: bool,
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
     /// Tourism first, and it may take a lower-ranked card's seat. See
@@ -6726,6 +6748,10 @@ pub struct AdvancedAi {
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
+    /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
+    /// for a luxury three turns after the first. See
+    /// `bin/civvis_orders/luxury_second_round.rs`. Off by default.
+    luxury_asks_twice_a_week: bool,
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
     neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
@@ -7954,6 +7980,10 @@ pub struct AdvancedAi {
     /// the workshops, then the seat turns to Science. See
     /// `advanced/production_first.rs`. The gene ledger decides its default.
     production_first: bool,
+    /// ProdMaxxer's own plan, set by [`AdvancedAi::play_industry_first`] and
+    /// by no gene: the same opening with no race chosen at the start, and the
+    /// victory named when it closes. See `advanced/production_first.rs`.
+    plays_industry_first: bool,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
@@ -9532,6 +9562,7 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -9836,6 +9867,9 @@ mod duel_war_learns_the_castle_3;
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
 mod land_eye_keeps_its_queue;
+/// With four civilizations or fewer the computer defends its cities against
+/// conversion.
+mod table_guards_its_faith;
 
 mod culture_museum_swaps;
 /// `culture-road-earns-its-inspirations`: see
@@ -10336,6 +10370,9 @@ mod band_stall_bars_no_host;
 /// `bands-draw-from-the-bar`: a Rock Band's concert is weighted by how much
 /// of the Culture race it closes. See `advanced/bands_draw_from_the_bar.rs`.
 mod bands_draw_from_the_bar;
+/// Where a Rock Band plays while its owner is at war; see
+/// `advanced/bands_in_wartime.rs`.
+mod bands_in_wartime;
 /// `bands-wait-at-the-door`: a Rock Band with nothing it can play waits at
 /// the border of the closed land it most wants. See
 /// `advanced/bands_wait_at_the_door.rs`.
@@ -10781,6 +10818,8 @@ mod threatened_city_purchase;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
+/// Optional runtime and counterfactual hook for `WarDecisionRanker`.
+mod war_decision_ranker_hook;
 
 /// `first-capital-before-the-walls`: a Domination seat's early conquest on
 /// the nearest walkable rival capital before its walls pass Ancient. One
@@ -11137,6 +11176,34 @@ impl AdvancedAi {
         if let Some((uid, pos)) = target {
             self.settler_targets.insert(uid, pos);
         }
+    }
+
+    /// Attach or clear an optional schema-validated fog-honest war go/no-go &
+    /// target-choice ranker (`ai::decision_ranker::WarDecisionRanker`). Resets
+    /// the decision/override diagnostic counters.
+    pub fn set_war_decision_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::WarDecisionRanker>>,
+    ) {
+        self.war_decision_ranker = ranker;
+        self.war_decision_ranker_stats.set((0, 0));
+        self.war_ranker_turn_decision.set(None);
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::WarDecisionRanker`] is attached.
+    pub fn war_decision_ranker_stats(&self) -> (u64, u64) {
+        self.war_decision_ranker_stats.get()
+    }
+
+    /// Force a single-turn war decision (`(turn, StayAtPeace | Declare(target))`)
+    /// for matched counterfactual rollouts (`decision_corpus`). `None` restores
+    /// ordinary diplomacy.
+    pub fn set_forced_war_decision(
+        &mut self,
+        decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
+    ) {
+        self.forced_war_decision = decision;
     }
 
     /// The durable objective/threat/retreat state for one individual unit.
@@ -11532,6 +11599,7 @@ impl AdvancedAi {
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
@@ -11746,6 +11814,11 @@ impl AdvancedAi {
     /// purchase (`append_favor_buy_order` in `civvis_orders`).
     pub fn favor_bought_before_congress_enabled(&self) -> bool {
         self.favor_bought_before_congress
+    }
+
+    /// Whether `luxury-asks-twice-a-week` is on; only the live bridge reads it.
+    pub fn luxury_asks_twice_a_week_enabled(&self) -> bool {
+        self.luxury_asks_twice_a_week
     }
 
     /// Whether `luxury-buy-asks` is on; the live bridge asks before it plans
@@ -14190,13 +14263,11 @@ impl AdvancedAi {
         let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
         let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
         let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
-        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
         let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
         let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
         if harbor_production == 0.0
             && industrial_production == 0.0
             && campus_faith == 0.0
-            && harbor_science == 0.0
             && campus_gold == 0.0
             && commercial_culture == 0.0
         {
@@ -14213,7 +14284,6 @@ impl AdvancedAi {
         let production = (paid.production - base.production).max(0.0);
         yields.production += harbor_production * gold + industrial_production * production;
         yields.faith += campus_faith * science;
-        yields.science += harbor_science * gold;
         yields.gold += campus_gold * science;
         yields.culture += commercial_culture * gold;
         yields
@@ -15210,7 +15280,11 @@ impl AdvancedAi {
             // The local named roster is only a fallback model. When the
             // Firaxis mirror names its current screen, patronage can target
             // exactly those classes and must leave every other class alone.
-            if !g.great_person_class_offered_now(pid, kind) {
+            // Respect a planned pass before allocating either currency.
+            // Patronage also spends the points needed for the next offer.
+            if !g.great_person_class_offered_now(pid, kind)
+                || self.waited_space_offer(g, pid, kind).is_some()
+            {
                 continue;
             }
             // Paying for a creator should yield a usable work now. Native
@@ -15537,6 +15611,10 @@ impl AdvancedAi {
         // for. See `advanced/camp_buyout.rs`.
         let bought_out_an_outpost =
             self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve);
+        // `chokepoint-claim` + `encampment-seals-the-pass`: buy one unowned
+        // ring-2/3 frontier pass tile above the emergency reserve so the city
+        // can seal the corridor with an Encampment on the same turn.
+        let bought_chokepoint_pass = self.chokepoint_pass_tile_buyout(g, pid, reserve);
         // A short native Library fund keeps the existing reserve and does
         // not replace the capital's production queue.
         let reserve = match self.native_first_library_fund(g, pid, plan, reserve) {
@@ -15558,7 +15636,10 @@ impl AdvancedAi {
             1
         };
         let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
-        let mut purchased = bought_out_an_outpost || bought_a_first_asset || bought_horse_pasture;
+        let mut purchased = bought_out_an_outpost
+            || bought_chokepoint_pass
+            || bought_a_first_asset
+            || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;
@@ -16569,7 +16650,7 @@ impl AdvancedAi {
 
     /// A faith-rich empire countering a military or religious victory threat
     /// should convert that otherwise stranded treasury into defenders once
-    /// Theocracy (or another legal faith-purchase source) makes them available.
+    /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
@@ -17108,12 +17189,9 @@ impl AdvancedAi {
                     .max()?;
                 let (target, price, _) = g.unit_gold_upgrade_offer(pid, uid)?;
                 let to = &g.rules.units[target];
-                let formation = match unit.formation {
-                    0 => 1.0,
-                    1 => 2.0,
-                    _ => 3.0,
-                };
-                let upkeep = (to.maintenance - from.maintenance).max(0.0) * formation;
+                let upkeep = (Game::formation_upkeep(to, unit.formation)
+                    - Game::formation_upkeep(from, unit.formation))
+                .max(0.0);
                 let gain = to.strength.max(to.ranged_attack_strength())
                     - from.strength.max(from.ranged_attack_strength());
                 (gain > 0.0
@@ -19065,6 +19143,7 @@ impl AdvancedAi {
             self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
             preview.claim_encampment_seals_the_pass(&mut board, pid);
+            preview.claim_prewar_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
@@ -23708,6 +23787,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
+        self.reads_the_table(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =
@@ -24081,6 +24161,11 @@ impl AdvancedAi {
             // building, ahead of the tile, the Trader and the backlog Builder.
             // See `advanced/science_gold_buys_the_library.rs`.
             self.science_library_purchase(g, pid, &plan);
+            // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
+            // ring-2/3 frontier mountain pass tile ahead of generic production
+            // tiles at peace while keeping emergency defender, upkeep,
+            // watched-capital, and opening Builder Gold reserves intact.
+            self.peacetime_chokepoint_pass_tile_buyout(g, pid, &plan);
             self.production_tile_purchase(g, pid, &plan);
             self.idle_trader_purchase(g, pid, &plan);
             // `culture-digs-every-site`: an Archaeologist whose queue is slow.
@@ -24228,7 +24313,11 @@ impl AdvancedAi {
             &observed_frontier_queues,
         );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
-        self.advanced_diplomacy(g, pid, &plan);
+        if self.war_decision_ranker.is_some() || self.forced_war_decision.is_some() {
+            self.advanced_diplomacy_with_war_ranker(g, pid, &plan);
+        } else {
+            self.advanced_diplomacy(g, pid, &plan);
+        }
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);
@@ -24457,6 +24546,7 @@ impl AdvancedAi {
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`).
             self.claim_encampment_seals_the_pass(g, pid);
+            self.claim_prewar_encampment_seals_the_pass(g, pid);
             self.run_idle_queue_claims(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills

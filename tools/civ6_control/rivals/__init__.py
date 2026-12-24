@@ -1,4 +1,7 @@
-"""Build the standalone CIVVIS AI fix item. Only Civ VI data and scripts ship."""
+"""Build the CIVVIS AI fix item. Only Civ VI data and scripts ship.
+
+It needs no app. With the CIVVIS app running beside a Single Player game, the engine-seat
+scripts it also carries (`civ6_control/solo.py`) let the full engine play the same seats."""
 
 from __future__ import annotations
 
@@ -11,7 +14,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from civ6_control import install
+from civ6_control import install, solo
 from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
@@ -109,8 +112,8 @@ def dealt(deal: str | None) -> dict[int, str] | None:
     return hands
 
 
-def files() -> dict[str, str]:
-    """The exact portable payload, with the SQL condition IDs and Lua in lockstep."""
+def own_ai() -> dict[str, str]:
+    """The item's own AI, which needs no app, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
         return (SOURCE / name).read_text(encoding="utf-8")
 
@@ -141,6 +144,17 @@ def files() -> dict[str, str]:
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
     payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + payload["CivvisRivals.lua"]
+    return payload
+
+
+def files() -> dict[str, str]:
+    """The exact portable payload: the item's own AI, and the full engine's half
+    (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the game. Then the
+    item's own AI leaves the engine's seats alone."""
+    payload = {**own_ai(), **solo.payload()}
+    payload[MANIFEST] = payload[MANIFEST].replace(
+        "  </InGameActions>\n", solo.actions() + "  </InGameActions>\n").replace(
+        "  </Files>\n", solo.listed() + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
@@ -151,7 +165,9 @@ def files() -> dict[str, str]:
 #: game events, saved properties, `ExposedMembers` keys and file names. The two
 #: setup values stay shared, so one lineup setting reaches both builds.
 _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
-                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
+                # A trial has no engine seats. Keep both of the app's seat lists private.
+                (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
+                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
                 (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 
 
@@ -171,7 +187,8 @@ def trial_files() -> dict[str, str]:
     build and the published build are one build in the report. It has no setup
     screen of its own.
     """
-    payload = {trial_names(name): trial_names(text) for name, text in files().items()
+    # Without the engine's seats, which are one mod's alone: two would each open every turn.
+    payload = {trial_names(name): trial_names(text) for name, text in own_ai().items()
                if name != "CivvisSetup.sql"}
     manifest = trial_names(MANIFEST)
     info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(
