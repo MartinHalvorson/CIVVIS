@@ -158,6 +158,7 @@ impl Game {
                 Some(row) => self.leader_row_ground_strength(row, u, ground),
             }
             + self.ability_ground_strength(u, ground)
+            + self.wonder_ground_strength(u, ground)
     }
 
     #[cold]

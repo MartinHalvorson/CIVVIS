@@ -6748,6 +6748,10 @@ pub struct AdvancedAi {
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
+    /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
+    /// for a luxury three turns after the first. See
+    /// `bin/civvis_orders/luxury_second_round.rs`. Off by default.
+    luxury_asks_twice_a_week: bool,
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
     neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
@@ -11809,6 +11813,11 @@ impl AdvancedAi {
         self.favor_bought_before_congress
     }
 
+    /// Whether `luxury-asks-twice-a-week` is on; only the live bridge reads it.
+    pub fn luxury_asks_twice_a_week_enabled(&self) -> bool {
+        self.luxury_asks_twice_a_week
+    }
+
     /// Whether `luxury-buy-asks` is on; the live bridge asks before it plans
     /// a luxury purchase (`append_luxury_buy_order` in `civvis_orders`).
     pub fn luxury_buy_asks_enabled(&self) -> bool {
@@ -14251,13 +14260,11 @@ impl AdvancedAi {
         let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
         let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
         let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
-        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
         let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
         let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
         if harbor_production == 0.0
             && industrial_production == 0.0
             && campus_faith == 0.0
-            && harbor_science == 0.0
             && campus_gold == 0.0
             && commercial_culture == 0.0
         {
@@ -14274,7 +14281,6 @@ impl AdvancedAi {
         let production = (paid.production - base.production).max(0.0);
         yields.production += harbor_production * gold + industrial_production * production;
         yields.faith += campus_faith * science;
-        yields.science += harbor_science * gold;
         yields.gold += campus_gold * science;
         yields.culture += commercial_culture * gold;
         yields

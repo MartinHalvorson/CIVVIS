@@ -20,6 +20,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 from civ6_control import gamelock  # noqa: E402
 from civ6_control import install  # noqa: E402
 
@@ -2737,7 +2738,7 @@ class CoverTest(unittest.TestCase):
         # The modes are the ones the cover script knows (its BUSES table), plus `all`.
         script = (Path(install.__file__).parent / "mod" / "CivvisHotseatCover.lua").read_text()
         buses = script.split("CivvisHotseatCover.BUSES = {", 1)[1].split("};", 1)[0]
-        for mode in hotseat.COVER_SOUNDS:
+        for mode in hotseat_options.COVER_SOUNDS:
             self.assertEqual(f"\t{mode} = {{" in buses, mode != "all", mode)
         self.assertEqual(hotseat.COVER_SOUND, "music")
 
@@ -3120,12 +3121,12 @@ class WatchTest(unittest.TestCase):
 
     def test_the_pace_is_one_a_person_can_follow(self) -> None:
         for text, want in (("0.5", 0.5), ("1.5", 1.5), ("6", 6.0)):
-            self.assertEqual(hotseat.watch_pace(text), want)
+            self.assertEqual(hotseat_options.watch_pace(text), want)
         for text in ("0.49", "6.01", "0", "-1", "nan", "inf"):
             with self.subTest(text), self.assertRaises(argparse.ArgumentTypeError):
-                hotseat.watch_pace(text)
+                hotseat_options.watch_pace(text)
         with self.assertRaises(ValueError):
-            hotseat.watch_pace("fast")
+            hotseat_options.watch_pace("fast")
         with patch.object(hotseat, "run") as ran, \
                 patch.object(hotseat, "read_current", return_value=None), \
                 contextlib.redirect_stderr(io.StringIO()) as err:

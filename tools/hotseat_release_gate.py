@@ -62,6 +62,7 @@ HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/civvis_play_app.py",
     "tools/hotseat_app",
     "tools/civ6_hotseat.py",
+    "tools/hotseat_options.py",
     "tools/civ6_env.py",
     "tools/civ6_control/install.py",
     "tools/civ6_control/watch.py",
