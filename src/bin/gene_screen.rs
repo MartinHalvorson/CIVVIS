@@ -1668,6 +1668,185 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// Experiment only: where the measured seat's yields come from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    books: BTreeMap<String, f64>,
+}
+
+/// Experiment only: a seat's worked tiles, districts, specialists, buildings,
+/// Amenities and Housing at a mark, summed over its cities.
+fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
+    let mut books: BTreeMap<String, f64> = BTreeMap::new();
+    let mut add = |key: String, value: f64| *books.entry(key).or_default() += value;
+    for cid in g.player_city_ids(pid) {
+        let split = g.city_yield_ledger(cid);
+        let city = &g.cities[&cid];
+        let pop = f64::from(city.pop);
+        add("center_prod".into(), split.center.production);
+        add("center_food".into(), split.center.food);
+        for (pos, yields) in &split.tiles {
+            let tile = &g.map.tiles[pos];
+            add("tiles_n".into(), 1.0);
+            add("tile_food".into(), yields.food);
+            add("tile_prod".into(), yields.production);
+            add("tile_gold".into(), yields.gold);
+            add("tile_sci".into(), yields.science);
+            let kind = match &tile.improvement {
+                Some(kind) => kind.to_string(),
+                None => format!("bare{}", if tile.hills { "_hills" } else { "" }),
+            };
+            add(format!("n:{kind}"), 1.0);
+            add(format!("p:{kind}"), yields.production);
+        }
+        for (_, yields) in &split.specialists {
+            add("spec_n".into(), 1.0);
+            add("spec_prod".into(), yields.production);
+            add("spec_sci".into(), yields.science);
+        }
+        for (_, _, yields) in &split.districts {
+            add("dist_prod".into(), yields.production);
+            add("dist_sci".into(), yields.science);
+        }
+        for building in &city.buildings {
+            add(format!("b:{building}"), 1.0);
+        }
+        let surplus = g.city_amenity_surplus(city) as f64;
+        add("amenity_surplus_pop".into(), surplus * pop);
+        if surplus < 0.0 {
+            add("amenity_short_pop".into(), pop);
+        }
+        if g.city_housing_headroom(city) < 1.0 {
+            add("housing_full_n".into(), 1.0);
+        }
+        add(format!("mood:{}", g.city_happiness(city)), pop);
+    }
+    let me = &g.players[pid];
+    add("faith_bank".into(), me.faith);
+    // Temporary: what the seat knows of the rivals it has met.
+    let ground = |from: Vec<civvis::Pos>| {
+        let mut seen: std::collections::BTreeSet<civvis::Pos> = from.iter().copied().collect();
+        let mut queue = from;
+        while let Some(at) = queue.pop() {
+            for next in g.nbrs(at) {
+                let walk = g
+                    .map
+                    .get(next)
+                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile));
+                if walk && seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        seen
+    };
+    let home_ground = ground(
+        g.player_city_ids(pid)
+            .iter()
+            .map(|cid| g.cities[cid].pos)
+            .collect(),
+    );
+    let eyes: Vec<civvis::Pos> = g
+        .player_unit_ids(pid)
+        .iter()
+        .filter(|uid| g.rules.units[g.units[*uid].kind].promotion_class == "recon")
+        .map(|uid| g.units[uid].pos)
+        .collect();
+    let scout_ground = ground(eyes.clone());
+    for rival in g.players.iter().filter(|rival| {
+        rival.id != pid
+            && rival.alive
+            && !rival.is_minor
+            && !rival.is_barbarian
+            && !rival.is_free_city
+            && g.has_met(pid, rival.id)
+    }) {
+        let cities = g.player_city_ids(rival.id);
+        let known = cities
+            .iter()
+            .filter(|cid| me.explored.contains(&g.cities[cid].pos))
+            .count();
+        let wanted = (cities.len() / 2 + 2).min(cities.len());
+        add("r_met".into(), 1.0);
+        // Where the cities the seat does not know lie: on ground its own cities
+        // or its Scouts reach on foot, borders aside, or over water.
+        let open_to_us = g.has_open_borders(pid, rival.id);
+        for cid in &cities {
+            let pos = g.cities[cid].pos;
+            if me.explored.contains(&pos) {
+                continue;
+            }
+            add("m_n".into(), 1.0);
+            let ours = home_ground.contains(&pos);
+            add("m_home".into(), f64::from(u8::from(ours)));
+            add("m_home_open".into(), f64::from(u8::from(ours && open_to_us)));
+            let scout = eyes.iter().map(|eye| g.wdist(*eye, pos)).min();
+            let reach = scout_ground.contains(&pos);
+            add("m_scout".into(), f64::from(u8::from(reach)));
+            add("m_scout_open".into(), f64::from(u8::from(reach && open_to_us)));
+            if let Some(far) = scout {
+                add("m_far".into(), f64::from(far));
+                add("m_far_n".into(), 1.0);
+            }
+        }
+        add("r_cities".into(), cities.len() as f64);
+        add("r_known".into(), known as f64);
+        add("r_charted".into(), f64::from(u8::from(known >= wanted)));
+        add(
+            "r_open".into(),
+            f64::from(u8::from(
+                g.enforces_borders(rival.id) && g.has_open_borders(pid, rival.id),
+            )),
+        );
+    }
+    for uid in g.player_unit_ids(pid) {
+        if g.rules.units[g.units[&uid].kind].promotion_class == "recon" {
+            add("r_scouts".into(), 1.0);
+        }
+    }
+    add(
+        "founders".into(),
+        g.players.iter().filter(|p| p.religion.is_some()).count() as f64,
+    );
+    for cid in g.player_city_ids(pid) {
+        let city = &g.cities[&cid];
+        if g.city_has_district_family(city, civvis::name!("holy_site")) {
+            add("holy_n".into(), 1.0);
+        }
+    }
+    for uid in g.player_unit_ids(pid) {
+        let unit = &g.units[&uid];
+        if matches!(
+            unit.kind.as_str(),
+            "missionary" | "apostle" | "guru" | "inquisitor" | "settler" | "scout"
+        ) {
+            add(format!("u:{}", unit.kind), 1.0);
+            add(format!("c:{}", unit.kind), f64::from(unit.charges));
+        }
+    }
+    for city in g.cities.values().filter(|city| city.owner != pid) {
+        let owner = &g.players[city.owner];
+        if owner.is_minor || owner.is_barbarian {
+            continue;
+        }
+        add("their_cities".into(), 1.0);
+        if me.met.contains(&city.owner) {
+            add("met_cities".into(), 1.0);
+        }
+        if me.explored.contains(&city.pos) {
+            add("seen_cities".into(), 1.0);
+        }
+        match (g.city_religion(city), me.religion.as_deref()) {
+            (Some(theirs), Some(ours)) if theirs == ours => add("ours_abroad".into(), 1.0),
+            (Some(_), _) => add("other_faith_abroad".into(), 1.0),
+            (None, _) => add("no_faith_abroad".into(), 1.0),
+        }
+    }
+    for rival in g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian) {
+        if rival.id != pid && rival.alive && me.met.contains(&rival.id) {
+            add("met_majors".into(), 1.0);
+        }
+    }
+    books
 }
 
 impl TraceSample {
@@ -1761,6 +1940,11 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            books: if g.is_handicap_exempt(pid) {
+                seat_books(g, pid)
+            } else {
+                BTreeMap::new()
+            },
         }
     }
 }
@@ -12839,6 +13023,7 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            books: BTreeMap::new(),
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");

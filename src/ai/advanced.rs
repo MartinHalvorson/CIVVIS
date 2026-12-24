@@ -4341,6 +4341,8 @@ pub struct AdvancedAi {
     /// nothing and reproduces the pre-`research_economy` ordering exactly, so a
     /// direct unit-test call to `yield_value` is unaffected.
     research_weight: f64,
+    /// Experiment only: this turn's factors on `yield_value`; see `seat_gift`.
+    price_factors: Option<Yields>,
     /// Half the best `campus_building_science_pct` the RULESET offers, and the
     /// printed Science of the whole Campus chain. Both are ruleset constants,
     /// cached once per decision beside `research_weight` rather than rescanned
@@ -7900,6 +7902,15 @@ pub struct AdvancedAi {
     /// that outguns us. See `advanced/racer_chart_buys_the_passage.rs`. Off
     /// by default.
     racer_chart_buys_the_passage: bool,
+    /// `religion-seat-buys-the-passage`: a Religion seat that has founded
+    /// buys Open Borders from a met rival whose cities it knows too few of,
+    /// and the passage gate's military hold is waived for it. See
+    /// `advanced/religion_seat_buys_the_passage.rs`. Off by default.
+    religion_seat_buys_the_passage: bool,
+    /// `religion-seat-scouts-the-open-border`: an explorer of a founded
+    /// Religion seat charts an under-charted rival that lets it in first. See
+    /// `advanced/religion_seat_scouts_the_open_border.rs`. Off by default.
+    religion_seat_scouts_the_open_border: bool,
     /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
     /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
     /// Off by default.
@@ -9567,6 +9578,12 @@ mod racer_chart_buys_the_passage;
 /// `religion-seat-builds-the-worship-house`: see
 /// `advanced/religion_seat_builds_the_worship_house.rs`.
 mod religion_seat_builds_the_worship_house;
+/// `religion-seat-buys-the-passage`: see
+/// `advanced/religion_seat_buys_the_passage.rs`.
+mod religion_seat_buys_the_passage;
+/// `religion-seat-scouts-the-open-border`: see
+/// `advanced/religion_seat_scouts_the_open_border.rs`.
+mod religion_seat_scouts_the_open_border;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
@@ -14463,6 +14480,17 @@ impl AdvancedAi {
             culture.max(science)
         } else {
             culture
+        };
+        let (food, prod, gold, science, culture, faith) = match self.price_factors {
+            Some(f) => (
+                food * f.food,
+                prod * f.production,
+                gold * f.gold,
+                science * f.science,
+                culture * f.culture,
+                faith * f.faith,
+            ),
+            None => (food, prod, gold, science, culture, faith),
         };
         yields.food * food
             + yields.production * prod
@@ -23766,6 +23794,9 @@ impl AdvancedAi {
         // reads this one number, so the horizon cannot drift between the
         // production ordering, the citizen governor, and the search evaluator.
         self.refresh_research_weight(g);
+        self.price_factors = crate::game::seat_gift()
+            .filter(|_| g.is_handicap_exempt(pid))
+            .and_then(|gift| crate::game::gift_factors(&gift.price, g.turn));
         // `denial-spies-count-their-losses`: the base production fallback
         // reads this. See `advanced/denial_spies_count_their_losses.rs`.
         self.base.spy_training_paused = self.spy_losses_pause_training(g);
@@ -23806,6 +23837,8 @@ impl AdvancedAi {
         // `religion-seat-charts-the-rivals`: read by the contact gap in
         // `BasicAi`'s exploration and the hull claims, after any hand-over.
         self.base.charts_rival_majorities = self.religion_seat_charts_the_rivals_active(g, pid);
+        // `religion-seat-scouts-the-open-border`: read by `explore_step`.
+        self.base.scouts_the_open_border = self.scouts_the_open_border(g, pid);
         // `domination-charts-every-capital`: the same read for a lane charting
         // gene's own gap.
         self.base.lane_charting_gap = self.lane_charts_the_water(g, pid);

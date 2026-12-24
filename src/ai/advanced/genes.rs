@@ -4899,6 +4899,21 @@ pub const GENES: &[Gene] = &[
     // `denial-charts-the-racer` hunts an unseen racer. Opt-in; see
     // `advanced/racer_chart_buys_the_passage.rs`.
     Gene { tag: "racer-chart-buys-the-passage", field: "racer_chart_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_chart_buys_the_passage, disable: AdvancedAi::disable_racer_chart_buys_the_passage },
+    // `religion-seat-buys-the-passage`: 111 real Religion games to 2026-12-23
+    // knew 13 of the 36 cities of the rivals met at turn 100 at Emperor and
+    // above. Every met rival's border was closed, so the Scouts found 6% of
+    // the cities, and the seat asked for passage about once a game; Culture
+    // seats ask 16-24 times and get 5. A Religion seat buys passage from each
+    // rival it knows too few cities of, from turn 80 Online. Opt-in; see
+    // `advanced/religion_seat_buys_the_passage.rs`.
+    Gene { tag: "religion-seat-buys-the-passage", field: "religion_seat_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_buys_the_passage, disable: AdvancedAi::disable_religion_seat_buys_the_passage },
+    // `religion-seat-scouts-the-open-border`: 444 real games to 2026-12-23. A
+    // grant of passage lasts 30 turns; with a Scout alive the seat then knew
+    // enough of that rival's cities 20 turns later in 42% of cases, 20%
+    // without one. The Scout spent the grant on whichever fog showed the most
+    // tiles. It now charts the ground near that rival's known cities first.
+    // Opt-in; see `advanced/religion_seat_scouts_the_open_border.rs`.
+    Gene { tag: "religion-seat-scouts-the-open-border", field: "religion_seat_scouts_the_open_border", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_scouts_the_open_border, disable: AdvancedAi::disable_religion_seat_scouts_the_open_border },
     // T11 Lv 8 2026-12-04/05: every Deity seat in a Diplomatic-on game was
     // assigned Science or Religion, so `diplo-seat-claims-the-competition`
     // never acted; losses

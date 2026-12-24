@@ -303,6 +303,7 @@ impl AdvancedAi {
             trade_turn && self.journal().wants(crate::reasoning::Level::Decision);
         if !can_keep_borders_open
             && !self.foreign_site_buys_the_open_border
+            && !self.religion_seat_buys_the_passage
             && !can_regular_trade
             && !wants_passage_journal
         {
@@ -350,6 +351,20 @@ impl AdvancedAi {
             &culture_threats,
             &science_threats,
         ) {
+            return;
+        }
+        // `religion-seat-buys-the-passage`: a Religion seat's Scouts and
+        // ships into the rivals it cannot see. Never on the trade slot. Exact
+        // no-op while the gene is off. See
+        // `advanced/religion_seat_buys_the_passage.rs`.
+        if self.religion_seat_buys_the_passage(
+            g,
+            pid,
+            excluded_partner,
+            &culture_threats,
+            &science_threats,
+        ) > 0
+        {
             return;
         }
         if objective == GrandStrategy::Culture && trade_turn {
@@ -2631,6 +2646,20 @@ impl AdvancedAi {
                         (GrandStrategy::Expansion, "trade") => 8,
                         (_, "trade") => 4,
                         _ => 2,
+                    };
+                    // Experiment only: the first Envoys buy growth, not Science.
+                    let alignment = if g.turn < 80
+                        && crate::game::seat_gift()
+                            .is_some_and(|gift| gift.growth_envoys && g.is_handicap_exempt(pid))
+                    {
+                        match kind {
+                            "industrial" | "militaristic" => 12,
+                            "cultural" => 8,
+                            "trade" => 6,
+                            _ => 1,
+                        }
+                    } else {
+                        alignment
                     };
                     let unique_alignment = match (strategy, minor.civ.as_str()) {
                         (GrandStrategy::Science, "Geneva") => 14,

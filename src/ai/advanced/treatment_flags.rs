@@ -841,6 +841,14 @@ impl AdvancedAi {
         /// hunts an unseen Science racer, the passage gate's military hold is
         /// waived; see `advanced/racer_chart_buys_the_passage.rs`.
         racer_chart_buys_the_passage => enable_racer_chart_buys_the_passage, disable_racer_chart_buys_the_passage;
+        /// Opt-in gene `religion-seat-buys-the-passage`: a Religion seat buys
+        /// passage from the rivals whose cities it cannot see; see
+        /// `advanced/religion_seat_buys_the_passage.rs`.
+        religion_seat_buys_the_passage => enable_religion_seat_buys_the_passage, disable_religion_seat_buys_the_passage;
+        /// Opt-in gene `religion-seat-scouts-the-open-border`: a Religion
+        /// seat's explorers chart a rival that lets them in first; see
+        /// `advanced/religion_seat_scouts_the_open_border.rs`.
+        religion_seat_scouts_the_open_border => enable_religion_seat_scouts_the_open_border, disable_religion_seat_scouts_the_open_border;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.

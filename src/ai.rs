@@ -810,6 +810,10 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
     let mut observed_turn = None;
     let mut keeping_active = false;
     let mut auditing_active = false;
+    // Experiment only: end the game here, for a question the opening answers.
+    let stop_at: Option<u32> = std::env::var("CIVVIS_STOP_AT")
+        .ok()
+        .and_then(|turn| turn.parse().ok());
     while g.winner.is_none() && g.turn <= g.max_turns {
         if observed_turn != Some(g.turn) {
             if keeping_active {
@@ -823,6 +827,9 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
             }
             observed_turn = Some(g.turn);
             observe(g);
+            if stop_at.is_some_and(|turn| g.turn >= turn) {
+                break;
+            }
         }
         let pid = g.current;
         // Keep city yields across passes, replan frames, and non-wrapping
@@ -1616,6 +1623,11 @@ pub struct BasicAi {
     /// each turn by the advanced agent; false for standalone controllers.
     /// See `advanced/religion_seat_charts_the_rivals.rs`.
     pub(crate) charts_rival_majorities: bool,
+    /// `religion-seat-scouts-the-open-border` acts for this seat this turn:
+    /// its explorers chart a rival that lets them in first. Set each turn by
+    /// the advanced agent; false for standalone controllers. See
+    /// `advanced/religion_seat_scouts_the_open_border.rs`.
+    pub(crate) scouts_the_open_border: bool,
     /// A lane's charting gene acts for this seat this turn, so the contact
     /// gap stays open (`domination-charts-every-capital`: a rival's original
     /// capital is uncharted). Set each turn by the advanced agent; false for
@@ -4110,6 +4122,7 @@ impl BasicAi {
             pursue_religion: true,
             bank_faith_for_apostle: false,
             charts_rival_majorities: false,
+            scouts_the_open_border: false,
             lane_charting_gap: false,
             skip_prophet_race: false,
             enter_prophet_race: false,
@@ -4869,6 +4882,51 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        // Temporary trace.
+        if g.is_handicap_exempt(pid) && std::env::var("CIVVIS_SCOUT_LOG").is_ok() {
+            let known = g.players[pid].explored.iter().count();
+            for uid in g.player_unit_ids(pid) {
+                let unit = &g.units[&uid];
+                if g.rules.units[unit.kind].promotion_class != "recon" {
+                    continue;
+                }
+                let mut seen: BTreeSet<Pos> = BTreeSet::from([unit.pos]);
+                let mut queue = vec![unit.pos];
+                while let Some(at) = queue.pop() {
+                    for next in g.nbrs(at) {
+                        let walk = g.map.get(next).is_some_and(|tile| {
+                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
+                        });
+                        if walk && seen.insert(next) {
+                            queue.push(next);
+                        }
+                    }
+                }
+                let hidden = g
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && !g.players[city.owner].is_minor
+                            && !g.players[city.owner].is_barbarian
+                            && seen.contains(&city.pos)
+                            && !g.players[pid].explored.contains(&city.pos)
+                    })
+                    .map(|city| {
+                        (
+                            g.wdist(unit.pos, city.pos),
+                            city.pos,
+                            g.has_open_borders(pid, city.owner),
+                            g.has_met(pid, city.owner),
+                        )
+                    })
+                    .min();
+                eprintln!(
+                    "TURN t{} {} {uid} at {},{} hp {} linked {:?} known {known} hidden {hidden:?}",
+                    g.turn, unit.kind, unit.pos.0, unit.pos.1, unit.hp, unit.linked_to
+                );
+            }
+        }
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);

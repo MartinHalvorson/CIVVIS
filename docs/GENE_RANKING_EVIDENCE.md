@@ -144,6 +144,15 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
 
+## Awaiting measurement
+
+These screenable genes have no on/off result, so they receive no rank. Their displayed default remains the retained selection rather than an inference from this reporting batch.
+
+| Gene | Default | Description | Best version \| Total versions |
+|---|---|---|---:|
+| `religion-seat-buys-the-passage` | off (unmeasured) | Opt-in gene `religion-seat-buys-the-passage`: a Religion seat buys passage from the rivals whose cities it cannot see; see `advanced/religion_seat_buys_the_passage.rs`. | 1 \| 1 |
+| `religion-seat-scouts-the-open-border` | off (unmeasured) | Opt-in gene `religion-seat-scouts-the-open-border`: a Religion seat's explorers chart a rival that lets them in first; see `advanced/religion_seat_scouts_the_open_border.rs`. | 1 \| 1 |
+
 ## Removed from the code
 
 Genes whose code has left the repository (operator directive: the bottom of the table leaves the code), listed from their last measurement:
