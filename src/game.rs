@@ -8732,6 +8732,9 @@ pub struct CaptureRefund {
     pub amount: f64,
 }
 
+// `WarRecord` is `Eq`, and a charge is never NaN.
+impl Eq for CaptureRefund {}
+
 /// Metadata shared by every front opened from one declaration.
 struct WarDeclaration {
     conflict: u32,
