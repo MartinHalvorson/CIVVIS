@@ -3,7 +3,8 @@
 //! Each row is a trait of one leader, or of one civilization, whose modifier
 //! ends in `ADJUST_COMBAT_STRENGTH`, as the shipped database has it.
 //! [`Game::leader_unit_strength`] is what a unit has of itself,
-//! [`Game::ground_strength`] what it has from the tile under attack,
+//! [`Game::ground_strength`] what it has from the tile under attack (a unique
+//! unit's own ability is in it, from `game/unit_abilities.rs`),
 //! [`Game::leader_strength_against`] what it has against a player and
 //! [`Game::leader_strength_against_unit`] against one unit. Every exchange
 //! reads them, melee and ranged, on either side.
@@ -142,8 +143,8 @@ impl Game {
         }
     }
 
-    /// What `u` has from the ground a blow is struck on: Garrison Commander
-    /// and its leader's trait.
+    /// What `u` has from the ground a blow is struck on: Garrison Commander,
+    /// its leader's trait and its own ability.
     ///
     /// ⚠ That ground is the DEFENDER's tile, for the attacker too. The host
     /// asks a modifier's plot requirements of the tile under attack: Ba
@@ -156,6 +157,7 @@ impl Game {
                 None => 0.0,
                 Some(row) => self.leader_row_ground_strength(row, u, ground),
             }
+            + self.ability_ground_strength(u, ground)
     }
 
     #[cold]
@@ -192,7 +194,7 @@ impl Game {
     }
 
     /// Hojo's ground: land beside the Coast for land units, Coast for ships.
-    fn on_the_coast(&self, u: &Unit, pos: Pos, tile: &Tile) -> bool {
+    pub(super) fn on_the_coast(&self, u: &Unit, pos: Pos, tile: &Tile) -> bool {
         let coast = |tile: &Tile| tile.terrain == "coast";
         match self.rules.units[u.kind].domain.as_deref() {
             None => {

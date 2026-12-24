@@ -304,6 +304,20 @@ against 200 for one Send Aid project. In that second game our own seat lost 1 or
 when it made less. That is too little to give the rule, and the logs do not
 carry the rivals' emissions.
 
+### What the World's Fair pays
+
+Gold earns 100 points in every Great Person class
+(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
+random Inspirations among the Industrial to Information civics
+(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and Bronze earns one
+(`WORLD_FAIR_BOTTOM_TIER_CULTURE`, Amount 1). We paid only the Diplomatic Victory
+Point and the Favor until 2026-12-24.
+
+The logged games are all at Online speed, so the speed does not scale the points:
+in 37 of 39 wins at least five classes rose by 100 on the turn of the award, and
+the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, Gold gained
+two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
+
 ### World Games Tourism
 
 Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
@@ -1279,9 +1293,8 @@ attacker's figure is the host's own in 147 of the 158, from 104. No log has
 a preview of an aircraft over a city; its bonuses are the ones the same
 abilities give every other unit.
 
-Still missing from units everywhere, not only at a city: the Garde Impériale's
-+10 on its capital's continent (`GARDE_CONTINENT_COMBAT`) and the Spear of
-Fionn's +5.
+Still missing from units everywhere, not only at a city: the Spear of Fionn's
++5. (The Garde Impériale's +10 is in "What unique units fight with".)
 
 ## The strength a city strikes with (2026-12-23)
 
@@ -1466,6 +1479,76 @@ modelled: Wilhelmina's Loyalty from her routes at home.
 Gitarja's row is with the city yields above: a City Center beside the Coast pays
 2 Faith. All 53 of her logged city readings match.
 
+## What unique units fight with (2026-12-24)
+
+Thirty-three unique units had the numbers the game ships and nothing of their
+own beside them. A Redcoat was a dearer Line Infantry. Their Combat Strength is
+in `src/game/unit_abilities.rs`, one row a unit type; what is only a number is
+an `effects` key in `data/units.json`.
+
+| unit | what it has | shipped modifier |
+|---|---|---|
+| Khevsureti | +7 on Hills, which cost it 1 Movement | `KHEVSURETI_HILLS_BUFF`, `KHEVSURETI_IGNORE_HILLS` |
+| Highlander | +5 on Hills or in Woods | `HIGHLANDER_COMBAT_BONUS_FOREST_AND_HILLS` |
+| Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
+| Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
+| Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
+| Digger | +10 on coastal land, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
+| Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
+| Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
+| U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
+| Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS` |
+| Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
+| Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
+| Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
+| Dromon | +10 against units | `DROMON_COMBAT_STRENGTH_AGAINST_UNITS` |
+| P-51 Mustang | +5 against fighters, +50% experience | `ANTI_FIGHTER_AIRCRAFT_COMBAT_BONUS`, `MUSTANG_MORE_EXPERIENCE` |
+| Hypaspist | +5 attacking a city or an Encampment, +50% Support | `HYPASPIST_SIEGE_BONUS`, `HYPASPIST_SUPPORT_BONUS` |
+| De Zeven Provinciën | +7 attacking a city or an Encampment | `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS` |
+| Carolean | +3 for each point of Movement it has not used | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
+| Conquistador | +10 with its owner's religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
+| Huszár | +3 for each Alliance in force | `HUSZAR_ALLIES_COMBAT_BONUS` |
+| Black Army | +3 for each levied unit beside it | `BLACK_ARMY_ADJACENT_LEVY` |
+| Llanero | +2 for each Llanero beside it | `LLANERO_ADJACENCY_STRENGTH` |
+| Jong | +5 in a formation | `JONG_BONUS_IN_FORMATION` |
+| Hetairoi | +5 with a Great General on its tile or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
+| Toa | an enemy beside it has 5 less, as beside a Varu | `TOA_NEGATIVE_COMBAT_MODIFIER` |
+| Samurai | its wounds take nothing from its strength | `SAMURAI_NO_REDUCTION_DAMAGE` |
+| Impi | twice the Flanking bonus, +25% experience | `IMPI_INCREASED_FLANKING_BONUS`, `IMPI_FASTER_COMBAT_XP` |
+| Okihtcitaw, Nau, Janissary | a free promotion | `OKIHTCITAW_FREE_PROMOTION`, `NAU_FREE_PROMOTION`, `CORBACI_FREE_PROMOTION` |
+| Voi Chiến | moves after attacking | `VOI_CHIEN_MOVE_AND_ATTACK` |
+| Mamluk | heals every turn, whatever it did | `MAMLUK_HEAL_EVERY_MOVE` |
+| Mandekalu Cavalry | a kill pays the loser's strength in Gold | `MANDEKALU_POST_COMBAT_GOLD` |
+
+How each is read:
+
+- **The ground is the tile under attack, for the attacker too.** That is what
+  the host's previews say of every plot requirement ("What the host's combat
+  previews say"). It is applied here to Hills, Woods, coast, Ocean, continent,
+  territory and parks. No log has a preview of one of these units.
+- **Neighbors are counted from the unit's own tile**, as a Hoplite's are. No
+  log says otherwise.
+- **An embarked unit defends with none of it**, as it does without Oligarchy's.
+- **A Carolean fights by the Movement it has before the blow**, so the strengths
+  of a melee attack are read before the attack is paid for. Fortifying takes a
+  unit's Movement here and not in the host: a Carolean that dug in without
+  moving counts all of it. A rival's Movement is not known on a live board, and
+  it is taken as full.
+- **A unit's `Percent` adds to its promotion's**: a Hypaspist cannot take
+  Square, but a unit with both would have 2.5 times the Support bonus.
+- **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
+  city, and under a city's or an aircraft's fire. The modifier names no
+  opponent. Only a fight with another unit asked before.
+- **The Hetairoi's +5 needs a general on the map**, and only a live board has
+  one. A simulated game keeps generals as `data/great_people.json` charges.
+
+Still without: the Redcoat's free disembarking, the Berserker's +2 Movement in
+enemy territory, the Garde's and the Hetairoi's Great General points for a kill,
+the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
+Conquistador's conversion of a captured city, the Impi's cheaper Corps and
+Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
+unit upgraded into one of the four.
+
 ## Mother Russia (2026-12-23)
 
 `src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
@@ -1573,12 +1656,11 @@ Fifty-four rows, in five groups that need five different decisions.
 | Unresolved trait | 1 | `babylonian_sabum_kibittum` hangs off a trait that does not resolve to a plain `CivilizationTraits` row, so which gate it needs has to be settled before it is modelled. |
 
 Of the 36 reachable uniques, the ones whose whole ability is already a live
-effect key are the place to start — the Samurai's `NO_REDUCTION_DAMAGE` is
-`no_wounded_penalty`, de Zeven Provincien's +7 against districts is
-`ranged_vs_district`, the Domrey's move-and-shoot is `attack_after_move` (it has it since 2026-12-24). The
-ones to leave alone are the abilities with no key at all: a home-continent
-bonus (Redcoat, Garde Impériale, Rough Rider), remaining-movement scaling
-(Carolean), and cheaper corps and armies (Impi).
+effect key are the place to start. An ability is a live effect key in
+`data/units.json` (the Domrey's move-and-shoot is `attack_after_move`) or, for a
+Combat Strength that depends on where or whom the unit fights, a row of
+`src/game/unit_abilities.rs`. "What unique units fight with" has the units that
+carry one or the other, and what each still lacks.
 
 ### Promotions
 
@@ -2350,6 +2432,32 @@ Read against the shipped rows on 2026-11-09.
 | Levy price | `LEVY_MILITARY_PERCENT_OF_UNIT_PURCHASE_COST` 25 of a purchase price that follows the game's speed | Standard-speed cost at every speed |
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
+
+## What a city's religion exerts each turn (2026-12-24)
+
+The Holy City row above (2026-11-09) was read from the table alone. The host's own
+pressure rows show two things it does not say. Read from 342 logs, all at Online
+speed, 188 of which had the case: a city with exactly one city of our religion in
+range and no Trade Route of ours, one turn against the next.
+
+| The one source | Host adds | Cases | CIVVIS had |
+|---|---:|---:|---:|
+| City | 2 | 6,485 of 7,257 | 1 |
+| City with a Holy Site | 4 | 435 of 554 | 2 |
+| Holy City, no Holy Site | 8 | 7,424 of 7,826 | 4 |
+| Holy City with a Holy Site | 8 | 10,140 of 11,634 | 8 |
+| Trade Route, to its destination | 1 | 323 of 344 | 1 |
+| Trade Route, back to its origin | 0.5 | 156 of 177 | 0.5 |
+
+- **A Holy City's 4 takes the place of its Holy Site's 2.** We multiplied them.
+- **Passive pressure follows the game speed.** The row is 1 a turn
+  (`RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE`) and an Online turn adds 2. What a
+  Trade Route carries does not follow it.
+
+The other cases are mostly a second city of the religion that we could not see
+(10 is 8 and 2, 4 is 2 and 2), an established Moksha (16), and a Missionary's
+spread on the same turn. Only Online was measured. The other speeds divide by the
+same cost percentage, which keeps the shipped 1 at Standard.
 
 ## Closed: what a spread and a theological kill do to a city
 
@@ -5130,7 +5238,7 @@ In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads o
 
 Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
 
-Not modelled: `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`, the follower beliefs of every religion in a city. The city's yields are cached by its majority religion alone.
+`TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
 ## Four civilizations' land (2026-12-23)
 
@@ -5283,6 +5391,93 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
+## Golden Ages that paid too little (2026-12-24)
+
+Four Dedications were missing rows of their Golden half. A Heroic Age pays them
+too, and a Normal or Dark Age does not (`src/game/golden_dedication_tests.rs`).
+
+| Dedication | Shipped row | Pays |
+|---|---|---|
+| Hic Sunt Dracones | `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` 2 | naval units +2 Movement |
+| | `COMMEMORATION_EXPLORATION_GA_EMBARKED_MOVEMENT` 2 | embarked units +2 Movement |
+| Wish You Were Here | `COMMEMORATION_TOURISM_GA_NATIONAL_PARKS` 100 | National Park Tourism doubled |
+| | `COMMEMORATION_TOURISM_GA_WONDERS`, `ScalingFactor` 150 | Wonder Tourism +50% in a city with an established Governor |
+| Sky and Stars | `COMMEMORATION_AERONAUTICAL_GA_ALUMINUM` 2 | +2 Aluminum a turn for each source worked |
+| | `COMMEMORATION_AERONAUTICAL_GA_AIR` 100 | air units earn double experience |
+| Automaton Warfare | `COMMEMORATION_AUTOMATON_GA_FREE_GDR` 1 | a Giant Death Robot in the Capital |
+| | `COMMEMORATION_AUTOMATON_GA_FREE_URANIUM` 3 | +3 Uranium a turn |
+| | `COMMEMORATION_AUTOMATON_GA_URANIUM_MINES` 1 | +1 Uranium a turn for each source worked |
+
+Automaton Warfare also made robots 50% faster to build here. No shipped row does,
+so that is gone.
+
+The logged games show most of it, at Online speed, so none of these amounts
+scales with the speed:
+
+- **Movement.** On the turn the Golden Age began, galleys went from 4 to 6 and
+  from 3 to 5, and embarked units from 2 to 4 and from 4 to 6 (5 games that had the
+  same unit on both turns). An embarked unit gains 2, not one 2 for each row.
+- **Aluminum** income rose by 2 for each mine: 2 to 4, 4 to 8, 7 to 13.
+- **Uranium** income went from 0 to 3, and from 3 to 7 with one mine.
+- **The robot** stood at or beside the Capital in all 28 games that chose the
+  Dedication for the first time. Two games chose it again in a second Golden Age,
+  and both got a second robot.
+
+The Tourism rows and the air experience are read from the tables only; the one
+logged game with Wish You Were Here had no Tourism. How the 150 meets France's 200
+on one Wonder, and the 100 meets the Golden Gate Bridge's 100 on one park, is not
+measured: we add the percentages.
+
+## What a project does while it runs, and what starting it takes (2026-12-24)
+
+**Bread and Circuses** adds a whole point of Loyalty pressure for each Citizen,
+`Projects_XP1.IdentityPerCitizenChange` 1.0, in both the Entertainment Complex and
+the Water Park row. We had 0.5, which is the figure in its Civilopedia text. Over
+the turns the project started or stopped in 44 logged games, 23 changes of Loyalty
+per turn fit 1.0 within 0.05 and none fits 0.5.
+
+**Holy Site Prayers** double the religious pressure their city puts on others,
+`Projects_XP2.ReligiousPressureModifier` 100. We had only the Faith and the
+Prophet points. In the host's pressure lens, on the turn prayers started or
+stopped:
+
+| Source city | Step | Cases |
+|---|---|---|
+| Holy Site city that exerts 4 | 4 | 35 |
+| the same with Moksha established | 4 | 8 |
+| Holy City that exerts 8 | 8 | 8 (4 in 3 more) |
+| the same with Moksha established | 8 | 2 |
+| Holy City that exerts 16, by a belief | 16 | 2 |
+
+So the project adds to the Governor's percentage and multiplies the belief's.
+Whether it also reaches the pressure a Trade Route carries was not measured; that
+is unchanged.
+
+**Three projects take a strategic resource as they start**
+(`Project_ResourceCosts.StartProductionCost`): the Orbital Laser (our
+`lagrange_laser_station`) 30 Aluminum, a Nuclear Device 10 Uranium and a
+Thermonuclear Device 20 Uranium. They cost nothing here. The game speed scales
+the bill as it does a unit's: at Online the Orbital Laser took 15 on the turn it
+began (47 to 32, 24 to 9, 15 to 0), and 15 in stock is enough. No logged game built
+a nuclear device; those two rest on the same column. A project that is set aside
+and taken up again is not charged twice, and the next one of a repeatable project
+pays again.
+
+A pad without the Aluminum builds the Terrestrial station, which has no such row,
+and a city without the Uranium is not offered the device.
+
+## A City-State Emergency gives no Movement and no Strength (2026-12-24)
+
+`EmergencyBuffs` has one row for `EMERGENCY_CAPTURE_CITY_STATE`:
+`EMERGENCY_PREVENT_FREE_CITY_BUFF`, the 20 Loyalty that keeps the taken city from
+rebelling. The member's +1 Movement in the target's land and the target's -2
+Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
+`EMERGENCY_BACKSTAB` with -3 (`*_MEMBER_MOVEMENT_BUFF`,
+`*_MEMBER_COMBAT_STRENGTH_ATTACK`, `*_MEMBER_COMBAT_STRENGTH_DEFEND`). We gave them
+in every Emergency (`Emergency::arms_its_members`). The one logged game with a
+City-State Emergency had a Military one at the same time, so this is read from the
+table only.
+
 ## Who gets the Power when fuel is short (2026-12-23)
 
 The board carries what each city needs and what its plants gave it, so a turn
@@ -5361,3 +5556,115 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## How often Influence earns Envoys (2026-12-24)
+
+`Governments` gives Influence per turn and the Influence an Envoy payment
+costs, at Standard speed. The engine used both as they stand at every speed.
+Live games, all at Online, pay twice as often. Commonest gap in turns between
+two payments, over 342 logs:
+
+| Government | Diplomatic card | Host's commonest gap | Cost ÷ income | Halved |
+|---|---|---:|---:|---:|
+| Monarchy | none | 10 (354 of 1,719) | 20 | 10 |
+| Monarchy | Charismatic Leader | 7 (161 of 267) | 14.3 | 7.1 |
+| Communism | none, with Consulate and Chancery | 8 (97 of 271) | 16.7 | 8.3 |
+| Fascism | none, with Consulate and Chancery | 8 (43 of 120) | 16.7 | 8.3 |
+
+The other gaps are Envoys from civics, quests and other sources, which the log
+does not tell apart. The buildings in the last two rows are inferred from the
+gap; Communism and Fascism also show the 14 turns they take without them (37
+and 11 cases).
+
+The logs cannot say whether the host doubles the income or halves the cost, as
+both give the same Envoys. The engine scales the cost, `Game::influence_threshold`,
+which the AI's own forecast of Envoys now reads too.
+
+## What a city's next tile costs in Culture (2026-12-24)
+
+The shipped database gives `CULTURE_COST_FIRST_PLOT` 10,
+`CULTURE_COST_LATER_PLOT_MULTIPLIER` 6 and `CULTURE_COST_LATER_PLOT_EXPONENT`
+1.3, and leaves how they combine to the game's own code. The engine read them
+as `10 + 6 × n^1.3`, at every speed, with `n` counting every tile past the
+founding seven. All three readings were wrong.
+
+Measured over 342 logs of live games, all at Online speed. The log says which
+tiles a city owns at the start of each turn, so a tile that arrives between
+turns came from Culture and one that arrives during a turn was bought. The
+Culture the city made between two such arrivals is the price of the second.
+Median, for cities that had bought nothing (450 tiles):
+
+| Tiles its Culture had taken | Cases | Measured | `(10 + (6n)^1.3) / 2` | The engine had |
+|---:|---:|---:|---:|---:|
+| 1 | 253 | 10.3 | 10.1 | 16 |
+| 2 | 126 | 17.1 | 17.6 | 24 |
+| 3 | 38 | 25.7 | 26.4 | 35 |
+| 4 | 15 | 36.2 | 36.1 | 46 |
+| 5 | 7 | 46.2 | 46.6 | 58 |
+| 6 | 5 | 57.3 | 57.7 | 71 |
+| 7 | 3 | 68.3 | 69.4 | 85 |
+
+The first tile costs 5, read off the openings of 281 capitals; the engine
+charged 10.
+
+- **Bought tiles do not count.** 154 tiles were taken by cities that had also
+  bought some. Their cost is 0.99 of the price with the bought tiles left out
+  (quartiles 0.96 and 1.04) and 0.60 of the price with them counted.
+- **What is left over carries to the next tile**, and the price is rounded
+  down: of the forms tried on the openings, that one explains the most turns.
+- **Religious Settlements** made borders 0.89 of the price over 126 tiles,
+  against 0.87 for the shipped 15%.
+
+`City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
+price. The live board cannot tell a bought tile from a grown one, so there every
+tile past the founding seven counts, and its prices can be too high.
+
+## What an unpaid fuel bill costs (2026-12-24)
+
+A unit that burns Coal, Oil, Aluminum or Uranium fights weaker when its owner
+cannot pay for it. The shipped text says only "-N Insufficient Oil resource",
+and the database gives the most it can be,
+`UNIT_MAX_STR_REDUCTION_INSUFFICIENT_RESOURCES` 20. The engine took 1 for each
+unit short.
+
+The host's own combat previews give N. Over 342 logs, 1,068 different readings
+in 87 games came from a unit of ours, whose stock, income and bill the log also
+gives. The stock read 0 in all of them.
+
+- N is **20 times the unpaid share of the bill, rounded down**: 8 with 4 paid of
+  7, 11 with 2 of 5, 20 with nothing paid. This explains 1,003 of the 1,068 (94%); 1
+  for each unit short explains 16.
+- The host seems to hold the paid share in single precision, so a whole number
+  can come out one lower: 4 of 5 costs 3, 2 of 5 costs 11, but 2 of 4 costs 10.
+- Three games fit 15 better than 20. RHAI v5 changes the cap to 15
+  ([CHEAT_SCALE.md](CHEAT_SCALE.md)).
+- 24 of the 65 misses are one game's Uranium, 10 where 4 of 9 gives 11.
+
+The live board now reads the same penalty for our own units, from a stock of 0
+and the host's income (`Game::read_unpaid_fuel`). A rival's bill is not visible.
+
+## What a first meeting shows (2026-12-24)
+
+Civilization VI opens a first meeting between two major civilizations with an
+offer that depends on where it happened
+(`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`). The engine
+recorded the contact and showed nothing. Over the 28 live Deity games of
+December 23 and 24, 109 first meetings have a logged offer:
+
+| Where | Offer | Meetings | A city of theirs known within 2 turns |
+|---|---|---:|---:|
+| our unit near a city of theirs | visit their city | 59 | 90% |
+| neutral ground | exchange capitals | 11 | 91%, the capital in 10 of 10 |
+| their unit near a city of ours | they visit ours | 39 | none; the median waits 25 turns |
+
+So the guest now sees the host's nearest city, the host sees nothing, and on
+neutral ground each side sees the other's capital
+(`src/game/visibility/first_meeting.rs`). "Near" is in the game's compiled code.
+Eight tiles, with the nearer side taken as the guest, names the logged offer in
+33 of the 40 meetings where both distances are known; no limit from 4 to 19 tiles
+does better.
+
+Two things are taken, not measured: the ring around a shown city is seen with
+it, and every seat accepts the offer. Our live seat declines to show a guest its
+own city, so a rival that meets it there may know less than the engine says. A
+contact the World Congress makes shows nothing.

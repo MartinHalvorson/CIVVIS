@@ -311,7 +311,8 @@ impl Game {
             + self.ground_strength(unit, ground)
             + self.vs_bonus(unit.owner, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
-            + if unit.kind == "gaesatae" { 5.0 } else { 0.0 }
+            + self.ability_against_district(unit)
+            - self.enemy_beside_penalty(unit)
     }
 
     /// Charge one bout of fighting. `WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS`
@@ -517,12 +518,13 @@ impl Game {
     }
 
     /// What a shooter has of itself: its leader's trait, a general or admiral
-    /// beside it, and the Garrison
+    /// beside it, its own ability, and the Garrison
     /// promotion while it stands in a district that is not pillaged. (Ten logged
     /// shots from a pillaged one went without it, 1,014 from others had it.)
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
+            + self.ability_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self
@@ -1772,6 +1774,19 @@ impl Game {
             multiplier += 0.5;
         }
         multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
+        // `IMPI_FASTER_COMBAT_XP`, `MUSTANG_MORE_EXPERIENCE`.
+        multiplier += spec
+            .effects
+            .get_name(crate::name!("unit_xp_pct"))
+            .unwrap_or(0.0)
+            / 100.0;
+        // `COMMEMORATION_AERONAUTICAL_GA_AIR`.
+        if spec.domain.as_deref() == Some("air")
+            && !self.players[owner].dedications.is_empty()
+            && self.dedication_active(owner, "sky_and_stars")
+        {
+            multiplier += 1.0;
+        }
         (amt * multiplier).round() as i64
     }
 

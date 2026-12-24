@@ -432,6 +432,19 @@ impl Game {
         }
         self.players[pid].dedications.insert(dedication.to_string());
         self.players[pid].dedication_choices -= 1;
+        if dedication == "automaton_warfare" && self.dedication_active(pid, dedication) {
+            // `COMMEMORATION_AUTOMATON_GA_FREE_GDR`: one Giant Death Robot in
+            // the Capital each time the age dedicates to it. A gift, so it
+            // takes no Uranium.
+            let capital = self
+                .cities
+                .values()
+                .find(|city| city.owner == pid && self.city_has_palace(city))
+                .map(|city| city.pos);
+            if let Some(capital) = capital {
+                self.place_new_unit("giant_death_robot", pid, capital);
+            }
+        }
         if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
             // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
             // even if this player's research is ahead of or behind the world.

@@ -573,7 +573,9 @@ shares it and without a word: `git log`, `blame` and `merge-base` stop there,
 and every older line reads as that commit's. The gate's workflows fetch source
 revisions that way in a clone made for one run; copy the command without the
 `--depth`. `start` and `ship` mend a clone it has happened to when the history
-is still on disk (`mend_cut_history`), and say so.
+is still on disk (`mend_cut_history`), and say so. They look at the commits
+alone first, a fifth of a second, and read every file of the history only in a
+clone whose `main` is cut.
 
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
@@ -830,6 +832,11 @@ baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
+So is a change: a push that leaves the pull request's engine change as it was
+(a merge of `main`, a mended test, a document) stands on the reading that
+passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
+not measured. `tools/engine_change.py` decides both, and says how to have a
+change measured again.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
@@ -947,8 +954,9 @@ python3 tools/civvis_collab.py audit
 ```
 
 `collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it uses every core, and takes
-file names or globs when you want only part of it:
+suite locally before you push a tooling change; it runs six files at a time
+(every core on a hosted runner), and takes file names or globs when you want
+only part of it:
 
 ```bash
 python3 tools/run_tool_tests.py

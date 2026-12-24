@@ -511,6 +511,8 @@ mod babylon_tests;
 mod eureka_tests;
 #[cfg(test)]
 mod inspiration_tests;
+#[cfg(test)]
+mod random_node_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -1788,23 +1790,26 @@ impl Game {
         self.share_team_technology_boost(pid, &node);
     }
 
+    /// Learn random technologies (or civics) for free: the Oxford University,
+    /// the Bolshoi Theatre, a tribal village, Nalanda, Grace Hopper and Paula
+    /// Santander all use `MODIFIER_PLAYER_GRANT_RANDOM_TECHNOLOGY` or its civic
+    /// twin.
+    ///
+    /// The draw is among the nodes the player could research now, asked again
+    /// for each one. In 592 live games (to 2026-12-24) the turns that finished
+    /// 23 Oxford Universities and 35 Bolshoi Theatres brought 105 nodes, none
+    /// missing a prerequisite, when about half of the unknown nodes were.
+    /// Drawn from the whole tree, as it was, a village taught Guidance Systems
+    /// on turn 53.
     pub(super) fn complete_random_nodes(&mut self, pid: usize, amount: usize, technologies: bool) {
         for _ in 0..amount {
-            let candidates: Vec<Name> = if technologies {
-                self.rules
-                    .techs
-                    .keys()
-                    .filter(|node| !self.players[pid].techs.contains(*node))
-                    .cloned()
-                    .collect()
+            let (mut candidates, known) = if technologies {
+                (self.available_techs(pid), &self.players[pid].techs)
             } else {
-                self.rules
-                    .civics
-                    .keys()
-                    .filter(|node| !self.players[pid].civics.contains(*node))
-                    .cloned()
-                    .collect()
+                (self.available_civics(pid), &self.players[pid].civics)
             };
+            // A repeatable node stays available once it is known.
+            candidates.retain(|node| !known.contains(node));
             if candidates.is_empty() {
                 break;
             }

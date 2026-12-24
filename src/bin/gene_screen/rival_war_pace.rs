@@ -110,6 +110,17 @@
 //! without the [`OPENING`] lift, which was sized on chairs that declare
 //! nothing for themselves: with it the knob alone had 40% of games at war by
 //! turn 30 against live's 6%.
+//!
+//! **An RHAI chair declares at one rate all game (2026-12-24).** Live RHAI
+//! v5.222 opened 1.6, 2.1 and 1.6 wars on our seat per 100 rival-turns met and
+//! at peace in turns 1-30, 31-60 and 61-100 (36 Deity games, 12-20..23): no
+//! rush. With the [`OPENING`] lift at PCT 1200 the `rhai-5-live` chairs opened
+//! 6.5, 5.0 and 2.0, and 89% of seats were at war by turn 45 against 42% live.
+//! The lift was always too much for them, and meeting our seat sooner made it
+//! worse: on the same 47 maps the build of the day before had 64% at war by
+//! then, and this one 72% without the chairs' Scouts
+//! (`AdvancedAi::set_rival_scouts`). So a [`Pace::live_army`] chair rolls
+//! without the lift, and PCT 800 is its live rate.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -213,9 +224,10 @@ impl Pace {
         self.pct > 0 && !(self.own_wars && turn > OPENING_RAW_TURN)
     }
 
-    /// Whether the roll carries the Deity opening's [`OPENING`] lift.
+    /// Whether the roll carries the Deity opening's [`OPENING`] lift. An RHAI
+    /// chair's does not: see the module.
     pub fn lifts_the_opening(&self) -> bool {
-        self.opening && !self.own_wars
+        self.opening && !self.own_wars && !self.live_army
     }
 
     /// Whether the chair befriends the measured seats at the live Deity rate.
@@ -1077,6 +1089,18 @@ mod tests {
             keyed_roll(7, 9, 3, 0, WARM_SALT),
             keyed_roll(7, 9, 3, 0, RENEWAL_SALT)
         );
+    }
+
+    #[test]
+    fn an_rhai_chair_rolls_all_game_and_without_the_lift() {
+        let (_, _, pace) = bonded(30, true, 0);
+        let rhai = Pace {
+            live_army: true,
+            ..pace.clone()
+        };
+        assert!(pace.lifts_the_opening());
+        assert!(!rhai.lifts_the_opening());
+        assert!(rhai.rolls_on(1) && rhai.rolls_on(OPENING_RAW_TURN + 1));
     }
 
     #[test]

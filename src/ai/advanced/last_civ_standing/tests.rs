@@ -483,6 +483,10 @@ fn nuclear_capital() -> (Game, u32, AdvancedAi) {
     city.queue.clear();
     game.players[0].gold = 500.0;
     game.players[0].gold_per_turn = 60.0;
+    // `Project_ResourceCosts`: 10 for a nuclear device, 20 for a thermonuclear.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("uranium"), 50.0);
     let mut ai = AdvancedAi::new();
     ai.plays_for_the_last_civ(&game, 0);
     (game, home, ai)
@@ -531,6 +535,18 @@ fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
 
     game.install_test_silo(home);
     game.cities.get_mut(&home).unwrap().queue = vec![grants.clone()];
+    // Nor without the Uranium it starts with: the city trains soldiers.
+    let mut dry = game.clone();
+    dry.players[0]
+        .strategic_resources
+        .insert(crate::name!("uranium"), 9.0);
+    ai.final_war_has_the_last_word(&mut dry, 0, &plan);
+    assert!(
+        matches!(dry.cities[&home].queue.first(), Some(Item::Unit { unit })
+            if dry.rules.units[unit].class == "military"),
+        "got {:?}",
+        dry.cities[&home].queue.first()
+    );
     ai.final_war_has_the_last_word(&mut game, 0, &plan);
     let head = project_head(&game, home).unwrap_or_default();
     assert!(head.starts_with("build_"), "got {head:?}");

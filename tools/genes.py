@@ -2094,10 +2094,14 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
                      ) -> tuple[tuple[str, ...], str]:
     """`proposed` held to what the newest reports resolve, and the note the
     ledger keeps about it. The rule is `tools/evidence_floor.py`."""
+    import checkout_reports
     import evidence_floor
     shown = ledger["reporting_batches"]
     newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
-    reports = evidence_floor.published_reports(ROOT / "docs/gene_screens", newest)
+    absent = checkout_reports.left_out(ROOT)
+    reports = evidence_floor.published_reports(
+        ROOT / "docs/gene_screens", newest, absent=[ROOT / name for name in absent],
+        bring=lambda: checkout_reports.bring(ROOT, absent))
     tags = screenable_tags()
     genome, why = evidence_floor.decide(
         set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF))

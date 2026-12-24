@@ -29,20 +29,29 @@ ACCELERATION = os.path.join(TOOLS, "victory_clock_fit", "acceleration.json")
 FRESH = os.path.join(TOOLS, "victory_clock_fit", "fresh.json")
 TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_model.rs")
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
+ENGINE_TESTS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock", "tests.rs")
+# A turn limit, its speed's own, and the tenths of that it is short by, rounded up: the
+# pairs the engine's test and the fit's are both held to.
+SHORT_LIMITS = [(249, 250, 1), (225, 250, 1), (224, 250, 2), (200, 250, 2), (190, 250, 3),
+                (175, 250, 3), (174, 250, 4), (150, 250, 4), (400, 500, 2), (1350, 1500, 1)]
 SPEED_LIMITS = {"online": 250, "quick": 330, "standard": 500, "epic": 750, "marathon": 1500}
 # The things of a player's own in a setup, as the record names them and as the engine's
 # `Setting` does.
 SETUP_KINDS = {"start_era": "StartEra", "map_size_smaller": "MapSmaller", "map_size_larger": "MapLarger",
                "longer_turn_limit": "LongerTurnLimit", "shorter_turn_limit": "ShorterTurnLimit",
                "required_victories": "VictoriesNeeded", "teams": "Teams"}
+# The kinds carried or not, whatever value they were played at; every other is carried as far
+# as each value on the way read closer (a turn limit short of the speed's own by the tenths
+# it is short).
+WHOLE_KINDS = ("longer_turn_limit", "teams")
 # How far the record carries the fit of the engine's own games to a setup of the player's own.
 SETTINGS_TOGETHER = 3
 SETUPS_CARRIED = {"map_size_smaller": 1, "map_size_larger": 2, "start_era": 1,
-                  "longer_turn_limit": True, "shorter_turn_limit": False,
+                  "longer_turn_limit": True, "shorter_turn_limit": 3,
                   "required_victories": 1, "teams": True}
 # ... and by the fit that reads the setup, each game of them read by a fit made without it.
 SET_UP_CARRIED = {"map_size_smaller": 1, "map_size_larger": 2, "start_era": 8,
-                  "longer_turn_limit": True, "shorter_turn_limit": False,
+                  "longer_turn_limit": True, "shorter_turn_limit": 3,
                   "required_victories": 2, "teams": True}
 MERCY_RULE_CARRIED = True
 
@@ -76,7 +85,7 @@ def game_of(run):
 def reach(kind, closer):
     """How far a kind of setup is carried from which of its values read closer (`fit.reach`,
     written out again so the record is held to the rule where numpy is missing)."""
-    if kind.endswith("turn_limit") or kind == "teams":
+    if kind in WHOLE_KINDS:
         return bool(closer) and all(closer.values())
     far = 1 if kind == "required_victories" else 0
     while closer.get(far + 1):
@@ -88,7 +97,7 @@ def alone(carried, kind, value):
     """Whether one thing of the player's own is carried by itself, set as far as `value`
     (`fit.alone`, written out again)."""
     far = carried.get(kind, 0)
-    return bool(far) if kind.endswith("turn_limit") or kind == "teams" else value <= far
+    return bool(far) if kind in WHOLE_KINDS else value <= far
 
 
 def corpus_road(name):
@@ -127,7 +136,7 @@ def together_reach(carried, closer):
     one game can have read closer, three when every three did as well."""
     apart = ({"map_size_smaller", "map_size_larger"}, {"longer_turn_limit", "shorter_turn_limit"})
     kinds = [kind for kind in ("map_size_smaller", "map_size_larger", "start_era",
-                               "longer_turn_limit", "shorter_turn_limit") if carried.get(kind)]
+                               "longer_turn_limit") if carried.get(kind)]
     at_once, asked = 1, {}
     for count in (2, 3):
         asked[str(count)] = [list(combo) for combo in itertools.combinations(kinds, count)
@@ -591,10 +600,24 @@ class RecordTest(unittest.TestCase):
         self.assertGreater(medieval["after"]["winner_mean"], medieval["before"]["winner_mean"])
         self.assertFalse(medieval["closer"])
         self.assertTrue(renaissance["closer"])
-        # A game cut short of its speed's limit ends on that limit, by Score: the forecaster's
-        # clock for it is the limit itself, and no fitted clock is the closer.
-        short = own["held_out"]["shorter_turn_limit 150"]
-        self.assertGreaterEqual(short["endings"]["score"], 0.9 * short["games"])
+        # A turn limit short of the speed's own, by the tenths it is short. One, two or three
+        # tenths short, most games still end before the limit and the fit reads them closer
+        # on both measures, the seat that wins by eight turns and more.
+        for tenths in (1, 2, 3):
+            short = own["held_out"][f"shorter_turn_limit {tenths}"]
+            self.assertGreaterEqual(short["games"], 65, tenths)
+            self.assertTrue(short["closer"], tenths)
+            self.assertLess(short["endings"].get("score", 0), 0.25 * short["games"], tenths)
+            self.assertGreater(short["interval"]["winner_mean"]["gain"][0], 5.0, tenths)
+            self.assertGreater(short["interval"]["soonest_mean"]["gain"][0], 2.0, tenths)
+        for tenths in (1, 2):
+            self.assertGreaterEqual(len(own["held_out"][f"shorter_turn_limit {tenths}"]["tables"]), 2, tenths)
+        # Four tenths short, a game ends on that limit, by Score: the forecaster's clock for
+        # it is the limit itself, and no fitted clock is the closer.
+        short = own["held_out"]["shorter_turn_limit 4"]
+        self.assertGreaterEqual(short["games"], 100)
+        self.assertGreaterEqual(short["endings"]["score"], 0.85 * short["games"])
+        self.assertLess(short["before"]["phases"]["all"]["mean"], 2.0)
         self.assertFalse(short["closer"])
         # Teams, two of three seats and three of two: read closer on both measures, so
         # carried. For the seat that wins it is by little where the teams are two, played at
@@ -658,7 +681,7 @@ class RecordTest(unittest.TestCase):
         by_played, by_this = [], []
         for kind in SETUP_KINDS:
             values = sorted(reads[kind])
-            whole = kind.endswith("turn_limit") or kind == "teams"
+            whole = kind in WHOLE_KINDS
             for listed, played in ([(1, values)] if whole else [(value, [value]) for value in values]):
                 if not played:
                     continue
@@ -694,6 +717,19 @@ class RecordTest(unittest.TestCase):
             self.assertLess(both_means(held["after"]), both_means(held["played"]), name)
         self.assertIn(["teams", 1], readers["set_up"])
         self.assertNotIn(["teams", 1], readers["played"])
+        # A turn limit up to three tenths short of the speed's own is carried by both fits,
+        # and read by the fit of the engine's own games when nothing else is set: it reads
+        # those games no further than this one, which was made on such games. Four tenths
+        # short keeps the forecaster.
+        for tenths in (1, 2, 3):
+            self.assertIn(["shorter_turn_limit", tenths], readers["played"])
+            self.assertIn(["shorter_turn_limit", tenths], readers["set_up"])
+            held = made["held_out"][f"shorter_turn_limit {tenths}"]
+            self.assertGreaterEqual(held["games"], 45, tenths)
+            self.assertTrue(held["closer"], tenths)
+            self.assertLessEqual(both_means(held["played"]), both_means(held["after"]), tenths)
+        self.assertNotIn(["shorter_turn_limit", 4], readers["played"] + readers["set_up"])
+        self.assertFalse(made["held_out"]["shorter_turn_limit 4"]["closer"])
         # Every count of things of the player's own at once, up to all five kinds there are
         # to set: read closer on every road, each count on forty games or more.
         self.assertEqual(readers["together"], 5)
@@ -773,7 +809,7 @@ class RecordTest(unittest.TestCase):
             held = there["held_out"][count]
             self.assertGreaterEqual(held["games"], 90, count)
             self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 20.0, count)
-            self.assertLess(held["after"]["winner_mean"], held["before"]["winner_mean"] - 4, count)
+            self.assertLess(held["after"]["winner_mean"], held["before"]["winner_mean"] - 3.5, count)
             self.assertLess(held["after"]["banked"]["mean"], held["before"]["banked"]["mean"] - 4, count)
         # The engine's lists.
         with open(TABLE) as handle:
@@ -807,9 +843,10 @@ class RecordTest(unittest.TestCase):
             self.assertIn(f"pub(super)staticWAIT_BEHIND:f64={float(best)!r};", squeezed(handle.read()))
         # What was played and what it showed. Without the wait the fit called the end of
         # those games some twenty turns early; every part of the games chose the same wait
-        # or the one next to it.
-        self.assertGreaterEqual(wait["games"], 500)
-        self.assertEqual(best, 20)
+        # or the one next to it (twenty turns and twenty-five are within a tenth of a turn).
+        self.assertGreaterEqual(wait["games"], 600)
+        self.assertEqual(best, 25)
+        self.assertLess(abs(wait["end"]["20"] - wait["end"]["25"]), 0.1)
         self.assertLessEqual({abs(turns - best) for turns in wait["parts"]}, {0, 5})
         self.assertGreater(wait["end"]["0"], wait["end"][str(best)] + 6)
         # Two needed, at the stock table: closer for the seat that wins and for the roads
@@ -903,6 +940,72 @@ class RecordTest(unittest.TestCase):
         self.assertEqual({unseen[name]["read_by"] for name in ("longer_turn_limit 600", "longer_turn_limit 1000")},
                          {"played"})
 
+    def test_a_turn_limit_cut_short_counts_by_the_tenths_it_is_short(self):
+        """The engine and the fit count a shorter turn limit the same way: the engine's test
+        of `tenths_short` holds the pairs the fit's does."""
+        with open(ENGINE_TESTS) as handle:
+            source = handle.read()
+        listed = source[source.index("// A turn limit short of the speed's own, in the tenths it is short by."):]
+        listed = listed[:listed.index("] {")]
+        pairs = [tuple(map(int, found)) for found in re.findall(r"\((\d+), (\d+), (\d+)\)", listed)]
+        self.assertEqual(pairs, SHORT_LIMITS)
+        for limit, own, tenths in pairs:
+            self.assertEqual(-(-(own - limit) * 10 // own), tenths, (limit, own))
+
+    def test_two_things_that_read_no_closer_together_are_kept_apart(self):
+        """Each of two things of the player's own can be carried alone and the two together
+        read no closer than the forecaster: a turn limit cut short and a second victory type
+        to win make a game that ends on its limit, where the forecaster's clock already is.
+        Every pair played together in enough games is held to the two headline means
+        (neither further, one closer), the pair furthest from it set apart first and the
+        rest judged again without its games; the gate reads no game with both."""
+        rec = record()
+        made, readers = rec["set_up"], rec["setups"]["readers"]
+        fewest = made["fewest_games"]
+
+        def closer(read):
+            pairs = [(read["before"][key], read["after"][key]) for key in ("winner", "soonest")]
+            return (read["games"] >= fewest and all(a <= b for b, a in pairs)
+                    and any(a < b for b, a in pairs))
+
+        apart = made["together"]["apart"]
+        self.assertEqual(readers["apart"], [name.split(" with ") for name in apart])
+        for name, read in apart.items():
+            self.assertGreaterEqual(read["games"], fewest, name)
+            self.assertFalse(closer(read), name)
+            self.assertFalse(read["closer"], name)
+        # Every other pair played together in enough games reads closer, the games of the
+        # pairs kept apart left out.
+        judged = 0
+        for name, read in made["together"]["kinds"].items():
+            self.assertNotIn(name, apart)
+            self.assertEqual(read["closer"], closer(read), name)
+            if read["games"] >= fewest:
+                self.assertTrue(read["closer"], name)
+                judged += 1
+        self.assertGreaterEqual(judged, 14)
+        # What was played and what it showed.
+        self.assertEqual(list(apart), ["shorter_turn_limit with required_victories"])
+        both = apart["shorter_turn_limit with required_victories"]
+        self.assertGreaterEqual(both["ended_on_the_limit"], 0.8 * both["games"])
+        self.assertGreater(both["after"]["winner"], both["before"]["winner"])
+        self.assertLess(both["before"]["soonest"], 8)
+        # A shorter limit with a larger map, a later start or teams reads closer by five
+        # turns and more on both clocks, on sixty games or more each.
+        for name in ("map_size_larger with shorter_turn_limit", "start_era with shorter_turn_limit",
+                     "shorter_turn_limit with teams"):
+            read = made["together"]["kinds"][name]
+            self.assertGreaterEqual(read["games"], 60, name)
+            self.assertLess(read["after"]["winner"], read["before"]["winner"] - 5, name)
+            self.assertLess(read["after"]["soonest"], read["before"]["soonest"] - 5, name)
+        # The engine's list is the record's.
+        with open(TABLE) as handle:
+            table = squeezed(handle.read())
+        listed = "".join(f"(Setting::{SETUP_KINDS[one]},Setting::{SETUP_KINDS[other]}),"
+                         for one, other in readers["apart"])
+        self.assertIn(f"pub(super)staticSET_UP_APART:[(Setting,Setting);{len(readers['apart'])}]="
+                      f"[{listed.rstrip(',')}];", table)
+
     def test_settings_of_the_players_own_are_read_together_as_far_as_such_games_read_closer(self):
         """Two or three things of the player's own in one game, each carried alone: games the
         engine played so, never fitted on, scored by the shipped clocks. The fit speaks for
@@ -922,7 +1025,7 @@ class RecordTest(unittest.TestCase):
                 for part in value.split(" with "):
                     kind, far = part.rsplit(" ", 1)
                     carried = own["carried"][kind]
-                    self.assertTrue(carried if kind.endswith("turn_limit") else int(far) <= carried, value)
+                    self.assertTrue(carried if kind in WHOLE_KINDS else int(far) <= carried, value)
         at_once, asked = together_reach(own["carried"], closer)
         self.assertEqual(several["asked"], asked)
         self.assertEqual(several["carried"], at_once)
@@ -1440,16 +1543,23 @@ class FitTest(unittest.TestCase):
         self.assertEqual([game["size"] for game in games.games], [0, 0, 0, -1, 2, 1, 0, 0])
         self.assertEqual([fit.setup_of(game) for game in games.games],
                          [None, None, ("start_era", 2), ("map_size_smaller", 1), ("map_size_larger", 2),
-                          None, ("longer_turn_limit", 400), ("shorter_turn_limit", 150)])
+                          None, ("longer_turn_limit", 400), ("shorter_turn_limit", 4)])
         self.assertEqual(corpus.MAP_SIZES[:4], ["duel", "tiny", "small", "standard"])
-        # Carried as far as every value on the way read closer; a turn limit, when every
-        # limit played did.
+        # A turn limit short of the speed's own counts by the tenths of it it is short,
+        # rounded up, at any speed (`learned_clock::tenths_short`, which a test of the
+        # engine's holds to the same pairs).
+        for limit, own, tenths in SHORT_LIMITS:
+            self.assertEqual(fit.tenths_short(limit, own), tenths, (limit, own))
+        # Carried as far as every value on the way read closer; a longer turn limit, when
+        # every limit played did.
         for kind, closer, far in (("start_era", {1: True, 2: True, 3: False, 4: True}, 2),
                                   ("start_era", {2: True}, 0), ("map_size_larger", {}, 0),
                                   ("map_size_smaller", {1: True}, 1),
                                   ("longer_turn_limit", {400: True}, True),
                                   ("longer_turn_limit", {400: True, 600: False}, False),
-                                  ("shorter_turn_limit", {}, False)):
+                                  ("shorter_turn_limit", {}, 0),
+                                  ("shorter_turn_limit", {1: True, 2: True, 3: True, 4: False}, 3),
+                                  ("shorter_turn_limit", {1: False, 2: True}, 0)):
             self.assertEqual(fit.reach(kind, closer), far, (kind, closer))
             self.assertEqual(reach(kind, closer), far, (kind, closer))
         self.assertEqual(sorted(fit.SETUPS), sorted(SETUPS_CARRIED))
