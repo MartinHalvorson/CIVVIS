@@ -1869,9 +1869,20 @@ impl Game {
             self.tree_effect(unit.owner, names.naval_movement),
             self.tree_effect(unit.owner, names.embarked_movement),
         );
+        // `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` for a naval unit and
+        // `..._EMBARKED_MOVEMENT` for an embarked one, 2 each: a unit is one or
+        // the other, so it has the 2 once.
+        let exploration_age = if !self.players[unit.owner].dedications.is_empty()
+            && self.dedication_active(unit.owner, "hic_sunt_dracones")
+        {
+            2.0
+        } else {
+            0.0
+        };
         let terms = NavalMoveTerms {
             naval_movement_tree,
             embarked_movement_tree,
+            exploration_age,
             mana: self.player_has_mana(unit.owner, tables),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
@@ -2477,6 +2488,7 @@ impl Game {
             let territory_owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
             self.active_emergencies.iter().any(|emergency| {
                 emergency.ends > self.turn
+                    && emergency.arms_its_members()
                     && emergency.members.contains(&u.owner)
                     && territory_owner == Some(emergency.target)
             })
@@ -2520,6 +2532,7 @@ impl Game {
                 }
             }
             moves += naval.naval_movement_wonder;
+            moves += naval.exploration_age;
         }
         if terms.guru_adjacent
             || (uflags16 & (MOV_U16_GDR | MOV_U16_CLEAR_START)) != 0
@@ -2690,6 +2703,7 @@ impl Game {
                     .and_then(|city| self.cities.owner_of(city));
                 self.active_emergencies.iter().any(|emergency| {
                     emergency.ends > self.turn
+                        && emergency.arms_its_members()
                         && emergency.members.contains(&unit.owner)
                         && territory_owner == Some(emergency.target)
                 })
