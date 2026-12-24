@@ -4267,7 +4267,8 @@ The fade runs only while a pointer is over the standings now (`#playerhud:hover 
 A lead that changes hands changes its cell at once.
 
 The front page with full effects, 1366x768, turns 30 to 110, both arms at the same moment, medians
-of 6 rounds, before / after. An unchanged twin beside them differed by 1.4% at most:
+of 6 rounds, before / after. At a quarter of the speed an unchanged twin ran beside them and
+differed by 1.8% at most (pictures by 1.4%, turns by 0.2%); at full speed there was none:
 
 | | 1/4 speed | full speed |
 | --- | --- | --- |
