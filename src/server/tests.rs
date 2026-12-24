@@ -7162,7 +7162,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains(
         "sessionStorage.setItem(\"civvis-restart-paused-v1\", handoff.paused ? \"1\" : \"0\")"
     ));
-    assert!(EMBEDDED_INDEX.contains("<html>"));
+    assert!(EMBEDDED_INDEX.contains("<html lang=\"en\">"));
     assert!(!EMBEDDED_INDEX.contains("<html class=\"world-loading\">"));
     assert!(EMBEDDED_INDEX.contains("<body aria-busy=\"false\">"));
     assert!(!EMBEDDED_INDEX.contains("Joining the world"));
