@@ -3316,24 +3316,10 @@ counts from live games are in `docs/FIDELITY.md`, under the names given here.
   for a free turn.
 
 The engine before this change measures **16,995 decisions /
-`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **MEASURED**. The legacy
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
-
-
-## v99 (2026-12-24) — changing policy cards between civics costs Gold
-
-`docs/FIDELITY.md`, the section of that name (`src/game/policy_unlock.rs`). A seat
-with no named host window changes its cards free on a civic's turn or while a slot
-is empty, and pays at any other time. The controllers do not pay, so the anchor's
-seats wait for a free turn.
-
-The engine before this change measures **17,360 decisions /
-`0x6ed1_9fe6_19c6_4042`**. The corrected engine measures
-**17,191 decisions /
-`0xd0a9_d001_2cdc_2d79`**. The legacy planning configuration and the five anchor profiles are
-unchanged. This re-pin records a rules boundary and does not establish stronger
-play.
 
 ## v100 (2026-12-24) — combat rules taken from their own rows
 
@@ -3342,8 +3328,8 @@ among them how Corps form, where allied land heals, what Battlecry counts
 against, and the Citizen a Janissary costs. "The last city is the end": a Settler
 no longer keeps a civilization that has lost its last city.
 
-The engine before this change measures **17,191 decisions /
-`0xd0a9_d001_2cdc_2d79`**. The corrected engine measures
+The engine before this change measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The corrected engine measures
 **MEASURED**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
