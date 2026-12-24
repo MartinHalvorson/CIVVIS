@@ -1717,6 +1717,51 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
         }
         add(format!("mood:{}", g.city_happiness(city)), pop);
     }
+    let me = &g.players[pid];
+    add("faith_bank".into(), me.faith);
+    add(
+        "founders".into(),
+        g.players.iter().filter(|p| p.religion.is_some()).count() as f64,
+    );
+    for cid in g.player_city_ids(pid) {
+        let city = &g.cities[&cid];
+        if g.city_has_district_family(city, civvis::name!("holy_site")) {
+            add("holy_n".into(), 1.0);
+        }
+    }
+    for uid in g.player_unit_ids(pid) {
+        let unit = &g.units[&uid];
+        if matches!(
+            unit.kind.as_str(),
+            "missionary" | "apostle" | "guru" | "inquisitor" | "settler" | "scout"
+        ) {
+            add(format!("u:{}", unit.kind), 1.0);
+            add(format!("c:{}", unit.kind), f64::from(unit.charges));
+        }
+    }
+    for city in g.cities.values().filter(|city| city.owner != pid) {
+        let owner = &g.players[city.owner];
+        if owner.is_minor || owner.is_barbarian {
+            continue;
+        }
+        add("their_cities".into(), 1.0);
+        if me.met.contains(&city.owner) {
+            add("met_cities".into(), 1.0);
+        }
+        if me.explored.contains(&city.pos) {
+            add("seen_cities".into(), 1.0);
+        }
+        match (g.city_religion(city), me.religion.as_deref()) {
+            (Some(theirs), Some(ours)) if theirs == ours => add("ours_abroad".into(), 1.0),
+            (Some(_), _) => add("other_faith_abroad".into(), 1.0),
+            (None, _) => add("no_faith_abroad".into(), 1.0),
+        }
+    }
+    for rival in g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian) {
+        if rival.id != pid && rival.alive && me.met.contains(&rival.id) {
+            add("met_majors".into(), 1.0);
+        }
+    }
     books
 }
 
