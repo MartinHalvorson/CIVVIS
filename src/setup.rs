@@ -384,6 +384,9 @@ pub fn last_start_era() -> usize {
 #[serde(rename_all = "snake_case")]
 pub enum MapScript {
     LandOnly,
+    /// `portals` named a map type before it was a shape. A save from then
+    /// carries its whole world, so this settles only the name it goes by.
+    #[serde(alias = "portals")]
     Lakes,
     InlandSea,
     TeninsBall,
@@ -404,7 +407,6 @@ pub enum MapScript {
     MirrorContinents,
     Tetrahedron,
     MobiusStrip,
-    Portals,
     Battlefield,
     TacticsPlanet,
     TacticsOcean,
@@ -457,7 +459,6 @@ impl MapScript {
             Self::MirrorContinents => "mirror_continents",
             Self::Tetrahedron => "tetrahedron",
             Self::MobiusStrip => "mobius_strip",
-            Self::Portals => "portals",
             Self::Battlefield => "battlefield",
             Self::TacticsPlanet => "tactics_planet",
             Self::TacticsOcean => "tactics_ocean",
@@ -641,7 +642,7 @@ impl MapScript {
     /// named for: its four faces are one board, carried onto each other by
     /// the solid's own symmetries, and no other shape has those to offer
     /// (`mapgen::mirror_world::faces`). The Möbius Strip world is the strip
-    /// it is named for. Portals joins separate flat boards at their rims.
+    /// it is named for.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
             Self::DuelPangaea
@@ -650,8 +651,24 @@ impl MapScript {
             | Self::MirrorContinents => Some(MapTopology::Planet),
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
-            Self::Portals => Some(MapTopology::Flat),
             _ => None,
+        }
+    }
+
+    /// The shape a script is built on when `asked` is asked for.
+    ///
+    /// Among the Tactics maps the bounded battlefield needs corners and ends
+    /// for its two sides to start in, and the planet and the ocean need a
+    /// globe to have opposite sides of. True Start Earth seats each
+    /// civilization in its own homeland on the one Earth, so it is not cut
+    /// into zones that are all alike.
+    pub fn shape_built(self, asked: MapTopology) -> MapTopology {
+        match self.fixed_topology() {
+            Some(fixed) => fixed,
+            None if self.is_planet_battlefield() => MapTopology::Planet,
+            None if self.is_battlefield() => MapTopology::Flat,
+            None if self.is_true_start() && asked == MapTopology::Portals => MapTopology::Planet,
+            None => asked,
         }
     }
 
@@ -688,7 +705,6 @@ impl MapScript {
                 | Self::MirrorContinents
                 | Self::Tetrahedron
                 | Self::MobiusStrip
-                | Self::Portals
         )
     }
 
@@ -728,7 +744,7 @@ impl MapScript {
             | Self::MirrorPlanet
             | Self::MirrorTennisBall
             | Self::MirrorContinents => MapMenuGroup::Comp,
-            Self::Tetrahedron | Self::MobiusStrip | Self::Portals => MapMenuGroup::Geometric,
+            Self::Tetrahedron | Self::MobiusStrip => MapMenuGroup::Geometric,
             _ => MapMenuGroup::Expanded,
         }
     }
@@ -812,7 +828,6 @@ impl MapScript {
             Self::Tetrahedron => 86,
             // Small Continents' ground, laid along the strip.
             Self::MobiusStrip => 38,
-            Self::Portals => 95,
             // Ground everywhere except the one-column seam that seals the
             // cylinder's east-west wrap into a bounded arena, plus a pond or
             // two so rivers have somewhere to reach the sea.
@@ -858,6 +873,8 @@ impl MapScript {
         match id {
             "pangea" => return Some(Self::Pangaea),
             "planet" => return Some(Self::SmallContinents),
+            // Portals named a map type for a day, of land and lakes.
+            "portals" => return Some(Self::Lakes),
             "archipelago" => return Some(Self::Islands),
             // Accept the corrected spelling at the protocol boundary while
             // retaining the legacy lobby identifier for this map type.
@@ -898,6 +915,9 @@ pub enum MapTopology {
     /// round is the back of the band, behind where you began, and twice round
     /// is home.
     Mobius,
+    /// Separate round zones, one to a civilization and all alike, joined
+    /// only by the numbered gates on their rims.
+    Portals,
 }
 
 impl MapTopology {
@@ -907,6 +927,7 @@ impl MapTopology {
             Self::Planet => "planet",
             Self::Tetrahedron => "tetrahedron",
             Self::Mobius => "mobius",
+            Self::Portals => "portals",
         }
     }
 
@@ -928,17 +949,17 @@ impl MapTopology {
 
     /// The shape a built world is, read off the world.
     pub fn of_world(world: &crate::world::WorldMap) -> MapTopology {
-        if world.topology == crate::world::Topology::Mobius {
-            Self::Mobius
-        } else {
-            Self::of_solid(world.sphere().map(|sphere| sphere.solid()))
+        match world.topology {
+            crate::world::Topology::Mobius => Self::Mobius,
+            crate::world::Topology::Portals { .. } => Self::Portals,
+            _ => Self::of_solid(world.sphere().map(|sphere| sphere.solid())),
         }
     }
 
     /// The solid a closed shape is cut from.
     pub const fn solid(self) -> Option<crate::sphere::Solid> {
         match self {
-            Self::Flat | Self::Mobius => None,
+            Self::Flat | Self::Mobius | Self::Portals => None,
             Self::Planet => Some(crate::sphere::Solid::Icosahedron),
             Self::Tetrahedron => Some(crate::sphere::Solid::Tetrahedron),
         }
@@ -952,6 +973,7 @@ impl MapTopology {
             "planet" | "globe" | "sphere" => Some(Self::Planet),
             "tetrahedron" | "pyramid" => Some(Self::Tetrahedron),
             "mobius" | "mobius_strip" | "moebius" => Some(Self::Mobius),
+            "portals" => Some(Self::Portals),
             _ => None,
         }
     }
@@ -966,7 +988,7 @@ pub struct MapTopologySpec {
     pub topology: MapTopology,
 }
 
-pub const MAP_TOPOLOGIES: [MapTopologySpec; 4] = [
+pub const MAP_TOPOLOGIES: [MapTopologySpec; 5] = [
     MapTopologySpec {
         id: "flat",
         name: "Flat",
@@ -993,6 +1015,13 @@ pub const MAP_TOPOLOGIES: [MapTopologySpec; 4] = [
         description:
             "A long band with a half twist in it and ground of its own on both sides. Go once round it and you are on the back, behind where you began; go twice and you are home.",
         topology: MapTopology::Mobius,
+    },
+    MapTopologySpec {
+        id: "portals",
+        name: "Portals",
+        description:
+            "A round zone for every civilization, all of them the same piece of the map you choose. Cross a numbered gate on the rim to step straight into that zone. Every two zones share a gate, on land or at sea.",
+        topology: MapTopology::Portals,
     },
 ];
 
@@ -1162,7 +1191,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 25] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1282,12 +1311,6 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 25] = [
         name: "Möbius Strip",
         description: "Small continents and islands on both sides of a long band with a half twist in it. Go once round and you are on the back of the band, behind where you began; go twice and you are home. Its climates are scattered, not banded.",
         script: MapScript::MobiusStrip,
-    },
-    MapScriptSpec {
-        id: "portals",
-        name: "Portals",
-        description: "Each civilization starts at the center of an identical land and lake zone. Cross a numbered gate on the rim to step directly into that zone. Every pair of zones shares a two-way gate.",
-        script: MapScript::Portals,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
     // for the world type first and the map second: a flat world offers Land,
