@@ -823,10 +823,11 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         self.assertIn('run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"\n', self.scope)
         self.assertIn("value: ${{ steps.verdict.outputs.measure }}", self.scope)
         # Every step that compiles, transfers or measures is behind it, in
-        # both jobs: only the checkout and the decision itself always run.
+        # both jobs: only the checkout (and the git objects it starts from)
+        # and the decision itself always run.
         for step in self.body.split("\n      - ")[1:]:
             first = step.splitlines()[0]
-            if "actions/checkout@v4" in first or "Is there anything to measure?" in first:
+            if first in ("uses: actions/checkout@v4", "id: objects") or "Is there anything to measure?" in first:
                 continue
             with self.subTest(step=first):
                 self.assertIn("if: steps.scope.outputs.measure == 'true'", step)

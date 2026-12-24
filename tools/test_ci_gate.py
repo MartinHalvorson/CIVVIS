@@ -1250,7 +1250,8 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertNotRegex(policy, r"(?m)^    if:")
         self.assertIn("      CLAIM_ONLY: ${{ github.event.action == 'opened' && "
                       "github.event.pull_request.changed_files == 0 }}\n", policy)
-        steps = policy.split("      - ")[2:]
+        # All but the two that bring the files.
+        steps = policy.split("      - ")[3:]
         self.assertEqual(len(steps), 6)
         for step in steps:
             with self.subTest(step=step.splitlines()[0]):
@@ -1276,20 +1277,20 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         gate = re.search(r"(?m)^    if: (.*)$", jobs["cargo-test"]).group(1)
         asked = re.search(r"      - name: Decide whether .*?(?=^      (?:- |#))",
                           jobs["cargo-test"], re.M | re.S).group(0)
-        checkout = re.search(r"      - uses: actions/checkout@v4\n(?:        .*\n)*",
+        checkout = re.search(r"      - id: objects\n(?:        .*\n)*      - uses: actions/checkout@v4\n(?:        .*\n)*",
                              re.sub(r"(?m)^\s*#.*\n", "", jobs["cargo-test"])).group(0)
         for name in gate_arguments("--rust-lane"):
             body = re.sub(r"(?m)^\s*#.*\n", "", jobs[name].rstrip() + "\n")
             with self.subTest(job=name):
                 self.assertEqual(re.findall(r"(?m)^    if: (.*)$", body), [gate])
                 steps = re.split(r"(?m)^(?=      - )", body.split("    steps:\n", 1)[1])[1:]
-                # The same tree `cargo-test` checks out, archives left behind
-                # (`tools/test_ci_checkouts.py`).
-                self.assertEqual(steps[0], checkout)
+                # The same tree `cargo-test` checks out, in the same two
+                # steps, archives left behind (`tools/test_ci_checkouts.py`).
+                self.assertEqual(steps[0] + steps[1], checkout)
                 # The question is put exactly as `cargo-test` puts it, and
                 # its failing is the job's.
-                self.assertEqual(steps[1], asked)
-                for step in steps[2:]:
+                self.assertEqual(steps[2], asked)
+                for step in steps[3:]:
                     with self.subTest(step=step.splitlines()[0]):
                         (condition,) = re.findall(r"(?m)^        if: (.*)$", step)
                         self.assertIn(self.NEEDS_RUST, condition)
