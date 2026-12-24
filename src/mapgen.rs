@@ -2460,7 +2460,7 @@ pub fn generate_with_script_and_leader_starts(
         leader_starts,
         minor_starts,
     };
-    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, seats, rng);
+    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, rows, seats, rng);
     // Everything above rolled an ordinary world. A mirror world keeps one
     // sector of it and seats that sector's reflections.
     if let Some(symmetry) = symmetry {

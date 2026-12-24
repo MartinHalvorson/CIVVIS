@@ -19,6 +19,11 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod sites;
+use sites::{SiteTests, MAJOR_TESTS, MINOR_TESTS};
+#[cfg(test)]
+mod site_tests;
+
 /// How even a finished layout came out. Nothing in the generator consults it —
 /// region division is what produces the spread — but it is the vocabulary the
 /// tests hold that spread to, so it lives beside the placer it grades.
@@ -991,16 +996,15 @@ pub(super) struct StartBuffers<'a> {
 /// clear is left to the caller's fallback rather than handed a start the game
 /// would silently move somewhere else.
 ///
-/// `clear_land` is the ground outside the shipped standoff from every Natural
-/// Wonder. The candidate pool keeps that standoff already; when a region has
-/// no candidate with the room, its other ground is searched clear of the
-/// wonders first and beside them only after.
+/// `standing` is how far each site gets through the tests a start has to pass
+/// ([`SiteTests`]). The sites that get furthest are the only ones weighed, so
+/// a region with no site that passes them all falls back the way the script
+/// does.
 pub(super) fn regional_starts(
     rules: &Rules,
     wm: &WorldMap,
     regions: &[Vec<Pos>],
-    candidates: &BTreeSet<Pos>,
-    clear_land: &BTreeSet<Pos>,
+    standing: &BTreeMap<Pos, u8>,
     fertility: &BTreeMap<Pos, i32>,
     buffers: StartBuffers<'_>,
 ) -> Vec<(usize, Pos)> {
@@ -1024,40 +1028,35 @@ pub(super) fn regional_starts(
             continue;
         };
         let center_distances = MapDistanceRow::new(wm, center);
-        let preferred: Vec<Pos> = region
-            .iter()
-            .copied()
-            .filter(|position| candidates.contains(position))
-            .collect();
-        let cleared: Vec<Pos> = region
-            .iter()
-            .copied()
-            .filter(|position| clear_land.contains(position))
-            .collect();
+        let stands = |position: &Pos| standing.get(position).copied().unwrap_or(0);
         let mut worth = |position: &Pos| {
             cached_start_quality(&mut quality_cache, rules, wm, *position)
                 - REGION_CENTRALITY_PULL * center_distances.distance(*position)
         };
         let mut chosen = None;
-        'search: for relaxed in 0..=relax_limit {
+        for relaxed in 0..=relax_limit {
             let foreign_want = (buffers.foreign_buffer - relaxed).max(MIN_START_SEPARATION - 1);
             let own_want = (buffers.own_buffer - relaxed).max(MIN_START_SEPARATION - 1);
             let blocked_by_placed: BTreeSet<Pos> = placed
                 .iter()
                 .flat_map(|start| wm.disk(*start, own_want))
                 .collect();
-            for pool in [preferred.as_slice(), cleared.as_slice(), region.as_slice()] {
-                chosen = pool
-                    .iter()
-                    .filter(|position| {
-                        !foreign_blocked[&foreign_want].contains(position)
-                            && !blocked_by_placed.contains(position)
-                    })
-                    .max_by_key(|position| (worth(position), **position))
-                    .copied();
-                if chosen.is_some() {
-                    break 'search;
-                }
+            let open: Vec<Pos> = region
+                .iter()
+                .copied()
+                .filter(|position| {
+                    !foreign_blocked[&foreign_want].contains(position)
+                        && !blocked_by_placed.contains(position)
+                })
+                .collect();
+            let furthest = open.iter().map(stands).max();
+            chosen = open
+                .iter()
+                .filter(|position| Some(stands(position)) == furthest)
+                .max_by_key(|position| (worth(position), **position))
+                .copied();
+            if chosen.is_some() {
+                break;
             }
         }
         if let Some(position) = chosen {
@@ -1449,6 +1448,7 @@ pub(super) fn place_starts_and_finish(
     land: BTreeSet<Pos>,
     rules: &Rules,
     script: MapScript,
+    rows: Rows,
     seats: SeatRequest<'_>,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
@@ -1574,7 +1574,35 @@ pub(super) fn place_starts_and_finish(
     let major_clear = land_clear_of_wonders(START_DISTANCE_MAJOR_NATURAL_WONDER);
     let minor_clear = land_clear_of_wonders(START_DISTANCE_MINOR_NATURAL_WONDER);
 
-    let major_pool = pool_clear_of_wonders(START_DISTANCE_MAJOR_NATURAL_WONDER, num_major_spawns);
+    // On a map the game makes, a site is judged by the script's own tests, and
+    // the pool is every site that passes them all. An arena and a board under
+    // Duel keep the open-ground pool, which their fixtures are built on.
+    let by_the_script = board_the_game_makes && !script.is_battlefield();
+    let tests = SiteTests::new(rules, &wm, rows, script, num_major_spawns, num_minor_spawns);
+    let judged = |test: &dyn Fn(Pos) -> u8| -> BTreeMap<Pos, u8> {
+        passable.iter().map(|site| (*site, test(*site))).collect()
+    };
+    let passing = |standing: &BTreeMap<Pos, u8>, all: u8| -> BTreeSet<Pos> {
+        let passes = standing.iter().filter(|(_, passed)| **passed == all);
+        passes.map(|(site, _)| *site).collect()
+    };
+    let open_ground = |pool: &BTreeSet<Pos>, clear: &BTreeSet<Pos>| -> BTreeMap<Pos, u8> {
+        judged(&|site| {
+            if pool.contains(&site) {
+                2
+            } else {
+                u8::from(clear.contains(&site))
+            }
+        })
+    };
+    let (major_pool, major_standing) = if by_the_script {
+        let standing = judged(&|site| tests.major(site));
+        (passing(&standing, MAJOR_TESTS), standing)
+    } else {
+        let pool = pool_clear_of_wonders(START_DISTANCE_MAJOR_NATURAL_WONDER, num_major_spawns);
+        let standing = open_ground(&pool, &major_clear);
+        (pool, standing)
+    };
     let major_regions = if script == MapScript::Islands {
         // An archipelago's fair share is a slice of the whole island field,
         // not simply one of its largest rocks. `regions_for_seats` apportions
@@ -1719,8 +1747,7 @@ pub(super) fn place_starts_and_finish(
             rules,
             &wm,
             &major_regions,
-            &major_pool,
-            &major_clear,
+            &major_standing,
             &fertility,
             StartBuffers {
                 foreign: &[],
@@ -1775,7 +1802,14 @@ pub(super) fn place_starts_and_finish(
     // around whichever civilization had the best ground: measured over 72
     // worlds, every stock profile left at least one civilization with none
     // within ten hexes while another had eighteen.
-    let minor_pool = pool_clear_of_wonders(START_DISTANCE_MINOR_NATURAL_WONDER, num_minor_spawns);
+    let (minor_pool, minor_standing) = if by_the_script {
+        let standing = judged(&|site| tests.minor(site));
+        (passing(&standing, MINOR_TESTS), standing)
+    } else {
+        let pool = pool_clear_of_wonders(START_DISTANCE_MINOR_NATURAL_WONDER, num_minor_spawns);
+        let standing = open_ground(&pool, &minor_clear);
+        (pool, standing)
+    };
     let minor_regions = if script == MapScript::Islands && !spawns.is_empty() {
         archipelago_minor_regions(&wm, &passable, &fertility, &spawns, num_minor_spawns)
     } else if major_regions.is_empty() || spawns.is_empty() {
@@ -1919,8 +1953,7 @@ pub(super) fn place_starts_and_finish(
             rules,
             &wm,
             &minor_regions,
-            &minor_pool,
-            &minor_clear,
+            &minor_standing,
             &fertility,
             StartBuffers {
                 foreign: &majors,
@@ -1943,10 +1976,34 @@ pub(super) fn place_starts_and_finish(
         );
     }
     let occupied: BTreeSet<Pos> = spawns.iter().copied().collect();
-    for s in &occupied {
-        let t = wm.tiles.get_mut(s).unwrap();
-        t.feature = None;
-        t.resource = None;
+    if by_the_script {
+        // `__TryToRemoveBonusResource`. Whatever grows on the site stays until
+        // the city is founded, and so does a luxury or strategic resource
+        // under a start that had nowhere better.
+        for site in &occupied {
+            let tile = wm.tiles.get_mut(site).unwrap();
+            if tile
+                .resource
+                .is_some_and(|resource| rules.resources[resource].class == "bonus")
+            {
+                tile.resource = None;
+            }
+        }
+        // `__AddBonusFoodProduction`, which only a site that passed every
+        // test is given. A true start is where history put it, as found.
+        if !script.is_true_start() {
+            for site in &spawns[..num_major_spawns.min(spawns.len())] {
+                if major_standing.get(site) == Some(&MAJOR_TESTS) {
+                    resources::top_up_production(&mut wm, rules, *site, rng);
+                }
+            }
+        }
+    } else {
+        for site in &occupied {
+            let tile = wm.tiles.get_mut(site).unwrap();
+            tile.feature = None;
+            tile.resource = None;
+        }
     }
     // Antiquity Sites and Shipwrecks are counted out per civilization once
     // the seats are known. Nothing after this draws from the stream.

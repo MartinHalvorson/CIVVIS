@@ -4061,13 +4061,12 @@ fn one_flat_landmass_is_divided_into_equal_regions_with_evenly_spaced_starts() {
         "regions of flat ground came out uneven: {sizes:?}"
     );
 
-    let candidates: BTreeSet<Pos> = landmass.clone();
+    let standing: BTreeMap<Pos, u8> = landmass.iter().map(|site| (*site, 0)).collect();
     let seated = regional_starts(
         &rules,
         &wm,
         &regions,
-        &candidates,
-        &candidates,
+        &standing,
         &fertility,
         StartBuffers {
             foreign: &[],
