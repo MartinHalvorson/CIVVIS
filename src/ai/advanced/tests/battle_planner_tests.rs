@@ -7941,7 +7941,10 @@ fn a_rival_chair_opens_with_a_scout() {
             if pid == 0 {
                 chair.take_turn(&mut g, pid);
             }
-            g.apply(pid, &Action::EndTurn).unwrap();
+            // A controller's turn may already have ended itself.
+            if g.current == pid {
+                g.apply(pid, &Action::EndTurn).unwrap();
+            }
         }
         g.units
             .values()
