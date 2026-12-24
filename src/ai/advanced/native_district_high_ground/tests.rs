@@ -128,9 +128,23 @@ fn a_much_stronger_lowland_site_is_kept() {
 
 #[test]
 fn a_plaza_goes_to_the_dry_site_beside_a_district() {
-    let (g, cid, plaza, old, _) = coast("government_plaza", "France");
+    let (mut g, cid, plaza, old, _) = coast("government_plaza", "France");
     let campus = g.civ_district_variant(0, "campus");
-    let sites = g.district_sites(cid, plaza);
+    // The first ring can lie on the board's edge: the city owns the second too.
+    let center = g.cities[&cid].pos;
+    for pos in g.wdisk(center, 2) {
+        if g.map.get(pos).is_some_and(|tile| tile.owner_city.is_none()) {
+            g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+            g.cities.get_mut(&cid).unwrap().owned_tiles.push(pos);
+        }
+    }
+    // The model's own list stops at two sites; the host's menu has them all.
+    let sites: Vec<Pos> = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|pos| *pos != center)
+        .collect();
     // A Campus next to the first dry site and not to the second or to `old`.
     // The first is a hill: between equal sites the poorer, second one is taken.
     let (built, beside, away) = sites
@@ -147,8 +161,7 @@ fn a_plaza_goes_to_the_dry_site_beside_a_district() {
                 && !near.contains(&old)
                 && !near.contains(&away)
         })
-        .expect("a city's first ring has such a triple");
-    let mut g = g.clone();
+        .unwrap_or_else(|| panic!("no such triple among {sites:?}, old {old:?}"));
     g.map.tiles.get_mut(&beside).unwrap().hills = true;
     let menu = [old, beside, away];
     g.host_observed = Arc::new(menu.into_iter().collect());
