@@ -2759,6 +2759,8 @@ impl Game {
                     .tech
                     .as_deref()
                     .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
+                    // Mana: `TRAIT_MAORI_PREVENT_HARVEST`.
+                    && !self.has_ability(pid, "mana")
                 {
                     operations.push("harvest_resource".to_string());
                 }

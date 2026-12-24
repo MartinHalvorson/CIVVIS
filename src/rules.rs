@@ -2072,6 +2072,39 @@ impl<T> DerivedRuleCache<T> {
     }
 }
 
+/// Type-erased `OnceLock` cache carried directly on [`Rules`] for derived
+/// tables owned by private submodules (avoiding TLS lookups, `RefCell`
+/// borrows, and `Arc::strong_count` refcount guards). Cloned rulesets start
+/// empty so `Arc::make_mut` edits cannot inherit stale derived data.
+pub(crate) struct DerivedAnyCache(std::sync::OnceLock<Box<dyn std::any::Any + Send + Sync>>);
+
+impl Default for DerivedAnyCache {
+    fn default() -> Self {
+        Self(std::sync::OnceLock::new())
+    }
+}
+
+impl Clone for DerivedAnyCache {
+    fn clone(&self) -> Self {
+        Self(std::sync::OnceLock::new())
+    }
+}
+
+impl DerivedAnyCache {
+    #[inline]
+    pub(crate) fn get_or_init<T: Send + Sync + 'static>(&self, init: impl FnOnce() -> T) -> &T {
+        self.0
+            .get_or_init(|| Box::new(init()))
+            .downcast_ref::<T>()
+            .expect("DerivedAnyCache type mismatch")
+    }
+
+    #[inline]
+    pub(crate) fn clear(&mut self) {
+        self.0 = std::sync::OnceLock::new();
+    }
+}
+
 #[derive(Clone)]
 pub struct Rules {
     /// Deterministic fingerprint of the effective source JSON before derived
@@ -2192,6 +2225,14 @@ pub struct Rules {
     pub(crate) production_rule_tables: DerivedRuleCache<crate::game::ProductionRuleTables>,
     pub(crate) imp_fortification_table: DerivedRuleCache<crate::game::ImpFortificationTable>,
     pub(crate) turn_unit_land_military: DerivedRuleCache<crate::game::TurnUnitLandMilitary>,
+    pub(crate) envelope_unit_flags: DerivedAnyCache,
+    pub(crate) assessment_terrain_table: DerivedAnyCache,
+    pub(crate) raider_unit_meta_table: DerivedAnyCache,
+    pub(crate) science_road_boost_cache: DerivedAnyCache,
+    pub(crate) waterway_rules_info: DerivedAnyCache,
+    pub(crate) cached_boost_rules: DerivedAnyCache,
+    pub(crate) site_rule_tables: DerivedAnyCache,
+    pub(crate) research_tech_lookahead: DerivedAnyCache,
 }
 
 /// What a district adjacency key (`DistrictSpec::adjacency`) counts among
@@ -3757,6 +3798,14 @@ impl Rules {
             production_rule_tables: DerivedRuleCache::default(),
             imp_fortification_table: DerivedRuleCache::default(),
             turn_unit_land_military: DerivedRuleCache::default(),
+            envelope_unit_flags: DerivedAnyCache::default(),
+            assessment_terrain_table: DerivedAnyCache::default(),
+            raider_unit_meta_table: DerivedAnyCache::default(),
+            science_road_boost_cache: DerivedAnyCache::default(),
+            waterway_rules_info: DerivedAnyCache::default(),
+            cached_boost_rules: DerivedAnyCache::default(),
+            site_rule_tables: DerivedAnyCache::default(),
+            research_tech_lookahead: DerivedAnyCache::default(),
         };
         for (civ, spec) in &rules.civs {
             for name in &spec.contextual_modifiers {
@@ -4225,6 +4274,10 @@ impl Rules {
         self.zoc_tables.clear();
         self.terrain_flags_table.clear();
         self.citizen_rule_tables.clear();
+        self.envelope_unit_flags.clear();
+        self.assessment_terrain_table.clear();
+        self.waterway_rules_info.clear();
+        self.site_rule_tables.clear();
     }
 
     #[inline]

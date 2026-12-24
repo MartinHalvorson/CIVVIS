@@ -11421,6 +11421,9 @@ impl AdvancedAi {
         // The same gate for the barbarian religious hunt (2026-08-24): on in
         // every current controller, off on the anchor.
         ai.base.barbarian_heretic_hunt = false;
+        // Nor does it ask whether a city can train the Settler it is due
+        // (2026-12-24): the same gate, off on the anchor.
+        ai.base.settler_due_asks_the_city = false;
         ai.battlefront_observation = false;
         ai.settlement_safety = false;
         // The Builder's price for a unique improvement (2026-12-23): the same
@@ -11767,6 +11770,11 @@ impl AdvancedAi {
     /// `BasicAi::barbarian_heretic_hunt`.
     pub fn barbarian_heretic_hunt(&self) -> bool {
         self.base.barbarian_heretic_hunt
+    }
+
+    #[cfg(test)]
+    pub(in crate::ai) fn settler_due_asks_the_city(&self) -> bool {
+        self.base.settler_due_asks_the_city
     }
 
     /// Whether a raider is priced below a major. See `BasicAi::barbarian_bargain`.

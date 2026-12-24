@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import pathlib
+import re
 import sys
 import unittest
 from unittest import mock
@@ -112,6 +113,18 @@ class TheLedger(unittest.TestCase):
         self.assertEqual(len({one["build"] for one in builds}), len(builds))
         for one in builds:
             self.assertTrue(0 <= one["won"] <= one["games"] and one["games"], one)
+
+    def test_version_seven_counts_winning_games_from_the_workshop_record(self):
+        notes = pathlib.Path(__file__).resolve().parents[1] / "docs" / "CIV6_WORKSHOP.md"
+        section = notes.read_text(encoding="utf-8").partition("### Version 7 comparison\n")[2].partition("\n### ")[0]
+        rows = re.findall(r"^\| (\d+) \| ([\d, ]+) \| (\d+) \|", section, re.M)
+        self.assertEqual([int(game) for game, _, _ in rows], list(range(1, 7)))
+        seats = [list(map(int, slots.split(", "))) for _, slots, _ in rows]
+        for first, second in zip(seats[::2], seats[1::2], strict=True):
+            self.assertEqual((len(first), len(second)), (3, 2))
+            self.assertEqual(sorted(first + second), [1, 2, 3, 4, 5])
+        wins = sum(int(winner) in slots for (_, _, winner), slots in zip(rows, seats, strict=True))
+        self.assertIn({"build": "Version 7", "games": len(rows), "won": wins}, ai_mods.SIDE_BY_SIDE["builds"])
 
     def test_a_game_whose_first_run_was_lost_does_not_say_when_it_was_invaded(self):
         [game] = self.games([("civvis-t12-20261210T110000Z", "abandoned", None), ("civvis-t12-20261210T110000Z-cont1", "rival_victory", self.summary(["rhai"], 130))])

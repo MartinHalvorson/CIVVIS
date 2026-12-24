@@ -35,7 +35,7 @@ const context = (scale = 1.25) => {
     drawImage(canvas, ...box) { did.push({what: "stamp", canvas: canvases.indexOf(canvas), box, alpha: g.globalAlpha}); }};
   return g;
 };
-const document = {createElement: () => { const c = {width: 0, height: 0, context: context(), getContext() { return this.context; }}; canvases.push(c); return c; }};
+const document = {createElement: () => { const c = {width: 0, height: 0, context: context(), getContext(kind, asked) { this.inMemory = !!asked?.willReadFrequently; return this.context; }}; canvases.push(c); return c; }};
 const drawCityIcon = (g, x, y, r, color, outline, minor, capital) =>
   g.did.push({what: "icon", x, y, r, color, minor, capital, at: g.at, alpha: g.globalAlpha, blur: g.shadowBlur, away: g.shadowOffsetX});
 let cx = context();
@@ -111,6 +111,17 @@ class EveryPageStampsItsCities(unittest.TestCase):
         steps = "console.log(JSON.stringify([drawPlanetMiniCityStamp(cx, 9, 9, 2.4, '#c03030', '#fff', false, true), canvases.length]));"
         self.assertEqual(said(steps), [False, 0])
         self.assertEqual(said(steps, '"memory"'), [True, 1])
+
+    def test_the_minimaps_badges_have_a_sheet_in_memory_as_it_is(self):
+        # The minimap is painted in memory: a badge from a sheet on the graphics processor would be read back for it.
+        out = said("const mini = context(), on = (ctx, color) => drawPlanetMiniCityStamp(ctx, 40, 50, 2.35, color, '#f8edca', false, true);"
+                   "const first = [major(), on(mini, '#c03030'), on(mini, '#c03030'), on(mini, '#30c030'), major(140)];"
+                   "const kinds = [...cityMiniBadgeSheet.places.keys()].map(k => k[0]); let n = 0; while (!cityMiniBadgeSheet.wiped && n < 9999) on(mini, '#' + n++);"
+                   "console.log(JSON.stringify({first, kinds, inMemory: canvases.map(c => c.inMemory), from: [...new Set(mini.did.filter(d => d.what === 'stamp').map(d => d.canvas))],"
+                   "page: cx.did.filter(d => d.what === 'stamp').map(d => d.canvas), left: cityBadgeSheet.places.size, rows: cityBadgeSheet.shelves.size, wiped: cityBadgeSheet.wiped,"
+                   "same: canvases.indexOf(cityBadgeSheet.canvas) + ' ' + canvases.indexOf(cityMiniBadgeSheet.canvas)}))", '"slow"')
+        self.assertEqual(out, {"first": [True] * 5, "kinds": ["m", "m"], "inMemory": [False, True], "from": [1], "page": [0, 0],
+                               "left": 1, "rows": 1, "wiped": 0, "same": "0 1"})
 
     def test_a_lean_page_keeps_its_smaller_sheet_and_pictures(self):
         out = said("major(); console.log(JSON.stringify({side: canvases[0].width, made: canvases[0].context.did.filter(d => d.what === 'icon')}));", '"memory"')
