@@ -226,10 +226,14 @@ class Corpus:
             self.games[-1]["pulse"] = np.array(game["pulse"], dtype=np.float32)
         table = shape(len(majors), pace, game["difficulty"])
         made = self.games[-1]
-        # The setup as a seat reads it (`setup` in learned_clock.rs): the seats are dealt
-        # round the teams in turn, so every team of a table they divide is as large.
-        setup = [float(made["era"]), float(made["size"]), float(made["need"] - 1),
-                 float(len(majors) // made["teams"] - 1 if made["teams"] else 0), 0.0]
+        # The setup as a seat reads it (`setup` in learned_clock.rs). The seats are dealt
+        # round the teams in turn: a seat's allies are the other seats of its turn, as many
+        # for every seat where the teams divide the table, and one more for the first teams
+        # where they do not.
+        teams = made["teams"]
+        allies = [float(sum(other % teams == seat % teams for other in range(len(majors))) - 1)
+                  if teams else 0.0 for seat in range(len(majors))]
+        dealt = [float(made["era"]), float(made["size"]), float(made["need"] - 1)]
         # The turn each seat finished a road short of winning; the road the game was won by
         # is the winner's own end, not one of these.
         banked = np.full((len(majors), len(ROADS)), -1)
@@ -240,6 +244,7 @@ class Corpus:
         for sample in game["samples"]:
             turn = sample["turn"]
             for seat, probe in enumerate(sample["seats"]):
+                setup = dealt + [allies[seat], 0.0]
                 sid = len(self.sample["game"])
                 self.sample["game"].append(index)
                 self.sample["seat"].append(seat)

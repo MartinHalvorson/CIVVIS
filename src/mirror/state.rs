@@ -2308,6 +2308,10 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The turn `world_era` was first read on. Not exported: `era_history`
+    /// reads it off the event log.
+    #[serde(skip)]
+    pub world_era_since: Option<u32>,
     /// See [`StateAttitudeRules`]. `None` on an older export.
     #[serde(default)]
     pub attitude_rules: Option<StateAttitudeRules>,

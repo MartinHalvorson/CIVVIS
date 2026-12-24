@@ -24,11 +24,13 @@ local info = {
     Buildings = rows("BuildingType", {
         {BuildingType = "BUILDING_LIBRARY"}, {BuildingType = "BUILDING_UNIVERSITY"}, {BuildingType = "BUILDING_MADRASA"},
         {BuildingType = "BUILDING_RESEARCH_LAB"}, {BuildingType = "BUILDING_WORKSHOP"}, {BuildingType = "BUILDING_FACTORY"},
-        {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_AMPHITHEATER"},
+        {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_STAVE_CHURCH"}, {BuildingType = "BUILDING_AMPHITHEATER"},
         {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100}, {BuildingType = "BUILDING_ORACLE", IsWonder = true},
         {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true}, {BuildingType = "BUILDING_FLOOD_BARRIER"},
         {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"}, {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
-    BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"}}),
+    BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"},
+        {CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}}),
+    Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true}, {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
         {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
         {DistrictType = "DISTRICT_SPACEPORT"}}),
@@ -103,6 +105,10 @@ local function city(id, spec)
         end
     end
     return {spec = spec, GetID = constant(id), GetDistricts = constant(owned),
+        GetBuildings = constant({HasBuilding = function(_, index)
+            for _, name in ipairs(spec.built or {}) do if info.Buildings[name].Index == index then return true end end
+            return false
+        end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
@@ -131,6 +137,7 @@ local function direct(cities, options)
     for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
     local player = {GetID = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
+        GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
         GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
         GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end}),
@@ -239,10 +246,37 @@ gets({can = {LIBRARY}}, {support = "GUARD"}, nil)
 gets({can = {LIBRARY}}, {support = "SETTLE"}, LIBRARY)
 gets({can = {LIBRARY}}, {eligible = false}, nil)
 
+-- One Temple for a rival that has founded a religion: without it no Apostles, and
+-- no Inquisition. It comes before the schools, and only where work can wait.
+local TEMPLE, FAITH = "BUILDING_TEMPLE", "RELIGION_BUDDHISM"
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH}, TEMPLE)
+gets({can = {LIBRARY, "BUILDING_STAVE_CHURCH"}}, {faith = FAITH}, "BUILDING_STAVE_CHURCH")
+gets({can = {LIBRARY, TEMPLE}}, nil, LIBRARY)
+gets({can = {LIBRARY, TEMPLE}}, {faith = "RELIGION_PANTHEON"}, LIBRARY)
+gets({can = {LIBRARY}, ever = {TEMPLE}}, {faith = FAITH}, LIBRARY)
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH, count = 3, turn = 44}, LIBRARY)
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH, support = "GUARD"}, nil)
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH, eligible = false}, nil)
+gets({now = "UNIT_SETTLER", can = {TEMPLE}}, {faith = FAITH}, nil)
+gets({now = WALLS, can = {TEMPLE}}, {faith = FAITH}, TEMPLE)
+gets({now = "UNIT_WARRIOR", can = {TEMPLE}}, {faith = FAITH, war = 2}, nil)
+for _, other in ipairs({{built = {TEMPLE}}, {built = {"BUILDING_STAVE_CHURCH"}}, {now = TEMPLE}}) do
+    local towns = direct({{can = {LIBRARY, TEMPLE}}, other}, {faith = FAITH, count = 5})
+    assert(towns[1] == LIBRARY and not towns[2], "one Temple is enough")
+end
+local towns = direct({{can = {LIBRARY, TEMPLE}, pace = 10}, {can = {LIBRARY, TEMPLE}, pace = 20}, {now = "BUILDING_GRANARY", can = {TEMPLE}, pace = 30}},
+    {faith = FAITH, count = 5})
+assert(towns[1] == LIBRARY and towns[2] == TEMPLE and not towns[3], "in the most productive city that is free")
+towns = direct({{can = {LIBRARY, TEMPLE}, pace = 20}, {can = {LIBRARY, TEMPLE}, pace = 10}}, {faith = FAITH, count = 5})
+assert(towns[1] == TEMPLE and towns[2] == LIBRARY, "whatever the order of the cities")
+towns = direct({{can = {"DISTRICT_SPACEPORT", TEMPLE}, tiles = {1}, pace = 20}, {can = {LIBRARY}, pace = 10}}, {faith = FAITH, count = 5, job = "PORT"})
+assert(towns[1] == "DISTRICT_SPACEPORT 1", "not in the city that builds the Spaceport")
+
 -- With a ship in flight the stations that speed it up come before anything.
 local ORBITAL, GROUND = "PROJECT_ORBITAL_LASER", "PROJECT_TERRESTRIAL_LASER"
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL, LIBRARY}}, {job = "LASER"}, ORBITAL)
 gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER"}, GROUND)
+gets({can = {GROUND, TEMPLE}}, {job = "LASER", faith = FAITH}, GROUND)
 gets({now = ORBITAL, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = GROUND, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL}}, {job = "LAUNCH"}, nil)

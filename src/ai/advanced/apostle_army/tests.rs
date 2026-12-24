@@ -343,6 +343,42 @@ fn a_debater_fights_what_stands_beside_it_and_walks_after_nothing() {
 }
 
 #[test]
+fn a_rival_inside_its_own_city_is_no_prey_and_the_city_is_converted() {
+    let (mut g, home, _, abroad) = field();
+    let center = g.cities[&abroad].pos;
+    let beside = g.nbrs(center)[0];
+    spawn(&mut g, "missionary", 1, center, 100, 3);
+    let ai = army();
+    let debater = spawn(&mut g, "apostle", 0, beside, 100, 3);
+    g.units
+        .get_mut(&debater)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("debater"));
+    assert!(
+        ai.theology_fight_is_winnable(&g, debater, center),
+        "it would win"
+    );
+    assert_eq!(ai.army_apostle_step(&mut g, 0, debater), None);
+    assert!(ai.advanced_missionary_step(&mut g, 0, debater, true));
+    assert_eq!(g.units[&debater].charges, 2, "it spreads instead");
+    g.remove_unit(debater);
+    // The kept charge does not walk to that city either.
+    let kept = spawn(&mut g, "apostle", 0, (24, 8), 100, 1);
+    let before = g.wdist((24, 8), center);
+    ai.army_apostle_step(&mut g, 0, kept);
+    assert!(g.wdist(g.units[&kept].pos, center) >= before);
+    // A raider in a city of ours is one it can reach.
+    g.remove_unit(kept);
+    let hall = g.cities[&home].pos;
+    let raider = spawn(&mut g, "missionary", 1, hall, 100, 3);
+    let gate = g.nbrs(hall)[0];
+    let guard = spawn(&mut g, "apostle", 0, gate, 100, 3);
+    assert_eq!(ai.army_apostle_step(&mut g, 0, guard), Some(true));
+    assert!(g.units.get(&raider).is_none_or(|unit| unit.hp < 100));
+}
+
+#[test]
 fn a_plain_apostle_with_charges_is_not_held() {
     let (mut g, _, _, _) = field();
     let plain = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
