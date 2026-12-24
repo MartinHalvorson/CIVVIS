@@ -246,17 +246,71 @@
     return [...groups.byWeight.values()].sort((a, b) => a.weight - b.weight || a.alpha - b.alpha);
   }
 
-  function withPlanetStrategicCell(ctx, entry, visible, spectator, paint) {
+  function withPlanetStrategicCell(ctx, entry, env, paint) {
     if (planetCellInradius(entry) < 2) return false;
-    const scale = planetStrategicScale(entry);
+    if (env.cutout) return withPlanetCutOutCell(ctx, entry, env, paint);
     ctx.save();
     planetPath(ctx, entry.points);
     ctx.clip();
-    ctx.globalAlpha *= planetStrategicAlpha(entry, visible, spectator);
+    paintPlanetStrategicCell(ctx, entry, env, paint);
+    ctx.restore();
+    return true;
+  }
+
+  function paintPlanetStrategicCell(ctx, entry, env, paint) {
+    const scale = planetStrategicScale(entry);
+    ctx.globalAlpha *= planetStrategicAlpha(entry, env.visible, env.spectator);
     ctx.translate(entry.center.x, entry.center.y);
     ctx.scale(scale, scale);
-    paint(scale);
+    paint(ctx);
+  }
+
+  // Chrome smooths the edge of a clip on a page's canvas, and not on an
+  // `OffscreenCanvas` (2026-12-24). It does smooth the edge of a fill on both: there
+  // the cell is painted on a canvas of its own, `env.cutout`, and cut by a fill.
+  function clipsHaveHardEdges(canvas) {
+    const ctx = canvas.getContext("2d", {willReadFrequently: true});
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(8, 3);
+    ctx.lineTo(3, 8);
+    ctx.closePath();
+    ctx.clip();
+    ctx.fillRect(0, 0, 8, 8);
     ctx.restore();
+    const {data} = ctx.getImageData(0, 0, 8, 8);
+    for (let i = 3; i < data.length; i += 4) if (data[i] && data[i] < 255) return false;
+    return true;
+  }
+
+  function withPlanetCutOutCell(sheet, entry, env, paint) {
+    const {a, d, e, f} = sheet.getTransform(), {cutout} = env;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const {x, y} of entry.points) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    x0 = Math.floor(x0 * a + e); y0 = Math.floor(y0 * d + f);
+    const wide = Math.ceil(x1 * a + e) - x0, tall = Math.ceil(y1 * d + f) - y0;
+    if (cutout.width < wide) cutout.width = wide;
+    if (cutout.height < tall) cutout.height = tall;
+    const ctx = cutout.getContext("2d", {willReadFrequently: true});
+    ctx.clearRect(0, 0, cutout.width, cutout.height);
+    ctx.save();
+    ctx.setTransform(a, 0, 0, d, e - x0, f - y0);
+    ctx.save();
+    paintPlanetStrategicCell(ctx, entry, env, paint);
+    ctx.restore();
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.fillStyle = "#000";
+    planetPath(ctx, entry.points);
+    ctx.fill();
+    ctx.restore();
+    sheet.save();
+    sheet.setTransform(1, 0, 0, 1, 0, 0);
+    sheet.drawImage(cutout, 0, 0, wide, tall, x0, y0, wide, tall);
+    sheet.restore();
     return true;
   }
 
@@ -390,7 +444,7 @@
   }
 
   function drawPlanetStrategicVolcanicSoil(ctx, entries, env) {
-    const {visible, spectator, volcanoFeatures} = env;
+    const {volcanoFeatures} = env;
     for (const entry of entries) {
       const {tile, cell, points, center} = entry;
       if (tile.feature !== "volcanic_soil" || points.length < 3) continue;
@@ -404,7 +458,7 @@
       const a = points[sourceSide], b = points[(sourceSide + 1) % points.length];
       const sourceX = (a.x + b.x) / 2 - center.x;
       const sourceY = (a.y + b.y) / 2 - center.y;
-      withPlanetStrategicCell(ctx, entry, visible, spectator, () => {
+      withPlanetStrategicCell(ctx, entry, env, ctx => {
         ctx.rotate(Math.atan2(sourceY, sourceX));
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
@@ -1517,7 +1571,7 @@
     PLANET_GPU_MARK_UNREAD, PLANET_GPU_MARK_DISASTERS, ARTIFACT_RESOURCES,
     DEFAULT_NATURAL_WONDERS, DISTRICT_FAMILY,
     key, hash2, withGaps, isWater, isVolcano, isNaturalWonder, hasRoad,
-    isCoastalCliffEdge, isLandCliffEdge,
+    isCoastalCliffEdge, isLandCliffEdge, clipsHaveHardEdges,
     falloutStrength, falloutPresence, falloutGlowAt, createFalloutGlow, strokeFalloutRim,
     roadProminence, planetPath, appendPlanetPaintPath, planetCellInradius,
     planetStrategicScale, planetStrategicWeight, planetStrategicAlpha,

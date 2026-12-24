@@ -6,10 +6,10 @@ On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
 to 98 s a job, 15% of all the runner time of the hour measured. A job that
 compiles Rust, checks the Lua or reads the history opens none of it.
 
-`repository-ratchets` and `collaboration-policy` read the notes of `docs/eval`
-and a few of the self-play reports (`eval_manifest.py`, `genes.py check`), so
-they leave out the archives and the reports and bring back the ones they read
-(`tools/checkout_reports.py`). The site's pages are made from the archives. Of
+`repository-ratchets`, which also runs the tooling's own tests, reads the notes
+of `docs/eval` and a few of the self-play reports (`eval_manifest.py`,
+`genes.py check`), so it leaves out the archives and the reports and brings
+back the ones it reads (`tools/checkout_reports.py`). The site's pages are made from the archives. Of
 the two jobs that may test them (`published-build` and `cargo-test`), the one
 that does brings the rest of the tree when it knows, all but the compressed
 archives of `docs/eval` (`.github/actions/site-checks`).
@@ -26,7 +26,7 @@ A job that comes to need them drops the `sparse-checkout` lines and its name
 here. A Rust test that reads one more file adds it to `KEPT` and to the ten.
 
 What is left is some 3,770 files, and GitHub takes 12 s to put them together.
-So the ten and the two that read some begin with the git objects `main` had an
+So the ten, the one that reads some, and `collaboration-policy` begin with the git objects `main` had an
 hour ago, which `git-objects-auto-1h.yml` keeps in the Actions cache, and ask
 for the rest. Three things have to agree for that, in two files: the cache's
 path, its key, and the template folder the checkout copies.
@@ -61,7 +61,10 @@ LEAN = {
 PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
             *(f"/{path}" for path in KEPT)]
 #: The jobs that leave out the reports and archives and bring back what they read.
-READS_SOME = (("tests.yml", "repository-ratchets"), ("collaboration-policy.yml", "collaboration-policy"))
+READS_SOME = (("tests.yml", "repository-ratchets"),)
+#: Reads the description and the history, no report: it leaves out the same
+#: files so that the copy kept for the other holds all of its own.
+READS_NONE = (("collaboration-policy.yml", "collaboration-policy"),)
 #: The workflow that keeps a recent `main`'s git objects, and the first two
 #: steps of a job that uses them.
 KEEPER = WORKFLOWS / "git-objects-auto-1h.yml"
@@ -124,19 +127,22 @@ class LeanCheckoutTests(unittest.TestCase):
         self.assertEqual(steps[0], "Bring the reports the pages are made from\n      shell: bash\n      run: git sparse-checkout set --no-cone '/*' "
                          + " ".join(f"'!{pattern}'" for pattern in archives) + "\n")
 
-    def test_the_two_that_read_some_reports_bring_them_before_anything_reads(self):
-        for workflow, name in READS_SOME:
+    def test_the_one_that_reads_some_reports_brings_them_before_anything_reads(self):
+        for workflow, name in (*READS_SOME, *READS_NONE):
             with self.subTest(workflow=workflow, job=name):
                 job = workflow_jobs(WORKFLOWS / workflow)[name]
                 self.assertEqual(sparse_patterns(job), ["/*", *(f"!{pattern}" for pattern in checkout_reports.LEFT_OUT)])
                 self.assertIn("          sparse-checkout-cone-mode: false\n", job)
                 ran = re.findall(r"python3 ((?:tools|beta)/\w+\.py)", re.sub(r"(?m)^ *#.*$", "", job))
-                self.assertEqual(ran[0], "tools/checkout_reports.py")
+                if (workflow, name) in READS_NONE:
+                    self.assertEqual(ran, ["tools/civvis_collab.py"])
+                else:
+                    self.assertEqual(ran[0], "tools/checkout_reports.py")
 
-    def test_the_policy_check_has_every_report_when_it_answers_for_the_tree(self):
+    def test_the_tooling_suite_has_every_report_when_it_answers_for_the_tree(self):
         """`CIVVIS_CHANGED_FILES` is what narrows the personal-information
         check. The step comes after it is set, and without it asks for all."""
-        job = workflow_jobs(WORKFLOWS / "collaboration-policy.yml")["collaboration-policy"]
+        job = workflow_jobs(WORKFLOWS / "tests.yml")["repository-ratchets"]
         listed = job.index('echo "CIVVIS_CHANGED_FILES=')
         brought = job.index('run: python3 tools/checkout_reports.py $([ -n "$CIVVIS_CHANGED_FILES" ] || echo --all)\n')
         self.assertLess(listed, brought)
@@ -209,7 +215,7 @@ class KeptObjectsTests(unittest.TestCase):
                     self.assertTrue(checkout.endswith(STARTS_FROM_THEM), checkout)
                     self.assertIn("    runs-on: ubuntu-latest\n", job)
         self.assertEqual(sorted(found), sorted([*((workflow, name) for workflow, names in LEAN.items() for name in names),
-                                                *READS_SOME]))
+                                                *READS_SOME, *READS_NONE]))
 
     def test_they_are_kept_where_the_jobs_look_for_them(self):
         keeper = without_comments(KEEPER.read_text(encoding="utf-8"))

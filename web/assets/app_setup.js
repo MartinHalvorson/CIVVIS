@@ -5581,10 +5581,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
         : keeps ? Math.max(drift, 1 / drift) > 1 + PLANET_GPU_MAP_MOVING_DRIFT || 2 * bake.faceSize <= faceSize
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
-        if (typeof workerGroundBakeApplyRenew === "function" &&
-            workerGroundBakeApplyRenew(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize})) {
-          bake = map.bake; painted = 1;
-        } else if (planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, moving)) bake = map.bake;
+        if (planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, moving)) bake = map.bake;
         else gpuNeedsSettledPaint = true;
       } else if (!settling) planetGpuMapDropAhead(gl, map);
       // A still globe gets no more frames by itself: ask for the sharp one.
@@ -6387,15 +6384,15 @@ function writeListRows(el, rows) {
 // run: `pageScriptsRan`, declared in app_palette.js).
 initAdvancedSettings();
 
-// ---- Opt-in OffscreenCanvas worker ground-patch bake (?worker-bake=1) -------
-// Stages 1 & 2 of docs/VIEWER_SMOOTHNESS.md: paint per-turn dirty globe ground
-// patches, whole cube faces, and close-up squares on a dedicated Web Worker
-// (`ground_bake_worker.js`) using the shared pure painters
-// (`ground_bake_shared.js`), compute incremental `planetGpuMapMarkKeys` in the
-// same round-trip, transfer `ImageBitmap` back for `texSubImage2D`/`texImage2D`,
-// and hold presenting the new turn and acknowledging `paintedQuery()` until the
-// matching generation/sequence returns so every turn remains a complete frame.
-// Default OFF unless `?worker-bake=1` is set.
+// ---- The ground is painted in a worker, beside the page ----------------------
+// What a turn changes of the globe's ground, a face or a close-up square made anew,
+// and the keys of its marks are a third of a turn's work where the page paints them on
+// the processor itself, as a lean one does. There a worker (`ground_bake_worker.js`)
+// makes them with the same painters (`ground_bake_shared.js`), and the page hands
+// the pictures to the graphics card. The turn waits for them (`workerGroundBakeHold`),
+// so its picture is complete, and the globe turns meanwhile. With full effects the
+// graphics card paints the ground, and a worker gained little.
+// `?worker-bake=1` has it there too, and 0 nowhere.
 const WORKER_GROUND_BAKE_SCRIPT = "/assets/ground_bake_worker.js";
 const WORKER_GROUND_BAKE_SHARED = "/assets/ground_bake_shared.js";
 const WORKER_GROUND_BAKE_TIMEOUT_MS = 8000;
@@ -6409,6 +6406,7 @@ const WORKER_GROUND_BAKE_CLOSE_FILL_CAP = 3;
 
 var WORKER_GROUND_BAKE = {
   worker: null,
+  asked: null,
   failed: false,
   failReason: "",
   worldGen: 0,
@@ -6423,7 +6421,6 @@ var WORKER_GROUND_BAKE = {
   bakeSeq: 0,
   pending: null,
   ready: null,
-  commitScheduled: false,
   stats: {
     dispatched: 0,
     completed: 0,
@@ -6437,25 +6434,18 @@ var WORKER_GROUND_BAKE = {
   },
 };
 
-function workerGroundBakeFlag() {
-  try {
-    return typeof location !== "undefined" &&
-      new URL(location.href).searchParams.get("worker-bake") === "1";
-  } catch (e) {
-    return false;
-  }
+// On two processors the engine and the page have one each, and none is left; and
+// it takes 40 MB, which a computer with 2 GB has no room for.
+function workerGroundBakeWanted() {
+  const asked = /[?&]worker-bake=([01])/.exec(location.search)?.[1];
+  return asked ? asked === "1" : leanEffects() && (navigator.hardwareConcurrency || 4) > 2 && (navigator.deviceMemory || 4) > 2;
 }
-
 function workerGroundBakeEnabled() {
-  return Boolean(WORKER_GROUND_BAKE && !WORKER_GROUND_BAKE.failed) &&
-    workerGroundBakeFlag() &&
-    typeof Worker === "function" &&
-    typeof OffscreenCanvas === "function" &&
-    typeof globalThis.CIVVIS_GROUND_BAKE === "object";
+  return !WORKER_GROUND_BAKE.failed && typeof Worker === "function" && typeof OffscreenCanvas === "function" && workerGroundBakeWanted();
 }
 
 function workerGroundBakePending() {
-  return Boolean(WORKER_GROUND_BAKE && (WORKER_GROUND_BAKE.pending || WORKER_GROUND_BAKE.ready));
+  return Boolean(WORKER_GROUND_BAKE.pending);
 }
 
 function workerGroundBakeCloseBitmaps(bitmaps) {
@@ -6523,7 +6513,7 @@ function workerGroundBakeFail(reason) {
   wb.syncedRules = null;
   wb.rulesVersion = 0;
   wb.markEpoch = 0;
-  if (held) workerGroundBakeCommitState(held.st, held.recordChronicle, held.acceptingSupervisedSuccessor);
+  if (held && held.onto === state) specPending = held.st;   // the page paints this one itself
 }
 
 function workerGroundBakeResolveUrl(assetPath) {
@@ -6534,13 +6524,16 @@ function workerGroundBakeResolveUrl(assetPath) {
   return assetPath;
 }
 
-// A page that was not asked for it is not sent the painters it shares with the
-// worker. Until they are there `workerGroundBakeEnabled` is false, and the page
-// paints its ground itself.
-if (workerGroundBakeFlag() && typeof document !== "undefined") {
-  const shared = document.createElement("script");
-  shared.src = workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED);
-  document.head.append(shared);
+// The painters come with the first turn that could use them, when the page is up
+// and the engine is there. Until then the page paints its ground itself.
+function workerGroundBakePainters() {
+  if (globalThis.CIVVIS_GROUND_BAKE) return true;
+  if (!WORKER_GROUND_BAKE.asked) {
+    const shared = WORKER_GROUND_BAKE.asked = document.createElement("script");
+    shared.src = workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED);
+    document.head.append(shared);
+  }
+  return false;
 }
 
 function workerGroundBakeEnsure() {
@@ -6561,46 +6554,6 @@ function workerGroundBakeEnsure() {
   }
 }
 
-function workerGroundBakeCommitState(st, recordChronicle, acceptingSupervisedSuccessor) {
-  const began = performance.now();
-  const prevMapFirst = mapFirst;
-  mapFirst = typeof SPEC === "boolean" && SPEC && typeof turnTakesTwoPictures === "function" && turnTakesTwoPictures();
-  try {
-    render(st, recordChronicle, acceptingSupervisedSuccessor);
-  } catch (e) {
-    tileStore = null;
-    if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
-    return;
-  } finally {
-    mapFirst = prevMapFirst;
-    // Never retain unconsumed ImageBitmaps if render declined GPU globe or camera changed.
-    if (WORKER_GROUND_BAKE.ready && WORKER_GROUND_BAKE.ready.st === st)
-      workerGroundBakeDropReady();
-  }
-  turnCost = performance.now() - began;
-  if (panelsOwed || workerGroundBakePending()) return;
-  if (turnCost > 3 * drawCost) lastIdleDraw = began;
-  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
-  if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
-}
-
-function workerGroundBakeScheduleCommit() {
-  const wb = WORKER_GROUND_BAKE;
-  if (wb.commitScheduled) return;
-  wb.commitScheduled = true;
-  const run = () => {
-    wb.commitScheduled = false;
-    const ready = wb.ready;
-    if (!ready || ready.worldGen !== wb.worldGen) {
-      if (ready) workerGroundBakeDropReady();
-      return;
-    }
-    workerGroundBakeCommitState(ready.st, ready.recordChronicle, ready.acceptingSupervisedSuccessor);
-  };
-  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-  else setTimeout(run, 0);
-}
-
 function workerGroundBakeOnMessage(event) {
   const msg = event && event.data;
   if (!msg || typeof msg.type !== "string") return;
@@ -6619,7 +6572,8 @@ function workerGroundBakeOnMessage(event) {
   if (pending.timer) clearTimeout(pending.timer);
   wb.pending = null;
   wb.stats.completed++;
-  workerGroundBakeDropReady();
+  // Something else was drawn meanwhile: another view, say. That is newer.
+  if (pending.onto !== state) { workerGroundBakeCloseBitmaps(msg.bitmaps); return; }
   wb.ready = {
     st: pending.st,
     worldGen: msg.worldGen,
@@ -6630,10 +6584,8 @@ function workerGroundBakeOnMessage(event) {
     mode: msg.mode || pending.plan.mode || "patches",
     markResult: msg.markResult || null,
     plan: pending.plan,
-    recordChronicle: pending.recordChronicle,
-    acceptingSupervisedSuccessor: pending.acceptingSupervisedSuccessor,
   };
-  workerGroundBakeScheduleCommit();
+  specPending = pending.st;   // `specFrame` draws it next, as a turn that has just arrived
 }
 
 function workerGroundBakeNextTmap(tiles) {
@@ -7115,6 +7067,7 @@ function workerGroundBakePlanClose(st, map, frame, worldKey, groundKey, signatur
     st,
     map,
     close,
+    places: new Map(close.places),
     prevTiles: close.tiles,
     prevTurn: close.turn,
     worldKey,
@@ -7199,10 +7152,9 @@ function workerGroundBakePlan(st) {
     ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1)
     : keeps ? Math.max(drift, 1 / drift) > 1 + PLANET_GPU_MAP_MOVING_DRIFT || 2 * bake.faceSize <= faceSize
     : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
-  if (renew) {
-    if (settling) return null;
-    return workerGroundBakePlanWhole(st, map, frame, worldKey, groundKey, signature, faceSize, "renew", held, spectator, nextVisible);
-  }
+  // The page makes that one itself, a few squares a picture and without a turn
+  // waiting: it was ready before the worker's six times in seven.
+  if (renew) return null;
   if (drift > PLANET_GPU_MAP_MOVING_STRETCH || drift * PLANET_GPU_MAP_MOVING_SHRINK < 1) return null;
 
   const isCurrent = bake.tiles === st.map.tiles && bake.turn === st.turn && bake.held === held &&
@@ -7229,8 +7181,7 @@ function workerGroundBakePlan(st) {
   const size = bake.faceSize;
   const k = 2 * size / (Math.PI * bake.radius);
   const patches = [];
-  const addedPending = [];
-  const clearedPending = [];
+  const pending = new Set(bake.pending);   // the squares that wait for the stage to turn to them, after this turn
 
   if (dirty.size) {
     for (let face = 0; face < 6; face++) {
@@ -7250,14 +7201,14 @@ function workerGroundBakePlan(st) {
         if (!boxes.some(box => size / 2 + (box[2] + pad) * k > rect.x0 && size / 2 + (box[0] - pad) * k < rect.x1 &&
                                size / 2 + (box[3] + pad) * k > rect.y0 && size / 2 + (box[1] - pad) * k < rect.y1)) continue;
         if (planetGpuMapSquareShows(square, frame)) patches.push({face, rect, patchIndex: patches.length});
-        else addedPending.push(square);
+        else pending.add(square);
       }
     }
   }
   for (const square of bake.pending) {
     if (planetGpuMapSquareShows(square, frame)) {
       patches.push({face: square.face, rect: planetGpuMapSquareRect(square, size), patchIndex: patches.length});
-      clearedPending.push(square);
+      pending.delete(square);
     }
   }
   if (!patches.length) return null;
@@ -7277,8 +7228,7 @@ function workerGroundBakePlan(st) {
     painter,
     patches,
     nextOwed,
-    addedPending,
-    clearedPending,
+    pending,
     tiles: st.map.tiles,
     turn: st.turn,
     held,
@@ -7351,7 +7301,9 @@ function workerGroundBakeQueueSkippedDelta(st) {
   wb.syncedTiles = tiles;
 }
 
-function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor) {
+// Whether a turn waits for its ground: that is painted beside the page, which
+// goes on with the turn before it and gets this one back when it is done.
+function workerGroundBakeHold(st) {
   if (!workerGroundBakeEnabled()) return false;
   const wb = WORKER_GROUND_BAKE;
   const newWorld = !state || !st || st.seed !== state.seed || st.turn < state.turn;
@@ -7363,7 +7315,7 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
     return false;
   if (wb.ready) workerGroundBakeDropReady();
 
-  const plan = workerGroundBakePlan(st);
+  const plan = PLANET_GPU?.map && !PLANET_GPU.soft && workerGroundBakePainters() && workerGroundBakePlan(st);
   if (!plan) {
     if (wb.pending) workerGroundBakeCancelPending();
     workerGroundBakeQueueSkippedDelta(st);
@@ -7432,8 +7384,7 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
 
   wb.pending = {
     st,
-    recordChronicle,
-    acceptingSupervisedSuccessor,
+    onto: state,
     worldGen,
     bakeSeq,
     plan,
@@ -7512,50 +7463,6 @@ function workerGroundBakeUploadWholeFaces(gl, map, ready, size) {
   return paintedFaces.size;
 }
 
-function workerGroundBakeApplyRenew(gl, map, frame, want) {
-  const wb = WORKER_GROUND_BAKE;
-  const ready = wb.ready;
-  if (!ready || ready.st !== state || ready.worldGen !== wb.worldGen) return false;
-  const plan = ready.plan;
-  if (plan.mode !== "renew" || !ready.whole) return false;
-  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
-  if (plan.faceSize !== want.faceSize || Math.abs(plan.radius - want.radius) > 1e-6 ||
-      plan.signature !== want.signature || plan.tiles !== state.map.tiles ||
-      plan.turn !== state.turn || plan.held !== held ||
-      plan.spectator !== Boolean(frame.spectator)) {
-    workerGroundBakeDropReady();
-    return false;
-  }
-  try {
-    planetGpuMapDropAhead(gl, map);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
-    const uploaded = workerGroundBakeUploadWholeFaces(gl, map, ready, want.faceSize);
-    const pending = new Set(plan.deferredSquares || []);
-    map.bake = {
-      world: want.world,
-      ground: want.ground,
-      signature: want.signature,
-      radius: want.radius,
-      faceSize: want.faceSize,
-      madeAt: performance.now(),
-      pending,
-      tiles: state.map.tiles,
-      turn: state.turn,
-      held,
-      visible: frame.visible,
-    };
-    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-    workerGroundBakeApplyMarkKeys(map, frame, ready);
-    wb.stats.wholeBakes++;
-    wb.stats.uploadedPatches += uploaded;
-    PLANET_GPU_MAP_STATS.fullBakes++;
-    return true;
-  } finally {
-    if (map.readOut) map.faceCanvas.width = map.faceCanvas.height = 1;
-    workerGroundBakeDropReady();
-  }
-}
-
 function workerGroundBakeApplyClose(gl, map, close, frame) {
   const wb = WORKER_GROUND_BAKE;
   const ready = wb.ready;
@@ -7571,6 +7478,9 @@ function workerGroundBakeApplyClose(gl, map, close, frame) {
     return false;
   }
   try {
+    // One that came round meanwhile shows the turn before: it is painted once more.
+    for (const [square, slot] of [...close.places])
+      if (plan.places.get(square) !== slot) planetGpuClosePut(close, square, -1);
     for (let i = 0; i < plan.evictSquares.length; i++) {
       const sq = plan.evictSquares[i];
       if (close.places.has(sq) && !planetGpuCloseShows(sq, frame)) {
@@ -7718,9 +7628,10 @@ function workerGroundBakeApply(gl, map, bake, frame, whole = false) {
       gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
       gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     }
+    // What the stage turned to meanwhile was painted as it was the turn before, and
+    // waits again: `bake.owed` and `bake.pending` are as they were when this was asked for.
     bake.owed = plan.nextOwed;
-    for (const square of plan.addedPending) bake.pending.add(square);
-    for (const square of plan.clearedPending) bake.pending.delete(square);
+    bake.pending = plan.pending;
     bake.tiles = state.map.tiles;
     bake.turn = state.turn;
     bake.held = held;

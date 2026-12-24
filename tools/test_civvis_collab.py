@@ -6474,10 +6474,10 @@ class RedOnMainTests(unittest.TestCase):
            "html_url": "https://github.test/o/r/actions/runs/77"}
     JOBS = {"jobs": [
         {"name": "scope", "conclusion": "success", "steps": []},
-        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+        {"name": "repository-ratchets", "conclusion": "failure", "steps": [
             {"name": "Run actions/checkout@v4", "conclusion": "success"},
             {"name": "Test the repository tooling", "conclusion": "failure"},
-            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Check generated evaluation status", "conclusion": "skipped"},
             {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
     ]}
 
@@ -6524,11 +6524,10 @@ class RedOnMainTests(unittest.TestCase):
 
     def gate_runs(self, *runs):
         """`red_on_main` with `runs` of the gate, newest first, each a
-        `(conclusion, answer about its jobs)`; the other workflow is green."""
+        `(conclusion, answer about its jobs)`."""
         listed = [{**self.RUN, "id": 100 + n, "conclusion": said, "head_sha": f"{n}" * 40}
                   for n, (said, _) in enumerate(runs)]
         return self.ask({
-            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
             "/workflows/tests.yml/": (0, {"workflow_runs": listed}),
             **{f"/runs/{100 + n}/jobs": jobs for n, (_, jobs) in enumerate(runs)}})
 
@@ -6585,28 +6584,34 @@ class RedOnMainTests(unittest.TestCase):
 
     def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
         lines, asked = self.ask({
-            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "id": 78, "conclusion": "success"}]}),
-            "/runs/78/jobs": self.gate(), "/runs/77/jobs": (0, self.JOBS)})
+            "/workflows/tests.yml/": (0, {"workflow_runs": [self.RUN]}), "/runs/77/jobs": (0, self.JOBS)})
         (line,) = lines
         self.assertTrue(line.startswith(
-            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            'note: main is red: repository-ratchets at "Test the repository tooling" '
             "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
         self.assertIn("that repair is worth a task of its own", line)
         self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
         self.assertNotIn("scope", line)
-        self.assertEqual(len(asked), 4)
+        self.assertEqual(len(asked), 2)
 
-    def test_both_workflows_red_are_both_said(self):
+    def test_two_red_workflows_are_both_said(self):
         red = (0, {"workflow_runs": [self.RUN]})
-        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        with patch.object(collab, "MAIN_WORKFLOWS", ("other.yml", "tests.yml")):
+            lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
         self.assertEqual(len(lines), 2)
 
+    def test_the_workflows_read_are_those_that_check_a_merge(self):
+        """Each starts on a push to `main`. One that stopped would keep its
+        last verdict there for good."""
+        workflows = Path(collab.__file__).resolve().parent.parent / ".github/workflows"
+        for name in collab.MAIN_WORKFLOWS:
+            text = (workflows / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+            self.assertRegex(text, r"\n  push:\n    branches: \[main\]\n")
+
     def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
-        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        lines, _ = self.ask({"/workflows/tests.yml/": (0, {"workflow_runs": [self.RUN]})})
         (line,) = lines
-        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+        self.assertIn("main is red: tests.yml failed on 012345678", line)
 
     def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
         for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
