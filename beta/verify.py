@@ -75,6 +75,12 @@ CHROME_CANDIDATES = [
 
 
 def find_chrome() -> str:
+    """The browser the checks run in: `CIVVIS_TEST_CHROME` where it is set.
+    On a Mac that plays the live game it has to be Chrome for Testing: the
+    mirror's follower talks to the newest "Google Chrome", and sent the page
+    of a check that had started one to the live game's address."""
+    if os.environ.get("CIVVIS_TEST_CHROME"):
+        return os.environ["CIVVIS_TEST_CHROME"]
     for candidate in CHROME_CANDIDATES:
         if candidate and pathlib.Path(candidate).exists():
             return candidate
