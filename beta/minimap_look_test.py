@@ -211,6 +211,15 @@ assert.equal(planetMiniLooked(azimuthalMiniProjection(90, 90, {basis:basis()}), 
         for part in ("projection.kind", "projection.width", "projection.height", "DPR", "index.colorSerial", "bOut[2]", "bRight[2]"):
             self.assertIn(part, drawn[drawn.index("const bgKey ="):drawn.index("const landmarks =")])
 
+    def test_the_minimap_and_all_that_is_laid_on_it_are_in_memory(self):
+        page = FILES["app.js"]
+        in_memory = 'getContext("2d", {willReadFrequently:true})'
+        self.assertIn(f"let mx2 = mini.{in_memory};", page)
+        laid = set(re.findall(r"mx2\.drawImage\(([\w.]+)", "".join(p.read_text(encoding="utf-8") for p in ASSETS.glob("*.js"))))
+        self.assertEqual(laid, {"PLANET_MINI_BG.canvas", "bg.canvas"})
+        self.assertIn("PLANET_MINI_BG = {canvas:c, ctx:c." + in_memory, page)
+        self.assertIn("bg = drawMini._bg = {canvas:c, ctx:c." + in_memory, page)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

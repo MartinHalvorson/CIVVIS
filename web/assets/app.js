@@ -1502,7 +1502,12 @@ let cx = cv.getContext("2d");
 // is painted once into a canvas kept between frames (`drawPlanetMini`), by
 // the routines that paint the minimap, with `mx2` pointed at it meanwhile.
 const mini = document.getElementById("mini");
-let mx2 = mini.getContext("2d");
+// The minimap is kept in memory: it is small, and painted there it costs the page
+// about a millisecond, where the graphics process, whose one thread also puts the
+// map on the screen, took three to six for its cities and the camera's outline ("The
+// minimap is painted in memory" in docs/VIEWER_SMOOTHNESS.md). Whatever is laid on it has to
+// be in memory too, or every laying waits for the graphics processor to hand it back.
+let mx2 = mini.getContext("2d", {willReadFrequently:true});
 const area = document.getElementById("maparea");
 
 // ------------------------------------------------------------- map area
@@ -27012,7 +27017,7 @@ function drawPlanetMini() {
   if (!bgHit) {
     const mainMx = mx2;
     if (canCacheBg) {
-      if (!PLANET_MINI_BG) { const c = document.createElement("canvas"); PLANET_MINI_BG = {canvas:c, ctx:c.getContext("2d"), index:null, key:""}; }
+      if (!PLANET_MINI_BG) { const c = document.createElement("canvas"); PLANET_MINI_BG = {canvas:c, ctx:c.getContext("2d", {willReadFrequently:true}), index:null, key:""}; }
       const bw = Math.max(1, Math.round(projection.width * DPR)), bh = Math.max(1, Math.round(projection.height * DPR));
       if (PLANET_MINI_BG.canvas.width !== bw) PLANET_MINI_BG.canvas.width = bw;
       if (PLANET_MINI_BG.canvas.height !== bh) PLANET_MINI_BG.canvas.height = bh;
@@ -27286,7 +27291,7 @@ function drawMini() {
   if (!bgHit) {
     const mainMx = mx2;
     if (canCacheBg) {
-      if (!bg) { const c = document.createElement("canvas"); bg = drawMini._bg = {canvas:c, ctx:c.getContext("2d"), tiles:null, visible:null, key:""}; }
+      if (!bg) { const c = document.createElement("canvas"); bg = drawMini._bg = {canvas:c, ctx:c.getContext("2d", {willReadFrequently:true}), tiles:null, visible:null, key:""}; }
       const bw = Math.max(1, Math.round(miniWidth * DPR)), bh = Math.max(1, Math.round(miniHeight * DPR));
       if (bg.canvas.width !== bw) bg.canvas.width = bw;
       if (bg.canvas.height !== bh) bg.canvas.height = bh;
