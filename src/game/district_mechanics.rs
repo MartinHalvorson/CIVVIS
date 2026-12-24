@@ -1584,10 +1584,10 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
             pos: spaceport_position,
         },
     ));
+    // `Districts.OnePerCity`: a city has one Spaceport.
     assert!(game
         .district_sites(city, crate::name!("spaceport"))
-        .into_iter()
-        .any(|position| position != spaceport_position));
+        .is_empty());
 
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(
