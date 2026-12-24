@@ -10579,6 +10579,11 @@ pub struct GameOptions {
     /// answers to Aid Requests stay as they are. `None` — the default, and
     /// every live game — is never.
     pub ai_statue_opens: Option<u32>,
+    /// ⭐ Those seats contest a leader of the Diplomatic race, as the live CIVVIS
+    /// opponents do since 2026-12-23 (`gene_screen --rival-contests-diplomacy`):
+    /// [`Game::contests_the_leader`]. `false`, the default and every live game,
+    /// changes nothing.
+    pub ai_contests_diplomacy: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10731,6 +10736,7 @@ impl GameOptions {
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
+            ai_contests_diplomacy: false,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11957,6 +11963,9 @@ pub struct Game {
     /// `GameOptions::ai_statue_opens`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_statue_opens: Option<u32>,
+    /// `GameOptions::ai_contests_diplomacy`. `false` in older saves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_contests_diplomacy: bool,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12355,6 +12364,8 @@ struct GameSer {
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_statue_opens: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ai_contests_diplomacy: bool,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12660,6 +12671,7 @@ impl From<GameSer> for Game {
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
+            ai_contests_diplomacy: s.ai_contests_diplomacy,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12971,6 +12983,7 @@ impl From<Game> for GameSer {
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
+            ai_contests_diplomacy: g.ai_contests_diplomacy,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13350,6 +13363,7 @@ impl Game {
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
+            ai_contests_diplomacy,
             teams,
             disaster_intensity,
             game_modes,
@@ -13521,6 +13535,7 @@ impl Game {
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
+            ai_contests_diplomacy,
             base_ruleset,
             start_era,
             future_era,
@@ -14293,9 +14308,35 @@ impl Game {
     /// [`GameOptions::ai_statue_opens`] names.
     pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
         self.ai_leaves_the_statue
-            && self.ai_statue_opens.is_none_or(|opens| self.turn < opens)
+            && !self.rivals_may_build_the_statue(pid)
             && wonder == crate::name!("statue_of_liberty")
             && self.calibrated_rival_seat(pid)
+    }
+
+    /// Whether a calibrated rival seat may build the Statue of Liberty now:
+    /// from the turn [`GameOptions::ai_statue_opens`] names, or to contest a
+    /// leader with eight points or more.
+    pub fn rivals_may_build_the_statue(&self, pid: usize) -> bool {
+        self.ai_statue_opens.is_some_and(|opens| self.turn >= opens)
+            || self.contests_the_leader(pid, 8)
+    }
+
+    /// Whether `pid` is a calibrated rival seat that contests the leader of the
+    /// Diplomatic race ([`GameOptions::ai_contests_diplomacy`]): another major
+    /// holds `points` or more, and more than `pid` does.
+    pub fn contests_the_leader(&self, pid: usize, points: i64) -> bool {
+        self.ai_contests_diplomacy
+            && self.calibrated_rival_seat(pid)
+            && self.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && !self.same_team(pid, other.id)
+                    && other.dvp >= points
+                    && other.dvp > self.players[pid].dvp
+            })
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.

@@ -1381,6 +1381,7 @@ impl Game {
             ai_space_tech_floor: self.ai_space_tech_floor,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
+            ai_contests_diplomacy: self.ai_contests_diplomacy,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,

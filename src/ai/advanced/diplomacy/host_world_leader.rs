@@ -45,6 +45,15 @@
 //! few ballots against a leader short of fifteen are left out, so it meets a
 //! slightly kinder field than live.
 //!
+//! **A field that contests the leader** ([`Game::contests_the_leader`],
+//! `gene_screen --rival-contests-diplomacy`). Since 2026-12-23 every live
+//! CIVVIS opponent votes to take the points away from the start (#9035). In the
+//! first Deity game with it (`civvis-20261224T030320Z`) all five did in each of
+//! three sessions, against the leader, with 2, 4 and 7 votes each on average at
+//! t111, t131 and t151 ([`contesting_votes`]). With the setting on, a chair
+//! behind the leader votes that way in every session, and the leader itself
+//! votes `A`.
+//!
 //! The ballot is cast before any other writer reaches the resolution, and
 //! `do_congress_vote` keeps the first ballot, so neither the match-point veto
 //! nor a congress gene the chair carries overrides it. Set only by
@@ -79,6 +88,18 @@ fn field_turns_on_the_leader(seed: u64, convened: u32, points: i64) -> bool {
     (draw ^ (draw >> 31)) % 100 < turns_pct
 }
 
+/// The votes a chair that contests the leader casts, by the turn of the game on
+/// Online speed: 10 at t111, 19 at t131 and 37 at t151 from five rivals.
+fn contesting_votes(g: &Game) -> u32 {
+    if g.turn < g.standard_duration(180) {
+        2
+    } else if g.turn < g.standard_duration(210) {
+        4
+    } else {
+        7
+    }
+}
+
 impl AdvancedAi {
     /// `(choice, votes)` the live field would cast on World Leader, or `None`
     /// when this seat is not a calibrated rival chair.
@@ -99,9 +120,12 @@ impl AdvancedAi {
             .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
             .filter(|player| {
                 let convened = g.congress.as_ref().map_or(g.turn, |s| s.convened);
-                field_turns_on_the_leader(g.seed, convened, player.dvp)
+                g.contests_the_leader(pid, 1)
+                    || field_turns_on_the_leader(g.seed, convened, player.dvp)
             });
+        let contesting = g.contests_the_leader(pid, 1);
         let (choice, wanted) = match leader {
+            Some(leader) if contesting => (format!("B:{}", leader.id), contesting_votes(g)),
             Some(leader) => (format!("B:{}", leader.id), HOST_WORLD_LEADER_VETO_VOTES),
             None => (format!("A:{pid}"), HOST_WORLD_LEADER_SELF_VOTES),
         };
@@ -208,6 +232,29 @@ mod tests {
             ("B:0".to_string(), HOST_WORLD_LEADER_VETO_VOTES),
             "and turns on a leader holding 15"
         );
+    }
+
+    #[test]
+    fn a_field_that_contests_the_leader_votes_its_points_away_from_the_start() {
+        let mut game = session([6, 4, 3]);
+        game.ai_contests_diplomacy = true;
+        for (turn, votes) in [(111, 2), (131, 4), (151, 7)] {
+            game.turn = turn;
+            assert_eq!(
+                chair().host_world_leader_ballot(&game, 1),
+                Some(("B:0".to_string(), votes)),
+                "t{turn}"
+            );
+        }
+        // The leader has nobody ahead of it and votes for itself.
+        let (choice, votes) = chair().host_world_leader_ballot(&game, 0).unwrap();
+        assert_eq!(
+            (choice.as_str(), votes),
+            ("A:0", HOST_WORLD_LEADER_SELF_VOTES)
+        );
+        // Our own seat is never a calibrated chair.
+        game.handicap_exempt.insert(1);
+        assert!(!game.contests_the_leader(1, 1));
     }
 
     #[test]

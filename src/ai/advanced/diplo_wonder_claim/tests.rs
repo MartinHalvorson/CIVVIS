@@ -864,6 +864,28 @@ fn a_calibrated_rival_seat_is_offered_no_statue_site() {
     let mut game = game.clone();
     assert!(!offered(&game));
 
+    // `GameOptions::ai_contests_diplomacy` (`--rival-contests-diplomacy`): once
+    // another major holds eight points, and more than it does.
+    game.ai_contests_diplomacy = true;
+    game.players[1].dvp = 7;
+    let mut game = game.clone();
+    assert!(!offered(&game), "seven points are not contested");
+    game.players[1].dvp = 8;
+    let mut game = game.clone();
+    assert!(offered(&game));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(
+        restored.ai_contests_diplomacy,
+        "the setting survives a save"
+    );
+    game.players[0].dvp = 8;
+    let mut game = game.clone();
+    assert!(!offered(&game), "a leader does not contest itself");
+    game.players[0].dvp = 0;
+    game.ai_contests_diplomacy = false;
+    let mut game = game.clone();
+    assert!(!offered(&game));
+
     // The measured seat is exempt from the handicap and keeps the Statue.
     game.handicap_exempt.insert(0);
     let mut game = game.clone();
