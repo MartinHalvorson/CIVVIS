@@ -499,6 +499,7 @@
   .civ-steps-ticks span:first-child { transform: none; }
   .civ-steps-ticks span:last-child { transform: translateX(-100%); }
   .civ-levers .civ-lever { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 46px 108px; align-items: center; gap: 0 10px; }
+  .civ-lever .civ-step-name small { display: block; overflow: hidden; color: var(--muted); font-size: 11.5px; font-weight: 400; text-overflow: ellipsis; }
   .civ-lever.is-head { color: var(--faint); font-size: 11px; text-align: right; }
   .civ-levers .civ-lever[hidden] { display: none; }
   .civ-lever-axis { position: relative; height: 15px; }
@@ -952,12 +953,13 @@
          says so. -->
     <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
       <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
-      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-adding">self-play tests what is worth adding</a>.</span></p>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead is not proof of cause, but self-play is a test: <a href="../unreviewed-gen-ai-charts/#civ-adding">what is worth adding?</a></span></p>
       <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Had it lately</span></div>
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
         <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, against the same AI, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. Districts are finished ones, City Centers and wonders not counted. A lead at the same number of cities compares only games that held as many at turn 100. &#8220;Lately&#8221; is the two weeks to the newest game, set against the games before them with the same aim against the same AI; the line is week by week, one scale for all. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
+        <p class="rank-note">Self-play deals every rule of the AI on or off at random, so its rules test a lead: those that add districts, say, against those that do not. One wins more when its 95% range is clear of no change, with every victory on.</p>
       </details>
     </section>
 
@@ -1662,13 +1664,17 @@
         { to: "civ-city2", name: "A second city by turn 29", at: CITY2, has: (n) => n > 0 && n < 30 },
         { to: "civ-city3", name: "A third city by turn 41", at: CITY3, has: (n) => n > 0 && n < 42 },
         { to: "civ-cities50", name: "Five cities by turn 50", them: true, at: CITIES50, has: (n) => n > 4 },
-        { to: "civ-cities100", name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 },
+        { to: "civ-cities100", name: "Nine cities by turn 100", adds: "cities", them: true, at: CITIES100, has: (n) => n > 8 },
         { to: "civ-step-faith", name: "A religion founded", at: FOUNDER, has: (n, r) => n > 0 || r[FOLLOWER] > 0 },
         { to: "civ-invaded", name: "No invasion by turn 75", at: INVADED, has: (n) => n === 0 || n > 75 },
-        { to: "civ-science100", name: "Half the leader\u2019s science at turn 100", at: SCIENCE100, has: (n) => n > 49, even: true },
-        { to: "../unreviewed-gen-ai-charts/#civ-districts", name: "Twelve districts by turn 100", them: true, at: DISTRICTS100, has: (n) => n > 11, even: true },
-        { to: "../unreviewed-gen-ai-charts/#civ-spent", name: "100 Production a turn at turn 100", at: PRODUCTION100, has: (n) => n > 99, even: true },
+        { to: "civ-science100", name: "Half the leader\u2019s science at turn 100", adds: "science", at: SCIENCE100, has: (n) => n > 49, even: true },
+        { to: "../unreviewed-gen-ai-charts/#civ-districts", name: "Twelve districts by turn 100", adds: "districts", them: true, at: DISTRICTS100, has: (n) => n > 11, even: true },
+        { to: "../unreviewed-gen-ai-charts/#civ-spent", name: "100 Production a turn at turn 100", adds: "production", at: PRODUCTION100, has: (n) => n > 99, even: true },
       ];
+      // A lead is no proof of cause. In self-play every rule is dealt on or
+      // off at random, so the rules that add districts are a test of them:
+      // `[rules, win more, win fewer]` a set of victories.
+      const TESTED = Object.fromEntries(((data.worth_adding || {}).measures || []).map((one) => [one.name, one.adds]));
       // How much more often the games with a mark won than the rest, in
       // points: within each week, victories allowed and aim, those averaged
       // by the games they can compare, with half its 95% range. Par alone
@@ -1775,10 +1781,13 @@
           path.setAttribute("d", weeks.length > 1 ? "M" + weeks.map((w, i) => (2 + 60 * i / (weeks.length - 1)).toFixed(1) + " " + (18 - 16 * w.had / w.games / (most || 1)).toFixed(1)).join("L") : "");
           line.append(path);
           often.append(line, el("span", "", now === null ? "\u2014" : pct(now)));
-          a.append(el("span", "civ-step-name", name), track, el("span", "civ-lever-points", signed(lead.value)), often);
+          const label = el("span", "civ-step-name", name), test = TESTED[row.adds], them = row.them ? "them" : "it";
+          if (test) label.append(el("small", "", "Self-play: " + fmt(test.all[1]) + " of " + fmt(test.all[0]) + " rules adding " + them + " win more"));
+          a.append(label, track, el("span", "civ-lever-points", signed(lead.value)), often);
           const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
           tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
             + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + (row.even ? "; " + evenly(row) : "") + "."
+            + (test ? " In self-play " + fmt(test.all[1]) + " of the " + fmt(test.all[0]) + " rules that add " + them + " win more with every victory on, and " + fmt(test.off[1]) + " with the Diplomatic victory off." : "")
             + (now === null ? "" : " In the last two weeks " + pct(now) + " of games had " + (row.them ? "them" : "it") + moved(row) + ".")
             + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
           li.append(a);

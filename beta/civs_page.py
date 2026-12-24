@@ -2505,6 +2505,9 @@ def for_page(data: dict | None, page: str) -> dict | None:
         data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs", "self_play")}
         if newest:
             data["newest"] = newest
+    elif data.get("worth_adding"):
+        # The levers say how many of the rules that add each win more.
+        data = {**data, "worth_adding": {"measures": [{"name": one["name"], "adds": one["adds"]} for one in data["worth_adding"]["measures"]]}}
     games = data.get("games")
     if not isinstance(games, dict) or not games.get("rows"):
         return data

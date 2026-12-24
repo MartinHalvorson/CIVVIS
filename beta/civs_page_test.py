@@ -121,7 +121,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.
-        self.assertIn('A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-adding">self-play tests what is worth adding</a>.', PAGE)
+        self.assertIn('A lead is not proof of cause, but self-play is a test: <a href="../unreviewed-gen-ai-charts/#civ-adding">what is worth adding?</a>', PAGE)
         self.assertIn('id="civ-adding"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
@@ -2060,7 +2060,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
                              "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause: self-play tests what is worth adding.")
+                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause, but self-play is a test: what is worth adding?")
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
@@ -2072,6 +2072,24 @@ class Drawn(unittest.TestCase):
         self.assertEqual(json.loads(self.dev.evaluate(
             "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
             ["No mark clearly goes with more wins yet.", 0, 0])
+
+    def test_a_lead_says_how_self_play_s_test_of_it_came_out(self):
+        """2026-12-24: the levers were told by their leads alone, and nine
+        cities stood above 100 Production, which wins more surely."""
+        tally = lambda rules, more, off: {"all": [rules, more, 1], "off": [rules, off, 0]}
+        tested = {"games": 9, "any": tally(832, 100, 156), "apart": [], "rules": {"wide": ["", "on", {}]},
+                  "measures": [{"name": "cities", "adds": tally(28, 17, 24), "costs": tally(15, 4, 6), "rules": [["wide", 0.5]]}]}
+        cut = civs_page.for_page({**levers_record(), "worth_adding": tested}, PAGE)
+        # Of the tests this page carries the counts it says, and no rule.
+        self.assertEqual(cut["worth_adding"], {"measures": [{"name": "cities", "adds": tally(28, 17, 24)}]})
+        (self.stage / "tested.html").write_text(civs_page.fill(PAGE, cut), encoding="utf-8")
+        for width in (1440, 320):
+            self.opened(width, "tested.html")
+            said = json.loads(self.dev.evaluate("JSON.stringify([...document.querySelectorAll('#civ-levers-list .civ-step-name')].map((n) => [...n.childNodes].map((c) => c.textContent)))"))
+            self.assertEqual(said, [["Nine cities by turn 100", "Self-play: 17 of 28 rules adding them win more"], ["Half the leader\u2019s science at turn 100"]])
+            self.assertIn(". In self-play 17 of the 28 rules that add them win more with every victory on, and 24 with the Diplomatic victory off. In the last two weeks",
+                          self.dev.evaluate("document.querySelector('#civ-levers-list a').dataset.tipText"))
+            self.assertTrue(self.dev.evaluate("[...document.querySelectorAll('#civ-levers small')].every((n) => n.scrollWidth <= n.clientWidth) && document.documentElement.scrollWidth <= innerWidth"), width)
 
     def with_mods(self, *lots) -> dict:
         """`levers_record` with games against two mods, `lots` of (level, mod,
