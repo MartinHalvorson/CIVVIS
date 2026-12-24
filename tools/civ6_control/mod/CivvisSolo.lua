@@ -15,9 +15,16 @@
 -- the local player for the length of one call, with the person's seat put back
 -- before the interface has drawn anything.
 local cfg = CivvisControlConfig or {};
-local seats = {};
-for _, seat in ipairs(cfg.SoloSeats or {}) do seats[tonumber(seat)] = true; end
+local listed = {};
+for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
 local X = ExposedMembers;
+-- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
+-- CivvisSoloMark.lua found in a game a person set up.
+local function ours(pid)
+	local found = X.CivvisSoloSeats;
+	if type(found) == "table" then return found[pid] == true; end
+	return listed[pid] == true;
+end
 local function say(kind, text)
 	pcall(function()
 		Automation.Log("CIVVIS_SOLO " .. kind .. " " .. text .. "\n");
@@ -30,13 +37,14 @@ local function following(pid)
 	for id = pid + 1, 62 do
 		local player = Players[id];
 		if player ~= nil and player:IsMajor() and player:IsAlive() then
-			return seats[id] and id or nil;
+			return ours(id) and id or nil;
 		end
 	end
 	return nil;
 end
 -- The person whose Single Player game this is, for the moment after a close.
 local person = nil;
+X.CivvisSoloAfter = following;
 
 -- `SoloDiag`: what a seat earns while it counts as a person and while it
 -- counts as a computer player, whose difficulty bonuses ask which it is.
@@ -67,20 +75,24 @@ X.CivvisSoloRelease = function()
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
-	if seats[pid] then yields(pid, "started"); end
+	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
-	if seats[pid] and Players[pid]:IsHuman() then
+	if ours(pid) and Players[pid]:IsHuman() then
 		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn() };
 	end
 end);
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
-	if person == nil and not seats[pid] and Players[pid]:IsHuman() then person = pid; end
-	for seat in pairs(seats) do
-		if seat ~= pid and Players[seat]:IsAlive() then yields(seat, "during" .. pid); end
+	local mine = ours(pid);
+	if not mine and Players[pid]:IsHuman() then
+		-- The person's own turn lasts as long as they like. The seat after it is
+		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
+		-- it answers their deals, and is saved, as the computer player it is.
+		person = pid;
+	else
+		local nextSeat = following(pid);
+		if nextSeat ~= nil and X.CivvisSoloMark ~= nil then X.CivvisSoloMark(nextSeat, true); end
 	end
-	local nextSeat = following(pid);
-	if nextSeat ~= nil and X.CivvisSoloMark ~= nil then X.CivvisSoloMark(nextSeat, true); end
-	if seats[pid] then
+	if mine then
 		yields(pid, "open");
 		say("open", "seat=" .. pid .. " turn=" .. Game.GetCurrentGameTurn()
 			.. " human=" .. tostring(Players[pid]:IsHuman()));
@@ -89,7 +101,7 @@ end);
 
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
 GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
-	if not seats[attacker] then return; end
+	if not ours(attacker) then return; end
 	local fights = X.CivvisSoloFights;
 	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
 	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };

@@ -988,7 +988,8 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 #: the adapter put in front of each seat's agent copy, the gameplay script that
 #: opens and closes those seats' turns, and its interface half.
 SOLO_SEAT, SOLO_TURNS, SOLO_MARK = "CivvisSoloSeat", "CivvisSolo", "CivvisSoloMark"
-SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK)
+SOLO_LIVE = "CivvisSoloLive"
+SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK, SOLO_LIVE)
 SOLO_AGENT = "CivvisSoloAgent{seat}"
 #: What a rival's seat plays by: a Hot Seat seat's settings, in a game where
 #: every CIVVIS seat is out for itself and only seat 0 is a person's.
@@ -1052,9 +1053,10 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
                    "SoloDiag": bool(settings.get("SoloDiag"))})
     # `civ6_solo.py --extra-lua`: a developer's own lines after both scripts.
     extra = Path(settings["SoloExtraLua"]).read_text() if settings.get("SoloExtraLua") else ""
+    live = installed_lua((MOD_SOURCE / f"{SOLO_LIVE}.lua").read_text())
     for name in (SOLO_TURNS, SOLO_MARK):
-        _write_script(target / f"{name}.lua",
-                      own + installed_lua((MOD_SOURCE / f"{name}.lua").read_text()) + extra)
+        _write_script(target / f"{name}.lua", own + (live if name == SOLO_MARK else "")
+                      + installed_lua((MOD_SOURCE / f"{name}.lua").read_text()) + extra)
     (target / f"{SOLO_MARK}.xml").write_text(context)
     modinfo = target / "CivvisControl.modinfo"
     modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))

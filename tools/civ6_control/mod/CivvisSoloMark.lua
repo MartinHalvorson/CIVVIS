@@ -6,7 +6,17 @@ local function clock()
 	local ok, now = pcall(function() return Automation.GetTime(); end);
 	return ok and tonumber(now) or 0;
 end
+-- In a game a person set up, the seats left to the mod's own AI: all of them while
+-- the CIVVIS program is away, and those CIVVIS has no agent for while it is here.
+-- (rivals/Observe.lua, `inTest`, reads it.)
+local rest = nil;
+local function standIn()
+	if rest == nil then return; end
+	if CivvisSoloLive() then X.CivvisAiFixOnly = rest; else X.CivvisAiFixOnly = nil; end
+end
 X.CivvisSoloMark = function(pid, human)
+	standIn();
+	if human and not CivvisSoloLive() then return; end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
 end
@@ -82,6 +92,66 @@ ContextPtr:SetUpdate(function(dt)
 		X.CivvisSoloClose(open.seat, "timeout");
 	end
 end);
-local function show() ContextPtr:SetHide(false); end
+-- The person has ended their turn and the next player's has not begun: the last
+-- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
+Events.LocalPlayerTurnEnd.Add(function()
+	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return; end
+	local nextSeat = X.CivvisSoloAfter(Game.GetLocalPlayer());
+	if nextSeat ~= nil then X.CivvisSoloMark(nextSeat, true); end
+end);
+
+-- The computer players of a game a person set up, read from the game itself.
+-- "Choose AI" (rivals/CivvisSetup.sql) says which of them CIVVIS plays, as it
+-- does for the mod's own AI (rivals/Observe.lua, `civvisSeat`).
+local function rivals()
+	local me, order = Game.GetLocalPlayer(), {};
+	for _, player in ipairs(PlayerManager.GetWasEverAliveMajors()) do
+		local id = player:GetID();
+		if id ~= me then
+			order[#order + 1] = id;
+			if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+				-- Cut off with its mark still on: nobody sits at this seat.
+				X.CivvisSoloMark(id, false);
+			end
+		end
+	end
+	table.sort(order);
+	local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP");
+	local found, list, others = {}, {}, ",";
+	for i, id in ipairs(order) do
+		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
+			found[id] = true;
+			list[#list + 1] = id;
+		else
+			others = others .. id .. ",";
+		end
+	end
+	return found, list, others, lineup;
+end
+-- One line for the CIVVIS program: which seats it is to play in this game.
+local function announce(list, lineup)
+	pcall(function()
+		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"seats":[%s],'
+			.. '"lineup":"%s","person":%d,"max_turns":%d}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0));
+		Automation.Log("CIVVIS_SOLO .\n");
+	end);
+end
+local shown = false;
+local function show()
+	ContextPtr:SetHide(false);
+	if cfg.RequireHarness ~= true or shown then return; end
+	shown = true;
+	X.CivvisSoloSeats, X.CivvisAiFixOnly = {}, nil;
+	if GameConfiguration.IsAnyMultiplayer() then return; end
+	local found, list, others, lineup = rivals();
+	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It
+	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
+	-- own AI play them all until the game is loaded again.
+	if not CivvisSoloLive() then return; end
+	X.CivvisSoloSeats, rest = found, others;
+	standIn();
+	announce(list, lineup);
+end
 Events.LoadGameViewStateDone.Add(show);
 Events.LoadScreenClose.Add(show);
