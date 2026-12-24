@@ -271,7 +271,8 @@ def _game(job: dict) -> tuple[dict, dict]:
 def games(assets: Path, content: Path, extra: int = 60, before: Path | None = None) -> list[dict]:
     """Every civilization of every ruleset, two a game, `extra` games without the packs,
     and every specialty in each game mode and in all of them at once. Half are saved and
-    loaded again on the way, from the scripts of `before` when it is given."""
+    loaded again on the way. With `before` those start on its scripts; the others play the
+    build from the first turn."""
     pick, jobs = random.Random(6), []
     for ruleset in RULESETS:
         civs = [tuple(r) for r in _rules(assets, ruleset, content, True).db.execute("""
@@ -291,7 +292,8 @@ def games(assets: Path, content: Path, extra: int = 60, before: Path | None = No
                          "off": pick.sample(VICTORIES, pick.choice((0, 0, 0, 1, 2, 5))),
                          # The interface may be missing: the game script then observes by itself.
                          "blind": pick.random() < 0.15,
-                         "reload": len(jobs) % 2 * pick.randint(2, 119), "before": before})
+                         "reload": len(jobs) % 2 * pick.randint(2, 119)})
+            jobs[-1]["before"] = before if jobs[-1]["reload"] else None
     return jobs
 
 
