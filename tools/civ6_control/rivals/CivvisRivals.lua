@@ -46,7 +46,7 @@ local function getSettings()
     local seats, order = 0, {}
     local majors = PlayerManager.GetAliveMajors()
     for _, p in ipairs(majors) do
-        if eligible(p) then order[#order+1] = p:GetID() end
+        if inLineup(p) then order[#order+1] = p:GetID() end
     end
     table.sort(order)
     local seat = {}
