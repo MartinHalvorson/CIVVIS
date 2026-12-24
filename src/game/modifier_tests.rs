@@ -913,6 +913,37 @@ fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
     assert_eq!(levels, 1);
 }
 
+/// `Building_TourismBombs_XP2`, whole. Museums, Zoos, Aquariums and Thermal
+/// Baths have no row: a band there plays for the Amphitheater, Arena or Ferris
+/// Wheel they stand on. Each was worth 500 here until 2026-12-24.
+#[test]
+fn only_the_shipped_thirteen_buildings_are_concert_venues() {
+    let rules = crate::rules::Rules::embedded();
+    let venues: BTreeMap<&str, f64> = rules
+        .buildings
+        .iter()
+        .filter_map(|(name, spec)| {
+            Some((name.as_str(), *spec.effects.get("rock_concert_tourism")?))
+        })
+        .collect();
+    let shipped = BTreeMap::from([
+        ("amphitheater", 250.0),
+        ("aquatics_center", 750.0),
+        ("arena", 250.0),
+        ("broadcast_center", 750.0),
+        ("ferris_wheel", 250.0),
+        ("film_studio", 750.0),
+        ("madrasa", 500.0),
+        ("marae", 250.0),
+        ("navigation_school", 500.0),
+        ("shipyard", 500.0),
+        ("stadium", 750.0),
+        ("tlachtli", 250.0),
+        ("university", 500.0),
+    ]);
+    assert_eq!(venues, shipped);
+}
+
 /// GRANT_SPY rows on Computers, the four spy civics, Intelligence Agency, and
 /// France's Castles-gated Flying Squadron all land in spy_capacity.
 #[test]
