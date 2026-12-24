@@ -1525,6 +1525,36 @@ split (each to the four neediest cities, one luxury at a time; six for Montezuma
 Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
 and a coast tile that gives the host's city no Housing (9).
 
+## How far a Trade Route reaches (2026-12-24)
+
+`src/game/trade_routes/range.rs`. The engine refused a route to a city more than
+15 tiles away as the crow flies and allowed every nearer one. The game counts the
+tiles the Trader walks, and lets it start the count again on the way.
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| By land: 15 tiles, round mountains and water | `TRADE_ROUTE_BASE_RANGE` 15 | no sailing, no finished route: all 1,018 offers within 15, 16 of 20 refusals beyond |
+| By water from a shore: 30 tiles | Civilopedia TRADE_3 | past 15 tiles, all on water: offered 81 times, refused 4 |
+| Land to water at a City Center or Harbor, keeping what is left; water to land with 15 at the most | Civilopedia TRADE_3: "the allowance does not carry over" | with the two rows above, 7,254 of 7,317 pairs |
+| Ocean is open to a Trader without Cartography | no row | 18 offers need it, no refusal |
+| Shipbuilding embarks Traders too | `Technologies.EmbarkAll` | the games without Celestial Navigation were wrong until it counted |
+| A finished route leaves a Trading Post at both ends | Civilopedia TRADE_4: "to or from that city" | a later route to the city it left from found one 142 of 150 times, to our own city it went to 1,181 of 1,188 |
+| A post in a city-state counts, and pays 1 Gold | `TRADING_POST_GOLD_IN_FOREIGN_CITY` 1 | seen in Bologna, Lisbon, Armagh and Preslav |
+| A post in one of our own cities starts the count again | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30 | by land, all 933 offers and 23 of 31 refusals |
+| Portugal: 15 tiles more by water, Traders embark at once, routes abroad only between coastal cities or Harbors | `TRAIT_WATER_TRADE_ROUTE_RANGE`, `TRAIT_TRADER_EARLY_EMBARK`, `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES` | none logged |
+
+An origin counts here only where the export held all its offers: it sends the 12
+richest from each city.
+
+**Where the logs and the text differ.** Civilopedia TRADE_4 lets a route refuel in
+any city with your post, another player's included. The host does not: counting
+those posts explains 66 more offers and allows 735 pairs it refused. CIVVIS
+follows the host.
+
+**Not settled.** With Traders afloat and posts on the way, 23,644 of 24,762 pairs
+agree. A refill of 15 on water, and not the shipped 30, would agree with 86 more.
+Mountain Tunnels carry no route yet.
+
 ## Leaders' own trade routes (2026-12-23)
 
 `src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that

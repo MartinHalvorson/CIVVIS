@@ -2918,6 +2918,8 @@ pub struct QueryCache {
     /// Each trade route's straight walk (`Game::route_walk`), by its two
     /// ends, and the tile grid's epoch every kept walk was taken at.
     route_walks: std::cell::RefCell<(u64, RouteWalks)>,
+    /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
+    trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
     /// owner's, or every unit), and the units' version it was taken at. See
     /// `Game::units_fold_kept`.
