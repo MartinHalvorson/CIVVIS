@@ -101,18 +101,10 @@ impl Game {
     /// roster does not know (a mod's own city-state) falls back to Trade,
     /// which is the only type whose bonus needs no matching building tier.
     pub fn cs_type<'a>(&'a self, civ: &str) -> &'a str {
-        if Arc::strong_count(&self.rules) > 1 {
-            let cache = CachedCityStateTypes::get(&self.rules);
-            return cache.by_name.get(civ).copied().map_or("trade", |idx| {
-                self.rules.city_states.roster[idx].kind.as_str()
-            });
-        }
-        self.rules
-            .city_states
-            .roster
-            .iter()
-            .find(|seat| seat.name == civ)
-            .map_or("trade", |seat| seat.kind.as_str())
+        let cache = CachedCityStateTypes::get(&self.rules);
+        cache.by_name.get(civ).copied().map_or("trade", |idx| {
+            self.rules.city_states.roster[idx].kind.as_str()
+        })
     }
 
     /// The seven `ADJUST_DISTRICT_PRODUCTION` rows every city-state carries:
@@ -156,24 +148,14 @@ impl Game {
     /// Both fields must come from the first matching row, even when a mod
     /// lists a city-state more than once.
     fn city_state_type_and_bonus(&self, civ: &str) -> Option<(&str, &str)> {
-        let seat = if Arc::strong_count(&self.rules) > 1 {
-            let idx = CachedCityStateTypes::get(&self.rules)
-                .by_name
-                .get(civ)
-                .copied()?;
-            let seat = &self.rules.city_states.roster[idx];
-            if !seat.implemented {
-                return None;
-            }
-            seat
-        } else {
-            self.rules
-                .city_states
-                .roster
-                .iter()
-                .find(|seat| seat.name == civ)
-                .filter(|seat| seat.implemented)?
-        };
+        let idx = CachedCityStateTypes::get(&self.rules)
+            .by_name
+            .get(civ)
+            .copied()?;
+        let seat = &self.rules.city_states.roster[idx];
+        if !seat.implemented {
+            return None;
+        }
         Some((&seat.kind, seat.bonus.as_deref()?))
     }
 
@@ -887,41 +869,29 @@ impl Game {
         if let Some(price) = quote.flatten() {
             return Some(price);
         }
-        let building_discount = if Arc::strong_count(&self.rules) > 1 {
-            let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
-            if disc_buildings.is_empty() {
-                0.0
-            } else {
-                self.cities.with_ids_for_owner(pid, |cids| {
-                    let mut total = 0.0;
-                    for &cid in cids {
-                        let c = &self.cities[&cid];
-                        if c.buildings.is_empty() {
-                            continue;
-                        }
-                        let has_pillaged = !c.pillaged_buildings.is_empty();
-                        for &b in &c.buildings {
-                            if let Some(&(_, value)) =
-                                disc_buildings.iter().find(|&&(db, _)| db == b)
+        let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
+        let building_discount = if disc_buildings.is_empty() {
+            0.0
+        } else {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                let mut total = 0.0;
+                for &cid in cids {
+                    let c = &self.cities[&cid];
+                    if c.buildings.is_empty() {
+                        continue;
+                    }
+                    let has_pillaged = !c.pillaged_buildings.is_empty();
+                    for &b in &c.buildings {
+                        if let Some(&(_, value)) = disc_buildings.iter().find(|&&(db, _)| db == b) {
+                            if !(has_pillaged && c.pillaged_buildings.contains(&b))
+                                && self.building_district_is_active(c, b)
                             {
-                                if !(has_pillaged && c.pillaged_buildings.contains(&b))
-                                    && self.building_district_is_active(c, b)
-                                {
-                                    total += value;
-                                }
+                                total += value;
                             }
                         }
                     }
-                    total
-                })
-            }
-        } else {
-            self.empire_building_sum(pid, |building| {
-                building
-                    .effects
-                    .get("levy_discount_pct")
-                    .copied()
-                    .unwrap_or(0.0)
+                }
+                total
             })
         };
         let discount = building_discount + self.civ_effect(pid, crate::name!("levy_discount_pct"));
