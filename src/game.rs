@@ -17159,7 +17159,7 @@ impl Game {
                     ) {
                         bonus += 1.0;
                     }
-                    if self.congress_effect_active("global_energy_treaty", "B", building) {
+                    if self.congress_effect_active("global_energy_treaty", "A", building) {
                         return 0.0;
                     }
                 }
@@ -17628,7 +17628,7 @@ impl Game {
                         .is_some_and(|owner| self.owns_civ_unique(pid, owner))
             })
             || self.congress_effect_active("urban_development_treaty", "B", "city_center")
-            || self.congress_effect_active("global_energy_treaty", "B", "granary");
+            || self.congress_effect_active("global_energy_treaty", "A", "granary");
         if unavailable {
             return None;
         }

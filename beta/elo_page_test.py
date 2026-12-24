@@ -619,10 +619,17 @@ class Scoreboard(unittest.TestCase):
         ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
         lead = elo_page.leading(ratings, apart)
         self.assertEqual((lead["id"], sorted(lead["gaps"])), ("holy", ["moonshot", "swing"]))
-        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.2414 * apart[holy, moon], delta=0.51)
+        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.3940 * apart[holy, moon], delta=0.51)
         self.assertGreater(lead["gaps"]["swing"], 2 * lead["gaps"]["moonshot"])
         self.assertIsNone(elo_page.leading({prince: (1000.0, 0.0), holy: (1500.0, 90.0)}, apart))
         self.assertIsNone(elo_page.leading(ratings, {}))
+        # Propagating held-opponent SE widens placed-entrant margins relative to zero SE.
+        person = ("person", "dev")
+        person_tables = [([(person, 1), (deity, 5)], person if k < 10 else deity) for k in range(30)]
+        fixed, _ = elo_page.fit_tables(person_tables, prince, held={prince: 1000.0, deity: 1600.0})
+        uncertain, _ = elo_page.fit_tables(person_tables, prince, held={prince: 1000.0, deity: 1600.0}, held_se={deity: 120.0})
+        self.assertAlmostEqual(fixed[person][0], uncertain[person][0], places=4)
+        self.assertGreater(uncertain[person][1], fixed[person][1] + 50.0)
 
     def test_one_seat_against_k_of_another_is_the_fit_the_benchmark_always_had(self):
         # 1 / (1 + k * 10^((them - us) / 400)): a seat that wins 2 in 7

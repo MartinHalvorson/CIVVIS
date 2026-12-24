@@ -215,6 +215,12 @@ class TournamentsPage(unittest.TestCase):
         # its clocked play time instead of full wall span across the reload gap.
         reloaded = [("civvis-20261120T230000Z", {"utc": "2026-11-21T09:00:00Z", "seconds": 900})]
         self.assertEqual(tournaments_page.durations(reloaded), ("10h 00m", "15m"))
+        # An unclocked -cont run spanning > 4h across crash/reload downtime counts
+        # in wall time only, not play time: alone, how long it was played is not
+        # known, and beside a timed game it adds nothing.
+        unclocked_cont = [("civvis-20261120T230000Z", {"tag": "civvis-20261120T230000Z-cont1", "utc": "2026-11-21T09:00:00Z"})]
+        self.assertEqual(tournaments_page.durations(unclocked_cont), ("10h 00m", ""))
+        self.assertEqual(tournaments_page.durations(unclocked_cont + reloaded), ("10h 00m", "15m"))
         # Indefinite (series_size=None) series trim results to the latest 100
         # and emit results_offset so the UI preserves accurate game numbering.
         many = [
