@@ -183,18 +183,18 @@ class WrittenAsTheEngineWritesIt(unittest.TestCase):
 
 
 TABLE = """\
-pub const EARLIER: [(&str, &str); 1] = [("not_rules", include_str!("../data/other.json"))];
+pub const EARLIER: [(&str, &str); 1] = [("not_rules", include_str!("../../../data/other.json"))];
 
 pub const DATA_FILES: [(&str, &str); {count}] = [
-    ("units", include_str!("../data/units.json")),
-    ("terrains", include_str!("../data/terrains.json")),
+    ("units", include_str!("../../../data/units.json")),
+    ("terrains", include_str!("../../../data/terrains.json")),
     (
         "historic_moments",
-        include_str!("../data/historic_moments.json"),
+        include_str!("../../../data/historic_moments.json"),
     ),
 ];
 
-pub const OTHER: [(&str, &str); 1] = [("not_rules", include_str!("../data/other.json"))];
+pub const OTHER: [(&str, &str); 1] = [("not_rules", include_str!("../../../data/other.json"))];
 """
 
 TESTS = """\
@@ -228,9 +228,9 @@ class ATree(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
-        (self.root / "src" / "rules").mkdir(parents=True)
+        (self.root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)
         (self.root / "data").mkdir()
-        (self.root / "src" / "rules.rs").write_text(TABLE.format(count=3))
+        (self.root / "crates" / "civvis-rules" / "src" / "rules.rs").write_text(TABLE.format(count=3))
         for name, text in FILES.items():
             (self.root / "data" / f"{name}.json").write_text(text)
         (self.root / "data" / "other.json").write_text('{"never": "read"}')
@@ -238,7 +238,7 @@ class ATree(unittest.TestCase):
         self.pin(self.now)
 
     def pin(self, value: str) -> None:
-        (self.root / "src" / "rules" / "tests.rs").write_text(TESTS.format(pin=value))
+        (self.root / "crates" / "civvis-rules" / "src" / "rules" / "tests.rs").write_text(TESTS.format(pin=value))
 
     def data(self, name: str, text: str) -> None:
         (self.root / "data" / f"{name}.json").write_text(text)
@@ -275,7 +275,7 @@ class TheFingerprint(ATree):
         self.assertEqual(rules.fingerprint(self.root)[0], self.now)
 
     def test_a_table_it_cannot_read_whole_is_an_error_and_not_a_smaller_hash(self):
-        source = self.root / "src" / "rules.rs"
+        source = self.root / "crates" / "civvis-rules" / "src" / "rules.rs"
         source.write_text(TABLE.format(count=4))
         with self.assertRaisesRegex(rules.Unreadable, "declares 4 data files and this reads 3"):
             rules.fingerprint(self.root)
@@ -295,7 +295,7 @@ class TheFingerprint(ATree):
 class FromTheCommandLine(ATree):
     def test_a_pin_that_agrees_is_said_and_passes(self):
         self.assertEqual(self.run_tool(), (
-            0, f"rules fingerprint: {self.now} (3 data files; the pin in src/rules/tests.rs agrees)\n", ""))
+            0, f"rules fingerprint: {self.now} (3 data files; the pin in {rules.PIN_FILE} agrees)\n", ""))
 
     def test_a_pin_that_differs_fails_and_says_both_values_and_what_to_run(self):
         self.pin("fnv1a64:1111111111111111")
@@ -303,32 +303,32 @@ class FromTheCommandLine(ATree):
         self.assertEqual((verdict, errors), (1, ""))
         lines = said.splitlines()
         self.assertEqual(lines[0], f"FAIL: the shipped rules data fingerprints as {self.now}, "
-                                   "and src/rules/tests.rs pins fnv1a64:1111111111111111")
+                                   f"and {rules.PIN_FILE} pins fnv1a64:1111111111111111")
         self.assertIn("`python3 tools/rules_fingerprint.py --write`", lines[1])
         self.assertIn("git diff origin/main... -- data/", lines[2])
         self.assertEqual(len(lines), 4)
         # And it wrote nothing.
-        self.assertIn("fnv1a64:1111111111111111", (self.root / "src/rules/tests.rs").read_text())
+        self.assertIn("fnv1a64:1111111111111111", (self.root / rules.PIN_FILE).read_text())
 
     def test_write_puts_the_value_in_that_assertion_and_changes_nothing_else(self):
         self.pin("fnv1a64:1111111111111111")
         verdict, said, _ = self.run_tool("--write")
         self.assertEqual(verdict, 0)
         self.assertEqual(said.splitlines()[0],
-                         f"src/rules/tests.rs now pins {self.now} (it pinned fnv1a64:1111111111111111)")
-        self.assertEqual((self.root / "src/rules/tests.rs").read_text(), TESTS.format(pin=self.now))
+                         f"{rules.PIN_FILE} now pins {self.now} (it pinned fnv1a64:1111111111111111)")
+        self.assertEqual((self.root / rules.PIN_FILE).read_text(), TESTS.format(pin=self.now))
         self.assertEqual(self.run_tool()[0], 0)
 
     def test_write_with_nothing_to_write_leaves_the_file_alone(self):
-        path = self.root / "src" / "rules" / "tests.rs"
+        path = self.root / rules.PIN_FILE
         before = path.stat().st_mtime_ns
         verdict, said, _ = self.run_tool("--write")
         self.assertEqual((verdict, path.stat().st_mtime_ns), (0, before))
-        self.assertIn("the pin in src/rules/tests.rs agrees", said)
+        self.assertIn(f"the pin in {rules.PIN_FILE} agrees", said)
 
     def test_two_pins_or_none_are_an_error_whichever_was_asked(self):
         """A file left with both sides of a merge holds two."""
-        tests = self.root / "src" / "rules" / "tests.rs"
+        tests = self.root / rules.PIN_FILE
         one = TESTS.format(pin="fnv1a64:1111111111111111")
         for text, count in ((one + one, 2), ("#[test]\nfn nothing() {}\n", 0)):
             tests.write_text(text)
@@ -344,9 +344,9 @@ class FromTheCommandLine(ATree):
         verdict, said, errors = self.run_tool()
         self.assertEqual((verdict, said, len(errors.splitlines())), (2, "", 1))
         self.assertTrue(errors.startswith("ERROR: cannot read "))
-        (self.root / "src" / "rules" / "tests.rs").unlink()
+        (self.root / rules.PIN_FILE).unlink()
         self.data("units", FILES["units"])
-        self.assertEqual(self.run_tool()[2], "ERROR: cannot read src/rules/tests.rs: No such file or directory\n")
+        self.assertEqual(self.run_tool()[2], f"ERROR: cannot read {rules.PIN_FILE}: No such file or directory\n")
 
     def test_anything_else_is_a_usage_error(self):
         for argv in (["--check"], ["--write", "--write"], ["data"]):

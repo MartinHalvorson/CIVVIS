@@ -22,7 +22,6 @@ mod diplomacy;
 /// Legal actions: every action a seat may take, and the deal and payment
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
-pub(crate) use legal::PurchaseRuleTables;
 
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
@@ -413,7 +412,7 @@ impl Game {
     /// can fire, as in the two hits on a Frigate in the turn 83 port test.
     /// Keep the block when either slot is overfull, even if the shooter
     /// itself is alone in its slot. Based aircraft have their own capacity.
-    pub(crate) fn shooter_stacked_in_city(&self, uid: u32) -> bool {
+    pub fn shooter_stacked_in_city(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
@@ -2197,6 +2196,29 @@ impl Game {
         }
         u.moves_left >= self.unit_max_moves(uid)
             || u.moves_left >= self.unit_step_cost(uid, u.pos, target)
+    }
+
+    /// Whether `unit` may enter `target`'s political borders to execute a
+    /// melee strike.
+    ///
+    /// Civ VI (`Base/Assets/UI/Civ6Common.lua:152-163`) resolves melee combat
+    /// through `UNITOPERATION_MOVE_TO` with `UnitOperationMoveModifiers.ATTACK`,
+    /// so a military unit cannot melee-attack a hostile third party (such as a
+    /// Barbarian ship) standing inside closed neutral borders without Open
+    /// Borders or a border-ignoring capability. At war with the plot's owner,
+    /// `unit_has_territory_access` returns `true`.
+    pub(crate) fn melee_target_territory_open(&self, unit: &Unit, target: Pos) -> bool {
+        let Some(tile) = self.map.get(target) else {
+            return false;
+        };
+        match tile.owner_city.and_then(|cid| self.cities.owner_of(cid)) {
+            Some(owner) => owner == unit.owner || self.unit_has_territory_access(unit, owner),
+            None => {
+                !(self.closed_borders_bind(unit.owner)
+                    && self.closed_borders.contains(&target)
+                    && !self.unit_ignores_closed_borders(unit))
+            }
+        }
     }
 
     pub(super) fn consume_unit_attack(&mut self, uid: u32) {

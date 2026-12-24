@@ -14,10 +14,11 @@
 //! [`live_army`] raises its oldest soldiers with Gold over [`RESERVE`], buys
 //! land soldiers with it, then turns the builds of its cities into soldiers,
 //! city by city, until it is there. A chair at the live army is left alone.
-use civvis::game::{Action, Game, Item};
-use civvis::name::Name;
+use crate::game::{Action, Game, Item};
+use crate::name::Name;
+use crate::shared_sort::SharedSort;
 
-use super::rival_war_pace::roll;
+use super::roll;
 
 /// Gold a chair keeps: the live treasury stands near 50.
 const RESERVE: f64 = 60.0;
@@ -108,7 +109,7 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
             (spec.class == "military").then(|| (spec.strength.max(spec.ranged_strength), uid))
         })
         .collect();
-    oldest.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    oldest.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for (_, unit) in oldest {
         if g.players[pid].gold < RESERVE {
             break;
@@ -138,7 +139,7 @@ fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
         .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
         .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
         .collect();
-    picks.sort_by(|a, b| {
+    picks.sort_by_shared(|a, b| {
         b.1.total_cmp(&a.1)
             .then_with(|| a.0.as_str().cmp(b.0.as_str()))
     });
@@ -162,7 +163,7 @@ mod tests {
         // A city with a soldier in it has no room for a bought one.
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
         for unit in g.player_unit_ids(1) {
-            let _ = civvis::hex::neighbors(home)
+            let _ = crate::hex::neighbors(home)
                 .into_iter()
                 .find(|&to| g.apply(1, &Action::Move { unit, to }).is_ok());
         }

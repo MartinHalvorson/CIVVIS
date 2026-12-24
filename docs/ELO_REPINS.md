@@ -3245,3 +3245,23 @@ The engine before this change measures **17,041 decisions /
 `0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v96 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
+
+Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
+`0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
+`Civ6Common.lua`) and live games (`src/game/embarkation.rs`,
+`src/game/movement.rs`, `src/game/religion.rs`, `src/game/actions.rs`,
+`src/game/actions/legal.rs`, `src/game/actions/combat.rs`). Disembarking from
+any owned water plot waives the `+2` `MOVEMENT_EMBARK_COST` surcharge while
+unowned water and open-land embarks still pay it; religious theological combat
+cannot enter foreign intact defensible districts (Encampment, Thanh, Ikanda,
+Oppidum); and melee attacks check territory access / closed borders before
+entering a neutral plot. The anchor crosses coastal water on the Islands
+profile and fights around borders and forts.
+
+The engine before this change measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

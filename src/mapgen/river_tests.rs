@@ -325,18 +325,18 @@ const EVERY_MAP_SCRIPT: [MapScript; 47] = [
 ///
 /// A hand-written roster is complete the day it is written and shrinks
 /// silently afterwards, so this reads `MapScript`'s own declaration out of
-/// `src/setup.rs` and fails when the two disagree. Without it, a new
+/// `crates/civvis-rules/src/setup.rs` and fails when the two disagree. Without it, a new
 /// variant could be added to the enum, skipped here, and inherit exactly
 /// the blind spot this pair of tests exists to remove.
 #[test]
 fn the_script_roster_matches_the_enum() {
     let source = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/setup.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/civvis-rules/src/setup.rs"),
     )
-    .expect("src/setup.rs is readable");
+    .expect("crates/civvis-rules/src/setup.rs is readable");
     let body = source
         .split_once("pub enum MapScript {")
-        .expect("MapScript is declared in src/setup.rs")
+        .expect("MapScript is declared in crates/civvis-rules/src/setup.rs")
         .1
         .split_once("\n}")
         .expect("the MapScript declaration ends")
@@ -353,7 +353,7 @@ fn the_script_roster_matches_the_enum() {
         .collect();
     assert_eq!(
         declared, known,
-        "src/setup.rs declares a different set of map scripts than this \
+        "crates/civvis-rules/src/setup.rs declares a different set of map scripts than this \
              test enumerates; add the new one to EVERY_MAP_SCRIPT, classify it \
              in rolls_a_world, and pin a digest for it if it rolls a world"
     );
