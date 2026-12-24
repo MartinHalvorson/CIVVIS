@@ -14,6 +14,10 @@ Usage::
     python3 tools/civ6_events.py strikes            # could each melee attack have landed?
     python3 tools/civ6_events.py plots VERB ...     # what stood on the plot when a unit order failed
     python3 tools/civ6_events.py stalls             # moves that left their unit standing, and why
+    python3 tools/civ6_events.py steps              # on what ground single steps fail
+
+A computer or hotseat game keeps one log per seat: name its folder as the root,
+``--root ~/civvis-civ6-runs/hotseat/single-<timestamp>``.
 
 Pass ``--runs N`` for more logs, or ``--root DIR`` for another directory. One
 game continued from a save writes one log per sitting (``<run>-cont1`` and so
@@ -235,11 +239,23 @@ def order_plots(logs: list[Path], verbs: Iterable[str] = ()) -> dict[tuple, coll
     return table
 
 
+def _journal_moves(journal: Path) -> dict[tuple, tuple]:
+    """`_first_moves` from a brain's `decisions.jsonl`, for a seat that has no order database."""
+    moves: dict[tuple, tuple] = {}
+    for row in events(journal, ('"MOVE_TO"',)):
+        turn = (row.get("decision") or {}).get("turn")
+        for order in row.get("orders") or []:
+            if order.get("kind") == "unit" and order.get("verb") == "MOVE_TO":
+                moves.setdefault((turn, order.get("subject")), (order.get("x"), order.get("y")))
+    return moves
+
+
 def _first_moves(path: Path) -> dict[tuple, tuple]:
-    """(turn, unit) -> the destination of that unit's first `MOVE_TO`, from `orders.sqlite`."""
+    """(turn, unit) -> the destination of that unit's first `MOVE_TO`."""
     database = path.parent / "orders.sqlite"
     if not database.exists():
-        return {}
+        journal = path.parent / "decisions.jsonl"
+        return _journal_moves(journal) if journal.exists() else {}
     connection = sqlite3.connect(f"file:{database}?immutable=1", uri=True)
     try:
         rows = connection.execute(
@@ -296,9 +312,85 @@ def stalled_moves(logs: list[Path]) -> collections.Counter:
     return table
 
 
+SEA = ("TERRAIN_COAST", "TERRAIN_OCEAN")
+
+
+def _edge(start: tuple, end: tuple) -> int:
+    """The bit `rv` and `cf` give the edge from `start` to its neighbour `end`; 0 when they do not touch."""
+    (x, y), odd = start, start[1] & 1
+    return {(x - 1, y): 1, (x - 1 + odd, y + 1): 2, (x + odd, y + 1): 4,
+            (x + 1, y): 8, (x + odd, y - 1): 16, (x - 1 + odd, y - 1): 32}.get(end, 0)
+
+
+def _ground(start: dict, end: dict, edge: int) -> str:
+    """What a step between two neighbouring plots crosses."""
+    if (start.get("t") in SEA) == (end.get("t") in SEA):
+        return "water" if end.get("t") in SEA else "land"
+    if (start.get("cf") or 0) & edge:
+        return "shore, marked cliff"
+    land = start if end.get("t") in SEA else end
+    return "shore, hills" if "HILLS" in (land.get("t") or "") else "shore, flat"
+
+
+def steps_by_ground(logs: list[Path]) -> dict[tuple, collections.Counter]:
+    """(ground, district) stepped onto -> first steps of a turn that were made, or not.
+
+    A movement rule the simulator lacks shows up as one kind of ground our units
+    are ordered over and never cross. That is how the missing cliffs were found:
+    51% of steps over a hilly shore failed, against 2% on land. Read a unit's
+    first `MOVE_TO` of the turn when it names a neighbouring plot. `went_round`
+    got there the same turn over other plots, which a road often makes cheaper;
+    `fell_short` left and did not arrive; `stood` did not leave. A step onto a
+    plot one of our own units held is filed apart: it fails for another reason.
+    A log with no `host_move` cannot be judged and is left out.
+    """
+    table: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
+    for path in logs:
+        moves = _first_moves(path)
+        plots: dict[tuple, dict] = {}
+        units: dict[int, dict] = {}
+        steps: dict[tuple, tuple] = {}
+        made: dict[tuple, set] = collections.defaultdict(set)
+
+        def file_steps(turn: int) -> None:
+            stood = units.get(turn, {})
+            for unit, start in stood.items():
+                end = moves.get((turn, unit))
+                edge = _edge(start, end) if end else 0
+                if not edge or start not in plots or end not in plots:
+                    continue
+                held = any(other != unit and plot == end for other, plot in stood.items())
+                ground = "onto our own unit" if held else _ground(plots[start], plots[end], edge)
+                steps[(turn, unit)] = (start, end, (ground, plots[end].get("d") or "-"))
+
+        turn_open = None
+        for event in events(path, ('"state"', '"tiles"', '"host_move"')):
+            kind, turn = event.get("kind"), event.get("turn")
+            if kind == "state" and turn not in units:
+                if turn_open is not None:
+                    file_steps(turn_open)
+                turn_open = turn
+                units[turn] = {unit.get("id"): (unit.get("x"), unit.get("y")) for unit in event.get("units") or []}
+            elif kind == "tiles":
+                for plot in event.get("plots") or []:
+                    plots[(plot.get("x"), plot.get("y"))] = plot
+            elif kind == "host_move" and "from_x" in event:
+                made[(turn, event.get("unit"))].add(((event["from_x"], event["from_y"]), (event.get("x"), event.get("y"))))
+        if turn_open is not None:
+            file_steps(turn_open)
+        if not made:
+            continue
+        for key, (start, end, ground) in steps.items():
+            taken = made.get(key, set())
+            left = {to for frm, to in taken if frm == start}
+            arrived = any(to == end for _, to in taken)
+            table[ground]["made" if end in left else "stood" if not left else "went_round" if arrived else "fell_short"] += 1
+    return table
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("report", choices=("kinds", "failures", "noops", "strikes", "plots", "stalls"))
+    parser.add_argument("report", choices=("kinds", "failures", "noops", "strikes", "plots", "stalls", "steps"))
     parser.add_argument("verbs", nargs="*", help="plots only: the unit verbs to read, or every one")
     parser.add_argument("--runs", type=int, default=8, help="newest games to read")
     parser.add_argument("--root", type=Path, default=RUN_ROOT)
@@ -319,6 +411,12 @@ def main() -> int:
     elif args.report == "stalls":
         for why, count in stalled_moves(logs).most_common():
             print(f"{count:6}  {why}")
+    elif args.report == "steps":
+        for (ground, district), outcomes in sorted(
+                steps_by_ground(logs).items(), key=lambda item: (-item[1]["fell_short"] - item[1]["stood"], item[0])):
+            total, failed = sum(outcomes.values()), outcomes["fell_short"] + outcomes["stood"]
+            print(f"failed {failed:5} of {total:6} ({failed / total:4.0%})  stood {outcomes['stood']:4}  "
+                  f"went round {outcomes['went_round']:4}  {ground:20} {district}")
     elif args.report == "plots":
         for (verb, improvement, feature, resource), outcomes in sorted(
                 order_plots(logs, args.verbs).items(), key=lambda item: (-item[1]["failed"], item[0])):
