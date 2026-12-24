@@ -20,10 +20,7 @@ fn order_writers() -> String {
                 continue;
             }
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if name.ends_with(".rs")
-                && !name.ends_with("tests.rs")
-                && name != "verification.rs"
-            {
+            if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "verification.rs" {
                 source.push('\n');
                 source.push_str(&std::fs::read_to_string(&path).expect("a readable module"));
             }
