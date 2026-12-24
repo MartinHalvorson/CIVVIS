@@ -5247,3 +5247,37 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## Governed and captured cities (2026-12-24)
+
+Seven rows of three civilizations and one leader that the engine did not have.
+The logged games are the 60 live ones of 2026-12-22.
+
+| Row | What it does | Seen in a logged game |
+|---|---|---|
+| `TOQUI_DOMESTIC_LOYALTY` 4 | Mapuche cities within 9 tiles of one with their Governor gain 4 Loyalty a turn | yes |
+| `TOQUI_FOREIGN_LOYALTY` 4 | other players' cities in that reach lose 4 | no |
+| `TRAIT_CAPTURED_LOYALTY` 4 | cities the Ottomans did not found gain 4 a turn | no |
+| `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100 | a city the Ottomans conquer keeps its Citizens | no |
+| `SULEIMAN_GOVERNOR_POINTS` 1 | a Governor title with Gunpowder | yes |
+| `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE` | Persia has one more Trade Route with Political Philosophy | yes |
+| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | Persia's Traders lay roads one level better | no |
+
+**Toqui**, `civvis-t11-20261222T130308Z`: Magnus was assigned to the capital on
+t32 and established on t36. On t32, not t36, the capital went from 20 to 32 (8
+for the Governor, 4 for Toqui), and the two other cities from -1.36 to 2.64 and
+from 9.03 to 13.03. The Governor's second posting, on t69, came a turn after
+the capital fell, with the pressures moving too, so it measures nothing. The
+rows are `OncePerCity`, so two Governors in reach count once for each player.
+
+**Suleiman**: his Governor points went from 7 to 8 on the turn of Gunpowder
+(t125). Five other Gunpowder turns in games of Trieu, Jayavarman and Laurier
+brought none.
+
+**Persia**: the Trade Route capacity went from 1 to 2 on the turn of Political
+Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
+Market or Lighthouse.
+
+Not modelled: the experience Mapuche units get from a Governor, Ibrahim, and
+Cyrus's Movement after a surprise war. The AI's own forecast of what a captured
+city will weigh still takes a quarter of its Citizens off for the Ottomans.

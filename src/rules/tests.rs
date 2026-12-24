@@ -465,9 +465,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: the Mapuche, Ottoman and Persian notes say what Governors,
+    // conquest, Gunpowder and Political Philosophy bring them; the rules are in
+    // `game/loyalty/captured_and_governed.rs` and
+    // `game/trade_routes/leader_routes.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:53aedcfaae4981fa"
+        "fnv1a64:6e82455e846d23ab"
     );
 }
 
