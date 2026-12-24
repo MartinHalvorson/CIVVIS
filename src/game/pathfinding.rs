@@ -6473,7 +6473,7 @@ impl Game {
     /// scanline Hoshen-Kopelman union-find on dense flat cylinder/rectangle
     /// maps to avoid random reads over the 95 KB neighbor table and BFS queue
     /// traffic, falling back to map-order flood on sparse/sphere/Möbius maps.
-    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+    pub(super) fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
         if len == 0 {

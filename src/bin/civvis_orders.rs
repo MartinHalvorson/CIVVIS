@@ -5513,7 +5513,7 @@ fn decide(
     let mut friend_gift = (ai.tribute_buys_the_friendship_enabled()
         || ai.tribute_warms_the_neighbour_enabled())
     .then(|| {
-        friend_price::choose(state, |player| {
+        friend_price::choose(state, ai.friend_gift_grants_borders_enabled(), |player| {
             ai.friend_gift_sent_lately(player, state.turn)
         })
     })
@@ -5613,6 +5613,11 @@ fn decide(
         .map(|ops| ops.len())
         .sum();
     ai.set_refused_builder_operations(refused_builder_operations);
+    ai.observe_held_builder_steps(
+        &planned_game,
+        &mirror_state.civ6_of,
+        &state.held_builder_steps,
+    );
     air_assault::apply_cooldowns(
         &mut planned_game,
         &mirror_state.civ6_of,
@@ -6157,10 +6162,11 @@ fn decide(
             Ok(gift)
         }) {
             Ok(gift) => note_bits.push(format!(
-                "friend_gift={}:{}{}",
+                "friend_gift={}:{}{}{}",
                 gift.player,
                 gift.gold,
-                if gift.neutral { ":neutral" } else { "" }
+                if gift.neutral { ":neutral" } else { "" },
+                if gift.borders { ":borders" } else { "" }
             )),
             Err("friend_gift_hold:none_in_reach") => {}
             Err(why) => note_bits.push(why.to_string()),

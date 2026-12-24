@@ -93,3 +93,62 @@ fn one_extra_tile_only_for_the_confirmed_site_already_chosen() {
         assert_eq!(ai.overdue_settler_sites[&uid].0, expected);
     }
 }
+
+fn fallback_tile(g: &mut Game, at: Pos) {
+    Arc::make_mut(&mut g.blocked_city_sites).remove(&at);
+    Arc::make_mut(&mut g.host_observed).insert(at);
+    g.board_written();
+}
+
+#[test]
+fn a_held_distant_site_can_give_way_to_a_city_underfoot() {
+    let (mut g, mut ai, uid) = coast(LAND);
+    let here = g.units[&uid].pos;
+    fallback_tile(&mut g, here);
+    let since = g.turn - 3;
+    assert_eq!(ai.overdue_city_this_turn(&g, 0, uid, LAND, since + 1), None);
+    assert_eq!(ai.overdue_city_this_turn(&g, 0, uid, (11, 8), since), None);
+    assert_eq!(
+        ai.overdue_city_this_turn(&g, 0, uid, LAND, since),
+        Some(here)
+    );
+    ai.overdue_settler_sites.insert(uid, (LAND, since));
+    assert_eq!(ai.overdue_settler_step(&mut g, 0, uid), Some(true));
+    assert!(g.city_at(here).is_some());
+    assert!(!ai.overdue_settler_sites.contains_key(&uid));
+}
+
+#[test]
+fn the_nearby_alternative_must_be_legal_and_leave_a_move_to_found() {
+    let (mut g, mut ai, uid) = coast(LAND);
+    let near = (11, 8);
+    let since = g.turn - 4;
+    assert_eq!(ai.overdue_city_this_turn(&g, 0, uid, LAND, since), None);
+    // The flat, empty, dry fixture values a distant bare site below
+    // the walk margin. Put some productive land beside the city.
+    for pos in g.nbrs(near) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.hills = true;
+        tile.feature = Some(crate::name!("forest"));
+    }
+    fallback_tile(&mut g, near);
+    let here = g.units[&uid].pos;
+    let cost = g.step_cost_for(uid, here, near);
+    g.units.get_mut(&uid).unwrap().moves_left = cost;
+    g.board_written();
+    assert_eq!(ai.overdue_city_this_turn(&g, 0, uid, LAND, since), None);
+    g.units.get_mut(&uid).unwrap().moves_left = cost + 1.0;
+    g.board_written();
+    assert!(ai.settler_legal_sites_within(&g, 0, uid, 1).contains(&near));
+    assert!(g.can_move(uid, near));
+    assert_eq!(g.route_step(uid, near, 0), Some(near));
+    assert!(ai.settle_value(&g, 0, near) > SETTLER_WALK_DEADLINE_STEP_MARGIN);
+
+    assert_eq!(
+        ai.overdue_city_this_turn(&g, 0, uid, LAND, since),
+        Some(near)
+    );
+    ai.overdue_settler_sites.insert(uid, (LAND, since));
+    assert_eq!(ai.overdue_settler_step(&mut g, 0, uid), Some(true));
+    assert!(g.city_at(near).is_some());
+}
