@@ -398,7 +398,7 @@ impl Game {
         spec.domain.as_deref() != Some("air")
             && spec.has_ranged_attack()
             && !self.is_embarked(unit)
-            && (!spec.siege || !unit.moved || self.siege_may_attack_after_moving(unit))
+            && (!spec.sets_up() || !unit.moved || self.siege_may_attack_after_moving(unit))
             && !self.shooter_stacked_in_city(uid)
             && unit.moves_left > 0.0
             && unit.attacks_left > 0
