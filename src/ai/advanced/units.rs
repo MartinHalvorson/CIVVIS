@@ -440,7 +440,12 @@ impl AdvancedAi {
         // `religion-seat-charts-the-rivals`: nothing in sight to convert, so
         // walk into an under-charted rival's ground. False off.
         let went = self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive);
-        self.corps_log(g, pid, uid, if went { "chart_rest" } else { "idle" }, sites.first().copied());
+        if !went && Self::corps_logged(g, pid) {
+            let why = self.corps_idle_why(g, pid, uid, &religion, offensive);
+            self.corps_log(g, pid, uid, &why, sites.first().copied());
+        } else {
+            self.corps_log(g, pid, uid, "chart_rest", sites.first().copied());
+        }
         went
     }
 

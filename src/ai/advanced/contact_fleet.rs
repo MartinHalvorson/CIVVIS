@@ -364,7 +364,7 @@ impl AdvancedAi {
     /// either (no Wonder, Project, walls, Settler, Spy or soldier). Version 2
     /// also leaves other claims' work alone and stands off a city that took
     /// the hull back.
-    fn sea_scout_may_claim(&self, g: &Game, plan: &StrategicPlan, cid: u32) -> bool {
+    pub(super) fn sea_scout_may_claim(&self, g: &Game, plan: &StrategicPlan, cid: u32) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
         let careful = self.sea_scout_claims_the_queue_2;
@@ -394,6 +394,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
+        self.seat_contact_log(g, pid, plan);
         if !(self.sea_scout_claims_the_queue || self.sea_scout_claims_the_queue_2)
             || !self.base.contact_fleet
             // `religion-seat-charts-the-rivals`: a Religion founder lays the

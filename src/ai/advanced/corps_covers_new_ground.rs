@@ -33,7 +33,7 @@ const SEARCHERS_APART: i32 = 5;
 impl AdvancedAi {
     /// EXPERIMENT ONLY: what this step of a spreader's turn did.
     pub(super) fn corps_log(&self, g: &Game, pid: usize, uid: u32, what: &str, at: Option<Pos>) {
-        if !g.is_handicap_exempt(pid) || std::env::var("CIVVIS_CORPS_LOG").is_err() {
+        if !Self::corps_logged(g, pid) {
             return;
         }
         let Some(unit) = g.units.get(&uid) else {
@@ -51,6 +51,87 @@ impl AdvancedAi {
             unit.moves_left,
             at.and_then(|at| g.city_at(at)),
             at.map(|at| g.wdist(unit.pos, at))
+        );
+    }
+
+    /// EXPERIMENT ONLY: the measured simulated seat, or a real board replayed.
+    pub(super) fn corps_logged(g: &Game, pid: usize) -> bool {
+        (g.is_handicap_exempt(pid) || !g.host_observed.is_empty())
+            && std::env::var("CIVVIS_CORPS_LOG").is_ok()
+    }
+
+    /// EXPERIMENT ONLY: why a spreader with nothing to convert stands still.
+    pub(super) fn corps_idle_why(&self, g: &Game, pid: usize, uid: u32, faith: &str, offensive: bool) -> String {
+        if !offensive {
+            return "idle/defensive".into();
+        }
+        if !self.religion_seat_charts_the_rivals_active(g, pid) || g.players[pid].religion.as_deref() != Some(faith) {
+            return "idle/inactive".into();
+        }
+        let (unmet, _) = BasicAi::contact_fleet_missing_majors(g, pid);
+        let under = BasicAi::under_charted_majors(g, pid);
+        let techs = &g.players[pid].techs;
+        let state = format!(
+            "unmet{}/under{}/ship{}/cart{}/{}",
+            unmet.min(1),
+            under.min(1),
+            u8::from(techs.contains(&crate::name!("shipbuilding"))),
+            u8::from(BasicAi::naval_recon_can_cross_ocean(g, pid)),
+            if g.is_embarked(&g.units[&uid]) { "afloat" } else { "ashore" },
+        );
+        if unmet + under == 0 {
+            return "idle/all_charted".into();
+        }
+        let why = match self.base.exploration_goal(g, pid, uid, false) {
+            None => "no_goal".to_string(),
+            Some(goal) => {
+                let ground = match g.map.get(goal) {
+                    Some(tile) if g.rules.is_water(tile) => tile.terrain.to_string(),
+                    _ => "land".to_string(),
+                };
+                let threats = self.religious_raider_threats(g, pid);
+                if Self::religious_tile_in_reach(g, pid, goal, &threats) {
+                    format!("raider_at_{ground}")
+                } else if g.route_step(uid, goal, 0).is_none() {
+                    format!("no_route_to_{ground}")
+                } else {
+                    format!("step_refused_to_{ground}")
+                }
+            }
+        };
+        format!("idle/{why}/{state}")
+    }
+
+    /// EXPERIMENT ONLY: every fifth turn, what stands between the seat and a
+    /// ship that looks for the rivals it has not found.
+    pub(super) fn seat_contact_log(&self, g: &Game, pid: usize, plan: &StrategicPlan) {
+        if !Self::corps_logged(g, pid) || g.turn % 5 != 0 {
+            return;
+        }
+        let (unmet, unlocated) = BasicAi::contact_fleet_missing_majors(g, pid);
+        let cities = g.player_city_ids(pid);
+        let coastal = cities.iter().filter(|cid| BasicAi::city_is_coastal(g, **cid)).count();
+        let hulls = cities.iter().filter(|cid| self.base.best_naval_recon(g, pid, **cid).is_some()).count();
+        let claim = cities.iter().filter(|cid| self.sea_scout_may_claim(g, plan, **cid)).count();
+        let ships: Vec<String> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.units[&uid])
+            .filter(|unit| g.rules.units[unit.kind].domain.as_deref() == Some("sea") && g.rules.units[unit.kind].class == "military")
+            .map(|unit| format!("{}:{}@{},{}:{}:{}", unit.id, unit.kind, unit.pos.0, unit.pos.1, unit.hp, u8::from(unit.linked_to.is_some())))
+            .collect();
+        eprintln!(
+            "SEAT t{} unmet {unmet} unlocated {unlocated} under {} cities {} coastal {coastal} hulls {hulls} claim {claim} cross {} early {} gap {} missing {} yields {} war {} ships [{}]",
+            g.turn,
+            BasicAi::under_charted_majors(g, pid),
+            cities.len(),
+            u8::from(BasicAi::naval_recon_can_cross_ocean(g, pid)),
+            u8::from(self.religion_seat_hull_before_cartography(g, pid)),
+            u8::from(self.base.contact_gap_open(g, pid)),
+            u8::from(self.base.naval_recon_is_the_missing_arm(g, pid)),
+            u8::from(self.base.naval_recon_yields_to_land_recon(g, pid)),
+            u8::from(self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))),
+            ships.join(" ")
         );
     }
 
