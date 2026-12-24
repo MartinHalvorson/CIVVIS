@@ -228,7 +228,7 @@ fn configure_faithful_rival(ai: &mut AdvancedAi, seed: u64, offset: usize, pace:
     }
     ai.set_rival_leaves_the_statue();
     ai.set_rival_votes_host_world_leader();
-    ai.set_rival_races_for_the_prophet();
+    ai.set_rival_races_for_the_prophet(seed, offset);
     ai.set_rival_knows_the_drawn_tree();
     ai.set_rival_leaves_fertility_rites();
     ai.set_rival_scouts();

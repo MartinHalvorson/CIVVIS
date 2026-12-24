@@ -26,22 +26,102 @@
 //! Religion seat founded in 15 of 22 6-player games, by t41 in all but one.
 //! So nothing the proxy measured about a Religion seat that loses the race
 //! (`religion-lane-hands-over`: 30 of 30 games identical on and off) could
-//! show. With the field racing, the fourth religion comes a little early; the
-//! live field leaves it open past t50 in half its games.
+//! show.
 //!
 //! **What it does.** On a chair with the flag, `prophet_race_open_for`
 //! ignores `immortal-skips-the-prophet-race`, `prophet_race_enabled_for`
 //! admits every lane, and `skip-the-prophet-race-2` never withdraws it. A
 //! religion already founded, a Prophet pending, the slots taken, the host's
 //! exhausted class and the second half of the game still close the race.
+//!
+//! **Each chair at its own time (2026-12-24).** Racing from the first turn,
+//! all five chairs finished a Holy Site at t19 (quartiles t17-21) and the
+//! slots were gone by t34, so a measured Deity Religion seat founded in 58%
+//! of 141 games. The live seat, whose own race runs on the same turns (Holy
+//! Site t19, religion t30), founded in 95% of 40: the live field is not in
+//! step with itself, and leaves the last slot open to t48. So each chair now
+//! draws the turn its Prophet would come from the live field's own spread
+//! ([`LIVE_DEITY_PROPHETS`], [`LIVE_PROPHETS`]) and enters the race
+//! [`RACE_LEAD`] turns before it.
 
 use super::*;
 
+/// When the live rivals found their religions: the share of rivals done by an
+/// Online turn. Read from the ordered founding turns of the live 6-player
+/// games with the Religious victory on, 2026-12-01 to 12-24. With five rivals
+/// the first of them is at share 0.129 of the spread in the median game, the
+/// second at 0.314, the third at 0.5 and the fourth at 0.686. Deity: 97 games,
+/// rivals' first four at t22, t32, t42 and t57.
+const LIVE_DEITY_PROPHETS: [(f64, f64); 6] = [
+    (0.0, 16.0),
+    (0.129, 22.0),
+    (0.314, 32.0),
+    (0.5, 42.0),
+    (0.686, 57.0),
+    (1.0, 110.0),
+];
+
+/// [`LIVE_DEITY_PROPHETS`] below Deity: 270 games, Prince to Immortal, whose
+/// medians differ by less than their quartiles: t28, t42, t56 and t72.
+const LIVE_PROPHETS: [(f64, f64); 6] = [
+    (0.0, 20.0),
+    (0.129, 28.0),
+    (0.314, 42.0),
+    (0.5, 56.0),
+    (0.686, 72.0),
+    (1.0, 125.0),
+];
+
+/// Turns from a chair entering the race to its religion.
+const RACE_LEAD: f64 = 20.0;
+
+/// Salt for [`race_draw`]'s hash, so it shares no stream with the lanes.
+const RACE_DRAW_SALT: u64 = 0x5EED_9A0F_4E71_0C33;
+
+/// Where in the live field's spread chair `offset` of the game on `seed`
+/// falls, 0 to 1.
+fn race_draw(seed: u64, offset: usize) -> f64 {
+    let mut rng = crate::rng::Rng::new(
+        seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(offset as u64)
+            .wrapping_add(RACE_DRAW_SALT),
+    );
+    (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// The turn a chair at `draw` has its Prophet in a live game at `difficulty`.
+fn prophet_turn(difficulty: &str, draw: f64) -> f64 {
+    let table = if difficulty == "deity" {
+        &LIVE_DEITY_PROPHETS
+    } else {
+        &LIVE_PROPHETS
+    };
+    let draw = draw.clamp(0.0, 1.0);
+    let upper = table
+        .iter()
+        .position(|(share, _)| draw <= *share)
+        .unwrap_or(table.len() - 1)
+        .max(1);
+    let ((from, early), (to, late)) = (table[upper - 1], table[upper]);
+    early + (late - early) * (draw - from) / (to - from)
+}
+
 impl AdvancedAi {
     /// `gene_screen --rivals firaxis-faithful`: race for the Great Prophet on
-    /// every lane, as the live Deity field does. See the module.
-    pub fn set_rival_races_for_the_prophet(&mut self) {
+    /// every lane, as the live Deity field does, from this chair's own turn in
+    /// the live field's spread. See the module.
+    pub fn set_rival_races_for_the_prophet(&mut self, seed: u64, offset: usize) {
         self.rival_races_for_the_prophet = true;
+        self.rival_race_draw = race_draw(seed, offset);
+    }
+
+    /// Whether this chair's own race has begun.
+    pub(super) fn rival_race_has_opened(&self, g: &Game) -> bool {
+        let lead = std::env::var("CIVVIS_RACE_LEAD")
+            .ok()
+            .and_then(|lead| lead.parse().ok())
+            .unwrap_or(RACE_LEAD);
+        f64::from(g.turn) + lead >= prophet_turn(&g.difficulty, self.rival_race_draw)
     }
 }
 
