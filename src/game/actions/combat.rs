@@ -770,6 +770,9 @@ impl Game {
         if !self.unit_can_melee_target_domain(uid, target) {
             return Err("unit cannot attack into that domain".into());
         }
+        if !self.melee_target_territory_open(&u, target) {
+            return Err("cannot melee attack across closed borders".into());
+        }
         if !self.can_pay_melee_entry(uid, target) {
             return Err("not enough movement to attack".into());
         }
@@ -2300,5 +2303,132 @@ impl Game {
                 0.0
             };
         Some((effective_strength(attack, attacker.hp), defense))
+    }
+}
+
+#[cfg(test)]
+mod closed_border_and_stack_combat_tests {
+    use super::*;
+
+    fn flat_combat_game(players: usize) -> Game {
+        let mut game = Game::new_full(players, 24, 18, 19, 250, 0, true);
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        game.map.clear_rivers();
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.owner_city = None;
+            tile.district = None;
+            tile.road = 0;
+            tile.cliff_edges = [false; 6];
+        }
+        game.current = 0;
+        game
+    }
+
+    #[test]
+    fn melee_attack_refuses_hostile_in_closed_neutral_borders_and_allows_open_or_war() {
+        let mut game = flat_combat_game(2);
+        let barb = game.players.iter().find(|p| p.is_barbarian).unwrap().id;
+        let rival_city = crate::hex::offset_to_axial(10, 8);
+        let rival_coast = crate::hex::offset_to_axial(9, 8);
+        let open_coast = crate::hex::offset_to_axial(8, 8);
+        game.map.tiles.get_mut(&rival_coast).unwrap().terrain = crate::name!("coast");
+        game.map.tiles.get_mut(&open_coast).unwrap().terrain = crate::name!("coast");
+        let cid = game.place_city(1, rival_city, Some("Neutral".into()));
+        game.map.tiles.get_mut(&rival_coast).unwrap().owner_city = Some(cid);
+
+        let ironclad = game.spawn_test_unit("ironclad", 0, open_coast);
+        let _barb_galley = game.spawn_test_unit("galley", barb, rival_coast);
+
+        // Before Early Empire, neutral borders are still open.
+        assert!(game.melee_order_is_legal(0, ironclad, rival_coast));
+
+        // Once the border owner unlocks Early Empire, borders are enforced.
+        game.players[1].civics.insert(crate::name!("early_empire"));
+        assert!(
+            !game.melee_order_is_legal(0, ironclad, rival_coast),
+            "Ironclad must not melee-attack a Barbarian inside closed neutral Coast"
+        );
+        assert!(
+            game.apply(
+                0,
+                &Action::Attack {
+                    unit: ironclad,
+                    target: rival_coast,
+                },
+            )
+            .is_err(),
+            "do_attack must reject melee strike across closed neutral borders"
+        );
+
+        // With Open Borders from the plot owner, melee onto the Barbarian is legal.
+        game.players[1].open_borders_until.insert(0, game.turn + 30);
+        assert!(
+            game.melee_order_is_legal(0, ironclad, rival_coast),
+            "Open Borders lets Ironclad melee-attack the Barbarian on neutral Coast"
+        );
+
+        // Without Open Borders, fogged closed_borders marker also blocks melee.
+        game.players[1].open_borders_until.remove(&0);
+        game.map.tiles.get_mut(&rival_coast).unwrap().owner_city = None;
+        game.closed_borders.insert(rival_coast);
+        assert!(
+            !game.melee_order_is_legal(0, ironclad, rival_coast),
+            "closed_borders marker blocks melee strike into unseen neutral border"
+        );
+
+        // At war with the plot owner, melee is legal.
+        game.closed_borders.clear();
+        game.map.tiles.get_mut(&rival_coast).unwrap().owner_city = Some(cid);
+        game.at_war.insert(pair(0, 1));
+        assert!(
+            game.melee_order_is_legal(0, ironclad, rival_coast),
+            "at war with plot owner, melee attack onto the plot is legal"
+        );
+    }
+
+    #[test]
+    fn ranged_shooter_stacked_with_same_layer_combat_unit_on_open_ground_cannot_fire() {
+        let mut game = flat_combat_game(2);
+        game.at_war.insert(pair(0, 1));
+        let shooter_pos = crate::hex::offset_to_axial(6, 6);
+        let target_pos = crate::hex::offset_to_axial(8, 6);
+        let archer = game.spawn_test_unit("archer", 0, shooter_pos);
+        let _enemy = game.spawn_test_unit("warrior", 1, target_pos);
+        let can_shoot = |g: &Game| {
+            let visible = g.player_vision_frame(0);
+            let viewers = g.visibility_viewers(0);
+            g.ranged_order_is_legal(0, archer, target_pos, visible.as_ref(), &viewers)
+        };
+
+        // Alone on open land: can fire.
+        assert!(!game.shooter_stacked_in_city(archer));
+        assert!(can_shoot(&game));
+
+        // Stacked with a civilian Builder on open land: still can fire.
+        let builder = game.spawn_test_unit("builder", 0, shooter_pos);
+        assert!(!game.shooter_stacked_in_city(archer));
+        assert!(can_shoot(&game));
+        game.remove_unit(builder);
+
+        // Stacked with another same-layer land combat unit on open land: blocked.
+        let chariot = game.spawn_test_unit("heavy_chariot", 0, shooter_pos);
+        assert!(game.shooter_stacked_in_city(archer));
+        assert!(!can_shoot(&game));
+        assert!(game
+            .apply(
+                0,
+                &Action::Ranged {
+                    unit: archer,
+                    target: target_pos,
+                },
+            )
+            .is_err());
+        game.remove_unit(chariot);
+        assert!(can_shoot(&game));
     }
 }

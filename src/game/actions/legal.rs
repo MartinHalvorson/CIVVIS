@@ -3734,6 +3734,7 @@ impl Game {
             && self.wdist(unit.pos, target) == 1
             && self.enemy_combat_target_at(pid, target)
             && self.unit_can_melee_target_domain(uid, target)
+            && self.melee_target_territory_open(unit, target)
             && self.can_pay_melee_entry(uid, target)
             && !self.strike_blocked(uid, target)
     }

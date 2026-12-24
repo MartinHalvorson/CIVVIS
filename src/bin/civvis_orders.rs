@@ -5740,11 +5740,14 @@ fn decide(
         movable: board_note::movable(&mirror_state.game),
         logged: before,
     };
-    let mut orders: Vec<Order> = war_finishers
-        .actions
-        .iter()
-        .filter_map(|action| translate(action, mirror_state, state))
-        .collect();
+    let mut orders: Vec<Order> = Vec::new();
+    let mut running_pos: std::collections::BTreeMap<u32, civvis::Pos> =
+        std::collections::BTreeMap::new();
+    for action in &war_finishers.actions {
+        if let Some(order) = translate_with_pos(action, mirror_state, state, &mut running_pos) {
+            orders.push(order);
+        }
+    }
     // `battle-planner-3`: the pairs the kill plan wants the host to price,
     // ahead of the frame's strikes. A `preview` order is a question — the
     // mod answers it with a `preview` event at issue time and nothing moves
@@ -5870,11 +5873,16 @@ fn decide(
             // Each step is the order a hand-stepped walk would have sent; the
             // fold below sends the host the last hex, as before.
             orders.extend(steps.into_iter().filter_map(|to| {
-                translate(&Action::Move { unit, to }, mirror_state, state)
-                    .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
+                translate_with_pos(
+                    &Action::Move { unit, to },
+                    mirror_state,
+                    state,
+                    &mut running_pos,
+                )
+                .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
             }));
         }
-        let order = translate(action, mirror_state, state);
+        let order = translate_with_pos(action, mirror_state, state, &mut running_pos);
         match order {
             Some(mut value) => {
                 if let Some(site) = planned_game.log.work_site(index) {
@@ -5911,12 +5919,11 @@ fn decide(
                 // completely different repairs.
                 let why = match action {
                     Action::MoveTo { unit, to } | Action::Move { unit, to } => {
-                        if mirror_state
-                            .game
-                            .units
+                        let current = running_pos
                             .get(unit)
-                            .is_some_and(|unit| unit.pos == *to)
-                        {
+                            .copied()
+                            .or_else(|| mirror_state.game.units.get(unit).map(|unit| unit.pos));
+                        if current == Some(*to) {
                             "self_tile_move"
                         } else if rebuilt_unit_missing(mirror_state, *unit) {
                             "unit_not_mapped"
@@ -5998,6 +6005,11 @@ fn decide(
         *skipped
             .entry("fortify_spent_or_swapped".to_string())
             .or_insert(0) += fortify_gated;
+    }
+    let stacked_ranged_deferred =
+        defer_same_frame_stacked_ranged_attacks(&mut orders, mirror_state);
+    if stacked_ranged_deferred > 0 {
+        note_bits.push(format!("deferred_stacked_ranged={stacked_ranged_deferred}"));
     }
     if policy_changed {
         let deferred = policy_deck_cards_not_currently_legal(&planned_game, &mirror_state.game, 0);
@@ -6902,8 +6914,9 @@ fn decide(
     if !local_routes.is_empty() {
         note_bits.push(format!("wounded_local_routes={}", local_routes.len()));
     }
+    let collision_walk_steps = open_walk_steps(&orders);
     let walk_steps = if ai.own_column_is_not_a_refusal_enabled() {
-        open_walk_steps(&orders)
+        collision_walk_steps.clone()
     } else {
         std::collections::BTreeMap::new()
     };
@@ -6915,6 +6928,10 @@ fn decide(
     let (causally_safe, deferred_unit_followups, coalesced_path_steps) =
         coalesce_unit_paths_except(orders, sequenced, &local_routes, &capture_tiles(state));
     orders = causally_safe;
+    let noop_opening_moves = drop_noop_opening_moves(&mut orders, state);
+    if noop_opening_moves > 0 {
+        note_bits.push(format!("noop_opening_moves_dropped={noop_opening_moves}"));
+    }
     if coalesced_path_steps > 0 {
         note_bits.push(format!("coalesced_path_steps={coalesced_path_steps}"));
     }
@@ -6948,6 +6965,13 @@ fn decide(
         host_move_refusals.cap_pending_frontier_moves(&mut orders, state, &first_unknown_steps);
     if host_frontier_probes > 0 {
         note_bits.push(format!("host_frontier_probes={host_frontier_probes}"));
+    }
+    let move_collisions_resolved =
+        resolve_same_frame_move_collisions(&mut orders, &collision_walk_steps, mirror_state, state);
+    if move_collisions_resolved > 0 {
+        note_bits.push(format!(
+            "same_frame_move_collisions_resolved={move_collisions_resolved}"
+        ));
     }
 
     // A same-turn replan can still be based on the previous frame's unit tile.
@@ -7495,6 +7519,10 @@ fn filter_live_fortify_orders(
                 | "CONDEMN_HERETIC"
                 | "REBASE"
                 | "PATROL"
+                | "ATTACK"
+                | "RANGE_ATTACK"
+                | "AIR_ATTACK"
+                | "PILLAGE"
         ) {
             prior_turn_ending.insert(unit);
             return true;
@@ -7520,6 +7548,213 @@ fn filter_live_fortify_orders(
         true
     });
     before - orders.len()
+}
+
+/// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
+/// with another friendly combat unit on the frame's exported board.
+///
+/// Civ VI (`Base/Assets/UI/Civ6Common.lua:148`, `UnitManager.CanStartOperation`
+/// for `UNITOPERATION_RANGE_ATTACK`) refuses ranged shots while two friendly
+/// same-layer combat units share a plot. Even when the planner moves the
+/// stack-mate off first on its internal board, the host executes unit queues
+/// asynchronously and refuses the same-frame shot (`host_refused_strike`: 14
+/// of 46 live `RANGE_ATTACK` refusals across 25 games). Deferring lets the
+/// stack-mate vacate on this frame so the unstacked shooter fires on the next
+/// frame. A shooter that moves off the stacked plot itself earlier in this
+/// frame keeps its queued shot.
+fn defer_same_frame_stacked_ranged_attacks(
+    orders: &mut Vec<Order>,
+    mirror_state: &civvis::mirror::LiveMirror,
+) -> usize {
+    if !orders
+        .iter()
+        .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("RANGE_ATTACK"))
+    {
+        return 0;
+    }
+    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+        .civ6_of
+        .iter()
+        .map(|(&mirror, &civ6)| (civ6, mirror))
+        .collect();
+    let mut moved_first: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    let before = orders.len();
+    orders.retain(|order| {
+        if order.kind != "unit" {
+            return true;
+        }
+        let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+            return true;
+        };
+        if moves_its_unit(order) {
+            moved_first.insert(unit);
+            return true;
+        }
+        if verb != "RANGE_ATTACK" || moved_first.contains(&unit) {
+            return true;
+        }
+        let Some(&mirror_uid) = mirror_of.get(&unit) else {
+            return true;
+        };
+        !mirror_state.game.shooter_stacked_in_city(mirror_uid)
+    });
+    before - orders.len()
+}
+
+/// Drop a unit's leading pure-move round-trip (`A -> B -> A`, already folded
+/// to `[MOVE_TO A]` or kept step-by-step on `local_routes`) whose destination
+/// equals the unit's frame-opening tile.
+///
+/// With running-position tracking in `translate_with_pos`, a round-trip walk
+/// `A -> B -> A` keeps its return step `B -> A` instead of falsely dropping it
+/// as a `self_tile_move` and stranding the unit on `B` (which caused all 4
+/// `host_noop_no_path` collisions on `solo-20261224T083032Z` t63/t64/t65/t92).
+/// Collapsing that net-zero opening bounce avoids sending a no-op `MOVE_TO A`
+/// while preserving act-and-retreat sequences (`MOVE_TO B`, `PILLAGE`,
+/// `MOVE_TO A`).
+fn drop_noop_opening_moves(
+    orders: &mut Vec<Order>,
+    state: &civvis::mirror::StateSnapshot,
+) -> usize {
+    let mut leading_moves: std::collections::BTreeMap<i64, (bool, Vec<(usize, (i32, i32))>)> =
+        std::collections::BTreeMap::new();
+    for (index, order) in orders.iter().enumerate() {
+        if order.kind != "unit" {
+            continue;
+        }
+        let Some(unit) = order.subject else {
+            continue;
+        };
+        let entry = leading_moves.entry(unit).or_insert((true, Vec::new()));
+        if !entry.0 {
+            continue;
+        }
+        if order.verb.as_deref() == Some("MOVE_TO") {
+            if let Some(pos) = order.pos {
+                entry.1.push((index, pos));
+            } else {
+                entry.0 = false;
+            }
+        } else {
+            entry.0 = false;
+        }
+    }
+    let mut drop_indices: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    for (unit, (_, steps)) in leading_moves {
+        let Some(&(_, last_pos)) = steps.last() else {
+            continue;
+        };
+        if own_unit(state, unit).is_some_and(|actor| (actor.x, actor.y) == last_pos) {
+            for (index, _) in steps {
+                drop_indices.insert(index);
+            }
+        }
+    }
+    if drop_indices.is_empty() {
+        return 0;
+    }
+    let mut index = 0;
+    orders.retain(|_| {
+        let keep = !drop_indices.contains(&index);
+        index += 1;
+        keep
+    });
+    drop_indices.len()
+}
+
+/// Prevent two friendly units on the same stacking layer from ending `MOVE_TO`
+/// on the exact same destination hex in a single frame.
+///
+/// Even when the planner walked unit A through hex `H` and unit B onto `H`,
+/// downstream capping (`retarget_friendly_held_walks`,
+/// `cap_pending_frontier_moves`) can leave both units ending on `H`, guaranteeing
+/// `host_noop_no_path` for the second unit. If an earlier same-layer unit's
+/// final move lands on `H`, trim the later colliding unit back to its last
+/// free step in `walk_steps` or drop the colliding `MOVE_TO` so it waits for
+/// the next frame. Different stacking layers (e.g., Settler + Warrior escort,
+/// land + naval) are never touched.
+fn resolve_same_frame_move_collisions(
+    orders: &mut Vec<Order>,
+    walk_steps: &std::collections::BTreeMap<i64, Vec<(i32, i32)>>,
+    mirror_state: &civvis::mirror::LiveMirror,
+    state: &civvis::mirror::StateSnapshot,
+) -> usize {
+    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+        .civ6_of
+        .iter()
+        .map(|(&mirror, &civ6)| (civ6, mirror))
+        .collect();
+    // Final order index for each unit's last MOVE_TO / CAPTURE / SWAP.
+    let mut last_move_index: std::collections::HashMap<i64, usize> =
+        std::collections::HashMap::new();
+    for (index, order) in orders.iter().enumerate() {
+        if let (true, Some(unit)) = (moves_its_unit(order), order.subject) {
+            last_move_index.insert(unit, index);
+        }
+    }
+    // Units that stay on their exported starting plot (never move this frame).
+    let mut stationary: Vec<(u32, (i32, i32))> = Vec::new();
+    for (&mirror_uid, &civ6) in &mirror_state.civ6_of {
+        if !last_move_index.contains_key(&civ6) {
+            if let Some(actor) = own_unit(state, civ6) {
+                stationary.push((mirror_uid, (actor.x, actor.y)));
+            }
+        }
+    }
+    let mut claimed: Vec<(u32, (i32, i32))> = Vec::new();
+    let mut drop_indices: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    let mut resolved = 0usize;
+    for (index, order) in orders.iter_mut().enumerate() {
+        if order.kind != "unit" {
+            continue;
+        }
+        let Some(unit) = order.subject else {
+            continue;
+        };
+        if last_move_index.get(&unit) != Some(&index) {
+            continue;
+        }
+        let (Some(dest), Some(&mirror_uid)) = (order.pos, mirror_of.get(&unit)) else {
+            continue;
+        };
+        let is_plain_move = order.verb.as_deref() == Some("MOVE_TO");
+        let collides = |hex: (i32, i32), claimed: &[(u32, (i32, i32))]| -> bool {
+            claimed.iter().any(|&(other_uid, pos)| {
+                other_uid != mirror_uid
+                    && pos == hex
+                    && mirror_state
+                        .game
+                        .units_share_stacking_layer(mirror_uid, other_uid)
+            })
+        };
+        if is_plain_move && collides(dest, &claimed) {
+            let start = own_unit(state, unit).map(|actor| (actor.x, actor.y));
+            let fallback = walk_steps.get(&unit).and_then(|steps| {
+                let end_pos = steps.iter().rposition(|&hex| hex == dest)?;
+                steps[..end_pos].iter().rev().copied().find(|&hex| {
+                    Some(hex) != start && !collides(hex, &claimed) && !collides(hex, &stationary)
+                })
+            });
+            if let Some(free_hex) = fallback {
+                order.pos = Some(free_hex);
+                claimed.push((mirror_uid, free_hex));
+            } else {
+                drop_indices.insert(index);
+            }
+            resolved += 1;
+        } else {
+            claimed.push((mirror_uid, dest));
+        }
+    }
+    if !drop_indices.is_empty() {
+        let mut index = 0;
+        orders.retain(|_| {
+            let keep = !drop_indices.contains(&index);
+            index += 1;
+            keep
+        });
+    }
+    resolved
 }
 
 /// Whether this CIVVIS unit has no Civilization VI counterpart in the id map.
@@ -7638,6 +7873,16 @@ fn translate(
     mirror_state: &civvis::mirror::LiveMirror,
     state: &civvis::mirror::StateSnapshot,
 ) -> Option<Order> {
+    let mut running_pos = std::collections::BTreeMap::new();
+    translate_with_pos(action, mirror_state, state, &mut running_pos)
+}
+
+fn translate_with_pos(
+    action: &Action,
+    mirror_state: &civvis::mirror::LiveMirror,
+    state: &civvis::mirror::StateSnapshot,
+    running_pos: &mut std::collections::BTreeMap<u32, civvis::Pos>,
+) -> Option<Order> {
     let civ6_of = &mirror_state.civ6_of;
     match action {
         Action::MoveTo { unit, to } | Action::Move { unit, to } => {
@@ -7658,10 +7903,17 @@ fn translate(
             // lands in `skipped`, the same map every other refusal reason uses,
             // and shows up in the run's notes as `self_tile_move=N`.
             //
-            // Compared in AXIAL, on CIVVIS's own board, so no coordinate conversion
-            // sits between the two values being tested. `axial_to_offset` still runs
-            // afterwards for the orders that survive.
-            if let Some(here) = mirror_state.game.units.get(unit).map(|u| u.pos) {
+            // Compare against the unit's running position along this frame's
+            // action sequence rather than only its opening tile, so a return
+            // leg `B -> A` (either part of a round-trip `A -> B -> A` or a
+            // retreat after an action at `B`) is not falsely dropped and
+            // stranded on `B`. `axial_to_offset` still runs afterwards for the
+            // orders that survive.
+            let current = running_pos
+                .get(unit)
+                .copied()
+                .or_else(|| mirror_state.game.units.get(unit).map(|u| u.pos));
+            if let Some(here) = current {
                 if (here.0, here.1) == (to.0, to.1) {
                     return None;
                 }
@@ -7691,11 +7943,14 @@ fn translate(
             } else {
                 "MOVE_TO"
             };
-            civ6_of.get(unit).map(|civ6| Order {
-                kind: "unit",
-                subject: Some(*civ6),
-                verb: Some(verb.to_string()),
-                pos: Some(civvis::hex::axial_to_offset(to.0, to.1)),
+            civ6_of.get(unit).map(|civ6| {
+                running_pos.insert(*unit, *to);
+                Order {
+                    kind: "unit",
+                    subject: Some(*civ6),
+                    verb: Some(verb.to_string()),
+                    pos: Some(civvis::hex::axial_to_offset(to.0, to.1)),
+                }
             })
         }
         // ★★★ THE SWAP VERB. `Action::Swap` — legal, tested and correctly refused
@@ -7718,7 +7973,18 @@ fn translate(
         // partner is read off the mirrored board, not the action: the mod needs
         // a plot, and a partner this bridge cannot see has no plot to name.
         Action::Swap { unit, other } => civ6_of.get(unit).and_then(|civ6| {
-            let partner = mirror_state.game.units.get(other)?.pos;
+            let unit_pos = running_pos
+                .get(unit)
+                .copied()
+                .or_else(|| mirror_state.game.units.get(unit).map(|u| u.pos));
+            let partner = running_pos
+                .get(other)
+                .copied()
+                .or_else(|| mirror_state.game.units.get(other).map(|u| u.pos))?;
+            if let Some(unit_pos) = unit_pos {
+                running_pos.insert(*unit, partner);
+                running_pos.insert(*other, unit_pos);
+            }
             Some(Order {
                 kind: "unit",
                 subject: Some(*civ6),
@@ -8082,6 +8348,7 @@ fn translate(
                     || actor.fortified
                     || actor.fortify_turns > 0
                     || actor.activity.as_deref() == Some("sentry")
+                    || actor.activity.as_deref() == Some("hold")
                     || busy_replan
                 {
                     return None;
@@ -9824,11 +10091,10 @@ fn improvement_allowed_outside_territory(civ6_imp: &str, rules: &civvis::rules::
 }
 
 /// Whether another friendly unit or city of our seat eliminated the target at
-/// `target` on `turn` (`defender_killed: true`) and no enemy remains there in
-/// `after`. In a same-frame multi-attacker volley, follow-up strikes whose
-/// target was already killed by a sibling strike cannot produce their own
-/// `combat` event (or receive a targetless `host_refused_strike`); grading
-/// them `Unverifiable` keeps overkill out of failure tallies and refusal bans.
+/// `target` on `turn` (`defender_killed: true`) and that eliminated target is
+/// gone in `after`. Checking the killed defender's `(player, id)` when present
+/// avoids falsely grading an overkill follow-up as `attacker_unproven` when a
+/// different hostile unit walks onto `(x, y)` during the interturn.
 fn sibling_killed_target_at(
     evidence: &[serde_json::Value],
     turn: u32,
@@ -9841,38 +10107,52 @@ fn sibling_killed_target_at(
         return false;
     };
     let local_player = before.seat.local_player;
-    if local_player < 0 {
+    if local_player < 0 || foreign_city_at(after, (x, y)).is_some() {
         return false;
     }
-    let enemy_gone = !foreign_units(after).any(|u| (u.x, u.y) == (x, y))
-        && foreign_city_at(after, (x, y)).is_none();
-    if !enemy_gone {
-        return false;
-    }
+    let plot_empty = !foreign_units(after).any(|u| (u.x, u.y) == (x, y));
     evidence.iter().any(|event| {
-        event.get("kind").and_then(|k| k.as_str()) == Some("combat")
-            && event.get("turn").and_then(|t| t.as_u64()) == Some(u64::from(turn))
-            && event.get("defender_killed").and_then(|v| v.as_bool()) == Some(true)
-            && event
+        if event.get("kind").and_then(|k| k.as_str()) != Some("combat")
+            || event.get("turn").and_then(|t| t.as_u64()) != Some(u64::from(turn))
+            || event.get("defender_killed").and_then(|v| v.as_bool()) != Some(true)
+            || event
                 .get("attacker")
                 .and_then(|a| a.get("player"))
                 .and_then(|p| p.as_i64())
-                == Some(i64::from(local_player))
-            && event
+                != Some(i64::from(local_player))
+            || !event
                 .get("attacker")
                 .and_then(|a| a.get("id"))
                 .and_then(|id| id.as_i64())
                 .is_some_and(|other| other != attacker)
-            && event
+            || event
                 .get("defender")
                 .and_then(|d| d.get("x"))
                 .and_then(|v| v.as_i64())
-                == Some(i64::from(x))
-            && event
+                != Some(i64::from(x))
+            || event
                 .get("defender")
                 .and_then(|d| d.get("y"))
                 .and_then(|v| v.as_i64())
-                == Some(i64::from(y))
+                != Some(i64::from(y))
+        {
+            return false;
+        }
+        let killed_id = event
+            .get("defender")
+            .and_then(|d| d.get("id"))
+            .and_then(|v| v.as_i64());
+        let killed_player = event
+            .get("defender")
+            .and_then(|d| d.get("player"))
+            .and_then(|v| v.as_i64());
+        match (killed_player, killed_id) {
+            (Some(player), Some(id)) => {
+                !foreign_units(after).any(|u| i64::from(u.player) == player && u.id == id)
+            }
+            (None, Some(id)) => !foreign_units(after).any(|u| u.id == id),
+            _ => plot_empty,
+        }
     })
 }
 

@@ -412,14 +412,15 @@ impl Game {
     /// A City Center has a land and a naval combat slot. Both occupants
     /// can fire, as in the two hits on a Frigate in the turn 83 port test.
     /// Keep the block when either slot is overfull, even if the shooter
-    /// itself is alone in its slot. Based aircraft have their own capacity.
-    pub(crate) fn shooter_stacked_in_city(&self, uid: u32) -> bool {
+    /// itself is alone in its slot. On non-city plots, Civ VI still refuses
+    /// `UNITOPERATION_RANGE_ATTACK` when two friendly combat units share the
+    /// same stacking layer (e.g., an intermediate replan frame mid-walk).
+    /// Based aircraft have their own capacity.
+    pub fn shooter_stacked_in_city(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
-        if self.city_at(unit.pos).is_none() {
-            return false;
-        }
+        let in_city = self.city_at(unit.pos).is_some();
         let mut other_layer_occupied = false;
         for &other in self.unit_ids_at(unit.pos) {
             if other == uid {
@@ -433,12 +434,15 @@ impl Game {
             {
                 continue;
             }
-            if other_layer_occupied
-                || self.shares_stacking_layer(&self.rules.units[unit.kind], spec)
-            {
+            if self.shares_stacking_layer(&self.rules.units[unit.kind], spec) {
                 return true;
             }
-            other_layer_occupied = true;
+            if in_city {
+                if other_layer_occupied {
+                    return true;
+                }
+                other_layer_occupied = true;
+            }
         }
         false
     }
@@ -2197,6 +2201,29 @@ impl Game {
         }
         u.moves_left >= self.unit_max_moves(uid)
             || u.moves_left >= self.unit_step_cost(uid, u.pos, target)
+    }
+
+    /// Whether `unit` may enter `target`'s political borders to execute a
+    /// melee strike.
+    ///
+    /// Civ VI (`Base/Assets/UI/Civ6Common.lua:152-163`) resolves melee combat
+    /// through `UNITOPERATION_MOVE_TO` with `UnitOperationMoveModifiers.ATTACK`,
+    /// so a military unit cannot melee-attack a hostile third party (such as a
+    /// Barbarian ship) standing inside closed neutral borders without Open
+    /// Borders or a border-ignoring capability. At war with the plot's owner,
+    /// `unit_has_territory_access` returns `true`.
+    pub(crate) fn melee_target_territory_open(&self, unit: &Unit, target: Pos) -> bool {
+        let Some(tile) = self.map.get(target) else {
+            return false;
+        };
+        match tile.owner_city.and_then(|cid| self.cities.owner_of(cid)) {
+            Some(owner) => owner == unit.owner || self.unit_has_territory_access(unit, owner),
+            None => {
+                !(self.closed_borders_bind(unit.owner)
+                    && self.closed_borders.contains(&target)
+                    && !self.unit_ignores_closed_borders(unit))
+            }
+        }
     }
 
     pub(super) fn consume_unit_attack(&mut self, uid: u32) {
