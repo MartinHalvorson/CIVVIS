@@ -31,8 +31,6 @@ on:
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch: {}
-  pull_request:
-    paths: [.github/workflows/git-objects-auto-1h.yml]
   # The first copy, when this file reaches `main` or changes there.
   push:
     branches: [main]
@@ -50,7 +48,7 @@ concurrency:
 jobs:
   keep:
     # A copy made on another branch is one only that branch can read.
-    if: github.ref != 'x'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
