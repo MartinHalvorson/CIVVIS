@@ -1432,13 +1432,22 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         city_ids: &[u32],
     ) {
+        let active_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && g.is_at_war(pid, other.id)
+        });
         if self.base.minor
             || self.base.barb
+            || active_major_war
             || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
             || !(self.victory_target == Some(VictoryTarget::Science)
                 || plan.strategy == GrandStrategy::Science)
             || g.turn % 3 != pid as u32 % 3
-            || g.players[pid].gold < 120.0
+            || g.players[pid].gold < 160.0
             || g.players[pid].gold_per_turn < 0.0
         {
             return;
@@ -1468,13 +1477,18 @@ impl AdvancedAi {
         if !has_pop10 || (short_cities == 0 && near_zero_pop10 < 2) {
             return;
         }
+        let reserve = if short_cities >= 1 {
+            120.0 + 15.0 * city_ids.len() as f64
+        } else {
+            200.0 + 25.0 * city_ids.len() as f64
+        };
         let max_deals = if total_shortfall >= 4 { 2 } else { 1 };
         for _ in 0..max_deals {
-            let reserve = 80.0;
             let spendable = (g.players[pid].gold - reserve).max(0.0);
             if spendable < 20.0 {
                 break;
             }
+            let max_gpt = (g.players[pid].gold_per_turn * 0.5).max(0.0);
             let best = g
                 .quick_deals(pid)
                 .into_iter()
@@ -1484,7 +1498,7 @@ impl AdvancedAi {
                         && deal.my_value >= 2.0
                         && deal.partner_value >= 2.0
                         && deal.offer.gold <= spendable + f64::EPSILON
-                        && deal.offer.gold_per_turn <= g.players[pid].gold_per_turn.max(0.0)
+                        && deal.offer.gold_per_turn <= max_gpt + f64::EPSILON
                 })
                 .max_by(|left, right| {
                     self.base
@@ -1521,7 +1535,7 @@ impl AdvancedAi {
         }
 
         let city_ids = g.player_city_ids(pid);
-        if !broad_wartime_only {
+        if !broad_wartime_only && !active_major_war && plan.threatened_city.is_none() {
             self.renew_science_amenity_luxuries(g, pid, plan, &city_ids);
         }
         let city_count = city_ids.len();

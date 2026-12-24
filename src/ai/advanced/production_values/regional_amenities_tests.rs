@@ -381,13 +381,24 @@ fn pop10_science_empire_renews_missing_luxury_on_amenity_dip() {
         assessed_turn: game.turn,
     };
     let cids = game.player_city_ids(0);
+    // During an active major war, preserve the defense chest and stand down.
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    ai.renew_science_amenity_luxuries(&mut game, 0, &plan, &cids);
+    assert_eq!(
+        game.resource_access_count(0, "silk"),
+        0,
+        "must not drain war treasury for Luxuries during a major war"
+    );
+    game.at_war.clear();
+
     ai.renew_science_amenity_luxuries(&mut game, 0, &plan, &cids);
     assert!(
         game.resource_access_count(0, "silk") >= 1,
         "Pop-10+ Science empire should buy missing Luxury when Amenities dip below 0"
     );
     assert!(
-        game.players[0].gold >= 80.0,
-        "must preserve the 80 Gold treasury reserve"
+        game.players[0].gold >= 180.0,
+        "must preserve the per-city treasury reserve (120 + 15*cities)"
     );
 }

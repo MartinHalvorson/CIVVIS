@@ -545,7 +545,6 @@ impl AdvancedAi {
         let has_drama_poetry = g.players[pid]
             .civics
             .contains(&crate::name!("drama_poetry"));
-        let has_humanism = g.players[pid].civics.contains(&crate::name!("humanism"));
         let has_natural_history = g.players[pid]
             .civics
             .contains(&crate::name!("natural_history"));
@@ -631,7 +630,11 @@ impl AdvancedAi {
                     })
             })
             .count();
-        let target_theaters = (n_cities / 3).clamp(2, 3);
+        let target_theaters = if n_cities >= 9 && empire_culture < 80.0 {
+            3
+        } else {
+            2
+        };
         let culture_lags = !has_class_struggle
             && expansion_settled
             && (empire_culture < empire_science * 0.65 || empire_culture < 110.0);
@@ -887,9 +890,9 @@ impl AdvancedAi {
                 }
             }
             // 3c. Mid-game Culture catch-up toward Ideology & Communism:
-            // build a missing Monument, Amphitheater (and Art Museum if still
-            // lagging), or up to 2-3 well-sited Theater Squares in calm mature
-            // Campus cities before looping Campus Research Grants.
+            // build a missing Monument, Amphitheater, or up to 2 well-sited
+            // Theater Squares (3 on 9+ city empires still below 80 Culture/t)
+            // in calm mature Campus cities before looping Campus Research Grants.
             if culture_lags {
                 let max_turns = g.standard_duration(20) as f64;
                 if let Some(monument) = BasicAi::civ_building(g, pid, cid, "monument") {
@@ -922,24 +925,6 @@ impl AdvancedAi {
                         .is_ok()
                     {
                         continue;
-                    }
-                }
-                if has_humanism && empire_culture < 95.0 {
-                    if let Some(museum) = BasicAi::civ_building(g, pid, cid, "art_museum") {
-                        let turns = g.item_remaining_cost_for_city(pid, cid, &museum)
-                            / g.city_yields(cid).production.max(0.5);
-                        if turns <= g.standard_duration(24) as f64
-                            && g.apply(
-                                pid,
-                                &Action::Produce {
-                                    city: cid,
-                                    item: museum,
-                                },
-                            )
-                            .is_ok()
-                        {
-                            continue;
-                        }
                     }
                 }
                 if has_drama_poetry

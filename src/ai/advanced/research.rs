@@ -1782,9 +1782,17 @@ impl AdvancedAi {
         let science_seat = objective == GrandStrategy::Science
             || (self.victory_target == Some(VictoryTarget::Science) && !self.lane_lost);
         let player = &g.players[pid];
+        let active_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && g.is_at_war(pid, other.id)
+        });
         if !science_seat
             || self.base.minor
             || self.base.barb
+            || active_major_war
             || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city.is_some()
             || player.civics.contains(&crate::name!("the_enlightenment"))
@@ -2366,30 +2374,13 @@ impl AdvancedAi {
                 // and is the direct gateway to Communism (Class Struggle).
                 "ideology" => value += 220.0,
                 "class_struggle" if capacity < 8 => value += 200.0,
-                // On the way to Ideology, prefer Diplomatic Service -> The
-                // Enlightenment before the Mercantilism/Colonialism branch once
-                // Campuses stand, unlocking Rationalism, Liberalism, and
-                // Scientific Theory's Eureka 15-20 turns sooner.
+                // Route The Enlightenment ahead of lower-yield branches once
+                // >= 3 Campus cities qualify (adj >= 4 or pop >= 13), avoiding
+                // premature Urban Planning retirement before Rationalism pays.
                 "the_enlightenment"
-                    if Self::science_enlightenment_qualifying_campuses(g, pid) >= 1
-                        || g.cities
-                            .values()
-                            .filter(|c| {
-                                c.owner == pid
-                                    && g.city_has_district_family(c, crate::name!("campus"))
-                            })
-                            .count()
-                            >= 3 =>
+                    if Self::science_enlightenment_qualifying_campuses(g, pid) >= 3 =>
                 {
                     value += 130.0;
-                }
-                "diplomatic_service"
-                    if g.players[pid].civics.contains(&crate::name!("humanism"))
-                        && !g.players[pid]
-                            .civics
-                            .contains(&crate::name!("the_enlightenment")) =>
-                {
-                    value += 75.0;
                 }
                 _ => {}
             }
