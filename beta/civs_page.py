@@ -528,9 +528,9 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
       continuation inherits its game's arm, so the first run that names a
       screen leads; an unscreened game reads "" and -1.
-    - `rival_mods`, there (and true) only for a game whose rivals played an
-      AI mod (`summary["rival_mods"]`, T12's games): `game_rows` leaves it
-      out, as the ELO Rankings leave out every mod they do not rate.
+    - `rival_mods`, there only for a game whose rivals played an AI mod: the
+      names of every mod in it (`summary["rival_mods"]`, T12's games).
+      `game_rows` keeps such a game apart.
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
@@ -562,7 +562,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
         spent: dict[str, int] = {}
         following: dict[str, int] = {}
         screen, arm = "", -1
-        modded = False
+        modded: set[str] = set()
         builds = None
         research: dict[str, dict] = {}
         boosted: dict = {}
@@ -601,7 +601,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
                 space_ours = max(_count(people.get("ours")), 0)
                 space_share = _count(people.get("share"))
             builds = builds or opening
-            modded = modded or bool(mods)
+            modded.update(mods or ())
             if isinstance(ended, dict) and ended.get("kind") == "victory":
                 technology = ended.get("victory_type") == "VICTORY_TECHNOLOGY"
                 space_lost = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is False else 0
@@ -716,7 +716,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
             "arm": arm,
-            **({"rival_mods": True} if modded else {}),
+            **({"rival_mods": sorted(modded)} if modded else {}),
         }
     return out
 
@@ -1588,8 +1588,13 @@ def game_rows(
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
     Online speed, and beside each turn's games and wins its `par`
-    (`turn_pars`)."""
-    games = finished_games(rows)
+    (`turn_pars`). No figure of these counts a game against an AI mod. Those
+    against one that `elo_page.MODS` rates are in `modded`, `None` with none:
+    their own `rows`, a last field `rival_mod` a place in `mods` from 1, the
+    `finished` games of each level and the `newest` day of each."""
+    # `finished_games` leaves out a game whose ledger row names a mod.
+    games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
+    tagged = {ranks.game_key(row): row["rival_mods"] for row in rows if row.get("rival_mods")}
     if not games:
         return None
     known = {**summary_marks(source, [game[:4] for game in games if game[0] not in held]), **held}
@@ -1630,23 +1635,30 @@ def game_rows(
             names.append(name)
         return names.index(name) + 1
 
-    counted = []
+    counted: list[tuple] = []
+    against_mods: list[tuple] = []
+    rated = list(elo_page.MODS)
     finished: dict[str, int] = {}
+    finished_modded: dict[str, int] = {}
     settled: dict[tuple[int, tuple], list[int]] = {}
     for key, tags, won, day, level in games:
         reached = marks.get(key) or {}
-        # ⭐ Only games against Firaxis' own AI (2026-12-08). T12 plays our
-        # seats against AI mods, some of which hand the AI bonuses past its
+        # ⭐ Games against AI mods stand apart (2026-12-08). T12 plays our
+        # seats against them, some of which hand the AI bonuses past its
         # level's (Deity ++, Late Game AI, the smooth-difficulty mods): from
         # 2026-12-07 they were 21 of the Science seat's 39 six-player Deity
-        # games, and pooled as Deity they moved every weekly line. The ELO
-        # Rankings rate the mods (`elo_page.MODS`).
-        if reached.get("rival_mods"):
+        # games, and pooled as Deity they moved every weekly line. Those the
+        # ELO Rankings rate (`elo_page.MODS`) are drawn when a reader asks for
+        # them: from 2026-12-13 nearly every live game is one, and the weekly
+        # charts had all but stopped (2026-12-24).
+        mods = {*reached.get("rival_mods", ()), *tagged.get(key, ())}
+        if mods and (len(mods) > 1 or not mods <= {*rated}):
             continue
         # A game from before the summaries carried its opening: the snapshot's.
         if reached.get("settler_army", -1) < 0 and key in opened:
             reached = {**reached, "settler_army": settlers_for_army(opened[key])}
-        finished[str(level)] = finished.get(str(level), 0) + 1
+        tallied = finished_modded if mods else finished
+        tallied[str(level)] = tallied.get(str(level), 0) + 1
         found = known.get(key)
         if not found or not day:
             continue
@@ -1656,6 +1668,7 @@ def game_rows(
         opening_speed, opening_max_turns = opening_speeds.get(tags[0], (None, None)) if tags else (None, None)
         if (
             turn is not None
+            and not mods
             and opening_speed == "GAMESPEED_ONLINE"
             and (
                 opening_max_turns is None
@@ -1671,7 +1684,7 @@ def game_rows(
             tally[1] += int(won)
         religion = found.get("religion") or {}
         on = next((switched[tag] for tag in tags if tag in switched), None)
-        counted.append((day, tags, [
+        (against_mods if mods else counted).append((day, tags, [
             level,
             2 if on is None else int(on),
             int(won),
@@ -1687,29 +1700,40 @@ def game_rows(
             *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
               for field, unread in PROGRESS),
             listed.index(table) + 1 if table in listed else 0,
+            *(rated.index(mod) + 1 for mod in mods),
         ]))
     if not counted:
         return None
     first = min(item[0] for item in counted)
     start = datetime.date.fromisoformat(first)
-    out = []
-    played = []
-    for day, tags, row in sorted(counted, key=lambda item: item[0]):
-        row[3] = (datetime.date.fromisoformat(day) - start).days
-        out.append(row)
-        screen = row[FIELDS.index("screen")]
-        played.append((tags, row[FIELDS.index("victory")], screens[screen - 1] if screen > 0 else ""))
+
+    def in_order(told: list[tuple]) -> tuple[list[list], list[dict]]:
+        """Their rows by the day each began, and the blocks dealt among them."""
+        out, played = [], []
+        for day, tags, row in sorted(told, key=lambda item: item[0]):
+            row[3] = (datetime.date.fromisoformat(day) - start).days
+            out.append(row)
+            screen = row[FIELDS.index("screen")]
+            played.append((tags, row[FIELDS.index("victory")], screens[screen - 1] if screen > 0 else ""))
+        return out, dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]) if out else []
+
+    out, blocks = in_order(counted)
+    # One before `first` would have no day to be written as.
+    modded, modded_blocks = in_order([told for told in against_mods if told[0] >= first])
     return {
         "fields": FIELDS,
         "first": first,
         "names": names,
         "screens": screens,
-        "blocks": dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]),
+        "blocks": blocks,
         "rows": out,
         "finished": finished,
         "capital_settlement": turn_pars(settled),
         "level": OPENING_LEVEL,
         "targets": TARGET_NAMES,
+        "modded": {"fields": [*FIELDS, "rival_mod"], "first": first, "names": names, "screens": screens, "blocks": modded_blocks,
+                   "rows": modded, "mods": list(elo_page.MODS.values()), "finished": finished_modded,
+                   "newest": {str(level): max(row[3] for row in modded if row[0] == level) for level in LEVELS if any(row[0] == level for row in modded)}} if modded else None,
     }
 
 
@@ -2472,6 +2496,14 @@ def for_page(data: dict | None, page: str) -> dict | None:
     games = data.get("games")
     if not isinstance(games, dict) or not games.get("rows"):
         return data
+    # The games against AI mods go only to a page that asks for them
+    # (`GAMES.modded`), cut to the same fields as the rest.
+    if "modded" in games:
+        modded = games["modded"] if ASKS_FOR_THE_MODS in page else None
+        games = {key: value for key, value in games.items() if key != "modded"}
+        if modded:
+            games["modded"] = for_page({"games": modded}, page.replace(ASKS_FOR_THE_MODS, "") + ' "rival_mod"')["games"]
+        data = {**data, "games": games}
     if ".spending" in page and "spent_district" in games["fields"]:
         games = {**games, "spending": {"by": list(SPENDING_BY), "uses": list(SPENT_USES), "rows": spending(games)}}
         data = {**data, "games": games}
@@ -2561,6 +2593,27 @@ def split(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
     if not table or "same" in table:
         return data, None
     return {**data, "policy_tech": {**whole, "tables": {opens: table}, "rest": REST}}, whole
+
+
+#: The file beside the page that holds the games against AI mods, and what in
+#: a page's source says that it asks for them.
+MODS_FILE = "mods.json"
+ASKS_FOR_THE_MODS = "GAMES.modded"
+
+
+def set_apart(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
+    """The record with the games against AI mods taken out of it, and the file
+    beside the page that holds them, `None` with no such game.
+
+    ⭐ WHY (2026-12-24). They are read by a visitor who picks them, and would
+    have been 25 KB of the 258 every visitor of Unreviewed is sent, more each
+    day. The slot keeps the file's name (`rest`) and each level's `newest`
+    day, which says that newer games than those shown were played."""
+    games = (data or {}).get("games")
+    modded = games.get("modded") if isinstance(games, dict) else None
+    if not modded:
+        return data, None
+    return {**data, "games": {**games, "modded": {"rest": MODS_FILE, "newest": modded["newest"]}}}, packed({"games": modded}, page)["games"]
 
 
 def fill(page: str, data: dict | None) -> str | None:
@@ -2675,13 +2728,16 @@ def main(argv: list[str]) -> int:
                 pass
     else:
         raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
-    data, rest = split(packed(for_page(raw_data, text), text), text)
+    kept, modded = set_apart(for_page(raw_data, text), text)
+    data, rest = split(packed(kept, text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
     if rest is not None:
         (page.parent / REST).write_text(json.dumps(rest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    if modded is not None:
+        (page.parent / MODS_FILE).write_text(json.dumps(modded, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     page.write_text(filled, encoding="utf-8")
     if data is None:
         print(f"civs_page: no figures to write into {page}", file=sys.stderr)
