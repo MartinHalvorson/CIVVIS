@@ -598,7 +598,7 @@ and Science. The game's seed decides who has which, so opponents differ from gam
 and a loaded save goes on with the same ones. A closed victory is left out, Kongo is never
 sent for a religion, beside Firaxis' own players no rival plays for Religion, and a
 specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
-with Deity's bonuses on a Small Continents map at Online speed (150 maps, default
+with Deity's bonuses on a small map with continents, Online speed (150 maps, default
 genome with the live lists):
 
 | Every seat's goal | First win, median turn | Won by |
