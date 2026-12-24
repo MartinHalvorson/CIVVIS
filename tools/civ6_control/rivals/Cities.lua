@@ -513,6 +513,24 @@ local function laneProject(lane, job)
     if lane == "swing" and job == "CONGRESS" then return GameInfo.Projects.PROJECT_CARBON_RECAPTURE end
 end
 
+-- The cities at work on a Spaceport, a launch or a laser, while they are fed: ",65536,".
+-- `Focus.lua` has them favor Production. The simulator's players follow the same rule on
+-- their seat in Civ VI, `space-city-leans-on-production` (citizen_growth.rs).
+--   Base/Assets/UI/CitySupport.lua:486 (`GetFoodSurplus`)
+--   Base/Assets/UI/Panels/CityPanel.lua:447 (`IsFavoredYield`, the interface's name for it)
+local function spaceCities(player)
+    local list, port = ",", GameInfo.Districts.DISTRICT_SPACEPORT
+    for _, city in player:GetCities():Members() do
+        local now = city:GetBuildQueue():GetCurrentProductionTypeHash()
+        local project = now and GameInfo.Projects[now]
+        if project and project.SpaceRace or port and now == port.Hash then
+            local leans = read(city:GetCitizens(), "IsFavoredYield", false, GameInfo.Yields.YIELD_PRODUCTION.Index)
+            if read(city:GetGrowth(), "GetFoodSurplus", 0) >= (leans and 0 or 2) then list = list .. city:GetID() .. "," end
+        end
+    end
+    return list
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -572,4 +590,5 @@ local function directCities(id, lane, job, support)
         end
         if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
     end
+    return spaceCities(player)
 end

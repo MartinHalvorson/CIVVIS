@@ -129,6 +129,8 @@ local function city(id, spec)
             return false
         end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
+        GetGrowth = constant({GetFoodSurplus = constant(spec.food or 0)}),
+        GetCitizens = constant({IsFavoredYield = function(_, index) assert(index == 13) return spec.leans == true end}),
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
@@ -237,7 +239,7 @@ local function direct(cities, options)
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
     local run = assert(loadstring(text .. "return directCities"))
     setfenv(run, env)
-    run()(1, options.lane or "moonshot", options.job, options.support)
+    orders.space = run()(1, options.lane or "moonshot", options.job, options.support)
     return orders
 end
 local function gets(spec, options, want)
@@ -403,6 +405,21 @@ gets({can = {GROUND, TEMPLE}}, {job = "LASER", faith = FAITH}, GROUND)
 gets({now = ORBITAL, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = GROUND, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL}}, {job = "LAUNCH"}, nil)
+
+-- The cities at work on the space race, for the Production button: while they have two Food
+-- to spare, and once it is on for as long as nobody starves. Whatever the rival is up to.
+local function space(cities, want, options)
+    options = options or {job = "LAUNCH"}
+    options.count = 5
+    local got = direct(cities, options).space
+    assert(got == want, tostring(got) .. " instead of " .. tostring(want))
+end
+space({{now = "PROJECT_LAUNCH_EARTH_SATELLITE", food = 2}, {now = "DISTRICT_SPACEPORT", food = 9}, {now = ORBITAL, food = 3},
+    {now = "BUILDING_TEMPLE", food = 9}, {food = 9}}, ",1,2,3,")
+space({{now = "PROJECT_LAUNCH_MOON_LANDING", food = 1.9}, {now = "PROJECT_LAUNCH_MOON_LANDING", food = 0, leans = true},
+    {now = "PROJECT_LAUNCH_MOON_LANDING", food = -0.1, leans = true}}, ",2,")
+space({{now = "PROJECT_LAUNCH_EARTH_SATELLITE", food = 5}}, ",1,", {job = "TOUR", lane = "tourist", support = "GUARD"})
+space({{now = "PROJECT_LAUNCH_EARTH_SATELLITE", food = 5}}, nil, {eligible = false})
 
 -- The space race runs where it ends first: a spaceport costs 200 here, a launch 100.
 local PORT, EARTH, MOON = "DISTRICT_SPACEPORT", "PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING"

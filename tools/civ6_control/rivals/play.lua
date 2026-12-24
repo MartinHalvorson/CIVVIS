@@ -305,15 +305,21 @@ local function newCity(me)
     function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
     -- The yield buttons of the city panel. One pressed for nothing is a mistake too.
     local favored = {}
+    local function isFavored(_, index) return favored[byIndex("Yields", index, "IsYieldFavored").YieldType] == true end
+    -- A city at work on the space race has food to spare, or runs short of it, by turns.
+    city.GetGrowth = constant({GetFoodSurplus = function() return (turn + id) % 9 - 2 end})
     city.GetCitizens = constant({
-        IsYieldFavored = function(_, index)
-            return favored[byIndex("Yields", index, "IsYieldFavored").YieldType] == true
-        end,
+        IsYieldFavored = isFavored, IsFavoredYield = isFavored,
         SetFavoredYield = function(_, index, on)
             local name = byIndex("Yields", index, "SetFavoredYield").YieldType
             assert(type(on) == "boolean" and on ~= (favored[name] == true), "a yield button pressed for nothing")
             favored[name] = on
             count("focus")
+            -- Any other city is left alone from 20 Production on.
+            local project = tables.Projects.hashes[city.making]
+            if on and name == "YIELD_PRODUCTION" and project and project.SpaceRace and city:GetYield(index) >= 20 then
+                count("launch focus")
+            end
         end})
     function city.torn() return favored.YIELD_GOLD and favored.YIELD_PRODUCTION end
 

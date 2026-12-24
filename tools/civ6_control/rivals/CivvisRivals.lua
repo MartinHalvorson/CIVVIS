@@ -225,9 +225,9 @@ if civvisGame then
         if not govPending then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id)
         end
-        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
+        local space = order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
         order(player, turn, "favor yields", favorYields, player,
-            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed)
+            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed, space)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

@@ -88,6 +88,25 @@ h.info.GameSpeeds[1].CostMultiplier = 50
 want("Online, turn 44", 44, false, false)
 want("Online, turn 46", 46, true, false)
 
+-- The city at work on the space race, by the list the interface hands over: Production
+-- however much it makes, and not the Gold button. Without a list nothing changes.
+h = match()
+h.makes = 90
+h.p.cities[1].GetID = constant(65536)
+local list
+h.env.ExposedMembers.CivvisRivalsCities = function() return list end
+want("a strong city", 150, false, false)
+list = ",655360,165536,"
+want("other cities", 151, false, false)
+list = ",65536,"
+want("the launch city", 152, true, false)
+h.upkeep, h.balance = 90, 0
+want("and no money", 153, true, false)
+list = ","
+want("hungry, or done", 154, false, true)
+h.income, h.balance = 200, 400
+want("all is well", 155, false, false)
+
 -- Never for a person, a city-state or a seat that keeps the original AI.
 h = match()
 h.turn = 100
