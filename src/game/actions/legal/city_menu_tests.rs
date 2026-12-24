@@ -125,7 +125,7 @@ fn played_boards() -> Vec<Game> {
         .players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(BasicAi::new())
             } else {
                 let mut ai = AdvancedAi::new();
@@ -334,7 +334,7 @@ fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
         let majors: Vec<usize> = board
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         for pid in majors {

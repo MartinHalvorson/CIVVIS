@@ -14,9 +14,7 @@ impl Campaign {
         let rival = &g.players[owner];
         if owner == pid
             || !rival.alive
-            || rival.is_minor
-            || rival.is_barbarian
-            || rival.is_free_city
+            || !rival.is_major()
             || g.same_team(pid, owner)
             || g.is_at_war(pid, owner)
             || g.civ_follows_religion(owner, faith)

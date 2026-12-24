@@ -79,7 +79,7 @@ impl AdvancedAi {
             return;
         }
         let us = &g.players[pid];
-        if !us.alive || us.is_minor || us.is_barbarian {
+        if !us.alive || !us.is_major() {
             return;
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
@@ -113,7 +113,7 @@ impl AdvancedAi {
     /// location of a civilization we have yet to meet.
     fn rivals_without_teams(g: &Game, pid: usize) -> Option<usize> {
         let mut rivals = 0;
-        for player in g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian) {
+        for player in g.players.iter().filter(|p| p.is_major()) {
             if g.same_team(pid, player.id) {
                 return None;
             }
@@ -182,7 +182,7 @@ impl AdvancedAi {
             .players
             .iter()
             .skip(pid + 1)
-            .filter(|p| !p.is_minor && !p.is_barbarian && !g.is_human_seat(p.id))
+            .filter(|p| p.is_major() && !g.is_human_seat(p.id))
             .count();
         // Last seat first. A game that starts with its World Congress open is
         // decided there, so a third seat keeps an opponent from having the
@@ -368,7 +368,7 @@ impl AdvancedAi {
         for rival in g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
         {
             if follows(rival.id, ours) {
                 return false;

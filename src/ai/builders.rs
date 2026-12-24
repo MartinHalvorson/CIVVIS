@@ -125,7 +125,7 @@ impl BasicAi {
                 return false;
             };
             let p = &g.players[other];
-            p.alive && !p.is_minor && !p.is_barbarian
+            p.alive && p.is_major()
         });
         let unworked_strategic_need = cover == 0
             && !at_major_war

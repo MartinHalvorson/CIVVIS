@@ -860,9 +860,7 @@ impl AdvancedAi {
         let player = g.players.get(rival)?;
         if rival == pid
             || !player.alive
-            || player.is_minor
-            || player.is_barbarian
-            || player.is_free_city
+            || !player.is_major()
             || !g.has_met(pid, rival)
             || !g.players[pid].explored.contains(&city.pos)
             || (!g.is_at_war(pid, rival) && !self.campaign_target_legal(g, pid, rival))
@@ -1264,7 +1262,7 @@ impl AdvancedAi {
     /// capture, the continuation and the peace. Exact no-op with the gene
     /// off.
     pub(crate) fn maintain_edge_unit_window(&mut self, g: &mut Game, pid: usize) {
-        if !self.edge_gene_on() || g.players[pid].is_minor || g.players[pid].is_barbarian {
+        if !self.edge_gene_on() || !g.players[pid].is_major() {
             return;
         }
         let mut window = self.edge_unit_window.take().unwrap_or_default();
@@ -1823,12 +1821,7 @@ impl AdvancedAi {
             return EDGE_FORCE_MAX;
         }
         let met = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.has_met(pid, player.id)
+            player.id != pid && player.alive && player.is_major() && g.has_met(pid, player.id)
         });
         if met {
             EDGE_RUSH_FIRST
@@ -1941,13 +1934,7 @@ impl AdvancedAi {
                     .and_then(|tile| tile.owner_city)
                     .and_then(|cid| g.cities.get(&cid))
                     .and_then(|city| g.players.get(city.owner))
-                    .is_some_and(|owner| {
-                        owner.id != pid
-                            && owner.alive
-                            && !owner.is_minor
-                            && !owner.is_barbarian
-                            && !owner.is_free_city
-                    })
+                    .is_some_and(|owner| owner.id != pid && owner.alive && owner.is_major())
         };
         let by_a_border: HashSet<Pos> = goals
             .iter()
@@ -2153,7 +2140,7 @@ impl AdvancedAi {
             None => g
                 .players
                 .get(other)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian),
+                .is_some_and(|player| player.alive && player.is_major()),
         }
     }
 
@@ -2294,8 +2281,7 @@ impl AdvancedAi {
             player.id != pid
                 && Some(player.id) != spared
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
+                && player.is_major()
                 && g.is_at_war(pid, player.id)
         });
         if at_war || self.threatened_city(g, pid).is_some() {
@@ -2771,8 +2757,7 @@ impl AdvancedAi {
                 player.id != pid
                     && player.id != soft.rival
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && g.is_at_war(pid, player.id)
             })
             .map(|player| player.civ.clone());

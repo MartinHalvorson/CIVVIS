@@ -228,7 +228,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if p.is_minor || p.is_barbarian {
+                    if !p.is_major() {
                         Box::new(BasicAi::new())
                     } else {
                         let mut ai = AdvancedAi::new();
@@ -240,7 +240,7 @@ fn main() {
             let seats: Vec<usize> = game
                 .players
                 .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.is_major())
                 .map(|p| p.id)
                 .collect();
             let table = civvis::strategies::table(seats.len(), game.seed);
@@ -277,7 +277,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if p.is_minor || p.is_barbarian {
+                    if !p.is_major() {
                         Box::new(AdvancedAi::new())
                     } else {
                         seat += 1;
@@ -290,7 +290,7 @@ fn main() {
         let majors: Vec<usize> = game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| p.id)
             .collect();
         game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));

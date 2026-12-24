@@ -96,9 +96,7 @@ impl Game {
         let witnesses: Vec<(usize, f64)> = self
             .players
             .iter()
-            .filter(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            .filter(|player| player.alive && player.is_major())
             .filter_map(|player| {
                 if Some(player.id) == suzerain {
                     Some((player.id, CITY_STATE_SUZERAIN_WAR_GRIEVANCES))
@@ -288,8 +286,7 @@ impl Game {
                                 .get(city.original_owner)
                                 .is_some_and(|founder| {
                                     founder.alive
-                                        && !founder.is_minor
-                                        && !founder.is_barbarian
+                                        && founder.is_major()
                                         && (self.are_friends(pid, founder.id)
                                             || self.are_allied(pid, founder.id))
                                 })
@@ -393,8 +390,7 @@ impl Game {
                 || partner == other
                 || partner >= self.players.len()
                 || !self.players[partner].alive
-                || self.players[partner].is_minor
-                || self.players[partner].is_barbarian
+                || !self.players[partner].is_major()
                 || !self.has_met(partner, other)
                 || self.is_at_war(partner, other)
                 || self.are_friends(partner, other)
@@ -663,10 +659,8 @@ impl Game {
             || other >= self.players.len()
             || !self.players[other].alive
             || !self.has_met(pid, other)
-            || self.players[other].is_minor
-            || self.players[other].is_barbarian
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+            || !self.players[other].is_major()
+            || !self.players[pid].is_major()
             || !give_gold.is_finite()
             || !request_gold.is_finite()
             || give_gold < 0.0
@@ -1018,10 +1012,7 @@ impl Game {
     /// A mirrored rival burns nothing on our board, so there the rivals' share
     /// is what the host's world total grew by without us.
     pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let majors = self
-            .players
-            .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian && !player.is_free_city);
+        let majors = self.players.iter().filter(|player| player.is_major());
         let (mut civilizations, mut emitted) = (0, 0.0);
         for player in majors {
             civilizations += 1;
@@ -1225,8 +1216,7 @@ impl Game {
                 && self.players[pid].secret_society == self.players[partner].secret_society;
             let common_enemy = self.players.iter().any(|other| {
                 other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
+                    && other.is_major()
                     && self.is_at_war(pid, other.id)
                     && self.is_at_war(partner, other.id)
             });
@@ -1271,7 +1261,7 @@ impl Game {
             }
         }
 
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let government_favor = self.players[pid]
@@ -1490,9 +1480,11 @@ impl Game {
             })
             .collect();
         for (former, holder, grievance) in cessions {
-            if self.players.get(former).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            }) {
+            if self
+                .players
+                .get(former)
+                .is_some_and(|player| player.alive && player.is_major())
+            {
                 self.add_grievances(former, holder, grievance);
             }
         }

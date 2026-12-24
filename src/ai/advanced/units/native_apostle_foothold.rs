@@ -152,9 +152,7 @@ impl AdvancedAi {
                 let rival = &g.players[city.owner];
                 if city.owner == pid
                     || !rival.alive
-                    || rival.is_minor
-                    || rival.is_barbarian
-                    || rival.is_free_city
+                    || !rival.is_major()
                     || g.same_team(pid, rival.id)
                     || g.is_at_war(pid, rival.id)
                     || g.observed_majority_religion.get(&rival.id)? == faith

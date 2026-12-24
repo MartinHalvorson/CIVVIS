@@ -991,7 +991,7 @@ fn blitz_frames_follow_major_city_state_barbarian_turn_order() {
         .iter()
         .map(|pid| {
             let player = &session.game.players[*pid];
-            if !player.is_minor && !player.is_barbarian {
+            if player.is_major() {
                 "major"
             } else if player.is_minor && !player.is_barbarian {
                 "city-state"
@@ -3023,7 +3023,7 @@ fn the_viewer_and_the_shim_agree_with_the_home_page_on_what_opens() {
 fn the_browser_build_prices_every_frame_for_the_shims_clock() {
     let router = include_str!("../wasm.rs");
     // The router prices with the stepper's own arithmetic, not a copy.
-    assert!(router.contains("seat_delay_ms(pace, majors, minors, p.is_minor || p.is_barbarian)"));
+    assert!(router.contains("seat_delay_ms(pace, majors, minors, !p.is_major())"));
     assert!(
         router.contains("== TurnStructure::Simultaneous"),
         "a simultaneous step is the whole round and spends the whole budget"
@@ -5588,7 +5588,7 @@ fn new_game_takes_a_difficulty_and_a_leader_and_refuses_nonsense() {
         .game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.civ.as_str())
         .collect();
     assert_eq!(majors.len(), 4);
@@ -6007,7 +6007,7 @@ fn leader_pool_defaults_to_civ6_and_normalizes_legacy_expanded_to_historical() {
         .game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .all(|player| CIV6_LEADER_POOL.contains(&player.civ.as_str())));
 }
 
@@ -13543,7 +13543,7 @@ fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_p
         .game
         .players
         .iter()
-        .filter(|seat| !seat.is_minor && !seat.is_barbarian && seat.alive)
+        .filter(|seat| seat.is_major() && seat.alive)
         .count();
     // On a map this small no road has a clock on it thirty turns in: at
     // today's science the race is more than the planner's ten thousand turns
@@ -13913,7 +13913,7 @@ fn spectator_view_rejects_non_major_and_unknown_players() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor || player.is_barbarian)
+        .find(|player| !player.is_major())
         .unwrap()
         .id;
 
@@ -15373,7 +15373,7 @@ fn a_played_table_keeps_the_house_fleet_and_the_flat_prior() {
     assert!(arena.spectate && arena.map_script.is_battlefield());
     let arena = Session::new(arena);
     for (seat, player) in arena.game.players.iter().enumerate() {
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             assert_eq!(arena.seated_strategy_name(seat), Some("advanced"));
         }
     }
@@ -18087,7 +18087,7 @@ fn the_strategy_panel_names_the_agent_the_site_seats() {
     params.spectate = true;
     let session = Session::new(params);
     for (seat, player) in session.game.players.iter().enumerate() {
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             let name = session.seated_strategy_name(seat).expect("a seated agent");
             let row = crate::strategies::find(name).expect("a roster row");
             assert!(matches!(
@@ -18115,7 +18115,7 @@ fn every_site_major_plays_the_site_deployment() {
     let game = Game::new_with(crate::game::GameOptions::new(3, 32, 20, 90_912, 25, 1));
     let mut site = Session::ai_fleet(&game);
     for (player, ai) in game.players.iter().zip(&site) {
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             assert!(
                 !ai.uses_player_observation(),
                 "a site major plans on the authoritative board"
@@ -18126,7 +18126,7 @@ fn every_site_major_plays_the_site_deployment() {
         .players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(BasicAi::new())
             } else {
                 let mut ai = AdvancedAi::new();
@@ -18891,7 +18891,7 @@ fn a_table_plays_fog_honest_until_the_route_says_otherwise() {
         .game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .count();
     assert!(session.fog_honest(), "a new world opens fog-honest");
     assert_eq!(

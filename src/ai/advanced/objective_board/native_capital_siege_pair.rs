@@ -60,9 +60,7 @@ impl AdvancedAi {
                 let owner = &g.players[unit.owner];
                 if unit.owner == pid
                     || !owner.alive
-                    || owner.is_minor
-                    || owner.is_barbarian
-                    || owner.is_free_city
+                    || !owner.is_major()
                     || !g.is_at_war(pid, unit.owner)
                     || unit.hp < MIN_HP
                     || spec.class != "military"

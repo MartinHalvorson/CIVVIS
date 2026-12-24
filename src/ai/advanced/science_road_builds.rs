@@ -284,11 +284,7 @@ impl AdvancedAi {
             return;
         }
         let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
         });
         let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
         let wants = self.science_road_build_shortfall(g, pid, |trigger| {

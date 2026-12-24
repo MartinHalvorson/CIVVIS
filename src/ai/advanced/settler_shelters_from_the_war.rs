@@ -74,7 +74,7 @@ impl AdvancedAi {
                 unit.owner != pid
                     && g.players
                         .get(unit.owner)
-                        .is_some_and(|owner| owner.alive && !owner.is_minor && !owner.is_barbarian)
+                        .is_some_and(|owner| owner.alive && owner.is_major())
                     && g.is_at_war(pid, unit.owner)
                     && g.rules.units[unit.kind].class == "military"
                     && g.rules.units[unit.kind].domain.as_deref() != Some("air")
@@ -204,7 +204,7 @@ impl AdvancedAi {
                 unit.owner != pid
                     && g.players
                         .get(unit.owner)
-                        .is_some_and(|owner| owner.alive && !owner.is_minor && !owner.is_barbarian)
+                        .is_some_and(|owner| owner.alive && owner.is_major())
                     && g.is_at_war(pid, unit.owner)
                     && g.rules.units[unit.kind].class == "military"
                     && g.rules.units[unit.kind].domain.as_deref() != Some("air")

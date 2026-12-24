@@ -6619,7 +6619,7 @@ impl Game {
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let mut city_ctx: Option<CityTileYieldContext> = None;
         let mut ys = Yields::default();
         let center_idx = self.map.tiles.index_of(city.pos);
@@ -7181,10 +7181,7 @@ impl Game {
             let Some(owner) = self.cities.owner_of(route.dest) else {
                 continue;
             };
-            if owner == city.owner
-                || self.players[owner].is_minor
-                || self.players[owner].is_barbarian
-            {
+            if owner == city.owner || !self.players[owner].is_major() {
                 continue;
             }
             if owner < 64 {
@@ -7882,7 +7879,7 @@ impl Game {
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let (civ_idx, uses_civ6) = if is_major || player.pantheon.is_some() {
             self.player_fast_yield_ctx(city.owner)
                 .map_or((None, false), |(_, _, c, _, _, u6)| (c, u6))

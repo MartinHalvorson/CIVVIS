@@ -322,8 +322,7 @@ impl AdvancedAi {
     fn raid_target_admissible(&self, g: &Game, pid: usize, target: usize) -> bool {
         let player = &g.players[target];
         if !player.alive
-            || player.is_minor
-            || player.is_barbarian
+            || !player.is_major()
             || !g.has_met(pid, target)
             || g.is_at_war(pid, target)
             || !self.campaign_target_legal(g, pid, target)
@@ -384,9 +383,10 @@ impl AdvancedAi {
             return None;
         }
         // One war at a time: a raid is an opening, not a second front.
-        if g.players.iter().any(|other| {
-            other.id != pid && !other.is_minor && !other.is_barbarian && g.is_at_war(pid, other.id)
-        }) {
+        if g.players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && g.is_at_war(pid, other.id))
+        {
             return None;
         }
         let strikers = self.raid_strikers(g, pid);
@@ -512,8 +512,7 @@ impl AdvancedAi {
         };
         g.players.iter().all(|other| {
             other.id == pid
-                || other.is_minor
-                || other.is_barbarian
+                || !other.is_major()
                 || other.id == raid.target
                 || !g.is_at_war(pid, other.id)
         })

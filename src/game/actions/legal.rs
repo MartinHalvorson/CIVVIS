@@ -1162,7 +1162,7 @@ impl Game {
             && self.blocked_production.is_empty()
             && self.host_buildable.is_empty();
         let tracing_policies = self.query_memo.policy_reads_on.get();
-        let minor_or_barb = p.is_minor || p.is_barbarian;
+        let minor_or_barb = !p.is_major();
         let uses_civ6 = !minor_or_barb && self.uses_civ6_content(pid);
         let has_no_settling = if !tracing_policies && !p.is_minor {
             (!p.policies.is_empty() || !p.attached_modifiers.is_empty())
@@ -2701,7 +2701,7 @@ impl Game {
         if families.has(ActionFamilies::EMPIRE) && !p.is_minor {
             self.push_empire_actions(pid, p, &mut acts);
         }
-        if families.has(ActionFamilies::DEALS) && !p.is_minor && !p.is_barbarian {
+        if families.has(ActionFamilies::DEALS) && p.is_major() {
             self.push_deal_actions(pid, &mut acts);
         }
         if families.has(ActionFamilies::DIPLOMACY) && !p.is_barbarian {
@@ -3404,11 +3404,7 @@ impl Game {
                 });
             }
         }
-        if !p.is_minor
-            && !p.is_barbarian
-            && p.pantheon.is_none()
-            && p.faith >= self.pantheon_faith_cost()
-        {
+        if p.is_major() && p.pantheon.is_none() && p.faith >= self.pantheon_faith_cost() {
             for b in self.rules.beliefs.pantheon.keys() {
                 if !self
                     .players
@@ -3689,11 +3685,7 @@ impl Game {
                         acts.push(Action::ProposeDefensivePact { player: o.id });
                     }
                     for target in self.players.iter().filter(|target| {
-                        target.id != pid
-                            && target.id != o.id
-                            && target.alive
-                            && !target.is_minor
-                            && !target.is_barbarian
+                        target.id != pid && target.id != o.id && target.alive && target.is_major()
                     }) {
                         if self.joint_war_available(pid, o.id, target.id) {
                             acts.push(Action::ProposeJointWar {
@@ -3876,8 +3868,7 @@ impl Game {
             .filter(|player| {
                 player.id != viewer
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     // There is nobody to negotiate with until the two
                     // civilizations have found each other.
                     && self.has_met(viewer, player.id)

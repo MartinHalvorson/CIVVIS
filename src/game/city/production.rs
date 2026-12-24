@@ -2043,7 +2043,7 @@ impl Game {
             return false;
         }
         let player = &self.players[pid];
-        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let minor_or_barb = !player.is_major();
         let fast_ctx = if bits_hint.is_none() || m.unique_to.is_some() {
             self.player_fast_prod_ctx(pid)
         } else {
@@ -2496,7 +2496,7 @@ impl Game {
                     return false;
                 }
             }
-            let minor_or_barb = player.is_minor || player.is_barbarian;
+            let minor_or_barb = !player.is_major();
             let resolve_repl = |u: Name| -> Name {
                 if minor_or_barb {
                     return u;
@@ -3222,7 +3222,7 @@ impl Game {
         {
             return false;
         }
-        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let minor_or_barb = !player.is_major();
         if minor_or_barb && player_society.is_none() {
             return true;
         }
@@ -3283,7 +3283,7 @@ impl Game {
         let Some(meta) = tables.district_meta(district) else {
             return false;
         };
-        let minor_or_barb = self.players[pid].is_minor || self.players[pid].is_barbarian;
+        let minor_or_barb = !self.players[pid].is_major();
         let prod_ctx = self.player_fast_prod_ctx(pid);
         if let Some(civ) = meta.unique_to {
             if minor_or_barb {
@@ -3519,7 +3519,7 @@ impl Game {
         // Great Person, loyalty, victory, and conversion projects are
         // major-civilization activity and are never a minor fallback.
         let player = &self.players[pid];
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return false;
         }
         let tables = ProductionRuleTables::get(&self.rules);
@@ -3623,8 +3623,7 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn can_produce_product(&self, pid: usize, cid: u32, city: &City, product: Name) -> bool {
-        if self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+        if !self.players[pid].is_major()
             || self
                 .rules
                 .resources
@@ -3850,7 +3849,7 @@ impl Game {
         // Combine spy capacity/queued count and empire-wide districts (for
         // `max_per_empire` districts like Government Plaza / Diplomatic
         // Quarter) into a single pass over the seat's cities.
-        let spy_cap = if !player.is_minor && !player.is_barbarian {
+        let spy_cap = if player.is_major() {
             self.spy_capacity(pid).max(0) as usize
         } else {
             0
@@ -4543,8 +4542,7 @@ impl Game {
                 }
             }
         }
-        let spy_existing = if !player.is_minor && !player.is_barbarian && self.spy_capacity(pid) > 0
-        {
+        let spy_existing = if player.is_major() && self.spy_capacity(pid) > 0 {
             self.spy_agents(pid)
         } else {
             0
@@ -5061,7 +5059,7 @@ impl Game {
         let names = ProductionNames::get();
         let tech_civic_bits = self.player_tech_civic_bits(pid);
         let player_civ = player.civ.as_str();
-        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let minor_or_barb = !player.is_major();
         let uses_civ6_cache: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
         let uses_civ6_flag = || -> bool {
             if let Some(v) = uses_civ6_cache.get() {
@@ -6981,7 +6979,7 @@ mod fast_menu_parity_tests {
             && g.victory_conditions.science
             && !(city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier));
         let mut replaced_districts = Vec::new();
-        if !g.players[pid].is_minor && !g.players[pid].is_barbarian {
+        if g.players[pid].is_major() {
             for candidate in g.rules.districts.values() {
                 if let Some(base) = candidate.replaces {
                     if candidate

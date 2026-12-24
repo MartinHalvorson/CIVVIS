@@ -401,7 +401,7 @@ impl Game {
                     .values()
                     .filter(|city| {
                         let owner = &self.players[city.owner];
-                        owner.alive && !owner.is_minor && !owner.is_barbarian
+                        owner.alive && owner.is_major()
                     })
                     .filter(|city| visible.contains(&city.pos))
                     .map(|city| (self.wdist(position, city.pos), city.pos));
@@ -413,7 +413,7 @@ impl Game {
                     .values()
                     .filter(|other| {
                         let owner = &self.players[other.owner];
-                        owner.alive && !owner.is_minor && !owner.is_barbarian
+                        owner.alive && owner.is_major()
                     })
                     .filter(|other| visible.contains(&other.pos))
                     .map(|other| (self.wdist(position, other.pos), other.pos));
@@ -446,7 +446,7 @@ impl Game {
                 .values()
                 .filter(|city| {
                     let owner = &self.players[city.owner];
-                    owner.alive && !owner.is_minor && !owner.is_barbarian
+                    owner.alive && owner.is_major()
                 })
                 .min_by_key(|city| (self.wdist(position, city.pos), city.id))
                 .map(|city| city.pos);
@@ -610,7 +610,7 @@ impl Game {
         let majors: Vec<&Player> = self
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_major())
             .collect();
         let field = &self.barbarian_spec().barb_field_techs;
         let online_turn = self.turn * 50 / self.game_speed.cost_percent().max(1);

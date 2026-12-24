@@ -469,12 +469,12 @@ impl Game {
     /// Barbarians and 38 of 45 on city-states.
     pub(in crate::game) fn flanking_support_unlocked(&self, owner: usize) -> bool {
         let has = |player: usize| self.tree_effect(player, "flanking_support") > 0.0;
-        if !self.players[owner].is_barbarian && !self.players[owner].is_minor {
+        if self.players[owner].is_major() {
             return has(owner);
         }
         let (mut known, mut with) = (0, 0);
         for major in &self.players {
-            if !major.is_minor && !major.is_barbarian && !major.civics.is_empty() {
+            if major.is_major() && !major.civics.is_empty() {
                 known += 1;
                 with += usize::from(has(major.id));
             }
@@ -2113,8 +2113,7 @@ impl Game {
             .iter()
             .filter(|player| {
                 player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && player.id != attacker
                     && !strike.victims.contains(&player.id)
             })

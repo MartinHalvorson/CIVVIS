@@ -407,7 +407,7 @@ fn barbarians_know_what_half_the_majors_know() {
 
     // Minor and barbarian seats are no part of the count.
     let outsiders: Vec<usize> = (0..game.players.len())
-        .filter(|pid| game.players[*pid].is_minor || game.players[*pid].is_barbarian)
+        .filter(|pid| !game.players[*pid].is_major())
         .collect();
     assert!(!outsiders.is_empty());
     game.players[0].techs.clear();

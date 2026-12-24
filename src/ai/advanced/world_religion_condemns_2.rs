@@ -64,7 +64,7 @@ impl AdvancedAi {
 
         for player in &g.players {
             let founder = player.id;
-            if founder == pid || !player.alive || player.is_minor || player.is_barbarian {
+            if founder == pid || !player.alive || !player.is_major() {
                 continue;
             }
             if !g.has_met(pid, founder) {
