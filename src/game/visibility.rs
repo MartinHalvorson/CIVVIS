@@ -3228,8 +3228,7 @@ impl Game {
     pub(super) fn may_be_a_suzerain(&self, pid: usize) -> bool {
         self.players.get(pid).is_some_and(|seat| {
             seat.alive
-                && !seat.is_minor
-                && !seat.is_barbarian
+                && seat.is_major()
                 && (seat.envoys.iter().any(|&(_, envoys)| envoys >= 3)
                     || seat
                         .governor_roster
