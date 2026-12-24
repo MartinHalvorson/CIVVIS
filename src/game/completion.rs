@@ -54,6 +54,9 @@ impl TrainingClass {
     }
 }
 
+/// `WONDER_FREE_TILES_UPON_COMPLETION`.
+const WONDER_FREE_TILES: usize = 2;
+
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
         &mut self,
@@ -431,6 +434,7 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 self.pay_for_a_trained_unit(pid, cid, item);
                 if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
@@ -469,6 +473,7 @@ impl Game {
                 if unit == "settler" && self.settler_consumes_population(pid, cid) {
                     self.cities.get_mut(&cid).unwrap().pop -= 1;
                 }
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 bump(&mut self.players[pid], &format!("trained:{unit}"));
                 if matches!(
                     self.rules.units[unit].class.as_str(),
@@ -715,10 +720,10 @@ impl Game {
                     || sinan_bomb
                     || self.leader_claims_land_around(pid, district)
                 {
-                    self.culture_bomb(cid, *pos);
+                    self.culture_bomb(cid, *pos, true);
                 }
                 if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
-                    self.culture_bomb(cid, *pos);
+                    self.culture_bomb(cid, *pos, true);
                 }
                 if spec
                     .effects
@@ -777,6 +782,9 @@ impl Game {
                 }
                 self.apply_wonder_completion_effects(pid, cid, wonder, *pos, &spec);
                 self.wonder_teaches_china(pid, wonder);
+                for _ in 0..WONDER_FREE_TILES {
+                    self.expand_borders(cid);
+                }
                 true
             }
             Item::Repair { repair, pos } => {

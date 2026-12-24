@@ -63,7 +63,7 @@ From the top:
   as well so the whole thing is really one logic timeline of making
   decisions in civ"): its cities at turn 50 and the best rival's, its
   science at turn 100 as a share of the best rival's, and the victory its
-  seat was set to aim for (`progress`). The page counts them itself, for
+  seat was set to aim for (`game_progress.figures`). The page counts them itself, for
   the level, switch and days its reader picks. A game's cities and faith (`civ6_ladder.founding_reading`)
   are in its runs' summaries (`founding_marks`) from 2026-11-24, and the
   games before that are in a snapshot, `data/research/game_marks.json`,
@@ -128,6 +128,7 @@ import ai_mods
 import culture_race
 import carried_over
 import elo_page
+import game_progress
 import getting_stronger
 import home_rankings as ranks
 import page_slot
@@ -290,7 +291,7 @@ def written_marks(data: dict) -> str:
 
 #: The victories a seat can be set to aim for (a run summary's
 #: `victory_target`), in Win Analytics' order, and as the game names them.
-TARGETS = research_page.VICTORIES
+TARGETS = game_progress.TARGETS
 TARGET_NAMES = ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]
 
 #: The victories a game can end in, ours or a rival's (a ledger row's
@@ -343,386 +344,7 @@ def _founded(turn) -> int:
     return turn if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0 else 0
 
 
-#: The counts of `civ6_ladder.raid_marks` that `progress` sums over a game's
-#: runs: the wars we opened, our pillages, the turns an army edge went unused
-#: at peace, and the unescorted civilians that passed our soldiers.
-RAID_COUNTS = ("declared", "pillages", "edge_turns", "soft")
-
-#: What our Production went to in turns 51 to 100, of `civ6_ladder`'s
-#: `PRODUCTION_KINDS`, and how many of the fifty turns a game must have on
-#: record to say.
-SPENT_USES = {"district": ("district",), "building": ("building",), "settler": ("settler",), "builder": ("builder",),
-              "military": ("army", "walls")}
-SPENT_TURNS = 45
-
-
-def _count(value) -> int:
-    """A count off a board, or -1 when the board does not hold one."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        return -1
-    return round(value)
-
-
-def _progress_told(summary: dict) -> tuple:
-    """What `progress` asks of a run's summary."""
-    opening = summary.get("build_order_reading") == research_page.ladder().BUILD_ORDER_READING
-    return (
-        summary.get("economy_marks"), summary.get("victory_target"),
-        summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
-        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
-        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
-        research_page.builds_named(summary.get("build_order")) if opening else None,
-        summary.get("space_person_marks"), summary.get("tech_marks"), summary.get("boosts"),
-        summary.get("reach_marks"), summary.get("raid_marks"), summary.get("production_spent"))
-
-
-def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | None = None) -> dict[str, dict]:
-    """How each game stood at two marks, and what it aimed for, off its
-    runs' summaries on the ledger branch (`civ6_ladder.economy_marks`, read
-    on the first board of the mark's turn, and `victory_target`):
-
-    - `cities50`, our cities at turn 50, and `rival_cities50`, the most any
-      rival we had met held then. At Deity the gap opens in the first fifty
-      turns (`civ6_ladder.ECONOMY_MARK_TURNS`).
-    - `science100`, our science a turn at turn 100 as a whole percent of the
-      best rival's.
-    - `science_ours100`, our own science a turn at turn 100, whole. It tells
-      a Deity win from a loss as well as the share does (on 397 Deity games
-      of 2026-11-28..12-07 both rank a win over a loss 71% of the time; for
-      the Science and Religious seats ours does better, 75% and 72%) with
-      less noise (a spread of 0.49 of its mean against the share's 0.60),
-      since the share also carries how strong the best rival happened to
-      be: a live screen reads a change in our play off it in about a third
-      fewer games.
-    - `cities100`, our cities at turn 100; `campuses100`, the whole percent
-      of them with a Campus; and `population100`, their citizens. With
-      `science_ours100` they say what our science is made of. On 502 Deity
-      games aimed at Science (2026-11-10..12-07), at the same number of
-      cities, a Campus in three-quarters of them or more went with about 1.7
-      times the science of one in fewer than half (7-8 cities: 89 against
-      53), and our science rose about in step with our cities.
-    - `districts100`, the districts our cities had finished at turn 100,
-      City Centers and wonders not counted. On 1,014 six-player Deity games
-      (2026-11-09..12-22, 144 won), with the cities, the week, the victories
-      allowed and the victory aimed for held the same, each further district
-      went with 1.17 times the odds of a win (z 5.6; 1.15 and 4.1 with the
-      citizens held too), and each further city with 1.18 (z 2.5).
-    - `army50` and `army100`, our military strength at turns 50 and 100 as
-      a whole percent of the strongest met rival's (`economy_marks`'
-      `military` and `rival_military`, read from 2026-12-08 on). In 45 live
-      Deity games (2026-12-04..08) the rivals that declared war on us held a
-      median 2.6 times our army, and an Unfriendly rival weaker than us
-      declared within ten turns a third as often as one at least as strong;
-      at turn 50 ours was a median 28% of the strongest rival's.
-    - `victory`, the victory the seat was set to aim for, a place in
-      `TARGETS` counted from 1.
-    - `capped100` and `short100`, the whole percent of our cities at turn
-      100 whose growth the host slows for housing, and that have fewer
-      Amenities than they need (`housing_capped`, `amenity_short`, read from
-      2026-12-07 on: a game before that has neither).
-    - `statue_offered`, `statue_started` and `statue_built`, the turn the
-      Statue of Liberty (four Diplomatic Victory points) was first ours to
-      build, first in a queue of ours and first ours, 0 when the game's
-      readings never saw it (`civ6_ladder.diplo_wonder_marks`, the earliest
-      of its runs').
-    - `dvp_short`, the Diplomatic Victory points we stood short of twenty on
-      the game's last reading, 0 for a game we won with them
-      (`clock_margin`'s Diplomatic lane, off the last run that holds it).
-    - `faith50` and `faith100`, our Faith a turn at turns 50 and 100, whole
-      (`economy_marks`, read from 2026-12-07 on).
-    - `follow100` and `follow150`, the cities of every civilization that
-      follow our religion at turns 100 and 150 (`religion_marks.at`), 0
-      before we found one.
-    - `rel_progress`, the whole percent of the way to a Religious victory on
-      the game's last reading: each major's share of the cities we still
-      need there, ourselves included (`clock_margin`'s Religious lane, its
-      `progress`, off the last run that holds it).
-    - `mahabodhi_offered` and `mahabodhi_built`, the turn the Mahabodhi
-      Temple (two Apostles) was first ours to build and first ours, 0 when
-      the game's readings never saw it, as the Statue's.
-    - `spaceport`, the turn our first Spaceport stood, the earliest of the
-      game's runs (`civ6_ladder.launch_marks`), 0 when its readings never
-      saw one; `launches`, the stages of the space race done by the game's
-      end (Earth Satellite, Moon, Mars, Exoplanet: 0 to 4), the most any
-      run saw; and `space_lost`, the turn a rival won the game with a
-      Science victory, 0 when none did (the `outcome` of the last run that
-      ended in a victory: its `victory_type` and `won`). The Science seat
-      loses most often that way, so its turn is the clock our Spaceport
-      races. `space_won` is the turn we won with one, read the same way: a
-      launch is in time when its flight ends before a rival's.
-    - `exoplanet`, the turn our Exoplanet Expedition launched (the race's
-      last stage, `last_launch_turn` once all four are done), the earliest
-      of the game's runs, 0 when its readings never saw it. The Deity
-      Science seat's 14 Science victories from 2026-11-16 to 12-08 launched
-      at a median turn 178.5, and its 30 games lost to a rival's Science
-      victory after launching at 191, the rival winning a median five turns
-      later: the race is mostly lost by the launch, not in flight.
-    - `offworld`, the turn we first knew Offworld Mission, the technology
-      both laser stations need, the earliest of the game's runs, 0 when its
-      readings never saw it; `flight` and `rival_flight`, the fastest our
-      Exoplanet Expedition and any rival's flew (World Rankings' science
-      victory points a turn: 1 unaided, each laser station adds), the most
-      any run saw, 0 when none flew. All three are -1 for a game whose
-      summaries predate the reading (2026-12-08).
-    - `space_offered` and `space_ours`, the space race's Great People
-      (Robert Goddard, Wernher von Braun, Sergei Korolev, Stephanie Kwolek,
-      Carl Sagan) the game offered and the ones we took
-      (`civ6_ladder.space_person_marks`), and `space_share`, the median of
-      our points for the class when each came on offer, as a whole percent
-      of the cost, -1 when none was offered. Off the run that saw the most
-      of them offered; all three -1 for a game whose summaries predate the
-      reading (2026-12-09). At or above the cost when offered we took 7 of 7
-      in the games of 2026-12-05..08, under a quarter of it 9 of 62.
-    - `met50`, `seen100` and `public100`, the rivals we had met at turn 50
-      and, at turn 100, the cities of the rivals we had met that we had seen
-      and the cities the game's rankings give those rivals
-      (`civ6_ladder.reach_marks`, in the summaries from 2026-11-28 on); each
-      -1 where no summary of the game reads it, `public100` also where a
-      met rival's count could not be read. Over the six-player games of
-      2026-12-05..09 the games we won had seen 240 of 552 such cities, the
-      games we lost 384 of 1,155.
-    - `raid_wars`, `raid_pillages`, `edge_turns` and `soft_seen`, summed
-      over the game's runs (`civ6_ladder.raid_marks`, from 2026-12-09 on;
-      all -1 for a game no summary of which reads it): the wars we opened,
-      our pillages, the turns that opened at peace while a near neighbour
-      that was no friend fielded two-thirds of our military or less, and
-      the unescorted Settlers and Builders of a major at peace with us that
-      stood within two tiles of one of our soldiers by turn 100.
-    - `production100`, our Production a turn at turn 100, whole
-      (`economy_marks`); and `spent_district`, `spent_building`,
-      `spent_settler`, `spent_builder` and `spent_military` (soldiers,
-      ships and walls), the whole percent of our cities' Production of turns
-      51 to 100 that went to each (`civ6_ladder.production_spent`, summed
-      over the game's runs; what is left went to Traders, Scouts, Spies,
-      units of a religion and projects), -1 for a game with under
-      `SPENT_TURNS` of those turns on record. ⭐ WHY (2026-12-24): on 812
-      Deity games of the Science and Religious seats Production told a win
-      from a loss as well as our districts did and better than our cities or
-      science, and no chart showed it.
-    - `settler_army`, the Settlers the capital dropped unfinished for a
-      soldier or Walls in its build order (`settlers_for_army`), off the
-      game's first run's `build_order` read the way the reader reads now
-      (`build_order_reading`, from 2026-11-24 on); -1 when no summary holds
-      one (`game_rows` then asks the snapshot of the openings).
-    - `dvp150`, `rival_dvp150` and `favor150`, our Diplomatic Victory points
-      at turn 150, the most a met rival held, and our Diplomatic Favor a
-      turn, whole (`economy_marks`, read from 2026-12-09 on: a game before
-      that, or one that ended before turn 150, has -1).
-    - `techs100`, `rival_techs100`, `techs150` and `rival_techs150`, the
-      technologies we and the met rival with the most had finished on the
-      opening board of turns 100 and 150 (`civ6_ladder.tech_marks`, read
-      from 2026-11-25 on; -1 where no run reached the mark). ⭐ WHY
-      (2026-12-09): on 229 Deity games aimed at Science from 2026-11-25 to
-      12-09 we held a median 28 technologies at turn 100 against the best
-      rival's 42, and were level in none; our 28 is the same at every level
-      (Prince 28 against 29.5, Deity 28 against 42), so the gap is the
-      rivals' level, and the Science seat's race is lost there.
-    - `boosted100` and `inspired100`, the technologies we had boosted (a
-      Eureka) and the civics we had inspired by turn 100 (`boosts.at_t100`,
-      on record from November on; -1 where no run reached turn 100). ⭐ WHY
-      (2026-12-09): six-player Science seats from 2026-12-01 to 12-09 had a
-      median 9 to 11 boosted of 27 to 28 technologies at every level (Prince
-      11, Deity 9) and 5 inspired, and the gene `eureka-chasing-production`
-      left Deity's at 8.3 against 8.2 without it (88 and 74 games).
-    - `screen` and `arm`, the gene the live ladder screened in the game and
-      the arm it dealt the game, 1 for the gene on and 0 off
-      (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
-      continuation inherits its game's arm, so the first run that names a
-      screen leads; an unscreened game reads "" and -1.
-    - `rival_mods`, there only for a game whose rivals played an AI mod: the
-      names of every mod in it (`summary["rival_mods"]`, T12's games).
-      `game_rows` keeps such a game apart.
-
-    A game's first run leads: a mark comes from the first of its runs whose
-    summary holds it (a run reloaded from a save holds only the marks it
-    played through). ⚠ To 2026-12-24 the technologies and the boosts were
-    read off a run's first board at the mark's turn OR LATER, so where the
-    runs before a reload left no summary its reading may be of turn 187 and is
-    not taken: 111 games, 78 of them read past the mark, our technologies at
-    turn 100 a mean 43 where games like them had 26. A figure no summary holds
-    is -1, a target 0; a game
-    with no summary at all is not in the answer. `read` is what the runs say
-    (`_progress_told`) when it is not their summaries' word (`late_figures`)."""
-    if read is None:
-        read = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), _progress_told)
-    out: dict[str, dict] = {}
-    for key, game_tags, *_ in games:
-        if not any(tag in read for tag in game_tags):
-            continue
-        boards: dict[str, dict] = {}
-        target = None
-        statue: dict[str, int] | None = None
-        mahabodhi: dict[str, int] | None = None
-        short = -1
-        religious = -1
-        spaceport, launches, space_lost, space_won = -1, -1, 0, 0
-        exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
-        space_offered, space_ours, space_share = -1, -1, -1
-        found: dict[str, dict] = {}
-        raids: dict[str, int] | None = None
-        spent: dict[str, int] = {}
-        following: dict[str, int] = {}
-        screen, arm = "", -1
-        modded: set[str] = set()
-        builds = None
-        research: dict[str, dict] = {}
-        boosted: dict = {}
-        whole = True
-        for tag in game_tags:
-            (economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people,
-             techs, boosts, reach, raid, spending) = read.get(tag, (None,) * 17)
-            whole = whole and tag in read
-            if not whole:
-                techs = boosts = None
-            if not boosted and isinstance(boosts, dict) and isinstance(boosts.get("at_t100"), dict):
-                boosted = boosts["at_t100"]
-            if isinstance(techs, dict):
-                for mark, board in techs.items():
-                    if isinstance(board, dict) and _count(board.get("techs")) >= 0:
-                        research.setdefault(str(mark), board)
-            # ⭐ Scouting and raids (2026-12-09). What we had found is a
-            # mark's first reading; a raid count is the sum of the runs,
-            # each of which read only the turns it played.
-            for mark, board in (reach.get("at") or {}).items() if isinstance(reach, dict) else ():
-                if isinstance(board, dict):
-                    found.setdefault(str(mark), board)
-            if isinstance(raid, dict):
-                raids = raids or dict.fromkeys(RAID_COUNTS, 0)
-                for count in RAID_COUNTS:
-                    raids[count] += max(_count(raid.get(count)), 0)
-            later = spending.get("51") if isinstance(spending, dict) else None
-            if isinstance(later, dict):
-                for use, made in later.items():
-                    spent[use] = spent.get(use, 0) + max(_count(made), 0)
-            # ⭐ The space race's Great People (2026-12-09): the run that
-            # saw the most of them offered leads, as a reload holds only
-            # the turns it played through.
-            if isinstance(people, dict) and _count(people.get("offered")) > space_offered:
-                space_offered = _count(people.get("offered"))
-                space_ours = max(_count(people.get("ours")), 0)
-                space_share = _count(people.get("share"))
-            builds = builds or opening
-            modded.update(mods or ())
-            if isinstance(ended, dict) and ended.get("kind") == "victory":
-                technology = ended.get("victory_type") == "VICTORY_TECHNOLOGY"
-                space_lost = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is False else 0
-                space_won = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is True else 0
-            if isinstance(launch, dict):
-                built = launch.get("spaceport_turn")
-                if _count(built) > 0:
-                    spaceport = _count(built) if spaceport <= 0 else min(spaceport, _count(built))
-                elif spaceport < 0:
-                    spaceport = 0
-                launches = max(launches, _count(launch.get("launches_completed")))
-                flown = _count(launch.get("last_launch_turn")) if _count(launch.get("launches_completed")) == 4 else -1
-                exoplanet = flown if flown > 0 and (exoplanet <= 0 or flown < exoplanet) else max(exoplanet, 0)
-                # ⭐ The flight (2026-12-08): read only where the run's
-                # summary knows it, so an older run stays unread (-1).
-                if "offworld_turn" in launch:
-                    known = _count(launch.get("offworld_turn"))
-                    offworld = known if known > 0 and (offworld <= 0 or known < offworld) else max(offworld, 0)
-                if "flight_speed" in launch:
-                    flight = max(flight, _count(launch.get("flight_speed")), 0)
-                    rival_flight = max(rival_flight, _count(launch.get("rival_flight_speed")), 0)
-            if not screen and isinstance(gene, str) and gene and dealt in ("on", "off"):
-                screen, arm = gene, int(dealt == "on")
-            if isinstance(economy, dict):
-                for mark, board in economy.items():
-                    if isinstance(board, dict):
-                        boards.setdefault(str(mark), board)
-            target = target or (aim if aim in TARGETS else None)
-            if isinstance(wonders, dict):
-                statue = _earliest(statue, wonders.get("statue_of_liberty"), ("offered", "started", "built"))
-                mahabodhi = _earliest(mahabodhi, wonders.get("mahabodhi_temple"), ("offered", "built"))
-            lanes = ((clock or {}).get("lanes") or {}) if isinstance(clock, dict) else {}
-            diplomatic, race = lanes.get("diplomatic"), lanes.get("religious")
-            if isinstance(diplomatic, dict) and _count(diplomatic.get("points_short")) >= 0:
-                short = round(diplomatic["points_short"])
-            if isinstance(race, dict) and _count(race.get("progress")) >= 0:
-                religious = round(100 * race["progress"])
-            marks = (faith or {}).get("at") if isinstance(faith, dict) else None
-            for mark, board in (marks or {}).items():
-                if isinstance(board, dict) and _count(board.get("cities_following")) >= 0:
-                    following.setdefault(str(mark), round(board["cities_following"]))
-        at50, at100, at150 = boards.get("50") or {}, boards.get("100") or {}, boards.get("150") or {}
-        ours, best = _count(at100.get("science")), at100.get("rival_science")
-        share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
-        cities100 = _count(at100.get("cities"))
-
-        def of_cities(field: str) -> int:
-            held = _count(at100.get(field))
-            return round(100 * held / cities100) if held >= 0 and cities100 > 0 else -1
-
-        made = sum(amount for use, amount in spent.items() if use != "turns") if spent.get("turns", 0) >= SPENT_TURNS else 0
-
-        def army(board: dict) -> int:
-            mine, theirs = _count(board.get("military")), _count(board.get("rival_military"))
-            return round(100 * mine / theirs) if mine >= 0 and theirs > 0 else -1
-
-        out[key] = {
-            "cities50": _count(at50.get("cities")),
-            "rival_cities50": _count(at50.get("rival_cities")),
-            "science100": share,
-            "science_ours100": ours,
-            "cities100": cities100,
-            "campuses100": of_cities("campuses"),
-            "population100": _count(at100.get("population")),
-            "districts100": _count(at100.get("districts")),
-            "army50": army(at50),
-            "army100": army(at100),
-            "settler_army": settlers_for_army(builds),
-            "dvp150": _count(at150.get("dvp")),
-            "rival_dvp150": _count(at150.get("rival_dvp")),
-            "favor150": _count(at150.get("favor")),
-            "techs100": _count((research.get("100") or {}).get("techs")),
-            "rival_techs100": _count((research.get("100") or {}).get("rival_techs")),
-            "techs150": _count((research.get("150") or {}).get("techs")),
-            "rival_techs150": _count((research.get("150") or {}).get("rival_techs")),
-            "boosted100": _count(boosted.get("techs_boosted")),
-            "inspired100": _count(boosted.get("civics_inspired")),
-            "victory": TARGETS.index(target) + 1 if target else 0,
-            "capped100": of_cities("housing_capped"),
-            "short100": of_cities("amenity_short"),
-            "statue_offered": statue["offered"] if statue else -1,
-            "statue_started": statue["started"] if statue else -1,
-            "statue_built": statue["built"] if statue else -1,
-            "dvp_short": short,
-            "faith50": _count(at50.get("faith")),
-            "faith100": _count(at100.get("faith")),
-            "follow100": following.get("100", -1),
-            "follow150": following.get("150", -1),
-            "rel_progress": religious,
-            "spaceport": spaceport,
-            "launches": launches,
-            "space_lost": space_lost,
-            "space_won": space_won,
-            "exoplanet": exoplanet,
-            "offworld": offworld,
-            "flight": flight,
-            "rival_flight": rival_flight,
-            "space_offered": space_offered,
-            "space_ours": space_ours,
-            "space_share": space_share,
-            "met50": _count((found.get("50") or {}).get("rivals_met")),
-            "seen100": _count((found.get("100") or {}).get("rival_cities_seen")),
-            "public100": _count((found.get("100") or {}).get("rival_cities_public")),
-            "raid_wars": raids["declared"] if raids else -1,
-            "raid_pillages": raids["pillages"] if raids else -1,
-            "production100": _count(at100.get("production")),
-            **{"spent_" + use: round(100 * sum(spent.get(kind, 0) for kind in kinds) / made) if made else -1
-               for use, kinds in SPENT_USES.items()},
-            "edge_turns": raids["edge_turns"] if raids else -1,
-            "soft_seen": raids["soft"] if raids else -1,
-            "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
-            "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
-            "screen": screen,
-            "arm": arm,
-            **({"rival_mods": sorted(modded)} if modded else {}),
-        }
-    return out
-
-
-#: The figures of `progress` whose readers were written after most of the
+#: The figures of `game_progress` whose readers were written after most of the
 #: games were played (2026-12-07 to 12-09, `reach_marks` 11-28). On
 #: 2026-12-24 the summaries held each for 75 to 312 of 1,785 finished Deity
 #: games, and the event logs for nearly all. `--late-marks` reads the logs
@@ -736,7 +358,7 @@ LATE_MARKS = pathlib.Path("data/research/late_marks.json")
 #: And those whose reader came on 2026-12-24 (`civ6_ladder.production_spent`),
 #: with our Production, which the summaries hold from November on.
 #: `--production` reads them into a snapshot of their own.
-SPENT_FIELDS = ("production100", *("spent_" + use for use in SPENT_USES))
+SPENT_FIELDS = ("production100", *("spent_" + use for use in game_progress.SPENT_USES))
 PRODUCTION = pathlib.Path("data/research/production_spent.json")
 #: Each command's fields, and whether a summary was written with their
 #: readers in place.
@@ -784,7 +406,8 @@ def late_figures(source: pathlib.Path, game: tuple, fields: tuple[str, ...] = LA
     if not all(marks.values()):
         return None
     said = research_page.summaries(source, list(tags), dict)
-    figures = progress(source, [game], {tag: _progress_told({**said.get(tag, {}), **marks[tag]}) for tag in tags})[key]
+    read = {tag: game_progress.told({**said.get(tag, {}), **marks[tag]}) for tag in tags}
+    figures = game_progress.figures(source, [game], read)[key]
     return [key, *(figures[field] for field in fields)]
 
 
@@ -809,64 +432,12 @@ def late_snapshot(source: pathlib.Path, snapshot: dict | None = None, command: s
         "about": "Finished games against Lv 4 to Lv 8 AI on the run ledger that were played before the run "
         "summaries carried these figures: a game is its key, then `fields` in order, -1 where the game has none. "
         "Read off the game's event logs by the readers of `tools/civ6_ladder.py`; what each field says is in "
-        f"`beta/civs_page.py`, `progress`. Filled by `beta/civs_page.py {command}`; read by Civ Analytics and "
+        f"`beta/game_progress.py`. Filled by `beta/civs_page.py {command}`; read by Civ Analytics and "
         "Unreviewed Gen AI Charts.",
         "taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
         "fields": list(fields),
         "games": [held[key] for key in sorted(held)],
     }
-
-
-def _earliest(held: dict[str, int] | None, seen, steps: tuple[str, ...]) -> dict[str, int]:
-    """A wonder's turns (`civ6_ladder.diplo_wonder_marks`) merged over a
-    game's runs: each step the earliest positive turn any run read, 0 for a
-    step no run saw."""
-    held = held or dict.fromkeys(steps, 0)
-    seen = seen if isinstance(seen, dict) else {}
-    for step in steps:
-        turn = _count(seen.get(step))
-        if turn > 0 and (held[step] == 0 or turn < held[step]):
-            held[step] = turn
-    return held
-
-
-#: The units a capital builds that are not soldiers (`settlers_for_army`).
-CIVILIANS = frozenset({"UNIT_SETTLER", "UNIT_BUILDER", "UNIT_TRADER", "UNIT_SCOUT", "UNIT_MISSIONARY",
-                       "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU", "UNIT_NATURALIST", "UNIT_ARCHAEOLOGIST"})
-
-
-def settlers_for_army(builds: list[str] | None) -> int:
-    """The Settlers the capital dropped unfinished for a soldier or Walls: a
-    Settler step marked dropped (`research_page.DROPPED`) whose next step
-    the capital finished is a unit that is not a civilian (`CIVILIANS`) or
-    `BUILDING_WALLS`, over the steps on record (`civ6_ladder`'s
-    `BUILD_ORDER_LIMIT`, ten: about the first thirty turns at Deity). -1
-    when no opening is on record.
-
-    ⭐ WHY (2026-12-08). A dropped Settler held the next city up a median
-    six turns (257 drops in 207 live Deity six-player games of 2026-12-04..
-    08, the next Settler finished a median 6 turns after the drop, quartiles
-    5 and 9), and seven in ten of those drops were for a Slinger, a Warrior,
-    an Archer or Walls. Over the whole Deity record as published on
-    2026-12-09 (2,102 games, every one read), two drops or more left a
-    seat about half a city fewer at turn 50 (Science 4.0 with none against
-    3.4, Culture 3.7 against 2.7), but only the Science seat with the
-    Diplomatic victory on won less for it: 21% with none (102 games), 17%
-    with one (242), 11% with two or more (71). The Religious and Domination
-    seats won as often either way. A first look at 207 games of
-    2026-12-04..08 had read 30% against 15%; the whole record keeps the
-    gap on the Science seat alone, and smaller."""
-    if not builds:
-        return -1
-    dropped = research_page.DROPPED
-    count = 0
-    for at, item in enumerate(builds):
-        if item != "UNIT_SETTLER" + dropped:
-            continue
-        done = next((later for later in builds[at + 1:] if not later.endswith(dropped)), None)
-        if done == "BUILDING_WALLS" or (done and done.startswith("UNIT_") and done not in CIVILIANS):
-            count += 1
-    return count
 
 
 def _held_openings(source: pathlib.Path) -> dict[str, list[str]]:
@@ -1593,7 +1164,7 @@ def game_rows(
     `names` counted from 1. `invaded` is the turn another civ first invaded
     us, 0 when none did, and -1 when no log or summary says (`held` and
     `invaded` are the snapshots, the summaries answering for the games they
-    do not hold). After them comes what `progress` read (`PROGRESS`: -1 for
+    do not hold). After them comes what `game_progress` read (`PROGRESS`: -1 for
     a figure no summary holds, 0 for no target), the targets being places
     in `targets` counted from 1, and the screened gene a place in `screens`
     counted from 1, 0 for a game no screen dealt an arm. `blocks` are the
@@ -1623,7 +1194,7 @@ def game_rows(
     opening_speeds = research_page.limits(source, opening_tags) if opening_tags else {}
     invaded = invaded or {}
     invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
-    marks = progress(source, games)
+    marks = game_progress.figures(source, games)
     for key, figures in (late or {}).items():
         if key in marks:
             marks[key].update(figures)
@@ -1672,7 +1243,7 @@ def game_rows(
             continue
         # A game from before the summaries carried its opening: the snapshot's.
         if reached.get("settler_army", -1) < 0 and key in opened:
-            reached = {**reached, "settler_army": settlers_for_army(opened[key])}
+            reached = {**reached, "settler_army": game_progress.settlers_for_army(opened[key])}
         tallied = finished_modded if mods else finished
         tallied[str(level)] = tallied.get(str(level), 0) + 1
         found = known.get(key)
@@ -1898,7 +1469,7 @@ def dealt(source: pathlib.Path, played: list[tuple], since: int, days: list[int]
             for block in dealt_blocks(games)]
 
 
-#: The fields `progress` adds to a row after the cities and the faith, each
+#: The fields `game_progress` adds to a row after the cities and the faith, each
 #: with what it reads when no summary holds it.
 PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
             ("capped100", -1), ("short100", -1),
@@ -2288,8 +1859,8 @@ def strength_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
     games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
     said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: (
         summary.get("rival_mods"), research_page.rate_table(summary), summary.get("victory_target"),
-        research_page.full_length((summary.get("speed"), summary.get("max_turns"))), _progress_told(summary)))
-    figures = progress(source, games, {tag: told[4] for tag, told in said.items()})
+        research_page.full_length((summary.get("speed"), summary.get("max_turns"))), game_progress.told(summary)))
+    figures = game_progress.figures(source, games, {tag: told[4] for tag, told in said.items()})
     civs = {ranks.game_key(row): row["civ"] for row in rows if row.get("civ")}
     ended = endings(rows)
     diplomatic = ENDINGS.index("VICTORY_DIPLOMATIC") + 1
@@ -2314,10 +1885,10 @@ def mod_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
     for row in rows:
         ended.setdefault(ranks.game_key(row), []).append(str(row.get("outcome")))
     said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: (
-        summary.get("rival_mods"), _progress_told(summary), research_page.rate_table(summary),
+        summary.get("rival_mods"), game_progress.told(summary), research_page.rate_table(summary),
         ((summary.get("economy_marks") or {}).get("100") or {}).get("rival_military")))
     invaded = summary_invasions(source, games)
-    figures = progress(source, games, {tag: told[1] for tag, told in said.items()})
+    figures = game_progress.figures(source, games, {tag: told[1] for tag, told in said.items()})
     out = []
     for key, tags, won, day, level in games:
         runs = [said[tag] for tag in tags if tag in said]
@@ -2331,7 +1902,7 @@ def mod_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
             "won": 100 * won, "eliminated": 100 * (not won and "defeat" in ended.get(key, [])),
             "invaded": 100 * (0 < invaded[key] <= 100) if key in invaded else None,
             "cities": known("rival_cities50"), "techs": known("rival_techs100"),
-            "army": next((_count(run[3]) for run in runs if _count(run[3]) > 0), None),
+            "army": next((army for army in (game_progress.count(run[3]) for run in runs) if army > 0), None),
         })
     return out
 
@@ -2458,13 +2029,13 @@ def rival_snapshot(source: pathlib.Path, snapshot: dict | None = None, read=riva
 
 
 def spending(games: dict) -> list[list]:
-    """What our Production went to (`SPENT_USES`) in the games won and lost,
+    """What our Production went to (`game_progress.SPENT_USES`) in the games won and lost,
     for a page that asks no more of a game than that: per level, victories
     allowed, victory aimed for and result, the games that say, and of each use
     the sum of its percents and of their squares, for the mean and its
     range. Five more figures a game were 16 KB of the page."""
     at = {field: place for place, field in enumerate(games["fields"])}
-    uses = [at["spent_" + use] for use in SPENT_USES]
+    uses = [at["spent_" + use] for use in game_progress.SPENT_USES]
     tally: dict[tuple, list[int]] = {}
     for row in games["rows"]:
         if row[uses[0]] < 0:
@@ -2520,7 +2091,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
             games["modded"] = for_page({"games": modded}, page.replace(ASKS_FOR_THE_MODS, "") + ' "rival_mod"')["games"]
         data = {**data, "games": games}
     if ".spending" in page and "spent_district" in games["fields"]:
-        games = {**games, "spending": {"by": list(SPENDING_BY), "uses": list(SPENT_USES), "rows": spending(games)}}
+        games = {**games, "spending": {"by": list(SPENDING_BY), "uses": list(game_progress.SPENT_USES), "rows": spending(games)}}
         data = {**data, "games": games}
     # The dealt blocks go only to a page that reads them (`GAMES.blocks`).
     if "blocks" in games and ".blocks" not in page:
