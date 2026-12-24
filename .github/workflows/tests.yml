@@ -350,9 +350,17 @@ jobs:
       # changed, on 2026-12-13 and 2026-12-14, and each left `main` red for
       # hours. Every pull request, a change to tooling too: the site's tests
       # import the page builders' helpers from `tools/` and read files there.
-      # A push is never held to it: `main`'s own run reports a red site and
-      # stops nothing.
+      #
+      # ★ ON A PULL REQUEST ONLY, WHERE `cargo-test` IS THE ONE NAME `main`
+      # REQUIRES. On a push nothing waits for that name: the run is red when any
+      # of its jobs is, and that is what is read (`red_on_main` in
+      # `tools/civvis_collab.py`). There this step was a runner held until the
+      # other jobs had run, and when runners are short they have not started:
+      # half an hour over 28 pushes on 2026-12-24, before a push without Rust
+      # could reach this line in its first minute. An hour later 100 of the
+      # 237 jobs in the queue were `main`'s.
       - name: Every other job of this gate passed
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

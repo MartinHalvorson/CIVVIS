@@ -1054,8 +1054,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         last = body[body.rindex("      - name: Every other job of this gate passed"):]
         self.assertIn("python3 tools/ci_gate.py", last)
         self.assertIn("GH_TOKEN: ${{ github.token }}", last)
-        # A conditional or tolerated verdict step is a gate that can be skipped.
-        self.assertNotIn("if:", last)
+        # A conditional or tolerated verdict step is a gate that can be
+        # skipped. The one condition is the event: on a push no check name is
+        # waited for, and the run's own verdict is every job's.
+        self.assertEqual(re.findall(r"(?m)^\s+if: .*$", last), ["        if: github.event_name == 'pull_request'"])
         self.assertNotIn("continue-on-error", last)
         self.assertNotIn("|| true", last)
         # Listing a run's jobs needs this, and the job sets its own
