@@ -30,8 +30,9 @@ use super::*;
 
 impl AdvancedAi {
     /// Whether this turn's Faith goes to the army first: the gene is on, the
-    /// seat plays for Domination on a Conquest or Recovery plan, and it is at
-    /// war with a living major.
+    /// seat plays for Domination, or for the tally a duel's Domination seat
+    /// turns to ([`Self::conquest_or_duel_tally_seat`]), on a Conquest or
+    /// Recovery plan, and it is at war with a living major.
     pub(super) fn war_faith_buys_the_army_now(
         &self,
         g: &Game,
@@ -39,7 +40,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         self.war_faith_buys_the_army
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.conquest_or_duel_tally_seat(g, pid)
             && matches!(
                 plan.strategy,
                 GrandStrategy::Conquest | GrandStrategy::Recovery

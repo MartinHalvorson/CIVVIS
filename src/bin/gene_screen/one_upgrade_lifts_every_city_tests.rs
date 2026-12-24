@@ -136,6 +136,7 @@ fn profile(recipe: &Recipe, seed: u64, journal_base: String) -> Profile {
         seat_pace: false,
         rival_victory_pace: None,
         rival_late_science: None,
+        rival_live_yields: false,
         rival_space_floor: None,
         rival_war_pace: recipe.rival_war_pace,
         rival_walls: None,

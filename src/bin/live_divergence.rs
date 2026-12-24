@@ -566,6 +566,9 @@ fn main() {
 
     let mut seat: Option<mirror::Seat> = None;
     let mut snapshot = Snapshot::default();
+    // Without them the board lacks what they left behind, Tesla's Production
+    // and reach or Einstein's Science, and the report blames the model for it.
+    let mut great_people = mirror::UsedGreatPeople::before(std::path::Path::new(&path), &raw);
     let mut pending: Option<(StateSnapshot, Snapshot)> = None;
     let mut pending_combats: Vec<LedgerCombat> = Vec::new();
     // `(turn, unit)` of every `strike` the mod emitted with the verb
@@ -627,6 +630,7 @@ fn main() {
                 }
             }
             Some("deal_closed") | Some("peace_response") => deal_events += 1,
+            Some("gp") => great_people.observe(line),
             Some("state") => {
                 let Ok(mut state) = mirror::state_from_json(line) else {
                     continue;
@@ -634,6 +638,7 @@ fn main() {
                 if let Some(seat) = seat.as_ref() {
                     state.seat = seat.clone();
                 }
+                great_people.record_on(&mut state);
                 report.frames += 1;
                 report.frame_turns.push(state.turn);
                 if let Some((prev, prev_snapshot)) = pending.take() {

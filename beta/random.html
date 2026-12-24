@@ -697,8 +697,13 @@
   .rnd-civs .car-value { color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
   .rnd-civs .car-row.is-better { --ink: #7fb8f5; }
   .rnd-civs .car-row.is-worse { --ink: #e8906a; }
+  .rnd-civs .win-row { padding: 5px 0; }
+  .rnd-civs .win-row .scr-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  @media (min-width: 521px) { .rnd-civs .win-row { grid-template-columns: minmax(190px, 340px) minmax(0, 1fr) 40px; } }
+  .rnd-civs .car-row .scr-track em.is-ring { box-sizing: border-box; top: 4px; width: 10px; height: 10px; margin-left: -5px; border: 2px solid var(--ring, #93a3b5); background: var(--panel); }
+  .rnd-civs .car-row .scr-track em.is-ring.is-clear { --ring: var(--gold); }
   @media (max-width: 520px) { .rnd-civs .car-row { grid-template-columns: minmax(0, 1fr) 48px; } .rnd-civs .car-row .scr-name { grid-column: 1 / -1; } .rnd-civs .car-row.is-head > span:first-child { display: none; } }
-  .rnd-civs .scr-luck, .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .rnd-civs .scr-few b { color: var(--text); font-weight: 600; }
   .rnd-civs .scr-all { display: none; margin: 10px 0 0; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1.2 var(--sans); cursor: pointer; }
   /* On a phone the newest six, and the rest at a press. */
@@ -1255,6 +1260,27 @@
             <div data-list></div>
           </section>
         </div>
+        <!-- What goes with winning (2026-12-23): Civ Analytics takes the
+             decisions of a game one at a time, a chart each, and none says
+             which lead is worth the most. Every lead a summary holds is cut
+             in two at one place and read the same way, so the rows can be
+             ranked. At Deity districts led in nearly every cut of the games
+             and still did at the same number of cities. -->
+        <section class="res-section" id="civ-wins" aria-labelledby="civ-wins-title">
+          <h3 class="rank-title" id="civ-wins-title">What goes with winning</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-wins-says"></b> The Science and Religious seats: how much more often the better half of the games won, lead by lead. Bar: 95% range. Ring: at the same number of cities.</p>
+          <div id="civ-wins-rows"></div>
+          <p class="civ-none" id="civ-wins-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A row cuts the games in two where that parts them most evenly, and is the win rate of the better half less that of the rest, in points. Games are set only against those begun the same week with the same victories on and the same one aimed for, and the differences are averaged by their games. A game that ended before the turn, or whose summary does not hold the figure, is not in the row.
+              The ring sets games only against those in the same band of cities at turn 100 as well (under 6, 6&#8211;7, 8&#8211;9, 10 or more). It is grey where it could be luck.
+              The answer names the first row and up to three more too close to tell from it, once the first stands clear of luck with every row compared at once; a ring is held to the same.
+              No game was dealt its lead, so this says what went with winning and not what made it: a game going well has more of everything, and a figure read later in the game knows more of how it ends. At Deity to December 23, 2026, districts came first or second in each seat, in the older and the newer half of the games, and with every victory on or some off. Days does not apply.
+            </p>
+          </details>
+        </section>
         <!-- The early gap, week by week. An agent added it on 2026-12-07 for
              the operator's chart loop (2026-12-06: "if you want to see some
              sort of information, make the chart! and make sure it gets
@@ -1493,7 +1519,7 @@
         </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
-          <p class="rank-sub" id="civ-screens-sub">What each gene changed, on less off, in live games dealt it at random. Bars are 95% ranges: blue is better for CIVVIS, orange worse, grey could be luck. Dashed: the gain sought.</p>
+          <p class="rank-sub" id="civ-screens-sub"><b class="civ-gap-says" id="civ-screens-says">Did any gene help?</b> What each changed, on less off, in live games dealt it at random. Bar: 95% range, blue better for CIVVIS, orange worse. Dashed: the gain sought.</p>
           <div id="civ-screens-grid"></div>
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
@@ -4109,6 +4135,131 @@
       );
     };
 
+    // ---- What goes with winning: each lead a game's summary holds, cut in
+    // two and read the same way, the one worth the most first. `read` turns
+    // a figure so that more is better; `say` words the better half's end;
+    // `one` is a name that goes and does, where the others go and do.
+    const LEADS = [
+      { name: "Science", short: "science", one: true, at: F("science100"), say: (v) => v + "% of the leader’s or more at turn 100" },
+      { name: "Districts", short: "districts", at: F("districts100"), say: (v) => v + " or more at turn 100" },
+      { name: "Citizens", short: "citizens", at: F("population100"), say: (v) => v + " or more at turn 100" },
+      { name: "Cities", short: "cities", at: F("cities100"), say: (v) => v + " or more at turn 100", ringless: true },
+      { name: "Techs", short: "techs", at: F("techs100"), say: (v) => v + " or more at turn 100" },
+      { name: "Eurekas", short: "Eurekas", at: F("boosted100"), say: (v) => v + " or more by turn 100" },
+      { name: "Campuses", short: "Campuses", at: F("campuses100"), say: (v) => "In " + v + "% of our cities or more at turn 100" },
+      { name: "No invasion", short: "no invasion", one: true, at: F("invaded"), read: (v) => Number(v === 0 || v >= 100), say: () => "None before turn 100" },
+      { name: "Early cities", short: "early cities", at: F("cities50"), say: (v) => v + " or more at turn 50" },
+      { name: "Second city", short: "an early second city", one: true, at: F("city2"), read: (v) => -(v || 999), say: (v) => "Founded by turn " + -v },
+      { name: "Third city", short: "an early third city", one: true, at: F("city3"), read: (v) => -(v || 999), say: (v) => "Founded by turn " + -v },
+    ];
+    // How much more often the games at `cut` or over won than the rest, in
+    // points: within each kind of game `keyOf` names, the kinds averaged by
+    // their games, with its 95% range. A kind's spread is taken off all its
+    // games together, one won and one lost added, as a kind where neither
+    // side won has no spread of its own. Null under ten games on a side.
+    const winsOver = (games, cut, keyOf) => {
+      const kinds = new Map();
+      for (const game of games) {
+        const kind = keyOf(game);
+        let sides = kinds.get(kind);
+        if (!sides) kinds.set(kind, sides = [0, 0, 0, 0]);
+        const side = game.v >= cut ? 2 : 0;
+        sides[side] += 1;
+        sides[side + 1] += game.r[WON];
+      }
+      let sum = 0, weight = 0, spread = 0, under = 0, over = 0;
+      for (const [less, lost, more, won] of kinds.values()) {
+        if (!more || !less) continue;
+        const w = more * less / (more + less), p = (won + lost + 1) / (more + less + 2);
+        sum += w * (won / more - lost / less);
+        weight += w;
+        spread += w * p * (1 - p);
+        under += less;
+        over += more;
+      }
+      if (under < FEW || over < FEW) return null;
+      const value = 100 * sum / weight, h = 196 * Math.sqrt(spread) / weight;
+      return { value, lo: value - h, hi: value + h, z: 1.96 * Math.abs(value) / h };
+    };
+    const leads = () => {
+      const host = document.getElementById("civ-wins-rows"), none = document.getElementById("civ-wins-none"), says = document.getElementById("civ-wins-says");
+      const lv = Number(pick.games), names = GAMES.targets || [];
+      const seats = ["Science", "Religious"].map((name) => names.indexOf(name) + 1).filter((at) => at > 0);
+      const alikeOf = (r) => sameWeek(r) + "/" + r[VICTORY];
+      const bandOf = (r) => CITY_BANDS.findIndex(([, lo, hi]) => r[CITIES100] >= lo && r[CITIES100] < hi);
+      const rows = GAMES.rows.filter((r) => r[LEVEL] === lv && seats.includes(r[VICTORY])).filter(allowed)
+        .map((r) => { const kind = alikeOf(r); return { r, kind, banded: CITIES100 >= 0 && r[CITIES100] >= 0 ? kind + "/" + bandOf(r) : "" }; });
+      const read = LEADS.map((lead) => {
+        const { at } = lead;
+        const games = at < 0 ? [] : rows.filter(({ r }) => r[at] >= 0).map((game) => ({ ...game, v: lead.read ? lead.read(game.r[at]) : game.r[at] }));
+        // Where to cut: the figure that leaves the two sides most even.
+        const figures = games.map((game) => game.v).sort((a, b) => a - b);
+        let cut = null, most = Infinity;
+        for (let i = 1; i < figures.length; i += 1) {
+          const uneven = Math.abs(figures.length / 2 - i);
+          if (figures[i] !== figures[i - 1] && uneven < most) [cut, most] = [figures[i], uneven];
+        }
+        const gap = cut === null ? null : winsOver(games, cut, (game) => game.kind);
+        const ring = !gap || lead.ringless ? null : winsOver(games.filter((game) => game.banded), cut, (game) => game.banded);
+        return { ...lead, cut, gap, ring, sides: [true, false].map((over) => games.filter((game) => game.v >= cut === over).map((game) => game.r)) };
+      }).filter((row) => row.gap).sort((a, b) => b.gap.value - a.gap.value);
+      host.hidden = !read.length;
+      none.hidden = !!read.length;
+      if (!read.length) {
+        host.replaceChildren();
+        says.textContent = "";
+        none.textContent = "Too few games here to set one half against the other.";
+        return;
+      }
+      const signed = (v) => { const n = Math.round(Math.abs(v)); return (n ? (v > 0 ? "+" : "−") : "") + n; };
+      const clear = (gap, among) => gap.value > 0 && gap.z > clearOf(among);
+      const rings = read.filter((row) => row.ring), held = rings.filter((row) => clear(row.ring, rings.length)).sort((a, b) => b.ring.value - a.ring.value);
+      const best = read[0], last = read[read.length - 1];
+      // The first and those its range does not tell from it.
+      const top = read.filter((row) => row.gap.value >= best.gap.lo && row.gap.lo > 0).slice(0, 4);
+      const several = (some) => some.length > 1 || !some[0].one;
+      const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+      says.textContent = !clear(best.gap, read.length) ? "No lead here clearly goes with more wins."
+        : capital(named(top.map((row) => row.short))) + (several(top) ? " go" : " goes") + " with the most wins, "
+          + [...new Set([signed(top[top.length - 1].gap.value), signed(best.gap.value)])].join(" to ") + " points."
+          + (held.length ? " At the same number of cities, " + named(held.slice(0, 3).map((row) => row.short)) + " still " + (several(held) ? "do." : "does.") : "")
+          + (top.includes(last) ? "" : " Least: " + last.short + ", " + signed(last.gap.value) + ".");
+      const drawn = read.flatMap(({ gap, ring }) => [gap.lo, gap.hi, ...(ring ? [ring.value] : [])]);
+      const low = Math.min(0, ...drawn) - 1.5, high = Math.max(10, ...drawn) + 1;
+      const at = (v) => (100 * (v - low) / (high - low)).toFixed(2) + "%";
+      const head = el("div", "car-row win-row is-head"), axis = el("div", "car-axis");
+      const unit = high - low > 60 ? 20 : 10;
+      for (let v = Math.ceil(low / unit) * unit; v <= high; v += unit) {
+        const mark = el("span", "", signed(v));
+        mark.style.setProperty("--at", at(v));
+        axis.append(mark);
+      }
+      head.append(el("span"), axis, el("span"));
+      const share = (rs) => pct(rs.reduce((n, r) => n + r[WON], 0) / rs.length) + " of " + fmt(rs.length);
+      const ranged = (gap) => signed(gap.value) + " (" + signed(gap.lo) + " to " + signed(gap.hi) + ")";
+      host.replaceChildren(head, ...read.map((row) => {
+        const { gap, ring } = row, line = el("div", "car-row win-row" + (gap.lo > 0 ? " is-better" : gap.hi < 0 ? " is-worse" : ""));
+        const name = el("div", "scr-name", row.name), track = el("div", "scr-track"), zero = el("i"), range = el("u"), dot = el("em");
+        name.append(el("small", "", row.say(row.cut)));
+        zero.style.left = at(0);
+        range.style.setProperty("--from", at(gap.lo));
+        range.style.setProperty("--wide", (100 * (gap.hi - gap.lo) / (high - low)).toFixed(2) + "%");
+        track.append(zero, range);
+        if (ring) {
+          const mark = el("em", "is-ring" + (ring.lo > 0 || ring.hi < 0 ? " is-clear" : ""));
+          mark.style.setProperty("--at", at(ring.value));
+          track.append(mark);
+        }
+        dot.style.setProperty("--at", at(gap.value));
+        track.append(dot);
+        tipped(track, signed(gap.value) + " points (" + signed(gap.lo) + " to " + signed(gap.hi) + ")",
+          row.name + ", " + row.say(row.cut).toLowerCase() + ": won " + share(row.sides[0]) + " games; the rest, " + share(row.sides[1]) + "."
+          + (ring ? " At the same number of cities " + ranged(ring) + "." : ""));
+        line.append(name, track, el("b", "car-value", signed(gap.value)));
+        return line;
+      }));
+    };
+
     // ---- How many districts win: the Science and Religious seats' win rate
     // by our cities at turn 100, apart for the games with fewer and with more
     // finished districts a city (`districts100`, every week pooled), and each
@@ -4228,7 +4379,15 @@
     // +0.5 (-10 to +11).
     const SEAT_GENES = [["religion-seat-", "Religious"], ["science-seat-", "Science"], ["culture-seat-", "Culture"],
       ["diplo-seat-", "Diplomatic"], ["domination-seat-", "Domination"], ["score-seat-", "Score"]];
+    // How many standard errors out one of `n` ranges must stand to be clear
+    // with all of them compared at once, a twentieth shared among them (the
+    // normal's quantile, Abramowitz and Stegun 26.2.23; civs.html has it too).
+    const clearOf = (n) => {
+      const t = Math.sqrt(-2 * Math.log(0.025 / n));
+      return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+    };
     const screens = () => {
+      answer("civ-screens-says", "");
       const grid = document.getElementById("civ-screens-grid");
       const none = document.getElementById("civ-screens-none");
       const figures = document.getElementById("civ-screens-figures");
@@ -4406,10 +4565,10 @@
       // each arm was drawn by itself and the reader took one from the other,
       // four of the six rows shown being screens of a few games.
       const FIGURES = [
-        { name: "Games won", key: "won", unit: " points", good: 1, step: 10, digits: 1, worth: WORTH, say: (f) => Math.round(f.value) + "% of " + fmt(f.n) },
-        { name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1, step: 10, digits: 1, say: (f) => Math.round(f.value) + "% of " + fmt(f.n) },
-        { name: "Cities at turn 50", key: "cities", unit: "", good: 1, step: 0.5, digits: 1, say: (f) => f.value.toFixed(1) + " over " + plural(f.n, "game", "games") },
-        { name: "Science at turn 100", key: "science", unit: " a turn", good: 1, step: 10, digits: 1, say: (f) => Math.round(f.value) + " over " + plural(f.n, "game", "games") },
+        { name: "Games won", key: "won", unit: " points", good: 1, step: 10, digits: 1, worth: WORTH, say: (f) => Math.round(f.value) + "% of " + fmt(f.n), did: ["won more", "won less"] },
+        { name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1, step: 10, digits: 1, say: (f) => Math.round(f.value) + "% of " + fmt(f.n), did: ["was invaded more", "was invaded less"] },
+        { name: "Cities at turn 50", key: "cities", unit: "", good: 1, step: 0.5, digits: 1, say: (f) => f.value.toFixed(1) + " over " + plural(f.n, "game", "games"), did: ["had more cities", "had fewer cities"] },
+        { name: "Science at turn 100", key: "science", unit: " a turn", good: 1, step: 10, digits: 1, say: (f) => Math.round(f.value) + " over " + plural(f.n, "game", "games"), did: ["had more science", "had less science"] },
       ];
       const signed = (v, digits) => { const s = Math.abs(v).toFixed(digits); return Number(s) === 0 ? s : (v > 0 ? "+" : "−") + s; };
       const read = (g) => g.seat || g;
@@ -4432,7 +4591,7 @@
         list.push(head);
       }
       let ranges = 0, clear = 0;
-      const older = [], NEWEST = 6;
+      const seen = [], older = [], NEWEST = 6;
       for (const [place, g] of told.entries()) {
         const r = read(g), line = row(false), name = el("div", "scr-name", g.name), said = verdict(r);
         name.append(el("small", /^won more|^invaded less/.test(said) ? "is-better" : /^won less|^invaded more/.test(said) ? "is-worse" : "", said),
@@ -4452,6 +4611,7 @@
             ranges += 1;
             const side = f.lo > 0 ? fig.good : f.hi < 0 ? -fig.good : 0;
             if (side) { clear += 1; cell.classList.add(side > 0 ? "is-better" : "is-worse"); }
+            seen.push({ gene: g.name, did: fig.did[f.value > 0 ? 0 : 1], z: 1.96 * Math.abs(f.value) / (f.hi - f.value) });
             const range = el("u"), dot = el("em");
             range.style.setProperty("--from", at(f.lo) + "%");
             range.style.setProperty("--wide", at(f.hi) - at(f.lo) + "%");
@@ -4476,9 +4636,17 @@
         });
         list.push(all);
       }
+      // The answer. One range in twenty leaves zero by luck, so a gene is
+      // named only for one that would stand out were every range here luck
+      // (a twentieth shared among them all), and the rest are counted
+      // against what luck gives.
       if (ranges) {
-        list.push(el("p", "scr-luck", "Of the " + fmt(ranges) + " ranges drawn, " + fmt(clear) + (clear === 1 ? " leaves" : " leave") + " zero. With no gene doing anything, about "
-          + fmt(Math.max(1, Math.round(ranges / 20))) + " would."));
+        const out = clearOf(ranges), sure = seen.filter((one) => one.z > out).sort((a, b) => b.z - a.z);
+        const lucky = fmt(Math.max(1, Math.round(ranges / 20)));
+        const counts = fmt(clear) + " of " + fmt(ranges) + " ranges " + (clear === 1 ? "leaves" : "leave") + " zero, and luck alone gives about " + lucky + ".";
+        answer("civ-screens-says", (sure.length
+          ? "Beyond luck: " + sure.slice(0, 3).map((one) => one.gene + " " + one.did).join(", ") + (sure.length > 3 ? " and " + fmt(sure.length - 3) + " more" : "") + ". "
+          : "No gene has clearly helped or hurt. ") + counts.charAt(0).toUpperCase() + counts.slice(1));
       }
       if (thin.length) {
         const few = el("p", "scr-few");
@@ -4537,10 +4705,11 @@
       const aimed = targeted(c.victory, c.par);
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
       list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
-      // Only `#civ-victories` above depends on `pick.days`; the thirteen weekly
-      // and screen sections below ignore `days`, so skip rebuilding ~55 SVGs
+      // Only `#civ-victories` above depends on `pick.days`; the fourteen
+      // sections below ignore `days`, so skip rebuilding ~55 SVGs
       // when only the `Days` toggle changed.
       if (changedKey !== "days") {
+        leads();
         gap();
         statue();
         faith();

@@ -29,6 +29,17 @@
 //! head finishing this turn, or a soldier while a major is at war with us,
 //! keeps the queue. A head that is already a repair is left alone.
 //!
+//! **A ruined City Center goes before all of it.** A nuclear strike leaves a
+//! city at no health with its center pillaged, and it heals nothing until the
+//! center is repaired. In 17 of 28 long live games of December 2026 rivals
+//! ruined 80 of our cities, the host offered this repair on 392 city-turns at
+//! 27 Production, and not one was ordered, because the board never told us. It
+//! outranks every other repair, one under way included, displaces a soldier
+//! even in a war, and does not wait for the ground around it to clear. The
+//! siege pass that hands a damaged city's queue to a defender leaves it alone,
+//! and the strategic scorer prices it above anything else on the menu: both
+//! took the queue back on replays of those turns.
+//!
 //! A war hold normally prevents repairs. A healthy rear city can restore
 //! its Campus or Industrial Zone if the host quotes at most two turns.
 //! Consider only idle cities, then check what the governor actually wants.
@@ -79,27 +90,40 @@ impl AdvancedAi {
         })
     }
 
+    /// Whether `item` is the repair of `cid`'s own City Center.
+    pub(super) fn repairs_the_city_center(g: &Game, cid: u32, item: &Item) -> bool {
+        matches!(item, Item::Repair { repair, pos }
+            if *repair == "district" && *pos == g.cities[&cid].pos)
+    }
+
     /// The repair `cid` should produce now. `None` with the gene off, with
     /// no repair on offer, when every site has a hostile soldier near it, or
-    /// when the head is already a repair.
+    /// when the head is already a repair (a ruined City Center's goes before
+    /// another).
     pub(super) fn pillaged_repair_item(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !self.pillaged_districts_repair_first {
             return None;
         }
-        let city = &g.cities[&cid];
-        if city.districts.is_empty() || matches!(city.queue.first(), Some(Item::Repair { .. })) {
+        let ruin = |item: &Item| Self::repairs_the_city_center(g, cid, item);
+        let head = g.cities[&cid].queue.first();
+        let repairing = matches!(head, Some(Item::Repair { .. }));
+        if head.is_some_and(ruin) {
             return None;
         }
         g.producible_repairs(pid, cid)
             .into_iter()
             .filter(|item| match item {
-                Item::Repair { pos, .. } => !Self::repair_site_threatened(g, pid, *pos),
+                // No soldier pillages a City Center: they take the city.
+                Item::Repair { pos, .. } => {
+                    ruin(item) || (!repairing && !Self::repair_site_threatened(g, pid, *pos))
+                }
                 _ => false,
             })
             .min_by(|left, right| {
                 let rank = |item: &Item| match item {
-                    Item::Repair { repair, .. } if *repair == "district" => 0,
-                    _ => 1,
+                    item if ruin(item) => 0,
+                    Item::Repair { repair, .. } if *repair == "district" => 1,
+                    _ => 2,
                 };
                 rank(left)
                     .cmp(&rank(right))
@@ -129,7 +153,15 @@ impl AdvancedAi {
             };
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
-                if !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war) {
+                // A ruined city has no health, heals nothing and falls to the
+                // first soldier: only a build that lands this turn goes first.
+                let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
+                    g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
+                        <= g.city_yields(cid).production
+                } else {
+                    !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
+                };
+                if keeps {
                     continue;
                 }
             }

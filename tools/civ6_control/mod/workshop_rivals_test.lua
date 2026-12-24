@@ -582,9 +582,9 @@ local function availableCapacity()
     local row = world("tourist")
     row.turn=140
     row:addCity(124)
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),CountOutgoingRoutes=constant(1)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),GetNumOutgoingRoutes=constant(1)})
     assert(not row:active(1,"TRADE"), "a trader is already being built")
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),CountOutgoingRoutes=constant(1)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),GetNumOutgoingRoutes=constant(1)})
     row:next()
     assert(row:active(1,"TRADE"))
     row.info.Units[4]={UnitType="UNIT_TRADER"}
@@ -615,7 +615,7 @@ local function spyMenus()
     row.p.met[3]=true
     row.players[3].stats.GetNumProjectsAdvanced=constant(1)
     row.p.GetSpyCapacity=constant(2)
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),CountOutgoingRoutes=constant(0)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),GetNumOutgoingRoutes=constant(0)})
     row.env.MilitaryFormationTypes={STANDARD_MILITARY_FORMATION=0}
     local first,second=row:addCity():GetBuildQueue(),row:addCity():GetBuildQueue()
     local checks,wrong=0,0
@@ -955,19 +955,6 @@ local function checkPhases()
 end
 checkPhases()
 
--- One session of the World Congress can be worth six points to a leader: save
--- favor to vote with from twelve of twenty on.
-do
-    local row=world("moonshot")
-    row.p.met[3]=true
-    row:addCity()
-    for points=11,12 do
-        row.players[3].stats.GetDiplomaticVictoryPoints=constant(points)
-        row:next()
-        assert(row:active(1,"DENY_VOTE")==(points==12))
-    end
-end
-
 -- Everybody turns on whoever is about to win: no new friendship from a third of
 -- the civilizations won over, war from half, by a seat that can carry it.
 local function checkRunaway()
@@ -1240,6 +1227,55 @@ local function reportUI(row)
     assert(controls.RivalsButton.parent)
     return buttons, controls, chart, ctx, events, lua
 end
+
+-- Read the same decision through the game condition and the open playbook.
+-- The report should explain the latest entry even when an older alert remains.
+local function checkWarnings()
+    local function known(row)
+        row.open=true
+        row.players[0].met[1]=true
+        local buttons,controls=reportUI(row)
+        return function(key,expected,phrase)
+            row:next()
+            assert(row:active(1,key)==expected,key)
+            buttons.RivalsButton()
+            assert(controls.Title.text=="Known empire 1")
+            assert((controls.Summary.text:find(phrase,1,true)~=nil)==expected,controls.Summary.text)
+            buttons.Close()
+        end
+    end
+
+    -- Save favor from twelve of twenty points on. The margin also holds
+    -- when a ruleset uses a different victory target.
+    for _,goal in ipairs({20,24}) do
+        local row=world("moonshot")
+        row.env.GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED=goal
+        row:load()
+        row:addCity()
+        row.p.met[3]=true
+        local check=known(row)
+        for _,gap in ipairs({9,8,4,9}) do
+            row.players[3].stats.GetDiplomaticVictoryPoints=constant(goal-gap)
+            check("DENY_VOTE",gap<=8,"within eight points")
+        end
+    end
+
+    -- The two cities can follow different religions. Neither outside
+    -- religion by itself has a sixth of this empire's twelve cities.
+    local row=world("holy")
+    row.info.Religions[3]={Pantheon=false}
+    row.faiths={{Religion=1,Founder=1},{Religion=2,Founder=3},{Religion=3,Founder=4}}
+    for _=1,12 do row:addCity() end
+    local check=known(row)
+    row.p.cities[1].GetReligion=constant({GetMajorityReligion=constant(2)})
+    local warning="one in six cities follows a rival religion"
+    check("DENY_FAITH",false,warning)
+    row.p.cities[2].GetReligion=constant({GetMajorityReligion=constant(3)})
+    check("DENY_FAITH",true,warning)
+    row.p.cities[1].GetReligion=constant({GetMajorityReligion=constant(1)})
+    check("DENY_FAITH",false,warning)
+end
+checkWarnings()
 
 local function screen()
     local row=world("tourist")

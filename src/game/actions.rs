@@ -969,7 +969,13 @@ impl Game {
             ch = mix(ch, c.loyalty.to_bits());
             ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
             ch = mix(ch, c.pillaged_buildings.len() as u64);
-            ch = mix(ch, u64::from(c.encampment_pillaged));
+            if !c.ruined.is_empty() {
+                ch = mix(ch, c.ruined.len() as u64);
+            }
+            ch = mix(
+                ch,
+                u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
+            );
             let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
                 let mut col = c.pos.0 + (c.pos.1 >> 1);
                 if col < 0 {
@@ -1195,7 +1201,13 @@ impl Game {
                 h = mix(h, c.buildings.len() as u64);
                 h = mix(h, c.districts.len() as u64);
                 h = mix(h, c.pillaged_buildings.len() as u64);
-                h = mix(h, u64::from(c.encampment_pillaged));
+                if !c.ruined.is_empty() {
+                    h = mix(h, c.ruined.len() as u64);
+                }
+                h = mix(
+                    h,
+                    u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
+                );
                 h = mix(h, c.pressure.len() as u64);
                 for (rel, &val) in &c.pressure {
                     h = mix(h, rel.len() as u64);
@@ -1338,6 +1350,7 @@ impl Game {
             | Action::PerformConcert { unit }
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
+            | Action::ClearContamination { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::AirStrike { unit, .. }
@@ -1446,6 +1459,7 @@ impl Game {
             Action::PerformConcert { unit } => self.do_perform_concert(pid, *unit),
             Action::Pillage { unit } => self.do_pillage(pid, *unit),
             Action::RepairImprovement { unit } => self.do_repair_improvement(pid, *unit),
+            Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
             Action::AirStrike { unit, target } => self
@@ -2433,6 +2447,7 @@ impl Game {
             products: Vec::new(),
             building_eras: BTreeMap::new(),
             pillaged_buildings: BTreeSet::new(),
+            ruined: BTreeSet::new(),
             atheist_pressure: starting_atheist_pressure(),
             districts: Districts::default(),
             wonders: BTreeMap::new(),
@@ -2449,6 +2464,7 @@ impl Game {
             encampment_extra_strikes_used: 0,
             encampment_last_attacked: 0,
             encampment_pillaged: false,
+            center_pillaged: false,
             defending_districts: Vec::new(),
             last_attacked: 0,
             pressure: BTreeMap::new(),
@@ -4161,6 +4177,35 @@ impl Game {
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
+        Ok(())
+    }
+
+    /// `UNITOPERATION_CLEAR_CONTAMINATION`: "Nuclear contamination can be
+    /// cleaned from affected tiles by Builder and Military Engineer units.
+    /// Cleaning a contaminated tile takes 1 build charge."
+    pub(crate) fn can_clear_contamination(&self, pid: usize, uid: u32) -> bool {
+        self.units.get(&uid).is_some_and(|unit| {
+            unit.owner == pid
+                && matches!(unit.kind.as_str(), "builder" | "military_engineer")
+                && unit.charges > 0
+                && unit.moves_left > 0.0
+                && self.fallout_at(unit.pos)
+        })
+    }
+
+    pub(super) fn do_clear_contamination(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        if !self.can_clear_contamination(pid, uid) {
+            return Err("unit cannot clear contamination here".into());
+        }
+        let position = self.units[&uid].pos;
+        self.map.tiles.get_mut(&position).unwrap().fallout_until = 0;
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.charges -= 1;
+        unit.moves_left = 0.0;
+        unit.acted = true;
+        if unit.charges <= 0 {
+            self.remove_unit(uid);
+        }
         Ok(())
     }
 

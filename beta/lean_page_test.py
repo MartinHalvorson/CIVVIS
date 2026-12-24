@@ -310,6 +310,53 @@ class TheChartFollowsALeanPageOnceASecond(unittest.TestCase):
         for why in ('""', '"full"', "undefined"):
             self.assertIn(self.painted(why, "false"), range(85, 101))
 
+    def test_the_worlds_own_turn_is_no_hand_on_the_camera(self):
+        """The page's own frame clock, for ten seconds of a world that turns by itself, then of
+        a flight, a throw and a spring back. The clock called every one of them a hand until 2026-12-23, so
+        the chart followed a turning world some twenty times a second, lean or not."""
+        source = text(ASSETS / "app.js")
+        constants = source[source.index("const MINI_TURNING_PAINT_MS = 100;"):
+                           source.index("function miniTurningPaintInterval()")]
+        def drawn(why: str) -> dict:
+            return node(
+                f"const window = {{CIVVIS_LEAN_FX: {why}}};\n" + """
+let clock = 1000, paints = 0, lastMiniDraw = 0, lastIdleDraw = 0, worldTurnsAlone = false, cameraMotionLast = 0;
+let cameraZoom = null, cameraFlight = null, touchGesture = null, dragState = null, dragOwesPaint = false;
+let gpuNeedsSettledPaint = false, cameraHandAt = -Infinity, turning = true, springs = false;
+const HAND_ON_CAMERA_MS = 150, state = {}, cam = {x: 0, y: 0}, performance = {now: () => 0};
+const still = () => ({vx: 0, vy: 0, vrot: 0, vtilt: 0, spin: null, skyPan: null, skyTurn: null});
+let cameraInertia = still();
+const stoppedCameraInertia = still, settleCameraBounce = () => springs, advanceWorldSpin = () => turning;
+const worldSpinStep = ms => ms, mobiusPanCut = () => {}, mapVeilPanBounds = () => null, clampCameraY = y => y;
+const requestAnimationFrame = () => {}, recordPerformanceFrame = () => {}, advanceCameraFollow = () => false;
+const spinRunning = () => turning, planetGpuCanAnimate = () => true, animationPaintInterval = () => 0;
+const planetEmpireLabelsSettling = () => false, planetSkyAnimating = () => false, flatSkyAnimating = () => false;
+const draw = () => {}, noteDrawCost = () => {}, drawPlanetGpuAnimationFrame = () => {};
+const anim = {moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [], blasts: []};
+function drawMini() { paints++; }
+""" + function("app.js", "leanEffects") + constants
+                + function("app.js", "miniTurningPaintInterval") + function("app.js", "paintMiniWithCamera")
+                + function("app.js", "advanceUserCameraMotion")
+                + source[source.index("function animTick(now) {"):source.index("\nrequestAnimationFrame(animTick);")] + """
+const tenSeconds = each => {
+  const from = paints;
+  for (let frame = 0; frame < 600; frame++) { each?.(); animTick(clock += 1000 / 60); }
+  return paints - from;
+};
+const alone = tenSeconds();
+// A flight that sets off from a world turning by itself.
+cameraFlight = {x: 1e9, y: 0, scale: 1}; const flown = tenSeconds(); cameraFlight = null;
+const thrown = tenSeconds(() => { cameraInertia.vx = 1; });
+cameraInertia = still(); springs = true; const sprung = tenSeconds(); springs = false;
+console.log(JSON.stringify({alone, thrown, sprung, flown, again: tenSeconds()}));
+""")
+        for why, turns in (('"measured"', range(9, 12)), ('""', range(80, 101))):
+            seen = drawn(why)
+            for moved in ("alone", "again"):
+                self.assertIn(seen[moved], turns, (why, seen))
+            for moved in ("thrown", "sprung", "flown"):
+                self.assertIn(seen[moved], range(195, 302), (why, seen))
+
 
 FLAG_STAND_INS = """
 const window = {CIVVIS_LEAN_FX: __WHY__};
@@ -402,6 +449,28 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
                 for got, wanted in zip(row[5:], [px - reach, py - reach, reach * 2, reach * 2], strict=True):
                     self.assertAlmostEqual(got, wanted, places=2)
             self.assertEqual([said["styles"], said["back"]], [["style of warrior", "style of warrior"], True])
+
+    def test_a_new_picture_brings_its_pixels_when_the_overlay_stamps_from_the_sheet(self):
+        steps = ("const read = []; const planetGpuOverlayState = {active: ACTIVE};"
+                 "const make = document.createElement; document.createElement = () => { const c = make(), g = c.context;"
+                 " g.getImageData = (x, y, w, h) => { read.push([g.label, x, y, w, h]); return {width: w, height: h}; }; return c; };"
+                 "drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2); drawPlanetUnitFlag(scout, 100, 50, 8, 1.2); drawPlanetUnitFlag(warrior, 101, 50, 8, 1.2);"
+                 "const sheet = unitFlagSheet, side = sheet.dirty[0].w;"
+                 "const first = {read: read.slice(), side, serial: sheet.serial, dirty: sheet.dirty.map(d => ({...d, pixels: d.pixels && d.pixels.width}))};"
+                 "for (let i = 0; i < 40; i++) { clock += 100; drawPlanetUnitFlag({...warrior, type: 'kind ' + i}, 0, 0, 8, 1.2); }"
+                 "console.log(JSON.stringify({...first, later: [sheet.serial, sheet.dirty.length, read.length], most: PICTURE_SHEET_DIRTY}));")
+        for why in ('""', '"memory"'):
+            said = self.flags(steps.replace("ACTIVE", "true"), why)
+            side = said["side"]
+            # Read off the canvas the processor painted, which is in memory, and never off the sheet.
+            self.assertEqual(said["read"], [["making", 0, 0, side, side]] * 2)
+            self.assertEqual(said["dirty"], [{"x": x, "y": 0, "w": side, "h": side, "pixels": side} for x in (0, side)])
+            self.assertEqual(said["serial"], 2)
+            # Past what the overlay takes one by one nothing more is read: the sheet goes whole.
+            self.assertEqual(said["later"], [42, said["most"] + 1, said["most"] + 1])
+            # With no overlay to stamp from the sheet, nothing is read at all.
+            said = self.flags(steps.replace("ACTIVE", "false"), why)
+            self.assertEqual([said["read"], [d["pixels"] for d in said["dirty"]], said["later"][2]], [[], [None, None], 0])
 
     def test_a_flag_seen_close_on_a_page_that_is_not_lean_is_painted(self):
         said = self.flags(

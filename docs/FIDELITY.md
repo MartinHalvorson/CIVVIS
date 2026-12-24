@@ -1094,6 +1094,74 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## A ruined City Center (2026-12-23)
+
+In 17 of the 28 logged games that passed turn 150, cities of ours went from full
+health to 0 of 200 between two turns, with no attack logged: 80 cities, the
+first at t140. No log names the weapon, but rivals' nuclear devices fit: a rival
+was at war with us on all 66 of those turns, and the ground stayed closed for as
+long as the fallout of a nuclear (10 turns) or thermonuclear (20) device lasts.
+On that turn, in all 80:
+
+- the City Center reads pillaged, and its walls are gone;
+- some or all of the city's buildings are pillaged (all of them in 32);
+- 70 cities lose population, the middle one about a third;
+- three in four of the districts beside the city are pillaged, half of those two
+  tiles out.
+
+After it the city heals nothing. **The City Center has to be repaired**, by
+ordering `DISTRICT_CITY_CENTER` again. The host lists it once the fallout is gone
+(9 turns after the strike in 10 cities, 19 in 11), at 27 Production on Online,
+which is the whole of `Districts.Cost` 54: nothing was ever paid towards it,
+where any other pillaged district has three quarters of its price in the bank.
+In 6,536 readings of a pillaged City Center building in a ruined city, the host
+never offered one: the center comes first.
+
+We were offered the repair on 392 city-turns and ordered it on none. Of the 80
+cities 44 were lost and 36 were still in ruins at the end. Three things stood in
+the way:
+
+| Where | What |
+|---|---|
+| `mirror/cities.rs` | The board keeps a City Center on the city and not on a tile, and dropped the row that says it is pillaged |
+| `Game::producible_repairs` | Looked at the city's districts only, so neither the center nor a building in it was ever offered |
+| `CivvisControlAgent.lua`, `buildParams` | Asked for a plot, and the City Center has none to give (`RequiresPlacement` is 0; `ZoneDistrict` in `ProductionPanel.lua` orders it by type alone) |
+
+**Conquest breaks center buildings too**, and those could not be repaired either,
+here or in the simulator. All 4 cities we took that kept a Monument, Granary or
+Water Mill had it pillaged. The host offered the repair on 180 of 182 readings,
+at a quarter of the price, and three Monuments stayed broken for 39, 50 and 64
+turns.
+
+**A ruined Palace or Wonder pays nothing.** A strike pillages both, which
+nothing else does. In 16 of 60 logged games a city of ours had one. The Palace
+stops giving its yields, 1 Housing and 2 Amenities, though the city is still the
+Capital. A Wonder's effects stop in its own city (Machu Picchu's Gold,
+Stonehenge's Faith, the Colosseum's Amenity) and across the empire: Favor from
+three city-states we led fell from 6 to 3 on the turn Országház was ruined.
+We went on counting them all. On 755 city-turns with such a ruin, the share of
+yields forecast exactly:
+
+| | Before | After |
+|---|---|---|
+| Gold | 19% | 54% |
+| Culture | 18% | 53% |
+| Faith | 56% | 89% |
+| Science | 32% | 60% |
+| Production | 33% | 54% |
+| Food | 76% | 76% |
+| Loyalty | 88% | 87% |
+
+`City::ruined` holds them, apart from `pillaged_buildings`, whose readers look
+every name up among the ordinary buildings. The host does offer a ruined Wonder
+for repair, at its whole price with nothing in the bank (1,872 readings), and
+never a ruined Palace (643). The board does not offer the Wonder's repair yet.
+
+`City::center_pillaged` holds the ruin. Only the live board sets it so far: the
+simulator's own nuclear strike still leaves the City Center standing and the
+city's health as it was. Not known: what health a city has the turn its center
+is repaired, since none ever was.
+
 ## The strength a city fights with (2026-12-23)
 
 The district's `GetDefenseStrength` is what a city's banner prints, and what
@@ -1358,6 +1426,50 @@ of 2026-12-23, Russia under Peter:
   a part of three counted as three explains 5,154; rounding down, 1,786.
 
 Not modelled: the Blizzard rows of Gathering Storm.
+
+## Fallout on the live board (2026-12-23)
+
+The ground a nuclear strike hits stays contaminated for 10 turns, or 20 after a
+thermonuclear device (`WMDs.FalloutDuration`), and a unit that ends its turn
+there loses 50 (`PLOT_CONTAMINATION_DAMAGE_BASE`). The simulator and the
+planner's movement risk have both, but the live board never heard of any: the
+control mod exported nothing about it, and the import cleared the field.
+
+In the 17 logged games with strikes on our cities, 97 units of ours lost 50 in
+the zone and were gone the turn after: 39 Builders, 20 Traders, 38 others. In 51
+of them the last three readings are 100, 100, 50.
+
+The mod now sends `fo`, the turn a plot's fallout is gone, read from
+`GetFalloutTurnsRemaining` as `PlotToolTip.lua` does. That turn does not move
+from one export to the next, so a plot crosses once when it is hit and once when
+it is clean. It is read in sight only; fog keeps the last reading until its time
+is up. The board writes it to `Tile::fallout_until`.
+
+Knowing is not enough. The passes that price a route avoid contaminated ground,
+but a unit with no route to walk stayed on it: a Builder holding its decision
+because a raider might reach the next tile, a garrison at its post. The last
+step of the unit pass now walks whoever is left standing there to clean ground
+(`advanced/leave_the_fallout.rs`).
+
+The host applies no Production to anything on contaminated ground, so a ruined
+City Center cannot be repaired until its fallout is gone: in 80 logged strikes
+the repair was first on offer after nine turns, or 19 for the larger device, and
+32 cities fell before that. A Builder or Military Engineer cleans the tile it
+stands on for one build charge (`UNITOPERATION_CLEAR_CONTAMINATION`). The engine
+has the action, the mod sends it, and the nearest one goes to each contaminated
+City Center of ours (`advanced/clean_the_city_center.rs`). One that is trapped
+and would not survive the turn cleans the ground under it.
+
+Replayed on 47 logged turns with the fallout put on the board, units that end
+the turn in it with 50 health or less drop from 46 to 18, and Builders among them
+from 12 to none.
+
+Not covered: the battle plan fortifies soldiers to hold a city without asking
+whether they survive the turn, which is most of those 18. The host walks Traders
+along their routes by itself. Contaminated
+districts and worked tiles are not cleaned, only City Centers. The Civilopedia
+also says units that can clean take less damage; how much is unknown, and the
+Builders in the logs lost the full 50.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -1964,6 +2076,27 @@ from a unit ten or more points stronger and lost 0.08 units a blow; it now
 takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
+
+## Tourism of a civilization's own (2026-12-23)
+
+Three civilizations' Tourism rules were in the shipped database and not in the
+engine. `src/game/tourism/leaders.rs` has them.
+
+| Trait | Rule | What the logged games showed |
+| --- | --- | --- |
+| France, `TRAIT_WONDER_DOUBLETOURISM` | a Wonder of any era pays double | the Great Library, four eras old when it was finished, added 12: twice 2 + 4 |
+| Tokugawa, `TOKUGAWA_TOURISM_DISTRICTS` | with Flight, 1 from every district within 6 tiles of the Capital | the shortfall was exactly the number of such districts on 54 of 63 turns between Flight and Computers; the other nine were off by 1 to 8 |
+| Tokugawa, `TOKUGAWA_NEGATIVE_INTERNATIONAL_TOURISM` | 25 less over a Trade Route, which cancels the ordinary 25 | from the database; no logged game separates it |
+| Canada, `TRAIT_TOURISM_INTO_FAVOR` | 1 Diplomatic Favor a turn for each whole 100 Tourism | the game lists it by name: exact on 51 of 51 turns with 100 Tourism or more, up to 7 for 727 |
+
+Tokugawa's districts are every one the host lists: City Centers, Wonders and
+pillaged districts pay like the rest. The host lists the site of a Wonder that
+was started and never finished as well, and the board does not keep those, so
+his Tourism still reads a few points low where he has some.
+
+Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
+the same again as Tourism from Castles on (seen in a logged game, from the turn
+the Wonder is placed), and Kristina's automatic themes.
 
 ## Measured: England, Workshop of the World (2026-12-23)
 
@@ -4083,7 +4216,9 @@ lowland bands the shipped `CoastalLowlands` table names for that level
 3M at RISE5 — the rows `apply_climate_phase` runs natively), a standing Flood
 Barrier excepted, without the damage, the population loss and the moments a
 native rise books, because the host booked those and the plot export shows
-their result; `players[0].co2_emissions` is `co2_ours`; the rest sits on
+their result (since 2026-12-23 the phase is one below the level, and CO2 is
+converted: "Favor lost to capitals and to carbon"); `players[0].co2_emissions`
+is `co2_ours`; the rest sits on
 `Game::observed_climate`, whose `co2_total` `Game::global_co2_emissions` now
 prefers — the board only ever summed our own seat's emissions, since no
 rival's cross. Who reads it: the Flood Barrier's price
@@ -4715,3 +4850,47 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   slots for art while there are any.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
+
+## Favor lost to capitals and to carbon (2026-12-23)
+
+The host prints where each turn's Favor comes from. Over 60 live games of
+2026-12-22 two of our three penalties were wrong. (The third, for Grievances,
+is right.)
+
+**Captured capitals.** `FAVOR_PER_OWNED_ORIGINAL_CAPITAL` (-5) is about
+civilizations. The penalty is there on all 103 logged turns holding a rival's
+capital and on none of the 149 holding only a city-state's; we charged both.
+
+**Carbon.** We charged for lifetime emissions, which only grow, so one coal
+plant led to the full 20 and stayed there. The host charges for the turn's:
+`floor((ours - all civilizations' / civilizations) / FAVOR_CO2_DIVISOR)`, at
+most 20, where a fallen civilization still counts in the divisor.
+
+| Emitted this turn, nobody else yet, 6 civilizations | Turns | Host charges | The rule |
+|---|---|---|---|
+| 6 | 9 | 1 | 1 |
+| 7 | 11 | 2 | 1 or 2 (the log rounds) |
+| 13 | 15 | 3 | 3 |
+| 14 | 4 | 4 | 3 or 4 |
+| 19, 20 | 25 | 5 | 5 |
+| 26, 27 | 5 | 7 | 7 |
+
+Where others emit too the log has only the world's total, and that includes
+emissions that are no living civilization's: 319 of 337 such turns are possible
+under the rule, and none can prove it. A divisor of the living civilizations
+fits 51 of the 69 rows above, and 2 or 4 in place of 3 at most 24.
+
+It is not small: the penalty cost 15 of the 60 games Favor, up to 620 of 786
+earned.
+
+**The climate on the live board.** The host's level counts climate points, and
+sea level rise N takes N + 1 of them, as `RandomEvents` says and our simulator
+had it. In 31 of 32 games the 1 m band first floods on the turn the level reads
+3, and the others are nearly as punctual. The import took the level for the
+rise, so the Flood Barrier's price and the worth of clean power ran one step
+ahead. It also put the host's CO2, which counts in points, on a board that
+counts in thousandths of one: 500 points of ours read as half a point, and the
+Carbon Recapture project's value saw a clean world.
+
+Still open: whether Carbon Recapture lowers the turn's penalty as well as the
+lifetime total. No logged game ran it.

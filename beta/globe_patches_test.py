@@ -265,11 +265,16 @@ let resizes=0, clip=null, transform=null;
 const sheet=(w=1,h=1)=>({get width(){return w}, set width(v){w=v; resizes++}, get height(){return h}, set height(v){h=v}});
 const gl={TEXTURE_CUBE_MAP_POSITIVE_X:20, UNPACK_SKIP_PIXELS:11, UNPACK_SKIP_ROWS:12,
   bindTexture(){}, pixelStorei(p,v){skip[p]=v}, texImage2D(){}, generateMipmap(){},
-  texSubImage2D(face,l,x,y,w,h,f,t,c){
-    assert.equal(c, map.patchCanvas);
+  texSubImage2D(face,l,x,y,...rest){
+    const c=rest.at(-1);
+    if (map.readOut) {                                // pixels bring their own size
+      assert.equal(rest.length, 3); assert.deepEqual([skip[11],skip[12]], [0,0]);
+      log.push({upload:true, face, x, y, w:c.width, h:c.height, sx:c.sx, sy:c.sy}); return;
+    }
+    assert.equal(c, map.patchCanvas); const [w,h]=rest;
     log.push({upload:true, face, x, y, w, h, sx:skip[11], sy:skip[12]});
   }};
-const context={clearRect(){log.push({clear:true})}, save(){}, restore(){clip=null}, beginPath(){},
+const context={clearRect(){log.push({clear:true})}, getImageData(sx,sy,width,height){ assert.ok(map.readOut); return {sx,sy,width,height}; }, save(){}, restore(){clip=null}, beginPath(){},
   setTransform(a,b,c,d,e,f){transform=[a,e,f]}, rect(x,y,w,h){clip=[x,y,w,h]}, clip(){clip.on=true}};
 const map={maxCube:SIZE, lines:1, faceCanvas:{}, patchCanvas:sheet(), faceContext:context, patchContext:context};
 // Nine cells of 40 x 60 on two faces, far enough apart to be nine patches.
@@ -314,6 +319,29 @@ assert.equal(resizes, 1);
 // The next turn uses the same canvas.
 world(3); planetGpuMapBakeLines(gl,map,frame);
 assert.equal(resizes, 1);
+// Safari is sent each patch's own pixels, and they land where the canvas's did.
+log.length=0; map.readOut=true; world(4); planetGpuMapBakeLines(gl,map,frame);
+assert.deepEqual(log.filter(o=>o.upload), ups);
+assert.ok(log.findLastIndex(o=>o.paint) < log.findIndex(o=>o.upload));
+""")
+
+    def test_only_safari_is_sent_pixels_read_out_of_the_canvas(self):
+        """Safari and every browser on an iPhone copy the whole canvas to hand WebGL a corner of it."""
+        self.check_js(between(APP, "function planetGpuMapHolds(made) {", "// Each axis's face") + """
+const contexts=[], leanEffects=()=>lean; let lean=false;
+const document={createElement:()=>({getContext:(kind,options)=>contexts.push(Boolean(options?.willReadFrequently))})};
+const kept=(vendor, soft)=>{
+  Object.defineProperty(globalThis, "navigator", {value:vendor===null ? undefined : {vendor}, configurable:true});
+  contexts.length=0; const map=planetGpuMapHolds({soft}); return [map.readOut, ...contexts];
+};
+// Whether patches are read out, and which canvases are kept in memory: faces, patches, marks.
+assert.deepEqual(kept("Apple Computer, Inc."), [true, false, false, true]);
+for (const vendor of ["Google Inc.", "", undefined, null]) assert.deepEqual(kept(vendor), [false, false, false, false]);
+// The globe without a graphics processor reads its canvases itself, from memory.
+assert.deepEqual(kept("Apple Computer, Inc.", {}), [false, true, true, true]);
+lean=true;
+assert.deepEqual(kept("Apple Computer, Inc."), [true, true, true, true]);
+assert.deepEqual(kept("Google Inc."), [false, true, true, true]);
 """)
 
     def test_mark_atlas_streams_without_full_atlas_canvas(self):
@@ -1097,7 +1125,7 @@ const unitIntelLayers = () => [];
 const routePreviewNow = () => null;
 const anim = { blasts: [] };
 state = { arena_flags: [] };
-const MAPW = 1000, MAPH = 700, DPR = 1.25;
+const MAPW = 1000, MAPH = 700, DPR = 1.25, PICTURE_SHEET_DIRTY = 32;
 let khrDone = false, linkChecks = 0, depthMaskCalls = 0, caughtUp = false, fences = 0;
 const draws = [], uploads = [], pixelStores = [], sent = [];
 const scratchCanvases = [];
@@ -1232,6 +1260,26 @@ assert.deepEqual(uploads.splice(0), [["sub", 32, 0, 32, 32]]);
 assert.equal(scratchCanvases[0].width, 1);
 assert.equal(scratchCanvases[0].height, 1);
 
+// 5. A square that brings its pixels is sent as it is, with nothing copied off the sheet for it.
+const next = (...rects) => {
+  unitSheet.serial++; unitSheet.dirty.push(...rects);
+  scratchCanvases[0].draws.length = 0;
+  assert.equal(planetGpuOverlayBegin(gpu), true);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+  planetGpuOverlayFlush();
+  assert.equal(unitSheet.dirty.length, 0);
+  return [uploads.splice(0), scratchCanvases[0].draws.length];
+};
+const square = (i, side = 32) => ({ x: 32 * i, y: 64, w: side, h: side }), pixels = side => ({ width: side, height: side });
+assert.deepEqual(next({ ...square(1), pixels: pixels(32) }), [[["sub", 32, 64, 32, 32]], 0]);
+assert.deepEqual(next({ ...square(1), pixels: pixels(32) }, square(2), { ...square(3), pixels: pixels(32) }),
+  [[["sub", 32, 64, 32, 32], ["sub", 64, 64, 32, 32], ["sub", 96, 64, 32, 32]], 1]);
+// Thirty-two of them go one by one; so do eight that have to be copied. More, and the sheet goes whole.
+const many = (n, brings) => Array.from({ length: n }, (_, i) => ({ ...square(i % 8), pixels: brings ? pixels(32) : null }));
+assert.deepEqual([next(...many(32, true))[0].length, next(...many(8, false))[0].length], [32, 8]);
+assert.deepEqual([next(...many(33, true)), next(...many(9, false)), next(...many(9, false), ...many(9, true))],
+  Array(3).fill([[["full", 512, 512]], 0]));
+
 // A unit that stands over another covers its bar too, and bars alone need no sheet of flags.
 sent.length = 0;
 assert.equal(planetGpuOverlayBegin(gpu), true);
@@ -1306,6 +1354,14 @@ assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 6], ["inst", 4, 1
 assert.deepEqual(sent[1].filter((_, i) => i % 11 === 8), [3, -3, 6, 2, -2, 4]);
 near(sent[1].filter((_, i) => i % 11 === 7), [.5, .5, .5, 1, 1, 1]);
 assert.ok(sent[1].filter((_, i) => i % 11 > 8).every(fade => fade === 1)); // and an outline does not fade
+// Which is so for the very same corner only: not its mirror, nor one a hair away.
+const near2 = [[-10.25, 3.1, 20.7, -4.2], [20.7, -4.2, 3.1, 20.7], [20.7, 3.1, 1, 1], [-4.2, 20.7, 2, 2], [20.7000001, -4.2, 3, 3], [20.7, -4.1999999, 4, 4], [4, 4, -10.25, 3.1], [1300.5, 700.25, 0, 5], [0, 5, 6, 0]];
+const goes = near2.map(([x, y]) => near2.some(([, , bx, by]) => bx === x && by === y));
+assert.equal(planetGpuOverlayBegin(gpu), true); assert.equal(planetGpuOverlayQueueEdges(new Map([[1, near2]]), [["#ffffff", 2, 1]]), true);
+const was = sent.splice(0), drew = draws.splice(0); planetGpuOverlayFlush();
+assert.deepEqual([...sent[0]].filter((_, i) => i % 11 === 8).map(width => width < 0), goes);
+assert.equal(goes.filter(Boolean).length, 4);
+sent.splice(0, sent.length, ...was); draws.splice(0, draws.length, ...drew);
 assert.deepEqual(uploads.splice(0), [["full", 512, 512]]);
 // A wonder painted on the page's own canvas is over all of this, so its outline has to go there too.
 assert.equal(planetGpuOverlayBegin(gpu), true);
@@ -1485,7 +1541,8 @@ lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
 
     def test_a_wonder_is_painted_once_and_stamped_on_every_frame_after(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
-        sheet = between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp(")
+        sheet = (between(setup, "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+                 between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp("))
         pictures = between(setup, "const WONDER_PICTURE_STEP", "// ---- Tile yields are stamped from a sheet")
         self.check_js("""
 const S = 36, DPR = 1.25, UNIT_FLAG_FULL_STEP = 1.118; let LITF = 1, active = true, mapLens = null, fine = 1;

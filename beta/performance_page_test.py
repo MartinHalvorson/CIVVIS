@@ -499,15 +499,17 @@ class TheHeadlessGame(unittest.TestCase):
             (source / performance_page.GAMES_PER_MINUTE).write_text(json.dumps({"runs": every_core}), encoding="utf-8")
         return source
 
-    def test_a_games_figure_is_its_record_among_the_runs(self):
-        runs = [self.timed("standard", "sequential", 21.0, 30.0), self.timed("standard", "sequential", 19.5, 31.0, taken="2026-12-11T01:00:00Z"),
+    def test_a_latency_is_its_games_newest_run_and_a_throughput_its_record(self):
+        # Three games timed again are no run of the twelve.
+        runs = [self.timed("standard", "sequential", 19.5, 31.0, taken="2026-12-11T01:00:00Z"), self.timed("standard", "sequential", 18.0, 32.0),
+                self.timed("standard", "sequential", 9.0, 9.5, taken="2026-12-12T01:00:00Z", games=[{"seed": seed} for seed in range(3)]),
                 self.timed("standard", "simultaneous", 8.0, 9.5), self.counted("duel", 600.0), self.counted("duel", 660.0)]
         with tempfile.TemporaryDirectory() as scratch:
             shown = performance_page.headless(self.book(scratch, runs))
         standard, duel = shown["rows"]
         self.assertEqual((standard["key"], standard["name"], standard["about"]), ("standard", "6P Continents", "the standard game"))
-        # The latency run whose fastest game took the fewest seconds, with
-        # what that game was and the middle game beside it.
+        # The newest run of all twelve, not the one with the luckiest game,
+        # with what its fastest was and the median beside it.
         self.assertEqual(standard["latency"]["sequential"], {
             "seconds": 19.5, "median": 31.0, "turn": 120, "victory": "science", "threads": 1, "games": 12, "turns": 190.4,
             "ms_per_turn": 130.2, "taken": "2026-12-11", "build": "0d32f9725a", "machine": "Apple M5 Max, 18 cores", "quiesced": False})
@@ -523,11 +525,13 @@ class TheHeadlessGame(unittest.TestCase):
     def test_the_two_records_are_of_every_game_and_say_which_game(self):
         runs = [self.timed("standard", "sequential", 21.0, 30.0), self.timed("standard", "simultaneous", 8.0, 9.5),
                 self.timed("duel", "sequential", 2.5, 3.0), self.timed("duel", "simultaneous", 1.9, 2.4),
+                self.timed("duel", "simultaneous", 2.1, 2.2, taken="2026-12-11T05:00:00Z"),
                 self.counted("standard", 30.0), self.counted("duel", 660.0)]
         with tempfile.TemporaryDirectory() as scratch:
             shown = performance_page.headless(self.book(scratch, runs))
         quick, most = shown["latency"], shown["throughput"]
         self.assertEqual((quick["key"], quick["name"], quick["mode"], quick["seconds"]), ("duel", "2P Pangaea duel", "simultaneous", 1.9))
+        self.assertEqual(shown["rows"][1]["latency"]["simultaneous"]["seconds"], 2.1)
         self.assertEqual((most["key"], most["name"], most["games_per_second"]), ("duel", "2P Pangaea duel", 11.0))
 
     def test_the_standard_games_every_core_runs_are_the_games_per_minute_ledgers_too(self):
@@ -661,13 +665,13 @@ class TheHeadlessGame(unittest.TestCase):
                 self.assertGreater(row["latency"][mode]["seconds"], 0, (row["key"], mode))
                 self.assertGreaterEqual(row["latency"][mode]["median"], row["latency"][mode]["seconds"])
             self.assertGreater(row["throughput"]["games_per_second"], 0, row["key"])
-        self.assertEqual(shown["latency"]["seconds"], min(row["latency"][mode]["seconds"] for row in shown["rows"] for mode in performance_page.MODES))
+        self.assertEqual(shown["latency"]["seconds"], round(min(run["fastest_seconds"] for run in book["runs"] if run["kind"] == "latency"), 3))
         self.assertEqual(shown["throughput"]["games_per_second"], max(row["throughput"]["games_per_second"] for row in shown["rows"]))
         self.assertIn("docs/HEADLESS_BENCHMARK.md", book["about"])
         self.assertTrue((ROOT / "docs/HEADLESS_BENCHMARK.md").is_file())
         self.assertTrue((ROOT / "tools/headless_benchmark.py").is_file())
 
-    def test_the_first_timing_of_the_standard_game_stands_beside_its_record(self):
+    def test_the_first_timing_of_the_standard_game_stands_beside_its_newest(self):
         old, new = self.timed("standard", "sequential", 14.2, 28.106), self.timed("standard", "sequential", 2.0, 3.0, taken="2026-12-23T20:30:00Z", machine={"chip": "Apple M4 Max", "cores": 16})
         between = self.timed("standard", "sequential", 9.0, 15.0, taken="2026-12-15T05:00:00Z")
         with tempfile.TemporaryDirectory() as scratch:
@@ -675,9 +679,11 @@ class TheHeadlessGame(unittest.TestCase):
             self.assertEqual(first, {"median": 28.106, "taken": "2026-12-10", "machine": "Apple M5 Max, 18 cores", "times": "9.4x", "a_turn": ""})
             # The games are shorter now as well, so a turn's own gain is beside it.
             self.assertEqual(performance_page.headless(self.book(scratch, [old, {**new, "ms_per_turn": 18.0}]))["first"]["a_turn"], "7.2x")
-            # One day's runs, a later run that is no record and another game's
-            # say nothing of how far this one has come.
-            for runs in ([old], [old, {**new, "taken": old["taken"]}], [old, {**new, "fastest_seconds": 15.0}], [old, {**new, "setup": "duel"}], [old, {**new, "median_seconds": 29.0}]):
+            # A later run says it though its fastest game is no record. One
+            # day's runs, another game's and a slower one say nothing of how
+            # far this one has come.
+            self.assertEqual(performance_page.headless(self.book(scratch, [old, {**new, "fastest_seconds": 15.0}]))["first"]["times"], "9.4x")
+            for runs in ([old], [old, {**new, "taken": old["taken"]}], [old, {**new, "setup": "duel"}], [old, {**new, "median_seconds": 29.0}]):
                 self.assertNotIn("first", performance_page.headless(self.book(scratch, runs)))
 
     def test_a_latency_is_drawn_to_its_median_and_says_what_it_was_run_on(self):
@@ -738,6 +744,42 @@ class TheHeadlessGame(unittest.TestCase):
         self.assertIsNone(re.search(r"\d", text), re.findall(r".{0,20}\d.{0,20}", text)[:3])
         for unsafe in ("innerHTML", "insertAdjacentHTML", "outerHTML"):
             self.assertNotIn(unsafe, self.SCRIPT)
+
+
+class TheLine(unittest.TestCase):
+    def test_words_raised_off_their_point_have_a_stem_to_it_and_no_others_do(self):
+        """A stem stood over "Hyperscale" with nothing at its end: the words
+        were at their point and not raised."""
+        line = speedup_timeline.timeline(ROOT)
+        self.assertTrue(line and line.get("lanes"), "the committed readings have a line in rows")
+        # The two that share a row, set where they are neighbours and one is
+        # raised: a checkout without the history reads its dates otherwise
+        # and has them apart.
+        next(row for row in line["projected"] if row["key"] == "m5_max").update(at=0.72, side="above", far=False)
+        next(row for row in line["spans"] if row["key"] == "hyperscale").update(at=0.93, side="above", far=True)
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "page.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"timeline": line}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            # With words clear of those beside them, and wide enough to meet them.
+            # The widths are given: letters are not as wide on every computer.
+            for name, wide, raised in (("clear", 60, False), ("meeting", 360, True)):
+                opened(dev, page.as_uri(), 1280)
+                seen = json.loads(dev.evaluate("""JSON.stringify((() => { const entry = document.querySelector('[data-span="hyperscale"]'), word = entry.querySelector(".speed-name");
+                    word.style.cssText = "display: inline-block; overflow: hidden; width: %dpx"; dispatchEvent(new Event("resize"));
+                    const label = entry.querySelector(".speed-label").getBoundingClientRect(), at = entry.getBoundingClientRect(), stem = getComputedStyle(entry, "::before");
+                    const boxes = [...entry.closest(".speed-run").querySelectorAll(".speed-stop.is-above")].map((n) => [...n.querySelector(".speed-label").children].map((l) => l.getBoundingClientRect()).filter((b) => b.width));
+                    const own = boxes.find((b) => Math.abs(b[0].left - word.getBoundingClientRect().left) < 1);
+                    const met = boxes.filter((b) => b !== own).flat().some((b) => own.some((o) => o.left < b.right && b.left < o.right && o.top < b.bottom - 1 && b.top < o.bottom - 1));
+                    return { over: Math.round(at.top - label.bottom), stem: parseFloat(stem.height) || 0, met }; })())""" % wide))
+                self.assertFalse(seen["met"], name)
+                if raised:
+                    self.assertGreater(seen["over"], 40)
+                    # From just clear of the point's dot to just under the words.
+                    self.assertAlmostEqual(seen["stem"], seen["over"] - 11, delta=1)
+                else:
+                    self.assertLess(seen["over"], 14)
+                    self.assertEqual(seen["stem"], 0)
 
 
 class ThePath(unittest.TestCase):
