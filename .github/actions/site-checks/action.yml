@@ -25,11 +25,13 @@ inputs:
 runs:
   using: composite
   steps:
-    # The pages are made from the evidence archives, which the job's checkout
-    # left out while it was not yet known which job would need them.
-    - name: Bring the whole tree
+    # The pages are made from the self-play reports, which the job's checkout
+    # left out while it was not yet known which job would need them. Not from
+    # the compressed archives of docs/eval/: 557 MB on 2026-12-24, which none
+    # of the scripts opened when every file they opened was written down.
+    - name: Bring the reports the pages are made from
       shell: bash
-      run: git sparse-checkout disable
+      run: git sparse-checkout set --no-cone '/*' '!/docs/eval/**/*.xz' '!/docs/eval/**/*.gz'
     # A few of the tests below open a browser and play one self-contained
     # page through, minutes of this runner each. They ask whether the pull
     # request changes anything the page is made of and stand down when it

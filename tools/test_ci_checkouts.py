@@ -11,8 +11,8 @@ and a few of the self-play reports (`eval_manifest.py`, `genes.py check`), so
 they leave out the archives and the reports and bring back the ones they read
 (`tools/checkout_reports.py`). The site's pages are made from the archives. Of
 the two jobs that may test them (`published-build` and `cargo-test`), the one
-that does brings the rest of the tree when it knows
-(`.github/actions/site-checks`).
+that does brings the rest of the tree when it knows, all but the compressed
+archives of `docs/eval` (`.github/actions/site-checks`).
 
 The risk of a job whose tree is not the repository's is a file that is there
 for everybody and missing on the runner. So this holds, on anybody's machine:
@@ -86,10 +86,13 @@ class LeanCheckoutTests(unittest.TestCase):
                     with self.subTest(workflow=workflow, job=name):
                         self.assertNotEqual(sparse_patterns(job), PATTERNS)
 
-    def test_the_sites_checks_bring_the_whole_tree_before_anything_reads(self):
+    def test_the_sites_checks_bring_all_but_the_archives_before_anything_reads(self):
         checks = (ROOT / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
         steps = re.sub(r"(?m)^ *#.*\n", "", checks).split("  steps:\n", 1)[1].split("    - name: ")[1:]
-        self.assertEqual(steps[0], "Bring the whole tree\n      shell: bash\n      run: git sparse-checkout disable\n")
+        archives = [pattern for pattern in checkout_reports.LEFT_OUT if pattern.startswith(f"/{checkout_reports.ARCHIVES}/")]
+        self.assertEqual(len(archives), 2)
+        self.assertEqual(steps[0], "Bring the reports the pages are made from\n      shell: bash\n      run: git sparse-checkout set --no-cone '/*' "
+                         + " ".join(f"'!{pattern}'" for pattern in archives) + "\n")
 
     def test_the_two_that_read_some_reports_bring_them_before_anything_reads(self):
         for workflow, name in READS_SOME:
