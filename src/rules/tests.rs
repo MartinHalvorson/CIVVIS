@@ -465,13 +465,18 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
+    // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
     // 2026-12-24: fourteen unique units carry the part of their ability that is
     // only a number (experience, Flanking, a free promotion, pay for a kill).
     // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
     // hash.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:96ba902b58cf60d5"
+        "fnv1a64:fc28bdb0ebee6c26"
     );
 }
 

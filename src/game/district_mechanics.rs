@@ -1068,7 +1068,7 @@ fn district_completion_applies_government_envoy_and_culture_bomb_effects() {
 }
 
 #[test]
-fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
+fn a_gallic_campus_claims_no_land() {
     let mut game = Game::new_full(1, 20, 14, 5154, 100, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -1115,8 +1115,9 @@ fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
             pos: site,
         },
     ));
-    assert_eq!(game.map.tiles[&claim].owner_city, Some(city));
-    assert!(game.cities[&city].owned_tiles.contains(&claim));
+    // `GAUL_MINE_CULTURE_BOMB` is for Mines alone.
+    assert_eq!(game.map.tiles[&claim].owner_city, None);
+    assert!(!game.cities[&city].owned_tiles.contains(&claim));
 }
 
 #[test]
