@@ -1,0 +1,43 @@
+144 boards, 20 with different orders, 0 failed, 0 not repeatable
+t11-20261222T205532Z 24 
+  A only ['{"kind": "unit", "subject": 458755, "verb": "MOVE_TO", "x": 57, "y": 31}', '{"kind": "unit", "subject": 524290, "verb": "MOVE_TO", "x": 57, "y": 30}'] 
+  B only ['{"kind": "unit", "subject": 458755, "verb": "IMPROVE:IMPROVEMENT_FARM", "x": 56, "y": 29}', '{"kind": "unit", "subject": 458755, "verb": "MOVE_TO", "x": 56, "y": 29}', '{"kind": "unit", "subject": 524290, "verb": "MOVE_TO", "x": 58, "y": 31}']
+t11-20261222T205532Z 84 
+  A only ['{"kind": "unit", "subject": 2097167, "verb": "MOVE_TO", "x": 57, "y": 32}'] 
+  B only ['{"kind": "unit", "subject": 2097167, "verb": "IMPROVE:IMPROVEMENT_FARM", "x": 58, "y": 31}', '{"kind": "unit", "subject": 2097167, "verb": "MOVE_TO", "x": 58, "y": 31}']
+t11-20261222T205532Z 92 
+  A only ['{"kind": "unit", "subject": 2949127, "verb": "IMPROVE:IMPROVEMENT_FARM", "x": 60, "y": 29}'] 
+  B only ['{"kind": "unit", "subject": 2949127, "verb": "MOVE_TO", "x": 59, "y": 30}']
+t11-20261222T205532Z 104 
+  A only ['{"kind": "unit", "subject": 3080208, "verb": "MOVE_TO", "x": 57, "y": 28}'] 
+  B only ['{"kind": "unit", "subject": 3080208, "verb": "MOVE_TO", "x": 59, "y": 30}']
+t11-20261222T205532Z 112 
+  A only ['{"kind": "unit", "subject": 3014661, "verb": "MOVE_TO", "x": 53, "y": 35}', '{"kind": "unit", "subject": 3866648, "verb": "MOVE_TO", "x": 48, "y": 35}'] 
+  B only ['{"kind": "unit", "subject": 3014661, "verb": "IMPROVE:IMPROVEMENT_MINE", "x": 54, "y": 35}', '{"kind": "unit", "subject": 3866648, "verb": "MOVE_TO", "x": 52, "y": 35}']
+t12-20261222T132436Z 48 
+  A only ['{"kind": "unit", "subject": 1376266, "verb": "MOVE_TO", "x": 17, "y": 22}', '{"kind": "unit", "subject": 720904, "verb": "IMPROVE:IMPROVEMENT_FISHING_BOATS", "x": 20, "y": 16}', '{"kind": "unit", "subject": 983049, "verb": "MOVE_TO", "x": 19, "y": 24}'] 
+  B only ['{"kind": "unit", "subject": 1376266, "verb": "MOVE_TO", "x": 17, "y": 24}', '{"kind": "unit", "subject": 720904, "verb": "MOVE_TO", "x": 19, "y": 17}', '{"kind": "unit", "subject": 983049, "verb": "MOVE_TO", "x": 18, "y": 23}']
+t12-20261222T132436Z 52 
+  A only ['{"kind": "unit", "subject": 1376266, "verb": "MOVE_TO", "x": 21, "y": 21}', '{"kind": "unit", "subject": 983049, "verb": "MOVE_TO", "x": 19, "y": 22}'] 
+  B only ['{"kind": "unit", "subject": 1376266, "verb": "MOVE_TO", "x": 20, "y": 21}', '{"kind": "unit", "subject": 983049, "verb": "MOVE_TO", "x": 19, "y": 21}']
+t12-20261222T132436Z 56 
+  A only ['{"kind": "unit", "subject": 1376266, "verb": "MOVE_TO", "x": 23, "y": 20}', '{"kind": "unit", "subject": 1638413, "verb": "MOVE_TO", "x": 18, "y": 28}', '{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 19, "y": 24}', '{"kind": "unit", "subject": 983049, "verb": "MOVE_TO", "x": 21, "y": 22}'] 
+  B only ['{"kind": "unit", "subject": 1376266, "verb": "MOVE_TO", "x": 24, "y": 22}', '{"kind": "unit", "subject": 1638413, "verb": "MOVE_TO", "x": 19, "y": 26}', '{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 17, "y": 23}', '{"kind": "unit", "subject": 983049, "verb": "MOVE_TO", "x": 19, "y": 21}']
+t12-20261222T132436Z 64 
+  A only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 17, "y": 20}'] 
+  B only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 18, "y": 20}']
+t12-20261222T132436Z 68 
+  A only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 17, "y": 18}', '{"kind": "unit", "subject": 2359305, "verb": "MOVE_TO", "x": 17, "y": 23}'] 
+  B only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 19, "y": 19}', '{"kind": "unit", "subject": 2359305, "verb": "MOVE_TO", "x": 17, "y": 22}']
+t12-20261222T132436Z 72 
+  A only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 18, "y": 24}', '{"kind": "unit", "subject": 2359305, "verb": "MOVE_TO", "x": 20, "y": 24}'] 
+  B only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 18, "y": 22}', '{"kind": "unit", "subject": 2359305, "verb": "MOVE_TO", "x": 19, "y": 25}']
+t12-20261222T132436Z 76 
+  A only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 19, "y": 25}'] 
+  B only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 18, "y": 23}']
+t12-20261222T132436Z 80 
+  A only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 21, "y": 23}', '{"kind": "unit", "subject": 2359305, "verb": "MOVE_TO", "x": 22, "y": 24}', '{"kind": "unit", "subject": 3473419, "verb": "IMPROVE:IMPROVEMENT_FARM", "x": 19, "y": 19}', '{"kind": "unit", "subject": 3473419, "verb": "MOVE_TO", "x": 19, "y": 19}'] 
+  B only ['{"kind": "unit", "subject": 1703943, "verb": "MOVE_TO", "x": 20, "y": 21}', '{"kind": "unit", "subject": 2359305, "verb": "MOVE_TO", "x": 24, "y": 23}', '{"kind": "unit", "subject": 3473419, "verb": "MOVE_TO", "x": 20, "y": 19}']
+t12-20261222T132436Z 84 
+  A only ['{"kind": "unit", "subject": 3473419, "verb": "MOVE_TO", "x": 21, "y": 22}'] 
+  B only ['{"kind": "unit", "subject": 3473419, "verb": "MOVE_TO", "x": 20, "y": 21}']

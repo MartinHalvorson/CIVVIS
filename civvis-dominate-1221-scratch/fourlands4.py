@@ -8,7 +8,7 @@ for f in sorted(glob.glob(S+'logs/*/summary.json')):
 FAM={'seowon':'campus','observatory':'campus','lavra':'holy_site','bath':'aqueduct','royal_navy_dockyard':'harbor','cothon':'harbor','suguba':'commercial_hub','hansa':'industrial_zone','oppidum':'industrial_zone','acropolis':'theater_square','prasat':'holy_site'}
 RES=json.load(open('/Users/civvis/CIVVIS/data/resources.json'))
 def run(j):
-    r,L,t=j; p=subprocess.run(['nice','-n','12',S+'civvis_orders-modeled','--mirror',S+'logs/'+r,'--turn',str(t),'--players','6','--victory','science','--dump-mirror'],capture_output=True,text=True)
+    r,L,t=j; p=subprocess.run(['nice','-n','12',S+'civvis_orders-modeled4','--mirror',S+'logs/'+r,'--turn',str(t),'--players','6','--victory','science','--dump-mirror'],capture_output=True,text=True)
     try: d=json.loads(p.stdout)
     except Exception: return []
     if d.get('turn')!=t: return []
@@ -32,7 +32,7 @@ def run(j):
         out.append((L,im,r,t,x,y,q['f'],D,dict(w),dict(n)))
     return out
 with ThreadPool(6) as pool: A=[o for x in pool.imap_unordered(run,R) for o in x]
-json.dump(A,open(S+'fourlands.json','w')); print(len(A))
+json.dump(A,open(S+'fourlands4.json','w')); print(len(A))
 T=collections.defaultdict(collections.Counter)
 for L,im,r,t,x,y,f,D,w,n in A:
     for k in D: T[(L,im,k)][(w.get(k,0),D[k])]+=1
