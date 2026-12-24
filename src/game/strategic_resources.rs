@@ -327,8 +327,7 @@ impl Game {
                 .iter()
                 .filter(|minor| {
                     minor.alive
-                        && minor.is_minor
-                        && !minor.is_barbarian
+                        && minor.is_city_state()
                         && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                         && self.suzerain_of(minor.id) == Some(pid)
                 })
@@ -601,8 +600,7 @@ impl Game {
         if any_positive_base && is_major && (amani_minor.is_some() || has_3_envoys) {
             for minor in &self.players {
                 if minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
+                    && minor.is_city_state()
                     && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                     && self.suzerain_of(minor.id) == Some(pid)
                 {

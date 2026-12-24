@@ -53,7 +53,7 @@ fn siege(ai: &BasicAi, g: &Game, city: u32) -> Option<Item> {
 fn city_state(g: &Game) -> usize {
     g.players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .expect("the fixture seats a city-state")
         .id
 }

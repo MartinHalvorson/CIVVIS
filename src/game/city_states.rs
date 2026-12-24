@@ -18,6 +18,9 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
 
+/// `LEVY_MILITARY_TURN_DURATION`, at Standard speed.
+const LEVY_TURNS: u32 = 30;
+
 struct CsKindMasksEntry {
     rules_weak: Weak<crate::rules::Rules>,
     minor_alive_mask: u64,
@@ -115,7 +118,7 @@ impl Game {
         let Some(player) = self
             .players
             .get(pid)
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
         else {
             return 0.0;
         };
@@ -222,10 +225,7 @@ impl Game {
         self.players
             .iter()
             .filter(move |minor| {
-                minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && self.suzerain_of(minor.id) == Some(pid)
+                minor.alive && minor.is_city_state() && self.suzerain_of(minor.id) == Some(pid)
             })
             .map(|minor| self.cs_type(&minor.civ))
     }
@@ -247,8 +247,7 @@ impl Game {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
+                    && minor.is_city_state()
                     && self.cs_type(&minor.civ) == kind
                     && self.suzerain_of(minor.id) == Some(pid)
             })
@@ -609,7 +608,7 @@ impl Game {
                         let bits = self
                             .players
                             .iter()
-                            .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
+                            .filter(|seat| seat.alive && seat.is_city_state())
                             .fold(0, |bits, seat| bits | mask(&seat.civ));
                         self.query_memo
                             .city_state_names_stable
@@ -923,7 +922,9 @@ impl Game {
                 .collect()
         });
         self.players[pid].gold -= cost;
-        let levied_until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+        // Scaled as costs are, not as a deal's term is: 15 turns at Online
+        // (docs/FIDELITY.md, "What scales with the game speed, and how").
+        let levied_until = self.turn + self.game_speed.scale_whole(LEVY_TURNS);
         self.players[minor].levy_contract = Some((pid, levied_until));
         for unit_id in units {
             self.transfer_unit_owner(unit_id, pid);
@@ -1096,7 +1097,7 @@ impl Game {
         let state = self
             .players
             .get(minor)
-            .filter(|state| state.alive && state.is_minor && !state.is_barbarian)?;
+            .filter(|state| state.alive && state.is_city_state())?;
         let current = self.envoys_at(pid, minor);
         let threshold = [1, 3, 6]
             .into_iter()
@@ -1434,7 +1435,7 @@ impl Game {
         let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
         let mut h2: u64 = 0x517c_c1b7_2722_0a95;
         for p in self.players.iter() {
-            if p.is_minor && !p.is_barbarian && p.alive {
+            if p.is_city_state() && p.alive {
                 minor_alive_mask |= 1u64 << p.id;
                 let id_u64 = p.id as u64;
                 h1 = (h1 ^ id_u64).wrapping_mul(0x0100_0000_01b3);
@@ -1457,7 +1458,7 @@ impl Game {
         let compute = || {
             let mut masks = [0u64; 6];
             for p in self.players.iter() {
-                if p.is_minor && !p.is_barbarian && p.alive {
+                if p.is_city_state() && p.alive {
                     masks[cs_kind_index(self.cs_type(&p.civ))] |= 1u64 << p.id;
                 }
             }
@@ -1683,7 +1684,7 @@ impl Game {
             let Some(state) = self.players.get(minor) else {
                 return;
             };
-            if !state.is_minor || state.is_barbarian || !state.alive || self.is_at_war(pid, minor) {
+            if !state.is_city_state() || !state.alive || self.is_at_war(pid, minor) {
                 return;
             }
             let kind = self.cs_type(&state.civ);
@@ -1775,7 +1776,7 @@ impl Game {
         for state in self
             .players
             .iter()
-            .filter(|state| state.is_minor && !state.is_barbarian && state.alive)
+            .filter(|state| state.is_city_state() && state.alive)
             .filter(|state| !self.is_at_war(pid, state.id))
         {
             yields.add(self.envoy_type_yields_for_count(
