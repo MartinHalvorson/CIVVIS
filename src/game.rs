@@ -13941,7 +13941,11 @@ impl Game {
         // fleet has no terrain preference to bias toward anyway.
         let mut spawns = spawns;
         if map_script != MapScript::TrueStartEarth && !map_script.is_scenario() {
-            mapgen::assign_starts_by_bias(&g.rules, &g.map, &mut spawns[..num_players], &seated);
+            // On a copy of the stream, so the game that follows draws what it
+            // would have drawn whoever asked for a start.
+            let mut rng = g.rng.clone();
+            let majors = &mut spawns[..num_players];
+            mapgen::assign_starts_by_bias(&g.rules, &g.map, majors, &seated, &mut rng);
         }
         for (i, civ) in seated.iter().take(num_players).enumerate() {
             let mut player = Player::new(i, civ, false);
@@ -14051,6 +14055,11 @@ impl Game {
         // every modeled city-state carries its own Suzerain bonus, and two
         // seats sharing a name would share that bonus.
         let wanted = num_city_states.min(seating.len());
+        if map_script != MapScript::TrueStartEarth && !map_script.is_scenario() {
+            let mut rng = g.rng.clone();
+            let minors = &mut spawns[num_players..];
+            mapgen::assign_city_states_by_bias(&g.rules, &g.map, minors, &seating, &mut rng);
+        }
         for pos in spawns.iter().skip(num_players) {
             if g.players.len() - num_players >= wanted {
                 break;

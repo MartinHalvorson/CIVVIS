@@ -166,7 +166,7 @@ pub(super) fn top_up_production(wm: &mut WorldMap, rules: &Rules, start: Pos, rn
 }
 
 /// `GetShuffledCopyOfTable`.
-fn shuffled<T: Copy>(rng: &mut Rng, table: &[T]) -> Vec<T> {
+pub(super) fn shuffled<T: Copy>(rng: &mut Rng, table: &[T]) -> Vec<T> {
     let mut copy = table.to_vec();
     let mut shuffled = Vec::with_capacity(copy.len());
     while !copy.is_empty() {

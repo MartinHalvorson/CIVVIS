@@ -1489,18 +1489,12 @@ pub struct GovSpec {
     pub slots: PolicySlots,
 }
 
-/// Shipped `StartBias*` rows for a civilization. A lower `Tier` is a stronger
-/// pull, so the weight a satisfied bias carries is `6 - tier`.
+/// Shipped `StartBias*` rows for a civilization or a city-state. A lower
+/// `Tier` chooses its start sooner; 0 is no row.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct StartBias {
     #[serde(default)]
-    pub terrain: Vec<Name>,
-    /// Every shipped terrain row for this civilization is a Hills variant, so
-    /// the bias is really "hills", not the base terrain underneath it.
-    #[serde(default)]
-    pub terrain_hills: bool,
-    #[serde(default)]
-    pub terrain_tier: i32,
+    pub terrain: Vec<TerrainBias>,
     #[serde(default)]
     pub feature: Vec<Name>,
     #[serde(default)]
@@ -1513,14 +1507,15 @@ pub struct StartBias {
     pub river_tier: i32,
 }
 
-impl StartBias {
-    pub fn weight(tier: i32) -> i32 {
-        if tier <= 0 {
-            0
-        } else {
-            (6 - tier).max(1)
-        }
-    }
+/// One terrain of `StartBiasTerrains`. The game has a Hills variant of each
+/// terrain; here `hills` says which of the two is asked for, or both without
+/// it. A Mountain is one terrain here whatever its climate.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TerrainBias {
+    pub terrain: Name,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hills: Option<bool>,
+    pub tier: i32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -3337,6 +3332,9 @@ pub struct CityStateSpec {
     /// The shipped Suzerain text, for clients and the Civilopedia.
     #[serde(default)]
     pub effect: String,
+    /// `StartBias*` rows. Three shipped city-states have any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_bias: Option<StartBias>,
     /// Where this city-state really stood, in the WGS84 degrees
     /// `data/leader_roster.json` already uses for a civilization's homeland.
     /// True Start Earth seats it here; every other script ignores the position
