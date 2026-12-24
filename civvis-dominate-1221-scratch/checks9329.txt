@@ -1,0 +1,16 @@
+cargo-test	fail	6m37s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549810397	
+rust-target-tests	fail	3m6s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809181	
+rust-unit-tests-third	fail	5m43s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809762	
+GitGuardian Security Checks	pass	1s	https://dashboard.gitguardian.com	
+collaboration-policy	pass	2m9s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993250/job/159549816768	
+control-mod	pass	35s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549810064	
+overwrite-guard	pass	22s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993314/job/159549817407	
+paired-cost	pass	6m46s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993392/job/159549811255	
+paired-cost-baseline	pass	3m40s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993392/job/159549810906	
+published-build	pass	5m28s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809839	
+repository-ratchets	pass	45s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809518	
+rust-quality	pass	2m9s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993369/job/159549809985	
+rust-unit-tests-fourth	pass	8m8s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809581	
+rust-unit-tests-second	pass	4m15s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809899	
+rust-warnings	pass	2m11s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809749	
+scope	pass	4s	https://github.com/OWNER----------/CIVVIS/actions/runs/51618993268/job/159549809871	
