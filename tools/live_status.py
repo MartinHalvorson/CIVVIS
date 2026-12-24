@@ -451,6 +451,12 @@ SCREEN_FIELDS = ("screen_gene", "screen_arm", "screen_arms", "screen_idle")
 #: The newest games the live screen section reads.
 SCREEN_GAMES = 20
 
+#: Where `live_builds` looks a game's build up, how far back, and the age at
+#: launch from which a build of `main` counts as old.
+MAIN_REF = "refs/remotes/origin/main"
+MAIN_COMMITS = 4000
+STALE_BUILD_HOURS = 24
+
 
 def live_screen_slot(counted: list[dict], by_key: dict[str, dict]) -> dict:
     """What the newest games were testing (`docs/LIVE_SCREEN.md`): every rule
@@ -472,6 +478,56 @@ def live_screen_slot(counted: list[dict], by_key: dict[str, dict]) -> dict:
         for rule, reason in (summary.get("screen_idle") or {}).items():
             idle.setdefault(rule, reason)  # the newest game's reason leads
     return {"games": len(newest), "undealt": undealt, "rules": rules, "idle": idle}
+
+
+def main_commits(repo: Path) -> dict[str, dt.datetime]:
+    """The newest commits of `main` as this clone last fetched it, each with
+    the time it landed. Empty where the clone holds no `main`."""
+    try:
+        run = _git(repo, "log", f"--max-count={MAIN_COMMITS}", "--format=%H %ct", MAIN_REF)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if run.returncode != 0:
+        return {}
+    pairs = (line.split() for line in run.stdout.decode().splitlines())
+    return {sha: dt.datetime.fromtimestamp(int(when), dt.timezone.utc) for sha, when in pairs}
+
+
+def live_builds(counted: list[dict], by_key: dict[str, dict], commits: dict[str, dt.datetime]) -> dict | None:
+    """Which builds played the newest games: how many of the games ran one
+    that `main` does not hold, and how many one that was `STALE_BUILD_HOURS`
+    old at launch. From 2026-12-23 04:20Z the only computer playing ran private
+    builds for a day: its games paid twice for purchases a merged fix had
+    already put right (#8805), and nothing said so."""
+    if not commits:
+        return None
+    newest = sorted((game for game in counted if (by_key.get(game["key"]) or {}).get("decider_revisions")),
+                    key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)[:SCREEN_GAMES]
+    private: dict[str, int] = {}
+    stale = 0
+    for game in newest:
+        build = str(by_key[game["key"]]["decider_revisions"][-1])
+        landed = commits.get(build)
+        stamp = re.search(r"\d{8}T\d{6}Z", str(last_segment(game).get("tag") or ""))
+        if landed is None:
+            private[build[:10]] = private.get(build[:10], 0) + 1
+        elif stamp:
+            launched = dt.datetime.strptime(stamp[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+            stale += launched - landed > dt.timedelta(hours=STALE_BUILD_HOURS)
+    return {"games": len(newest), "not_on_main": sum(private.values()), "private": private, "stale": stale}
+
+
+def build_lines(b: dict | None) -> list[str]:
+    """The builds in words, only when the newest games did not play `main`."""
+    out = []
+    if b and b["not_on_main"]:
+        named = ", ".join(f"{build} x{count}" for build, count in b["private"].items())
+        out.append(f"⛔ LIVE GAMES NOT PLAYED BY MAIN: {b['not_on_main']} of the newest {b['games']} games ran a build "
+                   f"this clone's main does not hold ({named}), so they do not test what was merged")
+    if b and b["stale"]:
+        out.append(f"⛔ LIVE GAMES PLAYED BY AN OLD BUILD: {b['stale']} of the newest {b['games']} games ran a build "
+                   f"more than {STALE_BUILD_HOURS} h old when they were launched")
+    return out
 
 
 def screen_lines(s: dict) -> list[str]:
@@ -962,7 +1018,8 @@ def _slim(blob: bytes) -> dict | None:
         return None
     if not isinstance(summary, dict):
         return None
-    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks", *SCREEN_FIELDS)}
+    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks", "decider_revisions",
+                                                   *SCREEN_FIELDS)}
     seat = summary.get("seat")
     if isinstance(seat, dict):
         result["seat"] = {key: seat[key] for key in ("victories", "rival_mods") if key in seat}
@@ -1306,11 +1363,13 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
-           source: dict | None = None, read_summaries=None, read_opponents=None) -> dict:
+           source: dict | None = None, read_summaries=None, read_opponents=None,
+           commits: dict[str, dt.datetime] | None = None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
     `read_summaries` is `focus`'s: the level's games in, their summaries out.
-    `read_opponents` answers the same way for the whole window."""
+    `read_opponents` answers the same way for the whole window. `commits` is
+    `main_commits`: without it nothing is said about the games' builds."""
     counted_all = games(rows)
     through = max((parse_utc(row.get("utc")) for row in rows if parse_utc(row.get("utc"))), default=None)
     if since == "" and through is not None:
@@ -1346,7 +1405,8 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
                     **record([game for game in counted if level(game["row"].get("difficulty")) == lv])}
                    for lv in levels],
         **({"opponents": opponents(counted, window_summaries),
-            "live_screen": live_screen_slot(counted, window_summaries)} if read_opponents else {}),
+            "live_screen": live_screen_slot(counted, window_summaries),
+            "live_builds": live_builds(counted, window_summaries, commits or {})} if read_opponents else {}),
         "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
@@ -1528,6 +1588,7 @@ def text(state: dict) -> str:
         f"counted: {state['counting']['games']} games (a game counts once, by its best run); "
         f"{state['counting']['outside_setup']} outside the setup; "
         f"{state['counting']['launches_never_finished']} launches never finished",
+        *build_lines(state.get("live_builds")),
         *(screen_lines(state["live_screen"]) if state.get("live_screen") else []),
         "",
         "Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)",
@@ -1863,7 +1924,8 @@ def main(argv: list[str] | None = None) -> int:
                 return {"by_key": {}}
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
                    victory_settings=settings, genes_section=genes_section, source=origin,
-                   read_summaries=read_summaries, read_opponents=read_opponents)
+                   read_summaries=read_summaries, read_opponents=read_opponents,
+                   commits=main_commits(repo) if read_opponents else None)
     if args.json:
         print(json.dumps(state, indent=1, sort_keys=False))
     elif args.markdown:

@@ -1363,6 +1363,7 @@ impl Game {
             planning_role: self.planning_role,
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
+            client_luxuries: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -2620,6 +2621,9 @@ impl Game {
         let met_others: Vec<usize> = (0..view.players.len())
             .filter(|&other| other != pid && self.has_met(pid, other))
             .collect();
+        // Before the calibration below: a correction taken without these
+        // Luxuries would already hold the Amenity band they buy.
+        view.client_luxuries = self.client_luxuries_for(pid, &view);
         // Populate `view`'s kept city yields, citizen plans, and luxury splits
         // during this mandatory calibration sweep so `ViewYieldKeeping::begin`
         // can reuse them instead of re-deriving every city on pass one.
@@ -8138,6 +8142,7 @@ fn public_city(c: &RememberedCity) -> City {
 }
 
 mod city_religion;
+mod client_luxuries;
 mod concert_halls;
 mod route_quotes;
 

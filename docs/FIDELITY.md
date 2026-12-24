@@ -1729,6 +1729,16 @@ biases it satisfies, each worth `6 - Tier`, across the tiles a city works rather
 than the centre alone, and `assign_starts_by_bias` permutes the major sites
 before any seat is handed one. Generation itself is untouched.
 
+**2026-12-23: twenty more.** The table above predates most of the roster, and
+twenty civilizations with shipped rows still had none here: every coast bias
+(Australia, England, Indonesia, Japan, the Netherlands, Norway, Phoenicia,
+Portugal), every mountain one (America, the Inca, the Mapuche), four river ones
+(France, Germany, Hungary, the Khmer; the Netherlands has one too), and Canada's
+Tundra, Ethiopia's Hills, Mongolia's Horses, the Ottomans' Niter and Spain's
+Geothermal Fissures. A bias carries one tier for each kind of row, so the weaker
+rows of a kind are left out: Canada's Snow and the cold mountains of America and
+the Inca, all Tier 5.
+
 Measured over ten seeds and the five biased civilizations, asking whether each
 civilization's own site beats the average of the other seven *for its bias*:
 
@@ -4944,6 +4954,25 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## The Inca's Mountains (2026-12-23)
+
+`TRAIT_CIVILIZATION_GREAT_MOUNTAINS` lets the Inca work Mountains. Each pays 2
+Production, 3 once the world is in the Industrial era, and 1 Food for every
+Terrace Farm beside it. The engine offered a city its Mountains and paid nothing
+for them, so no simulated Inca citizen worked one.
+
+Worked Mountains in Pachacuti's three live games of 2026-12-22, counted once per
+plot and turn:
+
+| World era | 2 Production | 3 Production |
+|---|---|---|
+| Classical to Renaissance (1 to 3) | 52 | 0 |
+| Industrial on (4 to 7) | 0 | 296 |
+
+None of those had a Terrace Farm beside it, so the Food is from the shipped rows
+alone. The live board already took each worked Mountain's pay from the host. What
+changes there is a plan that looks ahead, across an era or a new Terrace Farm.
 
 ## Canada's Tundra (2026-12-23)
 

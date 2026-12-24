@@ -445,9 +445,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // civilizations' notes name the comforts `game/leader_comforts.rs` pays.
     // 2026-12-23: Canada's note says what its Tundra now pays; the rule is in
     // `game/city/last_best_west.rs`.
+    // 2026-12-23: twenty more civilizations carry the `StartBias*` rows the
+    // game ships for them.
+    // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
+    // `game/city/great_mountains.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dcd2079e8510b102"
+        "fnv1a64:dd8eda30881da15c"
     );
 }
 
