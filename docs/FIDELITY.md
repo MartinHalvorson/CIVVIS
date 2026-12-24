@@ -1157,10 +1157,11 @@ every name up among the ordinary buildings. The host does offer a ruined Wonder
 for repair, at its whole price with nothing in the bank (1,872 readings), and
 never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
-`City::center_pillaged` holds the ruin. Only the live board sets it so far: the
-simulator's own nuclear strike still leaves the City Center standing and the
-city's health as it was. Not known: what health a city has the turn its center
-is repaired, since none ever was.
+`City::center_pillaged` holds the ruin. The live board sets it, and so does the
+simulator's own nuclear strike, with the city's health and walls at 0
+(`Game::detonate_tile`). It halves the population, where the middle city here
+lost a third, and leaves the Palace and Wonders working. Not known: what health
+a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
 

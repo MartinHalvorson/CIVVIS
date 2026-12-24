@@ -385,15 +385,6 @@ impl Game {
             .map(|unit| unit.owner)
             .collect();
         for position in blast.iter().copied() {
-            if let Some(tile) = self.map.tiles.get_mut(&position) {
-                tile.fallout_until = tile.fallout_until.max(fallout_until);
-            }
-            let ring = self.wdist(position, target);
-            let unit_damage = match ring {
-                0 => 100,
-                1 => 80,
-                _ => 60,
-            };
             victims.extend(
                 self.map
                     .get(position)
@@ -401,12 +392,7 @@ impl Game {
                     .and_then(|cid| self.cities.get(&cid))
                     .map(|city| city.owner),
             );
-            self.damage_tile_area(position, unit_damage, major.then_some(attacker));
-            if let Some(struck) = self.city_at(position) {
-                let city = self.cities.get_mut(&struck).unwrap();
-                city.pop = (city.pop - (city.pop / 2)).max(1);
-                city.wall_hp = if ring == 0 { 0 } else { city.wall_hp / 2 };
-            }
+            self.detonate_tile(position, fallout_until, major.then_some(attacker));
         }
         victims.retain(|owner| *owner != attacker && !self.players[*owner].is_barbarian);
         let mut struck_names: Vec<String> = Vec::new();

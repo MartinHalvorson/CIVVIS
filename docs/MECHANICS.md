@@ -202,16 +202,22 @@ a device is not modeled. The target
 tile must be revealed, and a blast that would touch a major or city-state the
 launcher is at peace with is not a legal order.
 
-Detonation covers the shipped blast radius (1 and 2). Ground zero kills a
-full-health unit outright and levels a city's Outer Defenses; the outer rings
-wound severely and halve what walls remain. A struck city loses half its
-population, and improvements, districts and their non-immune buildings inside
-the radius are pillaged. Every tile in the radius carries fallout for the
-device's shipped duration.
+Detonation covers the shipped blast radius (1 and 2), and is the same on every
+tile of it. The shipped Civilopedia (`LOC_PEDIA_CONCEPTS_PAGE_NUKES_2`):
+"units occupying the affected tiles are destroyed". The Giant Death Robot is
+the exception, by its shipped `GDR_WMD_RESISTANCE` (`Blast` 50, `Fallout` 100):
+it takes half the blast and nothing from fallout. Improvements, districts and
+their non-immune buildings inside the radius are pillaged. A City Center in it
+loses half its population, its Outer Defenses and all its health, and is
+ruined: it heals nothing until its center is repaired, so the next melee unit
+to enter takes the city. That is what 80 of our cities lost in live games
+(`docs/FIDELITY.md`, "A ruined City Center"). Every tile in the radius carries fallout for the device's shipped duration.
 
 Fallout is not decoration. A tile under it yields nothing, and any unit
-beginning a turn on it takes damage and cannot heal there, so a blast denies
-ground for as long as it lasts rather than only for the turn it lands.
+beginning a turn on it takes 50 damage and cannot heal there. A city under it
+can repair neither its center nor its walls ("Production cannot be applied to
+any" contaminated tile, `NUKES_3`), so a blast denies ground, and leaves a city
+open, for as long as it lasts.
 
 Diplomatically, a strike is the single most expensive thing a war can contain:
 Grievances against every civilization whose land it touched, and the largest
