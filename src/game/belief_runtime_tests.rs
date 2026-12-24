@@ -100,63 +100,87 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
 }
 
 #[test]
-fn the_rest_of_the_camps_arrive_over_the_opening_turns_not_once_a_decade() {
-    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, and it is rolled
-    // every turn: the world walks from its opening third toward the full
-    // target within the first dozens of turns, so the camps a civilization
-    // runs into early are ones that appeared while it was exploring. The
-    // engine used to try once every ten turns, which on this eight-player
-    // lobby is one camp per decade against a target of 24 — 220 turns of
-    // an empty map, i.e. never, in a 500-turn game.
-    let mut arrivals: Vec<u32> = Vec::new();
-    let mut growth: Vec<usize> = Vec::new();
-    for seed in 0..8_u64 {
-        let mut game = Game::new_full(8, 44, 30, 4_171 + seed, 500, 0, true);
+fn a_running_world_draws_plots_for_a_camp_and_stays_well_under_its_ceiling() {
+    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, rolled every turn, and a
+    // roll that lands draws six plots from the whole map. Most draws are water,
+    // watched, owned or too near something, so camps trickle in: a world that
+    // searched on for a legal plot stood at its ceiling by turn 30, where the
+    // live game shows a third as many camps for the land it has explored.
+    let mut grown = 0;
+    let mut standing = 0;
+    let worlds = 8;
+    for seed in 0..worlds {
+        let mut game = Game::new_full(6, 74, 46, 4_171 + seed, 500, 0, true);
         let opening = game.barb_camps.len();
-        let mut first = None;
-        for _ in 0..12 {
+        for _ in 0..40 {
             game.turn += 1;
             game.barbarian_phase();
-            if first.is_none() && game.barb_camps.len() > opening {
-                first = Some(game.turn);
-            }
         }
-        arrivals.push(first.expect("a new camp inside the opening twelve turns"));
-        // Twelve turns of the ten-turn schedule this replaced were one new
-        // camp, always on turn ten. Twelve 1-in-2 rolls are six, and what
-        // holds the real figure under that is not the cadence but the map:
-        // camps stand seven tiles apart and out of everybody's sight, and
-        // on a 44x30 world with eight majors and their city-states there
-        // is only so much dark ground left that far from everything.
-        // Per seed this only asks that the world grew at all: how many
-        // camps a *particular* world can seat is a property of that world,
-        // not of the cadence. Sweeping map seeds shows the tail — a 44x30
-        // board with eight majors and their city-states sometimes has room
-        // for one camp in twelve turns and no more — so the cadence is
-        // asserted on the mean below, over all eight seeds, where it is
-        // actually measurable.
+        grown += game.barb_camps.len() - opening;
+        standing += game.barb_camps.len();
+        eprintln!("seed {seed}: {opening} > {}", game.barb_camps.len());
         assert!(
-            game.barb_camps.len() > opening,
-            "seed {seed} seated no camps at all in twelve turns"
+            game.barb_camps.len() < game.barbarian_camp_target(),
+            "seed {seed} filled the world with camps in forty turns"
         );
-        assert!(
-            game.barb_camps.len() <= game.barbarian_camp_target(),
-            "the target is a ceiling"
-        );
-        growth.push(game.barb_camps.len() - opening);
     }
-    // A 1-in-2 roll first lands two turns in on average. Anything that
-    // schedules camps by the decade instead cannot average under ten.
-    let mean_arrival = f64::from(arrivals.iter().sum::<u32>()) / arrivals.len() as f64;
-    assert!(
-        mean_arrival < 5.0,
-        "the first new camp averaged turn {mean_arrival:.1} across {arrivals:?}"
-    );
-    let mean_growth = growth.iter().sum::<usize>() as f64 / growth.len() as f64;
-    assert!(
-        mean_growth >= 3.0,
-        "twelve turns averaged {mean_growth:.1} new camps: {growth:?}"
-    );
+    let worlds = worlds as f64;
+    let (grown, standing) = (grown as f64 / worlds, standing as f64 / worlds);
+    assert!(grown >= 1.0, "forty turns averaged {grown:.1} new camps");
+    assert!(standing <= 15.0, "turn forty averaged {standing:.1} camps");
+}
+
+/// A camp that lost its Scout gets another. (One party a report:
+/// `barbarians/raid_tests.rs`.)
+#[test]
+fn a_lost_scout_is_replaced() {
+    let mut game = Game::new_full(2, 26, 16, 88_101, 200, 0, true);
+    let barbarian = game.barb_pid.expect("a barbarian seat");
+    let camp = *game.barb_camps.keys().next().expect("an opening camp");
+    for other in game.barb_camps.keys().copied().collect::<Vec<_>>() {
+        if other != camp {
+            game.barb_camps.remove(&other);
+        }
+    }
+    let scouts = |game: &Game| {
+        game.barb_scout_homes
+            .iter()
+            .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
+            .collect::<Vec<_>>()
+    };
+    for scout in scouts(&game) {
+        game.remove_unit(scout);
+    }
+    let mut waited = 0;
+    while scouts(&game).is_empty() {
+        waited += 1;
+        assert!(waited < 100, "the camp never raised another Scout");
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
+    assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
+
+    // Not on a tile where somebody's Builder stands.
+    game.remove_unit(scouts(&game)[0]);
+    let builders: Vec<u32> = game
+        .nbrs(camp)
+        .into_iter()
+        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .collect();
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+        assert!(scouts(&game).is_empty(), "raised on top of a Builder");
+    }
+    for builder in builders {
+        game.remove_unit(builder);
+    }
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
 }
 
 #[test]
@@ -273,8 +297,7 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         let target = game.units[&settler].pos;
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
-        game.barb_alerted_until
-            .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+        game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         game.barbarian_phase();
         game.barb_camps[&camp]
@@ -326,8 +349,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
         let target = game.units[&settler].pos;
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
-        game.barb_alerted_until
-            .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+        game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         let wanted = game.barbarian_raid_force_size();
         for _ in 0..20 {
@@ -406,7 +428,7 @@ fn barbarians_know_what_half_the_majors_know() {
 
     // Minor and barbarian seats are no part of the count.
     let outsiders: Vec<usize> = (0..game.players.len())
-        .filter(|pid| game.players[*pid].is_minor || game.players[*pid].is_barbarian)
+        .filter(|pid| !game.players[*pid].is_major())
         .collect();
     assert!(!outsiders.is_empty());
     game.players[0].techs.clear();
@@ -574,8 +596,7 @@ fn a_reported_horse_camp_raises_riders_at_the_shipped_mix() {
     let target = game.units[&settler].pos;
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
-    game.barb_alerted_until
-        .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(camp);
     game.barb_camps.insert(camp, game.turn);
     for _ in 0..20 {
         game.barbarian_phase();
@@ -2321,7 +2342,7 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
         .unwrap_or(0) as f64;
     assert_eq!(
         game.city_yields(cities[1]).faith,
-        plain_relic + 3.0 * 4.0 * housed
+        plain_relic + 2.0 * 4.0 * housed
     );
     assert!(
         housed >= 1.0,
@@ -2412,7 +2433,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     let minor_city = game.player_city_ids(minor)[0];
@@ -2916,8 +2937,12 @@ fn the_plot_pantheons_pay_the_features_and_appeal_the_install_names() {
         if appeal > 0 {
             // Appeal is derived, never stored, so the band is built rather
             // than asserted about whatever the map dealt: a flat plot with no
-            // river reads 0, and each mountain in the ring is +1.
-            game.map.tiles.get_mut(&position).unwrap().river_edges = [false; 6];
+            // river reads 0, and each mountain in the ring is +1. The plot is
+            // land, because water has no Appeal whatever stands beside it.
+            let plot = game.map.tiles.get_mut(&position).unwrap();
+            plot.river_edges = [false; 6];
+            plot.terrain = crate::name!("grassland");
+            plot.hills = false;
             let ring: Vec<Pos> = game.nbrs(position).to_vec();
             assert!(
                 ring.len() >= appeal as usize,
@@ -3063,7 +3088,7 @@ fn founder_belief_yields_city_by_city(game: &Game, pid: usize) -> Yields {
             + (effect("culture_per_foreign_followers") * foreign_followers).floor()
             + effect("culture_per_theater_square") * theater_squares
             + sacred_places,
-        science: (effect("science_per_foreign_followers") * foreign_followers).floor()
+        science: (effect("science_per_followers") * followers).floor()
             + effect("science_per_campus") * campuses
             + sacred_places,
         faith: effect("faith_per_city") * following

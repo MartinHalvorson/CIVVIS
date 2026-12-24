@@ -37,21 +37,8 @@ impl AdvancedAi {
 
     fn war_front_enemy(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
-            other != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.is_at_war(pid, other)
+            other != pid && player.alive && player.is_major() && g.is_at_war(pid, other)
         })
-    }
-
-    fn war_front_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
     }
 
     /// A land soldier in training: one nearly done keeps the queue.
@@ -61,10 +48,6 @@ impl AdvancedAi {
                 && spec.domain.as_deref().is_none_or(|domain| domain == "land")
                 && (spec.is_melee_capable() || spec.has_ranged_attack())
         }))
-    }
-
-    pub(super) fn at_war_with_a_major(g: &Game, pid: usize) -> bool {
-        (0..g.players.len()).any(|other| Self::war_front_enemy(g, pid, other))
     }
 
     /// Record this frame's enemy soldiers near our unwalled cities (and,
@@ -89,7 +72,7 @@ impl AdvancedAi {
         self.war_front_sightings.retain(|(_, rival), seen| {
             *seen <= g.turn && g.turn - *seen <= window && Self::war_front_enemy(g, pid, *rival)
         });
-        if !Self::at_war_with_a_major(g, pid) {
+        if !g.at_war_with_a_major(pid) {
             return;
         }
         let watched: Vec<Pos> = g
@@ -105,7 +88,9 @@ impl AdvancedAi {
             return;
         }
         for unit in g.units.values() {
-            if !Self::war_front_enemy(g, pid, unit.owner) || !Self::war_front_soldier(g, unit) {
+            if !Self::war_front_enemy(g, pid, unit.owner)
+                || !g.rules.units[unit.kind].is_land_soldier()
+            {
                 continue;
             }
             if !watched
@@ -166,7 +151,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_walls_for_the_war_front(&self, g: &mut Game, pid: usize) {
-        if !self.walls_for_the_war_front || !Self::at_war_with_a_major(g, pid) {
+        if !self.walls_for_the_war_front || !g.at_war_with_a_major(pid) {
             return;
         }
         let walls = Item::Building {

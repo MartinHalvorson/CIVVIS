@@ -97,20 +97,21 @@ costs the site its publish.
 from __future__ import annotations
 
 import datetime
-import hashlib
+import functools
 import json
-import os
 import pathlib
 import re
 import subprocess
 import sys
 
 import control_times
+import fill_cache
 import home_rankings
+import page_slot
 import performance_page
 import self_play_page
 
-SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("general-data")
 
 #: The days in "the week": seven days of 24 hours back from the moment the
 #: record is read.
@@ -157,47 +158,20 @@ def moment(stamp: object) -> datetime.datetime | None:
         return None
 
 
-def _ledger_jsonl_cache_path(source: pathlib.Path, ref: str) -> pathlib.Path | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if not cache_dir:
-        return None
-    branch = ref.split(":", 1)[0]
-    rev = subprocess.run(
-        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", branch],
-        capture_output=True, text=True, check=False,
-    )
-    if rev.returncode != 0 or not rev.stdout.strip():
-        return None
-    h = hashlib.sha256(f"{source.resolve()}\0{ref}\0{rev.stdout.strip()}".encode("utf-8")).hexdigest()[:16]
-    return pathlib.Path(cache_dir) / f"ledger_jsonl_{h}.json"
-
-
 def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
     """Read a JSONL file from a git ref on `source`, or `None` when absent or
     unreadable."""
-    cache_path = _ledger_jsonl_cache_path(source, ref)
-    if cache_path and cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if cached is None or isinstance(cached, list):
-                return cached
-        except (OSError, ValueError):
-            pass
+    at = fill_cache.place("ledger_jsonl", source.resolve(), ref, lambda: fill_cache.revision(source, ref.split(":", 1)[0]))
     try:
-        shown = subprocess.run(
-            ["git", "-C", str(source), "show", ref], capture_output=True, check=False
-        )
+        # A file the revision does not hold is not asked for again.
+        return fill_cache.kept(at, lambda: _read_jsonl(source, ref), usable=lambda rows: rows is None or isinstance(rows, list))
     except OSError:
         return None
+
+
+def _read_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
+    shown = subprocess.run(["git", "-C", str(source), "show", ref], capture_output=True, check=False)
     if shown.returncode != 0:
-        if cache_path:
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text("null", encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
         return None
     rows: list[dict] = []
     for line in shown.stdout.decode("utf-8", "replace").splitlines():
@@ -209,14 +183,6 @@ def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
             continue
         if isinstance(parsed, dict):
             rows.append(parsed)
-    if cache_path:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
     return rows
 
 
@@ -634,12 +600,8 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
     return data
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so nothing in the record can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def said(data: dict) -> str:
@@ -678,26 +640,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"general_page: {page} has no games slot; left as it is", file=sys.stderr)
         return 0
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    data = None
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "general_page.json"
-        if cache_path.is_file():
-            try:
-                data = json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        if data is None:
-            data = general(source)
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        data = general(source)
+    data = fill_cache.kept(fill_cache.place("general_page"), lambda: general(source))
     page.write_text(fill(text, data), encoding="utf-8")
     if data is None:
         print(f"general_page: no games to write into {page}", file=sys.stderr)

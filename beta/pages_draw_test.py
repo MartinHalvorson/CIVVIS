@@ -32,11 +32,11 @@ import tempfile
 import time
 import unittest
 import unittest.mock as mock
-import urllib.request
 from collections.abc import Callable
 
 import sample_ledger
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether, uncaught_problems
+from headless import Chrome, Devtools, chrome_installed, find_chrome
+from verify import uncaught_problems
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -107,70 +107,47 @@ def filled(stage: pathlib.Path, under: pathlib.Path, source: pathlib.Path, file:
     return page
 
 
-class _Chrome:
+class _Chrome(Chrome):
     """The one Chrome of this process, started when a page is first asked for
     and ended with the process. Starting one took 0.6 s on a fleet Mac and more
     on a hosted runner, and `random_page_test.py` started 116 of them."""
 
     running: "_Chrome | None" = None
 
-    def __init__(self, chrome: str):
-        self.profile, self.port = fresh_profile("civvis-pages-draw-profile-"), free_port()
-        self.process = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={self.port}", f"--user-data-dir={self.profile}",
-             "--no-first-run", "--disable-gpu", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(self.process)
+    def __init__(self):
+        super().__init__("pages-draw", "--disable-gpu")
         atexit.register(self.close)
-        address, deadline = None, time.time() + 60
-        while address is None and time.time() < deadline:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/version", timeout=2) as answer:
-                    address = json.load(answer).get("webSocketDebuggerUrl")
-            except OSError:
-                time.sleep(0.05)
-        if address is None:
-            self.close()
-            raise AssertionError("Chrome never offered a debugging address within 60s")
-        self.dev = Devtools(address)
-
-    def close(self) -> None:
-        self.process.terminate()
-        try:
-            self.process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-        shutil.rmtree(self.profile, ignore_errors=True)
+        #: The connection to Chrome itself, which opens and closes its pages.
+        self.browser = Devtools(self.ask("version")["webSocketDebuggerUrl"])
 
     @classmethod
-    def shared(cls, chrome: str) -> "_Chrome":
+    def shared(cls) -> "_Chrome":
         """The running one, or a new one where it has died."""
-        if cls.running is None or cls.running.process.poll() is not None or not cls.running.dev.alive:
-            cls.running = cls(chrome)
+        if cls.running is None or cls.running.process.poll() is not None or not cls.running.browser.alive:
+            cls.running = cls()
         return cls.running
 
     def page(self) -> tuple[Devtools, Callable[[], None]]:
         """A page with a store and a cache of its own (a browser context, what
         an incognito window is), and what closes it."""
-        context = self.dev.call("Target.createBrowserContext")["browserContextId"]
-        target = self.dev.call("Target.createTarget", {"url": "about:blank", "browserContextId": context})["targetId"]
+        context = self.browser.call("Target.createBrowserContext")["browserContextId"]
+        target = self.browser.call("Target.createTarget", {"url": "about:blank", "browserContextId": context})["targetId"]
         dev = Devtools(f"ws://127.0.0.1:{self.port}/devtools/page/{target}")
         dev.call("Page.enable")
         dev.call("Runtime.enable")
 
         def close() -> None:
             with contextlib.suppress(RuntimeError):  # a Chrome that died took its pages with it
-                self.dev.call("Target.disposeBrowserContext", {"browserContextId": context})
+                self.browser.call("Target.disposeBrowserContext", {"browserContextId": context})
         return dev, close
 
 
 def browser(test: unittest.TestCase | type[unittest.TestCase]) -> Devtools:
     """A page of Chrome for one test, or for one class of them, which nothing
     another page did can reach, closed when the test or the class is over."""
-    chrome = find_chrome()
-    if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+    if not chrome_installed():
         raise unittest.SkipTest("no Chrome on this machine to open the pages in")
-    dev, close = _Chrome.shared(chrome).page()
+    dev, close = _Chrome.shared().page()
     (test.addClassCleanup if isinstance(test, type) else test.addCleanup)(close)
     return dev
 
@@ -200,11 +177,17 @@ class OneChrome(unittest.TestCase):
     def test_a_page_finds_nothing_another_one_left(self):
         address = self.written("<script>window.found = localStorage.getItem('kept'); localStorage.setItem('kept', 'mine');</script>")
         first, second = browser(self), browser(self)
-        for dev in (first, second):
-            opened(dev, address, 700)
-            self.assertIsNone(dev.evaluate("window.found"))
-        opened(second, address + "?again", 320)
-        self.assertEqual(second.evaluate("window.found"), "mine")
+        opened(first, address, 700)
+        self.assertIsNone(first.evaluate("window.found"))
+        # What a page keeps reaches the next one when Chrome has written it
+        # down, which a busy runner did after the next one had looked (#9252).
+        # Not until it is there to be found does the other page's answer count.
+        deadline = time.time() + 10
+        while first.evaluate("window.found") != "mine" and time.time() < deadline:
+            opened(first, f"{address}?{time.time()}", 700)
+        self.assertEqual(first.evaluate("window.found"), "mine", "nothing is kept at all")
+        opened(second, address, 320)
+        self.assertIsNone(second.evaluate("window.found"))
         self.assertEqual([dev.evaluate("innerWidth") for dev in (first, second)], [700, 320])
 
     def test_a_page_is_closed_with_its_test_and_the_chrome_is_not(self):
@@ -214,7 +197,7 @@ class OneChrome(unittest.TestCase):
 
         browser(self)
         shared = _Chrome.running
-        pages = lambda: len([one for one in shared.dev.call("Target.getTargets")["targetInfos"] if one["type"] == "page"])
+        pages = lambda: len([one for one in shared.browser.call("Target.getTargets")["targetInfos"] if one["type"] == "page"])
         before = pages()
         self.assertTrue(Inner("test_it").run().wasSuccessful())
         self.assertEqual(pages(), before)

@@ -5,8 +5,8 @@ A batch of self-play publishes a report every 50 minutes. On 2026-12-24 there
 were 231 of them under `docs/gene_screens/`, 1.1 GB of the 2 GB a checkout
 wrote, growing by 100 MB a day, and the tooling opens 23. The compressed
 archives of `docs/eval/` were another 557 MB, and on a pull request it opens
-none. So `collaboration-policy` and `repository-ratchets` leave both out
-(`LEFT_OUT`) and then run this, which checks out the ones they need:
+none. So `repository-ratchets`, which runs the tooling's tests too, leaves both
+out (`LEFT_OUT`) and then runs this, which checks out the ones it needs:
 
 * those `docs/gene_ledger.json` names, which `genes.py` holds the ledger to;
 * the newest that hold the evidence rule's games (`tools/evidence_floor.py`)

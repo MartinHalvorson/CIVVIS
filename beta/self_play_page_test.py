@@ -20,15 +20,14 @@ import os
 import pathlib
 import re
 import shutil
-import subprocess
+import statistics
 import sys
 import tempfile
 import time
 import unittest
-import urllib.request
 
 import self_play_page
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import evidence_floor  # noqa: E402
@@ -244,6 +243,32 @@ class Lanes(unittest.TestCase):
         self.assertEqual((lanes["batches"], lanes["games"], lanes["file"][:10]), (most, 10 * most, f"2026-12-{most + 3:02d}"))
         self.assertEqual(lanes["masks"]["none"], [["science", 100 * most, round(sum(days) / (100 * most), 4), [["science", sum(days)]]]])
         self.assertEqual(lanes["all"], lanes["masks"]["none"])
+
+    def test_a_batch_whose_games_ended_another_way_is_not_added_in(self):
+        """The first batch with the World Congress votes left where they are
+        cast (2026-12-24): seats aiming for Diplomatic won 32% of its games
+        and 21% of the six batches it was added up with."""
+        tags, prior = pool({"g00"})
+
+        def batch(day: int, diplomatic: int, religious: int, games: int = 2000):
+            cells = {"diplomatic": {"seats": games, "wins": diplomatic, "won_by": {"diplomatic": diplomatic}},
+                     "religious": {"seats": games, "wins": religious, "won_by": {"religious": religious}},
+                     "science": {"seats": games, "wins": games - diplomatic - religious, "won_by": {"science": games - diplomatic - religious}}}
+            return (f"2026-12-{day:02d}-standard-continuous-60-total-seats.json",
+                    screen(tags, prior, games=games, endings={"by_target": cells, "by_mask_target": {"none": cells}}))
+
+        def counted(*found) -> tuple:
+            lanes = self_play_page.record(list(found), LEDGER)["lanes"]
+            return lanes["batches"], {row[0]: row[2] for row in lanes["masks"]["none"]}["diplomatic"]
+
+        before = [batch(day, 1800, 100) for day in (20, 21, 22)]
+        self.assertEqual(counted(*before), (3, 0.9))
+        self.assertEqual(counted(*before, batch(23, 700, 300)), (1, 0.35))
+        # Nine points apart, and a batch from before the change past one since.
+        self.assertEqual(counted(*before, batch(23, 700, 300), batch(24, 880, 300)), (2, 0.395))
+        self.assertEqual(counted(batch(19, 700, 300), *before, batch(23, 700, 300)), (1, 0.35))
+        # Too few games to say are added in.
+        self.assertEqual(counted(*before, batch(23, 180, 90, games=500))[0], 4)
 
 
 class Record(unittest.TestCase):
@@ -541,54 +566,41 @@ class Drawn(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-self-play-"))
-        cls.profile = fresh_profile("civvis-self-play-profile-")
         cls.chrome = None
         cls.record = self_play_page.self_play(ROOT)
         page = cls.stage / "index.html"
         page.write_text(self_play_page.fill(PAGE, cls.record), encoding="utf-8")
         cls.address = page.as_uri()
-        chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1500,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("self-play", "--disable-gpu", "--window-size=1500,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
+        # What the list holds as the page is first shown, and what a reader
+        # who does something there and then is given.
+        cls.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """addEventListener("DOMContentLoaded", () => {
+          const box = document.getElementById("self-play"), list = box && box.querySelector("[data-tournaments]");
+          if (!list) return;
+          window.listed = () => [...list.querySelectorAll("tbody tr:not(.sp-more)")];
+          window.atFirst = listed().map((tr) => tr.cells[1].textContent + tr.cells[0].textContent);
+          window.atFirstShows = [...box.querySelectorAll("[data-show]")].map((button) => button.textContent);
+          if (window.sooner) window.gotSooner = window.sooner(box, list);
+        })"""})
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def section(self, width: int) -> dict:
         """The page opened in a window `width` wide: its self-play section."""
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
         self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
-        drawn = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.sp-plot svg')" % json.dumps(self.address)
+        drawn = ("document.readyState === 'complete' && location.href === %s && !!document.querySelector('.sp-plot svg')"
+                 " && listed().length > %d" % (json.dumps(self.address), self.record["totals"]["screens"]))
         for attempt in range(1, 5):
             self.dev.call("Page.navigate", {"url": self.address})
             deadline = time.time() + 15
@@ -736,20 +748,38 @@ class Drawn(unittest.TestCase):
 
     def test_the_lanes_open_on_who_wins_whatever_is_allowed(self):
         """The aims above an even share in every column, and those below it,
-        beyond luck; one that is off in a column is in neither."""
+        beyond luck, of the columns where the victory is allowed when that is
+        two or more: Religious fell short in both of its own and went unnamed."""
         if not self.record["lanes"]:
             self.skipTest("the newest reports count no lanes")
         self.section(1440)
         said, rows = self.dev.evaluate("""(() => { const box = document.querySelector("#self-play [data-lanes]"), best = box.querySelector("[data-lanes-say] b");
           return [best ? best.textContent : "", [...box.querySelectorAll("tbody tr")].map((tr) => [tr.cells[0].textContent, [...tr.cells].slice(1).map((td) =>
             td.querySelector("small") ? "off" : td.classList.contains("is-up") ? "up" : td.classList.contains("is-down") ? "down" : "")])]; })()""")
-        above, below = ([name for name, marks in rows if name != "Its own choice" and set(marks) == {way}] for way in ("up", "down"))
+        least = min(2, len(rows[0][1]))
+        above, below = ([name for name, marks in rows if name != "Its own choice" and len(on := [mark for mark in marks if mark != "off"]) >= least and set(on) == {way}]
+                        for way in ("up", "down"))
         lead, _, rest = said.partition("; ")
         self.assertEqual([name for name, _ in rows if name in (lead if above else "")], above)
         self.assertEqual([name for name, _ in rows if name in (rest if above else lead)], below)
         masks = sorted(self.record["lanes"]["masks"], key=lambda key: (key != "none", len(key)))
         for name, marks in rows:
             self.assertEqual([mark == "off" for mark in marks], [name.lower() in mask.split("+") for mask in masks] or [False], name)
+
+    def test_the_aim_that_wins_most_is_named_where_it_stands_clear(self):
+        """Diplomatic won 32% to the next one's 21% and the answer did not say so."""
+        if not self.record["lanes"] or "none" not in self.record["lanes"]["masks"]:
+            self.skipTest("the newest reports count no lanes")
+        rows = sorted((row for row in self.lane_columns()[0] if row[0] != "civvis"), key=lambda row: -row[2])
+        cells = sum(lane not in mask.split("+") for mask, held in self.record["lanes"]["masks"].items() for lane, *_ in held)
+        noise = sum(win * (1 - win) / seats for _, seats, win, _ in rows[:2]) ** 0.5
+        clear = (rows[0][2] - rows[1][2]) / (statistics.NormalDist().inv_cdf(1 - 0.025 / cells) * noise)
+        if 0.95 < clear < 1.05:
+            self.skipTest("too near the line to say which side it is on")
+        self.section(1440)
+        said = self.dev.evaluate("document.querySelector('#self-play [data-lanes-say]').textContent")
+        told = f"With every victory allowed, aiming for {rows[0][0].capitalize()} wins most, {int(100 * rows[0][2] + 0.5)}%."
+        (self.assertIn if clear > 1 else self.assertNotIn)(told, said)
 
     def test_the_separate_lane_table_shows_each_win_rate_by_victory_mask(self):
         self.section(1440)
@@ -819,6 +849,47 @@ class Drawn(unittest.TestCase):
         self.assertEqual(opened["genes"], [f"{label} ({len(tags)})" for label, tags in groups])
         self.assertEqual(opened["on"], now["turned_on"])
         self.assertEqual(opened["off"], now["turned_off"])
+
+    def test_the_page_opens_on_the_first_rows_and_has_the_rest_when_it_is_idle(self):
+        # All the rows were half of the page's elements, in a box that shows
+        # some twenty of them: 170 ms of a 4 GB laptop's 400 to show the page.
+        seen = self.section(1440)
+        first, shows = self.dev.evaluate("[atFirst, atFirstShows]")
+        every = self.dev.evaluate("listed().map((tr) => tr.cells[1].textContent + tr.cells[0].textContent)")
+        self.assertEqual(len(first), 41)  # the genome that ships now, and forty
+        self.assertEqual(len(every), self.record["totals"]["screens"] + 1)
+        self.assertEqual(every[:41], first)
+        self.assertEqual(shows, [show for show, _ in seen["shows"]])  # the counts are of all of them from the start
+        # The box is full with the first of them, on a phone too.
+        for width in (1440, 390):
+            self.section(width)
+            self.assertTrue(self.dev.evaluate("(() => { const box = document.querySelector('#self-play .sp-scroll').getBoundingClientRect();"
+                                              " return listed()[40].getBoundingClientRect().bottom > box.bottom; })()"), width)
+
+    def test_a_reader_who_asks_sooner_has_every_row_there_and_then(self):
+        totals = self.record["totals"]
+        newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"]
+        for asked, act, rows in (
+            ("another list", 'box.querySelector(\'[data-show="all"]\').click()', totals["tournaments"] + 1),
+            ("the same list", 'box.querySelector(\'[data-show="screen"]\').click()', totals["screens"] + 1),
+            ("a search", 'const at = box.querySelector("[data-sp-search]"); at.value = %s; at.dispatchEvent(new Event("input"))' % json.dumps(newest[0]["title"]), totals["screens"] + 1),
+            ("the box scrolled", 'list.parentNode.dispatchEvent(new Event("scroll"))', totals["screens"] + 1),
+        ):
+            with self.subTest(asked):
+                script = self.chrome and self.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source":
+                    "window.sooner = (box, list) => { const open = list.querySelector('.sp-move'); open.click(); %s;"
+                    " return [listed().length, new Set(listed()).size, listed().filter((tr) => !tr.hidden).length, open.getAttribute('aria-expanded')]; }" % act})
+                try:
+                    self.section(1440)
+                finally:
+                    if script:
+                        self.dev.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": script["identifier"]})
+                all_of_them, apart, shown, expanded = self.dev.evaluate("gotSooner")
+                self.assertEqual((all_of_them, apart), (rows, rows))
+                if asked == "a search":
+                    self.assertIn(shown, range(1, 41))  # the oldest screen, which was not among the first
+                else:
+                    self.assertEqual((shown, expanded), (rows, "true"))  # and a change that was open stays open
 
     def test_the_chart_says_what_stands_under_the_pointer_or_the_arrow_keys(self):
         self.section(1440)
@@ -905,8 +976,12 @@ class Drawn(unittest.TestCase):
         shown = self.dev.evaluate("[...document.querySelectorAll('#self-play [data-lanes] tbody tr')].map((tr) => [...tr.cells].slice(1)"
                                   ".map((td) => td.classList.contains('is-up') ? 1 : td.classList.contains('is-down') ? -1 : 0))")
 
+        # Of all the cells judged at once one in twenty tables has a mark by
+        # luck, not one cell in twenty.
+        cells = sum(lane not in mask.split("+") for mask, held in lanes["masks"].items() for lane, *_ in held) or len(lanes["all"])
+        z = statistics.NormalDist().inv_cdf(1 - 0.025 / cells)
+
         def mark(seats: int, win: float) -> int:
-            z = 1.96
             middle, half = win + z * z / (2 * seats), z * (win * (1 - win) / seats + z * z / (4 * seats * seats)) ** 0.5
             low, high = (middle - half) / (1 + z * z / seats), (middle + half) / (1 + z * z / seats)
             return 1 if low > 1 / 6 else -1 if high < 1 / 6 else 0

@@ -215,7 +215,7 @@ class TheChart(unittest.TestCase):
             self.assertNotIn(gone, style)
         # The rest is the chart: the levels it switches between over it, and
         # what it counts closed under it, in one card.
-        self.assertEqual(CHART.count('<div class="ins-insight" id="ins-speed">'), 1)
+        self.assertEqual(CHART.count('<div class="ins-insight" id="ins-speed"'), 1)
         for part in ('id="ins-speed-levels"', 'id="ins-speed-chart-title"', 'id="ins-speed-plot"', '<details class="fine">'):
             self.assertIn(part, CHART)
         self.assertLess(CHART.index('id="ins-speed-levels"'), CHART.index('id="ins-speed-plot"'))
@@ -248,7 +248,7 @@ class TheChart(unittest.TestCase):
             self.assertEqual(switch.count(part), len(rows))
         # The chart is named as Win Analytics names it, for the level chosen.
         self.assertIn('<h3 class="ins-chart-title" id="ins-speed-chart-title" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 5 King AI</h3>', PAGE)
-        self.assertIn('data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</h2>', RESEARCH)
+        self.assertIn('data-say="CIVVIS vs {level} {ais}">CIVVIS vs Lv 8 Deity AI</h2>', RESEARCH)
         # And by the name he gave that chart there the same day: "lets call
         # it: Turn Length and Victory Type Histogram of All Games".
         self.assertIn('<p class="ins-chart-kind">Turn Length and Victory Type Histogram of All Games</p>', PAGE)

@@ -138,6 +138,36 @@ class WhatCountsAsFiring(unittest.TestCase):
                 self.assertEqual(read({"new", "flat"}), ({"new"}, [batch(24), "another.json", "probed.json", batch(23), batch(22)]))
                 self.assertEqual(len(read(None)[1]), 5)
 
+    def test_a_waived_tag_sends_no_reading_back_through_the_old_batches(self):
+        """Nothing proves it, and that is known without the last file: only a
+        screen that names it is read, and none a sparse checkout left out."""
+        batch = "2026-12-{0}-standard-continuous-60000-total-seats-202612{0}T040214Z-7dd9.json".format
+        with TemporaryDirectory() as tmp:
+            screens = Path(tmp)
+            for name, rows in ((batch(23), [_row("new", win_se_pp=0.7), _row("live-only")]),
+                               (batch(24), [_row("new", win_se_pp=0.7), _row("live-only")]),
+                               ("another.json", [_row("else", win_se_pp=0.7)]),
+                               ("probed.json", [_row("probed", win_se_pp=0.7)])):
+                (screens / name).write_text(json.dumps(_screen(rows)), encoding="utf-8")
+            with mock.patch.object(gene_fires, "SCREENS", screens), \
+                    mock.patch.object(gene_fires, "_bring_the_rest", return_value=False) as brought, \
+                    mock.patch.object(gene_fires, "_screen_evidence", wraps=gene_fires._screen_evidence) as asked:
+                def read(wanted, waived):
+                    asked.reset_mock()
+                    fired, flat = gene_fires.firing_evidence(wanted, frozenset(waived))
+                    return fired, flat, [call.args[0].name for call in asked.call_args_list]
+
+                fired, flat, opened = read({"new"}, {"live-only"})
+                self.assertEqual((set(fired), flat, opened), ({"new"}, [(batch(24), "live-only")], [batch(24)]))
+                # A screen that proves it is found, whatever proved the others.
+                fired, _, opened = read({"new"}, {"live-only", "probed"})
+                self.assertEqual((fired["probed"], opened), (["probed.json"], [batch(24), "probed.json"]))
+                brought.assert_not_called()
+                # A tag with no waiver still has every file read for it.
+                _, _, opened = read({"new", "nowhere"}, {"live-only"})
+                self.assertEqual(sorted(opened), sorted(path.name for path in screens.iterdir()))
+                brought.assert_called_once_with()
+
     def test_a_tag_is_not_called_unproven_while_a_screen_is_left_out(self):
         """In a sparse checkout the screens on disk are not all there are."""
         with TemporaryDirectory() as tmp:
@@ -277,8 +307,8 @@ class CapturedActionPairs(unittest.TestCase):
         self.assertEqual(flat, [])
 
     def test_an_archive_the_checkout_left_out_is_brought_and_a_missing_one_is_not(self):
-        """`collaboration-policy` and `repository-ratchets` check out without
-        the archives (`tools/checkout_reports.py`)."""
+        """`repository-ratchets` checks out without the archives
+        (`tools/checkout_reports.py`)."""
         held = {}
 
         def take_away(artifact):
@@ -525,6 +555,10 @@ class TheArchiveIsReadOnce(unittest.TestCase):
 
 
 class Waivers(unittest.TestCase):
+    # The committed waivers stay beside the one a test adds: a gene with
+    # neither proof nor waiver has every screen read for it, 1.2 GB of them.
+    COMMITTED = gene_fires.waivers()
+
     def test_every_waiver_names_a_gene_that_exists(self):
         genes = gene_fires.gene_tables()
         for tag in gene_fires.waivers():
@@ -539,14 +573,14 @@ class Waivers(unittest.TestCase):
 
     def test_a_waiver_goes_stale_when_its_gene_is_proven(self):
         with mock.patch.object(gene_fires, "waivers",
-                               lambda: {"escort-unstick": "x" * 60}):
+                               lambda: {**self.COMMITTED, "escort-unstick": "x" * 60}):
             found = gene_fires.survey(whole=False)
         self.assertEqual([tag for tag, _ in found["stale_waivers"]],
                          ["escort-unstick"])
 
     def test_a_waiver_for_a_departed_gene_goes_stale(self):
         with mock.patch.object(gene_fires, "waivers",
-                               lambda: {"a-gene-that-left": "x" * 60}):
+                               lambda: {**self.COMMITTED, "a-gene-that-left": "x" * 60}):
             found = gene_fires.survey(whole=False)
         self.assertEqual([tag for tag, _ in found["stale_waivers"]],
                          ["a-gene-that-left"])
@@ -659,14 +693,14 @@ class TheRatchet(unittest.TestCase):
     def test_an_unproven_gene_fails_the_ratchet(self):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
-                    gene_fires, "firing_evidence", lambda wanted=None: ({}, [])):
+                    gene_fires, "firing_evidence", lambda *_: ({}, [])):
                 with mock.patch("sys.argv", ["gene_fires.py", "--max", "0"]):
                     self.assertEqual(gene_fires.main(), 1)
 
     def test_the_report_without_a_ratchet_never_fails(self):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
-                    gene_fires, "firing_evidence", lambda wanted=None: ({}, [])):
+                    gene_fires, "firing_evidence", lambda *_: ({}, [])):
                 with mock.patch("sys.argv", ["gene_fires.py"]):
                     self.assertEqual(gene_fires.main(), 0)
 

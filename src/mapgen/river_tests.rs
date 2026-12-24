@@ -5,6 +5,7 @@ use crate::setup::{MapPoles, MapScript, MapTopology, CIV6_MAP_SIZES};
 /// it asks for rather than as four trailing arguments.
 const FLAT: MapTopology = MapTopology::Flat;
 const GLOBE: MapTopology = MapTopology::Planet;
+const PORTALS: MapTopology = MapTopology::Portals;
 const POLED: MapPoles = MapPoles::Poles;
 const SCATTERED: MapPoles = MapPoles::Randomized;
 
@@ -51,7 +52,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 43] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
     (1013, GLOBE, MapScript::Continents, 0x26b5_f44f_3d6a_e460),
     (1037, GLOBE, MapScript::Continents, 0xdb3f_9c1f_adca_1c76),
     (4242, GLOBE, MapScript::Continents, 0x8b06_a92d_812b_9e29),
@@ -142,7 +143,10 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 43] = [
     // Both faces of the band end to end since 2026-12-23.
     (1013, FLAT, MapScript::MobiusStrip, 0xe8a1_c48d_52f1_0dd5),
     (31337, GLOBE, MapScript::MobiusStrip, 0x737d_e148_4874_aadd),
-    (1013, FLAT, MapScript::Portals, 0x821a_e9cb_79f6_e604),
+    // Zones cut from a flat world of the type: gates on land, both, and at sea.
+    (1013, PORTALS, MapScript::Lakes, 0x4a6c_a06d_deee_1e53),
+    (1013, PORTALS, MapScript::Continents, 0xf50e_cd19_6e05_e2ae),
+    (1013, PORTALS, MapScript::Islands, 0xc36d_7a5b_9850_6b04),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
@@ -230,8 +234,7 @@ fn rolls_a_world(script: MapScript) -> bool {
         | MapScript::MirrorTennisBall
         | MapScript::MirrorContinents
         | MapScript::Tetrahedron
-        | MapScript::MobiusStrip
-        | MapScript::Portals => true,
+        | MapScript::MobiusStrip => true,
         // Fixed geography: the ground comes from a stored plan, not from
         // the seed, so a digest here would pin the data file rather than
         // the arithmetic this gate is about. Their own tests hold them.
@@ -268,7 +271,7 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 48] = [
+const EVERY_MAP_SCRIPT: [MapScript; 47] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -289,7 +292,6 @@ const EVERY_MAP_SCRIPT: [MapScript; 48] = [
     MapScript::MirrorContinents,
     MapScript::Tetrahedron,
     MapScript::MobiusStrip,
-    MapScript::Portals,
     MapScript::Battlefield,
     MapScript::TacticsPlanet,
     MapScript::TacticsOcean,
@@ -323,18 +325,18 @@ const EVERY_MAP_SCRIPT: [MapScript; 48] = [
 ///
 /// A hand-written roster is complete the day it is written and shrinks
 /// silently afterwards, so this reads `MapScript`'s own declaration out of
-/// `src/setup.rs` and fails when the two disagree. Without it, a new
+/// `crates/civvis-rules/src/setup.rs` and fails when the two disagree. Without it, a new
 /// variant could be added to the enum, skipped here, and inherit exactly
 /// the blind spot this pair of tests exists to remove.
 #[test]
 fn the_script_roster_matches_the_enum() {
     let source = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/setup.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/civvis-rules/src/setup.rs"),
     )
-    .expect("src/setup.rs is readable");
+    .expect("crates/civvis-rules/src/setup.rs is readable");
     let body = source
         .split_once("pub enum MapScript {")
-        .expect("MapScript is declared in src/setup.rs")
+        .expect("MapScript is declared in crates/civvis-rules/src/setup.rs")
         .1
         .split_once("\n}")
         .expect("the MapScript declaration ends")
@@ -351,7 +353,7 @@ fn the_script_roster_matches_the_enum() {
         .collect();
     assert_eq!(
         declared, known,
-        "src/setup.rs declares a different set of map scripts than this \
+        "crates/civvis-rules/src/setup.rs declares a different set of map scripts than this \
              test enumerates; add the new one to EVERY_MAP_SCRIPT, classify it \
              in rolls_a_world, and pin a digest for it if it rolls a world"
     );

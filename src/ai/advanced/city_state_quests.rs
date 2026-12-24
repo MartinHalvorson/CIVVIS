@@ -4,8 +4,9 @@
 //!
 //! ★★★ NOTHING IN THE AGENT HAS EVER READ A QUEST. `src/game/quests.rs` has
 //! modelled the eight shipped `Quests.xml` rows since #430 — every met
-//! city-state asks each civilization for one thing at a time and pays
-//! `envoys_free += 1` when it is done (`Game::check_city_state_quests`) — and
+//! city-state asks each civilization for one thing at a time and pays one
+//! Envoy when it is done (`Game::check_city_state_quests`; to the city-state
+//! itself since 2026-12-24, before that to the free pool) — and
 //! `grep city_state_quest src/ai` was empty before this module. The seat
 //! collected quest Envoys only by coincidence: it built a district the
 //! city-state happened to want, or cleared a camp that happened to be the
@@ -115,7 +116,7 @@ fn quests_of_kind<'a>(
         .filter(|(minor, _)| {
             g.players
                 .get(**minor)
-                .is_some_and(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .is_some_and(|state| state.alive && state.is_city_state())
         })
         .map(|(minor, quest)| (*minor, quest))
         .collect()
@@ -133,7 +134,7 @@ impl AdvancedAi {
         let rival = g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian && player.id != pid)
+            .filter(|player| player.is_major() && player.id != pid)
             .map(|player| g.envoys_at(player.id, minor))
             .max()
             .unwrap_or(0);

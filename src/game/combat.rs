@@ -5,10 +5,10 @@
 //! flood-fill cache), how many attacks a unit has and whether siege can
 //! attack after moving, ranged attack strength and the government,
 //! governor and ranged defence bonuses, city strikes and city damage, the
-//! mass driver, combat XP, combat weariness, and emergency combat records.
+//! mass driver, combat weariness, and emergency combat records.
 //!
-//! Experience and promotions: the XP a unit earns, scaled by difficulty
-//! (`modified_xp`, `handicap_xp_pct`, `award_xp`), the threshold and
+//! Promotions: difficulty's share of experience (`handicap_xp_pct`; the rest
+//! of what a unit earns is in `experience.rs`), the threshold and
 //! pending promotion, the promotions a unit may take and the offer key the
 //! host uses, a promotion's or unit ability's effect (`promotion_effect`,
 //! `unit_effect`), the Rock Band's any-promotion rule, the
@@ -346,66 +346,6 @@ impl Game {
             .unwrap_or(1)
     }
 
-    /// Kabul doubles experience from every battle the unit initiates,
-    /// including attacks on City Centers and Encampments. Unit-vs-unit
-    /// combat applies its strength-sensitive award separately below.
-    pub(super) fn award_initiated_combat_xp(&mut self, uid: u32, amount: f64) {
-        let multiplier = if self
-            .units
-            .get(&uid)
-            .is_some_and(|unit| self.grants_city_state_unique_bonus(unit.owner, "Kabul"))
-        {
-            2.0
-        } else {
-            1.0
-        };
-        self.award_xp(uid, amount * multiplier);
-    }
-
-    /// Unit-vs-unit XP is based on relative base Combat Strength. Kills
-    /// double that component. The final, modified award is capped at 8 XP.
-    pub(super) fn award_unit_combat_xp(
-        &mut self,
-        uid: u32,
-        opponent: &Unit,
-        ranged: bool,
-        attacking: bool,
-        killed_opponent: bool,
-    ) {
-        let Some(unit) = self.units.get(&uid) else {
-            return;
-        };
-        if !self.rules.units[unit.kind].earns_xp {
-            return;
-        }
-        if self.promotion_pending(uid) {
-            return;
-        }
-        if self.players[opponent.owner].is_barbarian
-            && unit.level >= 2
-            && !self.learns_from_barbarians(unit.owner)
-        {
-            // Once a unit has its first promotion, combat with Barbarians and
-            // Free Cities grants exactly 1 XP regardless of other modifiers.
-            self.units.get_mut(&uid).unwrap().xp += 1;
-            return;
-        }
-        let own = self.rules.units[unit.kind].strength.max(1.0);
-        let other = self.rules.units[opponent.kind].strength.max(1.0);
-        let mut relative = other / own;
-        if killed_opponent {
-            relative *= 2.0;
-        }
-        let mut amount =
-            relative + if ranged { 1.0 } else { 2.0 } + if attacking { 1.0 } else { 0.0 };
-        if attacking && self.grants_city_state_unique_bonus(unit.owner, "Kabul") {
-            amount *= 2.0;
-        }
-        // The shipped cap on experience from one combat (8 since Rise and Fall).
-        let gained = self.modified_xp(uid, amount).min(8);
-        self.units.get_mut(&uid).unwrap().xp += gained;
-    }
-
     /// Whether this unit's domain lets it melee that tile at all -- the check
     /// `do_attack` applies before anything else about the fight. A land unit
     /// proposing a shot at a ship never gets past here.
@@ -468,6 +408,18 @@ impl Game {
             }
     }
 
+    /// Rajendra Chola, `ABILITY_CHOLA_NAVAL_COMBAT`: his nation's warships
+    /// have 3 more, whichever way they fight.
+    #[inline]
+    pub(super) fn seafarer_combat_strength(&self, u: &Unit) -> f64 {
+        if !self.players[u.owner].counters.has_seafarer_rules()
+            || self.rules.units[u.kind].domain.as_deref() != Some("sea")
+        {
+            return 0.0;
+        }
+        self.great_person_bonus(u.owner, "great_person:naval_combat_strength")
+    }
+
     /// Garrison Commander: +5 for the owner's units in a fight inside the
     /// city's borders, whichever side they are on.
     pub(super) fn governor_unit_bonus(&self, owner: usize, ground: Pos) -> f64 {
@@ -502,20 +454,35 @@ impl Game {
         }
     }
 
+    /// `GARRISON_PLOT_REQUIREMENTS`: a district, or an improvement with a
+    /// defense of its own (a Fort, a Great Wall), unless it is pillaged. (Ten
+    /// logged shots from a pillaged district went without the Garrison
+    /// promotion, 1,014 from others had it.)
+    pub(super) fn gives_garrison_cover(&self, tile: &crate::world::Tile) -> bool {
+        !tile.pillaged
+            && (tile.district.is_some()
+                || tile.improvement.is_some_and(|improvement| {
+                    self.rules
+                        .improvements
+                        .get_interned(improvement)
+                        .and_then(|spec| spec.effects.get("defense"))
+                        .is_some_and(|defense| *defense > 0.0)
+                }))
+    }
+
     /// What a shooter has of itself: its leader's trait, a general or admiral
-    /// beside it, its own ability, and the Garrison
-    /// promotion while it stands in a district that is not pillaged. (Ten logged
-    /// shots from a pillaged one went without it, 1,014 from others had it.)
+    /// beside it, its own ability, and the Garrison promotion under cover.
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
             + self.ability_strength(u)
+            + self.wonder_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self
                         .map
                         .get(u.pos)
-                        .is_some_and(|tile| tile.district.is_some() && !tile.pillaged))
+                        .is_some_and(|tile| self.gives_garrison_cover(tile)))
             {
                 self.promotion_effect(u, crate::name!("district_defense"))
             } else {
@@ -533,6 +500,7 @@ impl Game {
             // Leaders.xml:1463-1465 adjusts unit combat, with no weapon-class
             // restriction. The same difficulty bonus already reaches melee.
             + self.handicap_combat_strength(u.owner)
+            + self.seafarer_combat_strength(u)
             + self.mongolian_cavalry_strength(u)
             + self.shooter_position_strength(u)
             + self.levied_unit_combat_strength(u)
@@ -1097,7 +1065,7 @@ impl Game {
                                     i32::from(height_cache.blocker_val[idx])
                                 } else {
                                     let computed =
-                                        self.blocker_height_at(idx, &tiles[idx], see_through_woods);
+                                        self.blocker_height_at(&tiles[idx], see_through_woods);
                                     height_cache.blocker_gen[idx] = height_gen;
                                     height_cache.blocker_val[idx] = computed as i8;
                                     computed
@@ -1139,7 +1107,7 @@ impl Game {
                                 let h = if idx == usize::MAX {
                                     0
                                 } else {
-                                    self.blocker_height_at(idx, &tiles[idx], see_through_woods)
+                                    self.blocker_height_at(&tiles[idx], see_through_woods)
                                 };
                                 ring1_blocker[k] = h;
                                 h
@@ -1738,43 +1706,6 @@ impl Game {
         self.policy_effect(pid, crate::name!("rock_band_any_promotion")) > 0.0
     }
 
-    /// Apply unit-specific experience modifiers, then round to the nearest
-    /// integer (with .5 rounding upward) as Civ VI does.
-    pub(super) fn modified_xp(&self, uid: u32, amt: f64) -> i64 {
-        let (owner, kind, trained_bonus) = match self.units.get(&uid) {
-            Some(u) => (u.owner, u.kind, u.xp_bonus_pct),
-            None => return 0,
-        };
-        let spec = &self.rules.units[kind];
-        let mut multiplier = 1.0 + self.handicap_xp_pct(owner) / 100.0;
-        if self.players[owner].government.as_deref() == Some("oligarchy") {
-            multiplier += 0.2;
-        }
-        if spec.promotion_class == "recon" {
-            multiplier += self.policy_effect(owner, crate::name!("recon_xp_pct")) / 100.0;
-        }
-        multiplier += self.policy_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
-        multiplier += trained_bonus / 100.0;
-        if spec.promotion_class == "ranged" && self.has_ability(owner, "ta_seti") {
-            multiplier += 0.5;
-        }
-        multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
-        // `IMPI_FASTER_COMBAT_XP`, `MUSTANG_MORE_EXPERIENCE`.
-        multiplier += spec
-            .effects
-            .get_name(crate::name!("unit_xp_pct"))
-            .unwrap_or(0.0)
-            / 100.0;
-        // `COMMEMORATION_AERONAUTICAL_GA_AIR`.
-        if spec.domain.as_deref() == Some("air")
-            && !self.players[owner].dedications.is_empty()
-            && self.dedication_active(owner, "sky_and_stars")
-        {
-            multiplier += 1.0;
-        }
-        (amt * multiplier).round() as i64
-    }
-
     pub(super) fn promotion_threshold(level: i32) -> i64 {
         (15 * level as i64 * (level as i64 + 1)) / 2
     }
@@ -1962,7 +1893,7 @@ impl Game {
         false
     }
 
-    pub(super) fn unit_formation_bonus(&self, unit: &Unit) -> f64 {
+    pub(crate) fn unit_formation_bonus(&self, unit: &Unit) -> f64 {
         let base = match unit.formation {
             1 => 10.0,
             2.. => 17.0,
@@ -1977,23 +1908,6 @@ impl Game {
             base + self.civ_effect(unit.owner, crate::name!("formation_combat_strength"))
         } else {
             base
-        }
-    }
-
-    pub(super) fn award_xp(&mut self, uid: u32, amt: f64) {
-        if self
-            .units
-            .get(&uid)
-            .is_none_or(|unit| !self.rules.units[unit.kind].earns_xp)
-        {
-            return;
-        }
-        if self.promotion_pending(uid) {
-            return; // XP gain pauses until the pending promotion is selected.
-        }
-        let gained = self.modified_xp(uid, amt);
-        if let Some(unit) = self.units.get_mut(&uid) {
-            unit.xp += gained;
         }
     }
 

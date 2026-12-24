@@ -69,6 +69,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         i: false,
         fw: None,
         rv: 0,
+        cf: 0,
         ri: false,
         ct: None,
         cl: -1,
@@ -1750,8 +1751,62 @@ fn the_landmass_is_civ6s_and_the_generated_cliffs_are_gone() {
         .count();
     assert_eq!(
         cliffs, 0,
-        "Civilization VI exposes no cliff accessor, so a cliff on this board can \
-             only have been invented by the map generator"
+        "no plot here reports a cliff, so one on this board can only have been \
+             invented by the map generator"
+    );
+}
+
+/// The cliffs on the board are the ones Civilization VI exported: on the right
+/// edge, only where the shore is known, and across the seam of the map too.
+#[test]
+fn the_cliffs_on_the_board_are_the_ones_civ6_exported() {
+    // West of the cliff (1): the water is EAST. North-east of it (4): SOUTH-WEST.
+    let mut hill = plot(5, 6, "TERRAIN_GRASS_HILLS");
+    hill.cf = 1 | 4 | 16;
+    // The seam: column 19 of 20, water across it in column 0.
+    let mut seam = plot(19, 8, "TERRAIN_PLAINS_HILLS");
+    seam.cf = 1;
+    let chunks = vec![TilesChunk {
+        turn: 8,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![
+            hill,
+            plot(6, 6, "TERRAIN_COAST"),
+            plot(4, 5, "TERRAIN_COAST"),
+            plot(5, 5, "TERRAIN_COAST"),
+            seam,
+            plot(0, 8, "TERRAIN_COAST"),
+        ],
+    }];
+    let snapshot = Snapshot::from_chunks(&chunks);
+    let game = rebuild_game(&snapshot, 4, 7);
+    let at = crate::hex::offset_to_axial;
+    let cliff = |a: (i32, i32), b: (i32, i32)| game.map.has_cliff_edge(at(a.0, a.1), at(b.0, b.1));
+    assert!(
+        cliff((5, 6), (6, 6)),
+        "west of the cliff: water to the east"
+    );
+    assert!(cliff((6, 6), (5, 6)), "and the same from the water");
+    assert!(cliff((5, 6), (4, 5)), "north-east of it: water south-west");
+    assert!(
+        !cliff((5, 6), (5, 5)),
+        "no flag to the south-east, no cliff"
+    );
+    assert!(
+        cliff((19, 8), (0, 8)),
+        "the map's seam is an edge like any other"
+    );
+    let edges: usize = game
+        .map
+        .tiles
+        .values()
+        .map(|tile| tile.cliff_edges.iter().filter(|edge| **edge).count())
+        .sum();
+    assert_eq!(
+        edges, 6,
+        "three cliffs, held from both sides; the flag towards a hidden plot adds none"
     );
 }
 
@@ -1906,6 +1961,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             i: false,
             fw: Some(true),
             rv: 0,
+            cf: 0,
             ri: false,
             ct: None,
             cl: -1,
@@ -4287,6 +4343,31 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
 }
 
 #[test]
+fn the_board_knows_when_its_rivals_play_rhai_5() {
+    for (raw, expected) in [
+        (
+            r#"{"rival_mods":["7c2356d0-dec0-476d-9e7b-02d697dde6b2"]}"#,
+            true,
+        ),
+        (
+            r#"{"rival_mods":["FCB99437-A1B3-4F9A-9681-832CF5D66E5E"]}"#,
+            true,
+        ),
+        // RHAI v3.
+        (
+            r#"{"rival_mods":["2501be3e-9780-4e9f-9506-4ff71cf076cb"]}"#,
+            false,
+        ),
+        (r#"{"rival_mods":[]}"#, false),
+        ("{}", false),
+    ] {
+        let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
+        apply_seat_rules(&mut game, &serde_json::from_str(raw).unwrap());
+        assert_eq!(game.rivals_play_rhai_5, expected, "{raw}");
+    }
+}
+
+#[test]
 fn initializing_host_power_cannot_erase_a_visible_starting_warrior() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 1,
@@ -5658,6 +5739,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 i: false,
                 fw: None,
                 rv: 0,
+                cf: 0,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -5802,6 +5884,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 i: false,
                 fw: None,
                 rv: 0,
+                cf: 0,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -6583,7 +6666,8 @@ fn the_hosts_climate_level_is_one_above_the_boards_phase_and_floods_the_bands_it
 /// City facts and climate must be in place before host-to-model yield
 /// calibration. A fresh rebuild initially gives the first planted city the
 /// Palace, while the host can name a later city as capital; the same rebuild
-/// can flood a lowland city centre when it applies the host climate phase.
+/// floods the lowland beside it when it applies the host climate phase, and
+/// leaves the City Center on lowland dry, as the host does.
 #[test]
 fn city_yield_calibration_follows_capital_and_climate_state() {
     let mut first = plot(5, 4, "TERRAIN_PLAINS");
@@ -6591,12 +6675,15 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     let mut capital = plot(8, 4, "TERRAIN_PLAINS");
     capital.o = 0;
     capital.cl = 0;
+    let mut shore = plot(9, 4, "TERRAIN_PLAINS");
+    shore.o = 0;
+    shore.cl = 0;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 30,
         width: 20,
         height: 20,
         chunk: 1,
-        plots: vec![first, capital],
+        plots: vec![first, capital, shore],
     }]);
     let host_yields = crate::rules::Yields {
         food: 7.0,
@@ -6647,10 +6734,20 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
         .find(|city| city.name == "Moved Palace")
         .expect("the moved capital is mirrored");
     assert!(city.is_capital);
-    assert!(
-        recon.game.map.get(city.pos).unwrap().flooded,
+    let flooded: Vec<_> = recon
+        .game
+        .map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| tile.flooded)
+        .map(|(pos, _)| *pos)
+        .collect();
+    assert_eq!(
+        flooded.len(),
+        1,
         "the host climate phase is applied before calibration"
     );
+    assert_ne!(flooded[0], city.pos, "the sea spares the City Center");
     assert_eq!(recon.game.city_yields(city.id), host_yields);
 }
 
@@ -7320,7 +7417,7 @@ fn dormant_free_cities_does_not_turn_kabul_into_a_turn_one_enemy() {
             .game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         0,
         "an empty Firaxis Free Cities placeholder must consume no city-state seat"
@@ -7402,7 +7499,7 @@ fn a_city_state_met_later_uses_a_seat_reserved_by_the_lobby() {
             .game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         2
     );
@@ -12874,6 +12971,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     i: false,
                     fw: None,
                     rv: 0,
+                    cf: 0,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13425,6 +13523,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     i: false,
                     fw: None,
                     rv: 0,
+                    cf: 0,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13635,6 +13734,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 i: false,
                 fw: None,
                 rv: 0,
+                cf: 0,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -14204,6 +14304,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     i: false,
                     fw: None,
                     rv: 0,
+                    cf: 0,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -14565,12 +14666,11 @@ fn top_level_host_state_effects(source: &str, signature: &str, indent: usize) ->
 /// therefore never reached the board at all: not in `dropped_units`, not in
 /// `unmapped`, simply absent.
 ///
-/// A unit the mirror cannot see is a unit no veto can refuse to shoot.
-/// Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck the plot
-/// Bologna's TRADER stood on and `civvis-20260829T022207Z` t66 the plot
-/// Kumasi's did — both a surprise war on the host, neither visible to
-/// `Game::peaceful_foreign_unit_at`. `rebuild_from_state` has always planted
-/// minors through the same `plant_unit` as rivals; `sync` was the odd one out.
+/// `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER stood on and
+/// `civvis-20260829T022207Z` t66 the plot Kumasi's did, and neither Trader was
+/// on our board. (Neither blow touched them or began a war: the host hit the
+/// enemy soldier.) `rebuild_from_state` has always planted minors through the
+/// same `plant_unit` as rivals; `sync` was the odd one out.
 #[test]
 fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -14652,8 +14752,8 @@ fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
         "and we are at peace with its owner"
     );
     assert!(
-        mirror.game.peaceful_foreign_unit_at(0, pos),
-        "so the strike veto can see it"
+        !mirror.game.peaceful_foreign_unit_at(0, pos),
+        "a blow there still falls on the barbarian"
     );
 }
 
@@ -14836,13 +14936,15 @@ fn native_policy_choices_replace_temporary_restrictions_without_affecting_rivals
         ..StateSnapshot::default()
     };
     let new_deal = Name::new("new_deal");
+    let five_year_plan = Name::new("five_year_plan");
     let legacy = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
-    assert!(legacy.game.available_policies(0).contains(&new_deal));
+    assert!(legacy.game.available_policies(0).contains(&five_year_plan));
     state.available_policies = Some(vec![
         "POLICY_COLLECTIVIZATION".into(),
         "POLICY_HOST_ONLY_UNKNOWN".into(),
     ]);
     let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(!mirror.game.available_policies(0).contains(&five_year_plan));
     assert!(!mirror.game.available_policies(0).contains(&new_deal));
     assert!(mirror
         .game
@@ -14854,7 +14956,7 @@ fn native_policy_choices_replace_temporary_restrictions_without_affecting_rivals
         .is_err());
     mirror.game.players[1].civics = mirror.game.players[0].civics.clone();
     assert!(
-        mirror.game.available_policies(1).contains(&new_deal),
+        mirror.game.available_policies(1).contains(&five_year_plan),
         "native slate belongs only to the mirrored seat"
     );
 

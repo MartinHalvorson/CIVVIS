@@ -296,8 +296,7 @@ impl AdvancedAi {
             if owner == pid
                 || Some(owner) == excluded_partner
                 || !player.alive
-                || player.is_minor
-                || player.is_barbarian
+                || !player.is_major()
                 || g.same_team(pid, owner)
                 || !g.has_met(pid, owner)
                 || g.is_at_war(pid, owner)

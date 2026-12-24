@@ -89,13 +89,11 @@ fn mali_buys_the_sugubas_buildings_with_faith_and_no_others() {
         g.players[0].techs.insert(Name::new(tech));
     }
     assert_eq!(compare(&g, cid).1, [market]);
-    // The city follows no religion, and pays 20% less in either currency.
+    // The city follows no religion, and pays 20% less in either currency,
+    // down to a multiple of 5.
     let cost = g.item_cost_for_city(0, cid, &Item::Building { building: market });
     let faith = g.building_purchase_cost(0, cid, "market", "faith").unwrap();
-    assert!(
-        (faith - cost * 2.0 * 0.8).abs() < 1e-9,
-        "{faith} for {cost}"
-    );
+    assert_eq!(faith, Game::round_purchase_cost(cost * 2.0 * 0.8));
     check_faith_sale(&mut g.clone(), cid, market, true);
     check_faith_sale(&mut g.clone(), cid, crate::name!("library"), false);
     g.players[0].civ = "Gaul".to_string();

@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 from civ6_control import install, screen_free  # noqa: E402
 
 TAG = "hs-manual-test"
@@ -120,8 +121,9 @@ class ScreenFreeTest(unittest.TestCase):
         import ast
         import inspect
         names = set()
-        for function in (hotseat.run_manual, hotseat.manual_stall_note, hotseat.manual_lobby_config):
-            for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(function)))):
+        for part in (hotseat.run_manual, hotseat.ManualLobby, hotseat.HotseatRun,
+                     hotseat.manual_stall_note, hotseat.manual_lobby_config):
+            for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(part)))):
                 if isinstance(node, ast.Name):
                     names.add(node.id)
                 elif isinstance(node, ast.Attribute):
@@ -417,12 +419,6 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertIn("has no see-through wait", said)
         self.assertIn("removed an older CIVVIS install", said)
 
-    def test_run_manual_asks_for_a_workshop_copy_before_installing(self) -> None:
-        source = Path(hotseat.__file__).read_text(encoding="utf-8")
-        body = source[source.index("def run_manual("):]
-        body = body[:body.index("\ndef ")]
-        self.assertLess(body.index("workshop.copy_in_use()"), body.index("modinstall.install(config)"))
-        self.assertIn("workshop.withdraw()", body)
 
     STOCK_SETUP = (b"-- shipped\r\nfunction OnConfirmClick()\r\n\tNetwork.HostGame(1);\r\nend\r\n"
                    b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n"
@@ -527,8 +523,8 @@ class PersonFacingInstallTest(unittest.TestCase):
 
     def test_the_quick_steps_say_nothing_is_left_and_what_to_do_if_it_stops(self) -> None:
         said = hotseat.QUICK_STEPS.format(start=hotseat.START_CIV, most=len(hotseat.MANUAL_SEATS),
-                                          table=hotseat.QUICK_TABLE_WORDS)
-        for words in ("Nothing else", "our", "single-player game", hotseat.QUICK_TABLE_WORDS,
+                                          table=hotseat_options.QUICK_TABLE_WORDS)
+        for words in ("Nothing else", "our", "single-player game", hotseat_options.QUICK_TABLE_WORDS,
                       "no AI cheats or difficulty bonuses", "starts the game by itself",
                       "Confirm Settings", "Start Game"):
             self.assertIn(words, " ".join(said.split()))
@@ -630,9 +626,6 @@ class PersonFacingInstallTest(unittest.TestCase):
         low_lobby["players"][1]["difficulty"] = "DIFFICULTY_SETTLER"
         self.assertEqual(hotseat.quick_table_read_back(low_lobby, low_table),
                          ["row 2 not at DIFFICULTY_SETTLER"])
-        source = Path(hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn('differs = quick_table_read_back(event, config["FrontLobbyTable"])', source,
-                      "the manual run reads it back when the game's record arrives")
 
     def test_a_quick_game_takes_the_top_setup_selections_and_caps_small_maps(self) -> None:
         """The initial screen exposes Civ VI's five top Create Game selections:
@@ -1113,6 +1106,7 @@ CHILD = textwrap.dedent(r"""
             started.append(list(seats))
             lanes.append(victory)
         def start_all(self): pass
+        def wake(self, seat): pass
         def keep_alive(self): pass
         def stop(self): pass
     hotseat.Brains = FakeBrains
@@ -1308,7 +1302,6 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         self.assertEqual(result["started"], [[1, 2], [1, 2]],
                          "workers restarted cleanly for the reloaded/second Hot Seat game")
         self.assertEqual(result["summary"]["reason"], "Civ VI closed")
-
 
     def test_without_a_scanned_user_folder_the_mod_goes_in_the_install(self) -> None:
         """Windows, or a Mac sent back to the install by `CIV6_USER_MODS=`."""

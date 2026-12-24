@@ -422,7 +422,7 @@ impl AdvancedAi {
         rival: usize,
     ) -> Option<NeighbourAppraisal> {
         let player = g.players.get(rival)?;
-        if rival == pid || !player.alive || player.is_minor || player.is_barbarian {
+        if rival == pid || !player.alive || !player.is_major() {
             return None;
         }
         if !g.has_met(pid, rival) && !g.is_at_war(pid, rival) {
@@ -879,7 +879,7 @@ impl AdvancedAi {
         rival != pid
             && g.players
                 .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.alive && player.is_major())
             && g.is_at_war(pid, rival)
             && self.active_victory_target(g) != Some(VictoryTarget::Domination)
             && !self.launcher_war_opens(g, pid, rival)
@@ -1128,13 +1128,7 @@ impl AdvancedAi {
             self.campaign_retry_after = self.campaign_retry_after.max(cooldown);
             previous = None;
         }
-        let major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let major_war = g.at_war_with_a_major(pid);
         if self.city_campaign_3 && major_war {
             // `city-campaign-3`: the war in hand. Versions one and two stop
             // here; this one plans inside the war it is already paying for.
@@ -1278,8 +1272,7 @@ impl AdvancedAi {
         }
         g.players.get(target).is_some_and(|rival| {
             rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && rival.dvp >= super::one_war::ELIMINATION_CONTENDER_DVP
         }) && g.military_power(pid)
             >= super::one_war::ELIMINATION_POWER_RATIO * self.steady_rival_power(g, target).max(1.0)
@@ -1342,6 +1335,7 @@ impl AdvancedAi {
             &Action::ProposeDeal {
                 player: campaign.target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,

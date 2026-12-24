@@ -37,6 +37,7 @@
 use super::army_edge_raids_the_neighbour::RAID_EDGE_MIN_VALUE;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, ActionFamilies, Game};
+use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
 
@@ -97,6 +98,20 @@ pub(crate) struct RaidWar {
     pub(crate) settlers: usize,
     pub(crate) builders: usize,
     pub(crate) pillage_tiles: usize,
+}
+
+impl RaidWar {
+    /// Whether the war this raid declared never started. A declaration is an
+    /// order to the live host, which can drop it: at turn 105 of
+    /// rhai5-ffa-20261224T213307Z the host answered `not_at_war`, the raid
+    /// took the calm for a signed peace, and fifteen soldiers stood outside
+    /// an open city until the stand-down ran out on turn 116. No peace can be
+    /// signed inside the engine's minimum war length, so calm that early is a
+    /// war that never was. In self-play a declaration always lands.
+    fn never_began(&self, g: &Game, pid: usize) -> bool {
+        !g.is_at_war(pid, self.target)
+            && g.turn.saturating_sub(self.declared) < g.standard_duration(RAID_PEACE_EARLIEST)
+    }
 }
 
 /// One of our land soldiers as the raid sees it.
@@ -322,8 +337,7 @@ impl AdvancedAi {
     fn raid_target_admissible(&self, g: &Game, pid: usize, target: usize) -> bool {
         let player = &g.players[target];
         if !player.alive
-            || player.is_minor
-            || player.is_barbarian
+            || !player.is_major()
             || !g.has_met(pid, target)
             || g.is_at_war(pid, target)
             || !self.campaign_target_legal(g, pid, target)
@@ -384,9 +398,10 @@ impl AdvancedAi {
             return None;
         }
         // One war at a time: a raid is an opening, not a second front.
-        if g.players.iter().any(|other| {
-            other.id != pid && !other.is_minor && !other.is_barbarian && g.is_at_war(pid, other.id)
-        }) {
+        if g.players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && g.is_at_war(pid, other.id))
+        {
             return None;
         }
         let strikers = self.raid_strikers(g, pid);
@@ -512,8 +527,7 @@ impl AdvancedAi {
         };
         g.players.iter().all(|other| {
             other.id == pid
-                || other.is_minor
-                || other.is_barbarian
+                || !other.is_major()
                 || other.id == raid.target
                 || !g.is_at_war(pid, other.id)
         })
@@ -533,6 +547,21 @@ impl AdvancedAi {
             return false;
         }
         if let Some(raid) = self.raid_war.clone() {
+            if g.players[raid.target].alive && raid.never_began(g, pid) {
+                // The host did not carry the declaration out. No war was
+                // fought, so none of the peace below has been earned: free
+                // the raid and let next turn's reading ask again. On the turn
+                // it was sent the request may still be on its way.
+                if g.turn > raid.declared {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "The war on {} never began", g.players[raid.target].civ;
+                           "declared on turn {} and still at peace, before any peace could be signed; no stand-down is owed",
+                           raid.declared);
+                    self.raid_war = None;
+                    self.major_war_since = None;
+                }
+                return false;
+            }
             if !g.is_at_war(pid, raid.target) || !g.players[raid.target].alive {
                 // Peace was concluded (by either side) or the target is gone.
                 // The stand-down mirrors an accepted peace offer's: no fresh
@@ -677,6 +706,7 @@ impl AdvancedAi {
             &Action::ProposeDeal {
                 player: raid.target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,
@@ -810,7 +840,7 @@ impl AdvancedAi {
             reach: RAID_PURSUIT_RADIUS,
             lone_garrison: Self::lone_garrison(g, pid, uid),
         }];
-        let goal = self
+        let mut goals: Vec<(f64, Pos)> = self
             .raid_prizes_against(g, pid, raid.target, &strikers)
             .into_iter()
             .filter(|prize| !(decline_settlers && matches!(prize, RaidPrize::Settler { .. })))
@@ -818,24 +848,41 @@ impl AdvancedAi {
                 let distance = g.wdist(unit.pos, prize.pos());
                 (prize.value() / (distance as f64 + 1.0), prize.pos())
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
-            .map(|(_, pos)| pos)?;
-        let next = g
-            .route_step(uid, goal, 0)
-            .filter(|next| g.can_move(uid, *next))?;
+            .collect();
+        goals.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         // A prize does not justify walking a soldier onto a tile where the
         // visible response is expected to kill it next turn. Keep this a
         // lethal-only gate: non-lethal fire can still be the right price for
         // a fast capture, while a dead raider turns the bounded war into a
-        // gift to the defender.
+        // gift to the defender. The next best prize may still be safe, and
+        // `raid_has_survivable_prize` keeps the war open for it, so go on
+        // down the list instead of standing before the first.
         let kind = unit.kind.as_str();
-        let incoming = super::battle_planner::danger(g, pid, next, uid);
-        if incoming >= f64::from(unit.hp) {
-            think!(self.journal(), Military, Decision,
-                   "{kind} {uid} holds before a raid prize";
-                   "visible return fire is expected to kill it on {next:?} ({incoming:.1} damage against {} hp)", unit.hp);
-            return None;
-        }
+        let mut danger: Option<super::battle_planner::DangerField> = None;
+        let walk = first_safe_prize(
+            goals.into_iter().map(|(_, goal)| goal),
+            f64::from(unit.hp),
+            |goal| {
+                g.route_step(uid, goal, 0)
+                    .filter(|next| g.can_move(uid, *next))
+            },
+            |next| {
+                danger
+                    .get_or_insert_with(|| super::battle_planner::DangerField::new(g, pid))
+                    .danger(next, uid)
+            },
+        );
+        let (goal, next) = match walk {
+            Ok(walk) => walk,
+            Err(lethal) => {
+                if let Some((next, incoming)) = lethal {
+                    think!(self.journal(), Military, Decision,
+                           "{kind} {uid} holds before a raid prize";
+                           "visible return fire is expected to kill it on {next:?} ({incoming:.1} damage against {} hp)", unit.hp);
+                }
+                return None;
+            }
+        };
         think!(self.journal(), Military, Decision,
                "{kind} {uid} marches on a raid prize";
                "{} has something unguarded {} tiles away", g.players[raid.target].civ, g.wdist(unit.pos, goal);
@@ -851,6 +898,29 @@ impl AdvancedAi {
             .is_ok(),
         )
     }
+}
+
+/// The first of `goals`, best first, whose next step is legal and does not
+/// kill a soldier with `hp` left, with that step. Without one, the first
+/// deadly step and the damage expected there, if any goal had a legal step.
+fn first_safe_prize(
+    goals: impl Iterator<Item = Pos>,
+    hp: f64,
+    mut step: impl FnMut(Pos) -> Option<Pos>,
+    mut danger: impl FnMut(Pos) -> f64,
+) -> Result<(Pos, Pos), Option<(Pos, f64)>> {
+    let mut lethal = None;
+    for goal in goals {
+        let Some(next) = step(goal) else {
+            continue;
+        };
+        let incoming = danger(next);
+        if incoming < hp {
+            return Ok((goal, next));
+        }
+        lethal.get_or_insert((next, incoming));
+    }
+    Err(lethal)
 }
 
 #[cfg(test)]

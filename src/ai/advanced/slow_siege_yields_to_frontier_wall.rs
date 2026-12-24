@@ -73,8 +73,7 @@ impl AdvancedAi {
             .filter(|p| {
                 p.id != pid
                     && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
+                    && p.is_major()
                     && g.is_at_war(pid, p.id)
                     && g.military_power(p.id) >= FOE_POWER_RATIO * power
             })
@@ -88,10 +87,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[unit.kind];
             unit.hp >= 60
                 && !g.is_embarked(unit)
-                && spec.class == "military"
-                && spec.promotion_class != "recon"
-                && matches!(spec.domain.as_deref(), None | Some("land"))
-                && (spec.is_melee_capable() || spec.has_ranged_attack())
+                && spec.is_land_soldier()
                 && g.wdist_capped(unit.pos, city.pos, GUARD_RADIUS) <= GUARD_RADIUS
         }) {
             return None;

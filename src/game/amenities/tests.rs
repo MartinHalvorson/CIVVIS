@@ -91,12 +91,7 @@ fn luxury_candidates_include_both_sides_of_current_deals() {
 #[test]
 fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
     let mut game = Game::new_full(2, 26, 16, 91_780, 200, 1, false);
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let city = game.player_city_ids(minor)[0];
     let pos = game.cities[&city].pos;
     let resource = crate::name!("spices");
@@ -328,5 +323,37 @@ fn two_cities_powered_on_one_turn_change_the_luxury_key() {
             key_with(&game, &[(first, 2.0), (second, 2.0)]),
             "cities {first} and {second} powered on together"
         );
+    }
+}
+
+/// Its city had one Amenity more than the Lakes beside it on 135 of 135
+/// city-turns of five live games: "within one tile" has the Wonder's own Lake.
+#[test]
+fn huey_teocalli_counts_the_lake_it_stands_on() {
+    let mut game = Game::new_full(1, 24, 16, 95_021, 250, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    let at = game.nbrs(game.cities[&city].pos)[0];
+    for near in game.wdisk(at, 1) {
+        game.map.tiles.get_mut(&near).unwrap().terrain = crate::name!("grassland");
+    }
+    game.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("lake");
+    let huey = crate::name!("huey_teocalli");
+    let without = game.city_local_amenities(&game.cities[&city]);
+    game.map.tiles.get_mut(&at).unwrap().wonder = Some(huey);
+    game.cities.get_mut(&city).unwrap().wonders.insert(huey, at);
+    let paid = |game: &Game| game.city_local_amenities(&game.cities[&city]) - without;
+    assert_eq!(paid(&game), 1);
+    for (beside, near) in game.nbrs(at).into_iter().skip(1).take(2).enumerate() {
+        if near == game.cities[&city].pos {
+            continue;
+        }
+        let before = paid(&game);
+        game.map.tiles.get_mut(&near).unwrap().terrain = crate::name!("lake");
+        assert_eq!(paid(&game), before + 1, "Lake {beside}");
     }
 }

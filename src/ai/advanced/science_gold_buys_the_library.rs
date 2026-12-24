@@ -84,14 +84,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> f64 {
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let defender = if at_major_war {
             self.emergency_defender_price(g, pid)
                 .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE))

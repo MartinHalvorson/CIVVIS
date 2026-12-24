@@ -118,18 +118,21 @@ is on /test once it is on main, and on the front page once it is promoted.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import math
-import os
 import pathlib
 import re
 import sys
 
 import control_times
+import elo_page
+import fill_cache
+import page_slot
 import self_play_hours
 import speedup_timeline
 
-SLOT = re.compile(r'(<script type="application/json" id="performance-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("performance-data")
 
 #: The snapshot of the self-play games' times, in the source tree.
 SELF_PLAY = pathlib.Path("data/performance/self_play_times.json")
@@ -670,8 +673,10 @@ def headless(source: pathlib.Path) -> dict | None:
 def turn_split(source: pathlib.Path) -> dict | None:
     """Where a turn goes, for the page: the days and the number of `games` it
     is measured on, the mean seconds `a_turn` by `TURN_PARTS`, and the same
-    for each of the game's `stretches`, first turn to last. `None` when the
-    revision has no such reading, or one that cannot be drawn."""
+    for each of the game's `stretches`, first turn to last, and against each of
+    the `rivals` over the first `rival_turns` turns: by name, `""` for
+    Civilization VI's own AI. `None` when the revision has no such reading, or
+    one that cannot be drawn."""
     def seconds(row: dict) -> list[float]:
         parts = [round(float(part), 3) for part in row["a_turn"]]
         if len(parts) != len(TURN_PARTS) or min(parts) < 0 or not sum(parts) > 0:
@@ -686,8 +691,10 @@ def turn_split(source: pathlib.Path) -> dict | None:
                      for row in taken["stretches"]]
         if not stretches:
             return None
+        rivals = [{"name": elo_page.MODS[row["mod"]] if row["mod"] else "", "games": int(row["games"]), "levels": [min(row["levels"]), max(row["levels"])],
+                   "a_turn": seconds(row)} for row in taken.get("rivals", ()) if not row["mod"] or row["mod"] in elo_page.MODS]
         return {"from": str(taken["from"]), "to": str(taken["to"]), "games": int(taken["games"]),
-                "a_turn": seconds(taken), "stretches": stretches}
+                "a_turn": seconds(taken), "stretches": stretches, "rivals": rivals, "rival_turns": int(taken.get("rival_turns", 0))}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -753,6 +760,8 @@ def performance(source: pathlib.Path) -> dict | None:
 
 
 RANDOM_PERF_KEYS = ("batches", "days", "hour", "path", "spans_per_tenfold", "taken", "windows")
+#: And of where a turn goes (`turn_split`), what it draws: each rival's.
+RANDOM_TURN_KEYS = ("rivals", "rival_turns")
 
 
 def for_page(data: dict | None, page: str) -> dict | None:
@@ -760,18 +769,17 @@ def for_page(data: dict | None, page: str) -> dict | None:
     if not isinstance(data, dict):
         return data
     if 'id="rnd-perf-steps"' in page and 'id="perf-line"' not in page:
-        return {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+        kept = {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+        if data.get("turn"):
+            kept["turn"] = {k: data["turn"][k] for k in RANDOM_TURN_KEYS}
+        return kept
     if "data.days" not in page:
         return {k: value for k, value in data.items() if k != "days"}
     return data
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
@@ -796,26 +804,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
         return 0
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    data = None
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "performance_page.json"
-        if cache_path.is_file():
-            try:
-                data = json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        if data is None:
-            data = performance(pathlib.Path(argv[1]))
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        data = performance(pathlib.Path(argv[1]))
+    data = fill_cache.kept(fill_cache.place("performance_page"), lambda: performance(pathlib.Path(argv[1])))
     filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)

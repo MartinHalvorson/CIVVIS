@@ -76,9 +76,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
             })
@@ -274,7 +272,7 @@ impl AdvancedAi {
     fn domination_capitals_needed(g: &Game, pid: usize) -> Option<Vec<u32>> {
         if g.players
             .get(pid)
-            .is_none_or(|player| !player.alive || player.is_minor || player.is_barbarian)
+            .is_none_or(|player| !player.alive || !player.is_major())
             || g.players[pid].team.is_some()
             || !g.effective_victory_conditions().domination
             || g.effective_required_victories() > 1
@@ -286,7 +284,7 @@ impl AdvancedAi {
         let majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect();
         if majors.len() < 2 {

@@ -66,9 +66,9 @@ impl AdvancedAi {
             .iter()
             .filter(|(attacker, declared)| {
                 *attacker != pid
-                    && g.players.get(*attacker).is_some_and(|player| {
-                        player.alive && !player.is_minor && !player.is_barbarian
-                    })
+                    && g.players
+                        .get(*attacker)
+                        .is_some_and(|player| player.alive && player.is_major())
                     && g.is_at_war(pid, *attacker)
                     && *declared <= g.turn
                     && g.turn < declared.saturating_add(duration)

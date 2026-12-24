@@ -4299,7 +4299,7 @@ impl BasicAi {
         g.players
             .iter()
             .map(|p| {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     BasicAi::new()
                 } else {
                     BasicAi::with_weights(w.clone())
@@ -5902,13 +5902,7 @@ impl BasicAi {
                 && g.cities[cid].is_capital
                 && self.book_pos < 4
             {
-                let opening_major_war = g.players.iter().any(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && g.is_at_war(pid, player.id)
-                });
+                let opening_major_war = g.at_war_with_a_major(pid);
                 if !opening_major_war {
                     let opening_item = self.pick_item(
                         g,
@@ -7809,11 +7803,12 @@ impl BasicAi {
     /// the stock tour).
     fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let ranked = self.rock_band_scored_venues(g, pid, uid);
-        if self.band_plays_at_level_three {
+        let ranked = if self.band_plays_at_level_three {
             Self::rock_band_level_three_first(g, pid, uid, ranked)
         } else {
             ranked
-        }
+        };
+        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
     }
 
     fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
@@ -8634,6 +8629,9 @@ impl BasicAi {
 
 #[cfg(test)]
 mod military_purchase_tests;
+
+#[cfg(test)]
+mod gold_buys_the_right_museum_tests;
 
 #[cfg(test)]
 mod gold_spending_quote_tests;

@@ -363,12 +363,14 @@ hold:
   required check has failed on that head or is missing from it;
 - that run tested a `main` at most 50 commits behind the current one. The
   run says which: its `scope` job pins a notice titled `tested-main` to
-  itself, naming the commit the run's checkouts are merged with;
+  itself, naming the commit the run's checkouts are merged with. While that
+  job still waits for a runner, `main` as it stood two minutes before the run
+  began is taken in its place;
 - none of those commits touches a file the task changes.
 
 `ship` then marks the pull request ready as it stands, and waits for the two
 checks that the transition starts again (`collaboration-policy` and
-`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+`overwrite-guard`, each well under a minute) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
 `ship --merge-main` takes the old path regardless. A pull request already
 marked ready is resumed on the head it has, unless a required check failed on
@@ -489,6 +491,29 @@ the push. `--changed` builds every file of the library that reads a file
 your branch changed outside `src/`, with the tests beside it (for the site's
 script, the 385 beside `src/server.rs`: about three minutes from nothing).
 
+For a change to a Python script (`tools/`, `beta/`), a passing test says the
+code does what the test asks, and not that the test asks much:
+
+```bash
+python3 tools/mutate.py --changed
+python3 tools/mutate.py beta/live_check.py:300-360
+```
+
+It makes one small edit at a time to the lines your branch changed (a `<`
+for a `<=`, an `and` for an `or`, a condition turned round, a statement left
+out), runs the file's tests after each, and prints the edits no test
+noticed. Each is a check the tests are missing, or an edit no caller could
+tell from the code as it is; read them as that, and expect some of each. On
+12-15 two reviews that did this by hand tried 385 edits to two changes
+whose tests all passed, and 47 showed a place the tests held the code to
+nothing; the first run of this tool, on the script that decides whether a
+pull request may merge, found that a `break` for a `continue` in it passed
+every job later in the alphabet unread (#7968). It works in a copy of the
+tree in the temporary folder, never in
+your worktree, and the tests it runs there are signed out of everything: an
+edit can turn round the condition that keeps a script from merging or
+deploying. It is not part of the gate and fails nothing.
+
 `cargo test` builds all eleven thousand unit tests into one binary before it
 runs the one you asked for, and a test harness is compiled like a program:
 what its tests do not reach is not built. `--only` switches every other test
@@ -531,14 +556,14 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (with a
-`cargo check` of the merged result), pushes the finished commit, marks the PR
-ready, arms squash auto-merge, and waits for `cargo-test` and
+`ship` is the completion boundary. It merges the latest `main` once (it
+compiles nothing here: `rust-warnings` says within minutes whether the merged
+result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
-merges even when the head trails `main` by a few commits, and the push to
-`main` reruns the full gate on the actual squash result. Chasing the trunk is
+merges even when the head trails `main` by a few commits, and the gate on
+`main` tests the actual squash result. Chasing the trunk is
 what used to prevent convergence entirely — every refreshed head cancels the
 in-flight CI run and restarts the gate from zero, and on 2026-08-06 that
 killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
@@ -553,18 +578,18 @@ invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
-of it once it is ready, with the same function, and refuses in a second what
+of it once it is ready, with the same function, and refuses in a few seconds what
 the check would refuse a minute and a half later: an unticked box or an
 unwritten summary, a changed path that `Claimed paths:` does not cover, an
 ownership field left unfilled or not the branch's, and a title or description
 that names a person, a personal computer, a mailbox, a home directory or the
 repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
-link). It asks `main`'s copy of the overwrite guard too, which answers in a
+link), and lines that another open PR rewrites too (agree on it in the older
+PR, then name it under `Coordinated with:`). It asks `main`'s copy of the overwrite guard too, which answers in a
 tenth of a second: a branch that deletes 25 lines another PR merged in the last
 week is refused until the body says `Supersedes: #N`. Fix the body with
-`gh pr edit` and run `ship` again. What only the checks can know is left to
-them: the overlap with other open PRs, and who GitHub would credit for the
-commits.
+`gh pr edit` and run `ship` again. Who GitHub would credit for the commits is
+left to the check.
 
 **Never fetch with `--depth` in a clone you work in.** One
 `git fetch --depth=1 origin <commit>` of a commit that is already on `main`
@@ -694,7 +719,9 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-and `rust-unit-tests-second` run the library's unit tests, half each (below);
+and `rust-unit-tests-second` run the library's unit tests, half each and built
+at opt-level 1, which is a minute and a half sooner (below; on `main`,
+`cargo-test` runs them all, at the level the program ships at);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
@@ -712,7 +739,16 @@ locally, in one process (a process to each took half as long
 again); one `main` commit in sixteen also runs them a process each, which is
 where each test's time is printed.
 
-The gate builds the unit tests in two shares, and only the gate does. One
+On a pull request the compile jobs also have the compiler read the crate on
+every core and not on one (`tools/rustc_threads.sh`, which has the figures):
+45 s off each half of the unit tests, 27 off `rust-warnings` and 30 off
+`rust-quality`. `paired-cost` does not (10 s in 141, and it measures speed). The
+option is unstable, so it is tried on an empty crate first, and a compiler that
+refuses it builds the old way and says so in a notice. Unstable language
+features stay refused.
+
+The gate builds a pull request's unit tests in two shares, and nothing else
+does. One
 harness with every test in it was the gate's longest build and its largest
 (442 s and 10.6 GB of a runner's 15.6 GB on 2026-12-15, the memory growing
 about 0.2 GB a day), and what a harness's tests do not reach is not
@@ -721,7 +757,10 @@ and 8.3 GB. So `cargo-test` builds the odd tests and `rust-unit-tests-second`
 the even ones, counted in the order of their files and lines:
 `tools/harness_share.py` switches the other share's tests off for the length
 of the build (`#[test]` becomes `#[cfg(any())]` on the same line), puts the
-sources back, and runs what it built. Every test is in exactly one share;
+sources back, and runs what it built. `main` builds them all in one job:
+nobody waits for that run and its jobs do wait for runners, and one build
+costs a third less runner time than two (717 s against 1,034, #9388; 10.2 GB
+on 2026-12-24). Every test is in exactly one share;
 `tools/test_harness_share.py` checks that on the tree, and fails on a
 `#[cfg(any())]` line anywhere in `src`, so a share cannot be committed. What
 this asks of a change:
@@ -736,15 +775,31 @@ this asks of a change:
 - A test that fails in either job is run locally as before
   (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
 
-A push to `main` asks the same question a pull request does, and a stricter
-one: the Rust jobs stop after their checkout when the merge changed nothing
-under a Rust folder *and* no line of Rust names a file it changed
-(`tools/ci_scope.py --named-in-rust`). The Rust in the tree is then what the
-merge before it left, and that merge has a run of its own. So a green run on
-`main` can be one that tested no Rust: `civvis_collab.py start` reads back to
-the newest run that did before it says `main` is sound, and anything else that
-asks should too (the step `The crate compiles without warnings` of
-`rust-warnings` is `skipped` in a run that did not).
+**`main` runs its gate once at a time, on the newest commit.** Merges that
+land while a run is at work share the next one: GitHub cancels the run that
+waited when a newer one arrives, so most of `main`'s runs read `cancelled`,
+and that is no fault. The newest commit has every merge before it in it. (Until
+2026-12-24 each merge had a run of its own. At 300 merges a day those runs
+were a fifth of all runner time, and their answers came later for the queue
+they made: the figures are at the head of `tests.yml`.) Three things follow:
+
+- **A red run is about every merge since the last green one.**
+  `civvis_collab.py start` says so when `main` is red, with the `git log`
+  that lists them.
+- **A run on `main` compares itself with the last commit whose gate passed**
+  (`tools/ci_last_green_main.py`), never with the push before it, which may
+  have had no run. The Rust jobs stop after their checkout when nothing under
+  a Rust folder has changed since then *and* no line of Rust names a file that
+  has (`tools/ci_scope.py --named-in-rust`). So a green run vouches for all of
+  `main`, Rust included, whether it ran the suite or not.
+- **Read the newest run that says `success` or `failure`,** and pass over the
+  cancelled ones. A pull request that fails on something `main` fails too is
+  excused by the run that tested its commit of `main`, which may be a later
+  commit's (`job_on_main` in `tools/ci_gate.py`).
+
+A new workflow that runs on pushes to `main` either has a run for each commit
+(`github.sha` in its group) or keeps to these; `tools/test_workflow_concurrency.py`
+checks which.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
@@ -758,7 +813,8 @@ checks failed". `why --pr N` answers for another pull request and
 The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
-on every change and answers in about a minute. A new job added to `tests.yml`
+on every change, runs the tooling's own tests last, and answers in about two
+minutes. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
@@ -834,10 +890,12 @@ test and that test is the authority, but it was also the test the gate failed
 on most, 11 branches in ten days, each learning of it at the end of the
 build. `python3 tools/shared_sort_lint.py` reads the same source by the same
 steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
-so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
-baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+baseline while `paired-cost` compiles the candidate (each as one crate with
+only the two commands that are played, `tools/speed_program.py`, and without
+LTO, which reads the same difference from a shorter build), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
@@ -856,6 +914,18 @@ has just moved (28 of 150 runs on 2026-12-13), and comparing with it counted
 what other pull requests had merged as this one's: a cost or a saving that
 was somebody else's, and the whole Rust suite for a change to documentation.
 
+A pull request that changes only `docs/`, `tools/` and top-level Markdown
+does not start the Rust suite (`tools/ci_scope.py`), with one exception: a
+file there that Rust reads. Sixteen are. The engine is built with
+`tools/civ6_control/vocab.json` and `docs/gene_ledger.json` (`include_str!`),
+and Rust tests hold `tools/civ6_control/mod/CivvisControlAgent.lua` and some
+documents to things. A change to one of those runs the whole suite, as a
+change to `src/` does. The list is `READ_BY_RUST` in that script, and
+`tools/test_ci_scope.py` fails unless it is exactly what the Rust sources
+name, less what they only cite (`CITED` in `tools/test_ci_checkouts.py`), so an
+`include_str!` of a new document adds its line in the same pull request: the
+test prints the line.
+
 `published-build` hands the tests in `beta/` the list of paths a pull request
 changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page
 through in a browser may ask `beta/changed_paths.py` whether the pull request
@@ -867,7 +937,15 @@ static test holds the page to the inputs it names, as
 `beta/changed_paths_test.py` does for that one: a skip is sound only while
 nothing outside the list can change the answer.
 
-The job runs every test script in `beta/` with `python3 beta/run_tests.py`:
+On a pull request that changes nothing in `beta/`, `web/` or `.github/`, a
+script also stands down when the change touches no file it opens.
+`beta/test_reads.json` says what each opens outside the site, recorded on a
+runner under `strace` with its browser included (#9493 has the workflow); a
+script that is not in it always runs, and the ones that count the engine's
+source run for every change to Rust. When `main` fails a script that stood
+down on the pull request, add the path it now opens to that file.
+
+The job runs the test scripts in `beta/` with `python3 beta/run_tests.py`:
 each as `python3 <script>` in a process of its own, four at a time, and a red
 run names every script that failed. It was a loop that ran them one after
 another and stopped at the first failure; side by side the suite takes about
@@ -902,8 +980,8 @@ merged:
   `Experiment (not for merge): <the question>` and leave it a draft.
 - A pull request that changes nothing else does not start the Rust suite
   (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
-  a tree that holds such a file, so its `collaboration-policy` is red. That is
-  expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  a tree that holds such a file, so its `repository-ratchets` is red, and
+  `cargo-test` with it. That is expected. If the experiment also needs a change outside `docs/` and `tools/`,
   the Rust suite starts as for any pull request; cancel that run by hand when
   it tells you nothing.
 - Use **one runner**, with the arms one after the other on it. Runners differ
@@ -920,13 +998,16 @@ merged:
 
 ### Quality and queue hygiene
 
-The rust-quality workflow runs beside cargo-test on pull requests and pushes
-to main. It checks only Rust files changed by that revision: rustfmt must pass,
+The rust-quality workflow runs beside cargo-test on pull requests, and not
+again on main. It checks only Rust files changed by that revision: rustfmt must pass,
 and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
 --locked -- -D warnings, but it does not make unrelated work unmergeable;
-every new Rust change must leave its own files clean.
+every new Rust change must leave its own files clean. The first half is asked
+on your machine too, in a second or two: the pre-push hook notes a line whose
+layout the job will refuse, and lets the push go on, and `ship` refuses it.
+Both give the `rustfmt` command that puts it right.
 
 2026-08-27 (#2659): the tree is rustfmt-clean. `cargo fmt --check` and
 per-file `rustfmt --check --edition 2021` are both silent over src, tests and
@@ -962,8 +1043,10 @@ locally at any time:
 python3 tools/civvis_collab.py audit
 ```
 
-`collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it runs six files at a time
+It reads the description, so it starts again at every edit of one, and it does
+nothing else. Every test file under `tools/` runs in `repository-ratchets`, once
+for each commit (until 2026-12-24 at every edit too). Run the same suite
+locally before you push a tooling change; it runs six files at a time
 (every core on a hosted runner), and takes file names or globs when you want
 only part of it:
 

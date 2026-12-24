@@ -1,0 +1,7 @@
+# The source, its issues, its releases: `sourceAnswer` in _worker.js, answered
+# here because _routes.json keeps these addresses from the Worker. publish.sh
+# writes the repository's owner/name over the placeholder.
+/github https://github.com/__CIVVIS_REPOSITORY__ 302
+/github/* https://github.com/__CIVVIS_REPOSITORY__/:splat 302
+/github.git https://github.com/__CIVVIS_REPOSITORY__.git 302
+/github.git/* https://github.com/__CIVVIS_REPOSITORY__.git/:splat 302
