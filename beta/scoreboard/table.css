@@ -201,6 +201,8 @@
     .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
     .fair-elo-table td.is-cheat.is-on { font-size: 10px; }
     .fair-elo-table td.is-sorted.is-value { font-size: 17.5px; }
+    .fair-elo-name .fair-elo-ai { max-width: 200px; font-size: 12px; }
+    .fair-elo-table .is-ident { min-width: 200px; }
   }
   /* A phone, or any card too narrow for the table's one line. Until
      2026-12-22 the four kinds of game were off its right edge, to be
