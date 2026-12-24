@@ -25,6 +25,7 @@ No app or configuration files are needed. Keep CIVVIS AI fix enabled when contin
 [h2]What changed in version 9[/h2]
 [list]
 [*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
+[*]With the engine, each opponent chases a victory of its own: with five of them, one Culture, one Religion, one Diplomacy and two Science. Who plays for what changes from game to game.
 [*]With the engine, opponents trade, make friends, denounce and declare war on each other and on you. Their offers reach you on the leader screen at the start of your turn.
 [*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
 [*]Cities put a Campus and its Library first again, as in version 7. In our test games that brought opponents more science.
@@ -36,6 +37,7 @@ The CIVVIS engine plans every city, unit and deal of each opponent, every turn. 
 [list]
 [*]Get the app for Windows or Mac at civvis.ai/battle-civvis-ai-in-civ-6
 [*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
+[*]On a Mac you can tick [b]Start by itself with Civ VI from now on[/b]. After that you never need to open the app again.
 [/list]
 The engine plays the opponents Choose AI gives to CIVVIS. They follow the same rules as before: the bonuses of your difficulty and no others, and they see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 

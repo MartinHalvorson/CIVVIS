@@ -35,7 +35,7 @@ religion opening instead. Play Now also uses the default mix.
 
 With version 9 the [full CIVVIS engine](#the-full-engine-in-single-player)
 can play these opponents, once the free CIVVIS app is open beside the
-game. Without the app the mod's own AI plays them: it chooses policy
+game; on a Mac the app can also start by itself with the game. Without the app the mod's own AI plays them: it chooses policy
 cards more often again, puts a Campus and its Library first, and
 prepares a launch city before Rocketry. Existing games keep their
 opening strategies.
@@ -615,7 +615,8 @@ genome with the live lists):
 | One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
 
 The first row is the real game's too: engine rivals won there on Science at turns 138 and
-140.
+140. With goals dealt as above, five engine rivals at Deity on Online speed had a winner at
+turn 129, again on Science (`single-20261224T225040Z`).
 
 Only one seat plays for Culture, although the simulator likes several. That victory needs
 more visitors than any rival keeps tourists at home, and in the real game a second Culture
