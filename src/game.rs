@@ -14518,7 +14518,78 @@ impl Game {
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
     /// Experiment only: `builders` free Builders in the capital every 30 turns.
+    /// Temporary: what stands near our cities each turn, and what we make.
+    fn print_barbarian_watch(&self, pid: usize) {
+        let homes: Vec<Pos> = self
+            .player_city_ids(pid)
+            .iter()
+            .map(|cid| self.cities[cid].pos)
+            .collect();
+        let away = |spot: Pos| {
+            homes
+                .iter()
+                .map(|home| self.wdist(*home, spot))
+                .min()
+                .unwrap_or(99)
+        };
+        let (mut near3, mut near5, mut scouts) = (0, 0, 0);
+        let (mut soldiers, mut settlers, mut builders) = (0, 0, 0);
+        for unit in self.units.values() {
+            let spec = &self.rules.units[unit.kind];
+            if Some(unit.owner) == self.barb_pid && spec.class == "military" {
+                let gap = away(unit.pos);
+                if spec.promotion_class == "recon" {
+                    scouts += usize::from(gap <= 4);
+                } else {
+                    near3 += usize::from(gap <= 3);
+                    near5 += usize::from(gap <= 5);
+                }
+            } else if unit.owner == pid {
+                soldiers += usize::from(spec.class == "military" && spec.promotion_class != "recon");
+                settlers += usize::from(unit.kind == "settler");
+                builders += usize::from(unit.kind == "builder");
+            }
+        }
+        let mut making: BTreeMap<&str, usize> = BTreeMap::new();
+        let (mut hurt, mut spoiled) = (0, 0);
+        for cid in self.player_city_ids(pid) {
+            let city = &self.cities[&cid];
+            hurt += usize::from(city.hp < 200);
+            spoiled += city
+                .owned_tiles
+                .iter()
+                .filter(|spot| self.map.tiles[spot].pillaged)
+                .count();
+            let kind = match city.queue.first() {
+                Some(Item::Unit { unit } | Item::Formation { unit, .. }) => {
+                    if self.rules.units[*unit].class == "military" {
+                        "soldier"
+                    } else if *unit == "settler" {
+                        "settler"
+                    } else {
+                        "civilian"
+                    }
+                }
+                Some(Item::Building { building }) if *building == "walls" => "walls",
+                Some(Item::Building { .. }) => "building",
+                Some(Item::District { .. }) => "district",
+                Some(_) => "other",
+                None => "nothing",
+            };
+            *making.entry(kind).or_default() += 1;
+        }
+        eprintln!(
+            "BARBWATCH {{\"t\":{},\"c\":{},\"n3\":{near3},\"n5\":{near5},\"sc\":{scouts},\"mil\":{soldiers},\"set\":{settlers},\"bld\":{builders},\"hurt\":{hurt},\"pil\":{spoiled},\"mk\":{:?}}}",
+            self.turn,
+            homes.len(),
+            making
+        );
+    }
+
     pub(crate) fn gift_builders(&mut self, pid: usize) {
+        if self.is_handicap_exempt(pid) && seat_gift().is_some() && (5..=80).contains(&self.turn) {
+            self.print_barbarian_watch(pid);
+        }
         if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
             if gift.ships > 0 && self.turn == gift.ships {
                 for tech in [
