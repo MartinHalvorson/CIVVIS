@@ -3056,22 +3056,17 @@ impl Game {
                 if tiles[index].has_river() {
                     return true;
                 }
-                let lake = crate::name!("lake");
-                let oasis = crate::name!("oasis");
                 match self.map.cached_neighbor_indices() {
-                    Some(adj) => adj[index].as_slice().iter().any(|&nb| {
-                        let tile = &tiles[nb as usize];
-                        tile.terrain == lake || tile.feature == Some(oasis)
-                    }),
+                    Some(adj) => adj[index]
+                        .as_slice()
+                        .iter()
+                        .any(|&nb| self.rules.is_fresh_water_source(&tiles[nb as usize])),
                     None => self
                         .map
                         .neighbor_indices(index)
                         .as_slice()
                         .iter()
-                        .any(|&nb| {
-                            let tile = &tiles[nb as usize];
-                            tile.terrain == lake || tile.feature == Some(oasis)
-                        }),
+                        .any(|&nb| self.rules.is_fresh_water_source(&tiles[nb as usize])),
                 }
             });
             if !fresh {
@@ -5906,8 +5901,6 @@ impl Game {
                             city_has_river
                                 || self.map.tiles.index_of(city.pos).is_some_and(|index| {
                                     let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
                                     let nbrs;
                                     let slice: &[u32] = match self.map.cached_neighbor_indices() {
                                         Some(adj) => adj[index].as_slice(),
@@ -5917,8 +5910,7 @@ impl Game {
                                         }
                                     };
                                     slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
+                                        self.rules.is_fresh_water_source(&tiles[nb as usize])
                                     })
                                 })
                         });
@@ -6099,8 +6091,6 @@ impl Game {
                             city_has_river
                                 || self.map.tiles.index_of(city.pos).is_some_and(|index| {
                                     let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
                                     let nbrs;
                                     let slice: &[u32] = match self.map.cached_neighbor_indices() {
                                         Some(adj) => adj[index].as_slice(),
@@ -6110,8 +6100,7 @@ impl Game {
                                         }
                                     };
                                     slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
+                                        self.rules.is_fresh_water_source(&tiles[nb as usize])
                                     })
                                 })
                         });

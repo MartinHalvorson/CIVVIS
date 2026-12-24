@@ -504,8 +504,6 @@ pub fn extract_city_site_features_with_visibility(
     let mut best_campus_adj = 0.0_f64;
     let mut best_iz_adj = 0.0_f64;
 
-    let lake_name = crate::name!("lake");
-    let oasis_name = crate::name!("oasis");
     let coast_name = crate::name!("coast");
     let ocean_name = crate::name!("ocean");
     let mountain_name = crate::name!("mountain");
@@ -531,7 +529,7 @@ pub fn extract_city_site_features_with_visibility(
             ring1_total += 1;
             if g.observed_fresh_water.is_empty()
                 && !has_fresh
-                && (tile.terrain == lake_name || tile.feature == Some(oasis_name))
+                && g.rules.is_fresh_water_source(tile)
             {
                 has_fresh = true;
             }

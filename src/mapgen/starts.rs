@@ -45,12 +45,11 @@ pub(super) struct SpawnLayoutScore {
 /// only the best nearby tiles count so a large empty desert is not rewarded.
 pub(super) fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
     let center = &wm.tiles[&pos];
-    let oasis = crate::name!("oasis");
     let mut fresh_water = center.has_river();
     let mut coastal = false;
     for neighbor in wm.neighbors(pos) {
         if let Some(tile) = wm.get(neighbor) {
-            if !fresh_water && tile.feature == Some(oasis) {
+            if !fresh_water && rules.is_fresh_water_source(tile) {
                 fresh_water = true;
             }
             if !coastal && rules.is_water(tile) {
