@@ -2602,6 +2602,31 @@ Read against the shipped rows on 2026-11-09.
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
 
+## What a city-state asks, and when (2026-12-24)
+
+`Quests.xml` names eight quests and their reward, one Envoy. Nothing shipped says
+when a quest comes or ends, so that is read from the latest 160 live games of 100
+turns or more (the first three rows from 80 of them), all at Online speed.
+
+| Rule | Live | CIVVIS before |
+|---|---|---|
+| The next quest comes with the next world era | 546 of 546 new ones came on an era change | at once |
+| An open quest outlives the era | 725 kept over an era change, 21 gone or changed on that turn | replaced |
+| War with the city-state cancels it, also a Suzerain's | 175 cancelled, none open in a war | stayed |
+| The Envoy goes to that city-state | our count there rose by 1, and the free ones did not move, in 410 of the 592 paid; the rest had other Envoys sent that turn | to the free pool |
+| Learning the technology or civic without its boost ends it | 247 of the 248 that ended unpaid had their target known | stayed until the era ended |
+| Unlocking the unit's upgrade ends it | 47 of 52 unit quests that ended unpaid | stayed |
+| Technologies and civics are of the player's own era | 573 of 601 | of any era |
+| Units are too, unlocked or not | 278 of 299 | unlocked ones only |
+| Districts are of the player's era or earlier, unlocked or not | 328 of 328 | unlocked ones not built yet |
+| A district that already stands may be asked for: a new one counts | 98 of 328 | never |
+
+The few technologies, civics and units of an earlier era are probably from the
+turn on which the player entered a new one. A district or unit now counts when
+there are more of them than when the city-state asked, so one that is captured
+counts too; the logs do not say whether it should. The next quest is drawn evenly
+from the kinds that can be done, as the live ones are.
+
 ## What a city's religion exerts each turn (2026-12-24)
 
 The Holy City row above (2026-11-09) was read from the table alone. The host's own

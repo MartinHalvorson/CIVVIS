@@ -1,9 +1,17 @@
 //! City-state Envoy quests.
 //!
 //! Every city-state a civilization has met asks it for one thing at a time,
-//! and pays an Envoy when it is done. The eight quests are the shipped
-//! `Quests.xml` rows; the reward is `LOC_QUEST_REWARD_ENVOYS`, which is one
-//! Envoy.
+//! and its Envoy goes to that city-state when it is done. The eight quests are
+//! the shipped `Quests.xml` rows; the reward is `LOC_QUEST_REWARD_ENVOYS`,
+//! which is one Envoy.
+//!
+//! No table holds the rest of a quest's life. It is read from live games
+//! (docs/FIDELITY.md, "What a city-state asks, and when"):
+//!
+//! * A quest stays open until it is done, however many eras pass.
+//! * Once it is over, done or not, the next one comes with the next world era.
+//! * It is over, and pays nothing, when it can no longer be done, and when the
+//!   two go to war.
 //!
 //! Two design points are worth stating because they are easy to get wrong:
 //!
@@ -28,7 +36,7 @@ pub struct CityStateQuest {
     /// nothing (religious conversion, trade route, barbarian outpost).
     #[serde(default)]
     pub target: String,
-    /// World era the quest was issued in. A new era retires it.
+    /// World era the quest was issued in.
     #[serde(default)]
     pub era: usize,
     /// The outpost a `clear_barbarian_camp` quest names.
@@ -89,44 +97,47 @@ impl Game {
         hash
     }
 
-    /// Military units `pid` could train today, by the gates the production
-    /// legality check reads. A quest that names a unit the civilization cannot
-    /// reach is not a quest, it is a dead entry.
+    /// The era of the technology or civic that opens something; what needs
+    /// neither belongs to the first era.
+    fn quest_unlock_era(&self, tech: Option<&str>, civic: Option<&str>) -> usize {
+        let tech = tech.and_then(|name| Some(self.rules.techs.get(name)?.era));
+        let civic = civic.and_then(|name| Some(self.rules.civics.get(name)?.era));
+        tech.max(civic).unwrap_or(0)
+    }
+
+    /// Military units of `pid`'s own era, unlocked or not. A unit whose
+    /// successor is already available is not asked for.
     fn quest_unit_candidates(&self, pid: usize) -> Vec<Name> {
         let civ = self.players[pid].civ.as_str();
+        let era = self.player_era(pid);
+        let own = |unique_to: Option<&str>| unique_to.is_some_and(|owner| owner == civ);
+        let replaced: BTreeSet<Name> = self
+            .rules
+            .units
+            .values()
+            .filter(|spec| own(spec.unique_to.as_deref()))
+            .filter_map(|spec| spec.replaces)
+            .collect();
         self.rules
             .units
             .iter()
             .filter(|(_, spec)| spec.buildable && spec.class == "military")
-            .filter(|(_, spec)| match spec.unique_to.as_deref() {
-                Some(owner) => owner == civ,
-                None => true,
+            .filter(|(name, spec)| match spec.unique_to.as_deref() {
+                None => !replaced.contains(*name),
+                owner => own(owner),
             })
             .filter(|(_, spec)| {
-                spec.tech
-                    .as_deref()
-                    .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
-                    && spec
-                        .civic
-                        .as_deref()
-                        .is_none_or(|civic| self.players[pid].civics.contains(&Name::new(civic)))
+                self.quest_unlock_era(spec.tech.as_deref(), spec.civic.as_deref()) == era
             })
-            // A unit whose successor is already available is not what the
-            // city-state would ask for, and the queue would modernize it away.
             .filter(|(unit, _)| !self.unit_is_obsolete(pid, unit))
             .map(|(unit, _)| *unit)
             .collect()
     }
 
-    /// Specialty district families `pid` has unlocked but not yet built.
+    /// Specialty district families up to `pid`'s own era, unlocked, built or
+    /// not: what counts is building one after being asked.
     fn quest_district_candidates(&self, pid: usize) -> Vec<Name> {
-        let built: BTreeSet<Name> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .flat_map(|city| city.districts.keys())
-            .map(|district| self.district_family(*district))
-            .collect();
+        let era = self.player_era(pid);
         self.rules
             .districts
             .iter()
@@ -138,27 +149,39 @@ impl Game {
                 None => true,
             })
             .filter(|(_, spec)| {
-                spec.tech
-                    .as_deref()
-                    .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
-                    && spec
-                        .civic
-                        .as_deref()
-                        .is_none_or(|civic| self.players[pid].civics.contains(&Name::new(civic)))
+                self.quest_unlock_era(spec.tech.as_deref(), spec.civic.as_deref()) <= era
             })
-            .filter(|(name, _)| !built.contains(*name))
             .map(|(name, _)| *name)
             .collect()
     }
 
-    /// Technologies with an unearned Eureka. A quest can only ask for a boost
-    /// that is still available to trigger.
+    /// How many districts of `family` stand in `pid`'s cities.
+    pub(crate) fn quest_district_count(&self, pid: usize, family: &str) -> i64 {
+        self.cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .flat_map(|city| city.districts.keys())
+            .filter(|district| self.district_family(**district) == family)
+            .count() as i64
+    }
+
+    /// How many of `unit` stand under `pid`'s flag.
+    pub(crate) fn quest_unit_count(&self, pid: usize, unit: &str) -> i64 {
+        self.units
+            .values()
+            .filter(|held| held.owner == pid && held.kind == unit)
+            .count() as i64
+    }
+
+    /// Technologies of `pid`'s own era with an unearned Eureka. A quest can
+    /// only ask for a boost that is still available to trigger.
     fn quest_tech_candidates(&self, pid: usize) -> Vec<Name> {
         let player = &self.players[pid];
+        let era = self.player_era(pid);
         self.rules
             .techs
             .iter()
-            .filter(|(_, spec)| spec.boost.is_some())
+            .filter(|(_, spec)| spec.boost.is_some() && spec.era == era)
             .filter(|(name, _)| {
                 !player.techs.contains(*name) && !player.boosted_techs.contains(*name)
             })
@@ -168,10 +191,11 @@ impl Game {
 
     fn quest_civic_candidates(&self, pid: usize) -> Vec<Name> {
         let player = &self.players[pid];
+        let era = self.player_era(pid);
         self.rules
             .civics
             .iter()
-            .filter(|(_, spec)| spec.boost.is_some())
+            .filter(|(_, spec)| spec.boost.is_some() && spec.era == era)
             .filter(|(name, _)| {
                 !player.civics.contains(*name) && !player.boosted_civics.contains(*name)
             })
@@ -279,13 +303,12 @@ impl Game {
             ));
         }
         if let Some(unit) = pick_name(self.quest_unit_candidates(pid)) {
-            let quest = new("train_unit_type", unit, None, 0);
-            if !self.quest_done(pid, minor, &quest) {
-                offer(quest);
-            }
+            let mark = self.quest_unit_count(pid, &unit);
+            offer(new("train_unit_type", unit, None, mark));
         }
         if let Some(district) = pick_name(self.quest_district_candidates(pid)) {
-            offer(new("zone_district_type", district, None, 0));
+            let mark = self.quest_district_count(pid, &district);
+            offer(new("zone_district_type", district, None, mark));
         }
         if let Some(tech) = pick_name(self.quest_tech_candidates(pid)) {
             offer(new("trigger_tech_boost", tech, None, 0));
@@ -330,16 +353,8 @@ impl Game {
                 });
                 gone && player.counters.get("camps").copied().unwrap_or(0) > quest.mark
             }
-            "train_unit_type" => self
-                .units
-                .values()
-                .any(|unit| unit.owner == pid && unit.kind == quest.target),
-            "zone_district_type" => self
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .flat_map(|city| city.districts.keys())
-                .any(|district| self.district_family(*district) == quest.target),
+            "train_unit_type" => self.quest_unit_count(pid, &quest.target) > quest.mark,
+            "zone_district_type" => self.quest_district_count(pid, &quest.target) > quest.mark,
             "trigger_tech_boost" => player.boosted_techs.contains(&Name::new(&quest.target)),
             "trigger_civic_boost" => player.boosted_civics.contains(&Name::new(&quest.target)),
             "recruit_great_person_class" => {
@@ -349,27 +364,68 @@ impl Game {
         }
     }
 
-    /// Issue the quest `minor` asks `pid` for, replacing any current one.
+    /// Can `pid` no longer do what `quest` asks? Its unit has been superseded,
+    /// its technology or civic was learned without the boost, somebody else
+    /// cleared its camp or claimed the last Great Person of its class.
+    fn quest_is_dead(&self, pid: usize, quest: &CityStateQuest) -> bool {
+        let player = &self.players[pid];
+        let target = Name::new(&quest.target);
+        match quest.kind.as_str() {
+            "clear_barbarian_camp" => quest.pos.is_some_and(|pos| {
+                self.map
+                    .get(pos)
+                    .is_none_or(|tile| tile.improvement.as_deref() != Some("barbarian_camp"))
+            }),
+            "train_unit_type" => self.unit_is_obsolete(pid, target),
+            "trigger_tech_boost" => player.techs.contains(&target),
+            "trigger_civic_boost" => player.civics.contains(&target),
+            "recruit_great_person_class" => {
+                self.current_great_person(&quest.target).is_none()
+                    || (quest.target == "prophet" && player.religion.is_some())
+            }
+            _ => false,
+        }
+    }
+
+    /// Under this key a civilization's counters hold the world era, plus one,
+    /// in which its last quest from `minor` ended.
+    fn quest_ended_key(minor: usize) -> String {
+        format!("quest_ended:{minor}")
+    }
+
+    /// No open quest with `minor`, and none before the next world era.
+    fn end_quest(&mut self, pid: usize, minor: usize) {
+        let ended = self.world_era as i64 + 1;
+        let player = &mut self.players[pid];
+        player.quests.remove(&minor);
+        player.counters.insert(Self::quest_ended_key(minor), ended);
+    }
+
+    /// Issue the quest `minor` asks `pid` for, unless its last one ended in
+    /// this same world era.
     fn roll_quest(&mut self, pid: usize, minor: usize) {
         let era = self.world_era;
-        let available = self.available_quests(pid, minor);
-        let chosen = available
+        if self.players[pid]
+            .counters
+            .get(&Self::quest_ended_key(minor))
+            .is_some_and(|ended| *ended > era as i64)
+        {
+            return;
+        }
+        let chosen = self
+            .available_quests(pid, minor)
             .into_iter()
             .min_by_key(|quest| Self::quest_key(pid, minor, era, 1, &quest.kind));
         match chosen {
             Some(quest) => {
                 self.players[pid].quests.insert(minor, quest);
             }
-            // Nothing this city-state can usefully ask for right now. It asks
-            // again next turn rather than holding a quest nobody can finish.
-            None => {
-                self.players[pid].quests.remove(&minor);
-            }
+            None => self.end_quest(pid, minor),
         }
     }
 
-    /// Pay out finished quests, retire quests a new era has aged out, and hand
-    /// a quest to every met city-state that is not currently asking for one.
+    /// Pay out finished quests, end those that cannot be done any more, and
+    /// hand a quest to every met city-state that has one to give.
     pub(crate) fn check_city_state_quests(&mut self, pid: usize) {
         if !self.players[pid].is_major() || !self.players[pid].alive {
             return;
@@ -387,31 +443,33 @@ impl Game {
                 self.players[pid].quests.remove(&minor);
                 continue;
             }
-            let current = self.players[pid].quests.get(&minor).cloned();
-            let Some(quest) = current else {
+            // `LOC_CITY_STATES_DECLARE_WAR_DETAILS`: "Any active quests will be
+            // canceled", also when a Suzerain brought the city-state in.
+            if self.is_at_war(pid, minor) {
+                self.end_quest(pid, minor);
+                continue;
+            }
+            let Some(quest) = self.players[pid].quests.get(&minor).cloned() else {
                 self.roll_quest(pid, minor);
                 continue;
             };
             if self.quest_done(pid, minor, &quest) {
-                self.players[pid].envoys_free += 1;
-                self.players[pid].quests.remove(&minor);
+                self.end_quest(pid, minor);
+                self.land_envoys(pid, minor, 1);
                 let state = self.players[minor].civ.clone();
                 self.note_important(
                     pid,
                     "CityState",
                     format!(
-                        "completed {state}'s {} and earned an Envoy",
+                        "completed {state}'s {} and earned an Envoy there",
                         Self::quest_name(&quest.kind)
                     ),
                     self.player_city_ids(minor)
                         .first()
                         .map(|city| self.cities[city].pos),
                 );
-                self.roll_quest(pid, minor);
-            } else if quest.era != self.world_era {
-                // A new era retires the old request and asks for something
-                // era-appropriate instead.
-                self.roll_quest(pid, minor);
+            } else if self.quest_is_dead(pid, &quest) {
+                self.end_quest(pid, minor);
             }
         }
     }
@@ -540,28 +598,34 @@ mod tests {
         };
         game.players[0].quests.insert(minor, quest.clone());
         game.players[1].quests.insert(minor, quest);
-        let before = game.players[0].envoys_free;
-        let rival_before = game.players[1].envoys_free;
+        let before = game.raw_envoys_at(0, minor);
+        let rival_before = game.raw_envoys_at(1, minor);
+        let free = game.players[0].envoys_free;
 
         game.players[0]
             .boosted_techs
             .insert(crate::name!("writing"));
         game.check_city_state_quests(0);
         assert_eq!(
-            game.players[0].envoys_free,
+            game.raw_envoys_at(0, minor),
             before + 1,
-            "finishing a quest paid something other than one Envoy"
+            "finishing a quest paid something other than one Envoy there"
         );
+        assert_eq!(game.players[0].envoys_free, free, "none is free to send");
         // The rival's identical quest is untouched.
         game.check_city_state_quests(1);
-        assert_eq!(game.players[1].envoys_free, rival_before);
+        assert_eq!(game.raw_envoys_at(1, minor), rival_before);
         assert_eq!(
             game.city_state_quest(1, minor).map(|q| q.kind.as_str()),
             Some("trigger_tech_boost")
         );
-        // And a new quest was issued rather than the old one paying twice.
+        // Nothing more is asked in this era, and the old one pays once.
         game.check_city_state_quests(0);
-        assert_eq!(game.players[0].envoys_free, before + 1);
+        assert_eq!(game.raw_envoys_at(0, minor), before + 1);
+        assert_eq!(game.city_state_quest(0, minor), None);
+        game.world_era += 1;
+        game.check_city_state_quests(0);
+        assert!(game.city_state_quest(0, minor).is_some());
     }
 
     #[test]
@@ -595,20 +659,118 @@ mod tests {
                 "issued an already-finished quest: {quest:?}"
             );
             game.players[0].quests.remove(&minor);
+            game.world_era += 1;
         }
     }
 
     #[test]
-    fn a_new_era_retires_the_outstanding_quest() {
+    fn an_open_quest_outlives_the_era_it_was_asked_in() {
         let (mut game, minor, city) = game_with_city_state(31_004);
         meet(&mut game, 0, city);
         game.check_city_state_quests(0);
         let first = game.city_state_quest(0, minor).cloned().unwrap();
-        assert_eq!(first.era, game.world_era);
+        game.world_era += 2;
+        game.check_city_state_quests(0);
+        assert_eq!(game.city_state_quest(0, minor), Some(&first));
+    }
+
+    #[test]
+    fn a_quest_that_cannot_be_done_any_more_ends_without_an_envoy() {
+        let (mut game, minor, city) = game_with_city_state(31_008);
+        meet(&mut game, 0, city);
+        let before = game.raw_envoys_at(0, minor);
+        for (kind, target) in [
+            ("trigger_tech_boost", "writing"),
+            ("trigger_civic_boost", "craftsmanship"),
+            ("train_unit_type", "slinger"),
+        ] {
+            let mut game = game.clone();
+            game.players[0].quests.insert(
+                minor,
+                CityStateQuest {
+                    kind: kind.into(),
+                    target: target.into(),
+                    ..CityStateQuest::default()
+                },
+            );
+            game.check_city_state_quests(0);
+            assert!(game.city_state_quest(0, minor).is_some(), "{kind} is open");
+            // Learned without the boost, and the Archer supersedes the Slinger.
+            for tech in ["writing", "archery"] {
+                game.players[0].techs.insert(Name::new(tech));
+            }
+            game.players[0].civics.insert(crate::name!("craftsmanship"));
+            game.check_city_state_quests(0);
+            assert_eq!(game.city_state_quest(0, minor), None, "{kind} is over");
+            assert_eq!(game.raw_envoys_at(0, minor), before);
+        }
+    }
+
+    #[test]
+    fn war_cancels_the_quest_until_the_next_era() {
+        let (mut game, minor, city) = game_with_city_state(31_009);
+        meet(&mut game, 0, city);
+        game.check_city_state_quests(0);
+        assert!(game.city_state_quest(0, minor).is_some());
+        game.at_war.insert((0, minor));
+        game.check_city_state_quests(0);
+        assert_eq!(game.city_state_quest(0, minor), None);
+        game.at_war.remove(&(0, minor));
+        game.check_city_state_quests(0);
+        assert_eq!(game.city_state_quest(0, minor), None);
         game.world_era += 1;
         game.check_city_state_quests(0);
-        let second = game.city_state_quest(0, minor).cloned().unwrap();
-        assert_eq!(second.era, game.world_era, "the quest kept the old era");
+        assert!(game.city_state_quest(0, minor).is_some());
+    }
+
+    #[test]
+    fn quests_name_things_of_the_civilizations_own_era() {
+        let (mut game, _, _) = game_with_city_state(31_010);
+        game.players[0].techs.insert(crate::name!("machinery"));
+        let era = game.player_era(0);
+        assert_eq!(era, 2);
+        for tech in game.quest_tech_candidates(0) {
+            assert_eq!(game.rules.techs[&tech].era, era, "{tech}");
+        }
+        for civic in game.quest_civic_candidates(0) {
+            assert_eq!(game.rules.civics[&civic].era, era, "{civic}");
+        }
+        let units = game.quest_unit_candidates(0);
+        assert!(units.contains(&crate::name!("pikeman")), "not unlocked yet");
+        assert!(!units.contains(&crate::name!("swordsman")));
+        assert!(!units.contains(&crate::name!("musketman")));
+        let districts = game.quest_district_candidates(0);
+        assert!(districts.contains(&crate::name!("campus")));
+        assert!(districts.contains(&crate::name!("industrial_zone")));
+        assert!(!districts.contains(&crate::name!("aerodrome")));
+    }
+
+    #[test]
+    fn a_district_that_stood_before_the_quest_does_not_finish_it() {
+        let (mut game, minor, city) = game_with_city_state(31_011);
+        let capital = game.player_city_ids(0)[0];
+        let sites: Vec<Pos> = game.cities[&capital].owned_tiles.clone();
+        let _ = city;
+        game.cities
+            .get_mut(&capital)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), sites[0]);
+        let quest = CityStateQuest {
+            kind: "zone_district_type".into(),
+            target: "campus".into(),
+            mark: game.quest_district_count(0, "campus"),
+            ..CityStateQuest::default()
+        };
+        assert_eq!(quest.mark, 1);
+        assert!(!game.quest_done(0, minor, &quest));
+        let second = game.found_city_for(0, sites[1], None);
+        game.cities
+            .get_mut(&second)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), sites[2]);
+        assert!(game.quest_done(0, minor, &quest));
     }
 
     #[test]
@@ -705,26 +867,19 @@ mod tests {
         let mut ais = AdvancedAi::fleet(&game);
         let mut outstanding = 0usize;
         let mut completed = 0usize;
-        // A quest leaving a civilization's book while its target is satisfied
-        // is a completion; a quest replaced by a new era is not.
-        let mut held: Vec<BTreeMap<usize, CityStateQuest>> =
-            vec![BTreeMap::new(); game.players.len()];
         while game.winner.is_none() && game.turn <= 120 {
             let pid = game.current;
             ais[pid].take_turn(&mut game, pid);
             if game.winner.is_none() && game.current == pid {
                 let _ = game.apply(pid, &Action::EndTurn);
             }
-            for (player, previous) in held.iter_mut().enumerate().take(4) {
-                let now = game.players[player].quests.clone();
-                for (minor, was) in previous.iter() {
-                    let replaced = now.get(minor) != Some(was);
-                    if replaced && was.era == game.world_era {
-                        completed += 1;
-                    }
-                }
-                outstanding = outstanding.max(now.len());
-                *previous = now;
+            for player in 0..4 {
+                outstanding = outstanding.max(game.players[player].quests.len());
+                completed += game.players[player]
+                    .counters
+                    .keys()
+                    .filter(|key| key.starts_with("quest_ended:"))
+                    .count();
             }
         }
         assert!(
