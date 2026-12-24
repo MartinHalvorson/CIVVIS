@@ -252,6 +252,10 @@ pub(super) fn apply_player_ages(game: &mut crate::game::Game, state: &StateSnaps
         // `ERA_NAMES` bounds the model's era ladder; a build that reports an era
         // past its end is clamped rather than allowed to index out of range.
         game.world_era = (era as usize).min(crate::rules::ERA_NAMES.len() - 1);
+        // A board that does not know when its era began takes it for as old as
+        // the game: its next turn opened the next era, and the age closers
+        // that ask when this one ends read a turn long past.
+        game.world_era_since = state.world_era_since.unwrap_or(game.turn).min(game.turn);
     }
     apply_era_countdown(game, state.era_countdown);
 }
@@ -504,6 +508,8 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
     game.observed_climate = Some(crate::game::ObservedClimate {
         temperature: climate.temperature.filter(|value| value.is_finite()),
         co2_total: finite(climate.co2_total).map(|total| total * crate::game::Game::CO2_PER_POINT),
+        co2_rivals_per_turn: finite(climate.co2_rivals_per_turn)
+            .map(|rate| rate * crate::game::Game::CO2_PER_POINT),
         sea_level_turns: counted(climate.sea_level_turns),
         tiles_flooded: counted(climate.tiles_flooded),
         storm_pct: finite(climate.storm_pct),

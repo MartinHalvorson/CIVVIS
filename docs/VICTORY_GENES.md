@@ -1020,11 +1020,31 @@ A free seat now opens on:
    between turns 50 and 100 (Online) a rival it has met follows a faith of its
    own and no rival follows ours. It used to need `religion-lane-hands-over`.
 4. Culture, with no difficulty bonus in play or with Science closed.
-5. Science, with four or more civilizations.
+5. Science, with four or more civilizations. Against a difficulty bonus it goes
+   ahead of Religion.
 
-Above Prince the order follows the Elo tables: six players with Diplomacy closed,
-the Religion agent wins 48% at Emperor and 43% at Immortal, against 34% and 19%
-for a free seat, while the Culture agent falls behind.
+The first version kept Religion first above Prince. It followed Elo tables
+played before `production-first`. The three openings at the same tables, with
+Diplomacy closed and the pool of `strategy_elo` around them:
+
+| Players | Level | Religion first | Science first | Culture first |
+|---|---|---:|---:|---:|
+| 4 | Emperor | 8 of 33 | **18 of 31** | 13 of 31 |
+| 4 | Immortal | 9 of 32 | 6 of 33 | 11 of 37 |
+| 4 | Deity | 4 of 31 | 7 of 34 | 7 of 33 |
+| 6 | Emperor | 8 of 57 | **18 of 50** | 17 of 53 |
+| 6 | Immortal | 10 of 51 | **20 of 61** | 12 of 56 |
+| 6 | Deity | 3 of 46 | **17 of 57** | 8 of 57 |
+| | All | 42 of 250 | **86 of 266** | 68 of 267 |
+
+Science against Religion is z +4.1 over all six rows, but four players at
+Immortal went the other way. King was not played. A victory pays less when
+several seats race for it, and here each opening had one seat.
+
+Those games came before the planner could see which cities follow its religion
+(#8970). Played again with that in, Science still leads with six players, 41 of
+135 against 26 of 138 for Religion and 25 of 139 for Culture. With four players
+the three are level: 15 of 57, 15 of 56 and 14 of 54.
 
 `production-first` turned every free seat to Science at turn 120. A seat that
 opened on Religion or Culture now keeps it.

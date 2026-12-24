@@ -79,6 +79,11 @@ options, 2327 of them with a setup of their own. The fit that reads the setup
 is made on all of them and on the 3922 games of the fit of the engine's own
 games, and every game is read by a fit made without its fifth of the games.
 
+After that fit was made, 405 more games were played by a build of it (main
+at `20dad6e394`) with values of the turn limit and of teams that none of its
+games has, and read by it as it ships (`fit.py --values-unseen`). Nothing is
+fitted to them.
+
 **Conquest.** 108 games with conquest the only road, or conquest and Score:
 at two, three, four, six and eight majors, Prince to Deity.
 
@@ -540,6 +545,47 @@ made four and five at once read closer at the stock table, above. One thing
 set alone at the stock table moved by 1.0 turns at most for the seat that
 wins and 0.9 for the soonest clock, two victory types needed apart.
 
+**Values the fit was made on no game of.** Two of the things carried are
+carried at any value: a turn limit any distance past the speed's own, and any
+number of teams. Every game the fit was made on has a limit 1.6 times the
+speed's own, and two or three teams that divide the table evenly. So 405
+games were played with other values, forty-five a group: a limit 2.4 and four
+times the speed's own, four and five teams at six majors, three teams at four
+and at eight, and three groups with other things set as well. Each is read
+by the fit the gate names for it, as it ships; none of them is among the
+games it was made on:
+
+| A value no game of the fit has | Read by the fit of | Games | Winner's own clock: forecaster | fit | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | A road finished short of winning | Closer |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A turn limit of 600, 2.4 times the speed's own | the engine's own games | 45 | 25.2 | 13.2 | +7.1 to +18.5 | 19.1 | 9.1 | +7.6 to +12.7 |  | yes |
+| A turn limit of 1,000, four times the speed's own | the engine's own games | 45 | 30.8 | 10.9 | +13.7 to +27.5 | 16.8 | 8.7 | +6.0 to +10.3 |  | yes |
+| Four teams at six majors: two pairs and two seats alone | the setup's | 45 | 47.0 | 22.3 | +15.0 to +38.2 | 22.4 | 10.5 | +9.4 to +14.3 |  | yes |
+| Five teams at six majors: one pair and four seats alone | the setup's | 45 | 32.5 | 15.7 | +11.5 to +23.4 | 24.3 | 9.8 | +12.1 to +17.2 |  | yes |
+| Three teams at four majors, Prince: one pair and two seats alone | the setup's | 45 | 30.7 | 14.0 | +11.6 to +22.6 | 28.7 | 16.4 | +6.5 to +18.3 |  | yes |
+| Three teams at eight majors, Prince: three, three and two | the setup's | 45 | 39.1 | 24.4 | +6.5 to +24.5 | 18.0 | 8.8 | +7.7 to +10.6 |  | yes |
+| Four teams, a Medieval start and a limit of 500 | the setup's | 45 | 17.7 | 13.1 | +0.4 to +8.0 | 17.5 | 8.2 | +7.8 to +10.4 |  | yes |
+| Five teams and two victory types needed | the setup's | 45 | 20.9 | 11.8 | +5.1 to +14.2 | 17.7 | 16.9 | -2.2 to +3.9 | 23.5 to 19.4 | yes |
+| A limit of 1,000, a Renaissance start and a map one size larger | the setup's | 45 | 18.6 | 8.5 | +7.4 to +12.4 | 20.2 | 9.7 | +8.6 to +12.2 |  | yes |
+
+All nine groups read closer on every measure, unseen: the seat that wins by
+5 to 25 turns, the end of the game by 8 to 15 in eight of them and by
+0.8 of a turn with five teams and two victory types needed (17.7 to 16.9,
+-2.2 to +3.9 taken off: no closer and no further, as with two victory
+types needed alone). The build that played them shows the fitted clock in
+every one: 300,711 fitted clocks, each the record's arithmetic on the build's
+own readings to 0.005 of a turn, none wrong. Nothing was fitted to these
+games and no rule of the gate was changed by them: what is published for a
+longer limit and for any teams bears out where it had not been tried.
+
+The games of unequal teams found a mistake in the tool that loads the games,
+not in the engine. The seats are dealt round the teams in turn, so three
+teams at four majors are a pair and two seats alone, and the build reads
+each seat's own allies. The loader took every team to be as large as the
+table divided by the teams, and refused the games for disagreeing with their
+own header. It now counts each seat's own, and still refuses a game whose
+build read something else. No game the fit was made on has unequal teams, so
+the record is the same but for this table.
+
 **Who reads a game** is `reader` in `learned_clock.rs`, from lists the fit
 writes out of the record: `PLAYED_READS` and `SET_UP_READS` (each thing and
 how far it is set), `SET_UP_TOGETHER` and `SET_UP_TOGETHER_ELSEWHERE` (how
@@ -689,6 +735,9 @@ whether it is refitted or not.
   to all five, at every table the fit of the engine's own games is published
   at. It was made again once games of several at once at other tables showed
   the first one reading them no closer than the forecaster.
+- **A longer turn limit and teams stay carried at any value.** Games with a
+  limit up to four times the speed's own, and with teams of unequal size,
+  which the fit was made on none of, read closer by it on every measure.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
   turn limit and three or more victory types needed (both end on the turn
@@ -734,5 +783,6 @@ Open, and why:
   Several at once at other tables: 20261231500000 to 20261231503504 and
   20261231600000 to 20261231603504, and the build's check of the fit made
   again on 20261231700000 to 20261231701102.
+  Values the fit has no game of: 20261231800000 to 20261231808044.
 - Conquest: seeds 20261226000000 to 20261226011019.
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).
