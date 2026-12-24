@@ -205,6 +205,10 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `breached-wall-mends-first`: a broken outer wall is
+        /// mended before anything else is built; see
+        /// `advanced/breached_wall_mends_first.rs`.
+        breached_wall_mends_first => enable_breached_wall_mends_first, disable_breached_wall_mends_first;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `diplomat-budgets-the-congress`; see
         /// `advanced/diplomat_budgets_the_congress.rs`.

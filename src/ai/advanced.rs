@@ -4811,6 +4811,10 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `breached-wall-mends-first`: a city mends its broken wall before it
+    /// builds anything else, once the repair is on offer. See
+    /// `advanced/breached_wall_mends_first.rs`. Off by default.
+    breached_wall_mends_first: bool,
     // ---- append: c-d ------------------------------------------------
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
@@ -10469,6 +10473,8 @@ mod nusantara_settles_the_shore;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
+/// `breached-wall-mends-first`: see `advanced/breached_wall_mends_first.rs`.
+mod breached_wall_mends_first;
 /// `outgunned-seat-opens-armed`: see
 /// `advanced/outgunned_seat_opens_armed.rs`.
 mod outgunned_seat_opens_armed;
@@ -24964,6 +24970,9 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        // `breached-wall-mends-first`: a broken wall before all of them. Exact
+        // no-op with the gene off.
+        self.claim_breached_wall_repairs(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

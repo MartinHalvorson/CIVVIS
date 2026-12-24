@@ -3691,6 +3691,11 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // 91 live Deity games, 2026-12-18..24: 49 of the 262 cities lost were still
+    // missing a quarter of the wall or more at their last offer of a repair
+    // that costs a tenth of it in Production; later queue writers took it
+    // back. Asked last. Opt-in; see `advanced/breached_wall_mends_first.rs`.
+    Gene { tag: "breached-wall-mends-first", field: "breached_wall_mends_first", kind: Kind::OptIn, enable: AdvancedAi::enable_breached_wall_mends_first, disable: AdvancedAi::disable_breached_wall_mends_first },
     // ---- append: c-d ------------------------------------------------
     // `diplomat-budgets-the-congress`: evaluates `world_leader` first for
     // Diplomatic seats, uses the 1-vote `B:self` gambit when outvoted as DVP

@@ -23,3 +23,7 @@ tribute-and-friendship-land = diplomacy
 # A luxury ask skips a partner that could not take the payment (82 of 145
 # unsent asks repeated one). Only the real game answers an ask.
 luxury-asks-pay-in-strategics-2 = trade deals
+
+# A city mends its broken wall before it builds anything else. 49 of 262 cities
+# lost at Deity were a quarter of the wall short with a cheap repair on offer.
+breached-wall-mends-first = city production

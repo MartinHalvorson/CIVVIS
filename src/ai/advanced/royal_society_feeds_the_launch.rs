@@ -70,7 +70,7 @@ const SPACE_LAUNCH_OR_LASER: [&str; 6] = [
     "terrestrial_laser_station",
 ];
 
-fn is_space_project_head(item: Option<&Item>) -> bool {
+pub(super) fn is_space_project_head(item: Option<&Item>) -> bool {
     matches!(item, Some(Item::Project { project }) if SPACE_LAUNCH_OR_LASER.contains(&project.as_str()))
 }
 
