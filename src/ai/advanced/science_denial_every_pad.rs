@@ -104,9 +104,7 @@ impl AdvancedAi {
         let owner = g.players.get(city.owner)?;
         if owner.id == pid
             || !owner.alive
-            || owner.is_minor
-            || owner.is_barbarian
-            || owner.is_free_city
+            || !owner.is_major()
             || !g.has_met(pid, owner.id)
             || g.shares_the_win(pid, owner.id)
             || !owner.techs.contains(&crate::name!("offworld_mission"))
@@ -142,9 +140,7 @@ impl AdvancedAi {
                 other.id != owner.id
                     && other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
+                    && other.is_major()
                     && !g.shares_the_win(pid, other.id)
                     && other.science_projects.contains("exoplanet_expedition")
                     && host_clock(other.id).is_some_and(|earlier| earlier < clock)
@@ -211,8 +207,7 @@ impl AdvancedAi {
                 .filter(|rival| {
                     rival.id != pid
                         && rival.alive
-                        && !rival.is_minor
-                        && !rival.is_barbarian
+                        && rival.is_major()
                         && !g.shares_the_win(pid, rival.id)
                         && g.has_met(pid, rival.id)
                         && (rival.techs.contains(&crate::name!("rocketry"))
@@ -236,8 +231,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
             })

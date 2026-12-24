@@ -424,7 +424,7 @@ impl PacedSeat {
             .filter(|&other| other != pid && other != target)
             .filter(|&other| {
                 let player = &g.players[other];
-                player.alive && !player.is_minor && !player.is_barbarian
+                player.alive && player.is_major()
             })
             .filter(|&other| g.is_at_war(other, target))
             .collect();

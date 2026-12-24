@@ -1942,11 +1942,7 @@ impl BasicAi {
     /// (z -8.7) and earned 0.4 with Diplomacy closed.
     pub(crate) fn diplomacy_settles_the_game(g: &Game) -> bool {
         g.victory_conditions.diplomatic
-            && g.players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count()
-                >= 4
+            && g.players.iter().filter(|player| player.is_major()).count() >= 4
     }
 
     /// See `campus_before_the_army`: this city's first Campus, else the

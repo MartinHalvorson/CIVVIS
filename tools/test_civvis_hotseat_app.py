@@ -233,7 +233,7 @@ class BundleInputsTest(unittest.TestCase):
         self.assertIn("science.txt", [path.name for path in shipped])
         self.assertEqual({path.parent for path in shipped}, {hotseat.LANE_FORCE_DIR})
         source = Path(package_hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn('"lanes": {path.name: sha256(path) for path in lanes},', source)
+        self.assertIn('"lanes": {path.name: sha256_file(path) for path in lanes},', source)
         spec = self.spec("darwin")
         for path in shipped:
             self.assertIn(repr((str(path), "deploy/lane-force-on")), spec)

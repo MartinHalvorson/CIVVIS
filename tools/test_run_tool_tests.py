@@ -1,7 +1,7 @@
 """The parallel runner runs what discovery ran, and a red file stays red.
 
 `tools/run_tool_tests.py` replaced `python3 -m unittest discover -s tools -p
-'test_*.py'` in `collaboration-policy`. Three things have to hold for that to
+'test_*.py'` in the gate. Three things have to hold for that to
 be a speed-up and nothing else: it finds the files discovery finds, a failure
 anywhere fails the run, and the workflow runs it over everything.
 """
@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import run_tool_tests as runner  # noqa: E402
 
-WORKFLOW = REPO / ".github" / "workflows" / "collaboration-policy.yml"
+WORKFLOW = REPO / ".github" / "workflows" / "tests.yml"
 
 PASSING = """
     import unittest

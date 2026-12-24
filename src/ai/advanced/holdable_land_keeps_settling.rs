@@ -222,9 +222,9 @@ impl AdvancedAi {
             return threats;
         };
         let major = |owner: usize| {
-            g.players.get(owner).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            g.players
+                .get(owner)
+                .is_some_and(|player| player.alive && player.is_major())
         };
         threats.rival_cities = g
             .cities

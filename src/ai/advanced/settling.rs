@@ -1362,7 +1362,7 @@ impl SettlerDecisionCache {
         for city in g.cities.values() {
             if city.owner == pid {
                 own.push((city.pos, city.pop));
-            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+            } else if g.players[city.owner].is_major() {
                 rival_major.push(city.pos);
             }
         }
@@ -3007,11 +3007,7 @@ impl AdvancedAi {
             && g.wdist(from, target) == 1
             && g.units[&uid].linked_to.is_none()
             && g.step_cost_for(uid, from, target) < g.units[&uid].moves_left
-            && g.players
-                .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
-                .nth(2)
-                .is_some()
+            && g.players.iter().filter(|p| p.is_major()).nth(2).is_some()
             && g.can_move(uid, target)
             && !g.in_enemy_zoc(g.units[&uid].owner, target)
             && !Self::frozen_stand(g, target)

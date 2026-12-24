@@ -162,6 +162,7 @@ impl Game {
                 self.place_new_unit(unit, pid, city_pos);
             }
         }
+        self.apply_wonder_granted_promotions(pid, spec);
 
         let free_canals = effect("free_adjacent_canals") as usize;
         if free_canals > 0 {
