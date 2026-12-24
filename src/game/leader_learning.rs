@@ -1,0 +1,138 @@
+//! What Macedon learns from the cities it takes, and what the last Prophet
+//! brings Arabia.
+//!
+//! - **Macedon**, `TRAIT_CIVILIZATION_HELLENISTIC_FUSION`: a Eureka each for
+//!   the Encampment and the Campus of a city it conquers, an Inspiration each
+//!   for the Holy Site and the Theater Square. Not from a Free City. Alexander,
+//!   To World's End: no war weariness, and his army heals when he takes a city
+//!   with a World Wonder.
+//! - **Arabia**, `TRAIT_CIVILIZATION_LAST_PROPHET`: the last Great Prophet
+//!   comes to Arabia when the one before it is claimed, if it has none, and
+//!   each foreign city of its religion pays 1 Science.
+//! - **Saladin** the Vizier, `TRAIT_LEADER_RIGHTEOUSNESS_OF_FAITH`: anybody
+//!   buys his religion's worship building at a tenth of its Faith, and it adds
+//!   10% Science, Faith and Culture in his cities.
+//!
+//! `docs/FIDELITY.md`, "Macedon's conquests and Arabia's Prophet".
+
+use super::*;
+
+/// What `TRAIT_RELIGIOUS_BUILDING_DISCOUNT`, 90, leaves of the price.
+const WORSHIP_PRICE_LEFT: f64 = 0.1;
+/// `TRAIT_RELIGIOUS_BUILDING_MULTIPLIER_*`.
+pub(super) const WORSHIP_YIELD_PCT: f64 = 10.0;
+
+impl Game {
+    /// The board of a live game: the host hands out what is due by itself.
+    fn host_deals_for(&self, pid: usize) -> bool {
+        pid == MIRRORED_SEAT && !self.host_observed.is_empty()
+    }
+
+    pub(super) fn is_never_war_weary(&self, pid: usize) -> bool {
+        self.owns_civ_unique(pid, "Macedon")
+    }
+
+    /// `pid` has just conquered `cid` from `former`.
+    pub(super) fn learn_from_conquest(&mut self, pid: usize, former: usize, cid: u32) {
+        if !self.owns_civ_unique(pid, "Macedon") || self.host_deals_for(pid) {
+            return;
+        }
+        let city = &self.cities[&cid];
+        let holds = |family: Name| usize::from(self.city_has_district_family(city, family));
+        let eurekas = holds(crate::name!("encampment")) + holds(crate::name!("campus"));
+        let inspirations = holds(crate::name!("holy_site")) + holds(crate::name!("theater_square"));
+        let wonder = !city.wonders.is_empty();
+        if !self.players[former].is_free_city {
+            self.grant_random_boosts(pid, eurekas, true);
+            self.grant_random_boosts(pid, inspirations, false);
+        }
+        if wonder {
+            for uid in self.player_unit_ids(pid) {
+                if self.rules.units[self.units[&uid].kind].class == "military" {
+                    self.units.get_mut(&uid).unwrap().hp = 100;
+                }
+            }
+        }
+    }
+
+    /// `TRAIT_GUARANTEE_ONE_PROPHET`, asked whenever a Prophet is claimed.
+    pub(super) fn send_last_prophet(&mut self) {
+        let claimed = self
+            .players
+            .iter()
+            .filter(|player| player.religion.is_some() || player.prophet_pending)
+            .count();
+        if claimed + 1 != self.max_religions() || !self.host_observed.is_empty() {
+            return;
+        }
+        let arabia = self.players.iter().find(|player| {
+            player.alive
+                && !player.is_minor
+                && player.religion.is_none()
+                && !player.prophet_pending
+                && self.owns_civ_unique(player.id, "Arabia")
+        });
+        if let Some(pid) = arabia.map(|player| player.id) {
+            self.receive_great_prophet(pid);
+            self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
+            self.dedication_trigger(pid, "great_person", 1);
+            bump(&mut self.players[pid], "great_people");
+        }
+    }
+
+    /// Whether [`Game::last_prophet_science`] can pay `pid` at all.
+    pub(super) fn is_paid_for_faith_abroad(&self, pid: usize) -> bool {
+        self.players[pid].religion.is_some() && self.owns_civ_unique(pid, "Arabia")
+    }
+
+    /// `TRAIT_SCIENCE_PER_FOREIGN_CITY_FOLLOWING_RELIGION`.
+    pub(super) fn last_prophet_science(&self, pid: usize) -> f64 {
+        if !self.is_paid_for_faith_abroad(pid) {
+            return 0.0;
+        }
+        let religion = self.players[pid].religion.as_deref();
+        self.cities
+            .values()
+            .filter(|city| {
+                city.owner != pid
+                    && !city.pressure.is_empty()
+                    && self.city_religion(city) == religion
+            })
+            .count() as f64
+    }
+
+    /// The share of its Faith price the worship building of `religion` costs.
+    pub(super) fn worship_price_left(&self, religion: Option<&str>) -> f64 {
+        let saladin = religion
+            .and_then(|religion| self.religion_founder(religion))
+            .is_some_and(|founder| {
+                self.owns_civ_unique(founder, "Arabia")
+                    && self
+                        .observed_leader_types
+                        .get(&founder)
+                        .is_none_or(|leader| leader == "LEADER_SALADIN")
+            });
+        if saladin {
+            WORSHIP_PRICE_LEFT
+        } else {
+            1.0
+        }
+    }
+
+    /// Whether `city` has the worship building of its owner's own religion.
+    pub(super) fn has_own_worship_building(&self, city: &City) -> bool {
+        let owner = &self.players[city.owner];
+        owner.religion.is_some()
+            && city.buildings.iter().any(|building| {
+                self.rules.buildings[building]
+                    .worship_belief
+                    .as_ref()
+                    .is_some_and(|belief| owner.religion_beliefs.iter().any(|held| held == belief))
+                    && !city.pillaged_buildings.contains(building)
+                    && self.building_district_is_active(city, building)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests;

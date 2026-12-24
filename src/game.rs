@@ -559,6 +559,9 @@ mod combat_forecast;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
 mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
+/// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
+/// building. See `game/leader_learning.rs`.
+mod leader_learning;
 /// What Australia and Brazil get out of Appeal, and Pedro's Great Person
 /// refund. See `game/leader_appeal.rs`.
 mod leader_appeal;
@@ -15608,6 +15611,9 @@ impl Game {
     }
 
     fn add_war_weariness(&mut self, pid: usize, points: f64) {
+        if points > 0.0 && self.is_never_war_weary(pid) {
+            return;
+        }
         self.players[pid].war_weariness = (self.players[pid].war_weariness + points).max(0.0);
     }
 

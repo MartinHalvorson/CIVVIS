@@ -5747,7 +5747,13 @@ impl Game {
         let discount = self
             .city_district_effect(city, "gold_faith_purchase_discount_pct")
             .clamp(0.0, 100.0);
-        Some(self.item_cost_for_city(pid, cid, &item) * conversion * (1.0 - discount / 100.0))
+        let price = self.item_cost_for_city(pid, cid, &item) * conversion;
+        let left = if worship {
+            self.worship_price_left(religion)
+        } else {
+            1.0
+        };
+        Some(price * (1.0 - discount / 100.0) * left)
     }
 
     /// Stock Gold purchase price for an ordinary building. City defenses,

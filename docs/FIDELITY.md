@@ -5315,3 +5315,38 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## Macedon's conquests and Arabia's Prophet
+
+Rows of the shipped database that no rule of ours read. Nothing here is
+measured against a live game except where it says so.
+
+**Macedon**, `TRAIT_CIVILIZATION_HELLENISTIC_FUSION`. Conquering a city that is
+not a Free City brings a Eureka each for its Encampment and its Campus and an
+Inspiration each for its Holy Site and its Theater Square. A replacement
+district counts as the one it replaces. Which boost comes is random, as with
+every other random boost of the engine. Not seen live: Alexander conquered no
+city in the logged games of 2026-12-22. (The city with a Campus he regained on
+t109 of `civvis-t11-20261222T204318Z` came back through Loyalty, undamaged.)
+
+**To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
+of all war weariness: that same game shows none on any of its 22 turns at war,
+where six other logged games show it on 42 to 91 of their turns.
+`TRAIT_TOWORLDSEND_HEAL_ON_WONDER_CAPTURE` heals every military unit when he
+conquers a city with a World Wonder. A Free City's Wonder counts, because that
+row has no such exception.
+
+**Arabia**, `TRAIT_CIVILIZATION_LAST_PROPHET`. When the last but one Great
+Prophet is claimed and Arabia has none, the last comes to it. Religions founded
+and Prophets not yet used both count as claimed. Each foreign city that follows
+its religion pays 1 Science, to the player and not to a city, as a founder
+belief does.
+
+**Righteousness of the Faith** (Saladin the Vizier). Anybody buys the worship
+building of his religion at a tenth of its Faith
+(`TRAIT_RELIGIOUS_BUILDING_DISCOUNT`, 90). In his own cities it adds 10%
+Science, Faith and Culture, in the one additive sum with the other percentages.
+A pillaged one adds nothing. Saladin the Sultan has neither.
+
+**Not modelled:** the Sultan's doubled flanking and support, and any use the
+planner could make of these rules beyond the yields and prices it already reads.

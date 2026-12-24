@@ -286,6 +286,9 @@ impl Game {
             *self.players[old].counters.entry(key.clone()).or_insert(0) -= count as i64;
             *self.players[new_owner].counters.entry(key).or_insert(0) += count as i64;
         }
+        if conquest {
+            self.learn_from_conquest(new_owner, old, cid);
+        }
         // An empire may have only one Industry for a given luxury. If a
         // captured city would duplicate one already controlled by its new
         // owner, the captured Industry is removed (Corporations are globally

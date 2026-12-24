@@ -470,9 +470,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
+    // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
+    // abilities do; the rules are in `game/leader_learning.rs` and
+    // `game/city/districts/leader_adjacency.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:82fee49a87a1de63"
+        "fnv1a64:874f37647912cf03"
     );
 }
 

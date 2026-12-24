@@ -860,7 +860,7 @@
     "leader": "Saladin",
     "ability": "house_of_wisdom",
     "agenda": "ayyubid_dynasty",
-    "note": "House of Wisdom: its bonuses for the last Great Prophet and for foreign cities of the faith are not modelled yet",
+    "note": "The Last Prophet: the last Great Prophet comes when the one before it is claimed, and each foreign city of its religion pays 1 Science. Righteousness of the Faith (Saladin the Vizier): his worship building costs a tenth of its Faith and adds 10% Science, Faith and Culture in his cities",
     "traits": [
       "religious_major_civ"
     ]
@@ -1502,7 +1502,7 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
-    "note": "Great Nusantara: naval units can be bought with Faith, and Entertainment Complexes on the coast give +1 Amenity; its Coast adjacency is not modelled yet",
+    "note": "Great Nusantara: naval units can be bought with Faith, Entertainment Complexes on the coast give +1 Amenity, and every two Coast tiles beside a Campus, Holy Site, Theater Square or Industrial Zone pay 1",
     "traits": [
       "religious_major_civ"
     ],
@@ -1517,7 +1517,7 @@
     "leader": "Alexander",
     "ability": "hellenistic_fusion",
     "agenda": "short_life_of_glory",
-    "note": "Hellenistic Fusion: the Eurekas and Inspirations it takes from a conquered city are not modelled yet; the Hypaspist, Hetairoi and Basilikoi Paides are",
+    "note": "Hellenistic Fusion: a conquered city that is not a Free City brings a Eureka for its Encampment and its Campus and an Inspiration for its Holy Site and its Theater Square. To World's End (Alexander): no war weariness, and every military unit heals when he takes a city with a World Wonder",
     "traits": [
       "aggressive_military"
     ]
