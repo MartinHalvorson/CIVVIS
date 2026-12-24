@@ -468,6 +468,8 @@ jobs:
       # canonical hashes and its deliberate negative mutation to stay stable.
       - name: Differential fidelity golden ratchet
         run: python3 tools/check_differential_golden.py
+      - name: Differential trace comparator on the multi-turn golden corpus
+        run: python3 tools/civ6_differential.py --oracle tests/fixtures/differential/multi_turn_golden.jsonl --candidate tests/fixtures/differential/multi_turn_candidate.jsonl --require-contiguous
       # `civvis_inert.py` has documented `--max 0` as its "CI ratchet" since it
       # was written, and no workflow ever called it. It needs nothing but the
       # repository, so there was no obstacle — it simply was not wired in, and a

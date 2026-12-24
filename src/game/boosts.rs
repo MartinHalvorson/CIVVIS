@@ -875,13 +875,22 @@ impl Game {
             self.players[pid].dvp += points;
             self.tally_dvp(pid, "tech_or_civic", points);
         }
-        *self.players[pid]
-            .counters
-            .entry("district_governor_titles".to_string())
-            .or_insert(0) += effects
-            .get("governor_titles_per_completion")
-            .copied()
-            .unwrap_or(0.0) as i64;
+        let first_civic_title = !technology
+            && first
+            && self
+                .rules
+                .civics
+                .get(node)
+                .is_some_and(|spec| spec.governor_title > 0);
+        if !first_civic_title {
+            *self.players[pid]
+                .counters
+                .entry("district_governor_titles".to_string())
+                .or_insert(0) += effects
+                .get("governor_titles_per_completion")
+                .copied()
+                .unwrap_or(0.0) as i64;
+        }
         let favor = effects
             .get("diplomatic_favor_per_completion")
             .copied()

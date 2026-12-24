@@ -4209,7 +4209,6 @@ impl Game {
     fn producible_local_tile_sig(&self, pid: usize, cid: u32) -> Option<u64> {
         if self.planning_role != PlanningRole::Seat
             || self.map.sphere().is_some()
-            || self.map.turns_over()
             || !matches!(
                 self.map.topology,
                 crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
