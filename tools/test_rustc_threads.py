@@ -12,7 +12,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 WRAPPER = REPO / "tools" / "rustc_threads.sh"
-ACTION = REPO / ".github" / "actions" / "rust-gate-toolchain" / "action.yml"
+ACTION = REPO / ".github" / "actions" / "rustc-on-every-core" / "action.yml"
+TOOLCHAIN = REPO / ".github" / "actions" / "rust-gate-toolchain" / "action.yml"
+WORKFLOWS = REPO / ".github" / "workflows"
+USED = "- uses: ./.github/actions/rustc-on-every-core\n"
 OPTIONS = ["-Zthreads=4", "-Zallow-features="]
 
 
@@ -28,7 +31,9 @@ class Folder(unittest.TestCase):
         folder.mkdir(exist_ok=True)
         (folder / "rustc").write_text("#!/bin/sh\n" + code, encoding="utf-8")
         (folder / "rustc").chmod(0o755)
-        return dict(os.environ, PATH=f"{folder}{os.pathsep}{os.environ['PATH']}")
+        env = dict(os.environ, PATH=f"{folder}{os.pathsep}{os.environ['PATH']}")
+        env.pop("RUSTC_WRAPPER", None)
+        return env
 
 
 class TheWrapper(Folder):
@@ -38,6 +43,22 @@ class TheWrapper(Folder):
                              capture_output=True, text=True)
         self.assertEqual(ran.stdout.splitlines(), ["1", "--crate-name", "a b", "--cfg", 'feature="x"', *OPTIONS])
         self.assertEqual(ran.returncode, 7, "cargo has to see how the compiler ended")
+
+    def test_for_clippy_the_dependencies_are_compiled_as_they_are(self):
+        """There it is RUSTC_WRAPPER, which cargo runs for every crate:
+        `WRAPPER .../clippy-driver rustc ...` for ours, `WRAPPER rustc ...`
+        for the others."""
+        env = dict(self.compiler('printf "%s\\n" "bootstrap=$RUSTC_BOOTSTRAP" "$@"\n'), RUSTC_WRAPPER=str(WRAPPER))
+        env.pop("RUSTC_BOOTSTRAP", None)
+        shutil.copy(self.root / "bin" / "rustc", self.root / "bin" / "clippy-driver")
+
+        def words(*command):
+            return subprocess.run([str(WRAPPER), *command], env=env, capture_output=True, text=True,
+                                  check=True).stdout.splitlines()
+
+        self.assertEqual(words("rustc", "--crate-name", "serde"), ["bootstrap=", "--crate-name", "serde"])
+        self.assertEqual(words(str(self.root / "bin" / "clippy-driver"), "rustc", "--crate-name", "civvis"),
+                         ["bootstrap=1", "rustc", "--crate-name", "civvis", *OPTIONS])
 
     @unittest.skipUnless(shutil.which("rustc"), "no Rust compiler here")
     def test_an_unstable_feature_is_still_refused(self):
@@ -49,7 +70,8 @@ class TheWrapper(Folder):
         def compile_(words, source, **env):
             return subprocess.run([*words, "--crate-name", "probe", "--crate-type", "lib", "--emit", "metadata",
                                    "-o", str(self.root / "probe.rmeta"), "-"],
-                                  input=source, capture_output=True, text=True, env=dict(os.environ, **env))
+                                  input=source, capture_output=True, text=True,
+                                  env={**{k: v for k, v in os.environ.items() if k != "RUSTC_WRAPPER"}, **env})
 
         plain = compile_([str(WRAPPER), "rustc"], "pub fn a() {}\n")
         if "unknown unstable option" in plain.stderr:
@@ -63,17 +85,16 @@ class TheWrapper(Folder):
 
 class TheStepThatTurnsItOn(Folder):
     def step(self) -> str:
-        (step,) = [part for part in ACTION.read_text(encoding="utf-8").split("\n    - ")
-                   if part.startswith("name: Read the crate on every core\n")]
+        (step,) = ACTION.read_text(encoding="utf-8").split("\n    - ")[1:]
         return step
 
-    def run_step(self, code: str) -> tuple[str, str]:
+    def run_step(self, code: str, variable: str = "RUSTC_WORKSPACE_WRAPPER") -> tuple[str, str]:
         said = self.root / "github-env"
         said.write_text("", encoding="utf-8")
         script = textwrap.dedent(self.step().split("run: |\n", 1)[1])
         ran = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                              env=dict(self.compiler(code), GITHUB_ENV=str(said), GITHUB_WORKSPACE=str(REPO),
-                                      RUNNER_TEMP=str(self.root)), capture_output=True, text=True)
+                                      RUNNER_TEMP=str(self.root), VARIABLE=variable), capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return said.read_text(encoding="utf-8"), ran.stdout
 
@@ -81,22 +102,36 @@ class TheStepThatTurnsItOn(Folder):
         env, said = self.run_step("exit 0\n")
         self.assertEqual(env, f"RUSTC_WORKSPACE_WRAPPER={WRAPPER}\n")
         self.assertNotIn("::notice", said)
+        self.assertEqual(self.run_step("exit 0\n", "RUSTC_WRAPPER")[0], f"RUSTC_WRAPPER={WRAPPER}\n")
 
     def test_one_that_does_not_compiles_as_before_and_the_job_goes_on(self):
         env, said = self.run_step('echo "error: unknown unstable option: threads" >&2\nexit 1\n')
         self.assertEqual(env, "")
         self.assertIn("::notice title=One compiler thread::", said)
 
-    def test_only_a_pull_request_has_it_and_after_the_compiler_is_installed(self):
+    def test_only_a_pull_request_has_it(self):
         """`main` compiles as what ships is compiled, so a difference between
         the two ways would be found there."""
         self.assertIn("\n      if: github.event_name == 'pull_request'\n", self.step())
-        action = ACTION.read_text(encoding="utf-8")
-        self.assertLess(action.index("uses: dtolnay/rust-toolchain@stable"),
-                        action.index("name: Read the crate on every core"))
-        for workflow in (REPO / ".github").rglob("*.yml"):
-            if workflow != ACTION:
-                self.assertNotIn("rustc_threads", workflow.read_text(encoding="utf-8"), workflow.name)
+        self.assertIn("\n        VARIABLE: ${{ inputs.variable }}\n", self.step())
+        self.assertIn("\n    default: RUSTC_WORKSPACE_WRAPPER\n", ACTION.read_text(encoding="utf-8"))
+
+    def test_who_asks_for_it_and_after_installing_the_compiler(self):
+        users = {path: path.read_text(encoding="utf-8") for path in (REPO / ".github").rglob("*.yml")}
+        users = {path: text for path, text in users.items() if USED in text}
+        self.assertEqual(set(users), {TOOLCHAIN, WORKFLOWS / "tests.yml", WORKFLOWS / "quality.yml"})
+        for path, text in users.items():
+            with self.subTest(file=path.name):
+                before, after = text.split(USED)
+                self.assertIn("uses: dtolnay/rust-toolchain@stable", before)
+                # `paired-cost` compares two programs by speed, and gains 10 s
+                # in 141 (#9482): it is left as it is.
+                self.assertEqual(after.startswith("        with:\n          variable: RUSTC_WRAPPER\n"),
+                                 path.name == "quality.yml")
+        before, after = users[WORKFLOWS / "tests.yml"].split(USED)
+        self.assertIn("\n  published-build:\n", before)
+        self.assertIn("run: cargo check --lib --locked --target wasm32-unknown-unknown\n", after)
+        self.assertIn("\n          CARGO_INCREMENTAL: 0\n", users[WORKFLOWS / "quality.yml"].split(USED)[1])
 
 
 if __name__ == "__main__":

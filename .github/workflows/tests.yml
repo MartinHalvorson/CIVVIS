@@ -958,6 +958,8 @@ jobs:
           key: cargo-wasm-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             cargo-wasm-deps-${{ runner.os }}-
+      - uses: ./.github/actions/rustc-on-every-core
+        if: steps.scope.outputs.rust_gate == 'true'
       - name: The library still compiles for the browser
         if: steps.scope.outputs.rust_gate == 'true'
         run: cargo check --lib --locked --target wasm32-unknown-unknown
