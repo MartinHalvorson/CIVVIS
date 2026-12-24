@@ -1387,6 +1387,7 @@ impl Game {
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
             ai_contests_diplomacy: self.ai_contests_diplomacy,
+            ai_theological_attack_pct: self.ai_theological_attack_pct,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,

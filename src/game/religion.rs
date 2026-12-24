@@ -1499,6 +1499,9 @@ impl Game {
     /// on the water did. Each failure spent the unit's turn. An embarked unit
     /// can still fight onto land.
     pub(crate) fn theological_target_open(&self, uid: u32, target: Pos) -> bool {
+        if self.rival_apostle_passes(uid, target) {
+            return false;
+        }
         let unit = &self.units[&uid];
         let water_fight = self.is_embarked(unit)
             && self

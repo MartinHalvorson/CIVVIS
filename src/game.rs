@@ -10587,6 +10587,12 @@ pub struct GameOptions {
     /// [`Game::contests_the_leader`]. `false`, the default and every live game,
     /// changes nothing.
     pub ai_contests_diplomacy: bool,
+    /// ⭐ The chances, in percent, those seats take to attack a religious unit of
+    /// the seat under test: against one with 70 or more hit points, then against
+    /// a hurt one (`gene_screen --rival-apostle-attacks`,
+    /// [`Game::rival_apostle_passes`]). `None`, the default and every live game,
+    /// is every chance.
+    pub ai_theological_attack_pct: Option<(u8, u8)>,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10740,6 +10746,7 @@ impl GameOptions {
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
             ai_contests_diplomacy: false,
+            ai_theological_attack_pct: None,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -12035,6 +12042,9 @@ pub struct Game {
     /// `GameOptions::ai_contests_diplomacy`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_contests_diplomacy: bool,
+    /// `GameOptions::ai_theological_attack_pct`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_theological_attack_pct: Option<(u8, u8)>,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12435,6 +12445,8 @@ struct GameSer {
     ai_statue_opens: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_contests_diplomacy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_theological_attack_pct: Option<(u8, u8)>,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12744,6 +12756,7 @@ impl From<GameSer> for Game {
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
             ai_contests_diplomacy: s.ai_contests_diplomacy,
+            ai_theological_attack_pct: s.ai_theological_attack_pct,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -13056,6 +13069,7 @@ impl From<Game> for GameSer {
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
             ai_contests_diplomacy: g.ai_contests_diplomacy,
+            ai_theological_attack_pct: g.ai_theological_attack_pct,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13436,6 +13450,7 @@ impl Game {
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
+            ai_theological_attack_pct,
             teams,
             disaster_intensity,
             game_modes,
@@ -13611,6 +13626,7 @@ impl Game {
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
+            ai_theological_attack_pct,
             base_ruleset,
             start_era,
             future_era,
@@ -14412,6 +14428,41 @@ impl Game {
                     && other.dvp >= points
                     && other.dvp > self.players[pid].dvp
             })
+    }
+
+    /// Whether a calibrated rival's religious unit lets a chance to attack a
+    /// religious unit of the seat under test on `target` go by this turn
+    /// ([`GameOptions::ai_theological_attack_pct`]). One draw per unit and
+    /// turn, from the seed, so a replay repeats it and a lower share attacks on
+    /// a subset of the same turns.
+    pub(crate) fn rival_apostle_passes(&self, uid: u32, target: Pos) -> bool {
+        const HURT_BELOW: i32 = 70;
+        let Some((healthy, hurt)) = self.ai_theological_attack_pct else {
+            return false;
+        };
+        if !self
+            .units
+            .get(&uid)
+            .is_some_and(|unit| self.calibrated_rival_seat(unit.owner))
+        {
+            return false;
+        }
+        let Some(hp) = self
+            .units_at(target)
+            .into_iter()
+            .map(|other| &self.units[&other])
+            .filter(|other| self.is_handicap_exempt(other.owner))
+            .map(|other| other.hp)
+            .min()
+        else {
+            return false;
+        };
+        let share = if hp < HURT_BELOW { hurt } else { healthy };
+        let mut draw = self.seed ^ (u64::from(self.turn) << 32) ^ (u64::from(uid) << 8);
+        draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        draw ^= draw >> 31;
+        draw % 100 >= u64::from(share)
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.
