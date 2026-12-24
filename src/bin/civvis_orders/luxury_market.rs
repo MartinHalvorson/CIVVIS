@@ -16,8 +16,8 @@
 //! games of 2026-12-23 and 24, 187 of the 285 market turns with a spare that a
 //! rival could take priced nothing, most often because another sale, a
 //! friendship or a delegation had the turn. An ask costs nothing: from turn 80
-//! a rival bid enough on 43 asks of 67, mostly for 240 to 325 Gold over 30
-//! turns.
+//! a rival bid enough on 18 asks of 33 at Deity and 25 of 34 at Prince, for a
+//! median of 180 to 240 and 280 to 325 Gold over 30 turns.
 
 use super::{
     amenity_deficit, Order, LUXURY_BUY_CADENCE, LUXURY_BUY_CEILING_MIN, LUXURY_BUY_PHASE,
