@@ -24,3 +24,7 @@
 - 58852 has the Mac for about two hours from 13:45: no builds until it writes. Then Walls-last simulation.
 - 13:50: #9401 proven live (single-20261224T213953Z), merging too. From #9498 the app gives each rival its own goal: replay computer seats with --victory culture, science, religious AND diplomatic. 58852's long game (five engine rivals, new map) runs now; logs with Game_RandomEvents.csv in games/races1 of its scratchpad, for the lost-forest surcharge.
 
+## State 14:17
+- MERGED: #9464, #9431, #9401, #9372. In flight: #9427 (ghship9427.log), #9329 (ghanchor9329.log: GitHub measures the anchor, script pins and ships).
+- After 58852's game ends (it writes): 1) build gene_screen from main and from #9509, run ~/civvis-runs/2026-12-24-shared-goals/goal/run.zsh in a COPY of that folder (ARMS="civvis:civvis:civvis", also culture-only and religion-only mixes), 2) one combined suite + soak for #9509 + #9488 + #9476, 3) ship, 4) #9348.
+
