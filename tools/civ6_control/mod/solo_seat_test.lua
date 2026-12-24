@@ -71,7 +71,13 @@ local function game(refuse, set)
 			FindOpenSessionID = function(a, b) return g.sessions[a .. ">" .. b] or g.sessions[b .. ">" .. a] end,
 			CloseSession = function(id)
 				g.closed[#g.closed + 1] = id
-				for k, v in pairs(g.sessions) do if v == id then g.sessions[k] = nil end end
+				for k, v in pairs(g.sessions) do
+					if v == id then
+						g.sessions[k] = nil
+						-- It ends the turn of a seat that is not marked, at once.
+						if g.active and g.active ~= 0 and g.slot[g.active] ~= 3 then g.over = true end
+					end
+				end
 			end,
 			RequestSession = function(a, b, kind)
 				g.talks[#g.talks + 1] = a .. ">" .. b .. " " .. kind
@@ -230,6 +236,12 @@ g.frame(0.2); assert(#g.sent == 1)
 frames(g, 5); assert(#g.sent == 2 and g.slot[2] == 3, "refused, but the turn may still pass: it stays marked")
 g.refuse = 9; g.sessions["1>2"] = 12; frames(g, 60)
 assert(g.over == true and #g.closed == 1 and g.slot[2] == 3, "a session that came up since is closed")
+-- One Civ VI opened for it is closed only once the seat after it is marked, for that
+-- ends the turn (solo-20261224T082256Z t25: three seats opened as computers').
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.sessions["1>3"] = 13; g.agent.UI.RequestAction("end")
+for _ = 1, 20 do if g.over then break end; g.frame(0.05) end
+assert(g.over == true and g.closed[1] == 13 and #g.sent == 0 and g.slot[2] == 3)
 -- A leader's screen in the middle of its turn, first meetings among them: the seat is
 -- marked while it is up, or closing it would end the turn, and nothing is pressed.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3); assert(g.slot[1] == 1)
@@ -258,7 +270,7 @@ local function put(g, a, from, to, action, amount)
 		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", from):SetAmount(amount)
 	end
 	local talks, closed = #g.talks, #g.closed
-	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL"); a.CivvisSolo.answer()
+	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL")
 	assert(heard.kind == "MAKE_DEAL" and heard.closed == "solo_asked" and #g.talks == talks and #g.closed == closed)
 	if amount then
 		a.DealManager.ClearWorkingDeal("out", from, to)
@@ -315,6 +327,13 @@ offers(g, 5); frames(g, 10); assert(not g.agent.DealManager.HasPendingDeal(1, 5)
 g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; g.purse = 1000
 put(g, g.agent, 1, 2, "accepted", 50); g.purse = 20; frames(g, 12)
 assert(#g.deals == 0 and #g.closed == 1 and g.slot[1] == 1)
+-- Its engine cannot even lay them: the offer is off the table, not tried again.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; g.X.CivvisSoloMail["4:1"] = { turn = 7, items = {} }
+g.agent.CivvisTrade = { sessions = { [2] = {} }, close = function(_, other) g.agent.CivvisTrade.sessions[other] = nil end }
+g.agent.CivvisOnDiplomacyStatement = function(_, _, k) g.agent.DiplomacyManager.CloseSession(k.SessionID) end
+g.agent.DiplomacyManager.RequestSession(1, 2, "MAKE_DEAL")
+assert(not g.agent.DealManager.HasPendingDeal(2, 1) and g.agent.DealManager.HasPendingDeal(4, 1))
 -- The turn ended under it: nothing is left behind.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }

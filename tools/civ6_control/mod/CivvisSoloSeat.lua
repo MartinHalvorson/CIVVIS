@@ -136,13 +136,26 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
 			if kind == "MAKE_DEAL" then
+				-- Answered at once: the agent has one session at a time, and turned down
+				-- its own second deal of a turn while it waited for this one.
 				CivvisSolo.asking[to] = { beats = 0 };
+				CivvisSolo.answer();
 			elseif (not war or ExposedMembers.CivvisSoloWar(from, to, kind)) and to == CivvisSolo.person() then
 				CivvisSolo.say(to, kind);
 			end
 		end,
 		CloseSession = function(session)
-			if session == CivvisSolo.ASK then return; end
+			if session == CivvisSolo.ASK then
+				-- Closed with nothing sent: the offer it was to answer can no longer be made
+				-- (its Gold is spent), so it comes off the table.
+				for to, ask in pairs(CivvisSolo.asking) do
+					if ask.beats > 0 and not ask.sent then
+						CivvisSolo.asking[to] = nil;
+						ExposedMembers.CivvisSoloMail[to .. ":" .. CivvisSolo.seat] = nil;
+					end
+				end
+				return;
+			end
 			return CivvisSolo.shipped.DiplomacyManager.CloseSession(session);
 		end,
 		GetKeyName = function(key)

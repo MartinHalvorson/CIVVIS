@@ -23,15 +23,8 @@ end
 X.CivvisSoloEndTurn = function()
 	UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
 end
--- Whether a deal or a talk with another player is open.
-function CivvisSoloDeals(open)
-	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if other ~= open.seat and DiplomacyManager.FindOpenSessionID(open.seat, other) ~= nil then return true; end
-	end
-	return false;
-end
--- An open deal holds the end of a turn. The seat's agent finishes its own; one
--- it leaves behind is closed here. The person's is theirs (`talking`).
+-- An open session holds the end of a turn, and Civ VI opens some for a rival's seat by
+-- itself. They are closed here; the person's is theirs (`talking`).
 --
 -- Never in the same breath as End Turn: the next rival's turn then began while the
 -- session was still closing, and the game core stopped (solo-20261224T053607Z t13).
@@ -44,14 +37,6 @@ local function closeSessions(open)
 		end
 	end
 	return closed;
-end
-local function closeDeals(open)
-	if (open.waits or 0) < 4 and CivvisSoloDeals(open) then
-		-- Its own agent first: a deal takes a moment to be answered.
-		open.waits = (open.waits or 0) + 1;
-		return true;
-	end
-	return closeSessions(open);
 end
 -- An offer or an answer can also be left waiting with no session to close (the person
 -- put an offer's screen away, or Civ VI's own code asked something), and it holds the
@@ -245,11 +230,17 @@ local function finish(open, dt)
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
-		if closeDeals(open) then open.ending = -0.5; return; end
 		open.marked = X.CivvisSoloAfter(open.seat) or false;
 		if open.marked then X.CivvisSoloMark(open.marked, true); return; end
 	elseif open.ending < 0.15 then
 		return;
+	end
+	-- Closing a session Civ VI opened for this seat ends its turn at once, so it waits
+	-- until the next seat is marked: closed before that, the seats behind it opened as
+	-- computers' (solo-20261224T082256Z t25).
+	if not open.shut then
+		open.shut = true;
+		if closeSessions(open) then open.ending = -0.35; return; end
 	end
 	if speak(open) then open.ending = 0; return; end
 	if (open.presses or 0) >= 2 and (open.freed or 0) < 12 and release(open) then
