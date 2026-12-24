@@ -255,7 +255,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -401,12 +401,20 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
 
   .civ-empty { margin: 0; color: var(--faint); font-size: 13px; }
-  .civ-record[hidden], .civ-empty[hidden], .res-block[hidden], .rank-card[hidden], .civ-part[hidden] { display: none; }
+  .civ-record[hidden], .civ-empty[hidden], .res-block[hidden], .rank-card[hidden], .civ-part[hidden], .civ-filters .civ-filter[hidden] { display: none; }
   .res-section { min-width: 0; padding: 14px 16px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .rank-title { margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
   .rank-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
@@ -431,9 +439,7 @@
   .civ-part { display: grid; gap: 12px; min-width: 0; }
   .civ-builds, .civ-settlement { max-width: 760px; }
   .civ-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-  .civ-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
-  @media (max-width: 979px) { .civ-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 719px) { .civ-pair, .civ-trio { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 719px) { .civ-pair { grid-template-columns: minmax(0, 1fr); } }
   .civ-sub-title { margin: 8px 0 0; color: #fff; font-size: 15px; font-weight: 700; }
 
   .rank-day { white-space: nowrap; }
@@ -461,6 +467,7 @@
      is just due to whatever modifications and chosen for the civ and how
      well the ai straetgy handles that"): said once, over both tables. */
   .civ-why { max-width: 860px; margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+  .civ-why a { color: var(--accent); }
 
   /* The decisions of a game in the order it asks them (operator,
      2026-11-24: "the whole thing is really one logic timeline of making
@@ -491,6 +498,28 @@
   .civ-steps-ticks span { position: absolute; left: calc((var(--at) - 1) / 250 * 100%); transform: translateX(-50%); white-space: nowrap; }
   .civ-steps-ticks span:first-child { transform: none; }
   .civ-steps-ticks span:last-child { transform: translateX(-100%); }
+  .civ-levers .civ-lever { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 46px 108px; align-items: center; gap: 0 10px; }
+  .civ-lever.is-head { color: var(--faint); font-size: 11px; text-align: right; }
+  .civ-levers .civ-lever[hidden] { display: none; }
+  .civ-lever-axis { position: relative; height: 15px; }
+  .civ-lever-axis span { position: absolute; left: var(--at); transform: translateX(-50%); }
+  .civ-lever-track { position: relative; height: 16px; }
+  .civ-lever-track i { position: absolute; top: -3px; bottom: -3px; left: var(--zero); width: 1px; background: var(--border-strong); }
+  .civ-lever-track u { position: absolute; top: 6px; height: 4px; left: var(--from); width: var(--wide); border-radius: 2px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .civ-lever-track em { position: absolute; top: 3px; left: var(--at); width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); }
+  .civ-lever-points { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .civ-lever-now { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .civ-lever-now svg { display: block; width: 100%; height: 20px; }
+  .civ-lever-now path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  @media (max-width: 719px) {
+    .civ-levers .civ-lever.is-head { display: none; }
+    .civ-levers .civ-steps-list .civ-lever { grid-template-columns: minmax(0, 1fr) 66px; gap: 4px 10px; }
+    .civ-lever .civ-step-name { white-space: normal; }
+    .civ-lever-track { grid-column: 1; grid-row: 2; }
+    .civ-lever-now { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr); white-space: nowrap; }
+    .civ-lever-now span::after { content: " had it"; }
+    .civ-lever-now svg { display: none; }
+  }
   .civ-steps-note { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .civ-steps-note a { color: var(--accent); }
   /* On a narrow window the name and its turns share a line and the bar
@@ -509,6 +538,7 @@
   .civ-step-title .civ-step-n { margin-right: 0; transform: translateY(-1px); }
   .civ-step-title .civ-step-turns { margin-left: 8px; }
   .civ-step-why { max-width: 860px; margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+  .civ-step-why a { color: var(--accent); }
   .civ-step-tag { display: flex; align-items: center; margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .civ-step, #civ-capital-settlement, #res-side-builds, #civ-civs { scroll-margin-top: 12px; }
   /* Where CIVVIS stands at a mark, beside the chart of it: two tiles, one
@@ -519,6 +549,7 @@
   .civ-tiles.civ-stand-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 719px) { .civ-tiles.civ-stand-row { grid-template-columns: minmax(0, 1fr); } }
   /* What a chart answers, said over what it counts. */
+  .rank-name .civ-given { margin-left: 3px; color: var(--series-2, #d95926); font-weight: 700; }
   .civ-says { display: block; margin-bottom: 2px; color: var(--text); font-weight: 600; }
   @media (max-width: 479px) { .civ-tiles.civ-stand { grid-template-columns: minmax(0, 1fr); } }
 
@@ -555,14 +586,15 @@
   .res-build[aria-expanded="true"] > .res-build-mark { border-left-color: var(--accent); transform: rotate(90deg); }
   .res-build-place { min-width: 20px; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
   .res-build-name { overflow: hidden; color: #fff; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  /* A row's rate and its 95% range on one scale for the whole tree, with
-     every game's rate as the line down it: 11% of 18 games stands at the
-     top of the list and its range says how little that is. A range past the
-     end of the scale runs off it. Three pixels are kept for a dot at 0%. */
-  .res-build-range { position: relative; height: 12px; overflow: hidden; }
-  .res-build-range i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.45); }
-  .res-build-range u { position: absolute; top: 5px; height: 2px; border-radius: 1px; background: var(--accent); opacity: 0.55; }
-  .res-build-range b { position: absolute; top: 3px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--accent); }
+  /* A rate as a dot, its 95% range as the bar behind it and its par as the
+     line down it, on one scale for the whole tree or list: 11% of 18 games
+     stands at the top of the openings and its range says how little that is.
+     A range past the end of the scale runs off it. Three pixels are kept for
+     a dot at 0%. */
+  .civ-range { position: relative; height: 12px; overflow: hidden; }
+  .civ-range i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.45); }
+  .civ-range u { position: absolute; top: 5px; height: 2px; border-radius: 1px; background: var(--accent); opacity: 0.55; }
+  .civ-range b { position: absolute; top: 3px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--accent); }
   .res-build-figures { display: contents; }
   .res-build-rate { color: #fff; font-weight: 700; text-align: right; }
   .res-build-games { color: var(--muted); font-size: 12.5px; }
@@ -671,7 +703,8 @@
 
   /* Religion founded or not (operator: "a religion founded win rate and a
      no religion win rate"): two figures side by side, each a win rate over
-     its games. */
+     its games, and under each the same split by the victory the games were
+     told to aim for, which is what a religion turns on. */
   .civ-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .civ-settlement .civ-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   @media (max-width: 799px) { .civ-settlement .civ-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -681,21 +714,23 @@
   .civ-tile-value { color: #fff; font-size: 30px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .civ-tile-sub { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
   .civ-tile.is-few .civ-tile-value { color: var(--muted); }
+  .civ-tile .rank-list { margin-top: 10px; }
 
   /* A win rate per belief (operator: "a win rate for each pantheon belief
      and a win rate for each religion first belief"): a row per belief, best
-     win rate first, its name, a bar of its rate against the list's best,
-     and the rate with its games. */
-  .civ-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 76px; gap: 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.35; outline: none; }
-  .civ-row:hover .civ-row-fill, .civ-row:focus-visible .civ-row-fill { background: var(--accent); }
+     win rate first, its name, its rate and range on the list's scale, and
+     the rate with its games. */
+  .civ-row { display: grid; grid-template-columns: 146px minmax(0, 1fr) 82px; gap: 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.35; outline: none; }
+  @media (max-width: 359px) {
+    /* The range takes a line of its own under the name. */
+    .civ-row { grid-template-columns: minmax(0, 1fr) 82px; gap: 0 8px; }
+    .civ-row .civ-range { grid-column: 1 / -1; grid-row: 2; }
+  }
   .civ-row:focus-visible .civ-row-name { text-decoration: underline; }
   .civ-row-name { min-width: 0; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  .civ-row-track { position: relative; height: 6px; border-radius: 0 3px 3px 0; background: var(--border); }
-  .civ-row-par { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); }
-  .civ-row-fill { display: block; height: 100%; border-radius: 0 3px 3px 0; background: #3b97d6; transition: background-color 120ms ease; }
   .civ-row-value { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .civ-row-value small { margin-left: 3px; color: var(--faint); font-size: 11px; font-weight: 400; }
-  .civ-row.is-few .civ-row-fill { opacity: 0.4; }
+  .civ-row.is-few .civ-range { opacity: 0.4; }
   .civ-row.is-few .civ-row-value { color: var(--muted); font-weight: 600; }
 
   /* The one tooltip: the figure first and strong, what it is under it. */
@@ -804,6 +839,10 @@
          test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -818,10 +857,6 @@
           <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -910,6 +945,22 @@
     </p>
     <span id="intro-read" hidden></span>
 
+    <!-- What to change first (operator 2026-12-23, asked what the page is
+         for: "Add a 'biggest levers' summary"): the four marks whose lead is
+         largest past its 95% margin, each a link to its chart, with
+         how often CIVVIS gets there now. With no lead that clears it, it
+         says so. -->
+    <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
+      <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-wide">does adding cities win more?</a></span></p>
+      <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Had it lately</span></div>
+      <ol class="civ-steps-list" id="civ-levers-list"></ol>
+      <details class="fine">
+        <summary>How it is counted</summary>
+        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, against the same AI, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. Districts are finished ones, City Centers and wonders not counted. A lead at the same number of cities compares only games that held as many at turn 100. &#8220;Lately&#8221; is the two weeks to the newest game, set against the games before them with the same aim against the same AI; the line is week by week, one scale for all. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
+      </details>
+    </section>
+
     <!-- The decisions of a game, in the order it asks them (operator
          2026-11-24: "reflect on the top most important decisions a civ
          player has to make throughout the game. rank them into a list
@@ -961,7 +1012,7 @@
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level, begun the same week with the same victories on: none of those is spread evenly over the turns. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level, begun the same week with the same victories on and the same one aimed for: none of those is spread evenly over the turns. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -1022,6 +1073,13 @@
           </div>
         </header>
         <div class="civ-filters">
+          <div class="civ-filter" role="group" aria-labelledby="civ-f-rivals-name" id="civ-rivals" hidden>
+            <span class="civ-filter-name" id="civ-f-rivals-name">Rivals</span>
+            <div class="civ-seg" id="civ-f-rivals">
+              <button type="button" data-value="own" aria-pressed="true">Civilization VI&#8217;s AI</button>
+              <button type="button" data-value="mods" aria-pressed="false">AI mods</button>
+            </div>
+          </div>
           <div class="civ-filter" role="group" aria-labelledby="civ-f-games-name">
             <span class="civ-filter-name" id="civ-f-games-name">Games</span>
             <div class="civ-seg" id="civ-f-games"></div>
@@ -1046,7 +1104,7 @@
         </div>
         <header class="civ-step" id="civ-step-expand">
           <h3 class="civ-step-title"><span class="civ-step-n">3</span><span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;100</span></span></h3>
-          <p class="civ-step-why">An early city yields all game, and the land runs out fast.</p>
+          <p class="civ-step-why">An early city yields all game, and the land runs out fast. <a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a></p>
         </header>
         <div class="civ-pair">
           <section class="res-section" id="civ-city2" aria-labelledby="civ-city2-title">
@@ -1102,6 +1160,14 @@
             </div>
           </div>
           <div data-chart></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note"><b>Order.</b> A tech counts on the first board after it was researched. Its place is among the techs that game researched, and techs of one turn share the middle of their places. A late tech is researched only in games that last, and those are its games.</p>
+            <p class="rank-note"><b>Before the others.</b> How often it came ahead of another tech the same game also researched, a tie counting half.</p>
+            <p class="rank-note"><b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it.</p>
+            <p class="rank-note"><b>Edge when early.</b> How far above par the games that took it early won, less how far the later ones did, with its 95% margin. Early is at its median place or sooner: a place and not a turn, as a fast game has every tech at an early turn. The sentence over the table names a tech only when its edge is clear with every tech compared at once.</p>
+            <p class="rank-note"><b>Par.</b> The win rate of the games that had the tech, begun the same week with the same victories on and the same one aimed for. Games invaded by the tech&#8217;s middle turn are told from the rest, as an attack brings the military techs forward.</p>
+          </details>
         </section>
         <!-- Operator 2026-12-03: "add a graph to civ analytics on policy
              cards (maybe bucketed to every 5-10 turns) by win rate
@@ -1119,26 +1185,29 @@
           <h3 class="rank-title" id="civ-cards-title">Policy cards: win rate while slotted, ten turns a column</h3>
           <p class="rank-sub" data-sub></p>
           <div data-chart></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note"><b>A card.</b> It counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots. Any turn is the games that ever slotted it. One in fewer than ten games is listed under Show all, and one in fewer than five not at all.</p>
+            <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, begun the same week with the same victories on and the same one aimed for: only a game going well unlocks a late card. A game whose log does not say what was on offer is not in the table.</p>
+            <p class="rank-note"><b>A cell.</b> The win rate of the card&#8217;s games, blue over par and orange under, full at 15 points.</p>
+            <p class="rank-note"><b>Edge.</b> The card&#8217;s win rate less its par, averaged over the spans it was in play in by its games in each, with its 95% margin. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once.</p>
+          </details>
         </section>
         <header class="civ-step" id="civ-step-faith">
           <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
           <p class="civ-step-why">Great Prophets run out early at Deity.</p>
         </header>
+        <p class="rank-sub" id="civ-religion-say"></p>
         <div class="civ-tiles" id="civ-religion"></div>
-        <div class="civ-trio">
+        <div class="civ-pair">
           <section class="res-section" id="civ-pantheons" aria-labelledby="civ-pantheons-title">
             <h3 class="rank-title" id="civ-pantheons-title">Pantheon belief</h3>
-            <p class="rank-sub">Win rate (games). Tick: par.</p>
+            <p class="rank-sub" data-sub></p>
             <div data-list></div>
           </section>
           <section class="res-section" id="civ-founders" aria-labelledby="civ-founders-title">
             <h3 class="rank-title" id="civ-founders-title">Founder belief</h3>
-            <p class="rank-sub">Win rate (games). Tick: par.</p>
-            <div data-list></div>
-          </section>
-          <section class="res-section" id="civ-followers" aria-labelledby="civ-followers-title">
-            <h3 class="rank-title" id="civ-followers-title">Follower belief</h3>
-            <p class="rank-sub">Win rate (games). Tick: par.</p>
+            <p class="rank-sub" data-sub></p>
             <div data-list></div>
           </section>
         </div>
@@ -1147,7 +1216,7 @@
              analytics". -->
         <header class="civ-step" id="civ-step-invaded">
           <h3 class="civ-step-title"><span class="civ-step-n">7</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
-          <p class="civ-step-why">The Deity AI fields armies early.</p>
+          <p class="civ-step-why">The Deity AI fields armies early. <a href="../unreviewed-gen-ai-charts/#civ-attacks">A declared friend hardly ever attacks</a></p>
         </header>
         <section class="res-section" id="civ-invaded" aria-labelledby="civ-invaded-title">
           <h3 class="rank-title" id="civ-invaded-title">First invaded by another civ</h3>
@@ -1171,7 +1240,7 @@
         </div>
         <header class="civ-step" id="civ-step-victory">
           <h3 class="civ-step-title"><span class="civ-step-n">9</span><span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
-          <p class="civ-step-why">By turn 100 the map shows which victory is in reach.</p>
+          <p class="civ-step-why">By turn 100 the map shows which victory is in reach. <a href="../unreviewed-gen-ai-charts/#civ-clock">How soon must CIVVIS win?</a></p>
         </header>
         <!-- Its chart, the win rate by the victory aimed for, is on Unreviewed Gen
              AI Charts (operator, 2026-11-25: "please move all the ai generated
@@ -1180,22 +1249,16 @@
              decision stays in the timeline. -->
         <p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>
         <details class="fine">
-        <summary>How it is counted</summary>
-        <p class="rank-note" id="civ-filtered-note">
-          Against the AI, a game counts once however many runs it took: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
-          A city is one CIVVIS founded, not one it took, on the turn it went down.
-          A religion&#8217;s founder and follower beliefs are the two chosen when it was founded; the beliefs added when it is enhanced are not counted.
-          A game is first invaded on the first turn another civilization&#8217;s unit fights CIVVIS on its own ground: it attacks one of our cities or districts, or one of our units while it or its attacker stands on our land. A barbarian&#8217;s or a city-state&#8217;s attack does not count, and neither does a fight past our borders. Never means no civ invaded us before the game ended, however early that was.
-          Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
-          The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter (chosen on the Deity games to 22 December 2026), and says when the gap over par is inside its own 95% margin.
-          A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
-          A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the median. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later, and Edge when early is how far above par the first won, less how far the second did. A late tech is researched only in games that last, and those are its games.
-          A game&#8217;s par is the win rate of the games begun the same week with the same victories on: for a column, a belief or a religion those its chart counts, for a card those still being played on the same turns, for a tech those that had it. A column&#8217;s par is the mean of its games&#8217;. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later: beside every game together, a card only the first had would look like one that loses.
-          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over par and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less its par, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
-          In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
-          A figure over fewer than ten games is faint.
-          <span id="civ-left"></span>
-        </p>
+          <summary>How it is counted</summary>
+          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once however many runs it took: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
+          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong, and a par does not tell them apart.</p>
+          <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one seat in six wins, so par is 16.7%.</p>
+          <p class="rank-note"><b>A column.</b> The line through it is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.</p>
+          <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not one it took. Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, beside the most any rival it had met held; a game with no such board on record is not in that chart.</p>
+          <p class="rank-note"><b>Religion.</b> The founder and follower beliefs are the two chosen when the religion was founded, not those added later.</p>
+          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours while it or its attacker stands on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
+          <p class="rank-note"><b>Self-play.</b> A seat records its cities, from November 20, 2026 on, and whether it founded a religion, and nothing else shown here.</p>
+          <p class="rank-note"><span id="civ-left"></span></p>
         </details>
       </section>
 
@@ -1213,6 +1276,8 @@
         </header>
         <p class="civ-why">
           A civ&#8217;s record is the bonuses Civilization VI gives it, and how well the AI&#8217;s strategy makes use of them.
+          <a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>
+          <a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat us?</a>
         </p>
         <div class="civ-pair">
           <section class="res-section rank-card" id="rank-civs" hidden aria-labelledby="rank-civs-title">
@@ -1229,7 +1294,7 @@
           </section>
           <section class="res-section rank-card" id="rank-civs-self" hidden aria-labelledby="rank-civs-self-title">
             <h3 class="rank-title" id="rank-civs-self-title">CIVVIS self-play</h3>
-            <p class="rank-sub">Win rate as each civ, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
+            <p class="rank-sub">Win rate as each civ<span data-rank-days></span>, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
             <ol class="rank-list"></ol>
             <button type="button" class="rank-more" hidden></button>
             <details class="fine">
@@ -1253,17 +1318,28 @@
     try { data = JSON.parse(document.getElementById("civ-data").textContent); } catch (_) { return; }
     if (!data) return;
     // ⭐ The game rows come packed (`civs_page.packed`, 2026-12-09): one
-    // string, a game to each ";", a field to each ",", nothing for -1.
-    const unpackRows = (rows) => (typeof rows !== "string" ? rows
-      : rows ? rows.split(";").map((row) => row.split(",").map((cell) => (cell === "" ? -1 : Number(cell)))) : []);
+    // string, a field to each "|", a character a game and one more for each
+    // "~" the field leads with: digits of 88, the highest place of every game
+    // first, of the figure and one.
+    const unpackRows = (rows) => (typeof rows !== "string" ? rows : !rows ? []
+      : ((columns) => columns[0].map((_, game) => columns.map((figures) => figures[game])))(
+        rows.replace(/[ !}]/g, (mark) => ({ " ": "<", "!": "\\", "}": "@" })[mark]).split("|").map((field) => {
+          const more = field.lastIndexOf("~") + 1, games = (field.length - more) / (more + 1);
+          return Array.from({ length: games }, (_, game) => {
+            let figure = 0;
+            for (let at = more + game; at < field.length; at += games) figure = figure * 88 + field.charCodeAt(at) - 35;
+            return figure - 1;
+          });
+        })));
     if (data.games) data.games.rows = unpackRows(data.games.rows);
+    if (data.games && data.games.modded) data.games.modded.rows = unpackRows(data.games.modded.rows);
     const el = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
       if (text != null) node.textContent = text;
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as Win Analytics prints it: whole percents from 10%, a
     // decimal under, "0%" for none, and "<0.1%" for a share that is not
     // nothing but rounds to it.
@@ -1275,6 +1351,22 @@
       return [Math.max(0, c - r), Math.min(1, c + r)];
     };
     const ciText = (w, n) => { const ci = wilson(w, n); return ci ? " (95% CI " + pct(ci[0]) + "\u2013" + pct(ci[1]) + ")" : ""; };
+    // A rate as a dot, its 95% range as a bar and its par as a line, on a
+    // scale that ends at `scale`.
+    const ranged = (cls, w, n, par, scale) => {
+      const box = el("span", "civ-range" + (cls && " " + cls)), wide = (rate) => (rate / scale).toFixed(4) + " * (100% - 3px)", at = (rate) => "calc(3px + " + wide(rate) + ")";
+      box.setAttribute("aria-hidden", "true");
+      const mean = el("i"), bar = el("u"), dot = el("b"), [lo, hi] = wilson(w, n) || [0, 0];
+      const clampedLo = Math.min(scale, lo), clampedHi = Math.min(scale, hi), rate = n ? w / n : 0;
+      mean.style.left = at(Math.min(scale, par));
+      bar.style.left = at(clampedLo);
+      bar.style.width = "calc(" + wide(Math.max(0, clampedHi - clampedLo)) + ")";
+      if (hi > scale) bar.className = "is-open";
+      dot.style.left = at(Math.min(scale, rate));
+      if (rate > scale) dot.className = "is-clipped";
+      box.append(mean, ...(n ? [bar, dot] : []));
+      return box;
+    };
     const plural = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
@@ -1389,22 +1481,11 @@
       document.getElementById("res-builds-say").append(...(answer ? [el("b", "civ-says", answer)] : []),
         "Dot: win rate. Bar: its 95% range. Line: par, what the same weeks\u2019 games won.");
       document.getElementById("res-builds-luck").textContent = tested
-        ? "Par is the win rate of the games begun the same week with the same victories on. An opening is called better or worse when it is further from par than luck would put any of the " + fmt(tested) + " compared." : "";
+        ? "Par is the win rate of the games begun the same week with the same victories on and the same one aimed for. An opening is called better or worse when it is further from par than luck would put any of the " + fmt(tested) + " compared." : "";
       // The ranges' scale ends at the highest range of an opening with games
       // enough to be compared; a wider one runs off it.
       const reach = (nodes) => nodes.reduce((top, [, n, w, , next]) => (n < least ? top : Math.max(top, wilson(w, n)[1], Array.isArray(next) ? reach(next) : 0)), 0);
       const scale = Math.min(1, Math.max(reach(BUILDS.tree), all * 2)) || 1;
-      const ranged = (w, n, par) => {
-        const box = el("span", "res-build-range"), wide = (rate) => (rate / scale).toFixed(4) + " * (100% - 3px)", at = (rate) => "calc(3px + " + wide(rate) + ")";
-        box.setAttribute("aria-hidden", "true");
-        const mean = el("i"), bar = el("u"), dot = el("b"), [lo, hi] = wilson(w, n) || [0, 0];
-        mean.style.left = at(Math.min(scale, par));
-        bar.style.left = at(lo);
-        bar.style.width = "calc(" + wide(hi - lo) + ")";
-        dot.style.left = at(w / n);
-        box.append(mean, ...(n ? [bar, dot] : []));
-        return box;
-      };
       const row = (node, before) => {
         const [item, played, won, thousandths, next] = node;
         const par = (Number(thousandths) || 0) / 1000;
@@ -1419,7 +1500,7 @@
           el("span", opens ? "res-build-mark" : ""),
           el("span", "res-build-place", String(path.length)),
           el("span", "res-build-name", name(item)),
-          ranged(Number(won) || 0, n, par),
+          ranged("res-build-range", Number(won) || 0, n, par, scale),
           figures,
         );
         // The whole order down to this build, for the pointer and for a
@@ -1487,10 +1568,20 @@
       // Where the game stood at turns 50 and 100: -1 is a mark no summary
       // holds. (The victory it aimed for, the row's last field, is counted
       // on Unreviewed Gen AI Charts.)
-      const [CITIES50, RIVAL50, CITIES100, SCIENCE100] = ["cities50", "rival_cities50", "cities100", "science100"].map(F);
+      const [CITIES50, RIVAL50, CITIES100, SCIENCE100, DISTRICTS100, PRODUCTION100] =
+        ["cities50", "rival_cities50", "cities100", "science100", "districts100", "production100"].map(F);
       const RULES = F("victories_on"); // which victories were on: the Religious too
+      const AIM = F("victory"); // the one the game was told to aim for
       const levels = GAMES ? [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a) : [];
+      // ⭐ The games against AI mods, a pick of their own: a mod can be 30
+      // points harder to beat than Civilization VI's own AI. The page had
+      // none until 2026-12-24, and from December 13 nearly every game is one,
+      // so every card had stopped on the 22nd. Their rows are laid out as the
+      // others', then the mod's place in `mods`, from 1.
+      const MODDED = GAMES && GAMES.modded ? GAMES.modded : null, MOD = GAMES ? GAMES.fields.length : -1;
+      const from = () => (pick.rivals === "mods" ? MODDED : GAMES);
       const pick = {
+        rivals: "own",
         games: levels.includes(Number(GAMES && GAMES.level)) ? String(GAMES.level) : levels.length ? String(levels[0]) : "self",
         diplo: "any",
         days: "all",
@@ -1516,6 +1607,11 @@
         gamesBox.append(b);
       }
       const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
+      // The newest day on the page. A level's windows count back from its own
+      // newest game, so "Last 7" of one not played of late is an older week:
+      // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
+      const NEWEST = Math.max(GAMES ? isoDay(GAMES.first) + Math.max(...GAMES.rows.map((r) => r[DAY]), ...(MODDED ? Object.values(MODDED.newest) : [])) : 0, ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+      const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
 
       // A tally is {key: [games, wins, par]}, the last what those games would
       // have won at par; `add` counts one game into it.
@@ -1527,26 +1623,172 @@
       };
       // A game's par, as `civs_page.py` takes a tech's: the win rate of the
       // games of `kept` begun the same week, by its Monday, with the same
-      // victories on. Both moved the win rate more than any column here does
+      // victories on and the same one aimed for. Each moved the win rate more than any column here does
       // (1 of 322 Deity games in the week of 9 November 2026, 60 of 422 two
       // weeks later), so a belief picked mostly in a good week looked like a
       // good belief beside every game together: Tithe's 15% led Pilgrimage's
       // 13%, whose games had begun in weeks that won 8% where Tithe's won 12%.
+      const FIRST = GAMES ? isoDay(GAMES.first) : 0;
+      const alike = (r) => Math.floor((FIRST + r[DAY] + 3) / 7) + "/" + r[DIPLO] + "/" + r[RULES] + "/" + r[AIM];
       const parIn = (kept) => {
-        const first = isoDay(GAMES.first), weeks = {};
-        const week = (r) => Math.floor((first + r[DAY] + 3) / 7) + "/" + r[DIPLO] + "/" + r[RULES];
-        for (const r of kept) add(weeks, week(r), r[WON]);
-        return (r) => { const [g, w] = weeks[week(r)]; return w / g; };
+        const weeks = {};
+        for (const r of kept) add(weeks, alike(r), r[WON]);
+        return (r) => { const [g, w] = weeks[alike(r)]; return w / g; };
       };
-      const tallied = (kept, key) => {
-        const par = parIn(kept), tally = {};
+      const tallied = (kept, key, par = parIn(kept)) => {
+        const tally = {};
         for (const r of kept) add(tally, key(r), r[WON], 1, par(r));
         return tally;
       };
       const SEAT = 1 / 6; // a self-play seat's par: one in six wins
+
+      // How many standard errors out one of `n` edges must stand to be clear
+      // with all of them compared at once, a twentieth shared among them
+      // (the normal's quantile, Abramowitz and Stegun 26.2.23).
+      const clearOf = (n) => {
+        const t = Math.sqrt(-2 * Math.log(0.025 / n));
+        return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+      };
+      // ---- The biggest levers: of the marks the charts below cut in two,
+      // the ones whose lead is largest past its 95% margin, at the level the
+      // page opens on whatever the filters pick. `has` says whether a game
+      // had it, or null where no log says; each cut is its chart's own
+      // (`ENDS`) and not the one that parts these games best. Districts and
+      // Production are drawn on Unreviewed Gen AI Charts; the list left them
+      // out until 2026-12-24, and said cities came first where districts did.
+      // More cities bring both, so they, and science, are compared again at
+      // the same number of cities (`even`).
+      const LEVERS = [
+        { to: "civ-city2", name: "A second city by turn 29", at: CITY2, has: (n) => n > 0 && n < 30 },
+        { to: "civ-city3", name: "A third city by turn 41", at: CITY3, has: (n) => n > 0 && n < 42 },
+        { to: "civ-cities50", name: "Five cities by turn 50", them: true, at: CITIES50, has: (n) => n > 4 },
+        { to: "civ-cities100", name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 },
+        { to: "civ-step-faith", name: "A religion founded", at: FOUNDER, has: (n, r) => n > 0 || r[FOLLOWER] > 0 },
+        { to: "civ-invaded", name: "No invasion by turn 75", at: INVADED, has: (n) => n === 0 || n > 75 },
+        { to: "civ-science100", name: "Half the leader\u2019s science at turn 100", at: SCIENCE100, has: (n) => n > 49, even: true },
+        { to: "../unreviewed-gen-ai-charts/#civ-districts", name: "Twelve districts by turn 100", them: true, at: DISTRICTS100, has: (n) => n > 11, even: true },
+        { to: "../unreviewed-gen-ai-charts/#civ-spent", name: "100 Production a turn at turn 100", at: PRODUCTION100, has: (n) => n > 99, even: true },
+      ];
+      // How much more often the games with a mark won than the rest, in
+      // points: within each week, victories allowed and aim, those averaged
+      // by the games they can compare, with half its 95% range. Par alone
+      // would understate it: a game is in its own par. The same sum says how
+      // much more common a mark has become (`did`, of the games of one aim).
+      // A game against an AI mod is set beside others against that mod alone.
+      const rival = (r) => "/" + (r[MOD] || 0);
+      const leadOf = (kept, has, did = (r) => r[WON], kindOf = (r) => alike(r) + rival(r)) => {
+        const kinds = {};
+        let [with_, won, rest, lost] = [0, 0, 0, 0];
+        for (const r of kept) {
+          const had = has(r), one = Number(did(r)), kind = kindOf(r);
+          const k = kinds[kind] || (kinds[kind] = [0, 0, 0, 0]), side = had ? 0 : 2;
+          k[side] += 1;
+          k[side + 1] += one;
+          if (had) { with_ += 1; won += one; } else { rest += 1; lost += one; }
+        }
+        let sum = 0, weight = 0, spread = 0;
+        for (const [g, w, h, l] of Object.values(kinds)) {
+          if (!g || !h) continue;
+          const by = g * h / (g + h), p = (w + l + 1) / (g + h + 2);
+          sum += by * (w / g - l / h);
+          weight += by;
+          spread += by * p * (1 - p);
+        }
+        return with_ < 30 || rest < 30 || !weight ? null
+          : { value: 100 * sum / weight, half: 196 * Math.sqrt(spread) / weight, sides: [[with_, won], [rest, lost]] };
+      };
+      // "Lately": two weeks, 190 Deity games to 2026-12-24. Over the 30 days
+      // it was until then, games with twelve districts by turn 100 stood at
+      // 32%, "no more than before", while week by week they had gone from 41%
+      // to 26% and 16%.
+      const LATELY = 14;
+      const levers = () => {
+        const lv = levels.includes(Number(GAMES.level)) ? Number(GAMES.level) : levels[0];
+        const rows = [...GAMES.rows, ...(MODDED ? MODDED.rows : [])].filter((r) => r[LEVEL] === lv), newest = Math.max(...rows.map((r) => r[DAY]));
+        const modded = rows.filter((r) => r[MOD] > 0).length;
+        const read = LEVERS.map((lever) => {
+          const kept = lever.at < 0 ? [] : rows.filter((r) => r[lever.at] >= 0), has = (r) => lever.has(r[lever.at], r);
+          const isLate = (r) => r[DAY] > newest - LATELY, late = kept.filter(isLate);
+          // The weeks it is on record for, one of few games counted with the
+          // week before it: each its Monday, its games and those that had it.
+          const weeks = [];
+          for (const r of kept.slice().sort((a, b) => a[DAY] - b[DAY])) {
+            const week = Math.floor((FIRST + r[DAY] + 3) / 7);
+            if (!weeks.length || (weeks[weeks.length - 1].week !== week && weeks[weeks.length - 1].games >= 30)) weeks.push({ week, games: 0, had: 0 });
+            const at = weeks[weeks.length - 1];
+            at.games += 1;
+            at.had += has(r) ? 1 : 0;
+          }
+          if (weeks.length > 1 && weeks[weeks.length - 1].games < 30) {
+            const few = weeks.pop(), before = weeks[weeks.length - 1];
+            before.games += few.games;
+            before.had += few.had;
+          }
+          return { ...lever, weeks, lead: leadOf(kept, has), even: lever.even && CITIES100 >= 0 ? leadOf(kept.filter((r) => r[CITIES100] > 0), has, undefined, (r) => alike(r) + rival(r) + "/" + r[CITIES100]) : null, now: late.length ? late.filter(has).length / late.length : null,
+            change: leadOf(kept, isLate, has, (r) => r[DIPLO] + "/" + r[RULES] + "/" + r[AIM] + rival(r)) };
+        }).filter((row) => row.lead);
+        const bar = clearOf(LEVERS.length) / 1.96;
+        const top = read.filter(({ lead }) => lead.value > bar * lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
+        document.getElementById("civ-levers-level").textContent = levelName(lv);
+        document.getElementById("civ-levers-games").textContent = levelName(lv) + " AI, " + fmt(rows.length) + " of them" + (modded ? ", " + fmt(modded) + " against AI mods" : "");
+        document.getElementById("civ-levers-of").textContent = fmt(LEVERS.length);
+        document.getElementById("civ-levers").hidden = false;
+        document.querySelector("#civ-levers .is-head").hidden = !top.length;
+        if (!top.length) {
+          document.getElementById("civ-levers-say").textContent = "No mark clearly goes with more wins yet.";
+          return;
+        }
+        const high = Math.max(...top.map(({ lead }) => lead.value + lead.half)) + 1, at = (v) => (100 * v / high).toFixed(2) + "%";
+        const signed = (v) => "+" + Math.round(v);
+        // Whether it has been had more or less often lately than before, the
+        // games of the same aim against the same rival compared.
+        const moved = ({ change }) => {
+          if (!change) return "";
+          const before = pct(change.sides[1][1] / change.sides[1][0]);
+          return change.value > change.half ? ", up from " + before : change.value < -change.half ? ", down from " + before : ", no clear change from " + before;
+        };
+        // What is left of a lead among games of as many cities.
+        const evenly = ({ even }) => !even ? "" : even.value > even.half ? Math.round(even.value) + " at the same number of cities" : "no clear lead at the same number of cities";
+        const [first] = top;
+        document.getElementById("civ-levers-say").textContent = "Start with " + first.name.charAt(0).toLowerCase() + first.name.slice(1) + ": games with " + (first.them ? "them" : "it")
+          + " won " + Math.round(first.lead.value) + " points more" + (first.even ? ", " + evenly(first) : "") + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them" : "it") + moved(first) + ".");
+        const axis = document.getElementById("civ-levers-axis");
+        for (let v = 0; v <= high; v += high > 45 ? 20 : high > 22 ? 10 : 5) {
+          const mark = el("span", "", v ? signed(v) : "0");
+          mark.style.setProperty("--at", at(v));
+          axis.append(mark);
+        }
+        // One scale for every line, so that a flat one is flat.
+        const most = Math.max(...top.flatMap(({ weeks }) => weeks.map((w) => w.had / w.games)));
+        document.getElementById("civ-levers-list").replaceChildren(...top.map((row) => {
+          const { to, name, lead, now, weeks } = row;
+          const li = el("li"), a = el("a", "civ-lever"), track = el("span", "civ-lever-track"), range = el("u"), dot = el("em");
+          a.href = to.includes("#") ? to : "#" + to;
+          track.style.setProperty("--zero", at(0));
+          range.style.setProperty("--from", at(lead.value - lead.half));
+          range.style.setProperty("--wide", at(2 * lead.half));
+          dot.style.setProperty("--at", at(lead.value));
+          track.append(el("i"), range, dot);
+          const often = el("span", "civ-lever-now"), line = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(line.namespaceURI, "path");
+          line.setAttribute("viewBox", "0 0 64 20");
+          line.setAttribute("aria-hidden", "true");
+          path.setAttribute("d", weeks.length > 1 ? "M" + weeks.map((w, i) => (2 + 60 * i / (weeks.length - 1)).toFixed(1) + " " + (18 - 16 * w.had / w.games / (most || 1)).toFixed(1)).join("L") : "");
+          line.append(path);
+          often.append(line, el("span", "", now === null ? "\u2014" : pct(now)));
+          a.append(el("span", "civ-step-name", name), track, el("span", "civ-lever-points", signed(lead.value)), often);
+          const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
+          tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
+            + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + (row.even ? "; " + evenly(row) : "") + "."
+            + (now === null ? "" : " In the last two weeks " + pct(now) + " of games had " + (row.them ? "them" : "it") + moved(row) + ".")
+            + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
+          li.append(a);
+          return li;
+        }));
+      };
+      if (GAMES) levers();
       // The games the filters pick, counted.
       const counted = () => {
-        const out = { city2: {}, city3: {}, invaded: {}, religion: {}, pantheon: {}, founder: {}, follower: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
+        const out = { city2: {}, city3: {}, invaded: {}, religion: {}, aimed: {}, pantheon: {}, founder: {}, follower: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
         // The marks counted, and where CIVVIS stood at them: its cities at
         // turn 50 and the best rival's, the games level with that rival or
         // ahead, its cities at turn 100 and the games with nine or more, its
@@ -1570,13 +1812,12 @@
             const src = (b.religion && Object.keys(b.religion).length) ? b.religion : (b.city2 || {});
             return s + Object.values(src).reduce((w, t) => w + t[1], 0);
           }, 0);
-          out.batches = kept.length;
           out.from = kept.length ? kept.map((b) => b.from).sort()[0] : null;
           out.to = kept.length ? kept.map((b) => b.to).sort().slice(-1)[0] : null;
           return out;
         }
         const lv = Number(pick.games);
-        let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
+        let rows = from().rows.filter((r) => r[LEVEL] === lv);
         const newest = Math.max(...rows.map((r) => r[DAY]));
         if (pick.days !== "all") rows = rows.filter((r) => r[DAY] > newest - Number(pick.days));
         rows = rows.filter(allowed);
@@ -1600,13 +1841,30 @@
             out.stand.half += r[SCIENCE100] >= 50 ? 1 : 0;
           }
         }
-        for (const [key, place] of [["city2", CITY2], ["city3", CITY3], ["pantheon", PANTHEON], ["founder", FOUNDER], ["follower", FOLLOWER]]) {
-          out[key] = tallied(rows, (r) => r[place]);
+        const rowPar = parIn(rows);
+        for (const [key, place] of [["city2", CITY2], ["city3", CITY3], ["pantheon", PANTHEON]]) {
+          out[key] = tallied(rows, (r) => r[place], rowPar);
         }
-        // No belief is no row of the belief lists, though its games are in the par of those that are.
+        // Condition Founder and Follower beliefs on games that founded a
+        // religion so their par compares beliefs against one another rather
+        // than taking credit for the ~2 pp boost of founding a religion.
+        const religRows = rows.filter((r) => r[FOUNDER] > 0 || r[FOLLOWER] > 0);
+        const religPar = parIn(religRows);
+        for (const [key, place] of [["founder", FOUNDER], ["follower", FOLLOWER]]) {
+          out[key] = tallied(religRows, (r) => r[place], religPar);
+        }
         delete out.founder[0];
         delete out.follower[0];
-        out.religion = tallied(rows, (r) => (r[FOUNDER] > 0 || r[FOLLOWER] > 0 ? "yes" : "no"));
+        out.religion = tallied(rows, (r) => (r[FOUNDER] > 0 || r[FOLLOWER] > 0 ? "yes" : "no"), rowPar);
+        // The same by the victory the game was told to aim for: only a civ
+        // with a religion can win the Religious one. Of the Deity games to
+        // 23 December 2026, 51 of the 321 aimed at it that founded one were
+        // won and none of the 28 that did not; aimed at another, 3 of 63 and
+        // 95 of 1,335. Two figures over them all made a religion look worth
+        // twice the wins, and par then took the whole of it back.
+        const RELIGIOUS = (GAMES.targets || []).indexOf("Religious") + 1;
+        out.aimed = tallied(rows.filter((r) => RELIGIOUS && r[AIM] > 0),
+          (r) => (r[AIM] === RELIGIOUS ? "faith" : "other") + (r[FOUNDER] > 0 || r[FOLLOWER] > 0 ? "/yes" : "/no"), rowPar);
         // -1: no log or summary says it. Such a game is in no par either.
         for (const [key, place] of [["invaded", INVADED], ["cities50", CITIES50], ["cities100", CITIES100], ["science100", SCIENCE100]]) {
           if (place >= 0) out[key] = tallied(rows.filter((r) => r[place] >= 0), (r) => r[place]);
@@ -1635,7 +1893,7 @@
         };
       };
       const heldWords = (turn) => ({
-        sub: "Win rate by cities held",
+        sub: "Win rate by cities held (games reaching turn " + turn + ")",
         when: ([lo, hi]) => (hi === null ? lo + " or more cities" : hi > lo ? hi + " or fewer cities" : lo + (lo === 1 ? " city" : " cities")) + " at turn " + turn,
         axis: "Cities at turn " + turn,
         name: ([lo, hi]) => (hi === null ? "\u2265" + lo : hi > lo ? "\u2264" + hi : String(lo)),
@@ -1656,12 +1914,18 @@
         const [[g1, w1, e1], [g2, w2, e2]] = ENDS[city].map(([, holds]) => Object.entries(tally)
           .reduce((t, [n, [g, w, e]]) => (holds(Number(n)) ? [t[0] + g, t[1] + w, t[2] + e] : t), [0, 0, 0]));
         if (g1 < FEW || g2 < FEW) return "";
+        return ENDS[city][0][0] + ", " + pct(w1 / g1) + " won; " + ENDS[city][1][0] + ", " + pct(w2 / g2) + told([g1, w1, e1], [g2, w2, e2]);
+      };
+      // How a sentence that sets two tallies against each other ends.
+      const told = ([g1, w1, e1], [g2, w2, e2]) => {
         // The gap that counts is the one over par, the way the rates lie, and
-        // its margin as `earlyEdge` takes it.
+        // its margin as `earlyEdge` takes it; catch Simpson's-paradox reversals.
         const gap = Math.sign(w1 / g1 - w2 / g2) * ((w1 - e1) / g1 - (w2 - e2) / g2);
         const [p1, p2] = [(w1 + 1) / (g1 + 2), (w2 + 1) / (g2 + 2)];
+        const se = Math.sqrt((p1 * (1 - p1)) / (g1 + 2) + (p2 * (1 - p2)) / (g2 + 2));
         const luck = gap <= 1.96 * Math.sqrt((p1 * (1 - p1)) / (g1 + 2) + (p2 * (1 - p2)) / (g2 + 2));
-        return ENDS[city][0][0] + ", " + pct(w1 / g1) + " won; " + ENDS[city][1][0] + ", " + pct(w2 / g2) + ending(!luck, [g1, w1], [g2, w2]);
+        if (gap < -1.96 * se) return ", though against their pars the edge reverses.";
+        return ending(!luck, [g1, w1], [g2, w2]);
       };
       const WORDS = {
         city2: cityWords("second"),
@@ -1677,7 +1941,7 @@
         cities50: heldWords(50),
         cities100: heldWords(100),
         science100: {
-          sub: "Win rate by share of the best rival\u2019s science",
+          sub: "Win rate by share of the best rival\u2019s science (games reaching turn 100)",
           when: ([lo, hi]) => "Science at turn 100 " + (hi === null ? lo + "% or more" : lo === 0 ? "under " + (hi + 1) + "%" : lo + "\u2013" + hi + "%") + " of the best rival\u2019s",
           axis: "Science at turn 100, share of the best rival\u2019s",
           name: ([lo, hi]) => (hi === null ? "\u2265" + lo + "%" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),
@@ -1775,33 +2039,68 @@
         axisName.append(el("span", "civ-axis-games", " \u00b7 " + many + " under each span"));
         host.replaceChildren(plot, axis, axisName, details);
       };
-      // A list of win rates, best first: [name, games, wins, wins at par] rows.
-      const list = (box, rows, none) => {
-        const host = box.querySelector("[data-list]");
+      // Where a list's scale ends: past the rate and par of every row of ten
+      // games or more, and the range of every row of thirty or more. A wider
+      // range runs off it: fourteen games of God of the Open Sky ran to 31%
+      // and pressed the other pantheons into a third of the width.
+      const reach = (rows) => {
+        const steady = rows.filter((r) => r[1] >= FEW);
+        return Math.min(1, Math.max(0, ...(steady.length ? steady : rows).map(([, g, w, atPar]) => Math.max(g < 30 ? 0 : wilson(w, g)[1], 1.1 * w / g, 1.1 * atPar / g)))) || 1;
+      };
+      // A row of a list: [name, games, wins, wins at par] on a scale to `top`.
+      const rowOf = ([name, games, wins, atPar], top, said = name) => {
+        const [one, many] = what();
+        const li = el("li", "civ-row" + (games < FEW ? " is-few" : ""));
+        const value = el("span", "civ-row-value", pct(wins / games));
+        value.append(el("small", "", "(" + fmt(games) + ")"));
+        li.append(el("span", "civ-row-name", name), ranged("", wins, games, atPar / games, top), value);
+        tipped(li, pct(wins / games), said + ": CIVVIS won " + fmt(wins) + " of " + plural(games, one, many) + ciText(wins, games) + "." + parText(wins / games, atPar / games));
+        return li;
+      };
+      // A list of win rates, best first, under whether any of them is clearly
+      // over or under its par; `after` is said behind that.
+      const list = (box, rows, none, after = "") => {
+        const host = box.querySelector("[data-list]"), sub = box.querySelector("[data-sub]");
+        sub.replaceChildren();
         if (!rows.length) {
           host.replaceChildren(el("p", "civ-none", none));
           return;
         }
-        const [one, many] = what();
         rows.sort((a, b) => (a[1] < FEW) - (b[1] < FEW) || b[2] / b[1] - a[2] / a[1] || b[1] - a[1] || a[0].localeCompare(b[0]));
-        const steady = rows.filter((r) => r[1] >= FEW);
-        const top = Math.max(...(steady.length ? steady : rows).map((r) => Math.max(r[2], r[3]) / r[1])) || 1;
-        const ol = el("ol", "rank-list");
-        for (const [name, games, wins, atPar] of rows) {
-          const li = el("li", "civ-row" + (games < FEW ? " is-few" : ""));
-          const track = el("span", "civ-row-track");
-          const fill = el("span", "civ-row-fill");
-          fill.style.width = Math.min(100, (100 * wins / games) / top).toFixed(1) + "%";
-          const par = el("span", "civ-row-par");
-          par.style.left = Math.min(100, (100 * atPar / games) / top).toFixed(1) + "%";
-          track.append(fill, par);
-          const value = el("span", "civ-row-value", pct(wins / games));
-          value.append(el("small", "", "(" + fmt(games) + ")"));
-          li.append(el("span", "civ-row-name", name), track, value);
-          tipped(li, pct(wins / games), name + ": CIVVIS won " + fmt(wins) + " of " + plural(games, one, many) + ciText(wins, games) + "." + parText(wins / games, atPar / games));
-          ol.append(li);
-        }
+        const steady = rows.filter((r) => r[1] >= FEW).map(([name, g, w, atPar]) => ({ name, ...edgeOf((w - atPar) / g, w / g, g) }));
+        const answer = steady.length > 1 ? clearly(steady, "", steady.length > 2 ? "No belief" : "Neither", "belief") : "";
+        sub.append(...(answer ? [el("b", "civ-says", answer)] : []), after);
+        const top = reach(rows), ol = el("ol", "rank-list");
+        ol.append(...rows.map((r) => rowOf(r, top)));
         host.replaceChildren(ol);
+      };
+      // The religion: what founding one went with, by the victory the games
+      // were told to aim for. A self-play seat's aim is not in its batch.
+      const AIMS = [["faith", "Aimed at the Religious victory", "Aimed at Religious"], ["other", "Aimed at another", "Aimed at another"]];
+      const religion = (c) => {
+        const [one, many] = what();
+        const split = AIMS.filter(([aim]) => c.aimed[aim + "/yes"] || c.aimed[aim + "/no"]);
+        const against = (say, yes, no) => (!yes || !no || yes[0] < FEW || no[0] < FEW ? ""
+          : say + pct(yes[1] / yes[0]) + " won with a religion, " + pct(no[1] / no[0]) + " without" + told(yes, no));
+        const answer = split.length > 1 ? split.map(([aim, say]) => against(say + ", ", c.aimed[aim + "/yes"], c.aimed[aim + "/no"])).filter(Boolean).join(" ")
+          : against("", c.religion.yes, c.religion.no);
+        document.getElementById("civ-religion-say").replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []),
+          "Dot: win rate. Bar: its 95% range. Line: par, " + (pick.games === "self" ? "one seat in six." : "what the same weeks\u2019 games won."));
+        const rowsOf = (key) => split.map(([aim, , name]) => [name, ...(c.aimed[aim + "/" + key] || [0])]).filter((r) => r[1]);
+        const top = reach([...rowsOf("yes"), ...rowsOf("no")]);
+        document.getElementById("civ-religion").replaceChildren(...[["yes", "Founded a religion"], ["no", "No religion"]].map(([key, label]) => {
+          const [g, w, par] = c.religion[key] || [0, 0, 0];
+          const tile = el("div", "civ-tile");
+          tile.append(el("span", "civ-tile-label", label), el("span", "civ-tile-value", g ? pct(w / g) : "\u2014"),
+            el("span", "civ-tile-sub", "CIVVIS won " + fmt(w) + " of " + plural(g, one, many) + (g ? " \u00b7 par " + pct(par / g) : "")));
+          if (split.length > 1) {
+            const ol = el("ol", "rank-list");
+            ol.setAttribute("aria-label", label + ", by the victory aimed for");
+            ol.append(...rowsOf(key).map((r) => rowOf(r, top, label + ", aimed at " + (r[0] === AIMS[0][2] ? "the Religious victory" : "another"))));
+            tile.append(ol);
+          }
+          return tile;
+        }));
       };
       const named = (tally, empty) => Object.entries(tally).map(([at, [g, w, par]]) => [
         Number(at) > 0 ? String(GAMES.names[Number(at) - 1] ?? "?") : empty, g, w, par]);
@@ -1843,8 +2142,8 @@
       // ---- Decisions 4 and 5, the techs and the policy cards: counted when
       // the page was published, for every level, set of victories allowed
       // and window of days the filters offer (`PT.tables`, keyed
-      // `<level>/<switch>/<days>`; a key whose games are an earlier key's
-      // names that key, `same`). A self-play seat records neither.
+      // `<level>/<switch>/<days>`, after `mods/` for the games against AI
+      // mods; a key whose games are an earlier key's names that key, `same`). A self-play seat records neither.
       // The page carries the table it opens on. The others, more than half of
       // what it weighed (86 of 149 KB, 2026-12-22), are a file beside it,
       // `PT.rest`, asked for when a hand reaches for a filter. That file is
@@ -1852,6 +2151,7 @@
       // left open over a publish never reads one's places by the other's names.
       let PT = data.policy_tech && data.policy_tech.tables ? data.policy_tech : null;
       let asked = false, lost = false, waiting = false;
+      const tableKey = () => (pick.rivals === "mods" ? "mods/" : "") + pick.games + "/" + pick.diplo + "/" + pick.days;
       const askRest = () => {
         if (!PT || !PT.rest || asked) return;
         asked = true;
@@ -1864,7 +2164,7 @@
       // standing, dimmed, meanwhile.
       const waits = (host, sub) => {
         host.removeAttribute("aria-busy");
-        if (!PT || !PT.rest || pick.games === "self" || PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days]) return false;
+        if (!PT || !PT.rest || pick.games === "self" || PT.tables[tableKey()]) return false;
         if (lost) {
           const again = el("button", "rank-more", "Try again");
           again.type = "button";
@@ -1881,7 +2181,7 @@
       };
       const ptTable = () => {
         if (!PT || pick.games === "self") return null;
-        let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];
+        let t = PT.tables[tableKey()];
         for (let hops = 0; t && t.same && hops < 4; hops += 1) t = PT.tables[t.same];
         return t && !t.same ? t : null;
       };
@@ -1940,8 +2240,14 @@
       // play in, so the margin is of its games, two wins and two losses added
       // (Agresti and Coull), which keeps a card that never won from reading
       // as certain.
-      const edgeOf = (edge, rate, g) => {
-        const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);
+      const edgeOf = (edge, rate, g, parRate = null, poolG = 0) => {
+        const n = g + 4, p = (rate * g + 2) / n;
+        let variance = (p * (1 - p)) / n;
+        if (poolG > 0 && parRate !== null) {
+          const m = poolG + 4, p0 = (parRate * poolG + 2) / m;
+          variance += (p0 * (1 - p0)) / m;
+        }
+        const margin = 1.96 * Math.sqrt(variance);
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
       const cardsChart = () => {
@@ -1971,13 +2277,17 @@
           // The edge: the card's win rate less its par, span by span, over
           // the spans it was in play in, a span weighing as many games as
           // the card had in it.
-          let lifted = 0, weight = 0, won = 0;
-          for (const [sg, sw, par] of spans) {
+          let lifted = 0, weight = 0, won = 0, parSum = 0, poolSum = 0;
+          spans.forEach(([sg, sw, par], s) => {
             lifted += sw - sg * par;
             weight += sg;
             won += sw;
-          }
-          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g) };
+            parSum += sg * par;
+            poolSum += sg * base[s][0];
+          });
+          const parAvg = weight ? parSum / weight : null;
+          const poolG = weight ? poolSum / weight : 0;
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g, parAvg, poolG) };
         });
         // Best first by the column picked; a row of few games in it after
         // the rest, and a row of none last.
@@ -1985,13 +2295,14 @@
         const gamesIn = (r) => (key === "any" || key === "edge" ? r.g : r.spans[key][0]);
         const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.sure : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
         const tier = (r) => (gamesIn(r) >= FEW ? 0 : gamesIn(r) > 0 ? 1 : 2);
-        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge - a.edge) || b.g - a.g || a.name.localeCompare(b.name));
+        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge / b.margin - a.edge / a.margin) || b.g - a.g || a.name.localeCompare(b.name));
         const q = filterState.cardQuery.trim().toLowerCase();
         const filtered = rows.filter((r) => (filterState.cardSlot === "all" || r.slot === filterState.cardSlot) && (!q || r.name.toLowerCase().includes(q)));
         const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW);
         const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
-        sub.textContent = "Edge: points above par, the win rate of the same week’s games with the same victories on. Grey could be luck. "
-          + plural(C.games, "game", "games") + ", best first by " + by + ".";
+        const answer = clearly(rows.filter((r) => r.g >= FEW), "", "No card", "card");
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), "Edge: points above par, the win rate of the games that could slot the card. Grey could be luck. "
+          + plural(C.games, "game", "games") + ", best first by " + by + ".");
         // The spans some game was still being played in: the rest are empty.
         const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
 
@@ -2084,7 +2395,7 @@
           const margin = (100 * r.margin).toFixed(1);
           const edge = el("td", "civ-heat-edge" + (r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"), points(r.edge));
           edge.append(el("small", "", "±" + margin));
-          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks with the same victories on, still being played on the same turns."
+          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks, with the same victories on and aimed for, that could slot it on the same turns."
             + (r.sure ? "" : " Inside its margin, so it could be luck."));
           tr.append(name, any, edge);
           r.spans.slice(0, played).forEach(([g, w, par], s) => {
@@ -2127,13 +2438,13 @@
       // The techs: a row a tech, its place in `PT.techs`, its games and
       // wins, its middle turn, its place in the order at the 25th, 50th and
       // 75th percentile, how often it came before another tech the same
-      // game had (in thousandths), and the games that had it by its middle
-      // turn, their wins, the games that had it later and theirs, and the
-      // par of each. Its place in the tree taken cheapest first is
+      // game had (in thousandths), and the games that took it at its middle
+      // place or sooner, their wins, the games that took it later and
+      // theirs, and the par of each. Its place in the tree taken cheapest first is
       // `PT.tree_places`.
       const TOP_TECHS = 25;
       // What a tech had early goes with: how far above par the games won
-      // that had it by its middle turn, less how far those that had it later
+      // that took it at its middle place or sooner, less how far the rest
       // did (a file from before a tech had pars reads as par for all), its
       // 95% margin (Agresti and Caffo, a win and a loss added to each side)
       // and the part of it that is `sure`, as a card's edge has. Until
@@ -2143,6 +2454,21 @@
         const pe = (we + 1) / (ge + 2), pl = (wl + 1) / (gl + 2), edge = (we / ge - pars[0]) - (wl / gl - pars[1]);
         const margin = 1.96 * Math.sqrt((pe * (1 - pe)) / (ge + 2) + (pl * (1 - pl)) / (gl + 2));
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
+      };
+      // A chart's answer: of `told`, each a name and its edge, those that
+      // clearly went with more wins or with fewer.
+      const clearly = (told, before, none, others) => {
+        if (!told.length) return "";
+        const out = clearOf(told.length) / 1.96;
+        const clear = told.filter((r) => Math.abs(r.edge) > out * r.margin).sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge));
+        const named = (side) => {
+          const names = side.map((r) => r.name), kept = names.length > 4 ? [...names.slice(0, 3), names.length - 3 + " more"] : names;
+          return kept.length > 1 ? kept.slice(0, -1).join(", ") + " and " + kept[kept.length - 1] : kept[0];
+        };
+        const more = clear.filter((r) => r.edge > 0), fewer = clear.filter((r) => r.edge < 0);
+        if (!clear.length) return none + " clearly went with more wins or fewer.";
+        return before + [more.length ? named(more) + " went with more wins" : "", fewer.length ? named(fewer) + (more.length ? " with fewer" : " went with fewer wins") : ""].filter(Boolean).join(", and ")
+          + (clear.length < told.length ? "; no other " + others + " clearly mattered." : ".");
       };
       const techsChart = () => {
         const box = document.getElementById("civ-techs");
@@ -2174,14 +2500,18 @@
           ahead: (r) => (r.ahead == null ? -Infinity : r.ahead),
           early: (r) => (r.paid ? r.paid.sure : -Infinity),
         }[key];
-        const edgeIn = (r) => (key === "early" && r.paid ? r.paid.edge : 0);
+        // Those inside their margins stand by how near they come to it: by
+        // the edge alone, Lasers' +3.9 ±10.4 stood over Writing's +2.5 ±2.6.
+        const edgeIn = (r) => (key === "early" && r.paid ? r.paid.edge / r.paid.margin : 0);
         rows.sort((a, b) => (a.g < FEW) - (b.g < FEW) || valueOf(b) - valueOf(a) || edgeIn(b) - edgeIn(a) || a.o50 - b.o50 || a.turn - b.turn || a.name.localeCompare(b.name));
         const tq = filterState.techQuery.trim().toLowerCase();
         const filtered = tq ? rows.filter((r) => r.name.toLowerCase().includes(tq)) : rows;
         const listed = everything.techs || tq ? filtered : filtered.slice(0, TOP_TECHS);
-        sub.textContent = plural(T.games, "game", "games") + " · "
-          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first. A game going well reaches every tech sooner, so an edge is a sign and no proof" }[key]
-          + ". The bar is the middle half of the games’ places in the order, the mark the median.";
+        const answer = clearly(rows.filter((r) => r.paid && r.ge >= FEW && r.gl >= FEW).map((r) => ({ name: r.name, ...r.paid })),
+          "Taken early, ", "No tech’s place in the order", "tech’s place");
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), plural(T.games, "game", "games") + " · "
+          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first, though one in twenty is coloured by luck" }[key]
+          + ". The bar is the middle half of the games’ places in the order, the mark the median.");
         let techTools = host.querySelector(":scope > .civ-tools");
         let techBody = host.querySelector(":scope > [data-techs-body]");
         if (!techTools || !techBody) {
@@ -2209,7 +2539,7 @@
         // The column the list is sorted by, the one a phone keeps.
         const by = (column) => (column === key ? "is-by" : "");
         for (const [cls, label, title] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], [by("order"), "Turn"],
-          [by("before"), "Before the others"], [by("ahead"), "Ahead of the tree"], ["", "Win rate early · later", "Of the games that had the tech by its median turn, and of the games that had it later"],
+          [by("before"), "Before the others"], [by("ahead"), "Ahead of the tree"], ["", "Win rate early · later", "Of the games that took the tech at its median place in the order or sooner, and of the games that took it later"],
           [by("early"), "Edge when early", "How much further above par the early games won than the later ones, in points, with its 95% margin: grey could be luck"], ["", "Games"]]) {
           const th = el("th", cls, label);
           th.scope = "col";
@@ -2247,7 +2577,7 @@
             + " of the other techs those games also researched."
             + (r.ahead == null ? "" : " Its place in the tree, cheapest first, is " + place(r.tree) + ": "
               + (Math.abs(r.ahead) < 0.5 ? "taken where its cost puts it." : place(Math.abs(Math.round(2 * r.ahead) / 2)) + (r.ahead > 0 ? " places sooner" : " places later") + " than its cost puts it."))
-            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + fmt(r.ge) + " games that had it by turn " + r.turn + ", " + pct(r.late) + " of the " + fmt(r.gl) + " that had it later. Their pars are " + pct(r.pars[0]) + " and " + pct(r.pars[1]) + "."));
+            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + fmt(r.ge) + " games that took it in place " + place(r.o50) + " or sooner, " + pct(r.late) + " of the " + fmt(r.gl) + " that took it later. Their pars are " + pct(r.pars[0]) + " and " + pct(r.pars[1]) + "."));
           tbody.append(tr);
         });
         table.append(thead, tbody);
@@ -2265,22 +2595,31 @@
         techsChart();
       });
 
+      const BOXES = [["civ-f-rivals", "rivals"], ["civ-f-games", "games"], ["civ-f-diplo", "diplo"], ["civ-f-days", "days"]];
+      if (MODDED) {
+        document.getElementById("civ-rivals").hidden = document.getElementById("civ-modded").hidden = false;
+        document.getElementById("civ-modded-names").textContent = MODDED.mods.filter((_, i) => MODDED.rows.some((r) => r[MOD] === i + 1)).join(", ").replace(/, ([^,]*)$/, " and $1");
+      }
       const render = () => {
-        for (const [id, key] of [["civ-f-games", "games"], ["civ-f-diplo", "diplo"], ["civ-f-days", "days"]]) {
+        for (const [id, key] of BOXES) {
           for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
         }
         // A self-play batch here adds up games under all three (dealt in
-        // turn since 2026-12-12): nothing to pick.
-        for (const b of document.getElementById("civ-f-diplo").querySelectorAll("button")) {
-          b.disabled = pick.games === "self";
-          b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
+        // turn since 2026-12-12): nothing to pick. Its rivals are CIVVIS.
+        for (const [id, why] of [["civ-f-diplo", "The self-play figures here are not split by the victories allowed."], ["civ-f-rivals", "In self-play every rival is CIVVIS."]]) {
+          for (const b of document.getElementById(id).querySelectorAll("button")) {
+            b.disabled = pick.games === "self";
+            b.title = b.disabled ? why : "";
+          }
         }
         const c = counted();
         const [one, many] = what();
-        const span = c.from && c.to ? " \u00b7 " + days(c) : "";
+        const modded = pick.rivals === "mods" && pick.games !== "self";
+        const since = !modded && MODDED && c.to && FIRST + MODDED.newest[pick.games] > isoDay(c.to);
+        const span = c.from && c.to ? " \u00b7 " + days(c) + (isBehind(c.to) ? ", none since" + (since ? " except against AI mods" : "") : "") : "";
         document.getElementById("civ-counted").textContent = pick.games === "self"
-          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(c.batches, "batch", "batches") + span + " \u00b7 par 16.7%, one seat in six"
-          : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
+          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " \u00b7 par 16.7%, one seat in six"
+          : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + (modded ? " AI mods" : " AI") + span
             + (ALLOWED[pick.diplo] ? " \u00b7 " + ALLOWED[pick.diplo] : "")
             + " \u00b7 CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
         chart(document.getElementById("civ-city2"), c.city2, "city2");
@@ -2292,30 +2631,37 @@
         stand(c);
         techsChart();
         cardsChart();
-        const tiles = document.getElementById("civ-religion");
-        tiles.replaceChildren(...[["yes", "Founded a religion"], ["no", "No religion"]].map(([key, label]) => {
-          const [g, w, par] = c.religion[key] || [0, 0, 0];
-          const tile = el("div", "civ-tile");
-          tile.append(el("span", "civ-tile-label", label), el("span", "civ-tile-value", g ? pct(w / g) : "\u2014"),
-            el("span", "civ-tile-sub", "CIVVIS won " + fmt(w) + " of " + plural(g, one, many) + (g ? " \u00b7 par " + pct(par / g) : "")));
-          if (g) tile.title = label + ": CIVVIS won " + fmt(w) + " of " + plural(g, one, many) + " (" + pct(w / g) + ")" + ciText(w, g);
-          return tile;
-        }));
+        religion(c);
         const noBeliefs = "A self-play seat records whether it founded a religion, not its pantheon or beliefs.";
         list(document.getElementById("civ-pantheons"), c.beliefs ? named(c.pantheon, "No pantheon") : [], c.beliefs ? "No game here founded a pantheon." : noBeliefs);
-        list(document.getElementById("civ-founders"), c.beliefs ? named(c.founder, "") : [], c.beliefs ? "No game here founded a religion." : noBeliefs);
-        list(document.getElementById("civ-followers"), c.beliefs ? named(c.follower, "") : [], c.beliefs ? "No game here founded a religion." : noBeliefs);
+        // One follower belief is no choice to chart: CIVVIS took Work Ethic in
+        // all 385 of its Deity religions to 23 December 2026, whose win rate
+        // stands above. A second belief brings its chart.
+        const followers = c.beliefs ? named(c.follower, "") : [];
+        list(document.getElementById("civ-founders"), c.beliefs ? named(c.founder, "") : [], c.beliefs ? "No game here founded a religion." : noBeliefs,
+          followers.length === 1 ? "The follower belief was " + followers[0][0] + " every time." : "");
+        document.getElementById("civ-followers")?.remove();
+        if (followers.length > 1) {
+          const box = el("section", "res-section"), title = el("h3", "rank-title", "Follower belief"), sub = el("p", "rank-sub"), host = el("div");
+          box.id = "civ-followers";
+          title.id = box.id + "-title";
+          box.setAttribute("aria-labelledby", title.id);
+          sub.dataset.sub = host.dataset.list = "";
+          box.append(title, sub, host);
+          document.getElementById("civ-founders").after(box);
+          list(box, followers, "");
+        }
         // The finished games at this level whose cities and faith are in no
         // log, said over every day and either switch, where the count of
         // finished games holds.
         const leftOut = document.getElementById("civ-left");
         leftOut.textContent = "";
-        if (pick.games !== "self" && pick.days === "all" && pick.diplo === "any" && GAMES.finished) {
-          const finished = Number(GAMES.finished[pick.games]) || 0, missing = finished - c.games;
+        if (pick.games !== "self" && pick.days === "all" && pick.diplo === "any" && from().finished) {
+          const finished = Number(from().finished[pick.games]) || 0, missing = finished - c.games;
           if (missing > 0) leftOut.textContent = fmt(missing) + " of the " + fmt(finished) + " finished games at this level are left out: no published log holds their opening turns.";
         }
       };
-      for (const [id, key] of [["civ-f-games", "games"], ["civ-f-diplo", "diplo"], ["civ-f-days", "days"]]) {
+      for (const [id, key] of BOXES) {
         document.getElementById(id).addEventListener("click", (e) => {
           const b = e.target.closest("button");
           if (!b || b.disabled || pick[key] === b.dataset.value) return;
@@ -2443,7 +2789,7 @@
       card.querySelector("[data-rank-note]").textContent = plural(civs.games, "finished game", "finished games")
         + (civs.through ? " through " + civs.through : "") + "; "
         + civs.winners + " of " + plural(civs.played, "civ", "civs") + " played have won."
-        + (spread ? " Par is the win rate of the games begun the same week with the same victories on; luck is judged over the "
+        + (spread ? " Par is the win rate of the games begun the same week with the same victories on and the same one aimed for; luck is judged over the "
           + plural(spread.tested, "civ", "civs") + " with " + fmt(spread.least) + " games or more. A civ with under ten stands last." : "")
         + " A loss is a rival\u2019s victory, our elimination, or a game conceded early;"
         + " a game stopped any other way is not counted."
@@ -2456,10 +2802,28 @@
       const card = document.getElementById("rank-civs-self");
       const TOP = 25;
       const [most, least] = [selfCivs.rows[0], selfCivs.rows[selfCivs.rows.length - 1]];
+      // The civs the simulator gave a yield the game does not
+      // (`civs_page.flat_yields`), and what they and the others won.
+      const given = selfCivs.given || {}, isGiven = ([name]) => typeof given[name] === "string";
+      const won = (list) => list.reduce((sum, row) => sum + row[2], 0) / list.reduce((sum, row) => sum + row[1], 0);
+      const with_ = selfCivs.rows.filter(isGiven), without = selfCivs.rows.filter((row) => !isGiven(row));
+      const uneven = with_.length > 0 && without.length > 0;
+      if (uneven) card.querySelector(".rank-sub").prepend("+ marks the " + plural(with_.length, "civ", "civs")
+        + " the simulator gave a yield in every city that Civilization VI does not: they won " + pct(won(with_)) + ", the others " + pct(won(without)) + ". ");
       if (most !== least) card.querySelector(".rank-sub").prepend(el("b", "civ-says",
         most[0] + " wins most, " + pct(most[2] / most[1]) + "; " + least[0] + " least, " + pct(least[2] / least[1]) + "."));
-      const rows = selfCivs.rows.map(([name, seats, wins], i) => civRow(i, name, wins, seats - wins,
-        name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "seat", "seats")));
+      const rows = selfCivs.rows.map((row, i) => {
+        const [name, seats, wins] = row;
+        const item = civRow(i, name, wins, seats - wins, name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "seat", "seats"));
+        if (uneven && isGiven(row)) {
+          item.title += ". The simulator gave it " + given[name] + " in every city; Civilization VI does not";
+          const mark = el("span", "civ-given", "+");
+          mark.setAttribute("role", "img");
+          mark.setAttribute("aria-label", "given a yield by the simulator");
+          item.querySelector(".rank-name").append(mark);
+        }
+        return item;
+      });
       const listBox = card.querySelector(".rank-list");
       listBox.append(...rows.slice(0, TOP));
       const more = card.querySelector(".rank-more");
@@ -2470,9 +2834,14 @@
       }
       addCivSearch(card, rows, listBox, more, TOP);
       card.querySelector("[data-rank-note]").textContent = plural(selfCivs.seats, "seat", "seats") + " in "
-        + plural(selfCivs.batches, "batch", "batches") + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
+        + plural(Math.round(selfCivs.seats / 6), "game", "games") + " sampled" + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
         + ". One seat in six wins, so a civ\u2019s par is 16.7%.";
       card.hidden = false;
+      // The newest week alone (`civs_page.recent_civs`).
+      if (selfCivs.from && selfCivs.to) {
+        card.querySelector("[data-rank-days]").textContent = ", " + days(selfCivs);
+        card.querySelector("[data-rank-note]").append(" Earlier games are left out: civs\u2019 rules and the AI have changed since.");
+      }
     }
     if (!document.getElementById("rank-civs").hidden || selfCivs) {
       document.getElementById("civ-civs").hidden = false;

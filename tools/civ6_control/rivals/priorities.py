@@ -158,8 +158,12 @@ PRIORITIES = {
     },
     "DENY_FAITH": {
         "Yields": {"FAITH": 30},
-        "PseudoYields": {"UNIT_RELIGIOUS": 55},
-        "Units": {"INQUISITOR": 1, "APOSTLE": 1},
+        # As much as SPREAD: Apostles and Missionaries win cities back and fight
+        # the ones that come. Asking for less of that (CONVERT_EMPIRE -100) to get
+        # Inquisitors instead got nothing in a trial game: a founder with 96 Faith a
+        # turn bought no unit from turn 106 on, saved 1,070 Faith and lost on turn 119.
+        "PseudoYields": {"UNIT_RELIGIOUS": 65, "RELIGIOUS_CONVERT_EMPIRE": 85},
+        "Units": {"INQUISITOR": 1, "APOSTLE": 1, "MISSIONARY": 1},
         "Buildings": ("TEMPLE",),
     },
     "DENY_VOTE": {
@@ -199,20 +203,80 @@ PRIORITIES = {
         "PseudoYields": {"SPACE_RACE": 100, "WONDER": -60, "UNIT_SETTLER": -65},
         "Projects": ("TERRESTRIAL_LASER", "ORBITAL_LASER"),
     },
+    # Wanting a Settler (EXPAND) is not enough. Civ VI runs one settling party
+    # at a time (`OP_SETTLE` 1) and asks more of a site for every city owned
+    # (from 30, up 3 a city). These are the numbers its own expansionist leaders
+    # and its rapid expansion strategy relax, by about as much. It runs beside
+    # the plan and its response, so a Settler on the road keeps its site when
+    # the city that built it turns to something else.
+    "SETTLE": {
+        "SettlementPreferences": {"MIN_VALUE_NEEDED": -20, "ADDITIONAL_VALUE_PER_CITY": -2,
+                                  "DECAY_TURNS": -3, "CITY_MINIMUM_VALUE": 50, "CITY_VALUE_MULTIPLIER": 1},
+        "AiOperationTypes": {"OP_SETTLE": 1},
+    },
+    # Whatever the plan, from the first turn to the last. Of twelve such levers
+    # dealt to random computer seats in 14 real games (`levers.py`, lever e, this
+    # dose) it did the most: 27% more science (95% interval 5 to 54%) and 17%
+    # more cities at turn 100 than the other seats of the same game.
+    #
+    # And whoever founds a religion defends it. Rivals lost two of four watched
+    # games to the religion in the human seat, and in the three with a log ten
+    # of them bought up to 20 Apostles each and never an Inquisitor. Firaxis has
+    # an Inquisition launched at once only under two agendas (Philip II's), and
+    # otherwise for a city already lost, while the seat plans a religious win.
+    "WORKS": {
+        "Yields": {"PRODUCTION": 60},
+        "TriggeredTrees": ("RELIGION_FOUNDED", "RELIGIOUS_CITY_CONVERTED"),
+        "Units": {"INQUISITOR": 1},
+    },
+    # Somebody else is on the way to a win: do not offer a friendship or alliance,
+    # which would keep everybody from attacking. Firaxis' own leaders carry lists
+    # like it. Whether an offer is taken depends on the opinion (FEARS below).
+    "WARY": {
+        "DiplomaticActions": dict.fromkeys(
+            ("DECLARE_FRIENDSHIP", "ALLIANCE", "RENEW_ALLIANCE", "ALLIANCE_RESEARCH", "ALLIANCE_MILITARY",
+             "ALLIANCE_ECONOMIC", "ALLIANCE_CULTURAL", "ALLIANCE_RELIGIOUS"), False),
+    },
 }
+
+# What a rival thinks of a leader who is about to win. Civ VI has the reason ("We
+# are winning. They fear us.", STANDARD_DIPLOMATIC_CLOSE_TO_VICTORY) but gives it
+# to nobody. One opinion for each leader, so a rival fears the right one; the game
+# script hands it out (`fear` in Coalition.lua) and it fades by a point a turn.
+# Opinion decides who accepts a friendship, denounces and goes to war.
+FEARS = """INSERT INTO Requirements (RequirementId, RequirementType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO RequirementArguments (RequirementId, Name, Value)
+SELECT 'CIVVIS_IS_' || LeaderType, 'LeaderType', LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO RequirementSets (RequirementSetId, RequirementSetType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENTSET_TEST_ALL' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO RequirementSetRequirements (RequirementSetId, RequirementId)
+SELECT 'CIVVIS_IS_' || LeaderType, 'CIVVIS_IS_' || LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO Modifiers (ModifierId, ModifierType, SubjectRequirementSetId)
+SELECT 'CIVVIS_FEARS_' || LeaderType, 'MODIFIER_PLAYER_DIPLOMACY_SIMPLE_MODIFIER', 'CIVVIS_IS_' || LeaderType
+FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+CREATE TEMP TABLE CivvisFear (Argument TEXT, Amount TEXT);
+INSERT INTO CivvisFear VALUES ('InitialValue', '-30'), ('ReductionValue', '-1'), ('ReductionTurns', '1'),
+('SimpleModifierDescription', 'LOC_DIPLO_MODIFIER_CLOSE_TO_VICTORY');
+INSERT INTO ModifierArguments (ModifierId, Name, Value)
+SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM Leaders, CivvisFear WHERE InheritFrom = 'LEADER_DEFAULT';
+DROP TABLE CivvisFear;"""
 
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
+    "SettlementPreferences": "SETTLEMENT_", "TriggeredTrees": "TRIGGER_",
+    "DiplomaticActions": "DIPLOACTION_",
 }
 
 
 def sql() -> str:
     """Each native condition passes its row number to the same game event.
 
-    The game's Types table filters unavailable expansion content. Operation
-    names have no Types rows, so require an existing native operation instead.
+    The game's Types table filters unavailable expansion content. Operation,
+    settlement and trigger names have no Types rows, so require the native
+    default, or the trigger itself, instead.
     """
     rows = {key: [] for key in ("Types", "Strategies", "StrategyConditions",
                                 "AiListTypes", "AiLists", "Strategy_Priorities")}
@@ -229,7 +293,7 @@ def sql() -> str:
             rows["Strategy_Priorities"].append((strategy, name))
             values = entries if isinstance(entries, dict) else dict.fromkeys(entries, 0)
             for item, value in values.items():
-                items.append((name, PREFIXES[system] + item, value))
+                items.append((name, PREFIXES[system] + item, int(value), 0 if value is False else 1))
 
     def tuples(records):
         return ",\n".join("(" + ", ".join(map(repr, record)) + ")" for record in records)
@@ -242,13 +306,15 @@ def sql() -> str:
     }
     parts = [f"INSERT INTO {table} ({columns[table]}) VALUES\n{tuples(records)};"
              for table, records in rows.items()]
-    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, Item TEXT, Value INTEGER);
+    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, Item TEXT, Value INTEGER, Favored INTEGER);
 INSERT INTO CivvisItems VALUES
 {tuples(items)};
-INSERT INTO AiFavoredItems (ListType, Item, Value)
-SELECT ListType, Item, Value FROM CivvisItems
+INSERT INTO AiFavoredItems (ListType, Item, Value, Favored)
+SELECT ListType, Item, Value, Favored FROM CivvisItems
 WHERE Item IN (SELECT Type FROM Types)
-   OR Item IN (SELECT Item FROM AiFavoredItems WHERE ListType = 'BaseOperationsLimits');
+   OR Item IN (SELECT Item FROM AiFavoredItems
+              WHERE ListType IN ('BaseOperationsLimits', 'DefaultCitySettlement'))
+   OR Item IN (SELECT TriggerType FROM TriggeredBehaviorTrees);
 INSERT INTO AiFavoredItems (ListType, Item, Value)
 SELECT ListType, CivUniqueDistrictType, Value FROM CivvisItems
 JOIN DistrictReplaces ON Item = ReplacesDistrictType
@@ -259,4 +325,9 @@ UNION
 SELECT ListType, CivUniqueUnitType, Value FROM CivvisItems
 JOIN UnitReplaces ON Item = ReplacesUnitType;
 DROP TABLE CivvisItems;""")
+    # Leave no list behind whose every item the ruleset lacks.
+    parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
+              "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
+              for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
+    parts.append(FEARS)
     return "\n\n".join(parts) + "\n"

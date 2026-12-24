@@ -476,7 +476,7 @@ impl BasicAi {
                     pos,
                 };
                 g.can_produce(pid, cid, &item).then_some((
-                    g.district_site_yields(Name::new(district), pos).gold,
+                    g.district_yields(Name::new(district), pos).gold,
                     std::cmp::Reverse(district),
                     std::cmp::Reverse(pos),
                     item,
@@ -594,7 +594,7 @@ impl BasicAi {
             .filter_map(|pos| {
                 let item = Item::District { district, pos };
                 g.can_produce(pid, cid, &item).then_some((
-                    g.district_site_yields(district, pos).total(),
+                    g.district_yields(district, pos).total(),
                     std::cmp::Reverse(pos),
                     item,
                 ))
@@ -698,9 +698,9 @@ impl BasicAi {
                 )
             })
             .max_by(|a, b| {
-                g.district_site_yields(district, *a)
+                g.district_yields(district, *a)
                     .total()
-                    .total_cmp(&g.district_site_yields(district, *b).total())
+                    .total_cmp(&g.district_yields(district, *b).total())
                     .then(a.cmp(b))
             });
         Some(alternative.map_or(item, |pos| Item::District { district, pos }))
@@ -729,9 +729,11 @@ impl BasicAi {
         // entirely: Mohenjo-Daro left three districts and their buildings
         // pillaged while its queue remained empty for the rest of the game.
         let repair_rank = |item: &Item| match item {
-            Item::Repair { repair, .. } if repair == "district" => 0,
-            Item::Repair { .. } => 1,
-            _ => 2,
+            // A ruined City Center locks its own buildings and heals nothing.
+            Item::Repair { repair, pos } if repair == "district" && *pos == g.cities[&cid].pos => 0,
+            Item::Repair { repair, .. } if repair == "district" => 1,
+            Item::Repair { .. } => 2,
+            _ => 3,
         };
         if let Some(repair) = g
             .producible_repairs(pid, cid)
@@ -771,13 +773,7 @@ impl BasicAi {
             }
         }
         let city_pop = g.cities[&cid].pop;
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let recovery_reserve = 100.0 + 25.0 * n_cities as f64;
         let economic_recovery = !self.minor
             && !self.barb
@@ -1273,7 +1269,14 @@ impl BasicAi {
                 grown,
                 in_window,
             } = self.settler_gates(g, pid, city_pop, n_cities, settlers);
-            if room && none_in_flight && grown && in_window {
+            let due = room && none_in_flight && grown && in_window;
+            if due && !self.city_trains_settlers(g, pid, cid) {
+                think!(self.journal, Cities, Detail,
+                       "No settler: {} cannot train one", g.cities[&cid].name;
+                       "a policy card or the host's own menu refuses it; {n_cities} cities \
+                        against a target of {:.1}, and the city builds something else",
+                       self.w.city_target);
+            } else if due {
                 let practical = self.has_practical_settle_site(g, pid);
                 if practical && self.settler_seat_admits(cid, settlers) {
                     return Some(Item::Unit {
@@ -1371,9 +1374,9 @@ impl BasicAi {
             let harbor = Self::civ_district(g, pid, "harbor");
             let sites = g.district_sites(cid, harbor);
             if let Some(pos) = sites.into_iter().max_by(|a, b| {
-                g.district_site_yields(harbor, *a)
+                g.district_yields(harbor, *a)
                     .total()
-                    .partial_cmp(&g.district_site_yields(harbor, *b).total())
+                    .partial_cmp(&g.district_yields(harbor, *b).total())
                     .unwrap()
                     .then(a.cmp(b))
             }) {
@@ -1579,8 +1582,8 @@ impl BasicAi {
                 let best = *sites
                     .iter()
                     .max_by(|a, b| {
-                        let ya = g.district_site_yields(dname, **a).total();
-                        let yb = g.district_site_yields(dname, **b).total();
+                        let ya = g.district_yields(dname, **a).total();
+                        let yb = g.district_yields(dname, **b).total();
                         ya.partial_cmp(&yb).unwrap().then(a.cmp(b))
                     })
                     .unwrap();
@@ -1747,13 +1750,7 @@ impl BasicAi {
             || self.minor
             || self.barb
             || self.plan_threatened_city == Some(cid)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -1945,11 +1942,7 @@ impl BasicAi {
     /// (z -8.7) and earned 0.4 with Diplomacy closed.
     pub(crate) fn diplomacy_settles_the_game(g: &Game) -> bool {
         g.victory_conditions.diplomatic
-            && g.players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count()
-                >= 4
+            && g.players.iter().filter(|player| player.is_major()).count() >= 4
     }
 
     /// See `campus_before_the_army`: this city's first Campus, else the
@@ -2132,13 +2125,7 @@ impl BasicAi {
         let best_site = |city: &crate::game::City| {
             g.district_sites(city.id, Name::new(zone.as_str()))
                 .into_iter()
-                .map(|pos| {
-                    (
-                        pos,
-                        reach(pos),
-                        g.district_site_yields(zone, pos).production,
-                    )
-                })
+                .map(|pos| (pos, reach(pos), g.district_yields(zone, pos).production))
                 .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.cmp(&a.0)))
         };
         let (designated, pos, reached) = own
@@ -2239,7 +2226,7 @@ impl BasicAi {
         let (pos, adjacency) = g
             .district_sites(cid, Name::new(dname.as_str()))
             .into_iter()
-            .map(|pos| (pos, g.district_site_yields(dname, pos).production))
+            .map(|pos| (pos, g.district_yields(dname, pos).production))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?;
         if adjacency < 1.0 {
             return None;
@@ -2650,7 +2637,7 @@ impl BasicAi {
         let (_, first) = sites
             .iter()
             .copied()
-            .map(|pos| (g.district_site_yields(plaza, pos).total(), pos))
+            .map(|pos| (g.district_yields(plaza, pos).total(), pos))
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
         let item = |pos| Item::District {
             district: plaza,

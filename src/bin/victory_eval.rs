@@ -252,7 +252,7 @@ fn denial_fleet(game: &Game, pair: DenialPair, treatment: bool) -> Vec<AdvancedA
     game.players
         .iter()
         .map(|player| {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 return AdvancedAi::new();
             }
             let mut ai = AdvancedAi::targeting(if player.id == 0 {
@@ -616,7 +616,7 @@ fn main() {
             let major_progress: Vec<(usize, bool, usize, usize, usize)> =
                 game.players
                     .iter()
-                    .filter(|player| !player.is_minor && !player.is_barbarian)
+                    .filter(|player| player.is_major())
                     .map(|player| {
                         let era = player
                             .techs
@@ -684,7 +684,7 @@ fn main() {
             let governments: Vec<String> = game
                 .players
                 .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
+                .filter(|player| player.is_major())
                 .map(|player| {
                     let slots = game.gov_slots(player.id);
                     government_cell(
@@ -737,8 +737,7 @@ fn main() {
                         .filter(|rival| {
                             rival.id != winner
                                 && rival.alive
-                                && !rival.is_minor
-                                && !rival.is_barbarian
+                                && rival.is_major()
                         })
                         .map(|rival| game.domestic_tourists(rival.id))
                         .max()

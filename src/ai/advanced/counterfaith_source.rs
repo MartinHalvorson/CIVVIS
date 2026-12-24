@@ -51,19 +51,8 @@ impl AdvancedAi {
                 if spec.religious_spread <= 0.0 {
                     return (ours, theirs);
                 }
-                let base = match u.kind.as_str() {
-                    "apostle" => 0.25_f64,
-                    "missionary" => 0.10_f64,
-                    _ => 0.0_f64,
-                };
-                let eviction = base
-                    .max(g.promotion_effect(u, crate::name!("rival_pressure_removed_pct")) / 100.0)
-                    .clamp(0.0, 1.0);
-                let amplification =
-                    1.0 + g.promotion_effect(u, crate::name!("foreign_spread_pct")) / 100.0;
-                let hit =
-                    spec.religious_spread * amplification * f64::from(u.hp.clamp(0, 100)) / 100.0;
-                (ours * (1.0 - eviction), theirs + hit)
+                let (hit, eviction) = g.religious_spread_effect(u, u.owner != city.owner);
+                (ours * (1.0 - eviction.clamp(0.0, 1.0)), theirs + hit)
             });
         own_after > other_after
     }

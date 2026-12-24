@@ -67,7 +67,6 @@ while the adjacent state and order frames are still available.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
@@ -107,11 +106,7 @@ def newest_run() -> Path | None:
 def _binary_sha256(path: Path) -> str | None:
     """Return a binary digest, or ``None`` when the file cannot be read."""
     try:
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
+        return _common.sha256_file(path)
     except OSError:
         return None
 

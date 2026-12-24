@@ -190,9 +190,7 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
                 quote(&mut g, other, &there, 6.0, 56.0);
                 assert!(ai.free_slot_campus_item(&g, 0, other, &plan).is_some());
                 let site = |item: &Item| match item {
-                    Item::District { district, pos } => {
-                        g.district_site_yields(*district, *pos).total()
-                    }
+                    Item::District { district, pos } => g.district_yields(*district, *pos).total(),
                     _ => unreachable!(),
                 };
                 assert!(site(&there) > site(&campus), "fixture: a better site");
@@ -215,7 +213,7 @@ fn the_floor_trains_its_next_settler_elsewhere_and_leaves_the_campus() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
     // A fresh replan: nothing paid into the Campus yet.
     g.cities.get_mut(&cid).unwrap().production = 0.0;
-    assert!(AdvancedAi::early_settler_may_displace(&g, 0, cid));
+    assert!(AdvancedAi::queue_head_may_give_way(&g, 0, cid));
     assert!(ai.first_campus_holds_the_settler(&g, 0, cid, &plan));
     assert!(ai.science_campus_holds_repeat_settler(&g, 0, cid, &plan));
 

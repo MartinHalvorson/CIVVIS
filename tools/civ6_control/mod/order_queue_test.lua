@@ -1099,6 +1099,48 @@ host.arrive(13)
 queue.drain(player, PID, 7)
 check("found retried on arrival", ops(13), "UNITOPERATION_MOVE_TO,UNITOPERATION_FOUND_CITY")
 
+-- 5a. The same when the walk is not the settler's first order. A settler that
+-- leaves its escort sends EXIT_FORMATION first, so its walk waits in the queue;
+-- the found was then dropped without a word (single-20261224T122015Z p1 t34, t38).
+do
+	local canStart = UnitManager.CanStartCommand
+	local exits = true
+	UnitManager.CanStartCommand = function(unit, hash)
+		if hash == "UNITCOMMAND_EXIT_FORMATION" then return exits end
+		return canStart(unit, hash)
+	end
+	local function leaveWalkFound()
+		reset()
+		host.units[13] = { id = 13, kind = "UNIT_SETTLER", x = 3, y = 3, moves = 2 }
+		applyOrders(player, PID, 7, {
+			row(13, "EXIT_FORMATION"), row(13, "MOVE_TO", 4, 3), row(13, "FOUND_CITY", 4, 3) })
+	end
+	leaveWalkFound()
+	check("found behind a queued walk: the escort is left first", host.commands[1] and host.commands[1].command, "UNITCOMMAND_EXIT_FORMATION")
+	check("found behind a queued walk: walk and found both wait", queue.pendingCount(), 2)
+	queue.drain(player, PID, 7)
+	check("found behind a queued walk: the walk goes out alone", ops(13), "UNITOPERATION_MOVE_TO")
+	queue.drain(player, PID, 7)
+	check("found behind a queued walk: no found before it arrives", ops(13), "UNITOPERATION_MOVE_TO")
+	host.arrive(13)
+	queue.drain(player, PID, 7)
+	check("found behind a queued walk: it founds on arrival", ops(13), "UNITOPERATION_MOVE_TO,UNITOPERATION_FOUND_CITY")
+	check("found behind a queued walk: nothing is left", queue.pendingCount(), 0)
+	-- An escort the host will not let go refuses the walk, and the found with it.
+	exits = false
+	leaveWalkFound()
+	check("found behind a refused first order: nothing waits", queue.pendingCount(), 0)
+	check("found behind a refused first order: nothing is sent", ops(13), "")
+	-- A found refused where the settler already stands has no walk to wait for.
+	exits = true
+	reset()
+	host.units[13] = { id = 13, kind = "UNIT_SETTLER", x = 4, y = 3, moves = 2 }
+	host.refuse[13] = { UNITOPERATION_FOUND_CITY = true }
+	applyOrders(player, PID, 7, { row(13, "EXIT_FORMATION"), row(13, "FOUND_CITY", 4, 3) })
+	check("found refused in place is not asked again", queue.pendingCount(), 0)
+	UnitManager.CanStartCommand = canStart
+end
+
 -- 5b. A target-specific ranged refusal is named with the host's probe and
 -- the unit state read at the same instant. A generic RANGE_ATTACK counter
 -- cannot distinguish a stale target/LOS decision from an actuation mismatch.
@@ -1613,6 +1655,23 @@ do
 	local lead = function() return row(AHEAD, "MOVE_TO", 6, 5) end
 	local waited = function() return lastEvent("queue_move_departure_wait") ~= nil end
 
+	-- A plot opening up does not clear a safety refusal. Feed the flags
+	-- set by the board checks to the same column as the positive case.
+	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
+			"settler_scout_guard_hold", "settler_scout_hold", "active_fire_civilian_hold"}) do
+		column()
+		local held = follow()
+		held["_civvis_" .. reason] = true
+		applyOrders(player, PID, 7, {held, lead()})
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check(reason .. ": held follower stays", ops(BEHIND), "")
+		check(reason .. ": no departure wait", waited(), false)
+		check(reason .. ": leader still moves", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+		local refusal = reason == "settler_scout_hold" and "settler_scout_capture_hold" or reason
+		check(reason .. ": refusal counted", (lastEvent("orders") or ""):find('"' .. refusal .. '":1', 1, true) ~= nil, true)
+	end
+
 	-- The follower's row comes first, as the decider usually sends it.
 	column()
 	applyOrders(player, PID, 7, {follow(), lead()})
@@ -1745,6 +1804,15 @@ do
 		host.arrive(WARRIOR); host.arrive(ARCHER)
 		queue.drain(player, PID, 49)
 		check("T9 exchange later walks complete in the ordinary queue", queue.pendingCount(), 0)
+
+		for _, index in ipairs({1, 3}) do
+			witness()
+			local pair = exchange()
+			pair[index]._civvis_settler_barbarian_combat_hold = true
+			applyOrders(player, PID, 49, pair)
+			check("held side prevents swap " .. index, lastEvent("queue_reciprocal_swap_sent"), nil)
+			check("held side prevents swap tails " .. index, queue.pendingCount(), 0)
+		end
 
 		witness()
 		host.refuse[WARRIOR] = { [SWAP] = true }
@@ -2072,6 +2140,15 @@ do
 	queue.drain(player, PID, 57)
 	check("stationary stack waypoint settles normally", queue.pendingCount(), 0)
 
+	for _, index in ipairs({1, 2}) do
+		witness()
+		local path = route()
+		path[index]._civvis_settler_barbarian_combat_hold = true
+		applyOrders(player, PID, 57, path)
+		check("stationary stack respects held leg " .. index, ops(CART), "")
+		check("stationary stack keeps safety refusal " .. index, lastEvent("queue_stationary_route"), nil)
+	end
+
 	witness()
 	local sequence = route()
 	table.insert(sequence, 3, row(CART, "MOVE_TO", 24, 16))
@@ -2336,6 +2413,12 @@ do
 	host.units[176].x, host.units[176].y = 17, 4
 	check("Builder can repair its intended plot once it arrives", apply(player, PID, repair, 7), true)
 	check("the intended repair crosses with a parameterless native call", ops(176), "UNITOPERATION_REPAIR")
+	host.ops = {}
+	local clean = row(176, "CLEAR_CONTAMINATION", 18, 4)
+	check("a Builder short of the contaminated plot does not clean another", apply(player, PID, clean, 7), false)
+	host.units[176].x = 18
+	check("it cleans the plot it was sent to", apply(player, PID, clean, 7), true)
+	check("the cleaning is a parameterless native call", ops(176), "UNITOPERATION_CLEAR_CONTAMINATION")
 end
 
 if failures > 0 then

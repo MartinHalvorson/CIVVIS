@@ -149,6 +149,9 @@ def read_game(events: Path) -> dict | None:
     if game["seats"] is None:
         return None
     game["problem"] = game["problem"] or fault(game)
+    # An order of the mod's that failed: the game still counts, the build needs a look.
+    game["failed"] = sorted({m["fix_fault"] for majors in game["turns"].values() for m in majors.values()
+                             if m.get("fix_fault")}, key=lambda why: int(why.split(":")[0]))
     return game
 
 
@@ -186,8 +189,8 @@ def edge(game: dict, turn: int, metric: str) -> float | None:
     The difference of the two sides' mean logarithms: swapping the sides flips
     its sign exactly, so equal sides average zero over a pair of games. A seat
     below a tenth of the table's median (out of the game, or none of it yet)
-    counts as that tenth. None when the game was over by then, a seat could not
-    be read, or the median seat has none.
+    counts as that tenth. None when the game was over by then, either side is
+    empty, a seat could not be read, or the median seat has none.
     """
     majors = game["turns"].get(turn)
     if majors is None:
@@ -198,6 +201,8 @@ def edge(game: dict, turn: int, metric: str) -> float | None:
         if value is None:
             return None
         sides[0 if seat in game["seats"] else 1].append(value)
+    if not all(sides):
+        return None
     least = statistics.median(sides[0] + sides[1]) / 10
     if least <= 0:
         return None
@@ -231,10 +236,30 @@ def wins(games: list[dict]) -> dict:
             "z": (won - sum(share)) / spread if spread else None}
 
 
+def comparison_problem(game: dict) -> str | None:
+    """A timing run can give every seat to one build. A strength test needs two sides."""
+    seats = set(COMPUTER_SEATS)
+    mod = set(game["seats"])
+    if not mod or mod == seats:
+        return "a comparison needs computer seats on both sides"
+    if not mod.issubset(seats) or len(mod) != len(game["seats"]):
+        return "the mod needs distinct computer seats"
+    remaining = seats - mod
+    rest = game["rest"]
+    if rest and (set(rest) != remaining or len(rest) != len(remaining)):
+        return "the published build must play exactly the remaining computer seats"
+    return None
+
+
 def report(games: list[dict]) -> dict:
-    good = [g for g in games if not g["problem"]]
-    out: dict = {"counted": len(good), "left_out": {g["tag"]: g["problem"] for g in games if g["problem"]},
-                 "builds": {}}
+    good, left_out = [], {}
+    for game in games:
+        problem = game["problem"] or comparison_problem(game)
+        if problem:
+            left_out[game["tag"]] = problem
+        else:
+            good.append(game)
+    out: dict = {"counted": len(good), "left_out": left_out, "builds": {}}
     for key in sorted({(g["build"], g["lineup"], g["versus"]) for g in good}):
         group = [g for g in good if (g["build"], g["lineup"], g["versus"]) == key]
         marks: dict = {}
@@ -248,7 +273,8 @@ def report(games: list[dict]) -> dict:
                     readings[metric] = {**read, **{k: percent(read[k]) for k in ("mean", "low", "high")}}
             marks[name] = readings
         name = " ".join(key[:2]) + ("" if key[2] == "stock" else f" against {key[2]}")
-        out["builds"][name] = {"games": len(group), "versus": key[2], "wins": wins(group), "edges": marks}
+        out["builds"][name] = {"games": len(group), "versus": key[2], "wins": wins(group), "edges": marks,
+                               "failed_orders": {g["tag"]: g["failed"] for g in group if g["failed"]}}
     return out
 
 
@@ -263,6 +289,8 @@ def show(result: dict) -> str:
             lines.append(f"  wins: {won['won']} of {won['games']} a computer seat won; an equal AI "
                          f"in those seats takes {won['expected']:.1f}"
                          + (f" (z {won['z']:+.1f})" if won["z"] is not None else ""))
+        for tag, failed in block["failed_orders"].items():
+            lines.append(f"  orders that failed in {tag}: {len(failed)}, first on turn {failed[0]}")
         for name, readings in block["edges"].items():
             if not readings:
                 continue

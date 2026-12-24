@@ -10,9 +10,12 @@ to `beta/home_rankings.tournament_series` itself rather than restated.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import gzip
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -375,6 +378,10 @@ class GeneBacklog(unittest.TestCase):
         said = buffer.getvalue()
         import lane_force  # noqa: PLC0415 - the lane files' reader, beside this test
 
+        import silent_genes  # noqa: PLC0415 - what the section's warning is made of
+
+        for parent, children in silent_genes.silent(silent_genes.armed_tags(live_status.REPO)).items():
+            self.assertIn(f"armed and can never act, because {parent} is off: {', '.join(children)} ", said)
         listed = len(lane_force.read("science"))
         self.assertIn(f"  deploy/lane-force-on/science.txt: {listed} tags for a seat assigned the science lane, "
                       "on top of the force-on list; ", said)
@@ -495,6 +502,96 @@ class FromALedgerTree(unittest.TestCase):
         # Without a reader the section is absent, not empty.
         self.assertNotIn("opponents", live_status.status(ROWS, since=None, genes_section=None))
 
+    def test_a_silent_host_opens_the_report_with_its_reason(self):
+        rows = [{"utc": "2026-12-17T01:42:09Z"}, {"utc": "2026-12-16T23:00:00Z"}, {}]
+        at = lambda day, hour: dt.datetime(2026, 12, day, hour, tzinfo=dt.timezone.utc)  # noqa: E731
+        self.assertIsNone(live_status.quiet_line(rows, at(17, 4)))
+        self.assertIsNone(live_status.quiet_line([], at(17, 4)))
+        said = live_status.quiet_line(rows, at(19, 13), "its screen is locked; unlock it")
+        self.assertEqual(said, "⛔ NO LIVE GAME HAS ENDED FOR 59.3 h (the last at 2026-12-17T01:42Z): "
+                               "its screen is locked; unlock it")
+
+    def test_a_silent_ladder_names_the_test_game_that_was_filed_since(self):
+        """2026-12-24: seven quiet hours read as a stopped computer. It was
+        playing Single Player test games, which add no row to the results."""
+        rows = [{"utc": "2026-12-24T03:17:11Z", "tag": "civvis-20261224T030320Z"}]
+        at = lambda hour, minute=0: dt.datetime(2026, 12, 24, hour, minute, tzinfo=dt.timezone.utc)  # noqa: E731
+        quiet = "⛔ NO LIVE GAME HAS ENDED FOR 6.7 h (the last at 2026-12-24T03:17Z)"
+        said = lambda *filed: live_status.quiet_line(rows, at(10), None, filed or None)  # noqa: E731
+        self.assertEqual(said(at(8, 45), "solo-20261224T083032Z"),
+                         f"{quiet}; solo-20261224T083032Z was filed 2026-12-24T08:45Z and is not counted here, "
+                         "so a computer may be busy with test games")
+        # An older entry, the last counted game itself, or no entry says nothing more.
+        self.assertEqual(said(at(3), "solo-20261224T025000Z"), quiet)
+        self.assertEqual(said(at(3, 20), "civvis-20261224T030320Z"), quiet)
+        self.assertEqual(said(), quiet)
+
+    def test_the_newest_filed_run_is_read_from_the_ledger_commit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            git = lambda *args: subprocess.run(  # noqa: E731
+                ["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                check=True, capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": "2026-12-24T08:45:21Z"})
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "ledger: solo-20261224T083032Z")
+            self.assertEqual(live_status.newest_filed(repo, "HEAD"),
+                             (dt.datetime(2026, 12, 24, 8, 45, 21, tzinfo=dt.timezone.utc), "solo-20261224T083032Z"))
+            git("commit", "-q", "--allow-empty", "-m", "Compact the ledger")
+            self.assertIsNone(live_status.newest_filed(repo, "HEAD"))
+            self.assertIsNone(live_status.newest_filed(repo, "no-such-ref"))
+            self.assertIsNone(live_status.newest_filed(repo, None))
+
+    def test_an_idle_live_screen_is_the_first_thing_said(self):
+        """The screen compared nothing for a day and only a supervisor's log
+        said so. Said before the win rates, with the reason the game recorded."""
+        def state(*summaries):
+            tags = [f"civvis-20261201T0{n}0000Z" for n in range(len(summaries))]
+            made = [dict(ROWS[1], tag=tag, game=tag, utc=f"2026-12-01T0{n}:30:00Z") for n, tag in enumerate(tags)]
+            by_key = {row["tag"]: summary for row, summary in zip(made, summaries)}
+            found = live_status.status(made, since=None, genes_section=None,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        reason = "it is on this host's force list"
+        found = state({"screen_gene": "a-rule", "screen_arm": "on"},
+                      {"screen_arms": {"a-rule": "off", "b-rule": "on"}, "screen_gene": "a-rule", "screen_arm": "off"},
+                      {"screen_idle": {"c-rule": reason}}, {})
+        self.assertEqual(found["live_screen"], {
+            "games": 4, "undealt": 2, "idle": {"c-rule": reason},
+            "rules": {"a-rule": {"on": 1, "off": 1}, "b-rule": {"on": 1, "off": 0}}})
+        said = live_status.text(found)
+        self.assertLess(said.index("LIVE SCREEN SLOT IDLE: 2 of the newest 4 games"), said.index("Win rate by level"))
+        self.assertIn(f"LIVE SCREEN SLOT IDLE: c-rule is dealt to no game: {reason}", said)
+        self.assertNotIn("IDLE", live_status.text(state({"screen_gene": "a-rule", "screen_arm": "on"})))
+        self.assertNotIn("live_screen", live_status.status(ROWS, since=None, genes_section=None))
+
+    def test_games_that_did_not_play_main_are_called_out(self):
+        """2026-12-23: for a day the only computer playing ran private builds,
+        and a merged fix was taken as tested. Said before the win rates."""
+        on = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+        commits = {"a" * 40: on, "b" * 40: on - dt.timedelta(hours=live_status.STALE_BUILD_HOURS + 1)}
+
+        def state(*builds, known=commits):
+            tags = [f"civvis-20261201T0{n}0000Z" for n in range(len(builds))]
+            made = [dict(ROWS[1], tag=tag, game=tag, utc=f"2026-12-01T0{n}:30:00Z") for n, tag in enumerate(tags)]
+            by_key = {tag: {"decider_revisions": [build] if build else None} for tag, build in zip(tags, builds)}
+            found = live_status.status(made, since=None, genes_section=None, commits=known,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        found = state("a" * 40, "b" * 40, "c" * 40, "c" * 40, None)
+        self.assertEqual(found["live_builds"], {
+            "games": 4, "not_on_main": 2, "private": {"cccccccccc": 2}, "stale": 1})
+        said = live_status.text(found)
+        self.assertLess(said.index("LIVE GAMES NOT PLAYED BY MAIN: 2 of the newest 4 games"),
+                        said.index("Win rate by level"))
+        self.assertIn("cccccccccc x2", said)
+        self.assertIn("LIVE GAMES PLAYED BY AN OLD BUILD: 1 of the newest 4 games", said)
+        self.assertNotIn("LIVE GAMES", live_status.text(state("a" * 40)))
+        # A clone without `main` cannot tell, and says nothing.
+        self.assertIsNone(state("c" * 40, known={})["live_builds"])
+        self.assertNotIn("LIVE GAMES", live_status.text(state("c" * 40, known={})))
+
     def test_a_run_of_games_against_one_ai_is_called_out(self):
         """2026-12-20: the win rate by day fell at every level because the
         opponent had changed. Said only when an older game had another one."""
@@ -510,6 +607,38 @@ class FromALedgerTree(unittest.TestCase):
         # The newest game's opponent was not read: nothing can be said of the run.
         found = live_status.opponents([g for g, _ in made], {})
         self.assertIsNone(live_status.one_opponent_note(found))
+
+    def test_the_focus_level_is_split_by_the_ai_across_the_table(self):
+        """2026-12-24: 12/52 at Deity with 23 eliminations was 3/37 against
+        `rhai-5`, which made every elimination, and 9/15 against the rest."""
+        def state(*played):
+            made, by_key = [], {}
+            for n, (mods, outcome) in enumerate(played):
+                row = dict(ROWS[1], tag=f"g{n}", game=f"g{n}", utc=f"2026-12-01T0{n}:30:00Z",
+                           difficulty="DIFFICULTY_DEITY", outcome=outcome)
+                row.pop("victory", None)
+                if outcome == "rival_victory":
+                    row["victory"] = "VICTORY_TECHNOLOGY"
+                made.append(row)
+                by_key[row["tag"]] = {"seat": {"rival_mods": mods}}
+            found = live_status.status(made, since=None, genes_section=None, any_setup=True,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        mixed = state((["rhai-5"], "defeat"), (["rhai-5"], "defeat"), (["rhai-5"], "rival_victory"),
+                      ([], "win"), ([], "win"))
+        rows = live_status.level_by_opponent(mixed["opponents"], 8)
+        self.assertEqual([(row["opponent"], row["wins"], row["games"], row["losses"]) for row in rows],
+                         [("rhai-5", 0, 3, [["eliminated", 2], ["rival Science", 1]]), ("stock", 2, 2, [])])
+        self.assertEqual(sum(row["games"] for row in rows), mixed["focus"]["record"]["games"])
+        for said in (live_status.text(mixed), live_status.markdown(mixed)):
+            self.assertIn("eliminated 2, rival Science 1", said)
+            self.assertIn("no losses", said)
+        # One opponent only: the level's own line already says it.
+        alone = state((["rhai-5"], "defeat"), (["rhai-5"], "win"))
+        self.assertEqual(live_status.level_by_opponent(alone["opponents"], 8), [])
+        self.assertNotIn("across the table", live_status.text(alone) + live_status.markdown(alone))
+        self.assertEqual(live_status.level_by_opponent(None, 8), [])
 
     def test_summaries_a_filtered_clone_lacks_are_fetched_in_one_request(self):
         import subprocess
@@ -586,6 +715,13 @@ class FromALedgerTree(unittest.TestCase):
         self.assertEqual([row["lane"] for row in both_off["by_lane"]], ["culture", "science"])
         self.assertIn("off [diplomatic, religious]  0/2", live_status.text(state))
         self.assertIn("| diplomatic, religious | 0 / 2 |", live_status.markdown(state))
+
+    def test_a_game_against_our_own_mod_names_the_build(self):
+        from civ6_control import rival_mods
+        for mod_id, name in ((rival_mods.OWN_MOD_ID, rival_mods.OWN_NAME),
+                             (rival_mods.TRIAL_MOD_ID, rival_mods.TRIAL_NAME)):
+            seat = {"rival_mods": [mod_id]}
+            self.assertEqual(live_status.opponent_name({"seat": seat}), name)
 
     def test_opponent_is_the_counted_segments_own_readback(self):
         with tempfile.TemporaryDirectory() as root:

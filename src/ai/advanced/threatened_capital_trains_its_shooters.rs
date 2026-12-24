@@ -209,9 +209,7 @@ impl AdvancedAi {
             }
             let rival = &g.players[u.owner];
             if rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && g.is_at_war(pid, u.owner)
                 && u.hp >= 40
                 && g.host_observed.contains(&u.pos)

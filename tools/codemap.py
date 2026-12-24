@@ -134,9 +134,15 @@ def _is_test_file(path: Path, test_modules: set[str]) -> bool:
 
 def shipping_rust(repo: Path = REPO) -> dict[str, str]:
     """Every Rust module that ships, repo-relative path to source."""
+    paths = list(sorted((repo / "src").rglob("*.rs")))
+    crates_dir = repo / "crates"
+    if crates_dir.is_dir():
+        for crate_src in sorted(crates_dir.glob("*/src")):
+            if crate_src.is_dir():
+                paths.extend(sorted(crate_src.rglob("*.rs")))
     files = {
         path: path.read_text(encoding="utf-8", errors="replace")
-        for path in sorted((repo / "src").rglob("*.rs"))
+        for path in sorted(paths)
     }
     tests = _test_modules(files)
     return {_relative(p, repo): t for p, t in files.items() if not _is_test_file(p, tests)}

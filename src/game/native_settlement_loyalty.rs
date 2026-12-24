@@ -243,6 +243,9 @@ impl Game {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
             crate::world::Topology::Mobius => 1 << 31,
+            crate::world::Topology::Portals { zones, radius } => {
+                (1 << 63) | (u64::from(zones) << 16) | u64::from(radius)
+            }
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
                 .wrapping_mul(1 << 32)
@@ -279,7 +282,7 @@ impl Game {
                 | (u64::from(player.is_barbarian) << 4)
                 | (player.team.map_or(u64::MAX >> 8, |t| t as u64) << 8);
             mix(flags);
-            if player.is_minor || player.is_free_city || player.is_barbarian {
+            if !player.is_major() {
                 continue;
             }
             let side = if idx == pid {
@@ -1360,7 +1363,7 @@ impl Game {
             player_age_overflow.resize(self.players.len(), 1.0);
         }
         for (idx, owner) in self.players.iter().enumerate() {
-            if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+            if !owner.is_major() {
                 continue;
             }
             let side = if idx == pid {

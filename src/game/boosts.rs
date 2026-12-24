@@ -76,18 +76,13 @@ const UF_MILITARY: u8 = 1 << 0;
 const UF_LAND_MILITARY: u8 = 1 << 1;
 
 struct CachedBoostRules {
-    rules: std::sync::Weak<crate::rules::Rules>,
     techs: Vec<ParsedNodeBoost>,
     civics: Vec<ParsedNodeBoost>,
     by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger>,
     unit_flags: Vec<u8>,
 }
 
-type BoostRulesSlot = Option<std::sync::Arc<CachedBoostRules>>;
-
 thread_local! {
-    static BOOST_RULES_CACHE: std::cell::RefCell<[BoostRulesSlot; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
     static BOOST_TURN_SCRATCH: std::cell::RefCell<BoostTurnCache> =
         std::cell::RefCell::new(BoostTurnCache::new());
 }
@@ -202,7 +197,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
 
 #[cold]
 #[inline(never)]
-fn build_cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoostRules> {
+fn build_cached_boost_rules(rules: &crate::rules::Rules) -> CachedBoostRules {
     let mut by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger> =
         crate::fast_map::FastMap::default();
     let mut techs = Vec::new();
@@ -255,64 +250,27 @@ fn build_cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoost
             unit_flags[u.id() as usize] = f;
         }
     }
-    Arc::new(CachedBoostRules {
-        rules: Arc::downgrade(rules),
+    CachedBoostRules {
         techs,
         civics,
         by_trigger,
         unit_flags,
-    })
+    }
 }
 
-fn cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoostRules> {
-    if Arc::strong_count(rules) > 1 {
-        let ptr = Arc::as_ptr(rules);
-        return BOOST_RULES_CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return Arc::clone(slots[0].as_ref().unwrap());
-            }
-            let built = build_cached_boost_rules(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(Arc::clone(&built));
-            built
-        });
-    }
-    build_cached_boost_rules(rules)
+#[inline]
+fn cached_boost_rules(rules: &crate::rules::Rules) -> &CachedBoostRules {
+    rules
+        .cached_boost_rules
+        .get_or_init(|| build_cached_boost_rules(rules))
 }
 
 #[inline]
 fn with_cached_boost_rules<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&CachedBoostRules) -> R,
 ) -> R {
-    if Arc::strong_count(rules) > 1 {
-        let ptr = Arc::as_ptr(rules);
-        return BOOST_RULES_CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return f(slots[0].as_ref().unwrap());
-            }
-            let built = build_cached_boost_rules(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().unwrap())
-        });
-    }
-    let built = build_cached_boost_rules(rules);
-    f(&built)
+    f(cached_boost_rules(rules))
 }
 
 #[inline]
@@ -548,15 +506,22 @@ impl BoostTurnCache {
 }
 
 #[cfg(test)]
+mod babylon_tests;
+#[cfg(test)]
 mod eureka_tests;
 #[cfg(test)]
 mod inspiration_tests;
+#[cfg(test)]
+mod random_node_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
     /// Later changes to the world era reprice the technology, while the
     /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
     pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
+        if self.eurekas_pay_in_full(pid) {
+            return self.learn_from_eureka(pid, tech);
+        }
         let player = &mut self.players[pid];
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
@@ -567,6 +532,41 @@ impl Game {
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
             self.players[pid].banked_eurekas.insert(tech, credit);
         }
+    }
+
+    /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
+    /// provide all of the Science for technologies". Inspirations are ordinary.
+    pub(crate) fn eurekas_pay_in_full(&self, pid: usize) -> bool {
+        self.has_ability(pid, "enuma_anu_enlil")
+    }
+
+    /// A Eureka that pays in full is the technology, on the spot and whether or
+    /// not its prerequisites are known: a rival Babylon held Computers on turn 93
+    /// of civvis-20261222T113401Z-cont1 and had no Electricity until 109. In the
+    /// logs kept to 2026-12-22 it gained 32 of 101 technologies that way.
+    fn learn_from_eureka(&mut self, pid: usize, tech: Name) {
+        let player = &mut self.players[pid];
+        if !player.techs.insert(tech) {
+            return;
+        }
+        player.boosted_techs.remove(&tech);
+        if player.research.as_deref() == Some(tech.as_str()) {
+            player.research = None;
+            // Science already spent on it is not lost.
+            player.research_overflow += std::mem::take(&mut player.research_progress);
+        }
+        self.note(
+            pid,
+            "Science",
+            format!("learned {} from its Eureka", pretty(tech.as_str())),
+            None,
+        );
+        self.apply_tree_completion(pid, true, &tech, true);
+        self.share_team_technology_boost(pid, &tech);
+        for city in self.player_city_ids(pid) {
+            self.modernize_unit_queue(pid, city);
+        }
+        self.drop_obsolete_production(pid);
     }
 
     pub(super) fn eureka_progress(&self, pid: usize, tech: Name) -> f64 {
@@ -654,6 +654,9 @@ impl Game {
         if cost <= 0.0 {
             return 0.0;
         }
+        if techs && self.eurekas_pay_in_full(pid) {
+            return cost;
+        }
         // TechTree.GetResearchProgress and CivicsTree.GetCulturalProgress:
         // the base grant is whole points, expressed in 256ths of this cost.
         // Scientific Theory at 372 Science pays 148 -> 101/256 -> 146
@@ -682,32 +685,38 @@ impl Game {
     /// Eureka (techs) or Inspiration (civics) boosts on `n` random
     /// not-yet-boosted entries.
     pub(super) fn grant_random_boosts(&mut self, pid: usize, n: usize, techs: bool) {
-        for _ in 0..n {
-            let cands: Vec<Name> = if techs {
-                self.rules
-                    .techs
-                    .keys()
-                    .filter(|name| {
-                        let p = &self.players[pid];
-                        !p.techs.contains(*name) && !p.boosted_techs.contains(*name)
-                    })
-                    .copied()
-                    .collect()
-            } else {
-                self.rules
-                    .civics
-                    .keys()
-                    .filter(|name| {
-                        let p = &self.players[pid];
-                        !p.civics.contains(*name) && !p.boosted_civics.contains(*name)
-                    })
-                    .copied()
-                    .collect()
-            };
-            if cands.is_empty() {
-                return;
-            }
-            let name = cands[self.rng.below(cands.len())];
+        self.grant_boosts_in_eras(pid, n, techs, [0, usize::MAX]);
+    }
+
+    pub(super) fn grant_boosts_in_eras(
+        &mut self,
+        pid: usize,
+        n: usize,
+        techs: bool,
+        [start, end]: [usize; 2],
+    ) {
+        if n == 0 {
+            return;
+        }
+        let p = &self.players[pid];
+        let (tree, learned, boosted) = if techs {
+            (&self.rules.techs, &p.techs, &p.boosted_techs)
+        } else {
+            (&self.rules.civics, &p.civics, &p.boosted_civics)
+        };
+        let mut candidates: Vec<Name> = tree
+            .iter()
+            .filter(|(name, node)| {
+                (start..=end).contains(&node.era)
+                    && !learned.contains(*name)
+                    && !boosted.contains(*name)
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        // One scan per award. Preserve the order of the remaining nodes so
+        // the same random draw still picks the same technology or civic.
+        for _ in 0..n.min(candidates.len()) {
+            let name = candidates.remove(self.rng.below(candidates.len()));
             if techs {
                 self.grant_eureka(pid, name);
             } else {
@@ -819,6 +828,15 @@ impl Game {
                 .counters
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+            if technology {
+                let titles = self.leader_governor_titles(pid, node);
+                if titles > 0 {
+                    *self.players[pid]
+                        .counters
+                        .entry("district_governor_titles".to_string())
+                        .or_insert(0) += titles;
+                }
+            }
             let points = effects
                 .get("diplomatic_victory_points")
                 .copied()
@@ -826,13 +844,22 @@ impl Game {
             self.players[pid].dvp += points;
             self.tally_dvp(pid, "tech_or_civic", points);
         }
-        *self.players[pid]
-            .counters
-            .entry("district_governor_titles".to_string())
-            .or_insert(0) += effects
-            .get("governor_titles_per_completion")
-            .copied()
-            .unwrap_or(0.0) as i64;
+        let first_civic_title = !technology
+            && first
+            && self
+                .rules
+                .civics
+                .get(node)
+                .is_some_and(|spec| spec.governor_title > 0);
+        if !first_civic_title {
+            *self.players[pid]
+                .counters
+                .entry("district_governor_titles".to_string())
+                .or_insert(0) += effects
+                .get("governor_titles_per_completion")
+                .copied()
+                .unwrap_or(0.0) as i64;
+        }
         let favor = effects
             .get("diplomatic_favor_per_completion")
             .copied()
@@ -845,13 +872,17 @@ impl Game {
         if self.players[pid].dvp >= DIPLOMATIC_VICTORY_POINTS {
             self.set_winner(pid, "diplomatic");
         }
+        if technology && first && node == "pottery" {
+            self.grant_nihithaw_trader(pid);
+        }
     }
 
     pub(super) fn check_boosts(&mut self, pid: usize) {
         if self.players[pid].is_minor {
             return;
         }
-        let parsed = cached_boost_rules(&self.rules);
+        let rules = Arc::clone(&self.rules);
+        let parsed = cached_boost_rules(&rules);
         BOOST_TURN_SCRATCH.with(|cell| {
             let mut turn_cache = cell.borrow_mut();
             turn_cache.reset();
@@ -1022,11 +1053,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1109,7 +1136,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })
@@ -1604,11 +1633,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1712,7 +1737,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })
@@ -1751,38 +1778,48 @@ impl Game {
         }
     }
 
+    /// A free technology can also finish the current research and give
+    /// teammates a Eureka. Do not pay those effects again for a known node.
+    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+        let player = &mut self.players[pid];
+        if !player.techs.insert(node) {
+            return;
+        }
+        player.boosted_techs.remove(&node);
+        if player.research.as_deref() == Some(node.as_str()) {
+            player.research = None;
+            player.research_progress = 0.0;
+        }
+        self.apply_tree_completion(pid, true, &node, true);
+        self.share_team_technology_boost(pid, &node);
+    }
+
+    /// Learn random technologies (or civics) for free: the Oxford University,
+    /// the Bolshoi Theatre, a tribal village, Nalanda, Grace Hopper and Paula
+    /// Santander all use `MODIFIER_PLAYER_GRANT_RANDOM_TECHNOLOGY` or its civic
+    /// twin.
+    ///
+    /// The draw is among the nodes the player could research now, asked again
+    /// for each one. In 592 live games (to 2026-12-24) the turns that finished
+    /// 23 Oxford Universities and 35 Bolshoi Theatres brought 105 nodes, none
+    /// missing a prerequisite, when about half of the unknown nodes were.
+    /// Drawn from the whole tree, as it was, a village taught Guidance Systems
+    /// on turn 53.
     pub(super) fn complete_random_nodes(&mut self, pid: usize, amount: usize, technologies: bool) {
         for _ in 0..amount {
-            let candidates: Vec<Name> = if technologies {
-                self.rules
-                    .techs
-                    .keys()
-                    .filter(|node| !self.players[pid].techs.contains(*node))
-                    .cloned()
-                    .collect()
+            let (mut candidates, known) = if technologies {
+                (self.available_techs(pid), &self.players[pid].techs)
             } else {
-                self.rules
-                    .civics
-                    .keys()
-                    .filter(|node| !self.players[pid].civics.contains(*node))
-                    .cloned()
-                    .collect()
+                (self.available_civics(pid), &self.players[pid].civics)
             };
+            // A repeatable node stays available once it is known.
+            candidates.retain(|node| !known.contains(node));
             if candidates.is_empty() {
                 break;
             }
             let node = candidates[self.rng.below(candidates.len())];
             if technologies {
-                let first = self.players[pid].techs.insert(node);
-                self.players[pid].boosted_techs.remove(&node);
-                if self.players[pid].research.as_deref() == Some(node.as_str()) {
-                    self.players[pid].research = None;
-                    self.players[pid].research_progress = 0.0;
-                }
-                self.apply_tree_completion(pid, true, &node, first);
-                if first {
-                    self.share_team_technology_boost(pid, &node);
-                }
+                self.grant_free_technology(pid, node);
             } else {
                 let first = self.players[pid].civics.insert(node);
                 self.players[pid].boosted_civics.remove(&node);

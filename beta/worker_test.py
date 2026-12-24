@@ -721,6 +721,22 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{lane}/home/ is the page itself from a build with no copies, whatever the other lane has",
                   page["body"] == f"asset:{lane}/home/" and page["contentEncoding"] is None,
                   f"got {page['body']!r} {page['contentEncoding']!r}")
+        for sidecar in ("/charts/civ-analytics/tables.json", "/test/charts/civ-ai-interpretability/details.json"):
+            got = hit(path=sidecar, accepts="gzip, br", packed=both)
+            check(problems, f"{sidecar} is served from its precompressed brotli copy",
+                  got["status"] == 200 and got["body"] == f"asset:{sidecar}.br"
+                  and got["contentEncoding"] == "br" and got["contentType"] == "application/json"
+                  and got["vary"] == "Accept-Encoding"
+                  and got["cacheControl"] == "public, max-age=0, must-revalidate, no-transform",
+                  f"got {got['status']} {got['body']!r} {got['contentEncoding']!r} {got['contentType']!r} {got['cacheControl']!r}")
+            plain_sc = hit(path=sidecar, accepts="gzip", packed=both)
+            check(problems, f"{sidecar} falls back to plain JSON without brotli",
+                  plain_sc["body"] == f"asset:{sidecar}" and plain_sc["contentEncoding"] is None,
+                  f"got {plain_sc['body']!r} {plain_sc['contentEncoding']!r}")
+            unpacked_sc = hit(path=sidecar, accepts="br", packed={"": False, "/test": False})
+            check(problems, f"{sidecar} skips brotli copy when page_copies is false",
+                  unpacked_sc["body"] == f"asset:{sidecar}" and unpacked_sc["contentEncoding"] is None,
+                  f"got {unpacked_sc['body']!r} {unpacked_sc['contentEncoding']!r}")
         art = hit(path="/test/assets/civ6-unit-flags.webp" + V, accepts="br", compressed=True)
         check(problems, "images, already compressed, look for no copy",
               art["body"] == "asset:/test/assets/civ6-unit-flags.webp", f"got {art['body']!r}")

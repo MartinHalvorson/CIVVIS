@@ -95,9 +95,8 @@ use crate::reasoning::plain;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 const RAIDER_U_MILITARY: u8 = 1;
 const RAIDER_U_AIR: u8 = 2;
@@ -111,12 +110,11 @@ struct RaiderUnitEntry {
 }
 
 struct RaiderUnitMetaTable {
-    rules: Weak<crate::rules::Rules>,
     entries: Vec<RaiderUnitEntry>,
 }
 
 impl RaiderUnitMetaTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for &name in rules.units.keys() {
             max_id = max_id.max(name.id() as usize + 1);
@@ -140,10 +138,7 @@ impl RaiderUnitMetaTable {
                 moves: spec.moves,
             };
         }
-        Self {
-            rules: Arc::downgrade(rules),
-            entries,
-        }
+        Self { entries }
     }
 
     #[inline]
@@ -176,39 +171,15 @@ impl RaiderUnitMetaTable {
     }
 }
 
-thread_local! {
-    static RAIDER_UNIT_META: RefCell<[Option<RaiderUnitMetaTable>; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
 fn with_raider_unit_meta<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&RaiderUnitMetaTable) -> R,
 ) -> R {
-    let ptr = Arc::as_ptr(rules);
-    RAIDER_UNIT_META.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                return f(t);
-            }
-        }
-        if let Some(t) = slots[1].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(slots[0].as_ref().expect("raider unit meta swapped"));
-            }
-        }
-        let built = RaiderUnitMetaTable::build(rules);
-        if Arc::strong_count(rules) > 1 {
-            slots[1] = slots[0].take();
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("raider unit meta initialized"))
-        } else {
-            f(&built)
-        }
-    })
+    let table = rules
+        .raider_unit_meta_table
+        .get_or_init(|| RaiderUnitMetaTable::build(rules));
+    f(table)
 }
 
 /// Raiders farther than this many times their movement allowance from a
@@ -248,7 +219,7 @@ enum RaiderReach {
     /// Exact reach list (`threat_reach_arc` or fallback projection). Always
     /// sorted and deduplicated when longer than 16 entries.
     Exact(Arc<[Pos]>),
-    /// Geometric disk on a non-sphere, non-Mobius map with canonical origin:
+    /// Geometric disk on a non-sphere map with canonical origin:
     /// exact equivalent of `g.wdisk(pos, radius)` filtered by `is_water == sea`.
     Projected { radius: i32 },
 }
@@ -259,7 +230,7 @@ struct Raider {
     sea: bool,
     newly_hidden: bool,
     reach: RaiderReach,
-    /// Optional geometric land-only capture floor on a non-sphere, non-Mobius
+    /// Optional geometric land-only capture floor on a non-sphere
     /// map with canonical origin: exact equivalent of unioning
     /// `g.wdisk(pos, radius)` filtered by `!is_water`.
     land_floor_radius: Option<i32>,
@@ -538,8 +509,11 @@ impl AdvancedAi {
         }
         let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let tables = g.movement_tables();
-        let can_use_geometric_base =
-            g.map.sphere().is_none() && g.map.topology != crate::world::Topology::Mobius;
+        let can_use_geometric_base = g.map.sphere().is_none()
+            && matches!(
+                g.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
         let mut memo_guard = None;
         let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
         with_raider_unit_meta(&g.rules, |unit_meta| {
@@ -1085,9 +1059,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[hostile.kind];
             if hostile.owner == pid
                 || !owner.alive
-                || owner.is_minor
-                || owner.is_barbarian
-                || owner.is_free_city
+                || !owner.is_major()
                 || !g.is_at_war(pid, hostile.owner)
                 || spec.class != "military"
                 || spec.domain.as_deref() == Some("air")
@@ -1116,8 +1088,9 @@ impl AdvancedAi {
             };
             // As for founding for shelter, use an upper estimate for a
             // visible attack. A unit capable of either gets one blow, not two.
-            pressure +=
-                (1.2 * crate::game::expected_damage(melee_power.max(volley), defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(melee_power.max(volley), defense))
+            .min(100.0);
         }
         if !taker_at_the_gate || pressure < f64::from(city.hp) {
             return false;
@@ -1186,7 +1159,23 @@ impl AdvancedAi {
         } else {
             self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS)
         };
-        if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, &reach) {
+        self.civilian_flee_from_reach(g, pid, uid, &reach, false)
+    }
+
+    /// The early walk has already priced the reach around this Settler.
+    /// Let it prefer an observed land escape without changing the ordinary
+    /// civilian retreat or giving up a guard that can cover the tile now.
+    pub(super) fn civilian_flee_from_reach(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reach: &BarbarianReach,
+        prefer_land: bool,
+    ) -> Option<bool> {
+        let current = g.units[&uid].pos;
+        let kind = g.units[&uid].kind;
+        if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, reach) {
             return None;
         }
         // A settler on its own site founds: the city is protection, and it
@@ -1204,7 +1193,7 @@ impl AdvancedAi {
         }
         let goal = self.civilian_goal(g, pid, uid);
         if self.live_settler_capture_lessons {
-            let fled = self.flee_under_lessons(g, pid, uid, &reach, goal);
+            let fled = self.flee_under_lessons(g, pid, uid, reach, goal, prefer_land);
             if fled {
                 if kind == "settler" {
                     self.note_capture_retreat(g, uid);
@@ -1241,7 +1230,7 @@ impl AdvancedAi {
             // order will follow instead.
             .filter(|pos| *pos != current && g.path_to(uid, *pos).is_some())
             .map(|pos| {
-                let safe = self.civilian_safe_at(g, pid, uid, pos, &reach);
+                let safe = self.civilian_safe_at(g, pid, uid, pos, reach);
                 let covering = reach.raiders_covering(g, pos);
                 let progress = goal.map_or(0, |goal| g.wdist(pos, goal));
                 (safe, covering, progress, -reach.nearest(g, pos), pos)
@@ -1893,6 +1882,7 @@ impl AdvancedAi {
         uid: u32,
         reach: &BarbarianReach,
         goal: Option<Pos>,
+        prefer_land: bool,
     ) -> bool {
         let current = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
@@ -1936,6 +1926,23 @@ impl AdvancedAi {
                 .then_with(|| a.4.cmp(&b.4))
                 .then_with(|| a.5.cmp(&b.5))
         });
+        // Poland t70: the coast at (25,8) looked safe from land units
+        // but the host's BaseMoves check holds that leg. On the exposed
+        // early walk, take a clear shore if one is available. Keep the
+        // other exits in order in case the preferred move fails.
+        if prefer_land
+            && options
+                .first()
+                .is_some_and(|&(safe, .., to)| safe && g.rules.is_water(&g.map.tiles[&to]))
+        {
+            if let Some(index) = options.iter().position(|&(safe, .., to)| {
+                safe && g.host_observed.contains(&to)
+                    && !g.rules.is_water(&g.map.tiles[&to])
+                    && !reach.covers(g, to)
+            }) {
+                options[..=index].rotate_right(1);
+            }
+        }
         for (safe, stacked, nearest, covering, _, pos) in options {
             let better = safe
                 || stacked

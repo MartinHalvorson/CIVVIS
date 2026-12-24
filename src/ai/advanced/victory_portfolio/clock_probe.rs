@@ -42,10 +42,7 @@ impl AdvancedAi {
             .cities
             .values()
             .filter(|city| {
-                city.is_capital
-                    && city.owner == pid
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
+                city.is_capital && city.owner == pid && g.players[city.original_owner].is_major()
             })
             .count();
         let faith = FaithTally::read(g, pid, &rivals(g, pid));
@@ -93,7 +90,7 @@ impl AdvancedAi {
         let leading_score = g
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| g.team_score_rank_key(p.id).0)
             .max()
             .unwrap_or(0);
@@ -118,12 +115,24 @@ impl AdvancedAi {
             VictoryTarget::Culture,
             VictoryTarget::Religion,
             VictoryTarget::Diplomacy,
+            VictoryTarget::Domination,
         ];
         let seat = Seat::read(g, pid);
         let readings: Vec<Value> = roads
             .into_iter()
             .filter_map(|target| learned_clock::readings(g, pid, target, yields, &seat))
             .map(|readings| json!([readings.regime.name(), readings.values]))
+            .collect();
+        // What a regime is taught from on a board where the seat is read by
+        // another: the Science road as its reported figures alone read it,
+        // of a seat whose launch city is on the board.
+        let parts = learned_clock::ScienceParts::read(g, pid, yields.science);
+        let taught: Vec<Value> = (!parts.stages.is_empty())
+            .then(|| learned_clock::unseen_science(g, pid, &parts, &seat))
+            .flatten()
+            .map(|readings| readings.seated(&seat))
+            .map(|readings| json!([readings.regime.name(), readings.values]))
+            .into_iter()
             .collect();
         let fitted: Vec<Value> = roads
             .into_iter()
@@ -135,9 +144,21 @@ impl AdvancedAi {
                 ])
             })
             .collect();
+        // What the standings would show from this board: the fitted clock where
+        // the game is one a fit is published for, the forecaster's elsewhere.
+        let shown: Vec<Value> = Self::victory_clocks(g, pid)
+            .into_iter()
+            .map(|forecast| {
+                json!([
+                    forecast.target.as_str(),
+                    forecast.finish_turn.map(|turn| round(turn - now, 2)),
+                ])
+            })
+            .collect();
         json!({
             "pid": pid,
             "alive": player.alive,
+            "shown": shown,
             "origin": growth_origin(g),
             "races": [
                 round(races.science, 1), round(races.culture, 1), round(races.religious, 1),
@@ -146,6 +167,7 @@ impl AdvancedAi {
             "met": met.len(),
             "rivals": rivals.len(),
             "readings": readings,
+            "taught": taught,
             "fitted": fitted,
             "science": probe_science(g, pid, yields.science),
             "culture": probe_culture(g, pid, &met, &rivals),
@@ -175,13 +197,14 @@ impl AdvancedAi {
     }
 
     /// Nanoseconds one seat's readings take: what its roads share, then the
-    /// Science, Culture, Religion and Diplomacy roads' own. For counting what
-    /// a published clock costs; call it under the caller's query memo.
+    /// Science, Culture, Religion, Diplomacy and Domination roads' own. For
+    /// counting what a published clock costs; call it under the caller's
+    /// query memo.
     #[cfg(feature = "developer-tools")]
-    pub fn victory_clock_reading_costs(g: &crate::game::Game, pid: usize) -> [u128; 5] {
+    pub fn victory_clock_reading_costs(g: &crate::game::Game, pid: usize) -> [u128; 6] {
         use super::learned_clock::{self, Seat};
         use super::{empire_yields, VictoryTarget};
-        let mut costs = [0; 5];
+        let mut costs = [0; 6];
         let yields = empire_yields(g, pid);
         let start = std::time::Instant::now();
         let seat = Seat::read(g, pid);
@@ -191,6 +214,7 @@ impl AdvancedAi {
             VictoryTarget::Culture,
             VictoryTarget::Religion,
             VictoryTarget::Diplomacy,
+            VictoryTarget::Domination,
         ]
         .into_iter()
         .enumerate()
@@ -337,70 +361,27 @@ pub fn probe_religion(
 /// how far off they are, and our army against the strongest of them.
 #[cfg(feature = "developer-tools")]
 pub fn probe_domination(g: &crate::game::Game, pid: usize) -> serde_json::Value {
+    use super::learned_clock::DominationParts;
     use rounded as round;
     use serde_json::json;
-    let capitals: Vec<_> = g
-        .cities
-        .values()
-        .filter(|city| {
-            city.is_capital
-                && !g.players[city.original_owner].is_minor
-                && !g.players[city.original_owner].is_barbarian
-        })
-        .collect();
-    let held = capitals
-        .iter()
-        .filter(|city| city.owner == pid || g.same_team(pid, city.owner))
-        .count();
-    let own = g.player_city_ids(pid);
-    let mut travel = 0.0;
-    let mut strongest: f64 = 0.0;
-    let mut total_rival: f64 = 0.0;
-    let mut remaining = 0usize;
-    for city in capitals
-        .iter()
-        .filter(|city| city.owner != pid && !g.same_team(pid, city.owner))
-    {
-        let Some(distance) = own
-            .iter()
-            .map(|home| g.wdist(g.cities[home].pos, city.pos))
-            .min()
-        else {
-            continue;
-        };
-        travel += f64::from(distance) / 2.0;
-        strongest = strongest.max(g.military_power(city.owner));
-        remaining += 1;
-    }
-    for other in g
-        .players
-        .iter()
-        .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
-    {
-        total_rival += g.military_power(other.id);
-    }
-    let units = g.player_unit_ids(pid);
-    let wars = g
-        .players
-        .iter()
-        .filter(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-        })
-        .count();
+    let parts = DominationParts::read(g, pid).unwrap_or_else(|| DominationParts {
+        power: g.military_power(pid),
+        ..DominationParts::default()
+    });
     json!({
-        "held": held,
-        "capitals": capitals.len(),
-        "majors": g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian).count(),
-        "alive": g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian && p.alive).count(),
-        "remaining": remaining,
-        "travel": round(travel, 1),
-        "power": round(g.military_power(pid), 1),
-        "strongest": round(strongest, 1),
-        "rival_power": round(total_rival, 1),
-        "capture": units.iter().any(|uid| g.rules.units[&g.units[uid].kind].is_melee_capable()),
-        "breach": units.iter().any(|uid| g.rules.units[&g.units[uid].kind].siege),
-        "walls": capitals.iter().any(|city| city.owner != pid && g.city_can_strike(city)),
-        "wars": wars,
-        "taken": g.players[pid].counters.get("captures").copied().unwrap_or(0),
+        "held": parts.held,
+        "capitals": parts.capitals,
+        "majors": parts.majors,
+        "alive": parts.alive,
+        "remaining": parts.remaining,
+        "travel": round(parts.travel, 1),
+        "power": round(parts.power, 1),
+        "strongest": round(parts.strongest, 1),
+        "rival_power": round(parts.rival_power, 1),
+        "capture": parts.capture,
+        "breach": parts.breach,
+        "walls": parts.walls,
+        "wars": parts.wars,
+        "taken": parts.taken,
     })
 }

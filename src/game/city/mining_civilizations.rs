@@ -1,4 +1,6 @@
-//! Songs of the Jeli and Hallstatt Culture, from the plot to the build queue.
+//! Songs of the Jeli and Hallstatt Culture, from the plot to the build queue,
+//! and what Mali has for its Gold and Faith: Sahel Merchants and the Suguba's
+//! buildings.
 
 use super::*;
 
@@ -65,6 +67,55 @@ impl Game {
             faith: desert,
             ..Yields::default()
         }
+    }
+
+    /// `TRAIT_PURCHASE_COMMERCIAL_HUB_BUILDINGS_FAITH`: Mali buys the
+    /// buildings of its Commercial Hub, the Suguba, with Faith as well. The
+    /// modifier is Valletta's, `MODIFIER_PLAYER_CITIES_ENABLE_BUILDING_FAITH_PURCHASE`,
+    /// for another district.
+    pub(crate) fn buys_commercial_buildings_with_faith(&self, pid: usize) -> bool {
+        self.owns_civ_unique(pid, "Mali")
+    }
+
+    /// Mansa Musa's own trait, Sahel Merchants. The simulator seats him for
+    /// Mali; a host that names another leader has its own.
+    fn has_sahel_merchants(&self, pid: usize) -> bool {
+        self.owns_civ_unique(pid, "Mali")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_MANSA_MUSA")
+    }
+
+    /// `GOLDEN_AGE_TRADE_ROUTE`: a Trade Route more for every Golden Age
+    /// entered, kept when it ends. In the live logs to 2026-12-21, each of
+    /// Mansa Musa's 25 Golden Ages over 16 games added one, the six in a row
+    /// of `civvis-t11-20261215T172910Z` too, and no end of one took it back.
+    /// Sundiata Keita's 25, over 16 games, added none.
+    pub(in crate::game) fn golden_age_trade_routes(&self, pid: usize) -> i64 {
+        if self.has_sahel_merchants(pid) {
+            self.players[pid].past_golden_ages
+        } else {
+            0
+        }
+    }
+
+    /// `TRADE_ROUTE_GOLD_DESERT_ORIGIN`: an international route earns a Gold
+    /// for each flat Desert tile of the city that sends it
+    /// (`TerrainType=TERRAIN_DESERT`, `Origin=1`), so Desert Hills and
+    /// mountains earn none.
+    pub(crate) fn desert_origin_route_gold(&self, city: &City) -> f64 {
+        if !self.has_sahel_merchants(city.owner) {
+            return 0.0;
+        }
+        let desert = crate::name!("desert");
+        city.owned_tiles
+            .iter()
+            .filter(|&position| {
+                let tile = &self.map.tiles[position];
+                tile.terrain == desert && !tile.hills
+            })
+            .count() as f64
     }
 }
 
@@ -253,5 +304,82 @@ mod tests {
             assert!(!g.rules.civs[civ].effects.contains_key("city_faith"));
             assert!(!g.rules.civs[civ].effects.contains_key("city_culture"));
         }
+    }
+
+    #[test]
+    fn mansa_musa_keeps_a_route_for_every_golden_age_entered() {
+        let (mut g, _, _) = city_board();
+        g.players[0].civ = "Mali".to_string();
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        let usual = g.trade_capacity(0);
+        assert!(usual > 0);
+        // Entered, over, then a second and a third in a row.
+        for (age, entered) in [("golden", 1), ("normal", 1), ("heroic", 2), ("golden", 3)] {
+            g.players[0].age = age.to_string();
+            g.players[0].past_golden_ages = entered;
+            assert_eq!(g.trade_capacity(0), usual + entered, "{age}");
+        }
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_SUNDIATA_KEITA".to_string());
+        assert_eq!(g.trade_capacity(0), usual);
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_MANSA_MUSA".to_string());
+        assert_eq!(g.trade_capacity(0), usual + 3);
+        g.players[0].civ = "Rome".to_string();
+        assert_eq!(g.trade_capacity(0), usual);
+    }
+
+    #[test]
+    fn mansa_musas_routes_abroad_earn_the_senders_flat_desert() {
+        let (mut g, origin, center) = city_board();
+        let away = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|&pos| {
+                g.wdist(pos, center) > 5 && g.map.tiles[&pos].terrain == crate::name!("grassland")
+            })
+            .unwrap();
+        let abroad = g.found_city_for(1, away, None);
+        let ring = g.nbrs(center).into_iter().collect::<Vec<_>>();
+        for (i, pos) in ring.iter().take(3).enumerate() {
+            let tile = g.map.tiles.get_mut(pos).unwrap();
+            tile.terrain = crate::name!("desert");
+            tile.hills = i == 2;
+        }
+        g.routes.push(TradeRoute {
+            origin,
+            dest: abroad,
+            owner: 0,
+            ends: g.turn + 30,
+        });
+        // The same land and route, read as each civilization.
+        let mut paid = |civ: &str, owner: usize| {
+            g.cities.get_mut(&abroad).unwrap().owner = owner;
+            g.players[0].civ = civ.to_string();
+            let with = g.city_yields(origin).gold;
+            let route = g.routes.pop().unwrap();
+            let without = g.city_yields(origin).gold;
+            g.routes.push(route);
+            let quoted = g.trade_route_yields_from(0, origin, abroad).gold;
+            (with - without, quoted)
+        };
+        let (usual, usual_quote) = paid("Gaul", 1);
+        let (mali, mali_quote) = paid("Mali", 1);
+        assert!(usual > 0.0);
+        assert_eq!(
+            mali - usual,
+            2.0,
+            "two flat Desert tiles, and no Gold for the Hills"
+        );
+        assert_eq!(
+            mali_quote - usual_quote,
+            2.0,
+            "the quote says what the city is paid"
+        );
+        assert_eq!(
+            paid("Mali", 0),
+            paid("Gaul", 0),
+            "a route at home earns none"
+        );
     }
 }

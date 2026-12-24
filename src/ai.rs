@@ -1,5 +1,6 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
+pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
 use crate::game::{
@@ -216,11 +217,11 @@ pub(crate) const VETERAN_HP_MARGIN_CAP: i32 = 30;
 /// full health and break off early instead of trading down.
 pub(crate) const RANGED_HP_RESERVE: i32 = 20;
 
-/// `game::damage` rolls every blow at `uniform(0.8, 1.2)` around the centre
+/// `game::damage` rolls every blow from 24 to 35 around the centre of 29.5
 /// this controller prices with, so the average is not the number a survival
 /// question wants: a unit that lives through the mean still dies on the good
 /// rolls. `one_shot_recovery` reads the top of the roll instead.
-pub(crate) const COMBAT_ROLL_MAX: f64 = 1.2;
+pub(crate) const COMBAT_ROLL_MAX: f64 = crate::game::BLOW_HIGH_SHARE;
 
 /// Unlevied city-state forces defend the state and its immediate approaches;
 /// ownership transfers to the Suzerain while levied, so those units naturally
@@ -2820,6 +2821,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// A Settler is due only in a city that can train one. See
+    /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
+    /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
+    pub(crate) settler_due_asks_the_city: bool,
     /// The camp errand's claims for the current turn: camp -> (turn,
     /// claimant unit). One hunter per camp and two camps at a time, so the
     /// bounty never becomes an army diversion.
@@ -3161,6 +3166,9 @@ pub struct BasicAi {
     /// `AdvancedAi::take_turn_inner`; see
     /// `advanced/astrology_before_the_second_city.rs`.
     pub(crate) pantheon_for_the_prophet_race: bool,
+    /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
+    /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    pub(crate) fertility_rites_last: bool,
     /// The opening book's Settler waits for the host's population floor
     /// instead of burning its slot.
     ///
@@ -4216,6 +4224,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
             barbarian_bargain: false,
@@ -4273,6 +4282,7 @@ impl BasicAi {
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
+            fertility_rites_last: false,
             opening_settler_waits: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
@@ -4289,7 +4299,7 @@ impl BasicAi {
         g.players
             .iter()
             .map(|p| {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     BasicAi::new()
                 } else {
                     BasicAi::with_weights(w.clone())
@@ -4470,13 +4480,40 @@ impl BasicAi {
         {
             return true;
         }
-        let mut war = WarMemo::new(g, pid);
+        if g.cities.is_empty() {
+            return false;
+        }
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return false;
+        }
+        let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
         g.cities.values().any(|city| {
-            city.owner != pid
-                && (city.wall_hp > 0 || Self::may_fire_from_district(city))
-                && war.at_war_with(city.owner)
-                && (Self::centre_reaches(g, city, position)
-                    || Self::district_strikes(g, city, position) > 0)
+            if city.owner == pid {
+                return false;
+            }
+            let at_war = match war_mask {
+                Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                None => {
+                    let may_district = Self::may_fire_from_district(city);
+                    if city.wall_hp <= 0 && !may_district {
+                        return false;
+                    }
+                    if !may_district && g.wdist(city.pos, position) > 2 {
+                        return false;
+                    }
+                    war.as_mut().unwrap().at_war_with(city.owner)
+                }
+            };
+            if !at_war {
+                return false;
+            }
+            let may_district = Self::may_fire_from_district(city);
+            if city.wall_hp <= 0 && !may_district {
+                return false;
+            }
+            Self::centre_reaches(g, city, position)
+                || (may_district && Self::district_strikes(g, city, position) > 0)
         })
     }
 
@@ -4526,16 +4563,21 @@ impl BasicAi {
             return hazard;
         }
         let defense = std::cell::LazyCell::new(|| {
-            let mut defender = unit.clone();
-            defender.pos = position;
-            if position != unit.pos {
+            if position == unit.pos {
+                effective_strength(
+                    g.unit_strength(unit, true) + g.tile_defense_bonus(position),
+                    unit.hp,
+                )
+            } else {
+                let mut defender = unit.clone();
+                defender.pos = position;
                 defender.fortified = false;
                 defender.fortify_turns = 0;
+                effective_strength(
+                    g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
+                    defender.hp,
+                )
             }
-            effective_strength(
-                g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
-                defender.hp,
-            )
         });
         let unit_damage: IncomingDamage = {
             attackers
@@ -4557,9 +4599,7 @@ impl BasicAi {
                     };
                     let defender_strength =
                         *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
-                    (30.0
-                        * ((effective_strength(attack, enemy.hp) - defender_strength) / 25.0).exp())
-                    .clamp(1.0, 100.0)
+                    expected_damage(effective_strength(attack, enemy.hp), defender_strength)
                 })
                 .fold(IncomingDamage::default(), IncomingDamage::with)
         };
@@ -4569,26 +4609,53 @@ impl BasicAi {
         // preserve the exact floating-point result of the two old folds.
         let mut city_damage = IncomingDamage::default();
         let mut district_damage = IncomingDamage::default();
-        let mut war = WarMemo::new(g, pid);
-        for city in g.cities.values() {
-            if city.owner == pid
-                || (city.wall_hp <= 0 && !Self::may_fire_from_district(city))
-                || !war.at_war_with(city.owner)
-            {
-                continue;
-            }
-            let centre = Self::centre_reaches(g, city, position);
-            let districts = Self::district_strikes(g, city, position);
-            if !centre && districts == 0 {
-                continue;
-            }
-            let damage = (30.0 * ((g.city_ranged_strength(city.id) - *defense) / 25.0).exp())
-                .clamp(1.0, 100.0);
-            if centre {
-                city_damage = city_damage.with(damage);
-            }
-            for _ in 0..districts {
-                district_damage = district_damage.with(damage);
+        let war_mask = if g.cities.is_empty() {
+            Some(0)
+        } else {
+            g.war_mask_cached(pid)
+        };
+        if war_mask != Some(0) {
+            let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
+            for city in g.cities.values() {
+                if city.owner == pid {
+                    continue;
+                }
+                let at_war = match war_mask {
+                    Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                    None => {
+                        let may_district = Self::may_fire_from_district(city);
+                        if city.wall_hp <= 0 && !may_district {
+                            continue;
+                        }
+                        if !may_district && g.wdist(city.pos, position) > 2 {
+                            continue;
+                        }
+                        war.as_mut().unwrap().at_war_with(city.owner)
+                    }
+                };
+                if !at_war {
+                    continue;
+                }
+                let may_district = Self::may_fire_from_district(city);
+                if city.wall_hp <= 0 && !may_district {
+                    continue;
+                }
+                let centre = Self::centre_reaches(g, city, position);
+                let districts = if may_district {
+                    Self::district_strikes(g, city, position)
+                } else {
+                    0
+                };
+                if !centre && districts == 0 {
+                    continue;
+                }
+                let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
+                if centre {
+                    city_damage = city_damage.with(damage);
+                }
+                for _ in 0..districts {
+                    district_damage = district_damage.with(damage);
+                }
             }
         }
         unit_damage
@@ -5835,13 +5902,7 @@ impl BasicAi {
                 && g.cities[cid].is_capital
                 && self.book_pos < 4
             {
-                let opening_major_war = g.players.iter().any(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && g.is_at_war(pid, player.id)
-                });
+                let opening_major_war = g.at_war_with_a_major(pid);
                 if !opening_major_war {
                     let opening_item = self.pick_item(
                         g,
@@ -6638,6 +6699,17 @@ impl BasicAi {
     /// building. `producible_items` supplies fully validated sites; filtering
     /// globally queued names keeps two cities from entering the same race.
     fn cheapest_available_wonder(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
+    /// The Wonders this city can start that no city is building.
+    fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let queued: HashSet<Name> = g
             .cities
             .values()
@@ -6649,11 +6721,7 @@ impl BasicAi {
         g.producible_items(pid, cid)
             .into_iter()
             .filter(|item| matches!(item, Item::Wonder { wonder, .. } if !queued.contains(wonder)))
-            .min_by(|left, right| {
-                g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
-                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
-            })
+            .collect()
     }
 
     fn units(&mut self, g: &mut Game, pid: usize) {
@@ -8121,9 +8189,9 @@ impl BasicAi {
         }
         let sites = g.district_sites(cid, Name::new(dname.as_str()));
         let best = sites.iter().copied().max_by(|a, b| {
-            g.district_site_yields(dname, *a)
+            g.district_yields(dname, *a)
                 .total()
-                .partial_cmp(&g.district_site_yields(dname, *b).total())
+                .partial_cmp(&g.district_yields(dname, *b).total())
                 .unwrap()
                 .then(a.cmp(b))
         })?;
@@ -8319,7 +8387,7 @@ impl BasicAi {
     }
 
     /// Chess-style static exchange evaluation: expected damage traded if we
-    /// attack `pos` (combat model: 30·e^((att−def)/25), sans rng).
+    /// attack `pos` (combat model: 29.5·1.04^(att−def), sans rng).
     fn exchange_score(&self, g: &Game, uid: u32, pos: Pos, ranged: bool) -> f64 {
         let u = &g.units[&uid];
         let att = effective_strength(g.unit_strength(u, false), u.hp);
@@ -8349,7 +8417,7 @@ impl BasicAi {
             Some(o) => o,
         };
         let def = effective_strength(g.unit_strength(o, true), o.hp);
-        let deal = 30.0 * ((att - def) / 25.0).exp();
+        let deal = crate::game::blow_centre(att, def);
         let mut s = deal.min(o.hp as f64);
         if deal >= o.hp as f64 {
             s += self.w.kill_bonus;
@@ -8357,7 +8425,7 @@ impl BasicAi {
             let recv = {
                 let their_att = effective_strength(g.unit_strength(o, false), o.hp);
                 let my_def = effective_strength(g.unit_strength(u, true), u.hp);
-                30.0 * ((their_att - my_def) / 25.0).exp()
+                crate::game::blow_centre(their_att, my_def)
             };
             s -= self.w.trade_caution * recv.min(u.hp as f64);
             if recv >= u.hp as f64 {
@@ -8560,6 +8628,9 @@ impl BasicAi {
 
 #[cfg(test)]
 mod military_purchase_tests;
+
+#[cfg(test)]
+mod gold_buys_the_right_museum_tests;
 
 #[cfg(test)]
 mod gold_spending_quote_tests;

@@ -109,8 +109,9 @@ class CommandLineTest(unittest.TestCase):
     """The supervisor reads `--hold` by exit status; status reads `--show`."""
 
     def run_main(self, path: Path, *argv: str, share: float = 1.0,
-                 found: dict | None = None) -> tuple[int, str]:
-        """`share` is what every speed measurement reads; a fast host by default."""
+                 found: dict | None = None, load: float = 8.0) -> tuple[int, str]:
+        """`share` is what every speed measurement reads and `load` the load on
+        18 cores; a fast and idle host by default."""
         out = io.StringIO()
         self.measured = 0
 
@@ -125,7 +126,12 @@ class CommandLineTest(unittest.TestCase):
                 redirect_stdout(out):
             # `too_slow` bound its defaults at import; give it the patched ones.
             slow = host_health.too_slow
-            with mock.patch.object(
+            busy, warned = host_health.too_busy, host_health.busy_warning
+            with mock.patch.object(host_health, "too_busy",
+                                   lambda: busy(load=lambda: (load, 18))), \
+                    mock.patch.object(host_health, "busy_warning",
+                                      lambda: warned(load=lambda: (load, 18))), \
+                    mock.patch.object(
                     host_health, "too_slow",
                     lambda *a, **k: slow(*a, share=measure,
                                          powered=lambda: dict(found or {}), **k)):
@@ -186,6 +192,54 @@ class CommandLineTest(unittest.TestCase):
             code, text = self.run_main(path, "--speed", share=1.0)
             self.assertEqual((code, text),
                              (0, "an ordinary thread gets 100% of a core (a game needs 33%)\n"))
+
+
+    def test_a_busy_host_holds_though_an_ordinary_thread_is_fast_enough(self) -> None:
+        # 2026-12-23: 49% of a core at a load of 75, so the lane launched, and
+        # the game never left its loading screen.
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            code, text = self.run_main(path, "--hold", share=0.49, load=74.9)
+            self.assertEqual(code, 0)
+            self.assertIn("its load is 75 on 18 cores, and above 40", text)
+            self.assertFalse(path.exists(), "a busy host records nothing")
+            self.assertEqual(self.run_main(path, "--show", share=0.49, load=74.9), (0, text))
+            code, said = self.run_main(path, "--speed", share=0.49, load=74.9)
+            self.assertEqual(code, 1)
+            self.assertIn("too busy to play", said)
+
+    def test_a_load_games_have_stalled_at_is_warned_about_and_still_plays(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            self.assertEqual(self.run_main(path, "--hold", load=30.0), (1, ""))
+            code, said = self.run_main(path, "--speed", load=30.0)
+            self.assertEqual(code, 0)
+            self.assertIn("the load is 30 on 18 cores", said)
+            self.assertIn("none is started above 40", said)
+
+
+class LoadTest(unittest.TestCase):
+    def test_the_loads_games_were_played_at_pass_and_the_failed_ones_do_not(self) -> None:
+        for load in (7.0, 11.0, 26.0, 40.0):
+            self.assertIsNone(host_health.too_busy(load=lambda: (load, 18)), load)
+        for load in (41.0, 74.9, 110.0):
+            self.assertIn("too busy", host_health.too_busy(load=lambda: (load, 18)), load)
+        self.assertIsNone(host_health.busy_warning(load=lambda: (25.0, 18)))
+        self.assertIsNotNone(host_health.busy_warning(load=lambda: (26.0, 18)))
+
+    def test_the_ceiling_follows_the_cores(self) -> None:
+        self.assertIn("above 22", host_health.too_busy(load=lambda: (30.0, 10)))
+
+    def test_a_ceiling_of_zero_and_an_unreadable_load_hold_nothing(self) -> None:
+        self.assertIsNone(host_health.too_busy(0, load=lambda: (500.0, 18)))
+        self.assertIsNone(host_health.too_busy(load=lambda: None))
+        with mock.patch.object(host_health.os, "getloadavg", side_effect=OSError("none")):
+            self.assertIsNone(host_health.load_now())
+
+    def test_a_load_that_just_began_or_just_ended_does_not_count(self) -> None:
+        for averages in ((90.0, 12.0, 9.0), (12.0, 90.0, 80.0)):
+            with mock.patch.object(host_health.os, "getloadavg", return_value=averages):
+                self.assertEqual(host_health.load_now()[0], 12.0)
 
 
 # What `pmset` printed on 2026-12-12, on the adapter that emptied the battery.
@@ -304,8 +358,9 @@ class SupervisorHoldTest(unittest.TestCase):
 
     def test_the_same_hold_asks_whether_the_host_is_fast_enough(self) -> None:
         source = (TOOLS / "civ6_control" / "host_health.py").read_text()
-        self.assertIn("reason = hold() or too_slow()", source)
-        self.assertIn("reason = describe(data) if data is not None else too_slow()", source)
+        self.assertIn("reason = hold() or too_slow() or too_busy()", source)
+        self.assertIn("reason = describe(data) if data is not None else too_slow() or too_busy()",
+                      source)
 
 
 if __name__ == "__main__":

@@ -232,7 +232,9 @@ class TheFacts(unittest.TestCase):
         self.assertEqual(top["date"], best["taken"][:10])
         self.assertIn(f"{best['games_per_minute']:.1f} games a minute", top["detail"])
         self.assertEqual(round(best["games_per_minute"] * 60 * 24, -3), 45000)
-        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency")
+        # Those runs and no later ones: the entry is of its day, and a duel
+        # took 0.32 s on 2026-12-23.
+        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency" and run["taken"][:10] == top["date"])
         self.assertIn(f"{quickest:.2f} s from launch", top["detail"])
         # Against a game by hand, the speed timeline's own reading.
         hand = next(stop for stop in load("data/performance/speedup_timeline.json")["stops"] if stop["key"] == "hand")
@@ -348,6 +350,18 @@ class TheRecord(unittest.TestCase):
         performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4]}
         self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16"))
         self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22"))
+        # When Diplomatic-off 30d data and worker counts are present, both are disclosed.
+        off_windows = [{"days": 30, "games": 100, "wins": 15}]
+        home_rankings.benchmark = lambda tree: {
+            "to": "2026-12-16 12:24Z",
+            "tables": {
+                "on": {"levels": [{"level": 8, "windows": windows}]},
+                "off": {"levels": [{"level": 8, "windows": off_windows}]},
+            },
+        }
+        performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4], "workers": 16}
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16 (15% Diplo off)"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22, 16 workers"))
         # A handful of games is no rate, and no hour is no reading.
         windows[1].update(games=12, wins=6)
         performance_page.newest_hour = lambda tree: None
@@ -363,7 +377,8 @@ class TheRecord(unittest.TestCase):
         source = chronology_page.source
         repo = "https://civvis.ai/github"
         self.assertEqual(source({"kind": "pr", "ref": 541}), {"kind": "pr", "label": "#541", "href": f"{repo}/pull/541"})
-        self.assertEqual(source({"kind": "commit", "ref": "67c2dd9"}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/67c2dd9"})
+        first = "67c2dd97c21bda34b03a28aa98d530a5669cd4f7"
+        self.assertEqual(source({"kind": "commit", "ref": first}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/{first}"})
         self.assertEqual(source({"kind": "release", "ref": "v0.6.0"}), {"kind": "release", "label": "v0.6.0", "href": f"{repo}/releases/tag/v0.6.0"})
         self.assertEqual(source({"kind": "data", "ref": "data/tournaments.json"}),
                          {"kind": "data", "label": "tournaments.json", "href": f"{repo}/blob/main/data/tournaments.json"})
@@ -392,6 +407,8 @@ class TheRecord(unittest.TestCase):
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(major=True)))  # no label
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "pr", "ref": "541"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "commit", "ref": "main"}])))
+        # Two commits came to begin with the first one's seven digits.
+        self.assertTrue(wrong(lambda data: data["milestones"][0].update(sources=[{"kind": "commit", "ref": "67c2dd9"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "video", "ref": "https://example.com/v", "says": "it"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "data", "ref": "docs/<b>.md"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "wiki", "ref": "x"}])))
@@ -493,13 +510,16 @@ class ThePage(unittest.TestCase):
     def test_it_has_the_figures_the_switches_the_timeline_and_the_list_in_that_order(self):
         main = PAGE[PAGE.index('<main class="shell">'):PAGE.index("</main>")]
         order = [main.index(mark) for mark in (
-            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-order"', 'id="chr-svg"', 'id="chr-months"', 'id="chr-note"')]
+            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-svg"', 'id="chr-order"', 'id="chr-months"', 'id="chr-note"')]
         self.assertEqual(order, sorted(order))
-        # One row of switches over everything they scope, none in a card.
+        # One row of switches over everything they scope, none in a card; the
+        # order is the list's alone. Over the timeline, which it does not
+        # turn, it took a row of its own at 1280 px.
         filters = main[main.index('<div class="chr-filters">'):main.index('<section class="chr-card"')]
-        self.assertEqual(filters.count('class="chr-seg"'), 2)
-        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', filters)
-        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', filters)
+        self.assertEqual(filters.count('class="chr-seg"'), 1)
+        listed = main[main.index('id="chr-list-title"'):main.index('id="chr-months"')]
+        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', listed)
+        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', listed)
 
     def test_the_slot_is_data_and_never_markup(self):
         code = script()

@@ -60,8 +60,8 @@ computes, so the tables can be applied there:
   only (`combat`, `ranged`, a siege gun's bombard −17 as
   `Game::ranged_pair_bases` has it): no terrain, fortification, flanking,
   promotion or difficulty bonus, which the solver's own strengths include.
-  A blow does `30·e^(edge/25)`, so a melee trade's dealt/taken ratio is
-  `e^(2·edge/25)`.
+  A blow does `29.5·1.04^edge`, so a melee trade's dealt/taken ratio is
+  `1.04^(2·edge)`.
 - **Targets**: units of ours in reach, one, two, three or more. A unit of
   ours in its city is not a target: the blow lands on the city.
 - **Still**: one of them is in reach without moving (adjacent, or in range of

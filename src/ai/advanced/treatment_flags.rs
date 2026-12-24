@@ -436,13 +436,9 @@ impl AdvancedAi {
         /// breach counts Particle-Beam GDRs and in-range Bombers; see
         /// `advanced/capital_breach_reads_wing_and_robot.rs`.
         capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
-        /// Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture
-        /// seat with a rival city near its capital in the opening takes
-        /// Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-        culture_lane_hands_over_to_a_near_rival => enable_culture_lane_hands_over_to_a_near_rival, disable_culture_lane_hands_over_to_a_near_rival;
         /// Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture
         /// seat takes Science on its first turn; see
-        /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+        /// `advanced/deity_culture_lane_takes_science.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
@@ -742,6 +738,10 @@ impl AdvancedAi {
         /// three or more majors; see
         /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
         outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
+        /// Opt-in gene `outgunned-seat-opens-armed`: at Deity, Oligarchy before
+        /// Classical Republic and four early Archers; see
+        /// `advanced/outgunned_seat_opens_armed.rs`.
+        outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
@@ -870,6 +870,10 @@ impl AdvancedAi {
         /// interception, universal source guard, and cross-lane counterweight
         /// defense; see `advanced/religious_veto_defence_2.rs`.
         religious_veto_defence_2 => enable_religious_veto_defence_2, disable_religious_veto_defence_2;
+        /// Until turn 120 of an Online game build whatever pays for itself
+        /// soonest, counted in Production, and research the workshops first;
+        /// then play for Science. See `advanced/production_first.rs`.
+        production_first => enable_production_first, disable_production_first;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1041,6 +1045,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
+        /// Opt-in gene `statue-starts-the-day-it-can`: the Statue of Liberty is
+        /// claimed the first turn a city can build it; see
+        /// `advanced/statue_starts_the_day_it_can.rs`.
+        statue_starts_the_day_it_can => enable_statue_starts_the_day_it_can, disable_statue_starts_the_day_it_can;
         /// `settler-claims-ask-the-site-gate`: the early floor and banked-Settler
         /// claims ask the production arm's site gate first. Opt-in; see
         /// `advanced/settler_claims_ask_the_site_gate.rs`.
@@ -1055,6 +1063,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-before-the-match-point`; see
         /// `advanced/statue_civic_before_the_match_point.rs`.
         statue_civic_before_the_match_point => enable_statue_civic_before_the_match_point, disable_statue_civic_before_the_match_point;
+        /// Opt-in gene `statue-city-starts-the-routes`: idle Traders start their
+        /// routes from the city building the Statue of Liberty; see
+        /// `advanced/statue_city_starts_the_routes.rs`.
+        statue_city_starts_the_routes => enable_statue_city_starts_the_routes, disable_statue_city_starts_the_routes;
         /// Opt-in gene `statue-civic-skips-the-tier-two-wait`; see
         /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
         statue_civic_skips_the_tier_two_wait => enable_statue_civic_skips_the_tier_two_wait, disable_statue_civic_skips_the_tier_two_wait;
@@ -1535,9 +1547,8 @@ impl AdvancedAi {
         base.quest_camp_errand => enable_quest_camp_errand, disable_quest_camp_errand;
         /// Buy the plot a Barbarian Outpost stands on for the city inside whose
         /// three rings it sits, when being rid of the outpost is worth more than
-        /// the plot's quote. The outpost must be one we can see and one a soldier
-        /// of ours can reach and disperse — Civilization VI removes an outpost on
-        /// entry, never because the ground changed hands. See
+        /// the plot's quote. The outpost must be one we can see, with a soldier
+        /// of ours in reach. The purchase removes it. See
         /// [`AdvancedAi::camp_buyout_clearance`]. Opt-in gene `camp-tile-buyout`.
         /// Filed above the markers: the append-point check reads a method line's
         /// first identifier.
@@ -4388,17 +4399,6 @@ impl AdvancedAi {
     /// The twin of `enable_military_alliance_shield_2`.
     pub fn disable_military_alliance_shield_2(&mut self) {
         self.military_alliance_shield_2 = false;
-    }
-
-    /// Opt-in gene `nusantara-reads-the-coast`; see
-    /// [`Self::nusantara_reads_the_coast`].
-    pub fn enable_nusantara_reads_the_coast(&mut self) {
-        self.nusantara_reads_the_coast = true;
-    }
-
-    /// The twin of `enable_nusantara_reads_the_coast`.
-    pub fn disable_nusantara_reads_the_coast(&mut self) {
-        self.nusantara_reads_the_coast = false;
     }
 
     /// Opt-in committed launch relocation; see `governor_dividends/pingala_launch`.

@@ -95,6 +95,11 @@ fn gaesatae_bonus_reaches_a_real_melee_attack_on_an_oppidum() {
     let (mut g, city, _, fort) = super::super::defending_district_tests::fixture();
     let gaesatae = g.spawn_test_unit("gaesatae", 1, (fort.0 + 1, fort.1));
     g.current = 1;
+    // Walls let a melee blow through a few points at a time: without them the
+    // whole blow shows.
+    let mut open = g.defending_district_state(city, fort).unwrap();
+    open.wall_hp = 0;
+    g.set_defending_district_state(city, open);
     let mut stock = as_warrior(g.clone(), gaesatae);
     let attack = |board: &mut Game| {
         board
@@ -106,7 +111,7 @@ fn gaesatae_bonus_reaches_a_real_melee_attack_on_an_oppidum() {
                 },
             )
             .unwrap();
-        board.defending_district_state(city, fort).unwrap().wall_hp
+        board.defending_district_state(city, fort).unwrap().hp
     };
     assert!(attack(&mut g) < attack(&mut stock));
 }

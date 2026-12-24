@@ -118,13 +118,19 @@ impl Game {
         } else {
             0
         };
+        let leader_routes = contacts
+            + self.golden_age_trade_routes(pid)
+            + self.pax_britannica_trade_routes(pid)
+            + self.satrapies_trade_routes(pid)
+            + self.founder_of_carthage_trade_routes(pid)
+            + self.nihithaw_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
-            return contacts;
+            return leader_routes;
         }
         let names = TradeRouteNames::get();
         let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
-        let mut cap = tree_capacity + contacts;
+        let mut cap = tree_capacity + leader_routes;
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let city = &self.cities[&cid];
@@ -329,6 +335,20 @@ impl Game {
         self.trade_route_yields_for_city(owner, city, city.owner == owner)
     }
 
+    /// The same from a known origin, with what the origin's own land adds to
+    /// a route abroad.
+    pub(crate) fn trade_route_yields_from(&self, owner: usize, origin: u32, dest: u32) -> Yields {
+        let mut yields = self.trade_route_yields(owner, dest);
+        let dest = &self.cities[&dest];
+        if let Some(origin) = self.cities.get(&origin) {
+            if dest.owner != owner {
+                yields.gold += self.origin_land_route_gold(origin);
+            }
+            yields = self.with_leader_route_yields(origin, dest, yields);
+        }
+        yields
+    }
+
     pub(super) fn trade_route_yields_for_city(
         &self,
         owner: usize,
@@ -515,6 +535,43 @@ impl Game {
             .is_ok()
     }
 
+    /// Whether this idle Trader may transfer to `to`: it stands in one of our
+    /// cities with movement left, and `to` is another of them. A Trader linked
+    /// to an escort may not, as for an airlift: the escort's next step would
+    /// pull it back across the map. Civilians already in `to` do not refuse
+    /// it: recorded live games show Traders on one plot with Builders,
+    /// Settlers and other Traders.
+    pub(crate) fn can_transfer_trader(&self, pid: usize, uid: u32, to: u32) -> bool {
+        let Some(unit) = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.owner == pid && unit.kind == "trader" && unit.moves_left > 0.0)
+            .filter(|unit| unit.linked_to.is_none())
+        else {
+            return false;
+        };
+        let ours = |cid: &u32| self.cities.get(cid).is_some_and(|city| city.owner == pid);
+        self.city_at(unit.pos)
+            .is_some_and(|from| from != to && ours(&from))
+            && ours(&to)
+    }
+
+    pub(super) fn do_transfer_trader(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        to: u32,
+    ) -> Result<(), String> {
+        self.own_unit(pid, uid)?;
+        if !self.can_transfer_trader(pid, uid, to) {
+            return Err("only an unlinked Trader with movement left, in one of your cities, can transfer to another of them".into());
+        }
+        let there = self.cities[&to].pos;
+        self.relocate(uid, there);
+        self.units.get_mut(&uid).unwrap().moves_left = 0.0;
+        Ok(())
+    }
+
     pub(super) fn do_trade_route(&mut self, pid: usize, uid: u32, dest: u32) -> Result<(), String> {
         let u = self.own_unit(pid, uid)?;
         if u.kind != "trader" {
@@ -536,6 +593,7 @@ impl Game {
             let level = self.road_level_for(pid);
             self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
         }
+        self.claim_nihithaw_land(pid, self.cities[&origin].pos, self.cities[&dest].pos);
         let distance = self
             .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
             .max(1) as u32;
@@ -549,6 +607,7 @@ impl Game {
             ends,
         });
         self.remove_unit(uid); // the trader services the route until it ends
+        self.plant_ortoo_post(pid, dest);
         Ok(())
     }
 
@@ -557,12 +616,13 @@ impl Game {
     /// from their namesake eras (each route's PrereqEra). Railroads are
     /// never trader-laid - they are engineer-built only.
     pub(super) fn road_level_for(&self, pid: usize) -> u8 {
-        match self.player_era(pid) {
+        let level = match self.player_era(pid) {
             era if era >= 5 => 4,
             era if era >= 4 => 3,
             era if era >= 1 => 2,
             _ => 1,
-        }
+        };
+        (level + self.satrapies_road_level(pid)).min(4)
     }
 
     /// Lay a road of the given route level along a greedy shortest walk
@@ -1109,18 +1169,21 @@ impl Game {
     }
 
     pub(super) fn note_completed_trade_route_moments(&mut self, pid: usize, route: &TradeRoute) {
-        let Some(destination_owner) = self.cities.get(&route.dest).map(|city| city.owner) else {
+        self.establish_trading_post(pid, route.dest);
+    }
+
+    /// A Trading Post of `pid`'s in `dest`, with the moments the first in a
+    /// civilization earns.
+    pub(super) fn establish_trading_post(&mut self, pid: usize, dest: u32) {
+        let Some(destination_owner) = self.cities.get(&dest).map(|city| city.owner) else {
             return;
         };
-        if destination_owner == pid
-            || self.players[destination_owner].is_minor
-            || self.players[destination_owner].is_barbarian
-        {
+        if destination_owner == pid || !self.players[destination_owner].is_major() {
             return;
         }
         self.players[pid]
             .counters
-            .entry(format!("trading_post_city:{}", route.dest))
+            .entry(format!("trading_post_city:{dest}"))
             .or_insert(1);
         let post_key = format!("trading_post_in:{destination_owner}");
         let added = match self.players[pid].counters.entry(post_key) {
@@ -1132,13 +1195,12 @@ impl Game {
         };
         if added {
             self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
+            self.boost_from_first_post(pid);
         }
         let every_other_major = self
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .all(|player| {
                 self.players[pid]
                     .counters
@@ -1245,5 +1307,7 @@ impl Game {
     ];
 }
 
+mod leader_routes;
+mod nihithaw;
 #[cfg(test)]
 mod tests;

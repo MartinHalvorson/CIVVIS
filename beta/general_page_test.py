@@ -110,6 +110,9 @@ class Counted(unittest.TestCase):
             # Same tag as t13 in results.jsonl: counted once, not twice.
             {"tag": "civvis-t13-20261210T010000Z", "at": ago(days=2, hours=2).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(days=2).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "defeat"},
+            # Continuation tag (`-cont1`) for the same game as t6 in results.jsonl: deduplicated.
+            {"tag": "civvis-t6-20261121T131243Z-cont1", "at": ago(days=20, hours=3).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "ended": ago(days=20).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory"},
             # A dedicated hotseat_testing.jsonl game.
             {"tag": "hotseat-20261211T050000Z", "at": ago(days=1, hours=2).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(days=1).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory"},
@@ -428,6 +431,9 @@ class Pages(unittest.TestCase):
         )
         for _, _, _, name, desc, _, _ in tiles:
             self.assertGreater(len(desc.split()), 8, name)
+        # A kind of game is described once: Home says what General says.
+        said = dict(re.findall(r'<section class="[^"]*" id="([a-z-]+)".*?<p class="gen-sub">(.*?)</p>', PAGE, re.S))
+        self.assertEqual({tid[len("games-"):]: desc for _, tid, _, _, desc, _, _ in tiles}, said)
         # No "last 7 days" or trend numbers on Home, while keeping all 6 trend sparklines,
         # 6 time ranges, 6 YouTube video counts, and the 24 hr peak slots on self-play and
         # Firaxis Single Player Benchmarking alone, plus the final Thought exercises /
@@ -545,7 +551,7 @@ class Pages(unittest.TestCase):
             self.assertIn(f'<span class="gen-swatch" aria-hidden="true"></span>{name}</h2>', PAGE)
             self.assertIn(f'<span class="games-swatch" aria-hidden="true"></span>{name}</span>', HOME)
         # One row of switches over all six charts, and a table for each.
-        self.assertEqual(re.findall(r'data-view="([a-z]+)" aria-pressed="(true|false)"', PAGE), [("week", "true"), ("day", "false")])
+        self.assertEqual(re.findall(r'data-view="([a-z]+)" aria-pressed="(true|false)"', PAGE), [("week", "true"), ("day", "false"), ("total", "false")])
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
@@ -829,7 +835,7 @@ class Drawn(unittest.TestCase):
     def moved(self, part: dict) -> str:
         diff = part["week"] - part["prior"]
         if not diff:
-            return "the same as the 7 days before" if part["week"] else "none in the 7 days before either"
+            return "the same as the 7 days before" if part["week"] else ""
         return ("▲" if diff > 0 else "▼") + f"{abs(diff):,} {'more' if diff > 0 else 'fewer'} than the 7 days before"
 
     def peak_day(self, part: dict) -> tuple[int, str]:
@@ -927,6 +933,17 @@ class Drawn(unittest.TestCase):
         self.assertLess(fr["box"]["right"], cv["box"]["left"])
         self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
+
+    def test_home_s_totals_end_on_one_line_however_long(self):
+        self.opened("home", 1280, HOME_READ)
+        ends = self.dev.evaluate("""(() => {
+          const cells = [...document.querySelectorAll('.games-tile:not(.is-sub) .games-tile-value')].filter((cell) => cell.offsetWidth);
+          cells[1].textContent = '1,571,111';
+          const range = document.createRange();
+          return cells.map((cell) => { range.selectNodeContents(cell); return Math.round(range.getBoundingClientRect().right); });
+        })()""")
+        self.assertGreaterEqual(len(ends), 5)
+        self.assertLessEqual(max(ends) - min(ends), 1, ends)
 
     def test_home_thought_exercises_track_played_counts_and_doctor_strange_subsimulations(self):
         self.opened("home", 1280, HOME_READ)
@@ -1108,6 +1125,32 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
 
+    def test_a_kind_with_no_game_lately_says_when_its_last_one_was(self):
+        """A second 0 beside the first told a reader nothing; and a fall is
+        written with a minus sign, not a hyphen."""
+        def after(week: int, prior: int, games: list[int]) -> list:
+            part = {"week": week, "prior": prior, "total": sum(games), "undated": 0, "from": "2026-11-20", "daily": games}
+            page = (BETA / "general.html").read_text(encoding="utf-8")
+            page = general_page.fill(page, {**self.record, "centaur_games": part})
+            # A name of its own each time: the browser keeps a page it has read.
+            name = f"general-{week}-{prior}"
+            (self.stage / f"{name}.html").write_text(page, encoding="utf-8")
+            self.pages[name] = self.pages["general"].replace("general.html", f"{name}.html")
+            return self.opened(name, 390, PAGE_READ)["cards"][5]["tiles"][:3]
+
+        self.assertEqual(after(0, 0, [1, 0, 1] + [0] * 20), [["Last 7 days", "0", ""], ["Last game", "Nov 22", "20 days ago"], ["All time", "2", "since Nov 20, 2026"]])
+        fell = after(1, 8, [8] + [0] * 8 + [1])
+        self.assertEqual(fell[:2], [["Last 7 days", "1", "▼7 fewer than the 7 days before"], ["The 7 days before", "8", ""]])
+        self.assertEqual(self.dev.evaluate("""document.querySelectorAll(".gen-card")[5].querySelector(".gen-tile-more").dataset.pct"""), "(−88%)")
+
+    def test_a_note_is_short_and_names_no_file(self):
+        page = (BETA / "general.html").read_text(encoding="utf-8")
+        notes = [" ".join(re.sub(r"<[^>]+>", "", note).split()) for note in re.findall(r'<p class="gen-note">(.*?)</p>', page, re.S)]
+        self.assertEqual(len(notes), 6)
+        for note in notes:
+            self.assertLessEqual(len(note.split()), 22, note)
+            self.assertNotIn(".jsonl", note)
+
     def test_the_switches_scope_all_charts_and_a_table_opens(self):
         self.opened("general", 1280, PAGE_READ)
         self.dev.evaluate("""(() => {
@@ -1150,6 +1193,45 @@ class Drawn(unittest.TestCase):
         first = datetime.date.fromisoformat(part["from"])
         self.assertEqual(said["first"], [f"{first:%b} {first.day}, {first.year}", f"{daily[0]:,} in the 7 days to it", f"{daily[0]:,} that day"])
         self.assertIsNone(said["gone"])
+
+    def test_cumulative_view_avg_legend_and_synced_crosshairs(self):
+        self.opened("general", 1280, PAGE_READ)
+        # Inspecting one card syncs crosshairs on the other cards at the same date.
+        synced = self.dev.evaluate("""(() => {
+          const firaxis = document.getElementById("firaxis").querySelector(".gen-plot");
+          firaxis.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          const spCross = document.querySelector("#self-play .gen-cross").getAttribute("visibility");
+          const fCross = document.querySelector("#firaxis .gen-cross").getAttribute("visibility");
+          const spTipHidden = document.querySelector("#self-play .gen-tip").hidden;
+          firaxis.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          const cleared = document.querySelector("#self-play .gen-cross").getAttribute("visibility");
+          return { spCross, fCross, spTipHidden, cleared }; })()""")
+        self.assertEqual(synced, {"spCross": "visible", "fCross": "visible", "spTipHidden": True, "cleared": "hidden"})
+        # Switching to Each day reveals the 7-day average legend on non-few cards;
+        # Cumulative switches all six cards to lines and hides the legend.
+        modes = self.dev.evaluate("""(() => {
+          // A card of few games says what a bar is, only while it draws bars.
+          const barsSaid = (view) => { document.querySelector(`[data-view="${view}"]`).click();
+            return [...document.querySelectorAll(".gen-card")].filter((card) => card.querySelector(".gen-note").innerText.includes("A bar is one day")).map((card) => [card.id, card.querySelectorAll(".gen-bar").length > 0]); };
+          const bars = { week: barsSaid("week"), total: barsSaid("total") };
+          document.querySelector('[data-view="day"]').click();
+          const dayKeyVisible = !document.querySelector("#firaxis .gen-avg-key").hidden;
+          const fewKeyHidden = document.querySelector("#centaur-games .gen-avg-key").hidden;
+          document.querySelector('[data-view="total"]').click();
+          const totalLines = document.querySelectorAll(".gen-card .gen-line").length;
+          const totalKeyHidden = document.querySelector("#firaxis .gen-avg-key").hidden;
+          const plot = document.getElementById("firaxis").querySelector(".gen-plot");
+          plot.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          const tip = [...document.querySelectorAll("#firaxis .gen-tip p")].map((p) => p.textContent);
+          return { bars, dayKeyVisible, fewKeyHidden, totalLines, totalKeyHidden, tip }; })()""")
+        self.assertEqual(modes["bars"]["total"], [])
+        self.assertIn(["centaur-games", True], modes["bars"]["week"])
+        self.assertTrue(all(drawn for _, drawn in modes["bars"]["week"]), modes["bars"])
+        self.assertTrue(modes["dayKeyVisible"])
+        self.assertTrue(modes["fewKeyHidden"])
+        self.assertEqual(modes["totalLines"], 6)
+        self.assertTrue(modes["totalKeyHidden"])
+        self.assertEqual(modes["tip"][1], f"{self.record['firaxis']['total']:,} cumulative to now")
 
     def test_a_date_stands_at_one_place_under_every_chart(self):
         # Each chart ran from its own first game: a day in one stood over

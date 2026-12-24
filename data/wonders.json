@@ -144,7 +144,8 @@
       "writer": 1
     },
     "effects": {
-      "ancient_classical_tech_boosts": 1
+      "ancient_classical_tech_boosts": 1,
+      "rival_scientist_tech_boosts": 1
     }
   },
   "great_lighthouse": {
@@ -301,7 +302,8 @@
     },
     "effects": {
       "military_policy_slots": 1,
-      "defensive_structure": 1
+      "defense": 4,
+      "grant_fortification": 2
     }
   },
   "angkor_wat": {
@@ -409,8 +411,12 @@
       "plains_floodplains",
       "marsh"
     ],
+    "contextual_modifiers": [
+      "mont_st_michel_grant_martyr"
+    ],
     "effects": {
-      "apostles_gain_martyr": 1
+      "defense": 6,
+      "grant_fortification": 2
     }
   },
   "university_of_sankore": {
@@ -653,8 +659,7 @@
       "statueliberty_diplovp"
     ],
     "effects": {
-      "regional_full_loyalty_range": 6,
-      "free_settlers": 2
+      "regional_full_loyalty_range": 6
     }
   },
   "biosphere": {

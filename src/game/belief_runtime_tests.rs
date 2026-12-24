@@ -17,7 +17,7 @@ fn game_with_capitals(seed: u64) -> (Game, Vec<u32>) {
 }
 
 #[test]
-fn art_museum_theming_needs_one_era_and_three_artists() {
+fn art_museum_theming_needs_one_type_of_art_and_three_artists() {
     let (mut game, cities) = game_with_capitals(91_804);
     let city = cities[0];
     let square = game.cities[&city].owned_tiles[1];
@@ -31,7 +31,11 @@ fn art_museum_theming_needs_one_era_and_three_artists() {
         .unwrap()
         .buildings
         .extend([crate::name!("amphitheater"), crate::name!("art_museum")]);
-    for (creator, era) in [("Donatello", 3), ("Rembrandt", 3), ("Monet", 3)] {
+    for (creator, era) in [
+        ("Donatello", 3),
+        ("Edmonia Lewis", 6),
+        ("Boris Orlovsky", 7),
+    ] {
         game.grant_great_work(0, "art", era, creator);
     }
     let culture_themed = game.city_yields(city).culture;
@@ -45,18 +49,19 @@ fn art_museum_theming_needs_one_era_and_three_artists() {
                 percent: None,
             }
         ),
-        "same era, three artists: themed"
+        "three sculptures, three artists: themed"
     );
 
-    // Swap one artist for a second work by an existing one: the trio
-    // keeps its era but loses its third artist, and the bonus with it.
+    // Swap one artist for a second work by an existing one: the trio loses
+    // its bonus (9 Culture, 6 Tourism), and the repeat pays 1 of each where it
+    // paid 3 Culture and 2 Tourism.
     game.players[0].great_work_pieces[2].creator = "Donatello".to_string();
     let culture_plain = game.city_yields(city).culture;
     let tourism_plain = game.tourism_per_turn(0);
     let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(&game.cities[&city]));
-    assert!((culture_themed - culture_plain - 9.0 * band).abs() < 1e-9);
+    assert!((culture_themed - culture_plain - 11.0 * band).abs() < 1e-9);
     // The trio earns its theming Tourism independently of the Culture bonus.
-    assert!((tourism_themed - tourism_plain - 6.0).abs() < 1e-9);
+    assert!((tourism_themed - tourism_plain - 7.0).abs() < 1e-9);
     assert!(!game.boost_met(
         0,
         &crate::rules::BoostSpec {
@@ -95,63 +100,87 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
 }
 
 #[test]
-fn the_rest_of_the_camps_arrive_over_the_opening_turns_not_once_a_decade() {
-    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, and it is rolled
-    // every turn: the world walks from its opening third toward the full
-    // target within the first dozens of turns, so the camps a civilization
-    // runs into early are ones that appeared while it was exploring. The
-    // engine used to try once every ten turns, which on this eight-player
-    // lobby is one camp per decade against a target of 24 — 220 turns of
-    // an empty map, i.e. never, in a 500-turn game.
-    let mut arrivals: Vec<u32> = Vec::new();
-    let mut growth: Vec<usize> = Vec::new();
-    for seed in 0..8_u64 {
-        let mut game = Game::new_full(8, 44, 30, 4_171 + seed, 500, 0, true);
+fn a_running_world_draws_plots_for_a_camp_and_stays_well_under_its_ceiling() {
+    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, rolled every turn, and a
+    // roll that lands draws six plots from the whole map. Most draws are water,
+    // watched, owned or too near something, so camps trickle in: a world that
+    // searched on for a legal plot stood at its ceiling by turn 30, where the
+    // live game shows a third as many camps for the land it has explored.
+    let mut grown = 0;
+    let mut standing = 0;
+    let worlds = 8;
+    for seed in 0..worlds {
+        let mut game = Game::new_full(6, 74, 46, 4_171 + seed, 500, 0, true);
         let opening = game.barb_camps.len();
-        let mut first = None;
-        for _ in 0..12 {
+        for _ in 0..40 {
             game.turn += 1;
             game.barbarian_phase();
-            if first.is_none() && game.barb_camps.len() > opening {
-                first = Some(game.turn);
-            }
         }
-        arrivals.push(first.expect("a new camp inside the opening twelve turns"));
-        // Twelve turns of the ten-turn schedule this replaced were one new
-        // camp, always on turn ten. Twelve 1-in-2 rolls are six, and what
-        // holds the real figure under that is not the cadence but the map:
-        // camps stand seven tiles apart and out of everybody's sight, and
-        // on a 44x30 world with eight majors and their city-states there
-        // is only so much dark ground left that far from everything.
-        // Per seed this only asks that the world grew at all: how many
-        // camps a *particular* world can seat is a property of that world,
-        // not of the cadence. Sweeping map seeds shows the tail — a 44x30
-        // board with eight majors and their city-states sometimes has room
-        // for one camp in twelve turns and no more — so the cadence is
-        // asserted on the mean below, over all eight seeds, where it is
-        // actually measurable.
+        grown += game.barb_camps.len() - opening;
+        standing += game.barb_camps.len();
+        eprintln!("seed {seed}: {opening} > {}", game.barb_camps.len());
         assert!(
-            game.barb_camps.len() > opening,
-            "seed {seed} seated no camps at all in twelve turns"
+            game.barb_camps.len() < game.barbarian_camp_target(),
+            "seed {seed} filled the world with camps in forty turns"
         );
-        assert!(
-            game.barb_camps.len() <= game.barbarian_camp_target(),
-            "the target is a ceiling"
-        );
-        growth.push(game.barb_camps.len() - opening);
     }
-    // A 1-in-2 roll first lands two turns in on average. Anything that
-    // schedules camps by the decade instead cannot average under ten.
-    let mean_arrival = f64::from(arrivals.iter().sum::<u32>()) / arrivals.len() as f64;
-    assert!(
-        mean_arrival < 5.0,
-        "the first new camp averaged turn {mean_arrival:.1} across {arrivals:?}"
-    );
-    let mean_growth = growth.iter().sum::<usize>() as f64 / growth.len() as f64;
-    assert!(
-        mean_growth >= 3.0,
-        "twelve turns averaged {mean_growth:.1} new camps: {growth:?}"
-    );
+    let worlds = worlds as f64;
+    let (grown, standing) = (grown as f64 / worlds, standing as f64 / worlds);
+    assert!(grown >= 1.0, "forty turns averaged {grown:.1} new camps");
+    assert!(standing <= 15.0, "turn forty averaged {standing:.1} camps");
+}
+
+/// A camp that lost its Scout gets another. (One party a report:
+/// `barbarians/raid_tests.rs`.)
+#[test]
+fn a_lost_scout_is_replaced() {
+    let mut game = Game::new_full(2, 26, 16, 88_101, 200, 0, true);
+    let barbarian = game.barb_pid.expect("a barbarian seat");
+    let camp = *game.barb_camps.keys().next().expect("an opening camp");
+    for other in game.barb_camps.keys().copied().collect::<Vec<_>>() {
+        if other != camp {
+            game.barb_camps.remove(&other);
+        }
+    }
+    let scouts = |game: &Game| {
+        game.barb_scout_homes
+            .iter()
+            .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
+            .collect::<Vec<_>>()
+    };
+    for scout in scouts(&game) {
+        game.remove_unit(scout);
+    }
+    let mut waited = 0;
+    while scouts(&game).is_empty() {
+        waited += 1;
+        assert!(waited < 100, "the camp never raised another Scout");
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
+    assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
+
+    // Not on a tile where somebody's Builder stands.
+    game.remove_unit(scouts(&game)[0]);
+    let builders: Vec<u32> = game
+        .nbrs(camp)
+        .into_iter()
+        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .collect();
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+        assert!(scouts(&game).is_empty(), "raised on top of a Builder");
+    }
+    for builder in builders {
+        game.remove_unit(builder);
+    }
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
 }
 
 #[test]
@@ -268,8 +297,7 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         let target = game.units[&settler].pos;
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
-        game.barb_alerted_until
-            .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+        game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         game.barbarian_phase();
         game.barb_camps[&camp]
@@ -321,8 +349,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
         let target = game.units[&settler].pos;
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
-        game.barb_alerted_until
-            .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+        game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         let wanted = game.barbarian_raid_force_size();
         for _ in 0..20 {
@@ -401,7 +428,7 @@ fn barbarians_know_what_half_the_majors_know() {
 
     // Minor and barbarian seats are no part of the count.
     let outsiders: Vec<usize> = (0..game.players.len())
-        .filter(|pid| game.players[*pid].is_minor || game.players[*pid].is_barbarian)
+        .filter(|pid| !game.players[*pid].is_major())
         .collect();
     assert!(!outsiders.is_empty());
     game.players[0].techs.clear();
@@ -569,8 +596,7 @@ fn a_reported_horse_camp_raises_riders_at_the_shipped_mix() {
     let target = game.units[&settler].pos;
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
-    game.barb_alerted_until
-        .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(camp);
     game.barb_camps.insert(camp, game.turn);
     for _ in 0..20 {
         game.barbarian_phase();
@@ -809,6 +835,69 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
 
 /// An SSBN is the reason a device has a range at all rather than a launch
 /// site: the boat carries the range to the target.
+/// Shipped Civilopedia (`NUKES_2`): "units occupying the affected tiles are
+/// destroyed", over the whole radius; `GDR_WMD_RESISTANCE`: `Blast` 50,
+/// `Fallout` 100. The City Center is ruined, as 80 of ours were in live games.
+#[test]
+fn a_blast_kills_its_whole_radius_but_the_robot_and_empties_the_city() {
+    let (mut game, cities) = game_with_capitals(91_802);
+    let (launch, struck) = (cities[0], cities[1]);
+    let target = game.cities[&struck].pos;
+    for position in game.wdisk(target, 2) {
+        game.players[0].explored.insert(position);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let edge: Vec<_> = game
+        .wdisk(target, 2)
+        .into_iter()
+        .filter(|position| game.wdist(*position, target) == 2)
+        .collect();
+    let tank = game.spawn_test_unit("modern_armor", 1, edge[0]);
+    let robot = game.spawn_test_unit("giant_death_robot", 1, edge[1]);
+    game.cities.get_mut(&struck).unwrap().wall_hp = 100;
+    game.install_test_silo(launch);
+    game.players[0]
+        .counters
+        .insert("project_effect:thermonuclear_devices".to_string(), 1);
+    game.at_war.insert(pair(0, 1));
+    game.apply(
+        0,
+        &Action::WmdStrike {
+            city: launch,
+            target,
+            thermonuclear: true,
+        },
+    )
+    .unwrap();
+    assert!(
+        !game.units.contains_key(&tank),
+        "the outer ring destroys a full-health unit too"
+    );
+    assert_eq!(game.units[&robot].hp, 50, "the robot takes half the blast");
+    let robot_unit = game.units[&robot].clone();
+    assert_eq!(game.fallout_damage(&robot_unit), 0);
+    let warrior = game.spawn_test_unit("warrior", 0, edge[2]);
+    assert_eq!(
+        game.fallout_damage(&game.units[&warrior]),
+        Game::FALLOUT_UNIT_DAMAGE
+    );
+    assert_eq!(
+        (game.cities[&struck].hp, game.cities[&struck].wall_hp),
+        (0, 0),
+        "whoever walks in next takes it"
+    );
+    // Seat 1's own turn processing would heal it, and does not here.
+    for _ in 0..4 {
+        let seat = game.current;
+        let _ = game.apply(seat, &Action::EndTurn);
+    }
+    assert!(game.cities[&struck].center_pillaged);
+    assert_eq!(game.cities[&struck].hp, 0, "a ruined city heals nothing");
+}
+
 #[test]
 fn a_nuclear_submarine_carries_a_device_past_its_launch_city_reach() {
     let (mut game, cities) = game_with_capitals(91_803);
@@ -1861,6 +1950,20 @@ fn follower_beliefs_execute_building_adjacency_amenity_and_route_effects() {
             .abs()
             < 1e-9
     );
+    // The Khmer Prasat makes 6 Faith and still earns the Temple's 4 Culture
+    // (civvis-t12-20261222T152134Z, Angkor Wat from turn 142). Its half
+    // Culture a citizen is its own.
+    let mut khmer = game.clone();
+    let city = khmer.cities.get_mut(&cities[0]).unwrap();
+    let citizens = city.pop as f64;
+    for building in city.buildings.iter_mut() {
+        if *building == crate::name!("temple") {
+            *building = crate::name!("prasat");
+        }
+    }
+    assert!(khmer.rules.buildings["prasat"].yields.faith > 4.0);
+    let prasat = khmer.city_yields(cities[0]).culture - game.city_yields(cities[0]).culture;
+    assert!((prasat - 0.5 * citizens).abs() < 1e-9, "{prasat}");
 
     game.players[0].religion_beliefs = vec!["work_ethic".into()];
     let holy_site_adjacency = game
@@ -2330,7 +2433,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     let minor_city = game.player_city_ids(minor)[0];

@@ -494,6 +494,56 @@ class Scanner(unittest.TestCase):
             "fn a() { x.f }\n#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod t { fn b() { x.f } }\n"))
         self.assertEqual(len(re.findall(r"x\.f", code)), 1)
 
+    def test_tags_quoted_only_in_comments_or_cfg_test_are_pruned(self):
+        rows = [
+            ("comment-gene", "comment_gene", "OptIn"),
+            ("block-comment-gene", "block_comment_gene", "OptIn"),
+            ("test-only-gene", "test_only_gene", "OptIn"),
+            ("raw-lit-gene", "raw_lit_gene", "OptIn"),
+            ("shipping-gene", "shipping_gene", "OptIn"),
+        ]
+        seat = """\
+            pub struct AdvancedAi {
+                pub(crate) comment_gene: bool,
+                pub(crate) block_comment_gene: bool,
+                pub(crate) test_only_gene: bool,
+                pub(crate) raw_lit_gene: bool,
+                pub(crate) shipping_gene: bool,
+            }
+            impl AdvancedAi {
+                fn turn(&self) -> bool {
+                    self.comment_gene || self.block_comment_gene || self.test_only_gene
+                        || self.raw_lit_gene || self.shipping_gene
+                }
+            }
+        """
+        other = """\
+            //! Doc comment mentioning "comment-gene" does not enable it.
+            /* Block comment mentioning "block-comment-gene" does not enable it. */
+            pub fn active() -> (&'static str, &'static str) {
+                // Inline comment mentioning "comment-gene".
+                ("shipping-gene", r#"{"tag":"raw-lit-gene"}"#)
+            }
+            #[cfg(test)]
+            mod tests {
+                const TAG: &str = "test-only-gene";
+            }
+        """
+        root = crate({
+            "src/ai/advanced/genes.rs": registry(rows, []),
+            "src/ai/advanced/site_deployment.rs": SITE,
+            "src/ai/advanced.rs": seat,
+            "src/strategies.rs": other,
+        })
+        result = prune.analyse(root)
+        self.assertEqual(
+            set(result["pruned"]),
+            {"comment_gene", "block_comment_gene", "test_only_gene"},
+            result["kept"],
+        )
+        self.assertIn("named elsewhere", result["kept"]["shipping_gene"])
+        self.assertIn("named elsewhere", result["kept"]["raw_lit_gene"])
+
 
 if __name__ == "__main__":
     unittest.main()

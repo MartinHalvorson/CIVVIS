@@ -1362,7 +1362,7 @@ impl SettlerDecisionCache {
         for city in g.cities.values() {
             if city.owner == pid {
                 own.push((city.pos, city.pop));
-            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+            } else if g.players[city.owner].is_major() {
                 rival_major.push(city.pos);
             }
         }
@@ -1660,7 +1660,7 @@ impl AdvancedAi {
             if city.owner != pid
                 && g.players
                     .get(city.owner)
-                    .is_some_and(|player| player.alive && player.is_minor && !player.is_barbarian)
+                    .is_some_and(|player| player.alive && player.is_city_state())
                 && explored.contains(&city.pos)
             {
                 g.map
@@ -2728,6 +2728,78 @@ impl AdvancedAi {
                 cache.first_reachable_settle_site(g, uid, &candidates)?
             }
         };
+        if let Some(ranker) = self.city_site_ranker.as_ref() {
+            let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
+            let unit_moves = g.rules.units[g.units[&uid].kind].moves.max(1.0);
+            const RANKER_POOL_CAP: usize = 16;
+            let mut pool: [(Pos, f64); RANKER_POOL_CAP] = [((0, 0), 0.0); RANKER_POOL_CAP];
+            let mut feats = [crate::ai::decision_ranker::CitySiteFeatures {
+                values: [0.0; crate::ai::decision_ranker::FEATURE_COUNT],
+            }; RANKER_POOL_CAP];
+
+            let walk_turns_for = |pos: Pos| -> f64 {
+                if pos == from {
+                    return 0.0;
+                }
+                let move_cost = costs
+                    .get(g, pos)
+                    .unwrap_or_else(|| g.wdist(from, pos) as f64 * unit_moves / 2.0);
+                (move_cost / unit_moves).max(0.0)
+            };
+
+            let expert_heuristic = candidates
+                .iter()
+                .find(|(pos, _)| *pos == preferred.0)
+                .map(|(_, val)| *val)
+                .unwrap_or(preferred.1);
+            pool[0] = preferred;
+            feats[0] = crate::ai::decision_ranker::extract_city_site_features_with_visibility(
+                g,
+                pid,
+                from,
+                preferred.0,
+                walk_turns_for(preferred.0),
+                expert_heuristic,
+                |p| g.sees(&visible, p),
+            );
+            let mut pool_len = 1usize;
+
+            for &(pos, val) in &candidates {
+                if pool_len >= RANKER_POOL_CAP {
+                    break;
+                }
+                if pos == preferred.0 {
+                    continue;
+                }
+                if pos != from && g.route_step(uid, pos, 0).is_none() {
+                    continue;
+                }
+                pool[pool_len] = (pos, val);
+                feats[pool_len] =
+                    crate::ai::decision_ranker::extract_city_site_features_with_visibility(
+                        g,
+                        pid,
+                        from,
+                        pos,
+                        walk_turns_for(pos),
+                        val,
+                        |p| g.sees(&visible, p),
+                    );
+                pool_len += 1;
+            }
+
+            if pool_len >= 2 {
+                let (decisions, overrides) = self.city_site_ranker_stats.get();
+                if let Some(decision) = ranker.rank_candidates(&feats[..pool_len], 0) {
+                    if let Some(override_idx) = decision.override_index {
+                        self.city_site_ranker_stats
+                            .set((decisions + 1, overrides + 1));
+                        return Some(pool[override_idx]);
+                    }
+                    self.city_site_ranker_stats.set((decisions + 1, overrides));
+                }
+            }
+        }
         let paths = cache.paths_for(g, uid);
         // The current-turn-only bonus did not change any orders in 278
         // captured boards. Settlers just leaving a city often have no legal
@@ -2935,11 +3007,7 @@ impl AdvancedAi {
             && g.wdist(from, target) == 1
             && g.units[&uid].linked_to.is_none()
             && g.step_cost_for(uid, from, target) < g.units[&uid].moves_left
-            && g.players
-                .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
-                .nth(2)
-                .is_some()
+            && g.players.iter().filter(|p| p.is_major()).nth(2).is_some()
             && g.can_move(uid, target)
             && !g.in_enemy_zoc(g.units[&uid].owner, target)
             && !Self::frozen_stand(g, target)
@@ -3435,6 +3503,24 @@ impl AdvancedAi {
         walk_costs: &mut SettlerWalkCosts,
         cache: &mut SettlerDecisionCache,
     ) -> Option<(Pos, f64)> {
+        if let Some((forced_uid, forced_pos)) = self.forced_settler_target {
+            if forced_uid == uid
+                && g.map.get(forced_pos).is_some_and(|tile| {
+                    !g.rules.is_water(tile)
+                        && g.rules.is_passable(tile)
+                        && !g
+                            .cities
+                            .values()
+                            .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                        && tile
+                            .owner_city
+                            .is_none_or(|cid| g.cities[&cid].owner == pid)
+                        && !g.blocked_city_sites.contains(&forced_pos)
+                })
+            {
+                return Some((forced_pos, self.settle_value(g, pid, forced_pos)));
+            }
+        }
         if let Some(site) = self.wonder_clearance_site(g, pid, uid) {
             return Some((site, self.settle_value(g, pid, site)));
         }
@@ -4850,15 +4936,40 @@ impl AdvancedAi {
                 self.settler_targets.remove(&uid);
             }
             let target = cached.or_else(|| {
+                if let Some((forced_uid, forced_pos)) = self.forced_settler_target {
+                    if forced_uid == uid
+                        && g.map.get(forced_pos).is_some_and(|tile| {
+                            !g.rules.is_water(tile)
+                                && g.rules.is_passable(tile)
+                                && !g
+                                    .cities
+                                    .values()
+                                    .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                                && tile
+                                    .owner_city
+                                    .is_none_or(|cid| g.cities[&cid].owner == pid)
+                                && !g.blocked_city_sites.contains(&forced_pos)
+                        })
+                    {
+                        self.settler_targets.insert(uid, forced_pos);
+                        return Some(forced_pos);
+                    }
+                }
                 let current_value = self.settle_value(g, pid, current);
+                let overrides_before = self.city_site_ranker_stats.get().1;
                 let local = self.best_reachable_settle_site_except(g, pid, uid, 2, avoid);
+                let ranker_overrode = self.city_site_ranker_stats.get().1 > overrides_before;
                 let target = if g.can_found_city(uid) {
-                    Some(
-                        local
-                            .filter(|(_, value)| *value > current_value + 3.0)
-                            .map(|(pos, _)| pos)
-                            .unwrap_or(current),
-                    )
+                    if ranker_overrode {
+                        Some(local.map(|(pos, _)| pos).unwrap_or(current))
+                    } else {
+                        Some(
+                            local
+                                .filter(|(_, value)| *value > current_value + 3.0)
+                                .map(|(pos, _)| pos)
+                                .unwrap_or(current),
+                        )
+                    }
                 } else {
                     local
                         .or_else(|| {

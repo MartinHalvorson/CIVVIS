@@ -90,7 +90,7 @@ plays the binary's defaults: `--difficulty` falls back to
 `civvis::game::default_difficulty()`, which is `prince`, and `--handicap all`
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
-bonus start units and era boosts of `data/difficulties.json`. Prince's row
+and bonus start units of `data/difficulties.json`. Prince's row
 carries none of them. In the ledger's games the difficulty therefore changes
 nothing for any major. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
@@ -106,6 +106,16 @@ information contract: each seat plans on its own observed view
 draws from, and `native_competitions` whether the World Congress
 competitions play natively. None of them puts a Firaxis-level rival at the
 table.
+
+Every seat votes in the World Congress. From 2026-12-15 to 12-24 every seat
+also moved its votes onto the winning side once the others' were cast, as the
+live host does for our one seat (`Game::congress_host_joiners`). Since
+2026-12-24 only a measured seat facing rival chairs does (`host_joiners`; the
+operator's decision): six seats that all move end on the winning side of every
+resolution and are all paid for it. Of the same 160 deals with every victory
+on, 140 ended by Diplomacy with it and 53 without
+(`data/interpretability/congress_votes.json`). Screens of the two spells price
+Diplomacy differently.
 
 **What the Elo table's `civ6:<level>` rows are.** `strategy_elo` seats the
 `stock` agent (`CIV6_REFERENCE`, `AdvancedAi::new()`: the production genes,
@@ -287,6 +297,56 @@ On 200 paired Deity maps a lane, every victory on:
 It makes a field that was already too easy with the Diplomatic victory open a
 little easier. Read a gene there by the turn we win, not by wins: in the live
 games a rival had won 15% of the time by t153, 45% by t177 and 87% by t193.
+
+**The faithful chairs turn on a Diplomatic leader as the live field does since
+2026-12-23** (`field_turns_on_the_leader`): at 15 points in 62% of World Leader
+votes, from 16 in 80%, all of them together. Before, never at 15 and always from
+16. Read from 262 real votes our seat went into leading; a session that won the
+game leaves no result in the log and has to be counted from our own ballot.
+
+**The chairs leave most Aid Requests alone since 2026-12-23**
+(`Game::leaves_the_aid_request`, on the same setting), and no request opens
+before the Medieval era, when the World Congress first sits. First place pays
+two Diplomatic points. Finished requests, live six-player games with the
+Diplomatic victory on (2026-12-12 to 12-23) against Deity games of this field:
+
+| Opened before turn 115 | Finished | A rival scored | We led |
+|---|---|---|---|
+| Live, 189 games | 52 | 10 (19%) | 42 (81%) |
+| Simulated before, 207 games | 114 | 114 (100%) | 3 (3%) |
+| Simulated since, 393 games | 142 | 24 (17%) | 99 (70%) |
+
+Later requests stay rarer than live (10 finished in 393 games against 42 in
+189), because the simulator runs one competition at a time. A row's
+`aid_requests` holds each request, our score and the best rival's.
+
+**The chairs ask for Religious Settlements first since 2026-12-23**
+(`AdvancedAi::oldguard_rival_chair`), as RHAI does. That pantheon gives a free
+Settler. Our seat asks for it first everywhere, and the old chairs asked for
+Divine Spark, so it was ours for nothing:
+
+| Religious Settlements | Our seat | A rival, median turn |
+|---|---|---|
+| Live Deity, 2026-12-11..22 | 6 of 103 | t9 |
+| `oldguard`, before | 56 of 60 | |
+| `oldguard`, after | 4 of 60 | t9 |
+| `rhai-5` and `rhai-5-live`, unchanged | 3 of 60 each | t8 |
+
+On 120 fresh paired Deity maps a lane, our seat now holds 0.40 (Religion) and
+0.58 (Science) fewer cities at t40, and makes 2.3 and 3.9 less Production. Its
+wins do not move clearly (38 to 44, z 1.1, and 108 to 103, z -1.2). Rows from
+before and after are not comparable.
+
+**Rival chairs ask for Fertility Rites last since 2026-12-23**
+(`AdvancedAi::set_rival_leaves_fertility_rites`; `oldguard`,
+`firaxis-faithful` and the RHAI fields). RHAI weighs that pantheon at 1 to 3 in
+every strategy, and in 72 live games at Emperor and above a rival held it in 3.
+Our seat took it, with its free Builder, in 57. The chairs asked for it second
+or third, which left our seat with God of the Sea. On 120 fresh paired Deity maps
+a field, our seat now holds it at t30 in 91% (`oldguard`) and 93% (RHAI lanes),
+from 1%, and has 0.32 and 0.43 Builders at t20, from 0.15 and 0.17 (live 0.74).
+It wins 58% on `oldguard`, from 42% (z 3.1). Rows from before and after are not
+comparable.
 
 **War is what costs the seat its games here.** On Science seats with Diplomatic
 closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
@@ -1339,8 +1399,24 @@ Every one is absent from a row written before it, and `None` when read, so a
 reader tells "not recorded" from "lost none". `--trace` writes the first five
 at each mark. `--analyze` prints a **unit ledger** table — the on−off Δ of
 `cities_taken`, `cities_lost`, `units_killed` and `units_lost`, then
-`units_lost_to_majors`, `units_lost_to_barbarians` and `civilians_lost` — and
-the `--json` summary carries the same seven under each gene's `unit_ledger`.
+`units_lost_to_majors`, `units_lost_to_barbarians` and `civilians_lost`, then
+the cities held at two marks and what they had built by the second — and the
+`--json` summary carries them all under each gene's `unit_ledger`.
+
+**The cities held** (2026-12-23). `cities_60` and `cities_150` are the seat's
+cities at the start of the turns equivalent to Standard turns 60 and 150:
+**Online turns 39 and 99**, the marks `cities_60` and `techs_150` are read at;
+a game that ended before a mark records its final count. Nine cities by turn
+100 is the lead that goes with the most wins at Deity, and the reports carried
+no gene's effect on cities, so whether adding them wins could not be asked.
+Over 134,484 seats of 2026-12-11, 27 genes moved `cities_60` by more than four
+standard errors and 39 the final count.
+
+**What they built** (2026-12-24). `districts_150` and `production_150` are the
+seat's finished districts, City Centers and wonders not counted, and its
+Production a turn at the second of those marks. Twelve districts by turn 100
+goes with more Deity wins than nine cities do, and at the same number of cities
+the games that held more made a third more Production.
 
 `last_orders` comes from the agent (`src/ai/advanced/last_orders.rs`): a
 pre-pass of the unit pass is followed by one line that credits the orders it
@@ -1488,6 +1564,12 @@ that researched nothing reads zero; a file whose rows all lack the census reads
 zero; one row without it is enough. The printed analysis adds a `science pace` block after
 the decisiveness block, sorted by |z| of `techs@150Δ`, and a `boosted share`
 block after that, each only when the rows carry it.
+
+**In a published batch** (`docs/gene_screens/*-standard-continuous-*.json`)
+each of these blocks, and each reading of `unit_ledger` and `edge_ledger`, is
+`{diff, se}` alone: `n_on` and `n_off` are the gene's own, on the same row, and
+`z` is `diff / se`. One that differs from those is written out
+(`said_once` in `tools/continuous_batch_scheduler.py`).
 
 **The ranking.** `GENE_HEURISTIC_RANKING.md` does not display a science-pace
 column. The `science_pace` JSON block and the printed analysis remain available
@@ -1919,6 +2001,11 @@ including a first reading above +20.
 
 ## Removing a gene
 
+`python3 tools/silent_genes.py` lists the genes that are on and can never act,
+because the gene they live inside is off (`--default` for the default genome
+alone). A reselection that turns a parent off leaves its children on: they are
+the first candidates here, or a reason to look at the parent again.
+
 The batch rule's one action the tool cannot take itself: a gene that reads
 below −10 in all three batch columns leaves the gene pool. `python3
 tools/genes.py write` records it under `rules.removals_due` (its default is
@@ -1934,6 +2021,12 @@ gates, the module if it is the gene's alone, its tests, and
 played, and `docs/GENE_RANKING_EVIDENCE.md` lists it under *Removed from the
 code*. The same recipe retires the third-best version of a full family
 (*Versioning a gene*, step 6).
+
+**The big cut (2026-12-17).** Over that day and the next the pool went from
+1,258 genes to 828. 178 of the 194 in #8209 and the 93 in #8236 had gained no
+wins, pooled over the last 33 published 10,000-game batches, and no seat
+played the 115 in #8247; the other 28 went in smaller changes. Tournaments
+marks it on the chart of the default genome.
 
 ## A Δ of exactly zero is a gene that never fired, not a null
 
@@ -3286,8 +3379,8 @@ one rival and not another.
 `--difficulty emperor` hands the rung's bonuses to **every** major alike,
 because the screen declares no seat human — six equally boosted seats, which is
 not what the live Civilization VI seat meets: there *we* get nothing at Emperor
-and every rival AI gets +16% science/culture, +40% production/gold, the bonus
-start units and the era boosts. The recipe for that shape is
+and every rival AI gets +16% science/culture, +40% production/gold and the
+bonus start units. The recipe for that shape is
 
 ```
 gene_screen --games N --difficulty emperor --rivals firaxis-mix --handicap rivals --rival-chairs 5 --out rows.jsonl
@@ -3445,7 +3538,7 @@ Two opt-in knobs, both for `--rivals firaxis-faithful` only, and both needed:
   handicapped rival chairs play a lower rung's **yield bonus**
   (`ai_yield_pct`), named outright or `N` rungs below each game's rung.
   Every discrete grant stays on the game's rung: the bonus start units (the
-  Immortal Settler), the era boosts, combat strength and experience — the rows
+  Immortal Settler), combat strength and experience — the rows
   `DebugGameplay.sqlite` says the live AI receives. Only the percentage moves,
   because the measured difference is conversion: the live Firaxis AI turns its
   +60% Production into a rival that holds 22.9 Production a city at turn 80;
@@ -3501,6 +3594,162 @@ what five rival chairs racing (6p) rather than live's three (4p) should do.
 At `-3` the wins move into the window and the opening falls out of band. A
 calibrated 6p game took 54–100 s at `--jobs 2` on a loaded fleet Mac.
 
+#### ⭐ Rivals on the real economy: `--rival-live-yields` (2026-12-23)
+
+**Use this field at Deity with the Diplomatic victory off.** It replaces the
+three-knob calibration below for the standard AI:
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-rung -2 --rival-pace --rival-host-tactics --rival-war-pace 100 \
+  --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 \
+  --rival-lanes science:100 \
+  --difficulty deity --victories science,culture,domination,score \
+  --deployment-genome --trace --out rows.jsonl
+```
+
+**Why.** A `firaxis-faithful` chair plays our deployment genome, so every gene
+that becomes a default for us reaches the opposition the same day. The fit
+below was made on 2026-10-31. By 2026-12-23 its Deity rivals still had real
+citizens (76 a rival at turn 100 against 79) and made 1.5 times the real
+Production. They launched at a median turn 160, where 11 real games were lost to
+a launch at a median turn 195. Our Science seat won none of 216 games there.
+
+**What it does** (`GameOptions::ai_yield_curve`,
+`src/game/rival_yield_curve.rs`). Once a world turn the Production, Science,
+Culture and Tourism of all handicapped rivals are summed and set against what that many
+citizens make in the real game at this level and turn. One factor for the whole
+field then closes half of the gap. A rival that plays better still out-produces
+its neighbours, and one that loses a city loses what its citizens made. A new
+default can change *how* rivals play, not how much the field makes.
+
+The curves are the median real rival's `public_stats` a citizen, from
+six-player Online games against the unmodded AI of 2026-12-04 to 12-23: 24 at
+Deity, 8 at King, 21 at Prince. Emperor and Immortal are read between King and
+Deity. **Only Deity has been checked against real games.**
+
+`--rival-victory-pace` now prices the laser stations too: half of 54 real
+launches from Emperor up flew at one light-year a turn to the end.
+
+The first launch of each space project by any rival, and the winning launch
+(quartiles), Deity, Diplomatic and Religious off, 75 to 99 maps a row, main of
+2026-12-23. The real row is the standard AI: 24 games for the projects, 15 for
+the launch and Culture columns, where a game that ended another way counts as
+"not launched yet".
+
+| Field | Satellite | Moon | Mars | Exoplanet | Launch win | Culture wins by t200 |
+|---|---|---|---|---|---|---|
+| **Real** | 133.5 | 140.5 | 157.5 | 173.5 | **185 / 195 / 197** | 15% |
+| The three knobs below | 139 | 144 | 149 | 156 | 164 / 167 / 172 | 59% |
+| `--rival-live-yields` alone | 122 | 127 | 142 | 156 | 167 / 172 / 178 | 24% |
+| + floor 57, pace 500 | 135 | 146 | 158 | 169 | 175 / 182 / 188 | 24% |
+| + the lanes above | 136 | 148 | 159 | 171 | 177 / 183 / 188 | 8% |
+| **+ pace 700 (the field above)** | **138** | **151** | **163** | **177** | **183 / 189 / 196** | **10%** |
+
+**The Culture race (2026-12-24).** The lanes above were
+`science:85,culture:5,own-choice:10` for a day. #8827 then sent a seat that picks
+its own victory to Culture, and those chairs, one rival in nine, took 24 of the
+field's 38 Culture wins. The cause under it: a chair here plays one lane, so on
+turn 150 a Science chair made 110 Tourism a turn and a Culture chair 640, where
+the middle half of real rivals make 160 to 395. The curve now holds the field's
+Tourism a citizen as it does the yields (`TOURISM` in
+`src/game/rival_yield_curve.rs`, 373 six-player Online games since 2026-12-01),
+and every chair plays Science. Deity, Diplomatic off, 75 maps a row; the real
+row is games against the standard AI:
+
+| Field | Culture wins by t150 / 160 / 170 / 180 / 200 | Best rival's share of the visitors it needs, t150 | t175 |
+|---|---|---|---|
+| **Real** | 2 / 3 / 7 / 9 / 12% | 21 / 28 / 36% | 30 / 36 / 48% |
+| The day-old lanes, no Tourism curve | 25 / 36 / 41 / 54 / 58% | 12 / 24 / 63% | 25 / 40 / 76% |
+| `science:100`, no Tourism curve | 0 / 0 / 0 / 2 / 4% | 10 / 12 / 18% | 22 / 32 / 44% |
+| `science:98,culture:2` with the curve | 7 / 8 / 9 / 19 / 19% | 22 / 25 / 32% | 36 / 41 / 57% |
+| **`science:100` with the curve (the field above)** | **0 / 0 / 3 / 10 / 14%** | **22 / 25 / 30%** | **36 / 42 / 56%** |
+
+Do not add `own-choice` back: what it plays follows our newest default.
+
+Mean rival economy at turn 50 / 80 / 100 / 125 / 150 / 175:
+
+| | Production | Science | Culture |
+|---|---|---|---|
+| Real | 106 / 168 / 250 / 377 / 536 / 644 | 64 / 112 / 149 / 198 / 275 / 337 | 50 / 102 / 157 / 234 / 382 / 516 |
+| The field above | 99 / 166 / 233 / 394 / 531 / 667 | 64 / 105 / 150 / 200 / 268 / 351 | 55 / 107 / 153 / 244 / 406 / 541 |
+
+⚠ Still off: the Moon and Mars come 6 to 10 turns late, the median launch 6
+turns early, and the rivals know about 4 fewer technologies at turn 100. Files
+made on this field do not merge with older ones (`--analyze` refuses).
+
+**Rivals that play RHAI follow RHAI's own curve (2026-12-24).** With
+`--rival-mod` set, `--rival-live-yields` holds the field to what RHAI v5.222 makes
+a citizen: the median of 38 live six-player Deity games of 12-20 to 12-24.
+From turn 40 a RHAI citizen makes less Science and Culture than the unmodded AI's,
+and from turn 50 more Production (a third more at turn 100).
+Without the option the simulated RHAI rivals are far too rich, and they win
+about 30 turns early. Measured on `rhai-5-live` at war rate 525, 48 maps, 200 turns,
+the same maps in both rows (seeds 956000000+). Mean rival at turn 40 / 60 / 80 /
+100 / 150 (ended: no game lasted that long):
+
+| | Production | Science | Technologies |
+|---|---|---|---|
+| Live RHAI | 92 / 171 / 275 / 478 / 846 | 35 / 67 / 112 / 153 / 276 | 14 / 24 / 32 / 40 / 60 |
+| Without the option | 137 / 283 / 529 / 721 / ended | 50 / 152 / 288 / 433 / ended | 14 / 25 / 36 / 49 / ended |
+| **With it** | 102 / 188 / 285 / 483 / 938 | 41 / 75 / 117 / 164 / 305 | 14 / 22 / 30 / 37 / 60 |
+
+| | Seat alive t80 | Alive t100 | Cities lost by t100 | Wars on us by t100 | Median rival win | First Science win | Our wins |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Live RHAI | 79-83% | 64-67% | 2.03 | 1.9-2.0 | t153 | t149 | 3 of 38 |
+| Without the option | 77% | 56% | 2.92 | 2.62 | t125 | t108 | 0 of 48 |
+| **With it** | 83% | 65% | 2.38 | 2.48 | t162 | t131 | 4 of 48 |
+
+Survival to turn 100 (z +1.4) and cities lost by then (z -1.9) both moved towards
+live, neither beyond chance on 48 maps. Of the results read without the option, those
+two are the most usable. Win rates, score shares and anything after about turn 110
+are not.
+
+⚠ Still off with it: about 0.5 wars and 0.35 lost cities too many by turn 100, the
+median rival win 9 turns late, and one Science win 18 turns before the first live
+one. The simulated rivals also sell our seat more luxuries than live ones do.
+
+#### ⭐ Luxuries as a live seat gets them: `--rival-luxury-sales PCT` (2026-12-24)
+
+**Off by default, and in no profile yet.** Without it our seat buys a luxury on
+nearly every trade turn, every quote is accepted, and rivals sell it more on
+their own turns. At turn 80 it held 3.9 bought luxuries in the RHAI field,
+where a real Deity seat held 0.6. Its cities had Amenities to spare that a real
+seat never has, so rules about Amenities look weaker here than in Civ VI.
+
+**What it does** (`GameOptions::ai_luxury_sale_pct`,
+`src/game/rival_luxury_sales.rs`). The measured seat may buy a luxury from a
+rival chair only while one of its cities is short of Amenities, as the live
+order does. The rival agrees on PCT percent of the seat's trade turns, and none
+offers a luxury unasked. Sales by our seat are not touched.
+
+**Use 60 against RHAI and 40 against the unmodded AI:** the share of our asks
+each accepted from turn 80 to 125 in the ledger's games of 2026-12-20 to 12-24.
+Nothing else was tuned. Our seat at Deity, in the trace as `luxuries_bought`,
+`luxuries` and `amenity_balance` (its cities' Amenities over what they need,
+summed). The real rows are 27 games against RHAI and 17 against the others; the
+others are the unmodded AI and CIVVIS AI fix. The field rows are 60 maps, the
+open RHAI one 90. The RHAI rows were made without `--rival-live-yields`:
+
+| Turn 60 / 80 / 100 / 125 | Bought | Kinds held | Amenity balance |
+|---|---|---|---|
+| **Real, RHAI** | 0.4 / 0.6 / 1.2 / 1.8 | 2.2 / 2.6 / 3.5 / 3.7 | 2.0 / 0.8 / −1.1 / −2.8 |
+| RHAI field, open market | 1.5 / 3.9 / 3.9 / 1.7 | 3.3 / 6.2 / 6.2 / 4.6 | 5.8 / 11.8 / 9.0 / 2.6 |
+| RHAI field, 60 | 0.2 / 0.5 / 0.5 / 0.6 | 2.1 / 3.1 / 3.3 / 2.9 | 2.3 / 0.8 / −1.0 / −3.4 |
+| **Real, others** | 0.3 / 0.5 / 1.1 / 2.9 | 2.4 / 3.7 / 4.7 / 5.7 | 3.7 / 3.5 / 0.1 / −1.7 |
+| `--rival-live-yields` field, open market | 1.3 / 3.4 / 3.3 / 0.8 | 3.5 / 6.3 / 6.8 / 4.6 | 6.5 / 12.1 / 6.8 / −5.3 |
+| `--rival-live-yields` field, 40 | 0.2 / 0.5 / 0.3 / 0.1 | 2.5 / 3.4 / 3.9 / 4.1 | 2.6 / 0.5 / −2.6 / −4.9 |
+
+**What it changes.** On those 60 maps, 40 left our seat 2.9 less Production of
+78 at turn 80 and 5.4 less of 116 at turn 100 (z −1.3 and −1.5), and 2.0 less
+Science of 42 at turn 80 (z −2.0). With no luxury trade at all, 200 pairs lost
+10.5 Production of 124 (z −5.6) and 7.3 Science of 79 (z −6.3) at turn 100. The
+RHAI field says nothing here: about half of our seats are out by turn 100.
+
+⚠ Still off: from turn 100 the seat buys too little. It closes one deal every
+six turns, whatever it is for, and a live seat sends several asks at once. Files
+made with the option do not merge with files made without it.
+
 #### ⭐ Recalibrated to the live finish: `--rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175` (2026-10-31)
 
 **The recommended faithful field is now** rung −2 + pace **plus** these three
@@ -3538,7 +3787,8 @@ seat and never in a live game (every option defaults to `None`):
   rival may start a space project (Earth Satellite, Moon Landing, Mars Colony,
   Exoplanet Expedition) before it knows TECHS techs.
 - **`--rival-victory-pace PCT`** (`GameOptions::ai_space_project_cost_pct`):
-  the four space projects cost a rival PCT percent. Alone this is weak: at
+  the four space projects cost a rival PCT percent. (Since 2026-12-23 the
+  laser stations too.) Alone this is weak: at
   200% the finish moved t181 → t179, because the rival pours its production
   in. It only bites once the floor gates the start.
 
@@ -3786,3 +4036,24 @@ the same binary with and without the racing field ended our games 0.7 turns
 apart (standard error 3.1), with 7 and 6 of 30 lost to Culture; the live
 lane's losses end at a median t182, 5 of 33 to Culture. See
 `src/ai/advanced/rival_prophet_race.rs`.
+
+**Each chair at its own time (2026-12-24).** Racing from the first turn, all
+five chairs finished a Holy Site at t19 and the slots were gone by t34, so a
+measured Deity Religion seat founded in 58% of 141 games. The live seat, whose
+own race runs on the same turns (Holy Site t19, religion t30), founded in 95%
+of 40 with the Religious victory on. Each chair now draws the turn its Prophet
+is due from the live field's own spread and enters the race 17 turns before it.
+On about 119 maps a level and setting:
+
+| | Live | From the first turn | 14 turns before | 20 turns before |
+|---|---|---|---|---|
+| Deity: our seat founds | 95% | 58% | 96% | 96% |
+| Deity: religions 1 to 4 | t23, t32, t41, t48 | t28, t31, t33, t34 | t31, t36, t39, t73 | t31, t35, t37, t43 |
+| King: our seat founds | 96% | 91% | 97% | 99% |
+| King: religions 1 to 4 | t28, t41, t48, t65 | t33, t40, t42, t45 | t34, t45, t51, t56 | t33, t45, t48, t52 |
+
+A Religion-seat reading taken on this field before 2026-12-24 has about two
+Deity maps in five on which the seat founded nothing and could hardly win.
+Played out on 90 Deity maps with 17 turns, the Religion seat won 16 where it
+had won 6 (12 maps gained, 2 lost); the Science seat won 3 and 3, and games
+ended on the same turns.

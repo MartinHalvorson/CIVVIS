@@ -711,6 +711,49 @@ pub(super) fn apply_host_rival_envoys(
     }
 }
 
+/// The wonders that are still open to us, by the host's own menu: those one of
+/// our cities has work in, and those that pay Diplomatic Victory points. A world
+/// wonder leaves every menu the turn anyone completes it, so none of these stands
+/// anywhere, whatever a rival's plot reads.
+///
+/// Live `civvis-t12-20261220T164154Z`: our Statue of Liberty stood at 545 of
+/// 620, three turns from done, when a rival's foundation came into sight at
+/// t169. The board read it as built and the city turned to other work. The host
+/// offered it at four turns until the rival finished at t184.
+///
+/// Live Deity `civvis-20261224T030320Z` lost at t155 on 19 of the 20 points. Four
+/// rivals had begun a Potala Palace, worth one, from t118 on; none finished it, and
+/// the host offered it to our capital at 7 to 9 turns to the end. The board read it
+/// as built throughout. In 86 six-player games (2026-12-20..24) a wonder first
+/// offered beside a rival's foundation was still open when our best city could have
+/// finished it in 60% of 277 cases (48% at Deity), against 90% with no foundation in
+/// sight; the three that pay points in 9 of 14. Good odds for a point, poor ones for
+/// an ordinary wonder, so the others are read as before until we have work in them.
+pub(super) fn wonders_still_open(
+    cities: &[StateCity],
+    rules: &crate::rules::Rules,
+) -> std::collections::BTreeSet<Name> {
+    cities
+        .iter()
+        .flat_map(|city| {
+            city.buildable.iter().flatten().map(|row| {
+                let ours = row.pr.is_some_and(|work| work.is_finite() && work > 0.0)
+                    || city.producing.as_deref() == Some(row.t.as_str());
+                (row, ours)
+            })
+        })
+        .filter_map(|(row, ours)| {
+            let name = Name::new(&civvis_node_name(&rules.wonders, &row.t, "BUILDING_")?);
+            let pays_points = rules.wonders.get(name).is_some_and(|spec| {
+                spec.effects
+                    .get("diplomatic_victory_points")
+                    .is_some_and(|points| *points > 0.0)
+            });
+            (ours || pays_points).then_some(name)
+        })
+        .collect()
+}
+
 /// Put the districts and wonders the tiles export shows on rival and
 /// city-state ground onto the city that owns it.
 ///
@@ -720,7 +763,16 @@ pub(super) fn apply_host_rival_envoys(
 /// carries completion and pillage; here a plot with a district is a standing
 /// district. Rebuilt from the export each time it arrives, so a razed or
 /// captured district does not linger.
-pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapshot: &Snapshot) {
+///
+/// A wonder's plot is named, and reads complete, from the turn its foundation
+/// is placed, so a rival's wonder in production looks finished here. One of
+/// `still_open` ([`wonders_still_open`]) is not: it stays off the board, and our
+/// own city may start it or go on with it.
+pub(super) fn apply_foreign_infrastructure(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    still_open: &std::collections::BTreeSet<Name>,
+) {
     // Per player: the districts seen on their plots, and the wonders.
     type Placed =
         std::collections::BTreeMap<u32, (Vec<(Name, crate::Pos)>, Vec<(Name, crate::Pos)>)>;
@@ -749,7 +801,14 @@ pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapsho
             let entry = placed.entry(cid).or_default();
             if let Some(kind) = plot.wo.as_deref() {
                 if let Some(name) = civvis_node_name(&game.rules.wonders, kind, "BUILDING_") {
-                    entry.1.push((Name::new(&name), pos));
+                    let name = Name::new(&name);
+                    if still_open.contains(&name) {
+                        if let Some(tile) = game.map.tiles.get_mut(&pos) {
+                            tile.wonder = tile.wonder.filter(|standing| *standing != name);
+                        }
+                    } else {
+                        entry.1.push((name, pos));
+                    }
                 }
                 continue;
             }

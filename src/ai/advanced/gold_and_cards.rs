@@ -298,7 +298,8 @@ impl AdvancedAi {
         // `advanced/capital_archers_before_the_surprise.rs`.
         let held = self
             .edge_upgrade_gold_held(g, pid)
-            .max(self.capital_archers_gold_held(g, pid));
+            .max(self.capital_archers_gold_held(g, pid))
+            .max(self.city_lift_upgrade_gold_held(g, pid));
         if held > 0.0 {
             stock.max(held)
         } else {

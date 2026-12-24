@@ -126,8 +126,16 @@ impl AdvancedAi {
             self.stalled_settler_floor.insert(uid, floor);
             self.journal_walk_standard_floor(g, pid, uid, "score-seat-founds-early");
         }
-        let (site, worth) = self.stalled_settler_site(g, pid, uid)?;
         let here = g.units[&uid].pos;
+        // This step runs before the walk deadline, whose last-step
+        // commitment therefore never sees a Settler the early rule moves.
+        // Finish a quick founding we actually reached. A blocked site, a
+        // new threat or a failing value or Loyalty check still vetoes it.
+        let arrived = self.live_settler_capture_lessons
+            && g.host_observed.contains(&here)
+            && self.settler_targets.get(&uid) == Some(&here)
+            && self.settler_relaxed_targets.get(&uid) == Some(&here);
+        let (site, worth) = self.stalled_settler_site_with_arrival(g, pid, uid, arrived)?;
         let why = if homeward {
             "the home corridor would turn it back toward the capital".to_string()
         } else {
@@ -165,32 +173,81 @@ impl AdvancedAi {
         self.settler_relaxed_targets.insert(uid, site);
         self.settler_stalls.remove(&uid);
         self.settler_closest.remove(&uid);
-        // The site's visible-threat test misses a raider that just went
-        // back into fog. T030430Z (t47) walked off an Archer and T153540Z
-        // (t53) left a nearby Heavy Chariot behind. Use the usual escort
-        // and detour rules on this leg, including their decision to wait.
-        // Bound this extra caution to the early walk. Once the walk reaches
-        // its deadline, keep the normal chances to found on the way.
-        if self.live_settler_capture_lessons
-            && walked < Self::settler_walk_deadline_turns(g)
-            && !g.host_observed.is_empty()
-            && !self.hostile_last_seen.is_empty()
-        {
-            let next = self
-                .settler_refusal_waypoint(g, uid, site)
-                .and_then(|waypoint| g.route_step(uid, waypoint, 0));
-            if let Some(next) = next {
-                let reach =
-                    self.barbarian_reach(g, pid, here, super::civilian_safety::REACH_SCAN_RADIUS);
-                if reach.covers_from_fog(g, next) {
-                    return Some(self.settler_step_with_reach(g, pid, uid, site, reach));
-                }
-            }
+        if let Some(acted) = self.score_walk_guarded_step(g, pid, uid, site, walked) {
+            return Some(acted);
         }
         if self.settler_step_toward_safe(g, pid, uid, site) {
             return Some(true);
         }
         None
+    }
+
+    /// The site's visible-threat test misses a raider that just went
+    /// back into fog. T030430Z (t47) walked off an Archer and T153540Z
+    /// (t53) left a nearby Heavy Chariot behind. A guard's decision to
+    /// wait counts as a decision here too.
+    fn score_walk_guarded_step(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        site: Pos,
+        walked: u32,
+    ) -> Option<bool> {
+        if !self.live_settler_capture_lessons
+            || g.host_observed.is_empty()
+            || self.hostile_last_seen.is_empty()
+        {
+            return None;
+        }
+        let here = g.units[&uid].pos;
+        let waypoint = self.settler_refusal_waypoint(g, uid, site)?;
+        let next = g.route_step(uid, waypoint, 0)?;
+        let past_deadline = walked >= Self::settler_walk_deadline_turns(g);
+        if past_deadline && (next == site || !self.walk_enters_recent_raider_reach(g, here, next)) {
+            return None;
+        }
+        let reach = self.barbarian_reach(g, pid, here, super::civilian_safety::REACH_SCAN_RADIUS);
+        if !reach.covers_from_fog(g, next) {
+            return None;
+        }
+        // Standing still can be inside the projected reach too. Give
+        // the ordinary escape a chance to step back before trying the
+        // escort and forward detours.
+        if past_deadline {
+            if let Some(acted) = self.civilian_flee_from_reach(g, pid, uid, &reach, true) {
+                return Some(acted);
+            }
+            // The escape check itself can summon a guard. Do not
+            // spend it twice before the host confirms their meeting.
+            // Rome t54 (115254Z) capped the two walks on different tiles.
+            if self.summoned_guard_turn.get(&uid) == Some(&g.turn) {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler waits with its newly called guard";
+                       "the host must confirm the guard reached {here:?} before the pair moves on"; here);
+                return Some(false);
+            }
+        }
+        Some(self.settler_step_with_reach(g, pid, uid, site, reach))
+    }
+
+    /// Poland t70 (T103440Z) was past the deadline. Its Settler crossed
+    /// from three to two tiles from a barbarian Man-at-Arms seen last turn
+    /// and was taken there. Keep the deadline relief for city departures
+    /// and arrivals. In the field, check an intermediate step that enters
+    /// the raider's ordinary range even without the extra fog allowance.
+    fn walk_enters_recent_raider_reach(&self, g: &Game, here: Pos, step: Pos) -> bool {
+        g.city_at(here).is_none()
+            && self.hostile_last_seen.values().any(|seen| {
+                if Some(seen.owner) != g.barb_pid || g.turn.saturating_sub(seen.when) > 1 {
+                    return false;
+                }
+                let kind = &g.rules.units[seen.kind];
+                let range = kind.moves.ceil() as i32;
+                kind.domain.as_deref().is_none_or(|domain| domain == "land")
+                    && g.wdist(seen.pos, here) > range
+                    && g.wdist(seen.pos, step) <= range
+            })
     }
 }
 

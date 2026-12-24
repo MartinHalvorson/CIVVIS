@@ -86,6 +86,9 @@ pub fn choose<'a, 'b>(
 /// Native facts use the same public tracker and own-city production estimate
 /// represented by the live export. No opponent production or treasury is read.
 pub(super) fn plan_native(game: &mut Game, pid: usize) {
+    if game.sends_no_aid_gift(pid) {
+        return;
+    }
     let Some(running) = game.competition.as_ref() else {
         return;
     };
@@ -116,10 +119,7 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
         target: target as i64,
         turns_left,
         begun: true,
-        member: target != pid
-            && game.players[pid].alive
-            && !game.players[pid].is_minor
-            && !game.players[pid].is_barbarian,
+        member: target != pid && game.players[pid].alive && game.players[pid].is_major(),
         ours: Some(running.scores.get(&pid).copied().unwrap_or(0.0)),
         leader: Some(
             running
@@ -132,7 +132,7 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
         peaceful_met_target: game
             .players
             .get(target)
-            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .is_some_and(|p| p.alive && p.is_major())
             && game.has_met(pid, target)
             && !game.is_at_war(pid, target),
         // The engine has no refusal: every recipient takes the least gift.

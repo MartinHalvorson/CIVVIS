@@ -324,17 +324,14 @@ class Pages(unittest.TestCase):
                 self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball"})
                 self.assertNotIn("CIVVIS: Three Fronts", worn)
                 self.assertNotIn("CIVVIS: At World's End", worn)
-                # The list in the operator's order: Charts/ after Home, with
-                # Tournaments a page of it since 2026-12-20 ("lets move
-                # tournaments under charts/"; before Charts/ from
-                # 2026-11-28), and CIVVIS just above AI Debugger (2026-11-28:
-                # "move civvis above the civvis ai debugger in the ordering"), then
-                # Civ 6, and last the folder of the three games, which
-                # stood between Charts/ and CIVVIS until later that day
-                # ("move our minigames into a new folder: minigames/ that
-                # can sit below civ 6 in the list").
+                # The list in the operator's order (2026-12-22: "lets
+                # reorder to: home, civvis, ai debugger, battle civvis...,
+                # civ 6, charts/, thought exercises/"; Charts/ stood after
+                # Home, and Battle after Civ 6, until then), with
+                # Tournaments a page of Charts/ since 2026-12-20 ("lets move
+                # tournaments under charts/").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", beta_label, "Thought exercises/"])
+                                 ["Home", "CIVVIS", "AI Debugger", beta_label, "Civ 6", "Charts/", "Thought exercises/"])
                 self.assertIn("Tournaments", under_names(source))
                 # And in the folder, the games in the order asked for ("the
                 # order in the minigames should be edge ..., doc....,
@@ -461,7 +458,7 @@ class Simulator(unittest.TestCase):
         nav = nav[:nav.index("</nav>")]
         self.assertEqual(
             re.findall(r'<a class="home-link" id="([a-z0-9]+)"', nav),
-            ["homelink", "chartslink", "watchlink", "playlink", "civ6link", "civ6betalink",
+            ["homelink", "watchlink", "playlink", "civ6betalink", "civ6link", "chartslink",
              "gameslink", "tomorrowlink", "strangelink", "moneyballlink"])
         # Off the list since 2026-12-13 (operator: "remove three fronts and
         # at worlds end from the thought exercises"). The viewer still opens
@@ -509,7 +506,7 @@ class Simulator(unittest.TestCase):
         self.assertIn("  #side > .side-scroll { position: relative; z-index: 4; }\n", VIEWER)
         self.assertIn("  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n", VIEWER)
         # The folder has a row of its own two by two, and a caret.
-        self.assertIn("  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n", VIEWER)
+        self.assertIn("  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }\n", VIEWER)
         self.assertIn('  #gameslink::after { content: "\\25BE"; }\n', VIEWER)
         # Touch: the first tap opens, a tap elsewhere closes; a pointer that
         # can hover is left to follow the link.

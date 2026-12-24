@@ -69,7 +69,9 @@ impl AdvancedAi {
             // An upper-roll estimate for every nearby attacker, with a quarter
             // of the city's HP left as margin. Do not call a fresh city safe
             // merely because a civilian could no longer be captured outright.
-            pressure += (1.2 * crate::game::expected_damage(attack, defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(attack, defense))
+            .min(100.0);
         }
         // A remembered raider alone has no current strength/location proof.
         if !seen_threat || pressure >= f64::from(city.hp) * 0.75 {

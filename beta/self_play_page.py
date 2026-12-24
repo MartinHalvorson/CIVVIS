@@ -84,9 +84,11 @@ they drew from, which only grew through those days, then by name.
 **Milestones** are the changes to the format itself. The ones a report can
 date are dated by the first report that shows them (the first standard
 shape, the first random genomes, the first draw around the default genome,
-the first continuous batch). The three a report cannot date are written
-here with the day `docs/GENE_SCREEN.md` and `docs/closed/LEAGUE.md` give,
-and `beta/self_play_page_test.py` holds each to its sentence there.
+the first continuous batch, the first dealt three sets of victories). The
+five a report cannot date are written here with the day `docs/GENE_SCREEN.md` and
+`docs/closed/LEAGUE.md` give, and `beta/self_play_page_test.py` holds each to
+its sentence there. The page numbers the newest four on the chart and folds
+the others away.
 
 Like the other pages' scripts this runs inside the script that publishes the
 whole site. So what it cannot read costs the page this section, said on
@@ -96,14 +98,18 @@ stderr, and never costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
+import itertools
 import json
 import os
 import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="self-play-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("self-play-data")
 
 REPORTS = pathlib.Path("docs/gene_screens")
 LEDGER = pathlib.Path("docs/gene_ledger.json")
@@ -118,8 +124,19 @@ SCREEN_AT_LEAST = 20
 VICTORIES = ("science", "culture", "diplomatic", "religious", "domination", "score")
 
 #: The lanes a seat can be dealt (`--target-mix`), in the order the lane
-#: table lists them; `civvis` is the unassigned seat that picks its own.
-LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "civvis")
+#: table lists them; `civvis` is the unassigned seat that picks its own, and
+#: `production` plays ProdMaxxer's plan (dealt since 2026-12-24).
+LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "production", "civvis")
+
+#: How many of the newest batches the lanes' win rates are counted over.
+LANE_BATCHES = 6
+#: How far apart two batches' endings are when they were not played the same
+#: way: some victory's share of the games of one set of victories, both dealt
+#: `ALIKE_GAMES` or more of it. A batch's share of a set is known to 0.9 of a
+#: point. Of the 152 steps from one batch to the next between December 11 and
+#: 24, 2026, six passed this, the three changes the site tells of among them,
+#: and the others were 9 points at most.
+ALIKE, ALIKE_GAMES = 0.10, 1000
 
 DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.*)$")
 #: A continuous batch's id, the moment it began: `20261204T233309Z-96c6`.
@@ -133,6 +150,12 @@ SIZE = re.compile(r"-(?:\d+-(?:total-)?(?:pairs|games|seats)|\d+p|allseats)(?=-|
 LEAGUE_RETIRED = "2026-08-23"
 BATCH_RULE = "2026-08-25"
 HYSTERESIS = "2026-09-09"
+THE_CUT = "2026-12-17"
+EVIDENCE_RULE = "2026-12-22"
+#: The games the evidence rule reads (`tools/evidence_floor.py`, WINDOW_GAMES).
+EVIDENCE_GAMES = 200_000
+#: The victories a game of a batch closes, in turn, since 2026-12-11.
+VICTORY_SETS = "cycle:none,diplomatic,diplomatic+religious"
 
 
 #: The per-gene tables of a report, nearly all of its 3.6 MB, which no page
@@ -145,12 +168,72 @@ _SKIP_INDENTED = ((b'\n  "genes": [', b"\n  ]"), (b'\n  "genes_by_mask": {', b"\
 _SKIP_COMPACT = ((b'\n"genes":[', b"\n]"), (b'\n"genes_by_mask":{', None), (b'\n"families":[', b"\n]"))
 
 
+_SEEK_THRESHOLD = 512 * 1024
+_SEEK_HEAD = 300 * 1024
+_SEEK_TAIL = 160 * 1024
+_GENES_OPENS = (b'\n  "genes": [', b'\n"genes":[')
+
+
+def _read_report_metadata_fast(path: pathlib.Path, size: int) -> dict | None:
+    """For large reports (>512 KB), read only the metadata head and tail
+    instead of pulling the ~3.5-8 MB middle `genes` + `genes_by_mask` payload
+    off disk. Returns None if the layout is unexpected so caller falls back
+    to a full read."""
+    with path.open("rb") as handle:
+        head = handle.read(_SEEK_HEAD)
+        handle.seek(max(0, size - _SEEK_TAIL))
+        tail = handle.read(_SEEK_TAIL)
+    indented = head.startswith(b"{\n  ")
+    genes_open = _GENES_OPENS[0] if indented else _GENES_OPENS[1]
+    at = head.find(genes_open)
+    if at < 0:
+        return None
+    # Keep everything before the contents of `"genes": [`, stripping `"families"`
+    # from the small head buffer when present.
+    head_prefix = _without_tables(head[:at + len(genes_open)])
+    # In the tail buffer, find `"kind"` (always immediately after `"genes"` or
+    # `"genes_by_mask"`). A closing `}` before the comma means `"genes_by_mask"`
+    # followed `"genes"`.
+    kind_tok = b'\n  "kind":' if indented else b'\n"kind":'
+    kind_at = tail.find(kind_tok)
+    if kind_at < 0:
+        return None
+    comma_at = tail.rfind(b",", 0, kind_at)
+    if comma_at < 0:
+        return None
+    before_comma = tail[:comma_at].rstrip()
+    if before_comma.endswith(b"}"):
+        mid = b'],"genes_by_mask":{}'
+    elif before_comma.endswith(b'"genes_by_mask":null') or before_comma.endswith(b'"genes_by_mask": null'):
+        mid = b'],"genes_by_mask":null'
+    else:
+        mid = b"]"
+    stitched = head_prefix + mid + tail[comma_at:]
+    try:
+        report = json.loads(_without_tables(stitched))
+    except ValueError:
+        return None
+    if not isinstance(report, dict) or report.get("kind") != "gene_screen_analysis":
+        return None
+    for table in _TABLES:
+        if table in report and report[table]:
+            report[table] = type(report[table])()
+    return report
+
+
 def _read_report_metadata(path: pathlib.Path) -> dict:
     """One gene-screen report without its per-gene tables, which are left
-    empty. They are cut out of the text before it is parsed, 2 ms a report and
-    not 25. A report laid out in another way is parsed whole and loses them
-    after: 72 that kept them made the publish's cache 307 MB, read again by
-    every page (2026-12-23)."""
+    empty. Large reports seek past the ~3.5 MB middle `genes`/`genes_by_mask`
+    payload instead of reading ~1.1 GB across all reports; unexpected layouts
+    fall back to a full read."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    if size > _SEEK_THRESHOLD:
+        fast = _read_report_metadata_fast(path, size)
+        if fast is not None:
+            return fast
     raw = path.read_bytes()
     try:
         report = json.loads(_without_tables(raw))
@@ -358,6 +441,73 @@ def lane_masks(report: dict) -> dict:
     return {mask: found for mask, rows in sorted(by_mask.items()) if (found := lanes(rows))}
 
 
+def _added(rows: list) -> dict:
+    """Censuses of one kind, lane by lane: seats, wins and the victories the
+    wins came by, added up."""
+    out: dict = {}
+    for row in rows:
+        for lane, found in (row.items() if isinstance(row, dict) else ()):
+            if not isinstance(found, dict) or not isinstance(found.get("seats"), int) or not isinstance(found.get("wins"), int):
+                continue
+            into = out.setdefault(lane, {"seats": 0, "wins": 0, "won_by": {}})
+            into["seats"] += found["seats"]
+            into["wins"] += found["wins"]
+            for kind, wins in (found["won_by"].items() if isinstance(found.get("won_by"), dict) else ()):
+                if isinstance(wins, int):
+                    into["won_by"][kind] = into["won_by"].get(kind, 0) + wins
+    return out
+
+
+def alike(one: dict, other: dict) -> bool:
+    """Whether two reports' games ended alike, set of victories by set.
+
+    ⭐ WHY (2026-12-24). A change to how the simulator is played moves who
+    wins from one batch to the next: with the World Congress votes left where
+    they are cast (#9112), games that allow every victory went from 91% ended
+    by a Diplomatic victory to 33%, and seats aiming for one from 18% won to
+    32%. Added up with the five batches before it, the newest read 21%."""
+    def shares(report: dict) -> dict:
+        found = {}
+        for mask, rows in ((report.get("endings") or {}).get("by_mask_target") or {}).items():
+            won: dict = {}
+            for row in rows.values() if isinstance(rows, dict) else ():
+                for kind, count in won_by(row) if isinstance(row, dict) else ():
+                    won[kind] = won.get(kind, 0) + count
+            if sum(won.values()) >= ALIKE_GAMES:
+                found[mask] = {kind: won.get(kind, 0) / sum(won.values()) for kind in VICTORIES}
+        return found
+
+    here, there = shares(one), shares(other)
+    return all(abs(here[mask][kind] - there[mask][kind]) < ALIKE for mask in here.keys() & there.keys() for kind in VICTORIES)
+
+
+def newest_lanes(pairs: list[tuple[dict, dict]]) -> dict | None:
+    """Who wins, by the lane a seat was dealt, over the newest `LANE_BATCHES`
+    batches of one kind, or `None` with no batch that counts them. It stops
+    at a batch whose games ended another way (`alike`).
+
+    WHY SEVERAL (2026-12-24): a cell of one batch is some 2,900 seats, 1.4
+    points either way, so a lane's mark came and went with the batch: seats
+    choosing for themselves won 15.8% to 21.0% in ten batches of one day.
+    Six are 0.6 points either way and still the last day's play."""
+    counted = [(row, report) for row, report in pairs if row["lanes"]]
+    if not counted:
+        return None
+    last = counted[-1][0]
+
+    def kind(row: dict) -> tuple:
+        return (row["design"], row["scope"], row["map"], row["players"], row["turns"], row["level"], tuple(sorted(row["lane_masks"])))
+
+    same = [(row, report) for row, report in counted if kind(row) == kind(last)][-LANE_BATCHES:]
+    used = list(itertools.takewhile(lambda pair: alike(pair[1], same[-1][1]), reversed(same)))[::-1]
+    census = [report["endings"] for _, report in used]
+    masks = {mask: found for mask in sorted(last["lane_masks"])
+             if (found := lanes(_added([(one.get("by_mask_target") or {}).get(mask) for one in census])))}
+    return {"title": last["title"], "file": last["file"], "started": last["started"], "since": used[0][0]["started"],
+            "batches": len(used), "games": sum(row["games"] for row, _ in used),
+            "all": lanes(_added([one.get("by_target") for one in census])), "masks": masks}
+
+
 def tournament(name: str, report: dict) -> dict:
     """One tournament's line of the record, off its own report."""
     profile = report["profile"]
@@ -417,6 +567,18 @@ def bred(champion: dict) -> str:
     return f", {len(weights)} weights at generation {generation},"
 
 
+def cut(rows: list[tuple[dict, dict]]) -> str | None:
+    """What the cut of 2026-12-17 and 18 took from the pool: the genes of the
+    last screen begun before a tenth of them went, and of the last one begun
+    by the end of the next day. `None` where the reports show none."""
+    until = (datetime.date.fromisoformat(THE_CUT) + datetime.timedelta(days=1)).isoformat()
+    chain = [row for row, _ in rows if row["genome"] and row["started"] and row["started"][:10] <= until]
+    for before, row in zip(chain, chain[1:]):
+        if row["started"][:10] >= THE_CUT and row["genes"] <= 0.9 * before["genes"]:
+            return f"The pool goes from {before['genes']:,} genes to {chain[-1]['genes']:,}. The ones that go gained no wins, or no seat played them."
+    return None
+
+
 def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> list[dict]:
     """The changes to the format, oldest first: `{date, title, note}`."""
     dated = [(row, report) for row, report in rows if row["date"]]
@@ -427,6 +589,7 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> l
     screen = ledger.get("screen") if isinstance(ledger.get("screen"), dict) else {}
     rules = ledger.get("rules") if isinstance(ledger.get("rules"), dict) else {}
     newest = next((report["profile"] for row, report in reversed(dated) if row["genome"]), {})
+    cut_note = cut(rows)
     listed = [
         (first(lambda row, report: True), "Paired games",
          "Every game is played twice, the second time with the mirror genome on the same map."),
@@ -444,9 +607,15 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> l
          "One batch follows another, and each is published as it ends."),
         (BATCH_RULE, "The batch rule",
          f"The last {rules.get('batch_rule_window')} batches decide every default."),
-        (HYSTERESIS, "Hysteresis",
+        (HYSTERESIS, "A margin to change",
          f"A gene turns on only above +{rules.get('retained_selection_min_average')} wins per 10,000 seats, "
          f"and off only below −{abs(rules.get('retained_selection_off_below') or 0)}."),
+        (first(lambda row, report: report["profile"].get("victory_mask") == VICTORY_SETS), "Three sets of victories",
+         "Games take turns: every victory, Diplomatic off, Diplomatic and Religious off."),
+        (THE_CUT if cut_note else None, "The big cut", cut_note),
+        (EVIDENCE_RULE, "The evidence rule",
+         f"The last {rules.get('batch_rule_window')} batches now only propose a change. It is made when the newest {EVIDENCE_GAMES:,} games "
+         "show it helps, beyond a 95% margin."),
     ]
     found = [{"date": date, "title": name, "note": note} for date, name, note in listed if date]
     return sorted(found, key=lambda entry: entry["date"])
@@ -484,7 +653,6 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
     if isinstance(shipped, list) and before is not None:
         now = {"on": len(shipped), **changes(before, set(shipped))}
     newest = next((row for row in reversed(listed) if row["genome"]), None)
-    dealt = next((row for row in reversed(listed) if row["lanes"]), None)
     return {
         "totals": {
             "tournaments": len(listed),
@@ -496,8 +664,7 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
             "genes": newest["genes"] if newest else None,
         },
         "now": now,
-        "lanes": ({"title": dealt["title"], "file": dealt["file"], "games": dealt["games"],
-                   "all": dealt["lanes"], "masks": dealt["lane_masks"]} if dealt else None),
+        "lanes": newest_lanes(pairs),
         "milestones": milestones(pairs, ledger, champion or {}),
         "tournaments": listed,
     }
@@ -534,12 +701,8 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return {**data, "tournaments": trimmed}
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

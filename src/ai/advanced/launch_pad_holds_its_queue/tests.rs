@@ -227,3 +227,95 @@ fn a_paid_first_pad_does_not_claim_a_second_after_the_empire_can_launch() {
     ai.claim_launch_pad_holds_its_queue(&mut game, 0, &plan());
     assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
 }
+
+#[test]
+fn post_delegated_science_redirect_replaces_stock_exchange_and_preserves_units() {
+    let (mut g, ranked) =
+        crate::ai::industrial_zones::tests::producer_empire("SCIWASTE", 94_202, 1);
+    let cid = ranked[0];
+    g.turn = 115;
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    g.players[0].techs.insert(crate::name!("economics"));
+    g.players[0].gold = 400.0;
+    g.players[0].gold_per_turn = 30.0;
+    crate::game::install_test_district(&mut g, cid, "commercial_hub");
+    crate::game::install_test_district(&mut g, cid, "industrial_zone");
+    g.cities.get_mut(&cid).unwrap().buildings.extend([
+        crate::name!("market"),
+        crate::name!("bank"),
+        crate::name!("university"),
+        crate::name!("workshop"),
+        crate::name!("factory"),
+    ]);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+    let p = plan();
+
+    // Freshly queued Stock Exchange yields immediately to a buildable Research Lab.
+    let stock_ex = Item::Building {
+        building: crate::name!("stock_exchange"),
+    };
+    g.cities.get_mut(&cid).unwrap().queue = vec![stock_ex.clone()];
+    ai.claim_launch_pad_holds_its_queue(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("research_lab")
+        }),
+        "freshly queued Stock Exchange yields to Research Lab"
+    );
+
+    // Once the Lab stands dark with an IZ and no fuel, Stock Exchange yields
+    // to Industrial Zone Logistics to power the Lab for 0 Coal.
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("research_lab"));
+    g.cities.get_mut(&cid).unwrap().queue = vec![stock_ex.clone()];
+    ai.claim_launch_pad_holds_its_queue(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("industrial_zone_logistics")
+        }),
+        "dark Research Lab replaces Stock Exchange with Industrial Zone Logistics"
+    );
+
+    // Once powered, Stock Exchange yields to Campus Research Grants.
+    g.players[0].city_power.insert(cid, 10.0);
+    g.cities.get_mut(&cid).unwrap().queue = vec![stock_ex];
+    ai.claim_launch_pad_holds_its_queue(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("campus_research_grants")
+        }),
+        "powered mature Campus city replaces Stock Exchange with Campus Research Grants"
+    );
+
+    // Settlers, Builders and military units are NEVER displaced.
+    for keep in [
+        Item::Unit {
+            unit: crate::name!("settler"),
+        },
+        Item::Unit {
+            unit: crate::name!("builder"),
+        },
+        Item::Unit {
+            unit: crate::name!("knight"),
+        },
+    ] {
+        g.cities.get_mut(&cid).unwrap().queue = vec![keep.clone()];
+        ai.claim_launch_pad_holds_its_queue(&mut g, 0, &p);
+        assert_eq!(
+            g.cities[&cid].queue.first(),
+            Some(&keep),
+            "post-delegated redirect must never displace {keep:?}"
+        );
+    }
+}

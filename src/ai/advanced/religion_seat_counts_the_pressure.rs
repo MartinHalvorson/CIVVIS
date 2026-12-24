@@ -276,7 +276,7 @@ impl FlipRows {
 }
 
 fn living_major(seat: &crate::game::Player) -> bool {
-    seat.alive && !seat.is_minor && !seat.is_barbarian && !seat.is_free_city
+    seat.alive && seat.is_major()
 }
 
 impl AdvancedAi {
@@ -291,9 +291,11 @@ impl AdvancedAi {
             return None;
         }
         let mut demand = 0;
-        for rival in g.players.iter().filter(|rival| {
-            rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
-        }) {
+        for rival in g
+            .players
+            .iter()
+            .filter(|rival| rival.alive && rival.is_major())
+        {
             let cities: Vec<&crate::game::City> = g
                 .cities
                 .values()
@@ -338,20 +340,7 @@ impl AdvancedAi {
     /// What one spread by `uid` adds to its faith in a foreign city and the
     /// share of every other faith's pressure it removes (`Game::do_spread`).
     pub(super) fn spreader_strength(g: &Game, uid: u32) -> (f64, f64) {
-        let unit = &g.units[&uid];
-        let spread = g.rules.units[unit.kind].religious_spread
-            * (1.0 + g.promotion_effect(unit, "foreign_spread_pct") / 100.0)
-            * f64::from(unit.hp.clamp(0, 100))
-            / 100.0;
-        let eviction: f64 = match unit.kind.as_str() {
-            "apostle" => 0.25,
-            "missionary" => 0.10,
-            _ => 0.0,
-        };
-        (
-            spread,
-            eviction.max(g.promotion_effect(unit, "rival_pressure_removed_pct") / 100.0),
-        )
+        g.religious_spread_effect(&g.units[&uid], true)
     }
 
     pub(super) fn take_adjacent_holdout_flip(
@@ -611,9 +600,7 @@ impl AdvancedAi {
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.same_team(pid, rival.id)
                 && self.religion_target_war_allowed(g, pid, rival.id, religion)
                 // The target loop cannot use these scores. In the winning

@@ -116,6 +116,11 @@ fn a_fire_burns_two_turns_lies_burnt_four_and_regrows_richer() {
 #[test]
 fn a_fire_spreads_into_its_own_feature_about_half_the_time() {
     let mut game = quiet_game();
+    // Nobody on the board: neither seat has founded, so a fire that took its
+    // one Settler would put it out of the game and end this one.
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
     let mut taken = Vec::new();
     let mut centres = Vec::new();
     for _ in 0..12 {
@@ -172,7 +177,9 @@ fn a_fire_spreads_into_its_own_feature_about_half_the_time() {
 fn the_flames_kill_civilians_burn_soldiers_and_pillage_what_was_built() {
     let mut game = quiet_game();
     let position = clearing(&mut game, crate::name!("forest"), &mut Vec::new(), 0);
-    game.map.tiles.get_mut(&position).unwrap().improvement = Some(crate::name!("lumber_mill"));
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    tile.resource = Some(crate::name!("deer"));
+    tile.improvement = Some(crate::name!("camp"));
     let builder = game.spawn_unit("builder", 0, position);
     let warrior = game.spawn_unit("warrior", 0, position);
     game.ignite(position, FireKind::Forest);
@@ -185,18 +192,31 @@ fn the_flames_kill_civilians_burn_soldiers_and_pillage_what_was_built() {
         (0..=50).contains(&hp),
         "a warrior loses 50 to 100 HP, has {hp}"
     );
-    assert!(game.map.tiles[&position].pillaged);
+    let tile = &game.map.tiles[&position];
+    assert_eq!(tile.improvement, Some(crate::name!("camp")));
+    assert!(tile.pillaged);
+}
 
-    // A tribal village is not built, so there is nothing to pillage.
-    let mut game = quiet_game();
-    let position = clearing(&mut game, crate::name!("jungle"), &mut Vec::new(), 0);
-    game.map.tiles.get_mut(&position).unwrap().improvement = Some(crate::name!("goody_hut"));
-    game.ignite(position, FireKind::Jungle);
-    assert_eq!(
-        game.map.tiles[&position].feature,
-        Some(crate::name!("burning_jungle"))
-    );
-    assert!(!game.map.tiles[&position].pillaged);
+#[test]
+fn what_stood_on_the_woods_goes_with_them() {
+    for site in ["lumber_mill", "goody_hut", "barbarian_camp"] {
+        for (kind, living) in [(FireKind::Forest, "forest"), (FireKind::Jungle, "jungle")] {
+            let mut game = quiet_game();
+            let position = clearing(&mut game, Name::new(living), &mut Vec::new(), 0);
+            let tile = game.map.tiles.get_mut(&position).unwrap();
+            tile.resource = None;
+            tile.improvement = Some(Name::new(site));
+            if site == "barbarian_camp" {
+                game.barb_camps.insert(position, game.turn);
+            }
+            game.ignite(position, kind);
+            let tile = &game.map.tiles[&position];
+            assert_eq!(tile.feature, Some(kind.burning()));
+            assert_eq!(tile.improvement, None, "{site} on {living}");
+            assert!(!tile.pillaged);
+            assert!(!game.barb_camps.contains_key(&position));
+        }
+    }
 }
 
 #[test]

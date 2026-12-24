@@ -439,8 +439,11 @@ fn replay(save: Value, actions: &[(usize, Action)], fog: bool, rounds: &[u32]) -
     let mut legal = Vec::new();
     let mut sampled: BTreeSet<(u32, usize)> = BTreeSet::new();
     let ran = catch_unwind(AssertUnwindSafe(|| {
-        for (i, (pid, action)) in actions.iter().enumerate() {
-            applied = i;
+        // An agent plays its whole turn under one sweep of sight, at its end
+        // (`with_deferred_visibility`), so the replay does too. Swept after
+        // every action, it met a rival or saw a tile the game had not in two
+        // games of twenty-four.
+        for turn in actions.split_inclusive(|(_, action)| matches!(action, Action::EndTurn)) {
             let round = g.turn.saturating_sub(start_turn);
             if checkpoint.is_none() && round > 0 {
                 checkpoint = Some(as_saved(&g));
@@ -449,12 +452,18 @@ fn replay(save: Value, actions: &[(usize, Action)], fog: bool, rounds: &[u32]) -
                 let (n, h) = legal_hash(&g, g.current);
                 legal.push((round, g.current, n, h));
             }
-            if let Err(reason) = g.apply(*pid, action) {
-                refused += 1;
-                if first_refusal.is_none() {
-                    first_refusal = Some((i, reason.chars().take(120).collect::<String>()));
+            g.with_deferred_visibility(|g| {
+                for (pid, action) in turn {
+                    if let Err(reason) = g.apply(*pid, action) {
+                        refused += 1;
+                        if first_refusal.is_none() {
+                            let reason = reason.chars().take(120).collect::<String>();
+                            first_refusal = Some((applied, reason));
+                        }
+                    }
+                    applied += 1;
                 }
-            }
+            });
         }
     }));
     if ran.is_err() {

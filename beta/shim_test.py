@@ -82,6 +82,7 @@ window.releaseRuntime = () => {
 // what it says of its own download when it first answers: all of it arrived
 // by its address, or (`?patched`) it was made from the engine held.
 window.engineFromTold = [];
+window.engineHeldTold = [];
 window.engineSays = new URL(location.href).searchParams.has("patched")
   ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
 // What an engine still arriving says of its download: the test reports how
@@ -93,6 +94,7 @@ window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
+    if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
     askedInOrder.push(`engine ${message.path}`);
     workerCalls.push(message.path);
     workerBodies.push([message.path, message.body]);
@@ -131,6 +133,9 @@ window.Worker = class {
       answer = { between_game_countdown_ms: window.betweenGameCountdownMs };
     } else if (message.path === "/status") {
       answer = { seed: 7, finished: window.statusFinished !== false };
+    } else if (message.path === "/play-on") {
+      answer = window.noMoreTurns ? { seed: 7, turn: 227, winner: 0, error: "no result to play on past" }
+        : { seed: 7, turn: 227, winner: null, error: null, between_game_countdown_ms: window.betweenGameCountdownMs };
     } else if (message.path === "/next-game") {
       answer = { seed: 8, turn: 1, winner: null };
     } else if (message.path === "/save") {
@@ -224,6 +229,8 @@ def check_opening_settings_match_the_viewer(here: pathlib.Path) -> None:
 
     assert constant(shim, "WATCH_PACE_KEY") == constant(viewer, "PACE_KEY"), "pace key"
     assert constant(shim, "FINALE_KEY") == constant(viewer, "BETWEEN_GAME_COUNTDOWN_KEY"), "hold key"
+    standings = (here.parent / "web" / "assets" / "app_standings.js").read_text(encoding="utf-8")
+    assert constant(shim, "ALWAYS_PLAY_ON_KEY") == constant(standings, "ALWAYS_PLAY_ON_KEY"), "always-on key"
     assert constant(shim, "PUBLISHED_SITE_PACE_MS") == constant(viewer, "PUBLISHED_SITE_PACE_MS")
     assert numbers(constant(shim, "WATCH_PACES_MS")) == offered("specspeed"), "offered paces"
     # A pace kept from before the list changed is read the same way by both.
@@ -1063,8 +1070,11 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
             "(document.querySelector('link[rel=prefetch][as=fetch]') || {}).href || null")
         time.sleep(0.1)
     assert ahead and ahead.endswith("/civvis.wasm"), ahead
+    assert dev.evaluate("window.engineHeldTold") == []
     dev.evaluate("document.querySelector('link[rel=prefetch][as=fetch]').onload(), true")
     assert dev.evaluate("localStorage.getItem('civvis-engine-seen')") == ahead
+    # The engine's thread hears it then, to keep the code it compiled beside it.
+    assert dev.evaluate("window.engineHeldTold") == [ahead], dev.evaluate("window.engineHeldTold")
 
     # Nothing is said of an engine this build has no difference from, of one
     # held somewhere else, or when nothing is held at all.
@@ -1414,6 +1424,41 @@ def main() -> int:
         assert calls.count("/next-game") == 2, calls
         dev.evaluate("window.statusFinished = true; window.fakeNow = 0")
 
+        # One more turn left Always on: the count ends in the same world, and
+        # no new one is asked for. It is off until the page says otherwise,
+        # and every state says which it is.
+        assert armed["always_play_on"] is False, armed
+        told = dev.evaluate(post_pace % "{always_play_on:true}")
+        assert told["always_play_on"] is True, told
+        counting = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        assert counting["restart_in"] == 3 and counting["always_play_on"] is True, counting
+        assert "/play-on" not in dev.evaluate("window.workerCalls"), "it played on before the count ended"
+        dev.evaluate("window.fakeNow = 3100")
+        on = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        calls = dev.evaluate("window.workerCalls")
+        assert on["seed"] == 7 and on["winner"] is None and "restart_in" not in on, on
+        assert calls.count("/play-on") == 1 and calls.count("/next-game") == 2, calls
+        asked = [body for path, body in dev.evaluate("window.workerBodies") if path == "/play-on"]
+        assert asked == ['{"mode":"last_civ_standing"}'], asked
+        # A result with no further turn, a draw or the last civilization, is
+        # followed by the next world as ever.
+        dev.evaluate("window.noMoreTurns = true; window.fakeNow = 10000")
+        dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        dev.evaluate("window.fakeNow = 13100")
+        ended = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        calls = dev.evaluate("window.workerCalls")
+        assert ended["seed"] == 8, ended
+        assert calls.count("/play-on") == 2 and calls.count("/next-game") == 3, calls
+        # And off again, the next count starts a new world without asking.
+        dev.evaluate(post_pace % "{always_play_on:false}")
+        dev.evaluate("window.noMoreTurns = false; window.fakeNow = 20000")
+        dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        dev.evaluate("window.fakeNow = 23100")
+        dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        calls = dev.evaluate("window.workerCalls")
+        assert calls.count("/play-on") == 2 and calls.count("/next-game") == 4, calls
+        dev.evaluate("window.fakeNow = 0")
+
         # A save from before IndexedDB moves across on first use, and the
         # listing carries what the Continue button shows without loading a
         # game. The new save is over the size localStorage could ever hold.
@@ -1486,6 +1531,17 @@ def main() -> int:
         assert opening_settings(dev) == [
             {"ms": 1000, "between_game_countdown_ms": 5000}
         ], opening_settings(dev)
+
+        # One more turn left Always on by an earlier visit is sent with them,
+        # so the first result of this one already plays on.
+        dev.evaluate("localStorage.setItem('civvis-always-one-more-turn', '1'), true")
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&visit=always"})
+        wait_for_harness(dev, "visit=always")
+        dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
+        assert opening_settings(dev) == [
+            {"ms": 1000, "between_game_countdown_ms": 5000, "always_play_on": True}
+        ], opening_settings(dev)
+        dev.evaluate("localStorage.removeItem('civvis-always-one-more-turn'), true")
 
         # A link that configured its own world keeps the module's pace — the
         # viewer decides that one when it sees which kind of world arrived —

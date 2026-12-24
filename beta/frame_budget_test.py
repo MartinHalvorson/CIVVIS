@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import unittest
@@ -541,7 +542,8 @@ class StageReveal(unittest.TestCase):
 
     def test_only_the_exhibition_holds_its_stage_back(self):
         index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
-        head = index[:index.index("</script>")]
+        # The first script but one: beta/lost_script_test.py has the first.
+        head = index[:index.index("</script>", index.index("<script>"))]
         # CIVVIS: Three Fronts is a watched game too, and holds its stage
         # back the same way (2026-12-02).
         self.assertIn('if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts")', head)
@@ -1155,7 +1157,7 @@ class WorldSpinPace(unittest.TestCase):
         elapsed = "now - (cameraMotionLast || now - 16)"
         self.assertIn(f"const dt = Math.max(1, Math.min(50, {elapsed}));\n"
                       f"  const spinDt = worldSpinStep({elapsed});\n  cameraMotionLast = now;", motion)
-        self.assertIn("if (advanceWorldSpin(spinDt)) active = true;", motion)
+        self.assertIn("if (advanceWorldSpin(spinDt)) active = worldTurnsAlone = true;", motion)
         self.assertEqual(motion.count("spinDt"), 2)
 
 
@@ -1185,7 +1187,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
             "let lean = true;\n"
-            "const leanEffects = () => lean;\n"
+            "const leanEffects = () => lean, unitFlagFineness = () => lean ? 1 : 0;\n"
             "let drawPlanetCityStamp = () => false;\n"
             "const painted = [], arcs = [], stamps = [];\n"
             "const makeCtx = (canvas) => { const stack = []; return {\n"
@@ -1202,7 +1204,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
+            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const cs = drawPlanetCityStamp(screen, 200, 120, 3.8, '#8844aa', '#10151d', true, false);\n"
@@ -1287,7 +1290,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
             "let lean = true;\n"
-            "const leanEffects = () => lean;\n"
+            "const leanEffects = () => lean, unitFlagFineness = () => lean ? 1 : 0;\n"
             "let drawPlanetCityStamp = () => false;\n"
             "let drawPlanetMiniCityStamp = () => false;\n"
             "const painted = [], arcs = [], stamps = [];\n"
@@ -1305,10 +1308,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
+            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
-            "const keys = [...cityBadgeSheet.places.keys()];\n"
+            "const keys = [...cityMiniBadgeSheet.places.keys()];\n"
             "console.log(JSON.stringify({ok1, ok2, painted, arcs: arcs.length, stamps, keys}));\n"
         )
         self.assertTrue(out["ok1"] and out["ok2"])
@@ -1421,11 +1425,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
     def test_lean_gpu_memory_guards(self):
         gpu = function("app.js", "createPlanetGpu")
         self.assertIn("const antialias = !(typeof leanEffects === \"function\" && leanEffects());", gpu)
-        res = function("app.js", "planetGpuMapResources")
-        self.assertIn('const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
+        res = function("app.js", "planetGpuMapHolds")
+        self.assertIn('const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
-        self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('markCanvas.getContext("2d", readOut ? {willReadFrequently: true} : bakeOpts)', res)
         lines = function("app_setup.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
@@ -1559,7 +1563,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const makeCtx = () => ({drawImage(){}, fillRect(){}, clearRect(){}, setTransform(){},\n"
             "  strokeText(){}, fillText(){}, measureText: s => ({width: s.length * 8}),\n"
             "  getImageData: (x, y, w, h) => ({data: new Uint8Array(w * h * 4).fill(255)})});\n"
-            "const document = {createElement() { const c = {width: 0, height: 0, getContext: makeCtx}; created.push(c); return c; }};\n"
+            "const document = {createElement() { const c = {width: 0, height: 0, getContext(kind, asked) { c.asked = asked; return makeCtx(); }}; created.push(c); return c; }};\n"
             "const CIV6_UNIT_ICON_ATLAS = {naturalWidth: 128, naturalHeight: 128}, CIV6_UNIT_ICON_ATLAS_READY = true;\n"
             "const CIV6_UNIT_ICON_COLUMNS = 2, CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_ALPHA_FLOOR = 16;\n"
             "const CIV6_UNIT_ICON_INDEX = new Map([['warrior', 0], ['archer', 1]]);\n"
@@ -1586,6 +1590,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const firstIconEvictedZeroed = firstIcon.width === 0 && firstIcon.height === 0;\n"
             "const keepFlag = civ6UnitFlagPlate('base', '#keep');\n"
             "const evictFlag = civ6UnitFlagPlate('base', '#evict');\n"
+            "const inMemory = [firstIcon, keepFlag].map(c => !!c.asked?.willReadFrequently);\n"
             "civ6UnitFlagPlate('base', '#keep');\n"
             "for (let i = 0; i < 47; i++) civ6UnitFlagPlate('base', '#f' + i);\n"
             "const flagSizeLean = CIV6_FLAG_PLATE_TINTS.size;\n"
@@ -1607,7 +1612,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const wonderEvictedZeroed = w1.width === 0 && w1.height === 0 && w2.width === 100 && w3.width === 100;\n"
             "console.log(JSON.stringify({unitSheetZeroed, flagSheetZeroed, iconSizeLean, firstIconEvictedZeroed,\n"
             "  flagSizeLean, keepFlagLive, evictFlagZeroed, labelSizeLean, firstLabelZeroed, dprClearedAll,\n"
-            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed}));\n"
+            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed, inMemory}));\n"
         )
         self.assertTrue(out["unitSheetZeroed"])
         self.assertTrue(out["flagSheetZeroed"])
@@ -1623,6 +1628,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["ssFull"], 3)
         self.assertTrue(out["tempCanvasesZeroed"])
         self.assertTrue(out["wonderEvictedZeroed"])
+        # A flag's picture is painted on a canvas in memory. From one that is not, each
+        # icon and plate was fetched back from the graphics processor for it: 5 ms a flag.
+        self.assertEqual(out["inMemory"], [True, True])
         # No canvas of the whole mark atlas (38-67 MB) to upload squares of.
         self.assertNotIn("UNPACK_SKIP_PIXELS", function("app.js", "planetGpuMapMarks"))
 
@@ -1765,7 +1773,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["measuresAfter4"], 1)
         self.assertEqual(out["boxes"], 4)
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("const cullScreen = !camera.chart && planetGroundProjection() >= .999999;", planet)
+        self.assertIn("const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;", planet)
         self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
         self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
 
@@ -1797,6 +1805,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const responsiveFitWithColumns = s => s;\n"
             + function("app.js", "responsiveFit") + "\n}\n"
             + function("app.js", "fitResponsiveType") + "\n}\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             "responsiveFit(cells, targets);\n"
             "const fitStats = {styleReads, fontWrites};\n"
             "const root = { isConnected: true };\n"
@@ -1943,7 +1952,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetMiniCellIndex = () => idx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
             "const planetMiniSeams = index => ({shown: new Int32Array(index.entries.length)}), planetMiniPatchPath = () => true;\n"
-            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
+            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {}, drawMiniFallout = () => {};\n"
             "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
             "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
             "let PLANET_MINI_BG = null;\n"
@@ -2272,16 +2281,18 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const baseSet = new Set(['7,0']);\n"
             "const PLANET_GPU = { map: {} };\n"
             "const planetGpuMapOverlayKeys = () => baseSet;\n"
+            "const cam = { scale: 1 };\n"
             "const TMAP = new Map(Array.from({length: 10}, (_, i) => [i + ',0', {pos: [i, 0]}]));\n"
             "const projected = [];\n"
             "const planetCellEntry = t => { projected.push(key(t.pos)); return {tile: t, center: {z: 0.5}}; };\n"
             + function("app.js", "planetGpuMapOverlayWalksCells") + "\n}\n"
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
-            "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "SHOW_YIELDS = cityY = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = cityY = false;\n"
+            "intel = [1]; const walksIntel = planetGpuMapOverlayWalksCells(); intel = [];\n"
             "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
             "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
-            "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
+            "const overlayEntries = planetGpuMapOverlayCells({chart: true}, 1, 0, 0, 100, new Set(), true);\n"
             "const baseUnmutated = baseSet.size === 1;\n"
             # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
             "let dotCalls = 0;\n"
@@ -2294,13 +2305,14 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  TMAP.set(i+',0', {pos: [i,0]});\n"
             "}\n"
             "const PLANET = { cells: chainCells };\n"
-            "const cam = { scale: 1 }, planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
+            "const planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
             "const planetEarthCenter = () => [200, 200], planetGroundInputY = y => y, planetGroundPoint = p => p;\n"
             "const planetViewBasis = () => ({right: [1,0,0], up: [0,1,0], out: [0,0,1]});\n"
             "const pointInsidePlanetCell = (sx, sy, pts) => pts[0].id === 10;\n"
             "const planetCellEntryOld = planetCellEntry;\n"
             "const planetCellEntryHit = t => ({tile: t, center: {z: 0.9}, points: [{id: t.pos[0]}]});\n"
             "let fullScans = 0; const planetCells = () => { fullScans++; return []; };\n"
+            "function planetEdge() { return -.03; }\n"
             + function("app.js", "planetHitCellAt").replace("planetCellEntry(", "planetCellEntryHit(") + "\n}\n"
             "const targetU = Math.sin(10 * 0.05);\n"
             "const hit1 = planetHitCellAt(200 + targetU * 100, 200);\n"
@@ -2323,7 +2335,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksTint, walksSettler,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksIntel, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2331,7 +2343,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["r2"], [[5, 5], [6, 5], [7, 5]])
         self.assertTrue(out["cacheSame"])
         self.assertFalse(out["walksSparse"])
-        self.assertTrue(out["walksYields"])
+        self.assertFalse(out["walksYields"])  # they find their own tiles (beta/tile_yield_sheet_test.py)
+        self.assertTrue(out["walksIntel"])
         self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])
@@ -2511,7 +2524,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const syncMiniCanvas = () => ({width: 120, height: 80}), miniViewportScreenCorners = () => [[0,0],[10,0],[10,10],[0,10]];\n"
             "const screenToWorld = (x, y) => [x, y], paintMiniViewportFootprint = () => {};\n"
             + mobius_src + "\n"
-            "mobiusSync(state);\n"
+            "const mapLens = null, mapSearchMatches = () => new Set(), tacks = [], SHOW_GRID = false, SHOW_YIELDS = false;\n"
+            "state.camps = []; const districtBuildingsByTile = () => new Map();\n"
+            "const cx = mx2; cx.translate = cx.scale = () => {};\n"
+            "const drawPlanetStrategicMark = () => {}, drawStrategicTerrainMark = () => {};\n"
+            "mobiusSync(state); MOBIUS_MAIN_STRIP = false; // exercise the swapped minimap clock\n"
             "const c1 = mobiusStripCells(state.map.tiles);\n"
             "const keysAfter1 = keyCalls;\n"
             "const nextTiles = [{pos:[0,0], v:2}, {pos:[1,0], v:2}, {pos:[2,0], v:2}];\n"
@@ -2541,7 +2558,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "console.log(JSON.stringify({cellsReused, allocs1, allocs2, keysFrame2, poolsDistinct, leanAt100ms, leanAt260ms, fullAt50ms, clearedOnLeave}));\n"
         )
         self.assertTrue(mobius_out["cellsReused"])
-        self.assertEqual(mobius_out["allocs1"], 3)
+        # One for each place on the band, seen ground or blank.
+        self.assertEqual(mobius_out["allocs1"], 60)
         self.assertEqual(mobius_out["allocs2"], 0)
         self.assertEqual(mobius_out["keysFrame2"], 0)
         self.assertTrue(mobius_out["poolsDistinct"])
@@ -2910,8 +2928,6 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  get(k) { tmapGets++; return rawMap.get(k); },\n"
             "  has(k) { tmapHas++; return rawMap.has(k); } };\n"
             "const nbrTile = (p, d) => { nbrCalls++; return rawMap.get((p[0]+d[0]) + ',' + (p[1]+d[1])); };\n"
-            "let MOBIUS_H = 0, fallbackCalls = 0;\n"
-            "const mobiusSheetTiles = t => { fallbackCalls++; return t; };\n"
             "let state = { map: { width: W, height: H, tiles } };\n"
             "let fillColors = [], appends = 0;\n"
             "const appendHexPath = () => { appends++; };\n"
@@ -2945,20 +2961,19 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             + function("app.js", "hiddenMapViewport") + "\n}\n"
             "const hvFull = hiddenMapViewport(halfW, topY, botY);\n"
             "const fullSkipOk = hvFull.cells.length === 0 && hvFull.monsterCells.length === 0 && cellAtCalls === 0;\n"
-            "console.log(JSON.stringify({exactMatch, count: sKeys.length, probes, fallbackCalls,\n"
+            "console.log(JSON.stringify({exactMatch, count: sKeys.length, probes,\n"
             "  terrainFills, specFogFills, specNbrs, partialFogColors, partialFogFills, fullSkipOk}));\n"
         )
         self.assertTrue(out["exactMatch"])
         self.assertGreater(out["count"], 20)
         self.assertLess(out["probes"], 450)  # << 960 total tiles even rotated & tilted!
-        self.assertEqual(out["fallbackCalls"], 0)
         self.assertLessEqual(out["terrainFills"], 6)
         self.assertEqual((out["specFogFills"], out["specNbrs"]), (0, 0))
         self.assertEqual(out["partialFogColors"], ["rgba(6,9,15,0.26)", "rgba(6,9,15,0.45)"])
         self.assertLessEqual(out["partialFogFills"], 4)
         self.assertTrue(out["fullSkipOk"])
         ground = function("app.js", "drawFlatGround")
-        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", ground)
+        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY)", ground)
         self.assertIn("drawFlatTerrainBatch(onscreen)", ground)
         self.assertIn("drawFlatFogBatch(onscreen, visSet)", function("app_setup.js", "drawFlatVeil"))
 
@@ -2978,7 +2993,7 @@ const sheet = name => {
 const document = {createElement: () => sheet("sheet" + ++made)};
 const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
 let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
-let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}};
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set();
 const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
@@ -3061,7 +3076,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(app.count("drawAnimationFrame("), 2)
         # A turn that opens with nobody to order does not paint the map again.
         self.assertIn("advanceToNextActionUnit(true, true);", function("app.js", "openTurnIfNew"))
-        self.assertIn("sel = null; if (!painted) draw();", function("app.js", "advanceToNextActionUnit"))
+        self.assertIn("if (!painted) { draw(); drawSide(); drawUbar(); }", function("app.js", "advanceToNextActionUnit"))
 
     def test_wave23_globe_inradius_labels_yields_and_orbits(self):
         palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
@@ -3249,13 +3264,15 @@ console.log(JSON.stringify(out));
 class TheTileOverAnEdge(unittest.TestCase):
     def test_the_grid_finds_the_tile_the_key_finds_in_every_kind_of_world(self):
         said = node("""
-let MOBIUS_H = 0, MOBIUS_W = 0, state = null, TMAP = new Map(), indexedTiles = null, planet = false;
+let state = null, TMAP = new Map(), indexedTiles = null, planet = false;
 let FLAT_MAP_WRAP_X = true, FLAT_MAP_WRAP_Y = false;
 const planetMap = () => planet, key = p => p[0] + "," + p[1];
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 """ + "\n}\n".join([function("app.js", name) for name in (
             "worldWrapsX", "mapWrapsX", "mapWrapsY", "offsetColumn", "canonicalOffsetPos", "canonPos")])
-            + "\n}\nlet tileGrid = null;\n" + function("app.js", "nbrTile") + "\n}\n"
+            + "\n}\nlet tileGrid = null;\n" + "\n}\n".join(function("app.js", name) for name in (
+            "tileCells", "knowsCell", "mapRow", "mapColumn", "nbrTile", "hiddenMapCellAt", "veilDrawsGroundAt",
+            "wrapNear", "wrapX", "wrapY")) + "\n}\n"
             + function("app_palette.js", "tilesByCell") + """
 }
 const world = (width, height, wrap_x, known) => {
@@ -3290,7 +3307,40 @@ const over = nbrTile([10, 0], DIRS[0]); FLAT_MAP_WRAP_X = false; const wall = nb
 // A tile off the sheet has no cell, so that world is asked by key.
 indexedTiles = [...next, {pos: [40, 2]}]; TMAP.set("40,2", indexedTiles.at(-1)); state = {map: {...state.map, tiles: indexedTiles}};
 const strayed = nbrTile([39, 2], DIRS[0]) === indexedTiles.at(-1) && tileGrid.cells === null;
-console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed}));
+// Whether a hex is unknown, and whether this copy of it is the one that is drawn: as the
+// words said it, for every hex in and round a frame, wherever the camera stands.
+const S = 24, SQ3 = Math.sqrt(3), cam = {x: 0, y: 0};
+const WW = () => S * SQ3 * state.map.width, WH = () => S * 1.5 * state.map.height;
+let edge = true, unknown = 0, drawn = 0, looked = 0, astray = 0;
+const chartIsOpen = () => false, mapEdgeVeiled = () => edge;
+const inWords = (q, r) => {
+  const pos = canonPos([q, r]), col = offsetColumn(pos);
+  const off = pos[1] < 0 || pos[1] >= state.map.height || col < 0 || col >= state.map.width;
+  const x = S * SQ3 * (q + r / 2), y = S * 1.5 * r;
+  const here = Math.abs(wrapX(x) - x) <= 1e-6 && Math.abs(wrapY(y) - y) <= 1e-6;
+  return [off ? edge : !TMAP.has(key(pos)), here && !off && TMAP.has(key(pos))];
+};
+const look = () => {
+  for (const veiled of [true, false]) for (const at of [[0, 0], [310, 90], [-900, 260]]) {
+    edge = veiled; [cam.x, cam.y] = at;
+    for (let r = -11; r < state.map.height + 11; r++) for (let q = -20; q < state.map.width + 20; q++) {
+      const [hidden, ground] = inWords(q, r); looked++;
+      if (hidden) unknown++; if (ground) drawn++;
+      if (hiddenMapCellAt(q, r) !== hidden || veilDrawsGroundAt(q, r) !== ground) astray++;
+    }
+  }
+};
+look();   // the tile off the sheet still in it
+for (const wraps of [true, false]) for (const across of [true, false]) for (const down of [true, false])
+  for (const known of [() => true, () => false, (col, row) => (col * 7 + row * 5) % 3 > 0]) {
+    FLAT_MAP_WRAP_X = across; FLAT_MAP_WRAP_Y = down;
+    world(11, 8, wraps, known); look();
+  }
+// The veil builds no word for a hex: it asks some thousands of them at every drawing.
+let words = 0; const has = TMAP.has; TMAP.has = function (...given) { words++; return has.apply(this, given); };
+for (let q = -20; q < 30; q++) { hiddenMapCellAt(q, 3); veilDrawsGroundAt(q, 3); }
+const veil = {looked, astray, words, both: unknown > 1000 && drawn > 1000};
+console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed, veil}));
 """)
         self.assertGreater(said["everyWorld"]["asked"], 20000)
         self.assertTrue(said["everyWorld"]["found"])
@@ -3298,6 +3348,50 @@ console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, s
         self.assertTrue(said["followed"])
         self.assertEqual((said["over"], said["wall"]), ([0, 0], True))
         self.assertTrue(said["strayed"])
+        self.assertGreater(said["veil"]["looked"], 100000)
+        self.assertTrue(said["veil"]["both"])
+        self.assertEqual((said["veil"]["astray"], said["veil"]["words"]), (0, 0))
+
+
+class PanelsArePaintedInOnePass(unittest.TestCase):
+    """The standings and the tracker change every turn, so nothing in them may ask for a sheet of its own.
+
+    Text under an `opacity`, a blurred inner shadow and a rounded cut inside a rounded cut are each painted
+    off the screen and laid over the panel, every time a number beside them changes.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        sheet = re.sub(r"/\*.*?\*/", "", re.search(r"<style[^>]*>(.*?)</style>", index, re.S).group(1), flags=re.S)
+        cls.rules = [(" ".join(names.split()), body) for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)]
+
+    def said(self, part: str, about: str) -> list[tuple[str, str]]:
+        """The values `about` is given by the rules that have a selector ending in `part`."""
+        return [(names, value.strip()) for names, body in self.rules
+                if any(re.search(part + r"(?::[\w-]+(?:\([^)]*\))?|\.[\w-]+)*$", name.strip()) for name in names.split(","))
+                for value in re.findall(rf"(?:^|;)\s*{about}\s*:([^;]+)", body)]
+
+    def test_text_that_changes_is_dimmed_in_its_colour(self):
+        for part in (r"\.odds-start", r"\.odds-now", r"\.odds-move", r"\.hud-city-caret", r"\.hud-city-stat b"):
+            self.assertEqual(self.said(part, "opacity"), [], part)
+        for part in (r"\.odds-start", r"\.hud-city-caret"):
+            self.assertTrue(self.said(part, "color"), part)
+
+    def test_a_meter_has_no_inner_shadow(self):
+        self.assertTrue(self.said(r"\.victory-meter", "background"))
+        for part in (r"\.victory-meter", r"\.victory-half"):
+            self.assertEqual(self.said(part, "box-shadow"), [], part)
+
+    def test_the_tracker_is_cut_by_its_rail_alone(self):
+        self.assertEqual(self.said("#victoryhud", "overflow"), [])
+        self.assertEqual([value for _, value in self.said(r"\.victory-region", "overflow")], ["visible"])
+        self.assertTrue(self.said(r"#victoryhud \.hud-rail", "overflow-y"))
+
+    def test_a_name_is_not_cut_round_while_it_rests(self):
+        rest = [value for names, value in self.said(r"#playerhud \.diplomacy-identity", "border-radius")
+                if ":hover" not in names]
+        self.assertEqual(rest, ["0"])
 
 
 class HandOnTheCamera(unittest.TestCase):
@@ -3324,20 +3418,23 @@ const animationRefreshInterval = () => 1000 / 60, requestAnimationFrame = frame 
 const samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
 const specFetch = () => { specPending ||= {seed: 7}; };
 const render = () => { turns++; clock += 50; };
-""" + cut("app.js", "(function specFrame() {", "// Take over a replacement server process") + """
+const heard = {}, addEventListener = (kind, act) => { heard[kind] = act; };
+""" + cut("app.js", "let answerOwed = false", "// Take over a replacement server process") + """
 // A second of refreshes with a turn always ready, each picture of the camera taking 10 ms.
-const second = hand => {
+const second = (hand, edge = null) => {
   const before = turns, end = clock + 1000; let camera = 0;
   while (clock < end) {
     if (hand) cameraHandAt = clock;
-    const had = turns; clock = (Math.floor(clock / 16.7) + 1) * 16.7; next();
+    if (edge) heard.pointermove(edge);
+    const had = turns; clock = (Math.floor(clock / 16.7 + 1e-6) + 1) * 16.7; next();
     if (turns === had && animationPaintInterval(clock, false) < 16) { camera++; clock += 10; }
   }
   return {turns: turns - before, camera};
 };
 specPending = {seed: 7};
 const still = second(false), held = second(true), after = second(false);
-console.log(JSON.stringify({still, held, after}));
+const edge = second(false, {buttons: 1}), passing = second(false, {buttons: 0});
+console.log(JSON.stringify({still, held, after, edge, passing}));
 """)
         # Fifty milliseconds a turn: as many as fit when nobody touches the globe, before and after.
         self.assertGreaterEqual(out["still"]["turns"], 14)
@@ -3346,11 +3443,16 @@ console.log(JSON.stringify({still, held, after}));
         # A third of the time at most under a hand, and the camera has every refresh in between.
         self.assertTrue(4 <= out["held"]["turns"] <= 7, out)
         self.assertGreaterEqual(out["held"]["camera"], 30)
+        # The same for a panel's edge or a slider dragged, and nothing for a pointer only passing by.
+        self.assertTrue(4 <= out["edge"]["turns"] <= 7, out)
+        self.assertEqual(out["edge"]["camera"], 0, "the camera's own rate is left alone")
+        self.assertGreaterEqual(out["passing"]["turns"], 14)
 
     def test_a_turn_never_waits_longer_than_the_cap(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        self.assertIn("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
-                      "HAND_TURN_WAIT * (performance.now() - began));", app)
+        # Whether the turn was drawn in one picture or in two.
+        self.assertEqual(app.count("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
+                                   "HAND_TURN_WAIT * turnCost);"), 2)
         self.assertIn("const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;", app)
 
     def test_a_drag_is_painted_once_a_refresh_however_many_moves_it_sent(self):
@@ -3399,7 +3501,10 @@ const picture = (size, names) => {
 const first = picture(11, 40);
 hand = true; const zooming = picture(14, 40), more = picture(14, 40), fresh = picture(14, 60);
 hand = false; const settled = picture(14, 60), rest = picture(14, 60);
-console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
+// A cut to another view on turn 5: named over the next pictures, or with the next turn's.
+let state = {turn: 5}, viewChanging = true; cityTextSprites.cutTurn = 5;
+const cutTo = picture(17, 60); viewChanging = false; const after = picture(17, 60); state = {turn: 6}; const turned = picture(17, 60);
+console.log(JSON.stringify({first, zooming, more, fresh, settled, rest, cutTo, after, turned}));
 """)
         self.assertEqual((out["first"]["drawn"], out["first"]["made"]), (40, 40))
         # Every name is there at once, four of them new; the others stretched to the size asked.
@@ -3413,6 +3518,11 @@ console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
         self.assertEqual(out["settled"]["drawn"], 60)
         self.assertFalse(out["settled"]["again"])
         self.assertEqual(out["rest"]["made"], 0)
+        # "Watch as" is answered with a few new names, twice as many follow, and a turn has them all.
+        self.assertEqual((out["cutTo"]["made"], out["cutTo"]["drawn"], out["cutTo"]["again"]), (9, 60, True))
+        self.assertEqual((out["after"]["made"], out["after"]["again"]), (17, True))
+        self.assertEqual((out["turned"]["made"], out["turned"]["drawn"], out["turned"]["again"]), (34, 60, False))
+        self.assertIn("cityTextSprites.cutTurn = seen.turn;\n    render(seen, false);", (ASSETS / "app_setup.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

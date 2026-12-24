@@ -52,9 +52,7 @@ impl AdvancedAi {
                 let owner = &g.players[unit.owner];
                 if unit.owner == pid
                     || !owner.alive
-                    || owner.is_minor
-                    || owner.is_barbarian
-                    || owner.is_free_city
+                    || !owner.is_major()
                     || !g.is_at_war(pid, unit.owner)
                     || unit.hp <= 0
                     || spec.class != "military"
@@ -79,8 +77,10 @@ impl AdvancedAi {
                         };
                     // A favorable roll suffices for a credible deadline.
                     // This does not assume that the hostile actually chooses it.
-                    1.2 * expected_damage(attack, fort) >= f64::from(city.hp)
-                        && 0.8 * expected_damage(fort, attack) < f64::from(unit.hp)
+                    crate::game::BLOW_HIGH_SHARE * expected_damage(attack, fort)
+                        >= f64::from(city.hp)
+                        && crate::game::BLOW_LOW_SHARE * expected_damage(fort, attack)
+                            < f64::from(unit.hp)
                 };
                 if g.wdist(at, center) == 1 {
                     if viable_blow(at) {

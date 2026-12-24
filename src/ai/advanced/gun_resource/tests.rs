@@ -97,7 +97,7 @@ fn the_bombard_asks_its_niter() {
         ("RESOURCE_NITER", "bombard", 50, 20, 3, false)
     );
     assert_eq!(wants[0].resource_id, "niter");
-    assert!((wants[0].hit - 30.0 * (5.0_f64 / 25.0).exp()).abs() < 1e-9);
+    assert!((wants[0].hit - crate::game::blow_centre(5.0, 0.0)).abs() < 1e-9);
 }
 
 /// Under `breakers-match-the-walls` the block is sized to the guns the

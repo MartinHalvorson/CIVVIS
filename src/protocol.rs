@@ -7,6 +7,7 @@
 //! while the loader still accepts the pre-envelope saves shipped by older
 //! builds.
 
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::game::Game;
@@ -74,6 +75,33 @@ pub fn save_value(game: &Game) -> serde_json::Result<Value> {
     }))
 }
 
+/// The envelope [`save_value`] builds, for writing out.
+#[derive(Serialize)]
+struct SaveEnvelope<'a> {
+    format: &'static str,
+    game: &'a Game,
+    protocol: &'static str,
+    protocol_version: u32,
+    save_format_version: u32,
+}
+
+/// Write a game in the durable save format at the end of `out`.
+///
+/// The same save as [`save_value`]'s, without the tree in between: a game of
+/// 126 turns is 5 MB of text, and every number and key of it was allocated on
+/// its own to be written out once and dropped. A played game does this at the
+/// top of every turn.
+pub fn write_save(game: &Game, out: &mut Vec<u8>) -> serde_json::Result<()> {
+    let envelope = SaveEnvelope {
+        format: SAVE_FORMAT_NAME,
+        game,
+        protocol: PROTOCOL_NAME,
+        protocol_version: PROTOCOL_VERSION,
+        save_format_version: SAVE_FORMAT_VERSION,
+    };
+    serde_json::to_writer(out, &envelope)
+}
+
 fn version_field(object: &Map<String, Value>, field: &str, expected: u32) -> Result<(), String> {
     let Some(value) = object.get(field) else {
         return Ok(());
@@ -135,6 +163,27 @@ mod tests {
         let restored = game_from_save(save).expect("the envelope loads");
         assert_eq!(restored.seed, game.seed);
         assert_eq!(restored.turn, game.turn);
+    }
+
+    #[test]
+    fn a_save_written_out_is_the_save_the_tree_holds() {
+        let mut game = Game::new(3, 24, 16, 11, 40, 1);
+        for _ in 0..6 {
+            let _ = game.apply(game.current, &crate::game::Action::EndTurn);
+        }
+        let mut text = b"kept".to_vec();
+        write_save(&game, &mut text).expect("the game is written");
+        assert_eq!(&text[..4], b"kept", "it is added to what is there");
+        // Compared as the games they load as: a number kept in 32 bits is
+        // written with fewer digits than the tree, which holds it in 64, does.
+        let loads = |save: Value| {
+            save_value(&game_from_save(save).expect("it loads")).expect("the game serializes")
+        };
+        let written: Value = serde_json::from_slice(&text[4..]).expect("it is JSON");
+        assert_eq!(written["format"], SAVE_FORMAT_NAME);
+        assert_eq!(written["game"]["turn"], game.turn);
+        let tree = save_value(&game).expect("the game serializes");
+        assert_eq!(loads(written), loads(tree));
     }
 
     #[test]

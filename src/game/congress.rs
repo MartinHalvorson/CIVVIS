@@ -39,20 +39,37 @@ impl Game {
         }
     }
 
+    /// Drop cards until the rest fit the player's slots. A card goes only if
+    /// that frees a place: a wildcard card first, then one of a kind that is
+    /// over its own slots. An Economic card stays when a Military slot is lost.
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
+        let slots = self.gov_slots(pid);
         let mut cards = self.players[pid].policies.clone();
         while !self.policies_fit(pid, &cards) {
+            let own_slots = |card: &Name| {
+                let kind = self.rules.policies.get(card).map(|p| p.slot.as_str());
+                match kind {
+                    Some("military") => Some(("military", slots.military)),
+                    Some("economic") => Some(("economic", slots.economic)),
+                    Some("diplomatic") => Some(("diplomatic", slots.diplomatic)),
+                    _ => None,
+                }
+            };
+            let over = |card: &Name| {
+                own_slots(card).is_some_and(|(kind, room)| {
+                    let held = cards
+                        .iter()
+                        .filter(|other| own_slots(other).is_some_and(|(k, _)| k == kind))
+                        .count();
+                    held as i64 > room
+                })
+            };
             let removable = cards
                 .iter()
                 .rev()
-                .find(|card| {
-                    self.rules
-                        .policies
-                        .get(card)
-                        .is_none_or(|policy| policy.slot == "wildcard")
-                })
-                .cloned()
-                .or_else(|| cards.iter().next_back().cloned());
+                .find(|card| own_slots(card).is_none())
+                .or_else(|| cards.iter().rev().find(|card| over(card)))
+                .copied();
             let Some(removable) = removable else {
                 break;
             };
@@ -340,6 +357,9 @@ impl Game {
                     .filter_map(|player| player.government.clone())
                     .collect::<BTreeSet<_>>(),
             ));
+            // Here and in the Deforestation Treaty A is the ban and B the
+            // bonus, against the habit of the others (`ResolutionEffects`,
+            // `WhichEffect` 1 is `WC_RES_BUILDING_PRODUCTION_BAN`).
             push(Self::congress_resolution(
                 "global_energy_treaty",
                 "Global Energy Treaty",
@@ -875,9 +895,28 @@ impl Game {
         (strict, tally)
     }
 
-    pub(super) fn convene_congress(&mut self) {
+    /// Drop the resolutions that have run out. A World Ideology's extra place
+    /// goes with it, and so does the card in it.
+    pub(super) fn expire_congress_effects(&mut self) {
+        let turn = self.turn;
+        let ideology = self
+            .active_congress_effects
+            .iter()
+            .find(|effect| effect.expires <= turn && effect.resolution == "world_ideology")
+            .map(|effect| effect.target.clone());
         self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+            .retain(|effect| effect.expires > turn);
+        if let Some(government) = ideology {
+            for pid in 0..self.players.len() {
+                if self.players[pid].government.as_deref() == Some(&government) {
+                    self.trim_policies_to_slots(pid);
+                }
+            }
+        }
+    }
+
+    pub(super) fn convene_congress(&mut self) {
+        self.expire_congress_effects();
         let mut candidates = self.regular_congress_candidates();
         if candidates.is_empty() {
             return;
@@ -940,8 +979,7 @@ impl Game {
         if self.online_congress() {
             self.initialize_online_congress();
         }
-        self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+        self.expire_congress_effects();
         if self
             .congress
             .as_ref()

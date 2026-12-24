@@ -63,11 +63,12 @@ impl AdvancedAi {
         {
             return None;
         }
-        let duration = g.rules.governors["pingala"].establish_turns;
+        let spec = &g.rules.governors["pingala"];
         let settle = if self.live_governor_assignment_adapter {
-            duration.max(g.standard_duration(duration))
+            spec.establish_turns
+                .max(g.governor_establishment_turns(spec.establish_turns))
         } else {
-            g.standard_duration(duration)
+            g.governor_establishment_turns(spec.establish_turns)
         }
         .max(1) as f64;
         let before = Self::governor_dividend_reading(g, pid);
@@ -159,9 +160,9 @@ impl AdvancedAi {
                     .governor_roster
                     .get_mut(name.as_str())
                     .unwrap()
-                    .assigned_turn = g.turn.saturating_sub(
-                    g.standard_duration(g.rules.governors[name.as_str()].establish_turns),
-                );
+                    .assigned_turn = g.turn.saturating_sub(g.governor_establishment_turns(
+                    g.rules.governors[name.as_str()].establish_turns,
+                ));
             }
             let after_rate = project_rate(&probe, pid, cid, item);
             let after_dividend = Self::governor_dividend_reading(&probe, pid);

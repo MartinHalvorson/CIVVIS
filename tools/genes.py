@@ -286,6 +286,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import _common
+import evidence_floor
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -348,13 +351,6 @@ class Gene:
         return self.universe_on or self.opt_in
 
 
-def _uncommented(text: str) -> str:
-    """`text` with `/* */` and `//` comments removed, so a tag mentioned in a
-    comment cannot join the table."""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", "", text)
-
-
 def _table_body(text: str, name: str) -> str:
     """The body of `pub const <name>: … = &[ … ];`, brackets balanced."""
     start = text.index(f"pub const {name}")
@@ -371,7 +367,7 @@ def _table_body(text: str, name: str) -> str:
 
 def genes_from_text(text: str) -> list[Gene]:
     """Every row of `GENES` in `text`, in registry order."""
-    body = _uncommented(_table_body(text, "GENES"))
+    body = _common.strip_rust_comments(_table_body(text, "GENES"))
     rows = [Gene(tag, field, kind, toggle) for tag, field, kind, toggle, _ in ROW.findall(body)]
     if not rows:
         raise ValueError("genes.rs yielded no rows; the scrape broke rather than finding an empty registry")
@@ -412,7 +408,7 @@ def screenable_tags_from(read) -> list[str]:
     for path, name, offset in LEGACY_TABLES:
         if path not in cache:
             cache[path] = read(path)
-        found = re.findall(r'"([^"\\]*)"', _uncommented(_table_body(cache[path], name)))
+        found = re.findall(r'"([^"\\]*)"', _common.strip_rust_comments(_table_body(cache[path], name)))
         tags += found[offset::2] if offset else found
     return tags
 
@@ -901,8 +897,7 @@ def player_epoch(profile: dict) -> tuple | None:
     """Legacy files retain their historical arithmetic; new contracts do not pool with it."""
     if not profile.get("player_contract"):
         return None
-    return (profile["player_contract"], profile.get("target_mix", ""),
-            profile.get("native_competitions", False))
+    return evidence_floor.contract_of(profile)
 
 
 def current_player_evidence(history: list[dict]) -> list[dict]:
@@ -1771,9 +1766,7 @@ def latest_reporting_batches(entered: list[Path], recorded: list[Path]) -> list[
 def reporting_contract(path: Path) -> tuple:
     """The player/visibility contract a reporting batch played under — the
     same three legs `load_reporting_batches` refuses to mix."""
-    profile = load_source(path).get("profile", {})
-    return (profile.get("player_contract", ""), profile.get("target_mix", ""),
-            profile.get("native_competitions", False))
+    return evidence_floor.contract_of(load_source(path).get("profile", {}))
 
 
 def same_reporting_epoch(entered: list[Path], recorded: list[Path]) -> list[Path]:
@@ -2080,7 +2073,6 @@ def floor_decides(args: argparse.Namespace) -> bool:
     read 3 reports where this tree reads 200,000 games, and it undid all six
     flips #8451 had made twelve minutes before. One rule decides, this tree's.
     """
-    import evidence_floor
     note = getattr(args, "retained_selection_note", None) or ""
     if not args.preserve_deployment_defaults or not note.startswith(evidence_floor.NOTE_HEAD):
         return False
@@ -2094,10 +2086,13 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
                      ) -> tuple[tuple[str, ...], str]:
     """`proposed` held to what the newest reports resolve, and the note the
     ledger keeps about it. The rule is `tools/evidence_floor.py`."""
-    import evidence_floor
+    import checkout_reports
     shown = ledger["reporting_batches"]
     newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
-    reports = evidence_floor.published_reports(ROOT / "docs/gene_screens", newest)
+    absent = checkout_reports.left_out(ROOT)
+    reports = evidence_floor.published_reports(
+        ROOT / "docs/gene_screens", newest, absent=[ROOT / name for name in absent],
+        bring=lambda: checkout_reports.bring(ROOT, absent))
     tags = screenable_tags()
     genome, why = evidence_floor.decide(
         set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF))
@@ -3172,8 +3167,7 @@ def load_reporting_batches(ledger: dict) -> list[dict]:
     for meta in ledger.get("reporting_batches", []):
         data = load_source(ROOT / meta["path"])
         profile = data.get("profile", {})
-        contracts.add((profile.get("player_contract", ""), profile.get("target_mix", ""),
-                       profile.get("native_competitions", False)))
+        contracts.add(evidence_floor.contract_of(profile))
         name = Path(meta["path"]).name
         batches.append({
             "meta": meta,
@@ -3240,16 +3234,20 @@ def science_pace_of(gene: dict) -> dict | None:
     `--analyze` writes `null` for a file whose rows predate the field (never a
     Δ of zero), and a source older than the field has no key at all; both read
     as None here, so the column stays blank rather than printing a zero.
+    A published batch leaves out what the gene's row already says
+    (`continuous_batch_scheduler.said_once`): the two counts, which are the
+    row's own, and `z`, which is `diff / se`.
     """
     pace = gene.get("science_pace")
     if not isinstance(pace, dict) or pace.get("diff") is None:
         return None
+    diff, se = float(pace["diff"]), None if pace.get("se") is None else float(pace["se"])
     return {
-        "diff": float(pace["diff"]),
-        "se": None if pace.get("se") is None else float(pace["se"]),
-        "z": float(pace.get("z") or 0.0),
-        "n_on": int(pace.get("n_on") or 0),
-        "n_off": int(pace.get("n_off") or 0),
+        "diff": diff,
+        "se": se,
+        "z": float(pace["z"] or 0.0) if "z" in pace else diff / se if se else 0.0,
+        "n_on": int(pace.get("n_on", gene.get("n_on")) or 0),
+        "n_off": int(pace.get("n_off", gene.get("n_off")) or 0),
     }
 
 

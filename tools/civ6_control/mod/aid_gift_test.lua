@@ -21,7 +21,7 @@ setmetatable(_G, { __index = function(_, key)
 	return stub()
 end })
 
-CivvisControlConfig = { AidGiftRetryTurns = 2 }
+CivvisControlConfig = {}
 
 local chunk, err = loadfile(here .. "/CivvisControlAgent.lua")
 assert(chunk, "could not load agent: " .. tostring(err))
@@ -226,15 +226,22 @@ for _, unsafe in ipairs({
 end
 
 -- A successful normal offer is in the engine and may not be recreated on the
--- immediately following frame. A different recipient keeps the regression
+-- same turn's next frame. A different recipient keeps the regression
 -- independent from the previous cases' local cooldown keys.
 local first, firstPlayer = fixture()
 aidOrder(7, 31, firstPlayer, 40, 151, "EMERGENCY_SEND_MILITARY_AID")
 local retry, retryPlayer = fixture()
-submitted, reason = aidOrder(7, 31, retryPlayer, 41, 151, "EMERGENCY_SEND_MILITARY_AID")
+submitted, reason = aidOrder(7, 31, retryPlayer, 40, 151, "EMERGENCY_SEND_MILITARY_AID")
 check("gift cooldown does not resubmit", submitted, false)
 check("gift cooldown is named", reason, "aid_gift_cooldown")
 check("gift cooldown does not clear", retry.clearArgs, nil)
+-- The next turn's scoreboard counts that gift, so a second one answers a rival
+-- that has passed us since: the request can close on that turn.
+local answer, answerPlayer = fixture()
+submitted, reason = aidOrder(7, 31, answerPlayer, 41, 200, "EMERGENCY_SEND_MILITARY_AID")
+check("a gift on the next turn submits", submitted, true)
+check("a gift on the next turn says submitted", reason, "aid_gift_submitted")
+check("a gift on the next turn keeps its amount", answer.amount, 200)
 
 -- `tribute-buys-the-friendship`: a TRIBUTE is the same exact one-way Gold
 -- offer; any other verb is still refused before the host is touched.

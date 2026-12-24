@@ -167,7 +167,7 @@ fn leaves_damaged_capital(
         return false;
     };
     let rival = &g.players[victim.owner];
-    if rival.is_minor || rival.is_barbarian || rival.is_free_city {
+    if !rival.is_major() {
         return false;
     }
     g.player_city_ids(pid).into_iter().any(|cid| {
@@ -597,7 +597,7 @@ fn live_finishing_candidates_scored(
             && distance <= game.unit_attack_range(unit)
             && !game.strike_blocked(unit, target_pos)
             && !game.is_embarked(friendly)
-            && (!spec.siege || !friendly.moved || game.siege_may_attack_after_moving(friendly))
+            && (!spec.sets_up() || !friendly.moved || game.siege_may_attack_after_moving(friendly))
             && !game.shooter_stacked_in_city(unit)
             && game.unit_has_line_of_sight(unit, target_pos)
         {
@@ -799,11 +799,11 @@ pub fn live_finishing_damage_floor(
     target: u32,
     candidate: &FinishingCandidate,
 ) -> Option<i32> {
-    live_finishing_damage_at(game, pid, target, candidate, 0.8)
+    live_finishing_damage_at(game, pid, target, candidate, crate::game::BLOW_LOW_SHARE)
 }
 
 /// [`live_finishing_damage_floor`] at any roll: `game::damage` at `roll`
-/// before rounding and clamping (0.8 the floor, 1.0 the centre).
+/// before rounding and clamping (`BLOW_LOW_SHARE` the floor, 1.0 the centre).
 pub fn live_finishing_damage_at(
     game: &crate::game::Game,
     pid: usize,
@@ -850,7 +850,7 @@ pub fn live_finishing_damage_at(
 fn finishing_damage_at_strengths((att, def): (f64, f64), roll: f64) -> i32 {
     // Roll before rounding and clamping, like `game::damage`. Scaling its
     // already-clamped mean turns some guaranteed kills into an 80-HP floor.
-    let damage = 30.0 * ((att - def) / 25.0).exp() * roll;
+    let damage = crate::game::blow_centre(att, def) * roll;
     (damage.round() as i32).clamp(1, 100)
 }
 

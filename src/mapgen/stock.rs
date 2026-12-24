@@ -179,24 +179,13 @@ pub(super) fn paint_stock_world(
 ) -> StockGround {
     let scattered_heat = matches!(poles, MapPoles::Randomized);
     let globe = wm.sphere().is_some();
-    // A Möbius strip closes east to west, as the script's own world does, so
-    // its continents come round the loop, and its polar rows are the strip's
-    // two long edges, which is where a world with an edge wants its open sea.
-    // The script wraps its east edge onto its west edge the right way up and
-    // the strip does it upside down, so the coast the script paints is wrong
-    // at the seam: like a globe's, the strip's shallows are found on the map.
-    let strip = wm.turns_over();
     let chart = globe.then(|| Chart::of(wm, script));
     let grid = match &chart {
         Some(chart) => chart.grid,
         None => Grid {
             w: wm.width,
             h: wm.height,
-            wrap_x: if strip {
-                shipped::wraps_east_west(script)
-            } else {
-                wm.wraps_east_west()
-            },
+            wrap_x: wm.wraps_east_west(),
         },
     };
     let world = shipped::generate(script, grid, scattered_heat, rng);
@@ -210,7 +199,7 @@ pub(super) fn paint_stock_world(
         land: BTreeSet::new(),
         mountain_terrain: BTreeMap::new(),
         hills: BTreeSet::new(),
-        coast_painted: !globe && !strip,
+        coast_painted: !globe,
         chart: None,
     };
     let open_caps = lies_in_an_ocean(script);
@@ -227,7 +216,7 @@ pub(super) fn paint_stock_world(
         let tile = wm.tiles.get_mut(&pos).unwrap();
         if plot == PLOT_OCEAN || polar_sea || pentagons.contains(&pos) {
             // A globe's shallows are found on the globe, further on.
-            tile.terrain = if globe || strip {
+            tile.terrain = if globe {
                 Name::new("ocean")
             } else {
                 climate_name(climate)

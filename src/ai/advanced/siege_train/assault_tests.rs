@@ -247,3 +247,71 @@ fn closing_in_never_does_worse_and_leaves_a_walled_city_alone() {
         "a standing wall: the same turn"
     );
 }
+
+#[test]
+fn breach_assault_holds_when_next_turn_enemy_reply_would_kill_the_attacker() {
+    let (mut g, cid) = walled_city();
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.wall_hp = 0;
+        city.hp = 120;
+    }
+    let ring = ring_of(&g, cid);
+    // Four healthy swordsmen give enough volley to pass `assault_pays`,
+    // while `attacker` starts near `ASSAULT_MIN_HP` and faces surrounding
+    // heavy enemy relievers that will kill it if it hits the city without
+    // capturing.
+    let attacker = g.spawn_unit("swordsman", 0, ring[0]);
+    g.units.get_mut(&attacker).unwrap().hp = ASSAULT_MIN_HP + 5;
+    let allies: Vec<u32> = ring[1..4]
+        .iter()
+        .map(|pos| g.spawn_unit("swordsman", 0, *pos))
+        .collect();
+    // Place enemy knights adjacent to `ring[0]` so next-turn reply is lethal.
+    let mut enemy_spots: Vec<Pos> = g
+        .nbrs(ring[0])
+        .into_iter()
+        .filter(|pos| {
+            *pos != g.cities[&cid].pos
+                && g.unit_ids_at(*pos).is_empty()
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+        })
+        .collect();
+    enemy_spots.sort();
+    for pos in enemy_spots.iter().take(2) {
+        g.spawn_unit("knight", 1, *pos);
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_siege_train();
+    ai.enable_breach_assault();
+    let plan = plan_against(&g, cid);
+    let mut units = vec![attacker];
+    units.extend(allies);
+    let city = CityView::of(&g, cid).unwrap();
+    let group = ForceGroup {
+        id: attacker,
+        domain: ForceDomain::Land,
+        units,
+        anchor: city.pos,
+        objective: city.pos,
+        focus_target: Some(city.pos),
+        posture: super::super::ForcePosture::Engage,
+        readiness: 1.0,
+        local_strength_ratio: 1.0,
+    };
+    let acted = ai.breach_assault_blow(&mut g, 0, attacker, &city, &plan, &group);
+    assert_eq!(
+        acted, None,
+        "non-capturing assault must hold when next-turn reply would kill the survivor"
+    );
+    assert_eq!(g.cities[&cid].hp, 120, "city untouched when reply is fatal");
+
+    // If the blow actually captures the city, execute it despite nearby enemies.
+    g.cities.get_mut(&cid).unwrap().hp = 10;
+    let city_low = CityView::of(&g, cid).unwrap();
+    let captured = ai.breach_assault_blow(&mut g, 0, attacker, &city_low, &plan, &group);
+    assert_eq!(captured, Some(true), "capturing blow still executes");
+    assert_eq!(g.cities[&cid].owner, 0, "city captured");
+}

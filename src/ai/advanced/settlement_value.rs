@@ -3007,7 +3007,7 @@ impl AdvancedAi {
         let mut foreign_major_mask = 0u64;
         if can_cache {
             for p in g.players.iter() {
-                if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian {
+                if p.id != pid && p.alive && p.is_major() {
                     foreign_major_mask |= 1u64 << p.id;
                 }
             }
@@ -3052,7 +3052,7 @@ impl AdvancedAi {
             let is_fm = city.owner != pid
                 && g.players
                     .get(city.owner)
-                    .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian);
+                    .is_some_and(|p| p.alive && p.is_major());
             if is_fm {
                 any_foreign = true;
                 if city.id > max_cid {
@@ -3069,7 +3069,7 @@ impl AdvancedAi {
                 if city.owner != pid
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        .is_some_and(|p| p.alive && p.is_major())
                 {
                     dense[city.id as usize] = true;
                 }
@@ -3081,7 +3081,7 @@ impl AdvancedAi {
                 if city.owner != pid
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        .is_some_and(|p| p.alive && p.is_major())
                 {
                     set.insert(city.id);
                 }
@@ -3110,9 +3110,8 @@ impl AdvancedAi {
             && g.map.tiles.is_complete_dense()
             && slots.len() == (w as usize) * (h as usize);
         let wraps_ew = topology == crate::world::Topology::Cylinder;
-        let direct_disk = has_sphere
-            || (!topology.wraps_east_west() && topology != crate::world::Topology::Mobius)
-            || w > 2 * FOREIGN_BORDER_RADIUS;
+        let direct_disk =
+            has_sphere || !topology.wraps_east_west() || w > 2 * FOREIGN_BORDER_RADIUS;
         // `FOREIGN_BORDER_RADIUS == 3` => at most 37 hexes per disk (never
         // saturates `u8`), so `+1`/`-1` disk updates are bit-identical to a
         // fresh full-map accumulation.
@@ -3441,7 +3440,7 @@ impl AdvancedAi {
                     owner != pid
                         && g.players
                             .get(owner)
-                            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                            .is_some_and(|p| p.alive && p.is_major())
                 })
         });
         (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)

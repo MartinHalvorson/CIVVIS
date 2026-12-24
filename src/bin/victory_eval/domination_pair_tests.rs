@@ -259,7 +259,7 @@ fn advanced_handicap(difficulty: &str, science: f64, production: f64, strength: 
 
 #[test]
 fn immortal_probe_records_and_applies_asymmetric_level_seven_handicaps() {
-    advanced_handicap("immortal", 24.0, 60.0, 2.0, 4);
+    advanced_handicap("immortal", 24.0, 60.0, 3.0, 4);
 }
 
 #[test]
@@ -337,12 +337,7 @@ fn an_existing_result_file_is_preserved_before_any_game_runs() {
 #[test]
 fn conquest_observer_separates_defense_major_attacks_and_minor_attacks() {
     let mut game = Game::new_with(options(37140004, None, 250, ProbeProfile::default()));
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let mut progress = ConquestProgress::default();
     progress.observe(&game);
     assert_eq!(progress.first_major_war_observed_turn, None);

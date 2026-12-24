@@ -110,6 +110,26 @@
 //! without the [`OPENING`] lift, which was sized on chairs that declare
 //! nothing for themselves: with it the knob alone had 40% of games at war by
 //! turn 30 against live's 6%.
+//!
+//! **An RHAI chair declares at one rate all game (2026-12-24).** Live RHAI
+//! v5.222 opened 1.6, 2.1 and 1.6 wars on our seat per 100 rival-turns met and
+//! at peace in turns 1-30, 31-60 and 61-100 (36 Deity games, 12-20..23): no
+//! rush. With the [`OPENING`] lift at PCT 1200 the `rhai-5-live` chairs opened
+//! 6.5, 5.0 and 2.0, and 89% of seats were at war by turn 45 against 42% live.
+//! The lift was always too much for them, and meeting our seat sooner made it
+//! worse: on the same 47 maps the build of the day before had 64% at war by
+//! then, and this one 72% without the chairs' Scouts
+//! (`AdvancedAi::set_rival_scouts`). So a [`Pace::live_army`] chair rolls
+//! without the lift, at the rate `docs/CHEAT_SCALE.md` gives.
+//!
+//! **And it befriends our seat under a third as often (2026-12-24).**
+//! [`WARM_HAZARD`] was counted on Firaxis' own AI. In the same 36 RHAI games
+//! the same count gives 0 first friendships in 349 rival-turns through turn 30
+//! and 23 in 5,256 after ([`RHAI_WARM_HAZARD`]). At the Firaxis rate the chairs
+//! were our friends in 16% of their turns at peace in turns 31-60 and 27% in
+//! 61-90, against 3% and 9% live. Of 33 friendships that ended live, 26 were
+//! struck again within two turns, so [`RENEWAL`] stands. A friend declares no
+//! war, so fewer friends open more: PCT went from 800 to 525 with this.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -118,10 +138,11 @@ use civvis::game::{Action, DiplomaticDeal, Game, Item};
 use civvis::reasoning::Journal;
 
 use super::rival_army;
+use super::rival_moods::{self, Moods};
 
 /// The fitted logit's terms. See the module documentation.
 const BIAS: f64 = -4.96;
-const NEAR_CITY_TILES: i32 = 7;
+pub const NEAR_CITY_TILES: i32 = 7;
 const NEAR_CITY: f64 = 1.53;
 const MID_CITY_TILES: i32 = 10;
 const MID_CITY: f64 = 0.24;
@@ -155,6 +176,10 @@ pub const BOND_BANDS: [u32; 5] = [30, 60, 90, 120, 150];
 /// struck its first friendship on the next turn (3/1024, 35/2930, 41/2567,
 /// 63/2676, 34/2775 and 35/2415 rival-turns). See the module.
 pub const WARM_HAZARD: [f64; 6] = [0.0029, 0.0119, 0.0160, 0.0235, 0.0123, 0.0145];
+/// [`WARM_HAZARD`] for a chair that plays RHAI ([`Pace::live_army`]): 0/349
+/// rival-turns through turn 30, then 5/1042, 5/1401, 5/1447, 8/1011 and 0/355.
+/// Too few to tell the later bands apart, so they share one rate, 23/5256.
+pub const RHAI_WARM_HAZARD: [f64; 6] = [0.0, 0.0044, 0.0044, 0.0044, 0.0044, 0.0044];
 /// Live Deity: of 590 friendships that ended, 507 were struck again within
 /// two turns. The chance a warm pair stays warm when its friendship lapses.
 pub const RENEWAL: f64 = 0.86;
@@ -193,6 +218,10 @@ pub struct Pace {
     /// (`rival_army`) and joins a war just opened on a measured seat at
     /// [`JOINS`].
     pub live_army: bool,
+    /// `--rival-mod rhai-5-moods`: the chair's wars and friendships follow its
+    /// relationship with each measured seat (`rival_moods`), in place of the
+    /// hazard, the opening lift, [`JOINS`] and the warm set here.
+    pub moods: bool,
 }
 
 /// ⭐ THE PILE-ON (2026-12-22): the chance a `live_army` chair joins a war that
@@ -208,9 +237,25 @@ impl Pace {
         self.pct > 0 && !(self.own_wars && turn > OPENING_RAW_TURN)
     }
 
-    /// Whether the roll carries the Deity opening's [`OPENING`] lift.
+    /// Whether the roll carries the Deity opening's [`OPENING`] lift. An RHAI
+    /// chair's does not: see the module.
     pub fn lifts_the_opening(&self) -> bool {
-        self.opening && !self.own_wars
+        self.opening && !self.own_wars && !self.live_army
+    }
+
+    /// The chance that a cold pair turns warm on raw `turn`.
+    fn warm_hazard(&self, turn: u32) -> f64 {
+        let rates = if self.live_army {
+            RHAI_WARM_HAZARD
+        } else {
+            WARM_HAZARD
+        };
+        rates[bond_band(turn)]
+    }
+
+    /// Whether the chair befriends the measured seats at the live Deity rate.
+    fn befriends(&self) -> bool {
+        self.opening && self.pct > 0 && !self.moods
     }
 }
 
@@ -234,6 +279,8 @@ pub struct PacedSeat {
     /// Deity: the measured seats this chair was friends with at its last
     /// turn, to see a friendship lapse.
     friends_before: BTreeSet<usize>,
+    /// [`Pace::moods`]: what this chair is to each measured seat.
+    pub moods: Moods,
     /// Friendships with a measured seat the knob struck or offered.
     pub befriended: u32,
     /// The friendship census, per measured seat and band of [`BOND_BANDS`]:
@@ -254,6 +301,7 @@ impl PacedSeat {
             footing: None,
             warm: BTreeSet::new(),
             friends_before: BTreeSet::new(),
+            moods: Moods::default(),
             befriended: 0,
             bond_census: BTreeMap::new(),
         }
@@ -272,7 +320,14 @@ impl PacedSeat {
     /// withdrawn after its turn); at Deity a warm chair takes the seat's
     /// friendship instead, and offers its own.
     fn settle_bonds(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
-        let befriends = pace.opening && pace.pct > 0;
+        if pace.moods {
+            let (struck, refused) = self.moods.begin(g, pid, &pace.targets, pace.seed);
+            self.befriended += struck;
+            self.refused += refused;
+            self.note_bonds(g, pid, pace);
+            return;
+        }
+        let befriends = pace.befriends();
         if befriends {
             self.warm_up(g, pid, pace);
         }
@@ -306,7 +361,7 @@ impl PacedSeat {
 
     /// Deity: a war makes a pair cold; a lapsed friendship stays warm with
     /// [`RENEWAL`]; a cold pair with the bond open turns warm with
-    /// [`WARM_HAZARD`]. See the module.
+    /// [`Pace::warm_hazard`]. See the module.
     fn warm_up(&mut self, g: &Game, pid: usize, pace: &Pace) {
         for &target in &pace.targets {
             let friends = g.are_friends(pid, target);
@@ -319,8 +374,7 @@ impl PacedSeat {
             } else if !friends
                 && !self.warm.contains(&target)
                 && bond_open(g, pid, target)
-                && keyed_roll(pace.seed, g.turn, pid, target, WARM_SALT)
-                    < WARM_HAZARD[bond_band(g.turn)]
+                && keyed_roll(pace.seed, g.turn, pid, target, WARM_SALT) < pace.warm_hazard(g.turn)
             {
                 self.warm.insert(target);
             }
@@ -350,6 +404,7 @@ impl PacedSeat {
             let offer = Action::ProposeDeal {
                 player: target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -369,7 +424,7 @@ impl PacedSeat {
             .filter(|&other| other != pid && other != target)
             .filter(|&other| {
                 let player = &g.players[other];
-                player.alive && !player.is_minor && !player.is_barbarian
+                player.alive && player.is_major()
             })
             .filter(|&other| g.is_at_war(other, target))
             .collect();
@@ -440,11 +495,18 @@ impl Ai for PacedSeat {
                     break;
                 }
                 let joins = pace.live_army && self.a_war_opened(g, pid, target);
-                let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.lifts_the_opening())
-                else {
+                let (chance, join) = if pace.moods {
+                    let mood = self.moods.stance(target, g.turn);
+                    let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct);
+                    (chance, rival_moods::joins(mood))
+                } else {
+                    let lift = pace.lifts_the_opening();
+                    (turn_chance(g, pid, target, pace.pct, lift), JOINS)
+                };
+                let Some(chance) = chance else {
                     continue;
                 };
-                let chance = if joins { chance.max(JOINS) } else { chance };
+                let chance = if joins { chance.max(join) } else { chance };
                 if roll(pace.seed, g.turn, pid, target) < chance
                     && g.apply(pid, &Action::DeclareWar { player: target }).is_ok()
                     && g.is_at_war(pid, target)
@@ -461,8 +523,11 @@ impl Ai for PacedSeat {
         // The chair's turn has ended here (`AdvancedAi::take_turn` sends
         // `EndTurn`); its pending offers to the seat are still on the table.
         if let Some(pace) = &self.pace {
+            if pace.moods {
+                self.moods.settle(g, pid, &pace.targets, pace.seed);
+            }
             let before = g.pending_deals.len();
-            let befriends = pace.opening && pace.pct > 0;
+            let befriends = pace.befriends();
             let warm = &self.warm;
             g.pending_deals.retain(|deal| {
                 pace.pct == 0
@@ -609,7 +674,43 @@ fn bond_open(g: &Game, rival: usize, target: usize) -> bool {
 /// declaration is not on the table at all (same seat, dead, unmet, at war).
 /// `opening`: the game is at Deity (see [`opening_logit`]).
 pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: bool) -> Option<f64> {
-    if rival == target || pct == 0 {
+    if pct == 0 {
+        return None;
+    }
+    let (nearest, soldiers, ratio) = reach(g, rival, target, false)?;
+    let (us, them) = (&g.players[target], &g.players[rival]);
+    let denounced = them
+        .denounced_until
+        .get(&target)
+        .is_some_and(|until| *until > g.turn)
+        || us
+            .denounced_until
+            .get(&rival)
+            .is_some_and(|until| *until > g.turn);
+    let logit = hazard_logit(
+        nearest,
+        soldiers,
+        denounced,
+        g.are_friends(rival, target),
+        ratio,
+        g.turn >= g.standard_duration(LATE_STANDARD_TURN),
+    ) + opening_logit(opening, g.turn)
+        + (pct as f64 / 100.0).ln();
+    Some(per_turn(logit))
+}
+
+/// How `rival` stands to `target` on the map: the distance from its nearest
+/// city to one of ours, its land soldiers within [`SOLDIER_TILES`] of our
+/// cities, and ln(its power / ours). `None` when it cannot declare at all (same
+/// seat, dead, unmet, at war, or no city of ours). With `seen_only` the soldiers
+/// are those `target` sees, which is all the live ledger can count.
+pub fn reach(
+    g: &Game,
+    rival: usize,
+    target: usize,
+    seen_only: bool,
+) -> Option<(Option<i32>, usize, f64)> {
+    if rival == target {
         return None;
     }
     let (Some(us), Some(them)) = (g.players.get(target), g.players.get(rival)) else {
@@ -645,27 +746,11 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: boo
                 && ours
                     .iter()
                     .any(|&pos| g.wdist(unit.pos, pos) <= SOLDIER_TILES)
+                && (!seen_only || g.player_can_see(target, unit.pos))
         })
         .count();
-    let denounced = them
-        .denounced_until
-        .get(&target)
-        .is_some_and(|until| *until > g.turn)
-        || us
-            .denounced_until
-            .get(&rival)
-            .is_some_and(|until| *until > g.turn);
     let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).ln();
-    let logit = hazard_logit(
-        nearest,
-        soldiers,
-        denounced,
-        g.are_friends(rival, target),
-        ratio,
-        g.turn >= g.standard_duration(LATE_STANDARD_TURN),
-    ) + opening_logit(opening, g.turn)
-        + (pct as f64 / 100.0).ln();
-    Some(per_turn(logit))
+    Some((nearest, soldiers, ratio))
 }
 
 /// Whether a war footing that runs through raw turn `until` ends on `turn`:
@@ -859,6 +944,7 @@ mod tests {
             opening: deity,
             own_wars: false,
             live_army: false,
+            moods: false,
         };
         (
             g,
@@ -875,6 +961,7 @@ mod tests {
             &Action::ProposeDeal {
                 player: to,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -1018,6 +1105,7 @@ mod tests {
         assert_eq!(bond_band(151), 5);
         assert_eq!(bond_band(400), 5);
         assert_eq!(WARM_HAZARD.len(), BOND_BANDS.len() + 1);
+        assert_eq!(RHAI_WARM_HAZARD.len(), WARM_HAZARD.len());
         // The war roll is the one it always was; the friendship draws are
         // their own.
         assert_eq!(roll(7, 9, 3, 0), keyed_roll(7, 9, 3, 0, WAR_SALT));
@@ -1026,6 +1114,44 @@ mod tests {
             keyed_roll(7, 9, 3, 0, WARM_SALT),
             keyed_roll(7, 9, 3, 0, RENEWAL_SALT)
         );
+    }
+
+    #[test]
+    fn an_rhai_chair_rolls_all_game_and_without_the_lift() {
+        let (_, _, pace) = bonded(30, true, 0);
+        let rhai = Pace {
+            live_army: true,
+            ..pace.clone()
+        };
+        assert!(pace.lifts_the_opening());
+        assert!(!rhai.lifts_the_opening());
+        assert!(rhai.rolls_on(1) && rhai.rolls_on(OPENING_RAW_TURN + 1));
+    }
+
+    #[test]
+    fn an_rhai_chair_warms_to_the_seat_at_its_own_rate() {
+        let (g, _, pace) = bonded(100, true, 0);
+        // Seeds on which a cold pair turns warm on this one turn.
+        let warmed = |live_army: bool, turn: u32| {
+            let mut g = g.clone();
+            g.turn = turn;
+            (0..4_000)
+                .filter(|seed| {
+                    let pace = Pace {
+                        live_army,
+                        seed: *seed,
+                        ..pace.clone()
+                    };
+                    let mut seat = PacedSeat::new(AdvancedAi::new(), Some(pace.clone()));
+                    seat.warm_up(&g, 1, &pace);
+                    !seat.warm.is_empty()
+                })
+                .count()
+        };
+        // 0.0235 against 0.0044 a turn; none before turn 31.
+        assert!((70..=120).contains(&warmed(false, 100)));
+        assert!((8..=30).contains(&warmed(true, 100)));
+        assert_eq!(warmed(true, 30), 0);
     }
 
     #[test]

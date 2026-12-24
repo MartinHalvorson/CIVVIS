@@ -37,6 +37,8 @@ impl EmbarkUnitMeta {
     const OLIGARCHY_APPLIES: u8 = 1 << 2;
     const RELIGIOUS_EXEMPT: u8 = 1 << 3;
     const MONGOLIAN_CAVALRY: u8 = 1 << 4;
+    /// `SAMURAI_NO_REDUCTION_DAMAGE`: wounds take nothing off its strength.
+    const NO_WOUNDED_PENALTY: u8 = 1 << 5;
 }
 
 type CivCombatSpecial = (Box<str>, u8, f64);
@@ -121,7 +123,7 @@ impl EmbarkUnitTables {
             }
             if matches!(
                 spec.promotion_class.as_str(),
-                "melee" | "anti_cavalry" | "naval_melee"
+                "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
             ) {
                 flags |= EmbarkUnitMeta::OLIGARCHY_APPLIES;
             }
@@ -134,6 +136,14 @@ impl EmbarkUnitTables {
             ) || name == keshig
             {
                 flags |= EmbarkUnitMeta::MONGOLIAN_CAVALRY;
+            }
+            if spec
+                .effects
+                .get_name(names.no_wounded_penalty)
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                flags |= EmbarkUnitMeta::NO_WOUNDED_PENALTY;
             }
             let slot = unit_meta.len() as u16;
             unit_slot[name.id() as usize] = slot;
@@ -610,7 +620,7 @@ impl Game {
     pub(super) fn city_state_envoy_strength(&self, minor: usize) -> f64 {
         self.players
             .get(minor)
-            .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+            .filter(|state| state.alive && state.is_city_state())
             .and_then(|_| self.suzerain_of(minor))
             .map(|suzerain| self.envoys_at(suzerain, minor) as f64)
             .unwrap_or(0.0)
@@ -752,7 +762,7 @@ impl Game {
         let minor_suzerain = city_state_origin.and_then(|minor| {
             self.players
                 .get(minor)
-                .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .filter(|state| state.alive && state.is_city_state())
                 .and_then(|_| self.suzerain_of(minor))
         });
         let city_state_patron = if u.levied_from.is_some() {
@@ -805,9 +815,6 @@ impl Game {
                     total
                 });
             }
-        }
-        if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
-            bonus += self.envoys_at(suzerain, minor) as f64;
         }
         bonus
     }
@@ -1079,6 +1086,7 @@ impl Game {
     fn wounded_combat_recovery_bonus(
         &self,
         u: &Unit,
+        meta: EmbarkUnitMeta,
         owner: &Player,
         tables: &EmbarkUnitTables,
         names: &EmbarkationNames,
@@ -1087,13 +1095,14 @@ impl Game {
         no_attached: bool,
     ) -> f64 {
         let mut bonus = 0.0;
-        let wounded_penalty = (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round();
-        if !u.promotions.is_empty()
-            && EmbarkUnitTables::promo_sum(
-                &tables.promo_no_wounded_penalty,
-                tables.promo_no_wounded_mask,
-                &u.promotions,
-            ) > 0.0
+        let wounded_penalty = super::wounded_penalty(u.hp);
+        if (meta.flags & EmbarkUnitMeta::NO_WOUNDED_PENALTY) != 0
+            || (!u.promotions.is_empty()
+                && EmbarkUnitTables::promo_sum(
+                    &tables.promo_no_wounded_penalty,
+                    tables.promo_no_wounded_mask,
+                    &u.promotions,
+                ) > 0.0)
         {
             bonus += wounded_penalty;
         }
@@ -1107,7 +1116,8 @@ impl Game {
             } else {
                 self.policy_effect(u.owner, names.wounded_penalty_reduction_pct)
             };
-            bonus += wounded_penalty * reduction / 100.0;
+            // No recovery gives back more than the wounds took.
+            bonus = (bonus + wounded_penalty * reduction / 100.0).min(wounded_penalty);
         }
         bonus
     }
@@ -1154,6 +1164,8 @@ impl Game {
             } else {
                 0.0
             }
+            + self.oligarchic_legacy_strength(u)
+            + self.fascist_legacy_strength(u.owner)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {
@@ -1225,7 +1237,7 @@ impl Game {
         // civilization lookup while preserving custom modifier-granted abilities.
         let mut checked_taxis = false;
         let mut checked_tlatoani = false;
-        if !owner.is_minor && !owner.is_barbarian {
+        if owner.is_major() {
             let civ_bytes = owner.civ.as_bytes();
             let (flags, cs) = if civ_bytes
                 .first()
@@ -1283,6 +1295,7 @@ impl Game {
         if owner_is_minor || u.levied_from.is_some() {
             s += self.minor_or_levied_combat_strength_bonus(u, owner, tables);
         }
+        s += self.leader_unit_strength(u) + self.commander_strength(u) + self.ability_strength(u);
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
@@ -1298,6 +1311,7 @@ impl Game {
         if u.hp < 100 || tracing_policies {
             s += self.wounded_combat_recovery_bonus(
                 u,
+                meta,
                 owner,
                 tables,
                 names,

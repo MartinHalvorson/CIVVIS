@@ -114,7 +114,7 @@ fn standing_consumes_only_the_scripted_roll_and_pressing_keeps_the_damage_rolls(
     for seed in 0..128 {
         sim.reset(&state, seed);
         control.reset(&state, seed);
-        let stands = (control.roll(0) - 0.8) / 0.4 >= weights.enemy_aggression;
+        let stands = control.chance(0) >= weights.enemy_aggression;
         if !stands {
             control.side_turn(THEIRS);
             acted += 1;

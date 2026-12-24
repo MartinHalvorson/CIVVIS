@@ -1129,13 +1129,7 @@ impl AdvancedAi {
         if our_cities.is_empty() {
             return None;
         }
-        let at_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if at_war {
             return None;
         }
@@ -1148,8 +1142,7 @@ impl AdvancedAi {
             }
             let player = &g.players[owner];
             if !player.alive
-                || player.is_barbarian
-                || player.is_minor
+                || !player.is_major()
                 || g.same_team(pid, owner)
                 || !g.has_met(pid, owner)
             {
@@ -1540,7 +1533,7 @@ impl AdvancedAi {
             let Some(city) = g.cities.get(&cid) else {
                 continue;
             };
-            let state = if self.siege_train {
+            let state = if self.siege_train_on() {
                 match self.sieges.get(&cid).map(|siege| siege.stage) {
                     Some(SiegeStage::Stage) => RowState::Staging,
                     Some(SiegeStage::Invest) => RowState::Investing,
@@ -2750,7 +2743,7 @@ impl AdvancedAi {
         };
         let owner = g.cities.get(&cid)?.owner;
         let rival = g.players.get(owner)?;
-        if rival.is_minor || rival.is_barbarian || !g.is_at_war(pid, owner) {
+        if !rival.is_major() || !g.is_at_war(pid, owner) {
             return None;
         }
         if let Some(index) = forces
@@ -2789,11 +2782,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.has_met(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.has_met(pid, player.id)
             })
             .max_by(|a, b| {
                 g.military_power(a.id)
@@ -3223,7 +3212,7 @@ impl AdvancedAi {
                     }
                     Some(ObjectiveKind::Siege) => {
                         let stage = match force.objective_key {
-                            ObjectiveKey::Siege(cid) if self.siege_train => {
+                            ObjectiveKey::Siege(cid) if self.siege_train_on() => {
                                 self.sieges.get(&cid).map(|siege| siege.stage)
                             }
                             _ => None,

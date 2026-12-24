@@ -75,6 +75,12 @@ CHROME_CANDIDATES = [
 
 
 def find_chrome() -> str:
+    """The browser the checks run in: `CIVVIS_TEST_CHROME` where it is set.
+    On a Mac that plays the live game it has to be Chrome for Testing: the
+    mirror's follower talks to the newest "Google Chrome", and sent the page
+    of a check that had started one to the live game's address."""
+    if os.environ.get("CIVVIS_TEST_CHROME"):
+        return os.environ["CIVVIS_TEST_CHROME"]
     for candidate in CHROME_CANDIDATES:
         if candidate and pathlib.Path(candidate).exists():
             return candidate
@@ -1295,8 +1301,9 @@ def read_js_literal(text: str, at: int) -> tuple:
 def shim_constants(shim: str, name: str) -> list:
     """Every value `shim` declares `const name` to be: one, in a shim that
     states it once. The declaration is read as JavaScript (`read_js_literal`),
-    which is what it is once the publish has printed the file again."""
-    return [read_js_literal(shim, match.end())[0] for match in re.finditer(rf"\bconst {name}\s*=\s*", shim)]
+    which is what it is once the publish has printed the file again — including
+    when `--minify-syntax` joins consecutive `const` bindings with commas."""
+    return [read_js_literal(shim, match.end())[0] for match in re.finditer(rf"(?:\bconst\s+|,\s*){name}\s*=\s*", shim)]
 
 
 # The bank's brotli copies, read where they were written: Python reads no
@@ -1333,8 +1340,11 @@ def rest_problem(folder: pathlib.Path, pages: list) -> str | None:
                 whole = json.loads((page.parent / rest).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 return f"{name} asks for {rest}, and it is not there or cannot be read"
-            if not isinstance(whole, dict) or not whole.get("tables"):
-                return f"{name} asks for {rest}, and it holds no tables"
+            if rest == "tables.json":
+                if not isinstance(whole, dict) or not whole.get("tables"):
+                    return f"{name} asks for {rest}, and it holds no tables"
+            elif not isinstance(whole, (dict, list)) or not whole:
+                return f"{name} asks for {rest}, and it is empty"
     return None
 
 

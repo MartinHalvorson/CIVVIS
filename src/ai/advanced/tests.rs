@@ -2904,7 +2904,7 @@ fn every_victory_condition_can_be_forced_for_every_major() {
         for pid in g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
         {
             let ai = &mut ais[pid];
@@ -3294,7 +3294,7 @@ fn campaign_masks_allied_rivals_and_their_suzerained_city_states() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[1].envoys = vec![(minor, 3)];
@@ -5429,6 +5429,10 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
     game.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Project {
         project: crate::name!("lagrange_laser_station"),
     }];
+    // `Project_ResourceCosts`: 30 for each station a pad starts.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 60.0);
 
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.science_production(&mut game, 0);
@@ -5909,19 +5913,13 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("fixture needs a city-state");
     let rival = game
         .players
         .iter()
-        .find(|player| {
-            player.id != 0
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-        })
+        .find(|player| player.id != 0 && player.alive && player.is_major())
         .map(|player| player.id)
         .expect("fixture needs another major");
     let plan = StrategicPlan {
@@ -8323,7 +8321,7 @@ fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
     let valletta = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[valletta].civ = "Valletta".to_string();
@@ -10679,7 +10677,7 @@ fn an_active_major_war_stays_ahead_of_its_suzerained_city_state() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     game.at_war.insert((0, 1));
@@ -11235,7 +11233,7 @@ fn disposition_search_liberates_for_diplomacy_but_keeps_a_developed_conquest_pri
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -11354,7 +11352,7 @@ fn occupation_reserves_a_reachable_garrison_during_war() {
     let city = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .and_then(|minor| game.player_city_ids(minor.id).first().copied())
         .unwrap();
     {
@@ -15640,6 +15638,8 @@ fn a_due_wonder_engineer_starts_the_cheapest_wonder_for_its_charges() {
         })
         .expect("a flat owned tile");
     game.map.tiles.get_mut(&bank).unwrap().river_edges[0] = true;
+    // Bi Sheng, first in the queue, brings Printing's Eureka and no Wonder.
+    game.retired_great_people.insert("bi_sheng".into());
     let (_, imhotep) = game.current_great_person("engineer").unwrap();
     assert!(
         imhotep.effects.contains_key("wonder_production"),
@@ -15809,7 +15809,7 @@ fn settler_walk_census() {
         let mut ais: Vec<AdvancedAi> = (0..game.players.len())
             .map(|pid| {
                 let mut ai = AdvancedAi::new();
-                if !game.players[pid].is_minor && !game.players[pid].is_barbarian {
+                if game.players[pid].is_major() {
                     ai.enable_engine_repairs();
                     for tag in &opt_ins {
                         let enable = GENES
@@ -15826,7 +15826,7 @@ fn settler_walk_census() {
         let mut known_cities: BTreeSet<u32> = game.cities.keys().copied().collect();
         while game.winner.is_none() && game.turn <= game.max_turns {
             let pid = game.current;
-            let major = !game.players[pid].is_minor && !game.players[pid].is_barbarian;
+            let major = game.players[pid].is_major();
             let mut pre: BTreeMap<u32, f64> = BTreeMap::new();
             if major {
                 for uid in game.player_unit_ids(pid) {
@@ -18605,6 +18605,9 @@ fn a_neighbour_twelve_tiles_east(met: bool) -> Game {
 #[test]
 fn a_host_priced_route_option_is_what_the_trader_chooser_prices() {
     let mut game = Game::new_full(2, 18, 10, 79_002, 200, 0, false);
+    // Two civilizations whose own traits leave a route alone.
+    game.players[0].civ = "Rome".into();
+    game.players[1].civ = "Greece".into();
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -20298,7 +20301,7 @@ fn envoy_dividend_board(city_count: usize) -> (Game, Vec<usize>) {
     let states: Vec<_> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     for (minor, name) in states.iter().zip(["Hattusa", "Geneva", "Zanzibar"]) {
@@ -21941,8 +21944,9 @@ fn production_and_opt_in_rows_are_real() {
 }
 
 /// `gene_screen --rivals oldguard`'s chair is the frozen anchor with the
-/// current controller's unit handling, and only that: the anchor keeps every
-/// one of those switches off, and the chair plans as the anchor does.
+/// current controller's unit handling and the live field's first pantheon,
+/// and only that: the anchor keeps every one of those switches off, and the
+/// chair plans as the anchor does.
 #[test]
 fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
     let anchor = AdvancedAi::legacy();
@@ -21984,6 +21988,16 @@ fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
         assert!(chair_on, "the oldguard chair carries {name}");
         assert!(current_on, "{name} is what a current controller carries");
     }
+    assert!(!anchor.expansion_pantheon && !anchor.base.expansion_pantheon);
+    assert!(
+        chair.expansion_pantheon && chair.base.expansion_pantheon,
+        "a live rival takes Religious Settlements first"
+    );
+    assert!(!anchor.base.fertility_rites_last && !current.base.fertility_rites_last);
+    assert!(
+        chair.base.fertility_rites_last,
+        "a live rival leaves Fertility Rites to us"
+    );
     // Everything it plans stays the anchor's.
     assert_eq!(chair.victory_target(), anchor.victory_target());
     assert_eq!(chair.plan_city_target, anchor.plan_city_target);

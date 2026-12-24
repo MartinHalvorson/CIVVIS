@@ -161,23 +161,13 @@ impl AdvancedAi {
         if left > g.standard_duration(TALLY_SPRINT_STANDARD_TURNS) + 1 {
             return None;
         }
-        let rival = g.players.iter().find(|other| {
-            other.id != pid && other.alive && !other.is_minor && !other.is_barbarian
-        })?;
+        let rival = g
+            .players
+            .iter()
+            .find(|other| other.id != pid && other.alive && other.is_major())?;
         let own = *g.observed_score.get(&pid)?;
         let other = *g.observed_score.get(&rival.id)?;
         (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
-    }
-
-    /// Whether a major is at war with `pid`.
-    fn score_sprint_at_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        })
     }
 
     /// Production a turn in `cid`, never zero.
@@ -406,7 +396,7 @@ impl AdvancedAi {
         if left == 0 {
             return;
         }
-        let at_war = Self::score_sprint_at_war(g, pid);
+        let at_war = g.at_war_with_a_major(pid);
         let mut cities = g.player_city_ids(pid);
         let mut reserved_wonders = BTreeSet::new();
         if native.is_some() {

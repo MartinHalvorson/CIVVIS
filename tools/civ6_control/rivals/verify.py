@@ -112,7 +112,7 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
     lua_log = logs / "Lua.log"
     if lua_log.is_file():
         for line in _read(lua_log).splitlines():
-            if any(f"{name} could not plan" in line for name in ("CIVVIS AI fix", "CIVVIS Rivals")) or (
+            if any(f"{name} could not" in line for name in ("CIVVIS AI fix", "CIVVIS Rivals")) or (
                     "Runtime Error" in line and ("CivvisRivals.lua" in line or "CivvisReport.lua" in line)):
                 raise ValueError(f"AI fix error in Lua.log: {line}")
     native = _native_seats(logs)
@@ -171,6 +171,12 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
     missing = native - firaxis - {seat for seat, _ in following}
     if missing:
         raise ValueError(f"No AI fix strategy yet for computer seats {sorted(missing)}. Play another turn.")
+    # The leaders' votes load only when every computer opponent is CIVVIS.
+    votes = "UpdateDatabase - Loading CivvisVotes.sql".casefold() in applied.casefold()
+    if votes and firaxis:
+        raise ValueError("CivvisVotes.sql also changed the votes of original Firaxis opponents")
+    if not votes and not firaxis:
+        raise ValueError("Modding.log has no CivvisVotes.sql in this session")
     result = {"native_seats": sorted(native), "native_following": sorted(following)}
     if firaxis:
         result["firaxis_seats"] = sorted(firaxis)
@@ -239,7 +245,7 @@ def subscription(logs: Path, item: str | None = None, *, expect_ai: str = "civvi
 
 
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
-           expect_ai: str = "civvis") -> dict:
+           expect_ai: str = "civvis", play: bool = False, after: Path | None = None) -> dict:
     if not logs and expect_ai != "civvis":
         raise ValueError("An AI selection requires a fresh game log")
     payload = files()
@@ -256,4 +262,7 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
         result.update(_check_cache(cache, payload))
     if logs:
         result.update(_check_logs(logs, expect_ai=expect_ai))
+    if play:
+        from .play import play as play_build
+        result["played"] = play_build(content, before=after)
     return result

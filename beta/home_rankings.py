@@ -69,6 +69,7 @@ it has. So does a clone that has never fetched the `ledger` branch.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -77,6 +78,7 @@ import re
 import subprocess
 import sys
 
+import page_slot
 import performance_page
 
 #: How many civs the table shows: the ones that have won, best win rate first.
@@ -127,9 +129,7 @@ MARGIN_Z = 1.96
 
 CIV6_RUNGS = ["settler", "chieftain", "warlord", "prince", "king", "emperor", "immortal", "deity"]
 
-SLOT = re.compile(
-    r'(<script type="application/json" id="rankings-data">)(.*?)(</script>)', re.S
-)
+SLOT = page_slot.named("rankings-data")
 
 
 def roster(source: pathlib.Path) -> dict[str, dict[str, str]]:
@@ -333,6 +333,9 @@ def civ_ranking(
     *,
     modded_tags: frozenset[str] = frozenset(),
     tables: dict[str, str | None] | None = None,
+    aims: dict[str, str | None] | None = None,
+    by_cohort: dict | None = None,
+    limit: int | None = TOP_CIVS,
 ) -> dict | None:
     """Wins and losses per civ over the recorded games, best win rate first.
 
@@ -344,10 +347,11 @@ def civ_ranking(
     has no result. Ties in win rate go to the civ with more wins, which is the
     same rate over more games.
 
-    With `tables`, each run's victories (`research_page.rate_table`) under its
-    tag, a civ has its `par`, the win rate of the games its own were begun
+    With `tables` and `aims`, each run's victories (`research_page.rate_table`)
+    and the one it aimed for (`research_page.aimed`) under its tag, a civ has its `par`, the win rate of the games its own were begun
     among (`research_page.cohort`), and the ranking its `spread`: whether the
-    civs differ by more than luck.
+    civs differ by more than luck. `by_cohort` is then given every civ's games
+    and wins in each cohort, by its name.
     """
     games: dict[str, list[dict]] = {}
     for row in rows:
@@ -388,8 +392,8 @@ def civ_ranking(
         total["wins" if outcome == "win" else "losses"] += 1
         civ = next((row["civ"] for row in runs if row.get("civ")), None)
         if tables is not None:
-            table = next((tables[row["tag"]] for row in runs if tables.get(row.get("tag"))), None)
-            among = research_page.cohort(table, began(key, runs))
+            table, aim = (next((found[row["tag"]] for row in runs if found.get(row.get("tag"))), None) for found in (tables, aims or {}))
+            among = research_page.cohort(table, began(key, runs), aim)
             for tallies in (held, owns.setdefault(civ, {})) if civ else (held,):
                 tally = tallies.setdefault(among, [0, 0])
                 tally[0] += 1
@@ -429,8 +433,11 @@ def civ_ranking(
             own = owns[civ]
             expected = sum(n * held[among][1] / held[among][0] for among, (n, _) in own.items())
             ranked[-1]["par"] = round(expected / sum(n for n, _ in own.values()), 4)
-    ranked.sort(key=lambda row: (-row["wins"] / (row["wins"] + row["losses"]), -row["wins"], row["name"]))
+    ranked.sort(key=lambda row: (row["wins"] + row["losses"] < 10, -row["wins"] / (row["wins"] + row["losses"]), -row["wins"], row["name"]))
+    if by_cohort is not None:
+        by_cohort.update({civ_name(civ, names): own for civ, own in owns.items()})
     winners = [row for row in ranked if row["wins"]]
+    listed = winners if limit is None else winners[:limit]
     return {
         "level": civ6_level,
         "since": since,
@@ -441,7 +448,7 @@ def civ_ranking(
         "played": len(ranked),
         "winners": len(winners),
         "through": through or None,
-        "rows": winners[:TOP_CIVS],
+        "rows": listed,
         **({"spread": research_page.spread({civ_name(civ, names): own for civ, own in owns.items()}, held)} if tables is not None else {}),
     }
 
@@ -542,8 +549,10 @@ def _modded_run_tags(source: pathlib.Path, tags: list[str]) -> frozenset[str]:
     return frozenset(t for t in wanted if checked.get(t))
 
 
-def civs(source: pathlib.Path) -> dict | None:
+def civs(source: pathlib.Path, by_cohort: dict | None = None) -> dict | None:
     """The civ table, or `None` when there is no record to draw it from.
+    `by_cohort` is given each civ's games and wins in each cohort, the civs
+    with no win among them, which the table leaves out.
 
     The other ranking reads files of the revision being published, which
     CI has already held to their shape. This one reads a branch every
@@ -569,8 +578,8 @@ def civs(source: pathlib.Path) -> dict | None:
         modded_tags = _modded_run_tags(source, candidate_tags)
         import research_page  # it reads this module
 
-        tables = research_page.summaries(source, candidate_tags, research_page.rate_table)
-        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables)
+        tables, aims = (research_page.summaries(source, candidate_tags, read) for read in (research_page.rate_table, research_page.aimed))
+        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables, aims=aims, by_cohort=by_cohort, limit=None)
     except Exception as error:  # noqa: BLE001 - see above
         print(f"home_rankings: the ledger's results could not be ranked ({error!r}); no civ table", file=sys.stderr)
         return None
@@ -767,9 +776,7 @@ def for_page(page: str, data: dict) -> dict:
 
 
 #: The home page's own slot: the videos of its six that follow a record.
-VIDEOS_SLOT = re.compile(
-    r'(<script type="application/json" id="home-videos">)(.*?)(</script>)', re.S
-)
+VIDEOS_SLOT = page_slot.named("home-videos")
 
 
 def videos(source: pathlib.Path) -> dict | None:
@@ -800,9 +807,29 @@ def videos(source: pathlib.Path) -> dict | None:
 
 
 #: The home page's slot for the Firaxis Civ 6 AI benchmark, over its videos.
-BENCHMARK_SLOT = re.compile(
-    r'(<script type="application/json" id="home-benchmark">)(.*?)(</script>)', re.S
-)
+BENCHMARK_SLOT = page_slot.named("home-benchmark")
+
+
+def _fill_cache_key(source: pathlib.Path, name: str) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    parts = [str(source.resolve())]
+    try:
+        rev = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--verify", RESULTS_REF.split(":", 1)[0]],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        parts.append(rev.stdout.strip() if rev.returncode == 0 else "no-ledger")
+    except (OSError, subprocess.TimeoutExpired):
+        parts.append("no-ledger")
+    for rel in (pathlib.Path("data/tournaments.json"), pathlib.Path("data/strategy_elo.json"), VOID_GAMES):
+        p = source / rel
+        if p.is_file():
+            st = p.stat()
+            parts.append(f"{rel}:{st.st_size}:{st.st_mtime_ns}")
+    digest = hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"{name}_{digest}.json"
 
 
 def benchmark(source: pathlib.Path) -> dict | None:
@@ -813,20 +840,31 @@ def benchmark(source: pathlib.Path) -> dict | None:
     with it the levels' names (`rungs`: `8` is Deity), which that page has
     from its level picker and this one has nowhere else. `None` when the
     run ledger or the tournaments cannot be read."""
+    cache_path = _fill_cache_key(source, "home_benchmark")
+    if cache_path and cache_path.is_file():
+        try:
+            return json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
     # Read here and not at the top of the file: that module reads this one.
     import research_page
 
     rates = research_page.tournament_rates(source, results(source))
-    if not rates:
-        return None
-    return {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}}
+    out = {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}} if rates else None
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+    return out
 
 
 #: Tournaments' slot for our win rate against each AI mod, under the
 #: Firaxis benchmark.
-MOD_BENCHMARK_SLOT = re.compile(
-    r'(<script type="application/json" id="mod-benchmark">)(.*?)(</script>)', re.S
-)
+MOD_BENCHMARK_SLOT = page_slot.named("mod-benchmark")
 
 
 def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict | None:
@@ -874,12 +912,8 @@ def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict 
     }
 
 
-def fill(page: str, data: dict | None, slot: re.Pattern[str] = SLOT) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = slot.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
@@ -904,19 +938,19 @@ def main(argv: list[str]) -> int:
     # The home page's fastest game, on the page that has its slot.
     if VIDEOS_SLOT.search(text):
         records = videos(source)
-        text = fill(text, records, VIDEOS_SLOT)
+        text = page_slot.fill(VIDEOS_SLOT, text, records)
         shown.append("the fastest game's video" if records else "no video")
     # The home page's Firaxis Civ 6 AI benchmark, on the page that has its
     # slot.
     if BENCHMARK_SLOT.search(text):
         rates = benchmark(source)
-        text = fill(text, rates, BENCHMARK_SLOT)
+        text = page_slot.fill(BENCHMARK_SLOT, text, rates)
         shown.append("the Firaxis AI benchmark" if rates else "no Firaxis AI benchmark")
     # Under it on Tournaments, our win rate against each AI mod, on the page
     # that has its slot.
     if MOD_BENCHMARK_SLOT.search(text):
         mods = mod_benchmark(source)
-        text = fill(text, mods, MOD_BENCHMARK_SLOT)
+        text = page_slot.fill(MOD_BENCHMARK_SLOT, text, mods)
         shown.append("the AI mods' win rates" if mods else "no AI mod win rates")
     if not shown:
         # A page with none of the slots: nothing to fill.

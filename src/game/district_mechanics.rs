@@ -1068,7 +1068,7 @@ fn district_completion_applies_government_envoy_and_culture_bomb_effects() {
 }
 
 #[test]
-fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
+fn a_gallic_campus_claims_no_land() {
     let mut game = Game::new_full(1, 20, 14, 5154, 100, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -1115,8 +1115,9 @@ fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
             pos: site,
         },
     ));
-    assert_eq!(game.map.tiles[&claim].owner_city, Some(city));
-    assert!(game.cities[&city].owned_tiles.contains(&claim));
+    // `GAUL_MINE_CULTURE_BOMB` is for Mines alone.
+    assert_eq!(game.map.tiles[&claim].owner_city, None);
+    assert!(!game.cities[&city].owned_tiles.contains(&claim));
 }
 
 #[test]
@@ -1656,8 +1657,7 @@ fn alerted_naval_barbarian_camps_reconnoiter_and_produce_ships() {
     let target = game.units[&settler].pos;
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
-    game.barb_alerted_until
-        .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(camp);
     game.barb_camps.insert(camp, game.turn);
 
     let naval_before = game
@@ -1712,6 +1712,8 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
     game.relocate(scout, report_position);
     game.barbarian_scout_phase(barbarian);
     assert_eq!(game.barb_camp_targets.get(&home), Some(&city_position));
+    game.barb_boldness.insert(home, 10);
+    game.advance_barbarian_raids();
     assert!(game.barb_alerted_until[&home] > game.turn);
     assert!(game.barb_camps[&home] <= game.turn + 1);
 }
@@ -1871,6 +1873,8 @@ fn a_barbarian_scout_reports_the_settler_it_sees_with_no_city_anywhere() {
     game.relocate(scout, doorstep);
     game.barbarian_scout_phase(barbarian);
     assert_eq!(game.barb_camp_targets.get(&home), Some(&road));
+    game.barb_boldness.insert(home, 10);
+    game.advance_barbarian_raids();
     assert!(game.barb_alerted_until[&home] > game.turn);
     let _ = settler;
 }
@@ -1975,8 +1979,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         game.remove_unit(scout);
     }
     game.barb_camp_targets.insert(home, target);
-    game.barb_alerted_until
-        .insert(home, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(home);
     game.barb_camps.insert(home, game.turn);
 
     let wanted = game.barbarian_raid_force_size();
@@ -2013,9 +2016,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(restored.barb_raider_homes, game.barb_raider_homes);
 
-    let alert_end = game.barb_alerted_until[&home];
-    game.turn = alert_end;
-    game.barbarian_phase();
+    for _ in 0..40 {
+        game.turn += 1;
+        // The camp's new Scout has nothing to report in this test.
+        game.barb_scout_homes.clear();
+        game.barbarian_phase();
+        if !game.barb_alerted_until.contains_key(&home) {
+            break;
+        }
+    }
     assert!(!game.barb_alerted_until.contains_key(&home));
     assert!(
         !game.barb_camp_targets.contains_key(&home),
@@ -3598,7 +3607,7 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
         .insert(crate::name!("civil_service"));
     routed.record_contact(0, 1);
     routed
-        .do_propose_deal(0, 1, 0.0, 0.0, false, true, false, Some("economic"))
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, true, false, Some("economic"))
         .unwrap();
     let renewal = routed.pending_deals.last().unwrap().id;
     routed.do_accept_deal(1, renewal).unwrap();
@@ -4172,14 +4181,29 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     let target = game.spawn_test_unit("warrior", 0, target_position_2);
     let mut baseline = game.clone();
     baseline.active_emergencies.clear();
-    assert_eq!(
-        game.unit_base_max_moves(member),
-        baseline.unit_base_max_moves(member) + 1.0
-    );
-    assert_eq!(
-        game.matchup_bonus(member, &game.units[&target], true),
-        baseline.matchup_bonus(member, &baseline.units[&target], true) + 2.0
-    );
+    // `EmergencyBuffs` has one row for `EMERGENCY_CAPTURE_CITY_STATE`,
+    // `EMERGENCY_PREVENT_FREE_CITY_BUFF` (the Loyalty above). The Movement and
+    // Combat Strength rows are `EMERGENCY_MILITARY`'s:
+    // `MILITARY_EMERGENCY_MEMBER_MOVEMENT_BUFF` 1 and
+    // `..._MEMBER_COMBAT_STRENGTH_ATTACK`/`_DEFEND` -2.
+    assert_eq!(game.active_emergencies[0].kind, "city_state");
+    let mut military = game.clone();
+    military.active_emergencies[0].kind = "military".to_string();
+    for (game, movement, strength) in [(&game, 0.0, 0.0), (&military, 1.0, -2.0)] {
+        assert_eq!(
+            game.unit_base_max_moves(member),
+            baseline.unit_base_max_moves(member) + movement
+        );
+        // The Emergency takes its 2 off the target; the member's own is unmoved.
+        assert_eq!(
+            game.matchup_bonus(member, &game.units[&target], true),
+            baseline.matchup_bonus(member, &baseline.units[&target], true)
+        );
+        assert_eq!(
+            game.matchup_bonus(target, &game.units[&member], false),
+            baseline.matchup_bonus(target, &baseline.units[&member], false) + strength
+        );
+    }
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(restored.active_emergencies, game.active_emergencies);
@@ -4286,6 +4310,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         from: 0,
         to: 1,
         give_gold: 50.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,
@@ -4331,13 +4356,14 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
     });
 
     assert!(game
-        .do_propose_deal(0, 1, 0.0, 0.0, false, false, true, None)
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, false, true, None)
         .is_err());
     game.pending_deals.push(DiplomaticDeal {
         id: 902,
         from: 0,
         to: 1,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,

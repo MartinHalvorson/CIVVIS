@@ -114,10 +114,10 @@ function fullTileIndex(tiles) {
 }
 
 // The same tiles by row and column. A tile outside the world's own rows and
-// columns, or a sheet that folds, has no cell: those are looked up by key.
+// columns has no cell: those are looked up by key.
 function tilesByCell() {
   const tiles = indexedTiles, map = state?.map, grid = {tiles, map, width: map?.width, height: map?.height, cells: null};
-  if (!tiles || !map || MOBIUS_H || !(grid.width > 0 && grid.height > 0)) return grid;
+  if (!tiles || !map || !(grid.width > 0 && grid.height > 0)) return grid;
   const cells = new Array(grid.width * grid.height).fill(undefined);
   for (const tile of tiles) {
     const row = tile.pos[1], col = tile.pos[0] + Math.floor(row / 2);
@@ -1115,13 +1115,20 @@ uniform float uMarksOn;
 uniform float uMarkTexels;
 uniform float uMarkSlot;
 uniform float uMarkInradius;
+uniform float uSheet;
+uniform float uBehind;
 out vec3 vPosition;
 flat out vec3 vGround;
 out vec2 vMarkUv;
 flat out vec3 vMarkSlot;
 flat out vec4 vLens;
-// Canvas screen axes in sphere units: x right, y down.
-vec2 screenOf(vec3 p) { return vec2(dot(p, uRight), -dot(p, uUp)); }
+// Canvas screen axes in sphere units: x right, y down. On a chart the angle
+// from the middle of the sheet is laid down as a length, as planetProject does.
+vec2 screenOf(vec3 p) {
+  vec2 at = vec2(dot(p, uRight), -dot(p, uUp));
+  float away = length(at);
+  return uSheet > .5 && away > 1e-5 ? at * (atan(away, dot(p, uOut)) / away) : at;
+}
 void main() {
   vec3 corners[6] = vec3[6](iC0, iC1, iC2, iC3, iC4, iC5);
   int side = int(aTemplate.x + .5);
@@ -1134,7 +1141,7 @@ void main() {
   vLens = vec4(floor(vec3(iMark.z / 65536., mod(iMark.z, 65536.) / 256., mod(iMark.z, 256.))) / 255., iMark.w);
   float facing = dot(iCenter, uOut);
   // planetCells drops a cell whose centre has turned this far away.
-  if (iGround.a < -.5 || facing <= -.03) {
+  if (iGround.a < -.5 || facing <= uBehind) {
     vPosition = p;
     gl_Position = vec4(0., 0., 2., 1.);
     return;
@@ -1143,7 +1150,7 @@ void main() {
   vec2 centre = screenOf(iCenter);
   // A corner behind the horizon is pushed out to the limb, as
   // planetCellGeometry pushes it, and sampled there.
-  if (which != 0 && dot(p, uOut) < 0.) {
+  if (uSheet < .5 && which != 0 && dot(p, uOut) < 0.) {
     here /= max(length(here), 1e-9);
     p = uRight * here.x - uUp * here.y;
   }
@@ -1164,14 +1171,14 @@ void main() {
   // This vertex's offset from the cell centre in Canvas pixels, y down.
   vec2 offset = (pixel - centrePixel) * vec2(1., -1.) * (uRadiusCss / uRadius);
   gl_Position = vec4(pixel / uViewport * 2. - 1., -facing * .999, 1.);
-  vGround = iGround.rgb * (iGround.a > .5 ? .70 + .34 * max(0., facing) : .30);
+  vGround = iGround.rgb * (iGround.a > .5 ? (uSheet > .5 ? 1. : .70 + .34 * max(0., facing)) : .30);
   if (uMarksOn < .5 || iMark.x < 0.) return;
   // planetCellInradius over the projected face, corners behind the horizon
   // pushed out to the limb as planetCellGeometry pushes them.
   vec2 ring[6];
   for (int k = 0; k < 6; k++) {
     vec2 q = screenOf(corners[k]);
-    if (dot(corners[k], uOut) < 0.) q /= max(length(q), 1e-9);
+    if (uSheet < .5 && dot(corners[k], uOut) < 0.) q /= max(length(q), 1e-9);
     ring[k] = q;
   }
   float inradius = 1e9;
@@ -1202,6 +1209,7 @@ in vec2 vMarkUv;
 flat in vec3 vMarkSlot;
 flat in vec4 vLens;
 uniform vec3 uOut;
+uniform float uSheet;
 uniform samplerCube uLines;
 uniform sampler2D uMarks;
 uniform float uMarkSlot;
@@ -1243,7 +1251,7 @@ vec4 closeInk(vec3 n) {
 }
 void main() {
   vec3 n = normalize(vPosition);
-  if (dot(n, uOut) < -.002) discard;
+  if (uSheet < .5 && dot(n, uOut) < -.002) discard;
   vec3 colour = vGround;
   if (uInk > .5) {
     vec4 ink = uClose > .5 ? closeInk(n) : texture(uLines, equiangular(n), -1.);
@@ -1407,6 +1415,11 @@ layout(location=0) in vec2 aCorner;
 layout(location=1) in vec4 aRect;
 layout(location=2) in vec4 aUv;
 layout(location=3) in vec4 aColor;
+// The tile this is cut to, two corners each: all the same where it is not cut,
+// as they are for a batch that has none (quadVao leaves them unread).
+layout(location=4) in vec4 aCutA;
+layout(location=5) in vec4 aCutB;
+layout(location=6) in vec4 aCutC;
 uniform vec2 uViewport;
 uniform float uMapH;
 uniform float uDpr;
@@ -1415,7 +1428,15 @@ out vec4 vColor;
 out vec2 vAt;
 flat out vec4 vBox;
 flat out float vTextured;
+flat out float vCut;
+flat out vec4 vCutA;
+flat out vec4 vCutB;
+flat out vec4 vCutC;
+flat out vec2 vRound;
 void main() {
+  vRound = aUv.xy * uDpr;                                  // a solid one's: its corners, and its line's width
+  vCut = aCutA != aCutB ? 1.0 : 0.0;
+  vCutA = aCutA * uDpr; vCutB = aCutB * uDpr; vCutC = aCutC * uDpr;
   vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
   // A solid rectangle reaches a pixel further, for the edges it covers in part.
   vec2 spare = vec2(vTextured > 0.5 ? 0.0 : 1.0 / uDpr);
@@ -1435,17 +1456,40 @@ in vec4 vColor;
 in vec2 vAt;
 flat in vec4 vBox;
 flat in float vTextured;
+flat in float vCut;
+flat in vec4 vCutA;
+flat in vec4 vCutB;
+flat in vec4 vCutC;
+flat in vec2 vRound;
 out vec4 fragColor;
+// How much of this pixel a rectangle with corners of radius r is on: a health
+// bar's frame is half a pixel wide.
+float covered(vec4 box, float r) {
+  vec2 on = clamp(min(vAt + 0.5, box.zw) - max(vAt - 0.5, box.xy), 0.0, 1.0);
+  vec2 past = abs(vAt - (box.xy + box.zw) * 0.5) - (box.zw - box.xy) * 0.5 + r;
+  float corner = past.x > 0.0 && past.y > 0.0 ? clamp(0.5 + r - length(past), 0.0, 1.0) : 1.0;
+  return min(on.x * on.y, corner);
+}
+// How far inside the side from a to b this pixel is. A side of no length is a
+// corner given twice, by a tile that has five.
+float inside(vec2 a, vec2 b) {
+  vec2 side = b - a, to = vAt - a;
+  float along = length(side);
+  return along > 0.001 ? (side.x * to.y - side.y * to.x) / along : 1e6;
+}
 void main() {
   if (vTextured > 0.5) {
     fragColor = texture(uSheet, vUv) * vColor.a;
   } else {
-    // How much of this pixel the rectangle is on: a health bar's frame is
-    // half a pixel wide.
-    vec2 on = clamp(min(vAt + 0.5, vBox.zw) - max(vAt - 0.5, vBox.xy), 0.0, 1.0);
-    float a = vColor.a * on.x * on.y;
+    float a = covered(vBox, vRound.x), line = vRound.y;
+    if (line > 0.0) a -= covered(vBox + vec4(line, line, -line, -line), max(0.0, vRound.x - line));
+    a *= vColor.a;
     fragColor = vec4(vColor.rgb * a, a);
   }
+  if (vCut > 0.5)
+    fragColor *= clamp(0.5 + min(
+      min(min(inside(vCutA.xy, vCutA.zw), inside(vCutA.zw, vCutB.xy)), inside(vCutB.xy, vCutB.zw)),
+      min(min(inside(vCutB.zw, vCutC.xy), inside(vCutC.xy, vCutC.zw)), inside(vCutC.zw, vCutA.xy))), 0.0, 1.0);
 }`;
 // A trail runs from the first of these to the second (`trailRamp`'s own "66" and
 // "e6"), so which way the unit walked can be read off it. The line program is
@@ -1498,17 +1542,26 @@ flat in float vHalfW;
 flat in float vJoined;
 flat in vec2 vFade;
 out vec4 fragColor;
+// How much of a pixel this far from the middle of the line is on it. The light
+// along a wonder's outline is half a pixel wide where the globe is small.
+float covered(float away) {
+  float at = away * uDpr, half_ = vHalfW * uDpr;
+  return clamp(min(at + 0.5, half_) - max(at - 0.5, -half_), 0.0, 1.0);
+}
 void main() {
   float dx = vLocal.x - clamp(vLocal.x, 0.0, vLen);
-  float dist = length(vec2(dx, vLocal.y)) - vHalfW;
-  float aa = 0.75 / max(1.0, uDpr);
-  float cov = 1.0 - smoothstep(-aa, aa, dist);
-  // The step before this one has inked the round end they share. A trail is
-  // drawn through, so inked twice it is a bead at every turn.
-  if (vJoined > 0.5) cov *= smoothstep(-aa, aa, length(vLocal) - vHalfW);
-  if (cov <= 0.001) discard;
+  float cov = covered(length(vec2(dx, vLocal.y)));
   // As a canvas gradient does it: a straight ramp, held past its two ends.
   float fade = clamp(mix(vFade.x, vFade.y, vLocal.x / max(vLen, 1e-4)), ${TRAIL_FADE_FROM.toFixed(4)}, 1.0);
+  // The step before this one inks the round end they share. A trail is drawn
+  // through, so inked twice it is a bead at every turn. What this one adds
+  // where that end covers a pixel in part makes the two come out as one line's
+  // ink, whichever is drawn first.
+  if (vJoined > 0.5) {
+    float inked = covered(length(vLocal));
+    cov *= (1.0 - inked) / max(1e-3, 1.0 - vColor.a * fade * inked);
+  }
+  if (cov <= 0.001) discard;
   float a = vColor.a * fade * cov;
   fragColor = vec4(vColor.rgb * a, a);
 }`;
@@ -1658,16 +1711,24 @@ function planetGpuOverlayResources(gpu) {
     const cornerBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    const quadBuf = gl.createBuffer();
-    const quadVao = gl.createVertexArray();
-    gl.bindVertexArray(quadVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 48, 0); gl.vertexAttribDivisor(1, 1);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(2, 1);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(3, 1);
+    const quadBuf = gl.createBuffer(), cutBuf = gl.createBuffer();
+    const quadArray = cut => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+      const fours = (buffer, first) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        for (let i = 0; i < 3; i++) {
+          gl.enableVertexAttribArray(first + i); gl.vertexAttribPointer(first + i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(first + i, 1);
+        }
+      };
+      fours(quadBuf, 1);
+      if (cut) fours(cutBuf, 4);
+      return vao;
+    };
+    const quadVao = quadArray(false), cutVao = quadArray(true);
     const tailBuf = gl.createBuffer();
     const tailVao = gl.createVertexArray();
     gl.bindVertexArray(tailVao);
@@ -1685,10 +1746,11 @@ function planetGpuOverlayResources(gpu) {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
     gl.bindVertexArray(null);
     Object.assign(ov, {
-      state: "drawing", undrawn: ["quad", "tail", "rim"], drawn: null, quad, tail, rim, cornerBuf, quadBuf, quadVao, tailBuf, tailVao, rimVao,
+      state: "drawing", undrawn: ["quad", "tail", "rim"], drawn: null, quad, tail, rim, cornerBuf, quadBuf, quadVao, cutBuf, cutVao, tailBuf, tailVao, rimVao,
       cityTex: planetGpuOverlayMakeTexture(gl),
       unitTex: planetGpuOverlayMakeTexture(gl),
       wonderTex: planetGpuOverlayMakeTexture(gl),
+      yieldTex: planetGpuOverlayMakeTexture(gl),
       scratch: null, scratchCtx: null,
     });
     return planetGpuOverlayFirstDraws(gl, ov);
@@ -1707,8 +1769,8 @@ function planetGpuOverlayResources(gpu) {
 }
 // The early surface: null where there is to be none, and then the globe makes
 // its own as it always did. `ask` draws once both programs have linked, which
-// it finds out without waiting, and on a lean page then sees to the overlay's
-// three, a step each time it is called. A page that never shows a globe gives
+// it finds out without waiting, and then sees to the overlay's three, a step
+// each time it is called, unless the page was asked to paint (`?fx=full`). A page that never shows a globe gives
 // the surface back after `PLANET_GPU_EARLY_KEPT_MS`.
 const PLANET_GPU_EARLY_KEPT_MS = 120000;
 const PLANET_GPU_EARLY = (() => {
@@ -1727,7 +1789,7 @@ const PLANET_GPU_EARLY = (() => {
     const [ground, ocean] = [...early.links.values()].map(held => held.linked.program);
     // Until the globe takes the surface: it sees to the rest by itself.
     const waiting = () => early.links.size === 2 && !gl.isContextLost() &&
-      (!early.drawn || (!antialias && !/ready|failed/.test(early.overlay?.state)));
+      (!early.drawn || (lean !== "full" && !/ready|failed/.test(early.overlay?.state)));
     early.ask = () => {
       if (!parallel || !waiting()) return;
       if (early.drawn) { planetGpuOverlayResources(early); return; }
@@ -1868,14 +1930,16 @@ function planetCellInradiusFromCache(cell, center, camera, scale, centerX, cente
     cxA[id] = point.x; cyA[id] = point.y; czA[id] = point.z; csA[id] = stamp;
   }
   const mx = center.x, my = center.y;
-  let inradius = Infinity;
+  let least = Infinity;
   for (let i = 0; i < n; i++) {
     const idA = ids[i], idB = ids[(i + 1) % n];
     const ax = cxA[idA], ay = cyA[idA];
     const ex = cxA[idB] - ax, ey = cyA[idB] - ay;
-    const length = Math.hypot(ex, ey);
-    if (length < 1e-6) continue;
-    inradius = Math.min(inradius, Math.abs((ax - mx) * ey - (ay - my) * ex) / length);
+    const length = ex * ex + ey * ey;
+    if (length < 1e-12) continue;
+    const across = (ax - mx) * ey - (ay - my) * ex;
+    least = Math.min(least, across * across / length);
   }
+  const inradius = Math.sqrt(least);
   return Number.isFinite(inradius) ? inradius : 0;
 }

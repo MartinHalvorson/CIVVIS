@@ -51,7 +51,6 @@ author updates one, `fetch` refuses the new files until someone pins them
 from __future__ import annotations
 
 import argparse
-import hashlib
 import io
 import os
 import re
@@ -67,6 +66,7 @@ from pathlib import Path
 # Workshop download's `from civ6_control import steam_workshop` needs tools/
 # on the path, as in the sibling scripts (gamelock.py, launcher.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from civ6_control.mod_folders import content_digest, enabled_by_default  # noqa: E402
 
 #: The environment variable naming where fetched mods are kept.
 HOME_ENV = "CIVVIS_RIVAL_MODS_DIR"
@@ -239,7 +239,8 @@ def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
 
 
 def parse_opponents(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
-    """`parse_names`, which also takes our own mod: `civvis-ai-fix`.
+    """`parse_names`, which also takes our own mod: `civvis-ai-fix`, or
+    `civvis-ai-fix-trial` for this checkout's build before it is published.
 
     Operator 2026-12-22, verbatim: "Let's run single player games using the new
     mod. As in - use our typical computer control process to play as the "Human"
@@ -251,12 +252,13 @@ def parse_opponents(raw: "str | list[str] | tuple[str, ...] | None") -> list[str
         return []
     parts = raw.split(",") if isinstance(raw, str) else list(raw)
     names = {str(part).strip() for part in parts if str(part).strip()}
-    if OWN_NAME not in names:
-        return parse_names(sorted(names))
-    others = parse_names(sorted(names - {OWN_NAME}))
-    if others:
-        raise ValueError(f"{OWN_NAME} plays alone, not beside {', '.join(others)}")
-    return [OWN_NAME]
+    ours = sorted(names & {OWN_NAME, TRIAL_NAME})
+    others = parse_names(sorted(names.difference(ours)))
+    if not ours:
+        return others
+    if len(ours) + len(others) > 1:
+        raise ValueError(f"{ours[0]} plays alone, not beside {', '.join(ours[1:] + others)}")
+    return ours
 
 
 def home() -> Path:
@@ -268,20 +270,9 @@ def source_dir(name: str) -> Path:
     return home() / name
 
 
-def content_digest(root: Path) -> str:
-    """sha256 over `relative path NUL sha256(file)` lines, sorted by path."""
-    digest = hashlib.sha256()
-    paths = sorted(path.relative_to(root).as_posix()
-                   for path in root.rglob("*") if path.is_file())
-    for rel in paths:
-        file_hash = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-        digest.update(rel.encode() + b"\0" + file_hash.encode() + b"\n")
-    return digest.hexdigest()
-
-
 def problem(name: str) -> str | None:
     """Why `name` cannot be installed from this host, or None when it can."""
-    if name == OWN_NAME:
+    if name in (OWN_NAME, TRIAL_NAME):
         return None  # Steam's copy, or this checkout's build (`sync`).
     mod = REGISTRY[name]
     root = source_dir(name)
@@ -420,24 +411,6 @@ def inspect(item_id: int, *, downloader=None, details=None) -> dict:
 
 def installed_folder(name: str) -> str:
     return INSTALLED_PREFIX + re.sub(r"[^A-Za-z0-9]", "", name.title())
-
-
-_PROPERTIES = re.compile(r"<Properties>", re.I)
-_ENABLED = re.compile(r"\s*<EnabledByDefault>[^<]*</EnabledByDefault>", re.I)
-
-
-def enabled_by_default(modinfo: str) -> str:
-    """The modinfo with `<EnabledByDefault>1</EnabledByDefault>` as its first property.
-
-    Only the mod's own (first) `<Properties>` block is touched: action blocks
-    carry `<Properties>` of their own (`LoadOrder`, `Context`).
-    """
-    text = _ENABLED.sub("", modinfo, count=1)
-    match = _PROPERTIES.search(text)
-    if match is None:
-        raise ValueError("the modinfo has no <Properties> block")
-    return (text[:match.end()] + "\n\t\t<EnabledByDefault>1</EnabledByDefault>"
-            + text[match.end():])
 
 
 def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:

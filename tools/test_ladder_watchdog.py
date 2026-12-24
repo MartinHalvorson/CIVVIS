@@ -313,6 +313,48 @@ class WhenTheLoopIsAliveButNotPlaying(KeeperTestCase):
             self.assertEqual(self.stopped, [])
 
 
+class ALockedScreen(KeeperTestCase):
+    """2026-12-17 to 12-19: 16 supervisors stopped in 42 hours, and the one
+    cause, a locked screen that only a person can open, was never named."""
+
+    def keeper(self, tmp: Path, locked: bool) -> str:
+        lock = tmp / "supervisor.lock"
+        if not lock.exists():
+            self.live_lock(tmp)
+        with mock.patch.object(ladder_watchdog.macos_window, "screen_locked", lambda: locked):
+            self.assertEqual(ladder_watchdog.main([
+                "--runs", str(ledger_with(tmp, [14.3])), "--stale-hours", "3",
+                "--lock", str(lock),
+                "--state", str(tmp / "state.json"), "--log", str(tmp / "log")]), 1)
+        return (tmp / "log").read_text().splitlines()[-1]
+
+    @staticmethod
+    def told(runner) -> list:
+        return [call for call in runner.calls if call[0] == "osascript"]
+
+    def test_the_supervisor_waiting_at_it_is_not_stopped_and_the_lock_is_named(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            for _ in range(3):
+                self.assertIn("LOCKED", self.keeper(tmp, locked=True))
+            self.assertEqual(self.stopped, [])
+            self.assertEqual(len(self.told(self.runner)), 1, "one notice a cooldown, not one a tick")
+            self.assertIn("Unlock this Mac", self.told(self.runner)[0][-1])
+
+    def test_a_loop_just_freed_has_its_time_and_a_wedge_later_is_stopped(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.keeper(tmp, locked=True)
+            self.assertIn("the screen was locked until 0.0h ago", self.keeper(tmp, locked=False))
+            self.assertEqual(self.stopped, [])
+            state = json.loads((tmp / "state.json").read_text())
+            state["locked_seen_utc"] = (datetime.now(timezone.utc) - timedelta(hours=3.1)).isoformat()
+            (tmp / "state.json").write_text(json.dumps(state))
+            self.keeper(tmp, locked=False)
+            self.assertEqual(self.stopped, [os.getpid()])
+            self.assertNotIn("locked_since_utc", json.loads((tmp / "state.json").read_text()))
+
+
 class ASupervisorThatJustStarted(KeeperTestCase):
     """Live 2026-12-11: a seat back after 1379 hours, its supervisor stopped at 28 s."""
 

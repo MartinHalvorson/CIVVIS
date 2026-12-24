@@ -35,12 +35,8 @@ impl NativeLineDefender {
 }
 
 fn land_strength(unit: &UnitSpec) -> Option<f64> {
-    (unit.class == "military"
-        && unit.domain.as_deref().is_none_or(|domain| domain == "land")
-        && unit.promotion_class != "recon"
-        && !unit.siege
-        && (unit.is_melee_capable() || unit.has_ranged_attack()))
-    .then(|| unit.strength.max(unit.ranged_attack_strength()))
+    (unit.is_land_soldier() && !unit.siege)
+        .then(|| unit.strength.max(unit.ranged_attack_strength()))
 }
 
 impl AdvancedAi {
