@@ -317,7 +317,10 @@ fn formation_upgrade_applies_policy_and_resource_costs() {
     game.apply(0, &action).unwrap();
     assert_eq!(game.units[&warrior].kind, "swordsman");
     assert_eq!(game.units[&warrior].formation, 2);
-    assert_eq!(game.players[0].counters["strongest_unit_built"], 35);
+    assert_eq!(
+        game.players[0].counters["strongest_unit_built"], 52,
+        "an upgraded Army counts with its 17"
+    );
     assert!(game.players[0].gold.abs() < 1e-9);
     assert!(game.strategic_stockpile(0, crate::name!("iron")).abs() < 1e-9);
 }
