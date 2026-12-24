@@ -3847,7 +3847,12 @@ impl Game {
                 let oflags = tables.unit_flags(o.kind);
                 // Peace permits crossing, not ending on the foreign unit.
                 // Preserve the independent aircraft and religious layers.
+                // A foreign Trader is travelling its route and holds no tile:
+                // over 28 live games (December 23 and 24, 2026) our
+                // soldiers began 202 turns on one's tile at peace, and
+                // our Builders 69.
                 if (oflags & MOV_U_AIR) == 0
+                    && o.kind != movement_names().trader
                     && u_religious == ((oflags & MOV_U_RELIGIOUS) != 0)
                     && !self.is_at_war(u.owner, o.owner)
                 {
@@ -3929,6 +3934,7 @@ impl Game {
                 };
                 if !at_war
                     && (oflags & MOV_U_AIR) == 0
+                    && o.kind != movement_names().trader
                     && u_religious == ((oflags & MOV_U_RELIGIOUS) != 0)
                 {
                     return false;
@@ -4137,8 +4143,8 @@ impl Game {
         // A Great Person the host has on this plot but CIVVIS has no unit for,
         // read from the plot map. A foreign one blocks every unit but a
         // religious one, at war or not: Firaxis captures no Great Person, and
-        // religious units hold a layer of their own (28 live Deity games,
-        // December 23 and 24: Missionaries, Apostles and Gurus entered a
+        // religious units hold a layer of their own (28 live games,
+        // December 23 and 24, 2026: Missionaries, Apostles and Gurus entered a
         // rival Great Person's plot 84 times in 18 of them). Live King
         // civvis-20261004T160213Z (game 65) ordered a helicopter MOVE_TO
         // (44,20), a Babylonian Great Scientist's plot beside Kar-Shamash, on
@@ -4175,6 +4181,9 @@ impl Game {
                     continue;
                 }
                 if !self.is_at_war(u.owner, o.owner) {
+                    if o.kind == movement_names().trader {
+                        continue; // see `can_stop`
+                    }
                     // Official Civ VI manual p72: passage is legal with enough
                     // movement to leave. Native run 20260909T055408Z t9/t12
                     // crosses a neutral city-state warrior in exactly this way.

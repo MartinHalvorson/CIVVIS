@@ -3280,7 +3280,9 @@ reporting remains open.**
    recorded casualties; a previous host move is not left as a fabricated
    blocker for the next one. A step the unit left again on the same turn is
    asked as a crossing, since stacking is checked where a move ends. The roster
-   size comes from the run's `seat` event. Its JSON report keeps `observed`, `comparable`,
+   size comes from the run's `seat` event. A Trader's own steps are unverifiable,
+   since the host drives them, and our travelling Traders are off the board, as
+   they are when the live seat plans. Its JSON report keeps `observed`, `comparable`,
    `model_allowed`, `model_refused`, `unverifiable`, and the full mismatching
    edges separate. Missing tiles, a missing mapping, and a non-adjacent or
    malformed event are uncertainty, never agreement.
