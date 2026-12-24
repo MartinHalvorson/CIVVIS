@@ -22,7 +22,10 @@
 //!   Both of those on level terms only: a rival with a difficulty bonus piles
 //!   up the Culture that keeps its people at home.
 //! - **Science** after that, from the opening, which gives the first Campuses
-//!   time to pay off.
+//!   time to pay off. Against a difficulty bonus it goes ahead of Religion
+//!   with four or more civilizations: at the same tables, Emperor to Deity,
+//!   it won 86 of 266, against 42 of 250 opening on Religion and 68 of 267 on
+//!   Culture.
 //!
 //! Once assigned, leave other changes to the existing handovers.
 
@@ -102,6 +105,13 @@ impl AdvancedAi {
         }
         // More rivals to convert, and more of them with a faith to defend.
         if majors > CRUSADE_MAJORS && rules.culture && Self::on_level_terms(g) {
+            return false;
+        }
+        // Against a difficulty bonus the seat that opened on Science won twice
+        // as often as the one that opened here. See the module.
+        if !Self::on_level_terms(g)
+            && Self::opening_beside_religion(g, majors) == Some(VictoryTarget::Science)
+        {
             return false;
         }
         if us.religion.is_some() || us.prophet_pending {
