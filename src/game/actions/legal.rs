@@ -853,7 +853,7 @@ impl Game {
         }
         if spec.has_ranged_attack()
             && !self.is_embarked(u)
-            && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+            && (!spec.sets_up() || !u.moved || self.siege_may_attack_after_moving(u))
             && !self.shooter_stacked_in_city(uid)
         {
             let priority_target = self.unit_has_priority_target(u);
@@ -2814,7 +2814,7 @@ impl Game {
                     if !embarked
                         && spec.has_ranged_attack()
                         && u.attacks_left > 0
-                        && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+                        && (!spec.sets_up() || !u.moved || self.siege_may_attack_after_moving(u))
                         && !self.shooter_stacked_in_city(uid)
                     {
                         let range = self.unit_attack_range(uid);
