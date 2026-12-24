@@ -1459,8 +1459,8 @@ attacker's figure is the host's own in 147 of the 158, from 104. No log has
 a preview of an aircraft over a city; its bonuses are the ones the same
 abilities give every other unit.
 
-Still missing from units everywhere, not only at a city: the Spear of Fionn's
-+5. (The Garde Impériale's +10 is in "What unique units fight with".)
+The Spear of Fionn's +5 is in "What Natural Wonders give the units that visit
+them", and the Garde Impériale's +10 in "What unique units fight with".
 
 ## The strength a city strikes with (2026-12-23)
 
@@ -5592,7 +5592,8 @@ in "The first ten turns of a leader's war".
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+Three Natural Wonders have `GameModifiers` rows besides their yields and what
+they give units ("What Natural Wonders give the units that visit them"). Two are
 now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
 there:
 
@@ -6745,3 +6746,41 @@ A second event while the ten turns run makes them end later and adds nothing on
 top. Both rows of a leader can hold only once in the game's table, and no log has
 a second attack on Curtin inside the ten turns by another major civilization, so the later end
 is our reading.
+
+## What Natural Wonders give the units that visit them (2026-12-24)
+
+`game/wonder_visits.rs`. Seven Natural Wonders have a `GameModifiers` row for
+units, anybody's. Six are in:
+
+| Wonder | A unit | Gets |
+|---|---|---|
+| Dead Sea | land, resting beside it | full health |
+| Fountain of Youth | land combat, on it | 10 more healing a turn, for good |
+| Lysefjord | ship, beside it | the experience for its next promotion, once |
+| Giant's Causeway | land combat, Warrior Monks too, beside it | 5 Strength, for good |
+| Matterhorn | land combat, beside it | 3 Strength on Hills, and Hills cost no extra Movement, for good |
+| Mount Everest | religious, beside it | Hills cost no extra Movement, for good |
+
+"For good" is `Permanent` on the row. Support units and civilians learn nothing:
+the abilities' `TypeTags` name the combat classes, and Everest's the religious
+one.
+
+**What 170 logged games show of our own units:**
+
+- **Fountain of Youth:** those that had been on it gained 20, 25 or 30 on the 11
+  turns they rested, were not hit and did not end at full health. The rates
+  without it are 10, 15 and 20.
+- **Lysefjord:** one Quadrireme came beside it at level 2 with 30 experience and
+  had 45, what level 3 needs. The next turn beside it added nothing. Neither did
+  it for a Scout, Cavalry or civilians.
+- **Dead Sea:** one Apostle rested beside it and went from 60 to 100. A Giant
+  Death Robot beside it at 17 did not heal in three turns; we read that as a unit
+  without fuel, which cannot heal at all.
+
+The Strength and the Hills are from the rows alone: the log does not say what a
+unit has learned.
+
+**Not modelled:** the Bermuda Triangle moves whoever enters it to another part of
+the ocean, and gives a ship 1 Movement for good. None of our units entered it in
+the 14 games that had one, so where it sends a ship is not known. A live board
+knows only the units that stand beside a wonder now, not those that did before.
