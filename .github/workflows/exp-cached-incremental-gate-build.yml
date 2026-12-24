@@ -1,0 +1,55 @@
+name: exp-cached-incremental-gate-build
+# Not for merge. If `main` kept an incremental build of the gate's unit-test
+# share, how long would a pull request's build take from it? One runner, the
+# arms one after the other.
+on:
+  pull_request:
+    paths: [".github/workflows/exp-cached-incremental-gate-build.yml"]
+concurrency:
+  group: exp-cached-incremental-gate-build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 400
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: arms
+        run: |
+          set -x
+          tip="$(git rev-parse HEAD^1)"
+          share() { python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast -- --skip nothing_is_called_this; }
+          clock() { local n="$1"; shift; local t=$(date +%s); "$@" > "log-$n.txt" 2>&1 || true; echo "ARM $n $(( $(date +%s) - t )) s"; grep -E "Finished|test result|^harness_share" "log-$n.txt" | tail -4; }
+          # commits of main that touched Rust, newest first
+          git log --first-parent --format=%H "$tip" -- src crates data Cargo.toml Cargo.lock > rust.txt
+          near="$(sed -n 4p rust.txt)"; far="$(sed -n 25p rust.txt)"
+          git diff --shortstat "$near" "$tip" -- src crates data; git diff --shortstat "$far" "$tip" -- src crates data
+          git checkout -q --detach "$tip"
+          export CARGO_INCREMENTAL=0
+          clock control share
+          rm -rf target
+          export CARGO_INCREMENTAL=1
+          for seed in far near; do
+            git checkout -q --detach "${!seed}"
+            clock "seed-$seed" share
+            t=$(date +%s); tar -I 'zstd -T0 -3' -cf "/tmp/$seed.tzst" target; echo "SAVE $seed $(( $(date +%s) - t )) s $(du -m "/tmp/$seed.tzst" | cut -f1) MB packed $(du -sm target | cut -f1) MB"
+            git checkout -q --detach "$tip"
+            clock "tip-from-$seed" share
+            rm -rf target
+            [ "$seed" = far ] || break
+          done
+          # unpack once, for the restore's cost
+          t=$(date +%s); tar -I 'zstd -d -T0' -xf /tmp/near.tzst; echo "RESTORE $(( $(date +%s) - t )) s"
