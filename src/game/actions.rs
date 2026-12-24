@@ -4527,8 +4527,10 @@ impl Game {
             }
             + if unit.kind == "giant_death_robot"
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
+                && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
             {
                 self.tree_effect(unit.owner, "gdr_anti_air_strength")
+                    .max(40.0)
             } else {
                 0.0
             }
