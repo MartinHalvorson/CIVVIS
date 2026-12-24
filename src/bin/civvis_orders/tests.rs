@@ -6584,6 +6584,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
                 peace: bool| Action::ProposeDeal {
         player: 1,
         give_gold,
+        give_gpt: 0.0,
         request_gold,
         open_borders,
         friendship: true,
@@ -9772,7 +9773,7 @@ fn city_state_war_and_peace_orders_name_the_firaxis_seat() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .expect("Nazca must occupy a mirrored city-state seat")
         .id;
 
@@ -9852,7 +9853,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         .game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     let (geneva, kabul) = (seats[0], seats[1]);
@@ -10017,7 +10018,7 @@ fn banked_secure_envoys_do_not_cross_the_live_order_boundary() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("Auckland must occupy a mirrored city-state seat");
     assert_eq!(mirror.game.envoys_at(0, auckland), 8);
@@ -10199,7 +10200,7 @@ fn a_levy_names_the_firaxis_city_state() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .expect("Kabul occupies the mirrored city-state seat")
         .id;
     assert_eq!(mirror.game.suzerain_of(kabul), Some(0));
@@ -10363,11 +10364,13 @@ fn policy_deck_waits_for_cards_unlocked_by_the_authoritative_civic() {
         vec!["POLICY_NEW_DEAL".to_string()]
     );
 
-    // Once the host export reports Suffrage, the same speculative deck is
-    // legal and should cross on the next decision instead of being lost.
+    // Once the host export reports Suffrage and Democracy, the same
+    // speculative deck is legal and should cross on the next decision instead
+    // of being lost.
     authoritative.players[0]
         .civics
         .insert(civvis::name!("suffrage"));
+    authoritative.players[0].government = Some("democracy".to_string());
     assert!(policy_deck_cards_not_currently_legal(&planned, &authoritative, 0).is_empty());
 
     // Existing cards remain legal even when the mirror has not learned the

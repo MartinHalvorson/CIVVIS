@@ -19,9 +19,7 @@ pub(super) fn native_capital_wall_finish(
     let owner = &game.players[defender.owner];
     let spec = &game.rules.units[defender.kind];
     if defender.hp <= 0
-        || owner.is_minor
-        || owner.is_barbarian
-        || owner.is_free_city
+        || !owner.is_major()
         || !owner.alive
         || !game.is_at_war(pid, defender.owner)
         || !matches!(spec.domain.as_deref(), None | Some("land"))

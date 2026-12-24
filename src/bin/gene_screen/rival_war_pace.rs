@@ -404,6 +404,7 @@ impl PacedSeat {
             let offer = Action::ProposeDeal {
                 player: target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -423,7 +424,7 @@ impl PacedSeat {
             .filter(|&other| other != pid && other != target)
             .filter(|&other| {
                 let player = &g.players[other];
-                player.alive && !player.is_minor && !player.is_barbarian
+                player.alive && player.is_major()
             })
             .filter(|&other| g.is_at_war(other, target))
             .collect();
@@ -960,6 +961,7 @@ mod tests {
             &Action::ProposeDeal {
                 player: to,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,

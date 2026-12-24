@@ -19,8 +19,7 @@
 //! Climate: CO2 emissions and climate points, the climate phase
 //! (`apply_climate_phase`, the live mirror's `mirror_set_climate_phase`),
 //! coastal lowlands, barriers, flooding and submerging them, and the
-//! turn's `process_climate`. Reactor accidents: the risk, an accident, and
-//! the turn's `process_reactors`.
+//! turn's `process_climate`. Reactor accidents are in `disasters/reactors.rs`.
 //!
 //! The damage methods moved first; the rest moved verbatim out of the main
 //! `impl Game` block in `game.rs` later the same day.
@@ -1167,6 +1166,8 @@ impl Game {
                         .unwrap()
                         .wonders
                         .remove(&Name::new(&wonder));
+                    // The card in the place the Wonder gave goes with it.
+                    self.trim_policies_to_slots(self.cities[&city_id].owner);
                 }
                 self.drop_drowned_work(city_id, position, foundation);
             }
@@ -1247,87 +1248,9 @@ impl Game {
             self.apply_climate_phase(self.climate_phase);
         }
     }
-
-    /// Per-turn accident probability for an active Nuclear Power Plant. The
-    /// first ten turns are safe; risk then rises with reactor age until the
-    /// city recommissions the plant.
-    pub fn reactor_accident_risk(&self, city_id: u32) -> f64 {
-        let Some(city) = self.cities.get(&city_id) else {
-            return 0.0;
-        };
-        if self.city_building_effect(city, crate::name!("reactor_accident_risk")) <= 0.0
-            || city.reactor_age <= 10
-        {
-            return 0.0;
-        }
-        ((city.reactor_age - 10) as f64 * 0.0005).min(0.05)
-    }
-
-    /// Resolve one of Gathering Storm's three reactor-accident severities.
-    /// The plant is pillaged, nearby tiles receive fallout and disaster
-    /// damage, and the owning city can lose population at higher severity.
-    pub fn resolve_reactor_accident(&mut self, city_id: u32, severity: u8) {
-        let Some(city) = self.cities.get(&city_id) else {
-            return;
-        };
-        if !city
-            .buildings
-            .iter()
-            .any(|building| building == "nuclear_power_plant")
-        {
-            return;
-        }
-        let severity = severity.clamp(1, 3);
-        let owner = city.owner;
-        let center = self
-            .city_district_family_position(city, crate::name!("industrial_zone"))
-            .unwrap_or(city.pos);
-        for position in self.wdisk(center, severity as i32 - 1) {
-            if let Some(tile) = self.map.tiles.get_mut(&position) {
-                tile.fallout_until = tile
-                    .fallout_until
-                    .max(self.turn.saturating_add(10 * severity as u32));
-            }
-            self.damage_disaster_tile(position, 20 * severity as i32);
-        }
-        let city = self.cities.get_mut(&city_id).unwrap();
-        city.pillaged_buildings
-            .insert(crate::name!("nuclear_power_plant"));
-        city.pop = (city.pop - severity.saturating_sub(1) as i32).max(1);
-        *self.players[owner]
-            .counters
-            .entry(format!("reactor_accident:{severity}"))
-            .or_insert(0) += 1;
-    }
-
-    pub(super) fn process_reactors(&mut self, pid: usize) {
-        let reactors: Vec<u32> = self
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|city_id| {
-                self.city_building_effect(
-                    &self.cities[city_id],
-                    crate::name!("reactor_accident_risk"),
-                ) > 0.0
-            })
-            .collect();
-        for city_id in reactors {
-            self.cities.get_mut(&city_id).unwrap().reactor_age += 1;
-            let risk = self.reactor_accident_risk(city_id);
-            if risk > 0.0 && self.rng.chance(risk) {
-                let age = self.cities[&city_id].reactor_age;
-                let severity = if age >= 50 {
-                    3
-                } else if age >= 30 {
-                    2
-                } else {
-                    1
-                };
-                self.resolve_reactor_accident(city_id, severity);
-            }
-        }
-    }
 }
+
+mod reactors;
 
 #[cfg(test)]
 mod drowned_work_tests;

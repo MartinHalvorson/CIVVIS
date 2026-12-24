@@ -201,9 +201,10 @@ impl AdvancedAi {
         if !(turns > 0.0 && turns <= 1.0 && cost > 0.0 && (cost * 0.5..=cost).contains(&saved)) {
             return None;
         }
-        let rival = g.players.iter().find(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city
-        })?;
+        let rival = g
+            .players
+            .iter()
+            .find(|p| p.id != pid && p.alive && p.is_major())?;
         if !g.has_met(pid, rival.id)
             || g.is_at_war(pid, rival.id)
             || Self::capital_watch_seen(

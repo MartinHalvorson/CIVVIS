@@ -87,7 +87,7 @@ impl AdvancedAi {
         let living: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         living.iter().copied().find(|rival| {

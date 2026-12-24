@@ -96,8 +96,7 @@ fn barred_hosts(
             *host != MIRRORED_SEAT
                 && *count >= WONDERS_TO_JUDGE
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
+                && player.is_major()
                 && !offered.contains(host)
         })
         .map(|(host, _)| (MIRRORED_SEAT, host))

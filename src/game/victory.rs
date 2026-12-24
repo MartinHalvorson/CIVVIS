@@ -270,7 +270,7 @@ impl Game {
         let all_majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|candidate| !candidate.is_minor && !candidate.is_barbarian)
+            .filter(|candidate| candidate.is_major())
             .map(|candidate| candidate.id)
             .collect();
         let living_majors: Vec<usize> = all_majors
@@ -477,7 +477,7 @@ impl Game {
         let leading_score = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| self.team_score_rank_key(p.id).0)
             .max()
             .unwrap_or(0);
@@ -525,7 +525,7 @@ impl Game {
     pub(super) fn victory_eligible(&self, pid: usize) -> bool {
         self.players
             .get(pid)
-            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .is_some_and(|p| p.alive && p.is_major())
     }
 
     /// Whether this world can be won this way at all.
@@ -652,7 +652,7 @@ impl Game {
     /// them had not ended after 400 (seed 112, 2026-12-24).
     pub(super) fn stays_out(&self, pid: usize) -> bool {
         let player = &self.players[pid];
-        self.plays_to_the_last_civ() && !player.alive && !player.is_minor && !player.is_barbarian
+        self.plays_to_the_last_civ() && !player.alive && player.is_major()
     }
 
     /// Retire every civilization a world played to its last one has left
@@ -668,7 +668,7 @@ impl Game {
             if self.is_finished() {
                 return;
             }
-            if !self.players[pid].is_minor && !self.players[pid].is_barbarian {
+            if self.players[pid].is_major() {
                 self.check_elimination(pid);
             }
         }
@@ -708,6 +708,10 @@ impl Game {
                 return;
             }
             self.players[pid].alive = false;
+            self.active_trade_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
+            self.pending_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
             self.sync_war_log();
             self.check_last_civ_standing();
             return;
@@ -732,6 +736,10 @@ impl Game {
             return;
         }
         self.players[pid].alive = false;
+        self.active_trade_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
+        self.pending_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
         for city in self.cities.values_mut() {
             if city.occupied_from == Some(pid) {
                 city.occupied_from = None;
@@ -757,7 +765,7 @@ impl Game {
         let majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| p.id)
             .collect();
         if majors.len() < 2 {
@@ -997,7 +1005,7 @@ impl Game {
         let mut living = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id);
         let first = living.next()?;
         living
@@ -1011,7 +1019,7 @@ impl Game {
         let civs: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         for (index, first) in civs.iter().copied().enumerate() {

@@ -73,10 +73,7 @@ impl AdvancedAi {
         if !self.duel_scout_charts_the_rival || !two_major_world(g, pid) {
             return None;
         }
-        let rival = g
-            .players
-            .iter()
-            .find(|p| p.id != pid && !p.is_minor && !p.is_barbarian && !p.is_free_city)?;
+        let rival = g.players.iter().find(|p| p.id != pid && p.is_major())?;
         (rival.alive
             && !g.same_team(pid, rival.id)
             && g.has_met(pid, rival.id)

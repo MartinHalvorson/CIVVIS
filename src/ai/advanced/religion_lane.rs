@@ -47,8 +47,7 @@ impl AdvancedAi {
     fn religious_opening_rank_from(g: &Game, pid: usize, floor: usize) -> Option<(u8, f64, f64)> {
         let player = &g.players[pid];
         if !player.alive
-            || player.is_minor
-            || player.is_barbarian
+            || !player.is_major()
             || player.religion.is_some()
             || player.prophet_pending
             || g.player_city_ids(pid).len() < floor
@@ -173,7 +172,7 @@ impl AdvancedAi {
         let living_majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         // `civ_follows_religion` is the engine's `following * 2 > cities`
@@ -543,8 +542,7 @@ impl AdvancedAi {
         let foreign_target = g.cities.values().any(|city| {
             city.owner != pid
                 && g.players[city.owner].alive
-                && !g.players[city.owner].is_minor
-                && !g.players[city.owner].is_barbarian
+                && g.players[city.owner].is_major()
                 && !g.is_at_war(pid, city.owner)
                 && g.city_religion(city) != Some(religion)
         });
