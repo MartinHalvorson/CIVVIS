@@ -153,6 +153,16 @@ def status() -> int:
     return 0
 
 
+def step_back() -> None:
+    """Nice 10, or as low as it already is. Read with `getpriority`: at nice 20,
+    where zsh puts a job run in the background at nice 15, `os.nice(0)` fails."""
+    try:
+        if os.getpriority(os.PRIO_PROCESS, 0) < NICE:
+            os.setpriority(os.PRIO_PROCESS, 0, NICE)
+    except OSError as why:
+        print(f"civvis-build-turn: compiling at the usual priority: {why}", file=sys.stderr)
+
+
 def install() -> int:
     home = Path.home() / "bin" / "civvis-build-turn.py"
     home.parent.mkdir(parents=True, exist_ok=True)
@@ -178,7 +188,7 @@ def main(argv: list[str]) -> int:
             os.set_inheritable(wait_for_turn(queue_dir()), True)
         except OSError as why:
             print(f"civvis-build-turn: compiling without a turn: {why}", file=sys.stderr)
-        os.nice(max(0, NICE - os.nice(0)))
+        step_back()
     os.execvp(argv[0], argv)
 
 

@@ -165,10 +165,21 @@ class TakingTurns(unittest.TestCase):
 
     def test_a_long_compile_steps_back_and_others_do_not(self):
         self.compiler.write_text('#!/bin/sh\nps -o nice= -p $$ > "$LOG"\n')
-        here = os.nice(0)
+        here = os.getpriority(os.PRIO_PROCESS, 0)
         for args, expected in ((LONG, max(here, turn.NICE)), (["-vV"], here)):
             self.assertEqual(self.build("a", args).wait(30), 0)
             self.assertEqual(int(self.log.read_text()), expected)
+
+    def test_a_build_at_the_lowest_priority_still_runs(self):
+        # What zsh gives a job in the background of a shell at nice 15.
+        self.finish("a")
+        lowest = "import os, sys; os.setpriority(os.PRIO_PROCESS, 0, 20); os.execv(sys.argv[1], sys.argv[1:])"
+        done = subprocess.run([sys.executable, "-c", lowest, str(WRAPPER), str(self.compiler), *LONG],
+                              env={**{key: value for key, value in os.environ.items() if key != "CI"},
+                                   "CIVVIS_BUILD_QUEUE": str(self.root / "queue"), "LOG": str(self.log),
+                                   "NAME": "a", "GO": str(self.root / "go-a")}, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(self.lines(), ["start a", "end a"])
 
     def test_install_copies_itself_and_changes_no_setting(self):
         said = subprocess.run([sys.executable, str(WRAPPER), "install"], env={**os.environ, "HOME": str(self.root)},
