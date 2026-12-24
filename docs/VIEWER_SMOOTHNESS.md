@@ -1573,6 +1573,31 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## What the AI was thinking was a tree too (2026-12-23)
+
+A turn's document is 513 KB of text between turns 60 and 150 of a site game,
+and the largest part of it is not the map: it is the AI's reasoning, 138 KB,
+some 500 lines a turn. Units are 117 KB, cities 105, changed tiles 60.
+
+Each line was copied out of the journal, copied again into a tree of up to
+eight allocated keys, written out from that tree and dropped. To find the new
+ones, all 6,000 lines the journal keeps were read, though ids only grow.
+
+`Journal::each_since` finds the first new line by halving and shows each to
+its reader where it is. `Session::reasoning_text` writes them out as they come,
+and `write_document` (`src/obs.rs`) puts that text in the answer where a
+placeholder stands, as it does with a first frame's map. The socket still
+builds the tree (`reasoning_json`): it adds to the document afterwards, and
+`the_reasoning_written_as_text_is_the_same_document` holds the two together.
+
+Engine time 1.6% down (8 of 8 pairs, -0.8 to -2.0), the same games. Sending no
+reasoning at all is worth 1.8%, so there is next to nothing left in it.
+
+Not done: leaving the lines out while no panel shows them. It would save the
+page nothing it could be seen to save (77.1 against 77.9 ms of work a turn at a
+quarter of this computer's speed, 6 pairs), and a panel opened late would have
+to ask for all it had missed.
+
 ## Watching one civilization repainted the ground it could see (2026-12-22)
 
 "Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn
