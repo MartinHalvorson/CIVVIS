@@ -80,6 +80,9 @@
  ],
  "engine_delta_test.py": [],
  "engine_download_test.py": [],
+ "fill_cache_test.py": [
+  "tools/"
+ ],
  "first_frame_test.py": [],
  "forks_test.py": [],
  "frame_budget_test.py": [],
