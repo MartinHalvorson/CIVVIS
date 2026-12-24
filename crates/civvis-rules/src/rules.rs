@@ -4613,9 +4613,9 @@ impl Rules {
     /// and every `Features.AddsFreshWater` feature. The Dead Sea and Lake
     /// Retba are lakes without the flag, and water nobody.
     #[inline]
-    pub fn is_fresh_water_source(&self, t: &Tile) -> bool {
-        let lake = t.terrain == crate::name!("lake");
-        match t.feature {
+    pub fn is_fresh_water_source(&self, t: &impl RuleTile) -> bool {
+        let lake = t.terrain() == crate::name!("lake");
+        match t.feature() {
             Some(feature) => {
                 let spec = &self.features[feature];
                 spec.fresh_water || (lake && !spec.natural_wonder)
