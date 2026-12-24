@@ -698,6 +698,18 @@ boosted target completes outright, including current research. Firaxis
 chooses the actual draws in live games. The simulator models eligibility
 and counts using its own random stream.
 
+### The Great Library hears of a rival's Scientist
+
+The Wonder has two rows. `GREAT_LIBRARY_ANCIENT_CLASSICAL_TECH_BOOSTS` boosts
+the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
+(`Expansion1_Buildings_Major.xml:80`; `EFFECT_GRANT_BOOST_WITH_GREAT_PERSON`,
+class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
+Eureka each time another player recruits a Great Scientist, and was missing
+until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
+Wonder, so whoever takes the city takes the news with it. The row names no era;
+the simulator draws from every technology still to be learned and boosted. On a
+live board the host pays it.
+
 ### Two Information Era merchants grant Tourism
 
 Jamsetji Tata adds 10 Tourism per Campus. Masaru Ibuka adds 10 per

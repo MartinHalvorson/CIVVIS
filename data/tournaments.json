@@ -280,7 +280,7 @@
     },
     "9": {
       "Games": "Indefinite, after T12; dealt in a cycle of 60 so every test meets every victory setting and every #2",
-      "AI level": "Lv 4 Prince for every seat: no bonus for anyone",
+      "AI level": "Lv 4 Prince for every seat: no difficulty bonus (RHAI adds its own mod bonuses)",
       "Players": "6: 2 CIVVIS agents + 4 Firaxis AI, the four all on the game's test",
       "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
       "Civ": "Random each seat, every game",
@@ -662,7 +662,7 @@
       },
       "hyperparameters": {
         "Games": "Indefinite, after T12; dealt in a cycle of 60 so every test meets every victory setting and every #2",
-        "AI level": "Lv 4 Prince for every seat: no bonus for anyone",
+        "AI level": "Lv 4 Prince for every seat: no difficulty bonus (RHAI adds its own mod bonuses)",
         "Players": "6: 2 CIVVIS agents + 4 Firaxis AI, the four all on the game's test",
         "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
         "Civ": "Random each seat, every game",
