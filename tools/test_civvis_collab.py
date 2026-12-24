@@ -5288,12 +5288,29 @@ class MergeAuthorTests(unittest.TestCase):
         self.assertEqual(write.call_args.args[2], {
             "merge_method": "squash", "sha": "h",
             "commit_title": "Title (#7)", "commit_message": "Body"})
-        # And auto-merge is armed with them, before the command is run.
-        source = Path(collab.__file__).read_text()
-        arming = source.index('arm += ["--subject", worded[0], "--body", worded[1]]')
-        self.assertLess(source.index("worded = squash_message(pr)"), arming)
-        self.assertLess(arming, source.index("armed = run(", arming))
-        self.assertLess(source.index("armed = run(", arming) - arming, 400)
+
+    def test_auto_merge_is_armed_with_the_message_and_the_address(self):
+        address = "123+some-bot@users.noreply.github.com"
+        words = ["--subject", "Title (#7)", "--body", "What changed"]
+        for codes, armed, sent in (
+                # An account that will not take the address may still merge.
+                ([0], True, [True]), ([1, 0], True, [True, False]),
+                ([1, 1], False, [True, False])):
+            with self.subTest(codes=codes), \
+                 patch.object(collab, "merge_author_email", return_value=address), \
+                 patch.object(collab, "run", side_effect=[
+                     subprocess.CompletedProcess([], code) for code in codes]) as run:
+                shipment = collab.Shipment(
+                    Path("/repo"), "branch", collab.build_parser().parse_args(["ship"]))
+                shipment.pr = {"number": 7, "title": "Title", "body": "What changed"}
+                shipment.arm_auto_merge()
+                self.assertIs(shipment.auto_merge_armed, armed)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertEqual([address in command for command in commands], sent)
+                for command in commands:
+                    at = command.index("--subject")
+                    self.assertEqual(command[at:at + 4], words)
+                    self.assertIn("--auto", command)
 
     def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
         collab._MERGE_AUTHOR_EMAIL = ""

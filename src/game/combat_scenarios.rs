@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::PillageReward;
 
-fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
     controlled_game_of(2, seed)
 }
 
@@ -3017,8 +3017,9 @@ fn air_strikes_and_priority_targeting_damage_support_units_exactly() {
     stacked.apply(0, &priority).unwrap();
     assert_eq!(stacked.units[&medic].hp, 35);
     assert_eq!(stacked.units[&escort].hp, 100);
+    // `ABILITY_BYPASS_COMBAT_UNIT` is for every aircraft, the first included.
     let biplane = stacked.spawn_unit("biplane", 0, base);
-    assert!(!stacked.legal_actions(0).contains(&Action::PriorityTarget {
+    assert!(stacked.legal_actions(0).contains(&Action::PriorityTarget {
         unit: biplane,
         target,
     }));
@@ -3770,7 +3771,8 @@ fn corps_armies_and_linked_escorts_preserve_their_rules() {
     assert_eq!(g.units[&veteran].formation, 2);
     assert_eq!(g.units[&veteran].damage_dealt, 27);
     assert_eq!(g.units[&veteran].production_cost, 120.0);
-    assert_eq!(g.units[&veteran].hp, 70);
+    // The two current values averaged, a half rounded up: (60 + 90) / 2.
+    assert_eq!(g.units[&veteran].hp, 75);
     assert!(g.units[&veteran]
         .promotions
         .contains(&Name::new("amphibious")));
@@ -4353,11 +4355,18 @@ fn encampments_initialize_strike_pillage_and_repair_independently() {
     )
     .unwrap();
     assert!(g.cities[&cid].encampment_pillaged);
-    let repair = Item::Project {
-        project: crate::name!("repair_encampment"),
+    // It is repaired as a district, once the attacker is off it. The project
+    // that mends walls is not offered beside a pillaged Encampment.
+    let repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: encampment_pos,
     };
-    assert!(!g.can_produce(0, cid, &repair));
+    let walls = Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    };
     g.turn = g.cities[&cid].encampment_last_attacked + 3;
+    assert!(!g.can_produce(0, cid, &walls));
+    g.remove_unit(attacker);
     assert!(g.can_produce(0, cid, &repair));
     assert!(g.complete_item(0, cid, &repair));
     assert_eq!(g.cities[&cid].encampment_hp, 100);

@@ -164,6 +164,7 @@ fn formations_can_be_bought_directly_for_full_constituent_cost() {
     game.relocate(bought, open_land);
 
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     // 40 * 3 * 2 * 0.85 = 204, rounded down to PURCHASE_DIVISOR = 5 -> 200.
     assert_eq!(
         game.unit_purchase_cost_for_formation(0, city, "warrior", 2, "faith"),
@@ -1576,6 +1577,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         .map(Name::new),
     );
 
+    let gold = game.players[0].gold;
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
     let host_tourism = game.players[0].targeted_tourism[&host_rival];
@@ -1584,7 +1586,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         game.players[0].targeted_tourism[&nearby_rival],
         host_tourism * 0.5
     );
-    assert_eq!(game.players[0].gold, host_tourism * 0.25);
+    assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
     assert_eq!(
         game.city_religion(&game.cities[&host_city]),

@@ -5456,9 +5456,14 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
         Some(Item::District { district, .. }) if district == "spaceport"
     ));
 
+    // The rules hold a city to one Spaceport; the plan has no use for a second
+    // either.
+    assert!(game
+        .district_sites(cities[0], crate::name!("spaceport"))
+        .is_empty());
     let duplicate = Item::District {
         district: crate::name!("spaceport"),
-        pos: game.district_sites(cities[0], crate::name!("spaceport"))[0],
+        pos: game.cities[&cities[0]].pos,
     };
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,

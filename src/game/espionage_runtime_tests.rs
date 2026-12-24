@@ -483,10 +483,9 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     game.apply_spy_mission_effect(spy_id, &mission("neutralize_governor", target_center), true);
     // Shipped ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS is a flat 6; unlike
     // Foment Unrest and Fabricate Scandal it ships no per-level row.
-    assert_eq!(
-        game.players[1].governor_roster["pingala"].disabled_until,
-        game.turn + game.standard_duration(6)
-    );
+    let pingala = &game.players[1].governor_roster["pingala"];
+    assert_eq!(pingala.disabled_until, game.turn + 6);
+    assert_eq!(pingala.city, None, "he has to be sent back");
     game.cities.get_mut(&target).unwrap().queue = vec![Item::Project {
         project: crate::name!("launch_earth_satellite"),
     }];
@@ -825,6 +824,46 @@ fn operation_turns_follow_game_speed_and_counterspies_keep_their_full_posting() 
             spy: guard,
             mission: "counterspy".into(),
             target: game.cities[&home].pos,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        game.spies[&guard].mission.as_ref().unwrap().ends,
+        game.turn + 8
+    );
+}
+
+#[test]
+fn counterspy_dispatch_ignores_a_discounted_linguist_menu_quote() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_283);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let guard = spy_with(&mut game, 0, home, "linguist");
+    let target = game.cities[&home].pos;
+    let offer = HostSpyTarget {
+        observed_turn: Some(game.turn),
+        turns: Some(6),
+        pos: target,
+        success: None,
+        fail: None,
+    };
+    Arc::make_mut(&mut game.host_unit_facts).insert(
+        guard,
+        HostUnitFacts {
+            spy_missions: Some(["counterspy".to_string()].into()),
+            spy_targets: Some([("counterspy".to_string(), offer)].into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        game.spy_mission_duration(&game.spies[&guard], "counterspy"),
+        Some(8)
+    );
+    game.apply(
+        0,
+        &Action::SpyMission {
+            spy: guard,
+            mission: "counterspy".into(),
+            target,
         },
     )
     .unwrap();

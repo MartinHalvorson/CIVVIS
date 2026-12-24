@@ -454,10 +454,24 @@ impl Game {
         }
     }
 
+    /// `GARRISON_PLOT_REQUIREMENTS`: a district, or an improvement with a
+    /// defense of its own (a Fort, a Great Wall), unless it is pillaged. (Ten
+    /// logged shots from a pillaged district went without the Garrison
+    /// promotion, 1,014 from others had it.)
+    pub(super) fn gives_garrison_cover(&self, tile: &crate::world::Tile) -> bool {
+        !tile.pillaged
+            && (tile.district.is_some()
+                || tile.improvement.is_some_and(|improvement| {
+                    self.rules
+                        .improvements
+                        .get_interned(improvement)
+                        .and_then(|spec| spec.effects.get_name(crate::name!("defense")))
+                        .is_some_and(|defense| defense > 0.0)
+                }))
+    }
+
     /// What a shooter has of itself: its leader's trait, a general or admiral
-    /// beside it, its own ability, and the Garrison
-    /// promotion while it stands in a district that is not pillaged. (Ten logged
-    /// shots from a pillaged one went without it, 1,014 from others had it.)
+    /// beside it, its own ability, and the Garrison promotion under cover.
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
@@ -467,7 +481,7 @@ impl Game {
                     || self
                         .map
                         .get(u.pos)
-                        .is_some_and(|tile| tile.district.is_some() && !tile.pillaged))
+                        .is_some_and(|tile| self.gives_garrison_cover(tile)))
             {
                 self.promotion_effect(u, crate::name!("district_defense"))
             } else {

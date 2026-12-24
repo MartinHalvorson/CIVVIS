@@ -3263,5 +3263,80 @@ profile and fights around borders and forts.
 The engine before this change measures **17,041 decisions /
 `0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
 `0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
+
+## v97 (2026-12-24) — city rules that name their own plot or city
+
+Ten rules read their shipped rows again (`docs/FIDELITY.md`, "Closed: ten city
+rules that name their own plot or city"): one Spaceport a city, a Palgum on a
+river, the Navigation School's second Harbor adjacency, the Mausoleum off lakes,
+Amundsen-Scott's Snow counted city by city, the Colosseum's Loyalty from the
+wonder, Capital pressure from the Palace, Vietnam's Woods, Ethiopia's Faith
+purchases, and a district's Faith price.
+
+The engine before this change measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v98 (2026-12-24) — six groups of rules read from the live game
+
+Rules corrections, landed as one because each moves the anchor. The rows and the
+counts from live games are in `docs/FIDELITY.md`, under the names given here.
+
+- "What a step costs": an Ancient road no longer bridges a river, and a City
+  Center waives the crossing at its edge and costs 1 on Hills.
+- "What scales with the game speed, and how": costs follow
+  `GameSpeeds.CostMultiplier`, durations their own rows, an age's bases
+  `SCALING_SLIGHT`. Every civilization opens with its start era's Gold.
+- "What a city-state asks, and when": one quest a world era, in the player's era.
+- "Who may declare which war, and how long agreements last".
+- "What a city gets when it is founded and when it builds": a finished Wonder
+  moves its border by two tiles, and a Culture Bomb takes owned land.
+- "How far a Trade Route reaches": as far as its Trader can walk.
+
+The engine before this change measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **17,360 decisions /
+`0x6ed1_9fe6_19c6_4042`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v99 (2026-12-24) — changing policy cards between civics costs Gold
+
+`docs/FIDELITY.md`, the section of that name (`src/game/policy_unlock.rs`). A seat
+with no named host window changes its cards free on a civic's turn or while a slot
+is empty, and pays at any other time. The controllers do not pay, so the anchor's
+seats wait for a free turn.
+
+The engine before this change measures **17,360 decisions /
+`0x6ed1_9fe6_19c6_4042`**. The corrected engine measures
+**17,191 decisions /
+`0xd0a9_d001_2cdc_2d79`**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
+
+## v100 (2026-12-24) — combat rules taken from their own rows
+
+`docs/FIDELITY.md`, the section of that name: seventeen combat and unit rules,
+among them how Corps form, where allied land heals, what Battlecry counts
+against, and the Citizen a Janissary costs. "The last city is the end": a Settler
+no longer keeps a civilization that has lost its last city.
+
+The engine before this change measures **17,191 decisions /
+`0xd0a9_d001_2cdc_2d79`**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
+
+## v101 (2026-12-24) — worlds drawn by the shipped map scripts
+
+`docs/FIDELITY.md`, the sections on natural wonder sites, start positions, start
+biases and floodplains. Natural wonders stand where `NaturalWonderGenerator.lua`
+puts them, starts are drawn by the ground they stand on and dealt by bias, and
+floodplains follow their rivers. The same seed now draws another world, so the
+anchor's games are other games.
+
+The engine before this change measures **v100**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.

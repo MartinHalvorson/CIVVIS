@@ -731,10 +731,10 @@ fn world_era_uses_all_nine_tree_eras_including_future() {
     g.players[1].techs.insert(crate::name!("smart_materials"));
     // Half the living majors reaching the next era starts the shipped
     // ten-turn warning; the transition itself follows at its end.
-    g.turn = 40;
+    g.turn = 41;
     g.process_eras();
     assert_eq!(g.world_era, 3);
-    g.turn = 50;
+    g.turn = 51;
     g.process_eras();
     assert_eq!(
         g.world_era, 4,
@@ -1248,23 +1248,16 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+fn a_spaceport_adds_no_production_of_its_own() {
     let mut g = game_with_capitals(2, 410, 300);
-    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
     };
-    let repair = Item::Project {
-        project: crate::name!("repair_outer_defenses"),
-    };
-
-    assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 2.0);
-    assert_eq!(
-        g.item_prod_mult(0, cid, Some(&repair)),
-        1.0,
-        "the production stack applies only to Spaceport projects"
-    );
+    for speed in [GameSpeed::Online, GameSpeed::Standard, GameSpeed::Marathon] {
+        g.game_speed = speed;
+        assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 1.0, "{speed:?}");
+    }
 }
 
 #[test]
@@ -1858,8 +1851,9 @@ fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
     let target = game.found_city_for(0, target_position, Some("Pressured".to_string()));
 
     let with_capital = game.loyalty_change_for_city(0, target).foreign_pressure[&1];
+    // The extra pressure goes with the Palace, so the plain city has none.
     let mut plain = game.clone();
-    plain.cities.get_mut(&rival_capital).unwrap().is_capital = false;
+    std::sync::Arc::make_mut(&mut plain.observed_city_palaces).insert(rival_capital, false);
     let without_capital = plain.loyalty_change_for_city(0, target).foreign_pressure[&1];
 
     // A Citizen exerts a base pressure of 1 and a Capital Citizen 2, and
@@ -2997,13 +2991,6 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
 #[test]
 fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
     let mut g = game_with_capitals(2, 4_138, 300);
-    g.world_era = 2;
-    g.game_speed = GameSpeed::Standard;
-    assert!(!g
-        .regular_congress_candidates()
-        .iter()
-        .any(|r| r.id == "sovereignty"));
-    g.game_speed = GameSpeed::Online;
     g.victory_conditions.diplomatic = false;
     for era in 2..=8 {
         g.world_era = era;
@@ -3344,16 +3331,16 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     let t = |era, cities, dark, golden| {
         Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
     };
-    assert_eq!(t(1, 1, 0, 0), 15);
+    assert_eq!(t(1, 1, 0, 0), 14);
     // Each extra city past the first raises it by one.
-    assert_eq!(t(1, 4, 0, 0), 18);
+    assert_eq!(t(1, 4, 0, 0), 17);
     // A past Dark Age makes the next Normal Age five points easier.
-    assert_eq!(t(1, 4, 1, 0), 13);
+    assert_eq!(t(1, 4, 1, 0), 12);
     // ...and a past Golden Age makes it five points harder.
-    assert_eq!(t(1, 4, 0, 1), 23);
-    assert_eq!(t(1, 4, 1, 2), 23);
+    assert_eq!(t(1, 4, 0, 1), 22);
+    assert_eq!(t(1, 4, 1, 2), 22);
     // Ancient alone carries the shipped -3 EraScoreThresholdShift.
-    assert_eq!(t(0, 1, 0, 0), 12);
+    assert_eq!(t(0, 1, 0, 0), 11);
 }
 
 #[test]

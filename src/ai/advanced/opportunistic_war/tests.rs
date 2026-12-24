@@ -455,3 +455,24 @@ fn a_raid_with_only_a_lethal_prize_offers_peace() {
         "a prize that cannot be approached safely must not hold the raid open"
     );
 }
+
+#[test]
+fn a_guarded_prize_gives_way_to_the_next_one_that_can_be_reached_alive() {
+    let (guarded, cut_off, open) = ((3, 0), (0, 3), (-3, 0));
+    let step = |goal: crate::Pos| (goal != cut_off).then_some((goal.0.signum(), goal.1.signum()));
+    let danger = |next: crate::Pos| if next == (1, 0) { 100.0 } else { 40.0 };
+    let pick = |goals: &[crate::Pos], hp: f64| {
+        super::first_safe_prize(goals.iter().copied(), hp, step, danger)
+    };
+    // The best prize wins while its step is survivable.
+    assert_eq!(pick(&[open, guarded], 100.0), Ok((open, (-1, 0))));
+    // A deadly step and a prize with no legal step are passed over.
+    assert_eq!(pick(&[guarded, cut_off, open], 100.0), Ok((open, (-1, 0))));
+    // Nothing safe: hold, and say what stands before the best prize.
+    assert_eq!(
+        pick(&[cut_off, guarded, open], 40.0),
+        Err(Some(((1, 0), 100.0)))
+    );
+    assert_eq!(pick(&[cut_off], 100.0), Err(None));
+    assert_eq!(pick(&[], 100.0), Err(None));
+}

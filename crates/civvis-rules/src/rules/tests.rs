@@ -577,6 +577,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Khaldun and Eisenhower give goes to the cities of that moment.
     // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
     // more below Warlord and 3 less from Emperor up.
+    // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
+    // Service opens every kind (`DiplomaticActions`).
+    // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
+    // Navigation School pays no Harbor adjacency.
+    // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
+    // cities start with a gift say what the engine now does.
+    // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
+    // 2026-12-24: a Janissary costs its city a Citizen, a Barbary Corsair raids
+    // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
+    // plunder and a Polder slows whoever enters it.
     // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
     // gives fresh water give it here, and the ones its script lays out in a
     // shape of their own name that shape.
@@ -584,7 +594,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3fc8d07bd6d0b67c"
+        "fnv1a64:e2038187453b3ca4"
     );
 }
 

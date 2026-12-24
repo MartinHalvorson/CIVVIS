@@ -279,10 +279,9 @@ impl Game {
     }
 
     pub(super) fn unit_has_priority_target(&self, unit: &Unit) -> bool {
-        matches!(
-            unit.kind.as_str(),
-            "spec_ops" | "jet_fighter" | "jet_bomber"
-        )
+        // `ABILITY_BYPASS_COMBAT_UNIT`: `CLASS_AIRCRAFT` and `CLASS_SNIPER`.
+        unit.kind == crate::name!("spec_ops")
+            || self.rules.units[unit.kind].domain.as_deref() == Some("air")
     }
 
     pub(crate) fn priority_support_target_at(&self, pid: usize, pos: Pos) -> Option<u32> {
@@ -2501,6 +2500,7 @@ impl Game {
         {
             self.place_new_unit("builder", pid, self.cities[&cid].pos);
         }
+        self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
         self.grant_nihithaw_trader(pid);
         Ok(())
@@ -2817,7 +2817,12 @@ impl Game {
         if tile.feature.is_none()
             && tile.resource.is_none()
             && matches!(tile.terrain.as_str(), "grassland" | "plains" | "tundra")
-            && self.tree_effect(pid, "plant_woods") > 0.0
+            && (self.tree_effect(pid, "plant_woods") > 0.0
+                // `TRAIT_PLANT_MEDIEVAL_WOODS`.
+                || (self.has_ability(pid, "nine_dragon_river_delta")
+                    && self.players[pid]
+                        .civics
+                        .contains(&crate::name!("medieval_faires"))))
         {
             operations.push("plant_woods".to_string());
         }
@@ -3095,7 +3100,7 @@ impl Game {
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
-                self.culture_bomb(cid, improvement_position);
+                self.culture_bomb(cid, improvement_position, imp != "mine");
             }
         }
         if first_mahavihara {
@@ -4134,7 +4139,7 @@ impl Game {
         if yield_type == "heal" {
             return base;
         }
-        self.game_speed.scale(base)
+        self.game_speed.scale(base).floor()
             * (self.world_era as f64 + 1.0)
             * (1.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0)
     }
@@ -4178,8 +4183,14 @@ impl Game {
                 spec.bonus_pillage.clone(),
             )
         } else {
-            let family = self.district_family(Name::new(source));
-            let spec = &self.rules.districts[family];
+            // An Oppidum pays nothing where its Industrial Zone would.
+            let source = Name::new(source);
+            let own = &self.rules.districts[source];
+            let spec = if own.plunder_type.is_some() {
+                own
+            } else {
+                &self.rules.districts[self.district_family(source)]
+            };
             (
                 spec.plunder_type.clone().unwrap_or_default(),
                 spec.plunder_amount,
@@ -4332,7 +4343,10 @@ impl Game {
     pub(crate) fn can_clear_contamination(&self, pid: usize, uid: u32) -> bool {
         self.units.get(&uid).is_some_and(|unit| {
             unit.owner == pid
-                && matches!(unit.kind.as_str(), "builder" | "military_engineer")
+                && matches!(
+                    unit.kind.as_str(),
+                    "builder" | "military_engineer" | "legion"
+                )
                 && unit.charges > 0
                 && unit.moves_left > 0.0
                 && self.fallout_at(unit.pos)
@@ -4349,7 +4363,9 @@ impl Game {
         unit.charges -= 1;
         unit.moves_left = 0.0;
         unit.acted = true;
-        if unit.charges <= 0 {
+        // A Legion out of charges is still a Legion.
+        let spent = unit.charges <= 0 && self.rules.units[unit.kind].class != "military";
+        if spent {
             self.remove_unit(uid);
         }
         Ok(())
@@ -4372,9 +4388,15 @@ impl Game {
         {
             return Err("unit cannot coastal raid that tile".into());
         }
+        // `CORSAIR_LESS_MOVEMENT_RAID`, `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0.
+        let advanced = self.rules.units[unit.kind]
+            .effects
+            .get_name(crate::name!("advanced_coastal_raid"))
+            .unwrap_or(0.0);
+        let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
         self.pillage_tile(pid, uid, target, true, true)?;
         let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = (unit.moves_left - 3.0).max(0.0);
+        unit.moves_left = (unit.moves_left - movement).max(0.0);
         unit.acted = true;
         Ok(())
     }
@@ -4757,6 +4779,11 @@ impl Game {
         Ok(())
     }
 
+    /// What a Delegation or an Embassy costs at this game's speed, in fives.
+    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+        Self::round_purchase_cost(self.game_speed.scale(standard))
+    }
+
     /// `GlobalParameters.PURCHASE_DIVISOR = 5`: unit purchases round down to
     /// a multiple of five after conversion and discounts.
     pub(super) fn round_purchase_cost(cost: f64) -> f64 {
@@ -4886,6 +4913,18 @@ impl Game {
             && matches!(spec.domain.as_deref(), Some("sea"))
     }
 
+    /// Aksumite Legacy: Ethiopia buys Archaeologists with Faith
+    /// (`TRAIT_FAITH_ARCHAEOLOGIST`).
+    pub(crate) fn aksumite_archaeologist(player: &Player, unit: &str) -> bool {
+        player.civ == "Ethiopia" && unit == "archaeologist"
+    }
+
+    /// Aksumite Legacy: and Archaeological Museums
+    /// (`TRAIT_FAITH_MUSEUM_ARTIFACT`).
+    pub(crate) fn aksumite_museums(player: &Player) -> bool {
+        player.civ == "Ethiopia"
+    }
+
     // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
     // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
     // receive the additional 30% discount.
@@ -4922,8 +4961,8 @@ impl Game {
                 return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
             }
         }
-        if unit == "settler"
-            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+            || (city.pop < 2 && self.unit_needs_two_citizens(unit_name))
         {
             return None;
         }
@@ -4993,7 +5032,8 @@ impl Game {
                 let faith_land_combat =
                     is_land_military && spec.faith_purchasable && ctx.has_faith_land_combat;
                 let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                if !monumentality && !faith_land_combat && !exalted_goddess {
+                let aksumite = Self::aksumite_archaeologist(player, unit);
+                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
                     return None;
                 }
             }
@@ -5053,6 +5093,18 @@ impl Game {
         Some(cost)
     }
 
+    /// Whether `pid` may buy land soldiers with Faith. In Gathering Storm that
+    /// is the Grand Master's Chapel's alone: `GOV_FAITH_PURCHASE_*` hang on
+    /// `BUILDING_GOV_FAITH`, and `Expansion2_RemoveData.xml` deletes the
+    /// `THEOCRACY_FAITH_PURCHASE_*` rows Theocracy had in the base game. What
+    /// Theocracy keeps is 15% off every Faith purchase.
+    pub(crate) fn faith_buys_land_soldiers(&self, pid: usize) -> bool {
+        let source = crate::name!("faith_purchase_land_units");
+        self.cities
+            .values()
+            .any(|city| city.owner == pid && self.city_building_effect(city, source) > 0.0)
+    }
+
     pub(super) fn unit_purchase_cost_for_formation_uncached(
         &self,
         pid: usize,
@@ -5076,8 +5128,8 @@ impl Game {
                 return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
             }
         }
-        if unit == "settler"
-            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+            || (city.pop < 2 && self.unit_needs_two_citizens(*unit_name))
         {
             return None;
         }
@@ -5144,24 +5196,13 @@ impl Game {
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
-                    && (player.government.as_deref() == Some("theocracy")
-                        || self
-                            .cities
-                            .values()
-                            .filter(|city| city.owner == pid)
-                            .map(|city| {
-                                self.city_building_effect(
-                                    city,
-                                    crate::name!("faith_purchase_land_units"),
-                                )
-                            })
-                            .sum::<f64>()
-                            > 0.0);
+                    && self.faith_buys_land_soldiers(pid);
                 // Gitarja's Exalted Goddess of the Three Worlds: naval units
                 // can be purchased with Faith (`Indonesia_Khmer_GameplayData.xml`,
                 // `TRAIT_LEADER_EXALTED_GODDESS`; the live host quotes them).
                 let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                if !monumentality && !faith_land_combat && !exalted_goddess {
+                let aksumite = Self::aksumite_archaeologist(player, unit);
+                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
                     return None;
                 }
             }
@@ -5285,19 +5326,7 @@ impl Game {
             }
             Action::BuyDistrict {
                 district, currency, ..
-            } => {
-                let discount = if currency.as_str() == "gold" {
-                    self.gov_effects(pid).gold_purchase_discount_pct
-                } else {
-                    0.0
-                };
-                Some(
-                    self.game_speed
-                        .scale(self.district_cost_for_placement(pid, district, true))
-                        * 4.0
-                        * (1.0 - discount / 100.0).max(0.0),
-                )
-            }
+            } => Some(self.district_purchase_cost(pid, district, currency)),
             Action::BuyPlot { cost, .. } => Some(*cost),
             _ => None,
         }
@@ -5457,28 +5486,17 @@ impl Game {
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
-                    && (self.players[pid].government.as_deref() == Some("theocracy")
-                        || self
-                            .cities
-                            .values()
-                            .filter(|city| city.owner == pid)
-                            .map(|city| {
-                                self.city_building_effect(
-                                    city,
-                                    crate::name!("faith_purchase_land_units"),
-                                )
-                            })
-                            .sum::<f64>()
-                            > 0.0);
+                    && self.faith_buys_land_soldiers(pid);
                 // See `unit_purchase_cost_for_formation_uncached`.
                 let exalted_goddess = Self::exalted_goddess_naval(&self.players[pid], spec);
-                if !monumentality && !faith_land_combat && !exalted_goddess {
+                let aksumite = Self::aksumite_archaeologist(&self.players[pid], unit);
+                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
                     return Err("faith cannot purchase that unit".into());
                 }
             }
         }
-        if unit == "settler" && self.cities[&cid].pop < 2 {
-            return Err("city too small for settler".into());
+        if self.cities[&cid].pop < 2 && self.unit_needs_two_citizens(Name::new(unit)) {
+            return Err(format!("city too small for {unit}"));
         }
         let item = if formation == 0 {
             Item::Unit {
@@ -5578,7 +5596,7 @@ impl Game {
                 .strategic_resources
                 .insert(Name::new(&resource), stock - amount);
         }
-        if unit == "settler" && self.settler_consumes_population(pid, cid) {
+        if self.unit_takes_a_citizen(pid, cid, Name::new(unit)) {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         bump(&mut self.players[pid], &format!("trained:{unit}"));
@@ -5786,7 +5804,10 @@ impl Game {
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && !mali && !jesuit && !worship {
+        let aksumite = building == "archaeological_museum"
+            && Self::aksumite_museums(&self.players[pid])
+            && self.can_produce(pid, cid, &item);
+        if !valletta && !mali && !aksumite && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which
@@ -5799,18 +5820,14 @@ impl Game {
         let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
             + government)
             .clamp(0.0, 100.0);
-        let price = self.item_cost_for_city(pid, cid, &item) * conversion;
+        let price = self.building_price_basis(pid, cid, &item) * conversion;
         let left = if worship {
             self.worship_price_left(religion)
         } else {
             1.0
         };
         let price = price * (1.0 - discount / 100.0) * left;
-        Some(if government > 0.0 {
-            Self::round_purchase_cost(price)
-        } else {
-            price
-        })
+        Some(Self::round_purchase_cost(price))
     }
 
     /// Stock Gold purchase price for an ordinary building. City defenses,
@@ -5832,7 +5849,9 @@ impl Game {
         {
             return None;
         }
-        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * discount_factor)
+        Some(Self::round_purchase_cost(
+            self.building_price_basis(pid, cid, &item) * 4.0 * discount_factor,
+        ))
     }
 
     pub(crate) fn building_gold_purchase_cost(
@@ -5868,7 +5887,9 @@ impl Game {
             .city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct")
             + self.gov_effects(pid).gold_purchase_discount_pct)
             .clamp(0.0, 100.0);
-        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0))
+        Some(Self::round_purchase_cost(
+            self.building_price_basis(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0),
+        ))
     }
 
     pub(super) fn finish_purchased_building(&mut self, cid: u32, item: &Item) {
@@ -5880,6 +5901,24 @@ impl Game {
         if was_active {
             city.production = 0.0;
         }
+    }
+
+    /// What a whole district costs in `currency`, the same for the menu, the
+    /// quote and the purchase. `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as
+    /// for a unit, and `GetDistrictPurchaseCost` ends on a multiple of
+    /// `PURCHASE_DIVISOR`.
+    pub(super) fn district_purchase_cost(&self, pid: usize, district: &str, currency: &str) -> f64 {
+        let (per_production, discount) = if currency == "faith" {
+            (2.0, 0.0)
+        } else {
+            (4.0, self.gov_effects(pid).gold_purchase_discount_pct)
+        };
+        Self::round_purchase_cost(
+            self.game_speed
+                .scale(self.district_cost_for_placement(pid, district, true))
+                * per_production
+                * (1.0 - discount / 100.0).max(0.0),
+        )
     }
 
     pub(super) fn do_buy_district(
@@ -5913,16 +5952,7 @@ impl Game {
         if self.map.tiles[&pos].district_foundation.is_some() {
             return Err("a placed district must be completed with production".into());
         }
-        let discount = if currency == "gold" {
-            self.gov_effects(pid).gold_purchase_discount_pct
-        } else {
-            0.0
-        };
-        let cost = self
-            .game_speed
-            .scale(self.district_cost_for_placement(pid, district, true))
-            * 4.0
-            * (1.0 - discount / 100.0).max(0.0);
+        let cost = self.district_purchase_cost(pid, district, currency);
         let bank = if currency == "faith" {
             self.players[pid].faith
         } else {
@@ -6268,12 +6298,8 @@ impl Game {
     /// Return the resulting formation size if these two units may combine.
     pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
-        // Firaxis treats two combat units stacked on one host plot as
-        // separate units that must unstack before consolidating. The native
-        // archive contains 112 same-plot refusals and no verified combines
-        // there. The standalone simulation keeps its existing rule.
-        let native_stack =
-            a.pos == b.pos && pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
+        // Two combat units on one plot have to unstack before they combine: the
+        // live archive has 112 refusals there and no combine.
         if a.owner != pid
             || b.owner != pid
             || a.id == b.id
@@ -6285,8 +6311,7 @@ impl Game {
             || b.linked_to.is_some()
             || a.moves_left <= 0.0
             || b.moves_left <= 0.0
-            || native_stack
-            || self.wdist(a.pos, b.pos) > 1
+            || self.wdist(a.pos, b.pos) != 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")
             || !self.rules.units[a.kind].can_formations
@@ -6307,45 +6332,23 @@ impl Game {
             .ok_or_else(|| "units cannot form a Corps or Army".to_string())?;
         let ua = self.units[&a].clone();
         let ub = self.units[&b].clone();
-        let native = pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
-        let a_key = (ua.xp, ua.level, ua.promotions.len(), Reverse(ua.id));
-        let b_key = (ub.xp, ub.level, ub.promotions.len(), Reverse(ub.id));
-        // On all 473 archived native Corps/Army combines with two distinct
-        // starting plots and no movement callback, Firaxis kept the command's
-        // actor on its own plot, including when the consumed partner had more
-        // XP. At Ulundi t111 the old target-plot projection invented a garrison.
-        // The standalone resolver keeps its older veteran and target plot.
-        let (survivor, consumed, destination) = if native {
-            (a, b, ua.pos)
-        } else if a_key >= b_key {
-            (a, b, ub.pos)
-        } else {
-            (b, a, ub.pos)
-        };
-        let hp = if native {
-            // All 453 same-turn native readbacks use the two current HP
-            // values, not constituent weights, and round a half upward.
-            (ua.hp + ub.hp + 1) / 2
-        } else {
-            let a_constituents = ua.formation as i32 + 1;
-            let b_constituents = ub.formation as i32 + 1;
-            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents)
-        };
+        // On all 473 archived Corps and Army combines of live games with two
+        // distinct starting plots and no movement callback, the command's actor
+        // stayed on its own plot, also when the consumed partner had more XP.
+        // All 453 same-turn readbacks average the two current HP values, not
+        // the constituents', and round a half upward.
+        let (survivor, consumed) = (a, b);
+        let hp = (ua.hp + ub.hp + 1) / 2;
         let promotions = ua.promotions.union(&ub.promotions).cloned().collect();
         let xp_bonus_pct = ua.xp_bonus_pct.max(ub.xp_bonus_pct);
         let damage_dealt = ua.damage_dealt.saturating_add(ub.damage_dealt);
         let production_cost = self.unit_accounting_cost(&ua) + self.unit_accounting_cost(&ub);
         self.remove_combined_unit(consumed);
-        if self.units[&survivor].pos != destination {
-            self.relocate(survivor, destination);
-        }
         let unit = self.units.get_mut(&survivor).unwrap();
         unit.formation = formation;
-        if native {
-            // Veteran experience transfers even though the actor's ID lives on.
-            unit.xp = ua.xp.max(ub.xp);
-            unit.level = ua.level.max(ub.level);
-        }
+        // Veteran experience transfers even though the actor's ID lives on.
+        unit.xp = ua.xp.max(ub.xp);
+        unit.level = ua.level.max(ub.level);
         unit.damage_dealt = damage_dealt;
         unit.production_cost = production_cost;
         unit.hp = hp;
@@ -6508,19 +6511,21 @@ impl Game {
         if !self.policies_fit(pid, &next) {
             return Err("no free slot for that card".into());
         }
+        self.open_policy_deck(pid)?;
         self.players[pid].policies = next;
         Ok(())
     }
 
     pub(super) fn do_unslot_policy(&mut self, pid: usize, policy: &str) -> Result<(), String> {
-        if self.host_policy_change_blocked(pid)
-            && self.players[pid].policies.contains(&Name::new(policy))
-        {
-            return Err("host policy change window closed".into());
-        }
-        if !self.players[pid].policies.remove(&Name::new(policy)) {
+        let policy = Name::new(policy);
+        if !self.players[pid].policies.contains(&policy) {
             return Err("policy not slotted".into());
         }
+        if self.host_policy_change_blocked(pid) {
+            return Err("host policy change window closed".into());
+        }
+        self.open_policy_deck(pid)?;
+        self.players[pid].policies.remove(&policy);
         Ok(())
     }
 
@@ -6786,11 +6791,16 @@ impl Game {
         }
     }
 
-    pub(super) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
+    /// A denouncement ends on the denouncer's own turn, so whoever moves before
+    /// them sees it for one turn more (`iPlayerOrderAdjustment`,
+    /// `DiplomacyActionView.lua:1489-1500`).
+    pub(crate) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
         self.players
             .get(denouncer)
             .and_then(|player| player.denounced_until.get(&target))
-            .is_some_and(|until| *until > self.turn)
+            .is_some_and(|until| {
+                *until > self.turn || (*until == self.turn && denouncer > self.current)
+            })
     }
 
     pub(super) fn valid_promise_kind(kind: &str) -> bool {
@@ -7207,9 +7217,9 @@ impl Game {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
         let (cost, permitted) = match kind {
-            "delegation" => (DELEGATION_GOLD, true),
+            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
             "embassy" => (
-                EMBASSY_GOLD,
+                self.diplomatic_mission_gold(EMBASSY_GOLD),
                 self.players[pid]
                     .civics
                     .contains(&crate::name!("diplomatic_service")),
@@ -8668,7 +8678,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
+                ends: self.turn + self.diplomatic_deal_turns(),
             });
         }
         *self.players[from]
@@ -9023,6 +9033,9 @@ impl Game {
 
 #[cfg(test)]
 mod air_domain_tests;
+
+#[cfg(test)]
+mod faith_soldiers_tests;
 
 #[cfg(test)]
 #[path = "air_pillage_refusal_tests.rs"]

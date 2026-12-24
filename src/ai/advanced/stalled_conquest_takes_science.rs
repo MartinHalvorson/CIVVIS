@@ -29,15 +29,17 @@
 //! civvis-t12-20261215T174136Z the game ran all the way to that count.
 //! The retarget is permanent. Off, nothing changes.
 //!
-//! **Against several rivals on level terms the lane is Culture, and a seat with
-//! nothing under way takes it early** (2026-12-24,
-//! [`AdvancedAi::idle_conquest_plays_culture`]). At Prince in free-for-alls
-//! Culture is the race most often won and Science comes 20 turns after it. A
-//! seat at peace that has taken no major's city leaves from [`IDLE_CONQUEST_PERCENT`]
-//! of the clock, turn 75 Online. Of six-player seats 6 of 243 won under the old
-//! rule and 50 of 209 under this one; either half of it alone won 5 or 6 in
-//! 100. `docs/VICTORY_GENES.md`, section 12, has the other tables. Above
-//! Prince, in teams, in duels and on a live board nothing changes.
+//! **Against several rivals a seat with nothing under way leaves early**
+//! (2026-12-24, [`AdvancedAi::idle_conquest_leaves_early`]). At peace, and
+//! holding no city a major founded, it goes from [`IDLE_CONQUEST_PERCENT`] of
+//! the clock, turn 75 Online. On level terms it goes to Culture, which wins 20
+//! turns before Science there, and so does every later hand-over: of six-player
+//! seats at Prince 6 of 326 won under the old rule and 54 of 329 under this
+//! one, and neither half of it does much alone. Above Prince it goes to
+//! Science: at Immortal 11 of 441 won when they left at turn 125 and 50 of 477
+//! at turn 75, and Culture did worse than that (16 of 216 against 25 of 209 in
+//! the same games). `docs/VICTORY_GENES.md`, section 12, has the other tables.
+//! In teams, in duels and on a live board nothing changes.
 
 use super::*;
 
@@ -51,24 +53,30 @@ pub(crate) const STALLED_CONQUEST_STANDARD: u32 = 180;
 pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 
 /// The share of the clock, turn 75 Online, from which a conquest with nothing
-/// under way is left for Culture.
+/// under way is left.
 const IDLE_CONQUEST_PERCENT: u32 = 30;
 
 impl AdvancedAi {
-    /// Whether a stalled conquest here goes to Culture: a free-for-all against
-    /// two rivals or more on level terms, off a live Civilization VI board.
+    /// A free-for-all against two rivals or more, off a live Civilization VI
+    /// board: the tables a conquest is left early at.
+    fn conquest_among_several(g: &Game, pid: usize) -> bool {
+        Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether a stalled conquest here goes to Culture rather than Science: on
+    /// level terms only. Above them Science won more.
     fn stalled_conquest_plays_culture(g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !super::battle_planner::mirrored_board(g, pid)
+            && Self::conquest_among_several(g, pid)
     }
 
     /// Whether such a seat leaves conquest before the usual clock: it is at
     /// peace with every major and holds no city one of them founded.
-    fn idle_conquest_plays_culture(&self, g: &Game, pid: usize) -> bool {
+    fn idle_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
         let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
-        Self::stalled_conquest_plays_culture(g, pid)
+        Self::conquest_among_several(g, pid)
             && self.forced_target_player.is_none()
             && 100 * g.turn >= IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
             && !g.at_war_with_a_major(pid)
@@ -254,7 +262,7 @@ impl AdvancedAi {
             self.retarget(VictoryTarget::Score);
             return;
         }
-        if !self.idle_conquest_plays_culture(g, pid)
+        if !self.idle_conquest_leaves_early(g, pid)
             && (g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
                 || !self.phase_specialization_active(g)
                 || Self::holds_a_rival_capital(g, pid))
