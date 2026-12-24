@@ -160,3 +160,83 @@ fn an_occupied_district_is_no_step() {
     let mut orders = Vec::new();
     assert_eq!(step_apart(&state, &mut orders), 0);
 }
+
+const WRITER: &str = "GREAT_PERSON_CLASS_WRITER";
+
+fn at(mut unit: StateUnit, x: i32, y: i32) -> StateUnit {
+    (unit.x, unit.y) = (x, y);
+    unit
+}
+
+fn walk(id: i64, x: i32, y: i32) -> Order {
+    Order {
+        kind: "unit",
+        subject: Some(id),
+        verb: Some("MOVE_TO".to_string()),
+        pos: Some((x, y)),
+    }
+}
+
+/// rhai5-match-20261219T094320Z t130-t167: a Writer with every Writing slot
+/// full on the Theater Square, and an Artist on the way to its empty Art slots.
+fn a_writer_in_the_way(here: Vec<StateActivationPlot>) -> StateSnapshot {
+    capital(vec![
+        at(person(5, WRITER, here), 22, 23),
+        at(person(9, ARTIST, vec![plot(22, 23, 5, true)]), 27, 23),
+    ])
+}
+
+#[test]
+fn a_person_with_no_slot_steps_off_the_tile_another_needs() {
+    for here in [Vec::new(), vec![plot(22, 23, 0, false)]] {
+        let state = a_writer_in_the_way(here);
+        let (stock, _) = super::super::great_person_orders(&state);
+        assert_eq!(stock.len(), 1, "the Artist alone has an order");
+        assert_eq!(
+            super::super::defer_great_person_plot_conflicts(stock, &state).1,
+            1,
+            "and it is dropped, every turn"
+        );
+
+        let mut orders = vec![walk(9, 22, 23)];
+        assert_eq!(free_the_slot(&state, &mut orders), 1);
+        assert_eq!(orders[1].subject, Some(5));
+        assert_eq!(orders[1].pos, Some((21, 24)), "never onto the Harbor");
+    }
+}
+
+#[test]
+fn a_person_that_may_serve_or_is_in_nobodys_way_stays() {
+    // Its own slot is open here, or the host does not say.
+    let mut unknown = plot(22, 23, 0, true);
+    unknown.slot_open = None;
+    for here in [plot(22, 23, 0, true), unknown] {
+        let state = a_writer_in_the_way(vec![here]);
+        assert_eq!(free_the_slot(&state, &mut vec![walk(9, 22, 23)]), 0);
+    }
+    let state = a_writer_in_the_way(Vec::new());
+    assert_eq!(free_the_slot(&state, &mut Vec::new()), 0, "nobody comes");
+    assert_eq!(
+        free_the_slot(&state, &mut vec![walk(77, 22, 23)]),
+        0,
+        "a unit that is no Great Person"
+    );
+    let mut ordered = vec![walk(9, 22, 23), walk(5, 14, 31)];
+    assert_eq!(free_the_slot(&state, &mut ordered), 0, "already leaving");
+}
+
+#[test]
+fn a_person_steps_off_onto_no_other_open_slot() {
+    let mut state = a_writer_in_the_way(Vec::new());
+    state.units.push(at(
+        person(11, MUSICIAN, vec![plot(21, 24, 6, true)]),
+        27,
+        24,
+    ));
+    let mut orders = vec![walk(9, 22, 23)];
+    assert_eq!(
+        free_the_slot(&state, &mut orders),
+        0,
+        "only the Palace is left"
+    );
+}

@@ -21,6 +21,10 @@
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
 //!
+//! A **live Civilization VI board** has nobody to split with either: its other
+//! seats are the host's players. That seat keeps the order the split replaced
+//! ([`AdvancedAi::opening_among_strangers`]).
+//!
 //! In a **duel** there is nobody to split with. Religion opens it, the race won
 //! 20 to 50 turns before any other, and Diplomacy from an Industrial start on.
 //! With Religion closed it is Culture on level terms, and Diplomacy against a
@@ -84,6 +88,9 @@ impl AdvancedAi {
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             None => Self::team_opening(g, pid),
+            Some(majors) if majors > 2 && super::battle_planner::mirrored_board(g, pid) => {
+                Self::opening_among_strangers(g, pid, majors)
+            }
             // With Diplomacy closed the plans were level from here on.
             Some(CRUSADE_MAJORS..)
                 if g.world_era > MEDIEVAL && !g.victory_conditions.diplomatic =>
@@ -212,6 +219,27 @@ impl AdvancedAi {
         } else {
             Self::opening_beside_religion(g, majors)
                 .or_else(|| Self::may_found(g, pid, majors).then_some(Religion))
+        }
+    }
+
+    /// On a live Civilization VI board the other seats are the host's own
+    /// players and split nothing with us, so take the race that wins most
+    /// often for one seat: Religion with up to four civilizations on level
+    /// terms and Culture with more; against a difficulty bonus Diplomacy, then
+    /// Science, and Religion only with three.
+    fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+        use VictoryTarget::{Diplomacy, Religion, Science};
+        let rules = &g.victory_conditions;
+        let builder = Self::opening_beside_religion(g, majors);
+        let crusade = if Self::on_level_terms(g) {
+            majors <= CRUSADE_MAJORS || !(rules.culture || rules.diplomatic)
+        } else {
+            majors < CRUSADE_MAJORS || !matches!(builder, Some(Science | Diplomacy))
+        };
+        if crusade && Self::may_found(g, pid, majors) {
+            Some(Religion)
+        } else {
+            builder
         }
     }
 

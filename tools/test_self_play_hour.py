@@ -27,6 +27,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_ladder  # noqa: E402
+import self_play_hold  # noqa: E402
 import self_play_hour  # noqa: E402
 
 BATCH = "20261123T202653Z-b999"
@@ -557,53 +558,53 @@ class TheReservedHour(unittest.TestCase):
 
     def test_hold_lifecycle_is_atomic_pid_safe_and_fails_open_on_expiry_or_crash(self):
         # Absent hold fails open.
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1000.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1000.0))
         self.assertEqual(self_play_hour.hold_status(self.hold), 1)
 
         # Acquire writes atomically and active_hold / hold-status see it.
-        payload = self_play_hour.acquire_hold(
+        payload = self_play_hold.acquire_hold(
             self.hold, ttl_seconds=600.0, host="mbp-m5-max-128",
             state_dir=self.root, minutes=60.0, pid=os.getpid(), now=1000.0,
         )
-        self.assertEqual(payload["schema"], self_play_hour.HOLD_SCHEMA)
+        self.assertEqual(payload["schema"], self_play_hold.HOLD_SCHEMA)
         self.assertEqual(payload["expires_epoch"], 1600.0)
-        self.assertIsNotNone(self_play_hour.active_hold(self.hold, now=1599.0))
+        self.assertIsNotNone(self_play_hold.active_hold(self.hold, now=1599.0))
         with mock.patch.object(self_play_hour.time, "time", return_value=1200.0), \
              redirect_stdout(io.StringIO()) as out:
             self.assertEqual(self_play_hour.main(["hold-status", "--hold-file", str(self.hold)]), 0)
         self.assertIn(f"pid {os.getpid()}", out.getvalue())
 
         # Expired TTL fails open immediately so verification can never wedge.
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1600.0))
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=2000.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1600.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=2000.0))
 
         # Dead holder PID fails open even before expiry.
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1200.0, alive=lambda _p: False))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1200.0, alive=lambda _p: False))
 
         # Another live holder cannot clobber an active hold; a dead one CAN be reclaimed.
         with self.assertRaises(RuntimeError):
-            self_play_hour.acquire_hold(
+            self_play_hold.acquire_hold(
                 self.hold, ttl_seconds=600.0, pid=os.getpid() + 1, now=1200.0, alive=lambda _p: True,
             )
-        reclaimed = self_play_hour.acquire_hold(
+        reclaimed = self_play_hold.acquire_hold(
             self.hold, ttl_seconds=600.0, pid=os.getpid() + 1, now=1200.0, alive=lambda _p: False,
         )
         self.assertEqual(reclaimed["pid"], os.getpid() + 1)
 
         # Release refuses to delete another PID's hold, and removes only its own.
-        self.assertFalse(self_play_hour.release_hold(self.hold, pid=os.getpid()))
+        self.assertFalse(self_play_hold.release_hold(self.hold, pid=os.getpid()))
         self.assertTrue(self.hold.is_file())
-        self.assertTrue(self_play_hour.release_hold(self.hold, pid=os.getpid() + 1))
+        self.assertTrue(self_play_hold.release_hold(self.hold, pid=os.getpid() + 1))
         self.assertFalse(self.hold.exists())
 
         # Malformed JSON fails open.
         self.hold.write_text("{corrupt", encoding="utf-8")
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1200.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1200.0))
 
     def test_refresh_hold_extends_only_own_hold(self):
-        self_play_hour.acquire_hold(self.hold, ttl_seconds=300.0, pid=os.getpid(), now=1000.0)
-        self.assertIsNone(self_play_hour.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid() + 1, now=1100.0))
-        refreshed = self_play_hour.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid(), now=1100.0)
+        self_play_hold.acquire_hold(self.hold, ttl_seconds=300.0, pid=os.getpid(), now=1000.0)
+        self.assertIsNone(self_play_hold.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid() + 1, now=1100.0))
+        refreshed = self_play_hold.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid(), now=1100.0)
         self.assertIsNotNone(refreshed)
         self.assertEqual(refreshed["expires_epoch"], 2000.0)
 
@@ -650,7 +651,7 @@ class TheReservedHour(unittest.TestCase):
         seen_during_watch = []
 
         def fake_watch(*args, **kwargs):
-            seen_during_watch.append(self_play_hour.active_hold(self.hold) is not None)
+            seen_during_watch.append(self_play_hold.active_hold(self.hold) is not None)
             start = self_play_hour.mark(state, now=1000.0)
             end = self_play_hour.mark(state, now=1060.0)
             return start, end, [{"civ6": False, "load": 4.0, "workers": 14, "running": 12, "cores": 11.8}]
@@ -705,7 +706,7 @@ class TheReservedHour(unittest.TestCase):
         repo = Path(__file__).resolve().parent.parent
 
         # Active live hold: stops prebuild, waits, resets stall counter, skips launch.
-        self_play_hour.acquire_hold(self.hold, ttl_seconds=600.0, pid=os.getpid())
+        self_play_hold.acquire_hold(self.hold, ttl_seconds=600.0, pid=os.getpid())
         script = "\n".join([
             "set -u",
             f"HEAD_REPO={repo}",
@@ -730,7 +731,7 @@ class TheReservedHour(unittest.TestCase):
         self.assertIn("launch_reached=1", lines)
 
         # Absent hold: fast-path without spawning python3, proceeds to launch.
-        self_play_hour.release_hold(self.hold)
+        self_play_hold.release_hold(self.hold)
         done_free = subprocess.run(["zsh", "-c", script.replace(
             "for _ in 1; do",
             'python3() { print "unexpected-python3"; return 1 }\nfor _ in 1; do',
@@ -738,7 +739,7 @@ class TheReservedHour(unittest.TestCase):
         self.assertEqual(done_free.stdout.splitlines(), ["launch", "launch_reached=0"])
 
         # Expired hold: fails open and proceeds to launch.
-        self_play_hour.acquire_hold(self.hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+        self_play_hold.acquire_hold(self.hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
         done_expired = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True, timeout=10)
         self.assertEqual(done_expired.stdout.splitlines(), ["launch", "launch_reached=0"])
 

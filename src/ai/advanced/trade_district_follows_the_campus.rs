@@ -258,13 +258,7 @@ impl AdvancedAi {
             || self.culture_trade_district_follows_the_theater
             || self.trade_district_before_the_library)
             && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && g.is_at_war(pid, other.id)
-            })
+            && !g.at_war_with_a_major(pid)
     }
 
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of

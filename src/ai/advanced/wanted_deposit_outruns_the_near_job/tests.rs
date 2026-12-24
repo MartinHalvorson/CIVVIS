@@ -175,7 +175,7 @@ fn a_science_seat_at_peace_keeps_the_per_turn_price_and_a_war_lifts_it() {
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     g.at_war.insert((0, 1));
-    assert!(AdvancedAi::at_war_with_a_major(&g, 0));
+    assert!(g.at_war_with_a_major(0));
     assert_eq!(
         science
             .builder_jobs_ranked(&g, 0, builder, STRATEGY, &reserved)

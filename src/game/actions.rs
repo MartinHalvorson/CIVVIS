@@ -6914,12 +6914,6 @@ impl Game {
             .map(|(partner, _)| *partner)
     }
 
-    pub(super) fn at_war_with_any_major(&self, pid: usize) -> bool {
-        self.players.iter().any(|other| {
-            other.alive && !other.is_minor && !other.is_barbarian && self.is_at_war(pid, other.id)
-        })
-    }
-
     pub(super) fn religious_alliance_blocks_pressure(&self, city: &City, incoming: &str) -> bool {
         let Some(dominant) = self.city_religion(city) else {
             return false;
