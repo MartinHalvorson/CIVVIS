@@ -1,0 +1,38 @@
+name: exp-checkout
+on:
+  pull_request:
+    paths: [.github/workflows/exp-checkout.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Arms, one after another, three rounds
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -u
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          URL="https://github.com/$GITHUB_REPOSITORY"
+          arm() { # name, filter, extra patterns to leave out
+            local d="$RUNNER_TEMP/t" a b c; rm -rf "$d"; git init -q "$d"; cd "$d"
+            git config gc.auto 0; git remote add origin "$URL"; git config http.https://github.com/.extraheader "$AUTH"
+            git config remote.origin.promisor true; git config remote.origin.partialclonefilter "$2"
+            git config core.sparseCheckout true
+            { echo '/*'; echo '!/docs/eval/'; echo '!/docs/gene_screens/'; for x in $3; do echo "!/$x/"; done; } > .git/info/sparse-checkout
+            a=$(date +%s.%N); git -c protocol.version=2 fetch -q --no-tags --filter="$2" --depth=1 origin "$SHA"
+            b=$(date +%s.%N); git checkout -q --force FETCH_HEAD; c=$(date +%s.%N)
+            echo "ARM $1: fetch $(echo "$b - $a" | bc) checkout $(echo "$c - $b" | bc) all $(echo "$c - $a" | bc) MB $(du -sm .git | cut -f1) files $(git ls-files -t | grep -c '^H') loose-or-packs $(ls .git/objects/pack/*.pack | wc -l)"
+            cd /
+          }
+          for round in 1 2 3; do
+            arm none blob:none ""
+            arm limit-32k blob:limit=32k ""
+            arm limit-100k blob:limit=100k ""
+            arm limit-300k blob:limit=300k ""
+            arm none-no-performance blob:none "docs/performance"
+            arm limit-100k-no-performance blob:limit=100k "docs/performance"
+          done
