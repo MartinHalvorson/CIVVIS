@@ -28793,11 +28793,13 @@ function drawPlayerHud() {
         // more rows rather than with a change of view.
         if (kind === "cities") {
           const open = hudOpenCityList === p.id;
+          const lost = lostItsCapital(capitals, p.id); // app_standings.js
           return `<button class="ribbon-stat cities hud-city-toggle${isLeader ? " category-leader" : ""}" data-hud-col="cities" ` +
             `data-hud-action="cities" data-hud-civ="${p.id}" aria-expanded="${open}" ` +
-            `title="${label}${isLeader ? " · Category leader" : ""} · ${open ? "Hide" : "List"} the cities of ${escapeAttr(p.civ)}" ` +
-            `aria-label="${label}; ${open ? "hide" : "list"} the cities of ${escapeAttr(p.civ)}">` +
-            `<b>${ribbonStat(value)}</b><span class="hud-city-caret" aria-hidden="true">${open ? "▾" : "▸"}</span></button>`;
+            `title="${label}${lost ? " · ✕ Lost its capital" : ""}${isLeader ? " · Category leader" : ""} · ${open ? "Hide" : "List"} the cities of ${escapeAttr(p.civ)}" ` +
+            `aria-label="${label}${lost ? "; lost its capital" : ""}; ${open ? "hide" : "list"} the cities of ${escapeAttr(p.civ)}">` +
+            `<b>${ribbonStat(value)}</b>` + (lost ? `<span class="lost-capital-marker" aria-hidden="true">✕</span></button>`
+              : `<span class="hud-city-caret" aria-hidden="true">${open ? "▾" : "▸"}</span></button>`);
         }
         if (kind === "p10_happiness") return p10HappinessCell(p, value, label, isLeader); // app_standings.js
         // The marker is a sibling of the figure, not a child of it: inside

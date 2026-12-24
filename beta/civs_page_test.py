@@ -496,6 +496,8 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
         self.assertEqual(civs_page.for_page({"civs": {}, "science_rules": {"games": 1}}, page), {"civs": {}})
         self.assertIn(".science_rules", (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertEqual(civs_page.for_page({"civs": {}, "ai_mods": {"mods": []}}, page), {"civs": {}})
+        self.assertIn(".ai_mods", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn(".carried", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertNotIn(".carried", PAGE)
 
