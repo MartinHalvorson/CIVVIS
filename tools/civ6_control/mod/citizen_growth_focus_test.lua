@@ -75,6 +75,7 @@ env.CivvisQueue={noteEndTurnRequest=function() end}
 env.cfg={}  -- a single-player install: requestEndTurn's hotseat guards stay out
 env.CivvisTrade={answerOrphanSessions=function() end,holdsEndTurn=function() return false end}
 env.CivvisClock={now=function() return 5 end}
+env.CivvisPolicy={settleDeck=function() return false end}
 env.UI={HasSentTurnComplete=function() return false end,RequestAction=function() submissions=submissions+1 end}
 env.ActionTypes={ACTION_ENDTURN=99}
 env.emit=function() end

@@ -26,12 +26,6 @@ inputs:
     description: >-
       The pull request's head commit, from the event payload. Empty on a push.
     required: true
-  before-sha:
-    description: >-
-      On a push, the commit the branch was at before it. Not read on a pull
-      request.
-    required: false
-    default: ""
 
 outputs:
   rust_gate:
@@ -52,26 +46,26 @@ runs:
       env:
         BASE_SHA: ${{ inputs.base-sha }}
         HEAD_SHA: ${{ inputs.head-sha }}
-        BEFORE_SHA: ${{ inputs.before-sha }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        # A push that changed nothing Rust reads leaves Rust the tree the
-        # push before it had, and that push has a run of its own. Everything
-        # that is not plainly such a push runs the suite: a branch that has
-        # just been made (its `before` is all zeros), an event that names no
-        # commit, and a commit GitHub will not hand over (a branch that was
-        # moved back).
+        # On `main`: what has changed since the last commit whose gate
+        # passed? Nothing Rust reads, and Rust has the tree that run vouches
+        # for. Not since the push before this one, which may have had no run:
+        # `main`'s runs replace each other while they wait (`concurrency` in
+        # `tests.yml`). Without such a commit, or when GitHub will not hand
+        # it over (a branch that was moved back), the suite runs.
         #
         # `--named-in-rust` is what makes this question stricter than the
         # pull request's below, whose answer rests on the folder a file is in.
         if [ -z "$HEAD_SHA" ]; then
-          if ! [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$BEFORE_SHA" =~ ^0+$ ]] \
-            || ! git fetch --no-tags --depth=1 origin "$BEFORE_SHA"; then
+          green="$(python3 tools/ci_last_green_main.py)"
+          if [ -z "$green" ] || ! git fetch --no-tags --depth=1 origin "$green"; then
             echo "no commit to compare with: the Rust suite runs"
             echo "rust_gate=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git diff --no-renames --name-only -z "$BEFORE_SHA..HEAD" \
+          git diff --no-renames --name-only -z "$green..HEAD" \
             | python3 tools/ci_scope.py --paths0 --named-in-rust . \
             | tee -a "$GITHUB_OUTPUT"
           exit 0

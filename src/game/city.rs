@@ -2393,7 +2393,7 @@ impl Game {
     /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
     /// the owner history/model, with the base-three fallback when no ranged
     /// unit is known.
-    pub(in crate::game) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
+    pub(crate) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
         let owner = self.cities[&cid].owner;
         let cards = self.policy_effect(owner, crate::name!("city_ranged"));
         if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
@@ -2469,7 +2469,9 @@ impl Game {
     /// Who holds a City Center or an Encampment: ten less than the strongest
     /// unit its owner ever built, or the unit standing in it if that is more.
     /// A garrison counts its own strength and its corps or army's, less its
-    /// wounds; what it would add in a fight of its own does not count.
+    /// wounds; what it would add in a fight of its own does not count. Neither
+    /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
+    /// (civvis-20261223T082112Z, turn 152).
     pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
         let strongest_built = self.players[owner]
             .counters
@@ -2479,7 +2481,9 @@ impl Game {
                 self.units
                     .values()
                     .filter(|u| u.owner == owner)
-                    .map(|u| self.rules.units[u.kind].strength)
+                    .map(|u| &self.rules.units[u.kind])
+                    .filter(|spec| spec.domain.as_deref() != Some("air"))
+                    .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });
         let garrison = self
@@ -2488,8 +2492,10 @@ impl Game {
             .filter_map(|id| {
                 let u = &self.units[id];
                 let spec = &self.rules.units[u.kind];
-                (u.owner == owner && spec.class == "military")
-                    .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+                (u.owner == owner
+                    && spec.class == "military"
+                    && spec.domain.as_deref() != Some("air"))
+                .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
             })
             .fold(0.0, f64::max);
         (strongest_built - 10.0).max(garrison).max(10.0)
