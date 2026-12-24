@@ -102,7 +102,7 @@ fn the_raven_king_upgrades_what_he_levied_for_a_quarter() {
             .unwrap()
     };
     let (gold, iron) = bill("Hungary", false, None);
-    assert_eq!(bill("Rome", true, None), (gold, iron));
+    assert_eq!(bill("Egypt", true, None), (gold, iron));
     let quarter = |gold: f64| (gold / 4.0 / 5.0).floor() * 5.0;
     let (levied_gold, levied_iron) = bill("Hungary", true, None);
     // The full price was itself rounded down to a multiple of 5.
@@ -144,7 +144,10 @@ fn an_inquisitor_has_the_charges_every_religious_unit_is_given() {
         charges
     };
     assert_eq!(charges(&mut g), 3);
+    let holy_site = beside(&g, HOME);
+    g.map.tiles.get_mut(&holy_site).unwrap().district = Some(crate::name!("holy_site"));
     let city = g.cities.get_mut(&home).unwrap();
+    city.districts.insert(crate::name!("holy_site"), holy_site);
     city.buildings.push(crate::name!("mosque"));
     assert_eq!(charges(&mut g), 4);
     g.players[0].age = "golden".to_string();
