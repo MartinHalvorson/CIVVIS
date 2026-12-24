@@ -1041,6 +1041,11 @@ Science against Religion is z +4.1 over all six rows, but four players at
 Immortal went the other way. King was not played. A victory pays less when
 several seats race for it, and here each opening had one seat.
 
+Those games came before the planner could see which cities follow its religion
+(#8970). Played again with that in, Science still leads with six players, 41 of
+135 against 26 of 138 for Religion and 25 of 139 for Culture. With four players
+the three are level: 15 of 57, 15 of 56 and 14 of 54.
+
 `production-first` turned every free seat to Science at turn 120. A seat that
 opened on Religion or Culture now keeps it.
 
