@@ -2795,9 +2795,7 @@ mod campus_yields_to_diplomacy_tests;
 mod loyal_city_project_tests;
 
 #[cfg(test)]
-<<<<<<< HEAD
-mod goal_project_tests;
-||||||| 034707644e
-=======
 mod flood_barrier_tests;
->>>>>>> origin/main
+
+#[cfg(test)]
+mod goal_project_tests;
