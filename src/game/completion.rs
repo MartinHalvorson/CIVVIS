@@ -600,6 +600,7 @@ impl Game {
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
                     || (self.players[pid].civ == "Gaul" && spec.specialty)
+                    || self.leader_claims_land_around(pid, district)
                 {
                     self.culture_bomb(cid, *pos);
                 }

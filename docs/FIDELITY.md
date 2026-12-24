@@ -4973,6 +4973,29 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Kongo's and Poland's own traits (2026-12-23)
+
+`src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,
+`TRAIT_LEADER_LITHUANIAN_UNION` and `TRAIT_CIVILIZATION_GOLDEN_LIBERTY` that the
+engine left out. What the 60 logged games of 2026-12-22 show of them:
+
+| Rule | Readings | Host agrees |
+|---|---|---|
+| Poland: one Military policy slot is a Wildcard slot (Chiefdom, Monarchy, Theocracy) | 11 | 11 |
+| Kongo: 1.5 Great Merchant points for each working Commercial Hub and Market | 1.5, 3, 4.5 and 6 as they were built, then 4.5, 3 and 0 as they were pillaged and lost | all |
+
+The slots come from the deck the host reads back with each card. The same
+comparison over all 37 civilizations agreed on 1,226 other decks. The rest are a
+World Ideology resolution naming that government, the Forbidden City, Kublai Khan's
+own slot, or the turn of a change of government.
+
+No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
+Sculpture pay them, and the Palace's four further slots, follow the shipped rows
+alone. So do the Artist and Musician points and Poland's claims around an Encampment
+and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
+not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
+converts its city.
+
 ## Four civilizations' land (2026-12-23)
 
 Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that

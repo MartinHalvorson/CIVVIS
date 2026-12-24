@@ -39,6 +39,19 @@
 //! target. A native Religion seat can also take a short observed side route
 //! to a safe spread tile at a city it still owes. Otherwise it holds.
 //!
+//! **A Religion seat fears less** (`religion_seat_presses_on`). Live rival
+//! Apostles rarely take the blow this file plans for. In 11 Deity games
+//! (Russia, 2026-12-23, this rule on), our Missionaries and Apostles at 70 hit
+//! points or more ended 711 turns with two or more rival Apostles or
+//! Inquisitors within five tiles and none beside them: 1.3% were attacked and
+//! 0.3% killed. With one beside them, 0.8% of 714 were killed. Under 70 and
+//! beside one, 9% to 48% were. The full-turn reach called nearly all of these
+//! unsafe, so the corps paced just short of its targets: from t143 to t158
+//! `20261224T022943Z` had 40 to 60 charges within four tiles of cities it
+//! still needed, spent about one a turn, and lost at t166 holding 148. On such
+//! a seat a unit at [`FIT_TO_STAND`] or more reads no threat, and a weaker one
+//! avoids only the tiles beside a rival it sees.
+//!
 //! Exactly the shipped behaviour with the gene off or no threat in sight.
 
 use super::{AdvancedAi, VictoryTarget};
@@ -65,6 +78,9 @@ const SPREAD_DETOUR_MAX_VISITS: usize = 120;
 pub(super) struct TheologicalThreat {
     rival: u32,
     strike_from: Vec<Pos>,
+    /// How far past `strike_from` a pair of rivals is still counted:
+    /// [`REACH_MARGIN`], or none on a Religion seat.
+    margin: i32,
     /// `stalled-spreader-braves-the-march`: only a lethal blow counts.
     lethal_only: bool,
     /// `corps-comes-home-alive`: the blows of every rival in reach are
@@ -103,6 +119,10 @@ const BLOWS_IN_A_TURN: usize = 2;
 /// seen.
 const REACH_MARGIN: i32 = 1;
 
+/// Hit points at which a Religion seat's unit ignores rival Apostles. See the
+/// module note for the live rates on either side of it.
+const FIT_TO_STAND: i32 = 70;
+
 impl AdvancedAi {
     /// The visible rival Apostles and Inquisitors of another faith within
     /// [`THREAT_HORIZON`] of `uid`. Empty with the gene off, for a
@@ -129,14 +149,17 @@ impl AdvancedAi {
         else {
             return Vec::new();
         };
+        let presses_on = self.religion_seat_presses_on(g, pid);
+        if presses_on && unit.hp >= FIT_TO_STAND {
+            return Vec::new();
+        }
         let ours = unit.pos;
         // `stalled-spreader-braves-the-march`: a stalled spreader on a
         // Religion seat yields only to a lethal blow. See
         // `advanced/stalled_spreader.rs`.
         // `religion-seat-presses-the-campaign`: from the start, on the same
         // terms. See `advanced/religion_seat_fields_apostles.rs`.
-        let lethal_only =
-            self.spreader_braves_the_march(g, uid) || self.religion_seat_presses_on(g, pid);
+        let lethal_only = presses_on || self.spreader_braves_the_march(g, uid);
         g.units
             .values()
             .filter(|rival| {
@@ -151,11 +174,16 @@ impl AdvancedAi {
                     && self.battlefront_unit_visible(g, pid, rival.id)
             })
             .map(|rival| {
-                let mut strike_from = g.threat_reach(rival.id);
+                let mut strike_from = if presses_on {
+                    Vec::new()
+                } else {
+                    g.threat_reach(rival.id)
+                };
                 strike_from.push(rival.pos);
                 TheologicalThreat {
                     rival: rival.id,
                     strike_from,
+                    margin: if presses_on { 0 } else { REACH_MARGIN },
                     lethal_only,
                     every_blow: self.corps_comes_home_alive,
                     attack: std::cell::OnceCell::new(),
@@ -247,7 +275,7 @@ impl AdvancedAi {
                 threat
                     .strike_from
                     .iter()
-                    .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + REACH_MARGIN)
+                    .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + threat.margin)
             })
             .filter_map(|threat| Self::threat_exchange_at(g, threat, ours, pos))
             .map(|(dealt, _, _)| dealt * BLOW_AT_THE_QUARTILE)

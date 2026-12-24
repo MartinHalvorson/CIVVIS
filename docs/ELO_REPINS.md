@@ -2965,3 +2965,21 @@ The engine before this change measures **17,484 decisions /
 `0x7b58_7c2e_b135_4c18`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v78 (2026-12-24) — mixed-road movement pricing and embark/disembark pre-clamp
+
+A rules correction in unit movement (`src/game/movement.rs`,
+`src/game/actions.rs`, `src/game/pathfinding.rs`, `src/game/combat.rs`),
+grounded in `Routes.xml`, `GlobalParameters.xml`, `Districts.xml`, and
+single-step telemetry across five captured live games. Mixed-road steps now pay
+the slower connected route (`origin.road.min(tile.road)`), shore transitions
+pre-clamp remaining movement to the destination domain's max movement before
+subtracting step cost, and `FreeEmbark` waives the embark surcharge only when
+embarking from a facility. Every seat moves by these rules, the anchor's
+included.
+
+The engine before this change measures **17,534 decisions /
+`0x7b58_7c2e_b135_4c18`**. The corrected engine measures **17,536 decisions /
+`0xc1a4_b88a_1945_ada9`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
