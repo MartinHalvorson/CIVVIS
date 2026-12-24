@@ -129,6 +129,7 @@ import carried_over
 import cities_rules
 import elo_page
 import home_rankings as ranks
+import race_clock
 import research_page
 import rival_attacks
 import science_rules
@@ -316,6 +317,23 @@ def endings(rows: list[dict]) -> dict[str, int]:
             best[key] = row
     return {key: ENDINGS.index(row["victory"]) + 1 if row.get("victory") in ENDINGS else 0
             for key, row in best.items()}
+
+
+def clock_games(rows: list[dict]) -> list[tuple[int, bool, int]]:
+    """Every finished game at the hardest level as `race_clock.clock` takes
+    it: the last turn of its ending run, whether CIVVIS won it, and the
+    victory it ended in (`endings`)."""
+    ended, last = endings(rows), {}
+    for row in rows:
+        turn = row.get("turns")
+        if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0:
+            last.setdefault((ranks.game_key(row), row.get("outcome")), turn)
+    out = []
+    for key, _, won, _, level in finished_games(rows):
+        turn = next((last[key, outcome] for outcome in ranks.OUTCOMES if (key, outcome) in last), None)
+        if level == max(LEVELS) and turn:
+            out.append((turn, won, ended.get(key, 0)))
+    return out
 
 
 def _founded(turn) -> int:
@@ -2112,7 +2130,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2192,6 +2210,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         out["rival_winners"] = rival_attacks.winners(rivals, roster, len(ENDINGS))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
         print(f"civs_page: no rivals' attacks ({error})", file=sys.stderr)
+    try:
+        out["race_clock"] = race_clock.clock(clock_games(rows), len(ENDINGS), research_page.TURNS, ENDINGS.index("VICTORY_SCORE") + 1) if rows else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
+        print(f"civs_page: no turns the games were lost by ({error})", file=sys.stderr)
     try:
         out["science_rules"] = science_rules.science_rules(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
@@ -2397,7 +2419,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners") if k in data and f".{k}" not in page]
+    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
