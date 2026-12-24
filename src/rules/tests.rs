@@ -465,6 +465,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: Rome's, Norway's and England's notes say what Caesar, the
+    // Varangian Harald and Victoria are paid; the rules are in
+    // `game/leader_spoils.rs`.
     // 2026-12-24: the Mapuche, Ottoman and Persian notes say what Governors,
     // conquest, Gunpowder and Political Philosophy bring them; the rules are in
     // `game/loyalty/captured_and_governed.rs` and
@@ -481,7 +484,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/districts/leader_adjacency.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:69feb35b7a88334f"
+        "fnv1a64:5e80f012ddedfa17"
     );
 }
 

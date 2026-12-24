@@ -5343,6 +5343,36 @@ emissions that are no living civilization's, which is most of the rest.
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
 
+## Caesar, the Varangian Harald and Victoria (2026-12-24)
+
+`game/leader_spoils.rs`. A simulated game plays Norway as the other Harald and
+Rome as Trajan, so only England's part moves one.
+
+**The Varangian Harald's upkeep is measured.** `civvis-t12-20261222T192525Z` was
+played as him. The host's `unit_maintenance_discount` reads 2, and 3 with
+Conscription. On all 143 turns logged, the bill it reports is each unit's
+upkeep less that discount, never below zero. We charged
+the full price: 35 Gold on t84 where he paid 2. So a card that saves upkeep, a
+disbanded unit and an upgrade were all priced on Gold he does not pay. The AI
+now asks `Game::unit_maintenance_discount`, which has cards and leader both.
+
+**From the rows and the text alone,** as no logged game shows them:
+
+- his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
+  Science and Culture for a levied unit's kill;
+- Caesar's Gold and Combat Strength, for no logged game was played as him. The
+  Gold is paid at the game's speed, as a camp's own is. His text says 700 with
+  Steel; the rows add up to 900 (300, 200 and 400), and we follow the rows;
+- Victoria's melee unit and Trade Route for the first city on each foreign
+  continent. Gathering Storm deletes the base game's rows, which gave a unit in
+  every such city;
+- "the strongest" unit. We take the highest Combat or Ranged Strength among the
+  units whose technology or civic is in, without asking for its resource.
+
+**Harald's raids were on both Haralds.** Raiding with melee ships, and Science
+and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
+which the Varangian does not have. Not modelled: his Influence from a Stave Church.
+
 ## Governed and captured cities (2026-12-24)
 
 Seven rows of three civilizations and one leader that the engine did not have.

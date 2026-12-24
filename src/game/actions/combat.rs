@@ -409,6 +409,7 @@ impl Game {
                     self.one_time_yield(strength * war_pct / 100.0);
             }
         }
+        self.pay_varangian_kill(attacker, strength);
         if self.rules.units[defeated.kind].domain.as_deref() == Some("sea") {
             let pct = self.promotion_effect(attacker, crate::name!("gold_from_naval_kill_pct"));
             if pct > 0.0 {

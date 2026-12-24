@@ -120,6 +120,7 @@ impl Game {
         };
         let leader_routes = contacts
             + self.golden_age_trade_routes(pid)
+            + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
             + self.nihithaw_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;

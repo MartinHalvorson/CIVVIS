@@ -7,7 +7,7 @@
       "free_trading_posts": 1,
       "own_trading_post_route_gold": 1
     },
-    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS)",
+    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS). Veni, Vidi, Vici (Julius Caesar): 300 Gold for a city first conquered and for a barbarian camp, more with Metal Casting and Steel, and +5 Combat Strength against Barbarians",
     "agenda": "optimus_princeps",
     "traits": [
       "expansionist",
@@ -149,7 +149,7 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges. Pax Britannica (Victoria): the first city on each foreign continent brings a melee unit and a Trade Route, and a Royal Navy Dockyard the strongest ship",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
@@ -489,7 +489,7 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
-    "note": "Knarr: naval melee units can raid the coast. Thunderbolt of the North (Harald Hardrada): +50% production toward them",
+    "note": "Knarr: Shipbuilding opens the ocean, and embarking costs no Movement. Thunderbolt of the North (Harald Hardrada): naval melee units raid the coast, at +50% production. Varangian Guard (the other Harald): levies cost 75% less, every unit 2 Gold less upkeep, and a levied unit's kill pays Faith, Science and Culture",
     "traits": [
       "aggressive_military"
     ],

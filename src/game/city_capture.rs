@@ -334,6 +334,9 @@ impl Game {
                 }
             }
         }
+        if conquest {
+            self.pay_caesar_for_a_city(new_owner, cid);
+        }
         for p in self.players.iter_mut() {
             p.governors.retain(|g| *g != cid);
             for governor in p.governor_roster.values_mut() {
