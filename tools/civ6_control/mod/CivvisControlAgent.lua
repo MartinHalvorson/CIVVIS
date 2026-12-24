@@ -7281,10 +7281,10 @@ end
 -- ★ ONE UNREAD NOTICE HID EVERY PROMPT BEHIND IT. After a World Congress, Civ
 -- waits for the player to look at the results, and names only the FIRST prompt
 -- in the way of End Turn. In every Single Player game of 2026-12-24 that got
--- that far (21), this notice stood first on seat 1 from turn 52 or 53 to the
--- end: on 259 of 275 turns in four long games, where seats 3 and 5 never had
--- it. All four of seat 1's failed beliefs there follow from it: the Apostle's
--- prompt never came first, so the chosen belief was not sent.
+-- that far (21), this notice stood first on seat 1 from turn 52 or 53 on: on
+-- 259 of 275 turns in four long games, where seats 3 and 5 never had it. It
+-- stood first on all seven turns on which seat 1's Apostles chose a belief
+-- that was then never sent.
 --
 -- `WorldCongressPopup.lua` reports the results as looked at when a person
 -- closes them ("so turn blocker can be deactivated"). This does the same and
