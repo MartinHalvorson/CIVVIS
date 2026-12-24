@@ -7779,11 +7779,12 @@ impl BasicAi {
     /// the stock tour).
     fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let ranked = self.rock_band_scored_venues(g, pid, uid);
-        if self.band_plays_at_level_three {
+        let ranked = if self.band_plays_at_level_three {
             Self::rock_band_level_three_first(g, pid, uid, ranked)
         } else {
             ranked
-        }
+        };
+        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
     }
 
     fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {

@@ -586,9 +586,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
+    // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
+    // cities start with a gift say what the engine now does.
+    // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
+    // 2026-12-24: notes only. Georgia, Hungary, Spain, the Ottomans and the
+    // Māori say what `game/leader_remainders.rs` gives them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5a98a89171ef94aa"
+        "fnv1a64:b0ecddb270843381"
     );
 }
 
