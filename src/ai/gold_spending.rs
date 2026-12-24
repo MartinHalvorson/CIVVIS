@@ -201,6 +201,40 @@ impl BasicAi {
         g.unit_era(unit) + OBSOLETE_BUY_ERAS_BEHIND <= g.world_era
     }
 
+    /// `slot-kind-tiebreak` for Gold: whether buying `building` in `cid` would
+    /// take the city's one Museum for artifacts where an Art Museum should
+    /// stand: one is bought or in its queue, or could be built and the empire
+    /// wants no more Archaeological Museums (`dig_wanted`).
+    ///
+    /// The two cost and yield the same, so both Gold buyers broke the tie by
+    /// name and took the Archaeological one, and an Art Museum in the queue
+    /// has no price, which left only the other to buy. Live, 286 seats: 53 of
+    /// the 57 Museums bought were Archaeological, 12 of them over an Art
+    /// Museum in progress. Their slots ended 55% full, the Art Museums' 95%,
+    /// and 47 Great Artists stood waiting beside 53 empty artifact slots.
+    pub(super) fn buys_the_wrong_museum(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        building: Name,
+        dig_wanted: bool,
+    ) -> bool {
+        if !self.slot_kind_tiebreak
+            || !g.building_is_family(building, crate::name!("archaeological_museum"))
+        {
+            return false;
+        }
+        let art = crate::name!("art_museum");
+        let taken = g.cities.get(&cid).is_some_and(|city| {
+            city.buildings.iter().any(|built| g.building_is_family(*built, art))
+                || city.queue.iter().any(|item| {
+                    matches!(item, Item::Building { building } if g.building_is_family(*building, art))
+                })
+        });
+        taken || (!dig_wanted && Self::civ_building(g, pid, cid, "art_museum").is_some())
+    }
+
     pub(super) fn buy_gold_infrastructure(
         &self,
         g: &mut Game,
@@ -259,6 +293,7 @@ impl BasicAi {
                 if city.buildings.contains(&building)
                     || !g.can_produce(pid, *cid, &Item::Building { building })
                     || g.purchase_is_blocked(*cid, &Item::Building { building })
+                    || self.buys_the_wrong_museum(g, pid, *cid, building, false)
                 {
                     continue;
                 }
