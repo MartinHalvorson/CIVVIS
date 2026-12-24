@@ -1,7 +1,7 @@
 """ghanchor.py WORKTREE PR ENTRY: push, let GitHub's rust-target-tests measure the anchor, pin it, log it, ship.
 ENTRY has {V} {OLD_DEC} {OLD_FP} {NEW_DEC} {NEW_FP}. src/main.rs must hold main's values when this starts."""
 import os,re,subprocess,sys,time,json
-W,PR,entry=sys.argv[1:]; os.chdir(W); D='/Users/civvis/civvis-dominate-1221-scratch/'; R='Civvis-operator/CIVVIS'
+W,PR,entry=sys.argv[1:]; entry=os.path.abspath(entry); os.chdir(W); D='/Users/civvis/civvis-dominate-1221-scratch/'; R='Civvis-operator/CIVVIS'
 def sh(*a,ok=True):
     p=subprocess.run(a,capture_output=True,text=True,stdin=subprocess.DEVNULL)
     if ok and p.returncode: sys.exit('%s: %s'%(a[:4],(p.stdout+p.stderr)[-600:]))

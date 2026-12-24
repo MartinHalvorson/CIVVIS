@@ -2,8 +2,9 @@
 import json,os,subprocess,sys,shutil,glob,collections
 SC='/private/tmp/claude-501/s/719078241382/scratchpad/'; OUT,EVERY,FROM=sys.argv[1],int(sys.argv[2]),int(sys.argv[3])
 BIN=[a.split('=') for a in sys.argv[4:]]; G=os.path.expanduser('~/civvis-civ6-runs/hotseat/single-20261224T214233Z')
-GOAL={1:'culture',2:'science',3:'religious',4:'diplomatic',5:'culture'}
+GOAL={1:'culture',2:'diplomatic',3:'religious',4:'science',5:'culture'}
 force=[t for l in open('/Users/civvis/CIVVIS/deploy/live-force-on.txt') for t in l.split('#')[0].replace(',',' ').split()]
+LANE={g:[t for l in open('/Users/civvis/CIVVIS/deploy/lane-force-on/%s.txt'%g) for t in l.split('#')[0].replace(',',' ').split()] for g in set(GOAL.values()) if os.path.exists('/Users/civvis/CIVVIS/deploy/lane-force-on/%s.txt'%g)}
 C=collections.defaultdict(collections.Counter); other=collections.Counter(); N=collections.Counter()
 for p,goal in GOAL.items():
     d=glob.glob(G+'/*-p%d'%p)[0]; lines=open(d+'/events.jsonl',errors='ignore').read().splitlines(True); at={}
@@ -20,7 +21,7 @@ for p,goal in GOAL.items():
         open(q+'/events.jsonl','w').writelines(lines[:at[t]+1]); st=json.loads(lines[at[t]]); by={str(c['id']):c for c in st['cities']}; res={}
         for name,b in BIN:
             cmd=['nice','-n','15',os.path.abspath(b),'--mirror',q,'--turn',str(t),'--players','6','--victory',goal]
-            for x in force: cmd+=['--with',x]
+            for x in force+LANE.get(goal,[]): cmd+=['--with',x]
             try: J=json.loads([l for l in subprocess.run(cmd,capture_output=True,text=True,timeout=300).stdout.splitlines() if l.startswith('{')][-1])
             except Exception as x: N[name,'failed']+=1; continue
             N[name,'turns']+=1; res[name]=sorted(json.dumps({k:o.get(k) for k in('kind','subject','verb','x','y')}) for o in J['orders'])
