@@ -5910,8 +5910,12 @@
       const next = () => {
         const draw = undrawn.shift();
         if (!draw) return;
-        // Whatever becomes of one, the rest are drawn.
-        if (undrawn.length) setTimeout(next); else root.classList.remove("drawing");
+        // Whatever becomes of one, the rest are drawn: a task each, and in a
+        // hidden tab, whose timers run about once a second, in one. There a
+        // task each took 14 seconds.
+        if (!undrawn.length) root.classList.remove("drawing");
+        else if (document.hidden) queueMicrotask(next);
+        else setTimeout(next);
         draw();
       };
       addEventListener("DOMContentLoaded", () => setTimeout(next));
