@@ -540,9 +540,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
     // gives fresh water give it here, and the ones its script lays out in a
     // shape of their own name that shape.
+    // 2026-12-24: Torres del Paine doubles the ground beside it, the Eye of
+    // the Sahara gains its Atomic Era yields, and Zhangye Danxia pays Great
+    // General and Great Merchant points.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9091c505f64e67a0"
+        "fnv1a64:d52b8e142809321f"
     );
 }
 
