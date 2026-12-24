@@ -148,6 +148,10 @@ production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
 on launches or lasers as the technology becomes available.
 
+An opponent set on conquest trains two siege units once it has four other
+soldiers. Civ VI's own attack on a walled city needs at least one, but it
+starts without any and seldom trains it.
+
 With **CIVVIS - Mixed AI Strategies** and Science Victory enabled,
 most rivals work toward Shipbuilding, Education, Machinery, Chemistry
 and Rocketry. A rival racing for a Prophet may take Astrology first.

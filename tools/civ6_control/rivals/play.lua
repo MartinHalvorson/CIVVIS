@@ -475,6 +475,8 @@ local game = setmetatable({
                 or row.Hash), "an order the city cannot start")
             city.making, city.asked = row.Hash, turn
             count("build")
+            if unit and (row.PromotionClass == "PROMOTION_CLASS_SIEGE" or row.UnitType == "UNIT_BATTERING_RAM"
+                or row.UnitType == "UNIT_SIEGE_TOWER") then count("siege") end
         end},
     CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
     MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = FORMATION, STANDARD_FORMATION = FORMATION},
@@ -548,6 +550,8 @@ for current = 1, options.turns do
             if city.making ~= 0 then city:finish() end
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
+        -- The game's own AI trains soldiers, an army of nine in the end.
+        if turn % 10 == 0 and turn <= 80 then me.units[#me.units+1] = newUnit("UNIT_WARRIOR", 20, 10 * i + 10) end
         for condition = 1, #options.conditions do events.CivvisRivalsActive(i, options.conditions[condition]) end
         events.PlayerTurnStartComplete(i)
         for _, city in ipairs(me.cities) do

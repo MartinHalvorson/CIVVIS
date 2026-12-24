@@ -59,7 +59,11 @@ local info = {
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
-        {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
+        {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3},
+        {UnitType = "UNIT_BATTERING_RAM", Combat = 0}, {UnitType = "UNIT_ANTIAIR_GUN", Combat = 0, AntiAirCombat = 90},
+        {UnitType = "UNIT_CATAPULT", Combat = 25, Bombard = 35, PromotionClass = "PROMOTION_CLASS_SIEGE"},
+        {UnitType = "UNIT_BOMBARD", Combat = 45, Bombard = 55, PromotionClass = "PROMOTION_CLASS_SIEGE"},
+        {UnitType = "UNIT_BOMBER", Combat = 85, Bombard = 110, PromotionClass = "PROMOTION_CLASS_AIR_BOMBER"}}),
     Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM"}, {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
         {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_MACHINERY"}}),
     Improvement_ValidTerrains = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
@@ -131,6 +135,7 @@ local function city(id, spec)
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
+            GetUnitCost = constant(spec.price or 60), GetUnitProgress = function(_, index) return done(index, info.Units) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
@@ -158,6 +163,7 @@ local function direct(cities, options)
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
     for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
+    for _, name in ipairs(options.guns or {}) do crew[#crew+1] = {GetType = constant(info.Units[name].Index)} end
     local function major(id, points)
         return {GetID = constant(id), GetTeam = constant(options.team == id and 1 or id),
             GetStats = constant({GetDiplomaticVictoryPoints = constant(points or 0)}),
@@ -663,4 +669,39 @@ gets({can = {"BUILDING_AMPHITHEATER", "BUILDING_WORKSHOP"}}, {lane = "score"}, "
 gets({can = {"DISTRICT_THEATER", "BUILDING_WORKSHOP"}, tiles = {1, 2}}, {lane = "score"}, "DISTRICT_THEATER 2")
 gets({can = {LIBRARY, "BUILDING_AMPHITHEATER"}}, {lane = "score"}, LIBRARY)
 
+
+-- A rival that means to conquer trains two siege units once it has four soldiers, for
+-- without one Civ VI's own attack on a walled city never strikes.
+local RAM, CATAPULT, BOMBARD, FLAK = "UNIT_BATTERING_RAM", "UNIT_CATAPULT", "UNIT_BOMBARD", "UNIT_ANTIAIR_GUN"
+local function campaign(more)
+    more = more or {}
+    more.lane, more.job, more.army, more.war = more.lane or "siege", more.job or "SIEGE", more.army or 4, more.war or 2
+    return more
+end
+local ready = {LIBRARY, RAM, CATAPULT, FLAK, "UNIT_BOMBER"}
+gets({can = ready}, campaign(), CATAPULT)
+gets({can = {LIBRARY, RAM, CATAPULT, BOMBARD}}, campaign(), BOMBARD)
+gets({can = {LIBRARY, RAM, FLAK, "UNIT_BOMBER"}}, campaign(), RAM)
+gets({can = {LIBRARY, FLAK, "UNIT_BOMBER"}}, campaign(), LIBRARY)
+gets({can = ready}, campaign({army = 3}), LIBRARY)
+gets({can = ready}, campaign({army = 3, guns = {CATAPULT}}), LIBRARY)
+gets({can = ready}, campaign({guns = {CATAPULT}}), CATAPULT)
+gets({can = ready}, campaign({guns = {CATAPULT, RAM}}), LIBRARY)
+gets({can = ready}, campaign({guns = {FLAK, FLAK, "UNIT_BOMBER"}}), CATAPULT)
+gets({can = ready}, campaign({lane = "moonshot", job = "INDUSTRY"}), LIBRARY)
+gets({can = ready}, campaign({support = "GUARD"}), nil)
+-- A gun that takes more than twelve turns is too dear, a ram may still do.
+gets({can = ready, price = 120, pace = 10}, campaign(), CATAPULT)
+gets({can = ready, price = 121, pace = 10}, campaign(), LIBRARY)
+gets({can = ready, price = 200, pace = 10, done = {[RAM] = 100}}, campaign(), RAM)
+-- Soldiers in training wait only where every city has one. Schools do not wait.
+gets({now = "UNIT_WARRIOR", can = ready}, campaign({count = 4}), CATAPULT)
+gets({now = "UNIT_WARRIOR", can = ready}, campaign({count = 5}), nil)
+gets({now = UNIVERSITY, can = ready}, campaign(), nil)
+gets({now = WALLS, can = {RAM, CATAPULT}}, campaign(), CATAPULT)
+-- One order a turn, in the city that is done first, and what is under way counts.
+crews = direct({{can = ready, pace = 8}, {can = ready, pace = 12}, {can = ready, pace = 9}}, campaign())
+assert(crews[1] == LIBRARY and crews[2] == CATAPULT and crews[3] == LIBRARY, "the fastest city")
+crews = direct({{now = RAM}, {now = CATAPULT}, {can = ready}}, campaign())
+assert(not crews[1] and not crews[2] and crews[3] == LIBRARY, "two under way are enough")
 print("ok: city orders")

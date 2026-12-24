@@ -360,6 +360,67 @@ local function soldiers(player)
     return count
 end
 
+-- What opens a wall, the strongest gun first, a ram or a tower last.
+local siegeUnits
+local function opens(row)
+    return row ~= nil and (row.PromotionClass == "PROMOTION_CLASS_SIEGE"
+        or row.UnitType == "UNIT_BATTERING_RAM" or row.UnitType == "UNIT_SIEGE_TOWER")
+end
+local function siegeTrain()
+    if siegeUnits then return siegeUnits end
+    siegeUnits = {}
+    for row in GameInfo.Units() do
+        if opens(row) then siegeUnits[#siegeUnits+1] = row end
+    end
+    table.sort(siegeUnits, function(a, b)
+        if (a.Bombard or 0) ~= (b.Bombard or 0) then return (a.Bombard or 0) > (b.Bombard or 0) end
+        return a.UnitType < b.UnitType
+    end)
+    return siegeUnits
+end
+
+-- Civ VI starts an attack on a walled city whether or not it has anything to open the
+-- walls with, and then waits for a siege unit nobody trains. In 15 games against its own
+-- AI 235 of 429 such attacks had none, and three of those ever struck. With one 13% did,
+-- with two or three a quarter. So a rival that means to conquer gets two, once it has four
+-- soldiers to go with them. A soldier in training waits for them if every city has one.
+local function bringSiege(player, taken, atWar, lane)
+    local have, army = 0, 0
+    for _, unit in player:GetUnits():Members() do
+        local row = GameInfo.Units[unit:GetType()]
+        if opens(row) then have = have + 1
+        elseif (row.Combat or 0) > 0 then army = army + 1 end
+    end
+    if army < 4 then return end
+    local free, cities = {}, player:GetCities()
+    for _, city in cities:Members() do
+        local now = city:GetBuildQueue():GetCurrentProductionTypeHash()
+        local unit = now and GameInfo.Units[now] or nil
+        if opens(unit) then have = have + 1
+        elseif not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar, lane)
+                or army >= cities:GetCount() and unit and (unit.Combat or 0) > 0) then
+            free[#free+1] = city
+        end
+    end
+    if have >= 2 then return end
+    for _, unit in ipairs(siegeTrain()) do
+        local ask = {Hash = {UnitType = unit.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+        -- 12 turns on Online speed, where everything costs half.
+        local best, least = nil, 12 * speedCost() / 50
+        for _, city in ipairs(free) do
+            local queue = city:GetBuildQueue()
+            local turns = (read(queue, "GetUnitCost", math.huge, unit.Index) - read(queue, "GetUnitProgress", 0, unit.Index))
+                / math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
+            if (turns < least or not best and turns == least) and canMake(queue, ask) then best, least = city, turns end
+        end
+        if best then
+            taken[best:GetID()] = true
+            CityManager.RequestOperation(best, CityOperationTypes.BUILD, buildOrder(unit, "UNIT"))
+            return
+        end
+    end
+end
+
 -- A Spaceport the rival already built can be on low ground. On one map
 -- the first coastal flood coincided with an expedition stopping at 900 of
 -- 1,050 Production. Use a gap between launches to protect that district.
@@ -525,6 +586,7 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
+    if lane == "siege" and not guard then bringSiege(player, taken, atWar, lane) end
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then
         local short, behind, diploOn = votesLeft(player, diplo)
