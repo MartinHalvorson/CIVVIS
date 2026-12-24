@@ -560,8 +560,8 @@ result builds), pushes the finished commit, marks the PR ready, arms squash auto
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
-merges even when the head trails `main` by a few commits, and the push to
-`main` reruns the full gate on the actual squash result. Chasing the trunk is
+merges even when the head trails `main` by a few commits, and the gate on
+`main` tests the actual squash result. Chasing the trunk is
 what used to prevent convergence entirely — every refreshed head cancels the
 in-flight CI run and restarts the gate from zero, and on 2026-08-06 that
 killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
@@ -764,15 +764,31 @@ this asks of a change:
 - A test that fails in either job is run locally as before
   (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
 
-A push to `main` asks the same question a pull request does, and a stricter
-one: the Rust jobs stop after their checkout when the merge changed nothing
-under a Rust folder *and* no line of Rust names a file it changed
-(`tools/ci_scope.py --named-in-rust`). The Rust in the tree is then what the
-merge before it left, and that merge has a run of its own. So a green run on
-`main` can be one that tested no Rust: `civvis_collab.py start` reads back to
-the newest run that did before it says `main` is sound, and anything else that
-asks should too (the step `The crate compiles without warnings` of
-`rust-warnings` is `skipped` in a run that did not).
+**`main` runs its gate once at a time, on the newest commit.** Merges that
+land while a run is at work share the next one: GitHub cancels the run that
+waited when a newer one arrives, so most of `main`'s runs read `cancelled`,
+and that is no fault. The newest commit has every merge before it in it. (Until
+2026-12-24 each merge had a run of its own. At 300 merges a day those runs
+were a fifth of all runner time, and their answers came later for the queue
+they made: the figures are at the head of `tests.yml`.) Three things follow:
+
+- **A red run is about every merge since the last green one.**
+  `civvis_collab.py start` says so when `main` is red, with the `git log`
+  that lists them.
+- **A run on `main` compares itself with the last commit whose gate passed**
+  (`tools/ci_last_green_main.py`), never with the push before it, which may
+  have had no run. The Rust jobs stop after their checkout when nothing under
+  a Rust folder has changed since then *and* no line of Rust names a file that
+  has (`tools/ci_scope.py --named-in-rust`). So a green run vouches for all of
+  `main`, Rust included, whether it ran the suite or not.
+- **Read the newest run that says `success` or `failure`,** and pass over the
+  cancelled ones. A pull request that fails on something `main` fails too is
+  excused by the run that tested its commit of `main`, which may be a later
+  commit's (`job_on_main` in `tools/ci_gate.py`).
+
+A new workflow that runs on pushes to `main` either has a run for each commit
+(`github.sha` in its group) or keeps to these; `tools/test_workflow_concurrency.py`
+checks which.
 
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
@@ -950,8 +966,8 @@ merged:
 
 ### Quality and queue hygiene
 
-The rust-quality workflow runs beside cargo-test on pull requests and pushes
-to main. It checks only Rust files changed by that revision: rustfmt must pass,
+The rust-quality workflow runs beside cargo-test on pull requests, and not
+again on main. It checks only Rust files changed by that revision: rustfmt must pass,
 and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
