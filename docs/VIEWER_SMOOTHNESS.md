@@ -1314,6 +1314,28 @@ hold as with the new one. `scrollbar-gutter: stable` on the root of the ten
 pages keeps the room from the start: 0 of 8. `beta/page_jump_test.py` sends
 every page in those pieces now.
 
+**Half of Tournaments was rows nobody could see (2026-12-24).** The self-play
+section lists 246 tournaments in a box 560 px tall that shows some twenty, a
+screen and a half down the page, and built all of them before the page was
+shown: 4,700 of its 8,500 elements. It opens on the first 40 now; the others
+are built while the page is idle, 40 at a time, and put in together. A filter,
+a search or the box scrolled has them there and then, and the counts on the
+buttons are of all of them from the start. The page as published, with the
+two scripts, in turns, the same laptop with a game running in another browser,
+14 loads each, medians:
+
+| | before | now |
+|---|---|---|
+| long tasks until the page is seen | 388 ms | 238 ms |
+| the longest | 205 ms | 95 ms |
+| the page is seen | 873 ms | 689 ms |
+
+None of it came back as a long task later. Putting the rest in 40 at a time as
+well was worse than before: the table is laid out anew for each lot (layout
+363 ms against 191). The columns settle by up to 22 px when the rest arrive,
+inside the box; nothing else moves. A find in the page in the first second or
+so does not see the later rows.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And

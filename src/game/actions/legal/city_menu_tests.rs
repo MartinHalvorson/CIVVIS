@@ -53,11 +53,12 @@ impl Game {
                             continue;
                         }
                         // The host's purchase menu prices a district too, when present.
-                        let priced =
-                            |currency: &str| match self.host_purchase_price(cid, item, currency) {
-                                Some(host) => host,
-                                None => Some(self.district_purchase_cost(pid, district, currency)),
-                            };
+                        let priced = |currency: &str| match self
+                            .host_purchase_price(cid, item, currency)
+                        {
+                            Some(host) => host,
+                            None => Some(self.district_purchase_cost(pid, cid, district, currency)),
+                        };
                         if faith_districts
                             && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
                         {
