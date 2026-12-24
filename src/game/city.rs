@@ -48,6 +48,9 @@ mod yield_sources;
 pub(crate) use yield_sources::BuildingYieldTable;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
+/// What a unique improvement would pay on a plot. See
+/// `game/city/unique_improvement_pay.rs`.
+mod unique_improvement_pay;
 
 #[cfg(test)]
 mod fight_strength_tests;
@@ -3919,13 +3922,7 @@ impl Game {
         }
         if !tile.pillaged {
             if let Some(improvement) = tile.improvement {
-                if let Some((science, culture, gold, faith)) = tables.imp_appeal(improvement) {
-                    let appeal = self.tile_appeal(pos).max(0) as f64;
-                    yields.science += science / 100.0 * if science == 0.0 { 0.0 } else { appeal };
-                    yields.culture += culture / 100.0 * if culture == 0.0 { 0.0 } else { appeal };
-                    yields.gold += gold * if gold == 0.0 { 0.0 } else { appeal };
-                    yields.faith += faith * if faith == 0.0 { 0.0 } else { appeal };
-                }
+                self.add_improvement_appeal_yields(tables, pos, improvement, &mut yields);
             }
         }
 
@@ -9440,14 +9437,13 @@ impl Game {
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
         }
-        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
-        // A known different native leader uses the Knight both when the
-        // base unit is requested and when production scans the Tagma row.
-        if matches!(unit.as_str(), "knight" | "tagma")
-            && self.owns_civ_unique(pid, "Byzantium")
-            && !self.byzantium_uses_basil_kit(pid)
-        {
-            return crate::name!("knight");
+        // Firaxis attaches some units to a leader's trait, not the civilization's:
+        // Tagma is Basil's. Another leader fields the ordinary unit both when that
+        // is requested and when production scans the unique row.
+        if let Some((base, unique)) = self.withheld_leader_unit(pid) {
+            if unit == base || unit == unique {
+                return base;
+            }
         }
         let owned = |name: &Name| {
             self.rules.units[*name]

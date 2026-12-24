@@ -1137,6 +1137,41 @@ fn culture_quick_deals_buy_the_direction_that_increases_our_tourism() {
 }
 
 #[test]
+fn a_seat_quoted_the_market_leaves_passage_to_the_culture_lane() {
+    let mut game = Game::new_full(2, 18, 10, 79_004, 200, 0, false);
+    game.record_contact(0, 1);
+    game.turn = 6;
+    for pid in 0..2 {
+        game.players[pid].gold = 1_000.0;
+        game.players[pid]
+            .civics
+            .insert(crate::name!("early_empire"));
+    }
+    // Passage is already sold, so buying it is the only deal left.
+    game.players[0].open_borders_until.insert(1, 99);
+    game.board_written();
+    let buys = |mut board: Game, target| {
+        assert!(board
+            .quick_deals(0)
+            .iter()
+            .all(|deal| deal.item == "open_borders" && deal.direction == "buy"));
+        AdvancedAi::targeting(target).strategic_bilateral_trade(
+            &mut board,
+            0,
+            None,
+            GrandStrategy::Expansion,
+        );
+        board.has_open_borders(0, 1)
+    };
+    let view = game.player_decision_view(0);
+    assert!(view.has_deal_quotes(0));
+    assert!(buys(view.clone(), VictoryTarget::Culture));
+    assert!(!buys(view, VictoryTarget::Science));
+    // A board with no quotes trades as before.
+    assert!(buys(game, VictoryTarget::Science));
+}
+
+#[test]
 fn culture_quick_deals_buy_housed_great_works_and_preserve_our_own() {
     let mut game = Game::new_full(2, 20, 12, 79_005, 200, 0, false);
     // A quick deal is offered to a counterparty, so there has to be one.

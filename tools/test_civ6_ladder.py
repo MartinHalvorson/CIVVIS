@@ -4428,6 +4428,34 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
                 "first": 100, "last": 100, "declared": 0, "first_declared": None,
                 "pillages": 0, "war_turns": 0, "edge_turns": 0, "soft": 0})
 
+    def test_production_goes_to_what_a_city_had_in_hand_at_the_end_of_the_turn(self):
+        def city(number, producing, made, **extra):
+            return {"id": number, "producing": producing, "yields": {"production": made}, **extra}
+
+        spent = self._read(civ6_ladder.production_spent, [
+            self._board(50, cities=[city(1, "UNIT_SETTLER", 10.4)]),
+            # Its Settler is done: what the turn's later board shows it was
+            # given is where the turn's Production goes.
+            self._board(51, cities=[city(1, None, 10), city(2, "DISTRICT_CAMPUS", 5)]),
+            self._board(51, frame=1, cities=[city(1, "UNIT_ARCHER", 11), city(2, "DISTRICT_CAMPUS", 5)]),
+            # And where no later board shows it, the next turn's does.
+            self._board(52, cities=[city(1, "", 12), city(2, "BUILDING_WALLS", 5)]),
+            self._board(53, cities=[city(1, "BUILDING_LIBRARY", 12), city(2, "UNIT_TRADER", 5)]),
+            # A board from a mod with no yields a city has its Production.
+            self._board(100, cities=[{"id": 1, "producing": "UNIT_BUILDER", "production": 20}, city(2, "PROJECT_X", -1)]),
+            # Past the span: turn 101 only names what turn 100 left open.
+            self._board(101, cities=[city(1, "UNIT_TANK", 90)]),
+        ])
+        none = dict.fromkeys(civ6_ladder.PRODUCTION_KINDS, 0)
+        self.assertEqual(spent, {
+            "1": {"turns": 1, **none, "settler": 10},
+            "51": {"turns": 4, **none, "army": 10, "district": 5, "building": 24, "walls": 5, "builder": 20, "other": 5}})
+        kind = civ6_ladder._production_kind
+        self.assertEqual([kind(item) for item in ("DISTRICT_AQUEDUCT", "BUILDING_PYRAMIDS", "BUILDING_CASTLE", "UNIT_SCOUT", "UNIT_KNIGHT", None)],
+                         ["district", "building", "walls", "other", "army", "other"])
+        self.assertIsNone(civ6_ladder.production_reading([self._board(60)]))
+        self.assertIn(("production_spent", civ6_ladder.production_spent), civ6_ladder.SUMMARY_MARKS)
+
     def test_diplo_wonders_date_the_offer_the_start_and_the_build(self):
         statue, mahabodhi = "BUILDING_STATUE_LIBERTY", "BUILDING_MAHABODHI_TEMPLE"
 

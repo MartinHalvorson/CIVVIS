@@ -677,9 +677,7 @@ impl Game {
             || (peace && self.emergency_war_pair(pid, other))
             || (peace && self.peace_available_at(pid, other).is_some())
             || ((friendship || open_borders || alliance.is_some()) && self.is_at_war(pid, other))
-            || (open_borders
-                && (self.tree_effect(pid, "open_borders") <= 0.0
-                    || self.tree_effect(other, "open_borders") <= 0.0))
+            || (open_borders && !self.can_open_borders(pid, other))
             || (friendship
                 && (self.players[pid]
                     .denounced_until
@@ -696,23 +694,10 @@ impl Game {
             if !matches!(
                 kind,
                 "research" | "cultural" | "economic" | "military" | "religious"
-            ) || !self.players[pid]
-                .civics
-                .contains(&crate::name!("civil_service"))
-                || !self.players[other]
-                    .civics
-                    .contains(&crate::name!("civil_service"))
-                || (kind == "research"
-                    && (self.tree_effect(pid, "research_agreements") <= 0.0
-                        || self.tree_effect(other, "research_agreements") <= 0.0))
-                || self.players[pid]
-                    .alliances
-                    .values()
-                    .any(|alliance| alliance.ends > self.turn && alliance.kind == kind)
-                || self.players[other]
-                    .alliances
-                    .values()
-                    .any(|alliance| alliance.ends > self.turn && alliance.kind == kind)
+            ) || !self.can_ally(pid, other)
+                || (kind == "research" && !self.can_ally_in_research(pid, other))
+                || self.alliance_kind_taken(pid, pid, kind)
+                || self.alliance_kind_taken(pid, other, kind)
             {
                 return Err("alliance is unavailable".into());
             }

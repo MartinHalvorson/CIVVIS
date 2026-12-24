@@ -18,7 +18,8 @@ def recording(*events: tuple) -> bytes:
     """Rows as the harness writes them: the kind, the second, the turn, the frame."""
     lines = []
     for kind, second, turn, *frame in events:
-        row = {"kind": kind, "turn": turn, "utc": f"2026-12-22T10:{int(second) // 60:02d}:{second % 60:06.3f}Z"}
+        # `map_view` is the harness's own row; the rest are the control mod's.
+        row = {"kind": kind, **({} if kind == "map_view" else {"ctx": "agent"}), "turn": turn, "utc": f"2026-12-22T10:{int(second) // 60:02d}:{second % 60:06.3f}Z"}
         lines.append(json.dumps({**row, **({"frame": frame[0]} if frame else {})}))
     return "\n".join(lines).encode()
 
@@ -29,6 +30,7 @@ TURN = (
     ("state", 12.6, 81), ("orders", 12.8, 81, 0),
     ("host_move", 12.9, 81),
     ("state", 13.0, 81, 1), ("orders", 13.1, 81, 1),
+    ("mirror_caught_up", 14.0, 81),
     ("end_turn_wait", 14.0, 81),
 )
 
@@ -41,6 +43,13 @@ class Turns(unittest.TestCase):
         self.assertEqual(turn_split.PARTS, ("others", "orders", "deciding"))
         # 2.5 s to our moves back; 1.5 s more, of which 0.2 and 0.1 deciding.
         self.assertEqual(self.split(*TURN), {81: (2.5, 1.2, 0.3)})
+
+    def test_the_other_seats_play_while_the_end_of_our_turn_goes_untold(self):
+        """`end_turn_wait` came 0.9 s after the mod's last row in turns 2 to
+        10, and the other seats then took 0.05 s: they had been playing."""
+        late = (("orders", 9.0, 80, 0), *TURN[:-1], ("map_view", 14.4, 81), ("turn_retry_settled", 14.6, 81), ("end_turn_wait", 15.0, 81),
+                ("moves_restored", 15.1, 82), ("state", 15.2, 82), ("orders", 15.3, 82), ("end_turn_wait", 15.3, 82))
+        self.assertEqual(self.split(*late), {81: (3.5, 1.2, 0.3), 82: (1.1, 0.1, 0.1)})
 
     def test_a_turn_without_its_beginning_is_left_out(self):
         self.assertEqual(self.split(*TURN[1:]), {})
@@ -55,7 +64,7 @@ class Turns(unittest.TestCase):
 
     def test_a_line_that_cannot_be_read_costs_only_itself(self):
         text = recording(*TURN) + b'\n{"kind": "state", "turn": \n{"kind": "orders"}\n[1, "kind", "state"]\n'
-        self.assertEqual(len(turn_split.rows(text)), len(TURN) - 1)
+        self.assertEqual(len(turn_split.rows(text)), sum(kind in turn_split.KINDS for kind, *_ in TURN))
 
 
 class Figures(unittest.TestCase):

@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-victories", "civ-marks", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-mods", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -945,6 +945,60 @@ class LikeWithLike(InChrome):
         self.assertIn("0.7 points more there, and no more that is clear with every victory on.", drawn(loose)["says"])
         flat = {**rules, "sets": {name: [[30, 0.0, 0.2]] * 5 for name in ("off", "all")}}
         self.assertEqual(drawn(flat)["says"], "Not shown: no rules that add science clearly win more.")
+        self.assertFalse(drawn(None)["shown"])
+
+    def test_the_ai_mods_are_set_beside_the_game_s_own_ai(self):
+        def drawn(mods, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-mods-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "ai_mods": mods})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => ({
+              shown: !document.getElementById("civ-mods").hidden, says: document.getElementById("civ-mods-says").textContent, over: document.getElementById("civ-mods-over").textContent,
+              panels: [...document.querySelectorAll("#civ-mods-grid > div")].map((box) => ({ name: box.querySelector(".mod-name").textContent,
+                rows: [...box.querySelectorAll(".mod-row")].map((row) => { const track = row.querySelector(".scr-track"), wide = track.getBoundingClientRect(), value = row.querySelector(".car-value");
+                  const mid = (n) => { const r = n.getBoundingClientRect(); return ((r.left + r.right) / 2 - wide.left) / wide.width; };
+                  return { name: row.querySelector(".scr-name").textContent, value: value.textContent, look: row.className.replace("car-row mod-row", "").trim(), tip: track.getAttribute("aria-label"),
+                    dot: track.querySelector("em") && mid(track.querySelector("em")), bar: track.querySelector("u") && track.querySelector("u").getBoundingClientRect().width / wide.width,
+                    cut: value.scrollWidth - value.clientWidth, share: wide.width / row.getBoundingClientRect().width }; }) })),
+              wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
+        mods = {"since": "2026-12-06", "to": "2026-12-24", "measures": ["won", "eliminated", "invaded", "cities", "army", "techs"], "mods": [
+            {"name": "RHAI v5.222 Beta", "games": 116, "gaps": [[-30, 14, 71, 93, 22, 52], [36, 15, 71, 93, 46, 10], [29, 25, 70, 93, 71, 42], [3.2, 0.5, 66, 85, 7.9, 4.7], [967, 222, 42, 46, 1578, 611], [2, 1.9, 56, 70, 39.7, 37.7]]},
+            {"name": "AI+ (2019-03-15)", "games": 129, "gaps": [[36, 11, 69, 210, 76, 40], [-8, 10, 69, 210, 3, 11], [-17, 16, 67, 209, 29, 46], [0.02, 0.3, 52, 192, 4.7, 4.68], None, [-4.6, 1.1, 67, 203, 33, 37.6]]}]}
+        seen = drawn(mods)
+        # Invasions and technologies are over their own range, not over that of
+        # twelve compared at once, and the sentence leaves them out.
+        self.assertEqual(seen["says"], "RHAI v5.222 Beta is harder to beat, by 30 points: it settles more cities, builds a bigger army and eliminates CIVVIS more often. "
+                                       "AI+ (2019-03-15) is easier to beat, by 36 points.")
+        self.assertEqual(seen["over"], "Games begun Dec 6 to Dec 24: RHAI v5.222 Beta, 116; AI+ (2019-03-15), 129.")
+        self.assertEqual([(panel["name"], [row["value"] for row in panel["rows"]]) for panel in seen["panels"]], [
+            ("Games CIVVIS wins points", ["\u221230", "+36"]), ("CIVVIS eliminated points", ["+36", "\u22128"]), ("CIVVIS invaded by turn 100 points", ["+29", "\u221217"]),
+            ("Most cities a rival has, turn 50", ["+3.2", "0.0"]), ("Strongest rival army, turn 100", ["+158%", "\u2013"]), ("Most technologies a rival has, turn 100", ["+2.0", "\u22124.6"])])
+        # Fewer wins are worse for CIVVIS, and more of anything a rival has.
+        self.assertEqual([[row["look"] for row in panel["rows"]] for panel in seen["panels"]],
+                         [["is-worse", "is-better"], ["is-worse", ""], ["is-worse", "is-better"], ["is-worse", ""], ["is-worse", ""], ["is-worse", "is-better"]])
+        self.assertEqual([row["tip"] for row in seen["panels"][0]["rows"]], [
+            "\u221230 points (\u221244 to \u221216): RHAI v5.222 Beta: 22% over 71 games; Civilization VI\u2019s own AI, 52% over 93.",
+            "+36 points (+25 to +47): AI+ (2019-03-15): 76% over 69 games; Civilization VI\u2019s own AI, 40% over 210."])
+        self.assertTrue(seen["panels"][4]["rows"][0]["tip"].startswith("+158% (+122% to +195%): RHAI v5.222 Beta: 1,578 over 42 games"))
+        self.assertTrue(seen["panels"][4]["rows"][1]["tip"].startswith("Too few games: AI+ (2019-03-15), strongest rival army, turn 100: too few games"))
+        # Each panel has one scale, nought in its middle.
+        first, second = seen["panels"][0]["rows"]
+        self.assertAlmostEqual((first["dot"] - 0.5) / (second["dot"] - 0.5), -30 / 36, delta=0.03)
+        self.assertAlmostEqual(first["bar"] / second["bar"], 14 / 11, delta=0.05)
+        for width in (1280, 390, 320):
+            seen = drawn(mods, width)
+            self.assertLessEqual(seen["wide"], 0, width)
+            for row in (row for panel in seen["panels"] for row in panel["rows"]):
+                self.assertLessEqual(row["cut"], 0, (width, row["name"], row["value"]))
+                self.assertGreater(row["share"], 0.3, width)
+        # None that is clear, too few of any, and no mod at all.
+        level = {**mods, "mods": [{**mod, "gaps": [[1, 9, 40, 40, 41, 40]] * 6} for mod in mods["mods"]]}
+        self.assertEqual(drawn(level)["says"], "No mod is clearly harder to beat.")
+        thin = drawn({**mods, "mods": [{**mod, "gaps": [None] * 6} for mod in mods["mods"]]})
+        self.assertEqual((thin["says"], {row["value"] for panel in thin["panels"] for row in panel["rows"]}), ("Too few games to say yet.", {"\u2013"}))
         self.assertFalse(drawn(None)["shown"])
 
     def test_a_victory_s_win_rate_stands_beside_its_own_weeks_par(self):
@@ -2192,6 +2246,81 @@ class FourMarksOfAWin(InChrome):
         self.assertEqual(immortal["says"], "Most often missing: seven cities, met in 83%.")
         self.assertEqual(emperor["says"], "Games with three or four won 45%; with none or one, 35%: too close to call. Most often missing: seven cities, met in 50%.")
         self.assertEqual((king["says"], king["none"], king["names"]), ("Does the board at turn 100 tell a win?", True, []))
+
+
+class WhatOurProductionBuys(InChrome):
+    """Our Production at turn 100 and what it went to from turn 51 on, in the
+    games won and lost (2026-12-24), on games made by hand."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "production100", "spent_military", "victories_on"]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(n: int, wins: int, made: int, military: int, invaded: int = 0, level: int = 8, aim: int = 1, day: int = 3) -> None:
+            for i in range(n):
+                rows.append([level, aim, 1, int(i < wins), day, 0, invaded, made, military, 1])
+
+        # Not invaded by turn 100: under a fifth in soldiers and walls wins
+        # half its games and more of it one in ten. The invaded have both.
+        games(40, 20, 130, 12)
+        games(40, 4, 60, 20, invaded=101)
+        games(20, 2, 40, 35, invaded=60, aim=4)
+        # Over before turn 100, and another seat's.
+        games(10, 0, -1, -1)
+        games(30, 30, 200, 5, aim=2)
+        # Lv 7: the armed games are another week's, so nothing like them to
+        # set them against. Lv 6: no reading at all.
+        games(30, 15, 130, 12, level=7)
+        games(30, 3, 130, 30, level=7, day=10)
+        games(20, 9, -1, -1, level=6)
+        # The sums the page is given in place of five figures a game:
+        # districts, buildings, Settlers, Builders, the military.
+        sums = [[8, 1, 1, 1, 1, 24, *[24 * 30, 24 * 900], *[24 * 40, 24 * 1600], *[240, 2400], *[24 * 8, 24 * 64], *[24 * 12, 24 * 144]],
+                [8, 1, 1, 1, 0, 60, *[60 * 20, 60 * 400], *[600, 12000], *[600, 6000], *[600, 6000], *[1200, 24000]],
+                [8, 1, 1, 4, 0, 60, *[60 * 20, 60 * 400], *[600, 12000], *[600, 6000], *[600, 6000], *[2400, 96000]],
+                [8, 1, 1, 2, 1, 30, *[3000, 300000], *[0, 0], *[0, 0], *[0, 0], *[0, 0]],
+                [8, 0, 2, 1, 1, 30, *[3000, 300000], *[0, 0], *[0, 0], *[0, 0], *[0, 0]]]
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"],
+                          "spending": {"by": ["level", "diplo", "victories_on", "victory", "won"], "uses": ["district", "building", "settler", "builder", "military"],
+                                       "rows": sums}}, "self_play": None}
+
+    READ = """document.readyState === "complete" && document.querySelector("#civ-spent-grid figure") && [["8", "on"], ["7", "on"], ["6", "on"], ["8", "any"]].map(([level, diplo]) => {
+      document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
+      document.querySelector(`#rnd-civ-f-diplo button[data-value="${diplo}"]`).click();
+      const panels = [...document.querySelectorAll("#civ-spent-grid .civ-gap-panel")], texts = (p, s) => p ? [...p.querySelectorAll(s)].map((n) => n.textContent) : [];
+      return { says: document.getElementById("civ-spent-says").textContent, none: !document.getElementById("civ-spent-none").hidden,
+        names: panels.map((p) => p.querySelector(".civ-gap-name").textContent), bars: panels.map((p) => texts(p, ".bar-value")),
+        tips: panels.map((p) => [...p.querySelectorAll(".hit")].map((n) => n.dataset.tipText)),
+        weeks: [...document.querySelectorAll("#civ-spent-figures table:last-child tbody tr")].map((tr) => [...tr.children].map((n) => n.textContent)) }; })"""
+
+    def test_it_says_what_production_wins_and_what_it_went_to(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.READ)
+            time.sleep(0.1)
+        self.assertTrue(seen, self.dev.console[-5:])
+        deity, immortal, emperor, either = seen
+        self.assertEqual(deity["names"], ["Won, by our Production a turn at turn 100", "What it went to, turns 51 to 100", "Won, by the share of it in soldiers and walls"])
+        self.assertEqual(deity["bars"], [["10%", "10%", "50%"], ["40%", "10%", "30%", "20%", "12%", "30%", "10%", "10%", "8%", "10%"], ["50%", "10%", "10%"]])
+        # The wins' and the losses' means and their ranges, off the sums: the
+        # 120 games lost put 20 in sixty and 40 in sixty.
+        self.assertIn("the mean share on soldiers, ships and walls in games won, over 24 games, 95% range 12\u201312%.", deity["tips"][1][4])
+        self.assertIn("in games lost, over 120 games, 95% range 28\u201332%.", deity["tips"][1][5])
+        self.assertEqual(deity["says"], "With 100 Production or more at turn 100, 50% won; with under 75, 10%."
+                                        " Uninvaded games with a fifth of it or more in soldiers and walls won 40 points less often.")
+        self.assertEqual(deity["weeks"], [["Nov 2", "110", "60", "20%"]])
+        # Another week's games are not set against these; a level that holds
+        # no reading says so; and the victories picked pick the sums too.
+        self.assertEqual(immortal["says"], "Where does our Production go?")
+        self.assertEqual((emperor["none"], emperor["names"]), (True, []))
+        self.assertEqual(either["bars"][1][2], "69%")
 
 
 class WhatTheOldLogsSay(InChrome):
