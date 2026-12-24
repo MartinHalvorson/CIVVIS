@@ -509,9 +509,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
     // names, and Finest Hour loses the air Production Gathering Storm deletes;
     // the rule is in `game/government_legacies.rs`.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:d35ca512216673cb"
+        "fnv1a64:38c200665ab6a0f5"
     );
 }
 
