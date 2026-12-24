@@ -195,9 +195,11 @@ impl AdvancedAi {
         pid: usize,
         visible: &BTreeSet<Pos>,
     ) -> Option<u32> {
-        if !g.players.iter().any(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-        }) {
+        if !g
+            .players
+            .iter()
+            .any(|p| p.id != pid && p.alive && p.is_major() && g.is_at_war(pid, p.id))
+        {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;
