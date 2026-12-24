@@ -6198,6 +6198,14 @@ local function fillPolicies(player)
 	if open <= 0 then return nil; end
 	local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 	if slots <= 0 then return nil; end
+	-- The slots of a government that just came in are for the deck ordered with it: the
+	-- first cards that fit took them, and a deck can change only once a turn
+	-- (single-20261224T093510Z t20-t22, three rivals of five).
+	local deck = CivvisPolicy.waiting;
+	if deck ~= nil and deck.turn == try(function() return Game.GetCurrentGameTurn(); end) then
+		CivvisPolicy.settleDeck(deck.turn, CivvisClock.now());
+		if CivvisPolicy.waiting == deck then return deck.sent ~= nil and "policies+deck" or nil; end
+	end
 	local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 	if not allowed then
 		emit("policy_change_deferred", {
@@ -16477,7 +16485,7 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				seat.heard[other] = nil;
 				local outcome = heard ~= nil and CivvisTrade.SEAT_OUTCOME[heard.action] or nil;
 				local said = try(function()
-					local answer = ExposedMembers.CivvisDealAnswers[tostring(pid) .. ":" .. tostring(other)];
+					local answer = (ExposedMembers.CivvisDealAnswers or {})[tostring(pid) .. ":" .. tostring(other)];
 					if type(answer) == "table" and answer.id == mine.id then return answer; end
 					return nil;
 				end, nil);
@@ -16896,6 +16904,61 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = send,
 		verb = action, id = id, phase = "opening" });
 	return true, CivvisTrade.SEAT_DONE[action];
+end;
+-- ★★ HOTSEAT: A PEACE OFFER TO ANOTHER SEAT GOES OUT IN A DEAL SESSION.
+-- `submitMajorPeaceDeal` sent it with no session (`DealSessions` is false in
+-- hotseat, for the AI rivals), and a session-less proposal to a seat is
+-- almost never there when that seat plays. Nine hotseat matches of
+-- 2026-12-17..24, read from the next `deal_probe` of the seat it was sent to:
+-- 7 of 132 peace offers were pending, against 783 of 830 trade proposals,
+-- which `seatOrder` sends inside a MAKE_DEAL session. All four that were
+-- answered ended the war by the next turn. In rhai5-ffa-20261224T133025Z the
+-- Religion and Culture seats asked each other seven times from turn 131 and
+-- were still at war at turn 174. So the finished peace deal is sent the way a
+-- trade is, one session at a time (`peaceSeatBusy`). Off with
+-- `HotseatPeaceInSession = false`.
+CivvisTrade.peaceBySession = function(other)
+	return cfg.Hotseat == true and cfg.HotseatPeaceInSession ~= false
+		and CivvisTrade.seatKind(other) ~= "ai";
+end;
+-- Why no session can carry a peace offer now, or nil. As in `seatOrder`, one
+-- of ours left over from an earlier turn is closed first.
+CivvisTrade.peaceSeatBusy = function(pid, other, turn)
+	local sessions = CivvisTrade.sessions;
+	for subject, open in pairs(sessions) do
+		if type(open) == "table" and open.kind == "hotseat" and open.turn ~= turn then
+			CivvisTrade.close(pid, subject, "stale_hotseat_session");
+		end
+	end
+	if sessions[other] ~= nil then return "deal_session_busy"; end
+	for _, open in pairs(sessions) do
+		if type(open) == "table" and open.kind == "hotseat" then return "deal_session_open"; end
+	end
+	return nil;
+end;
+-- The question never went out: the seat's process reads this row as
+-- `peace_not_asked` and asks again next turn, with no retry wait.
+CivvisTrade.peaceUnasked = function(other, turn, why)
+	emit("deal_session", { turn = turn, target = other, kind = "peace",
+		action = "PROPOSED", phase = "unasked", why = why });
+end;
+-- Our OUTGOING working deal with `other` holds the finished peace. True once
+-- its session is asked for; `seatSend` sends from inside it.
+CivvisTrade.peaceBySeat = function(pid, other, turn)
+	local session = { kind = "hotseat", action = "PROPOSED", verb = "PEACE", round = 1,
+		turn = turn, sent = false, opened_at = try(function() return CivvisClock.now(); end, nil) };
+	CivvisTrade.sessions[other] = session;
+	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
+	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
+		verb = "PEACE", phase = "opening" });
+	if not CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end) then
+		CivvisTrade.sessions[other] = nil;
+		pcall(function() LuaEvents.CivvisDealSession(other, false, 0); end);
+		return false, "deal_throw";
+	end
+	-- The engine may deliver our opening inside the request.
+	if session.failed ~= nil then return false, session.failed; end
+	return true;
 end;
 -- The order arm's entry: `seatOrder`, and a refusal written down as
 -- `deal_refused` (seat, verb, reason) for the next turn's verdict, which the
@@ -17759,6 +17822,11 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 		session = sessionID or -1, sent = sent, why = why, held_ms = heldMs,
 		incoming_items = incomingItems, mirrored = session.mirrored,
 		pending_from_them = theirs, pending_from_us = ours });
+	if session.verb == "PEACE" and not sent then
+		session.failed = why or "not_sent";
+		CivvisTrade.restoreAskMarker("peace", other);
+		CivvisTrade.peaceUnasked(other, session.turn, session.failed);
+	end
 	if sent and CivvisTrade.seatKind(other) == "person" then
 		pcall(CivvisTrade.seatNote, pid, other, session, turn);
 	end
@@ -19547,6 +19615,13 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if DealManager.HasPendingDeal(pid, subject) then
 			return false, 0, "pending";
 		end
+		-- To another seat the offer needs a session (`CivvisTrade.peaceBySession`).
+		local bySession = CivvisTrade.peaceBySession(subject);
+		local busy = bySession and CivvisTrade.peaceSeatBusy(pid, subject, turn) or nil;
+		if busy ~= nil then
+			CivvisTrade.peaceUnasked(subject, turn, busy);
+			return false, 0, busy;
+		end
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
@@ -19668,6 +19743,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
 		-- A priced answer is `CivvisTrade.acceptPeaceCounter`'s.
+		if bySession then
+			local opened, whyNot = CivvisTrade.peaceBySeat(pid, subject, turn);
+			if not opened then
+				if whyNot == "deal_throw" then CivvisTrade.peaceUnasked(subject, turn, whyNot); end
+				return false, 0, whyNot;
+			end
+			return true, concession, "submitted";
+		end
 		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn);
 		if sent == "quarantined" then
 			return false, 0, "quarantined";
@@ -20375,7 +20458,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local asked = peaceAsked[subject];
 		-- The seat's own process paces its asks (`HostPeaceRetries` in
-		-- civvis_orders.rs: five turns, two in a quiet war), so here the window
+		-- civvis_orders.rs: two turns, five for a city-state), so here the window
 		-- is only the floor under it. A hotseat keeps the full window.
 		local window = cfg.PeaceRetryTurns or 5;
 		if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
@@ -21461,6 +21544,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				turn = turn, desired = desired, why = "government_change_pending",
 				government = pending.name, requested_turn = pending.turn,
 			});
+			if kind == "policy_deck" then
+				CivvisPolicy.waiting = { turn = turn, index = pending.index,
+					current = function() return try(function() return player:GetCulture():GetCurrentGovernment(); end, -1); end,
+					again = function() return applyOrder(player, pid, row, turn); end };
+			end
 			return false, "policy_government_pending";
 		end
 	end
@@ -35024,6 +35112,31 @@ CivvisQueue.settleReturned = function(turn)
 	return true;
 end;
 
+-- The deck ordered together with a government goes in as soon as that government
+-- reads back, before the turn ends, as GovernmentScreen.lua:1570 lets a person
+-- do. Left to the next turn, every change of government cost a turn with empty slots
+-- (solo-20261224T082256Z t33, t65). True while End Turn has to wait for it: a second
+-- for the government, and a moment for the cards.
+CivvisPolicy.settleDeck = function(turn, now)
+	local deck = CivvisPolicy.waiting;
+	if deck == nil then return false; end
+	if deck.turn == turn and type(now) == "number" then
+		deck.since = deck.since or now;
+		local waited = now - deck.since;
+		if deck.sent == nil and waited >= 0 and waited < 1 then
+			if deck.current() ~= deck.index then return true; end
+			local called, ok, reason = pcall(deck.again);
+			emit("policy_deck_followed", { turn = turn, waited = waited, ok = called and ok == true,
+				reason = tostring(reason) });
+			if called and ok == true then deck.sent = now; return true; end
+		elseif deck.sent ~= nil and now >= deck.sent and now - deck.sent < 0.3 then
+			return true;
+		end
+	end
+	CivvisPolicy.waiting = nil;
+	return false;
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -35066,6 +35179,10 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 			CivvisQueue.endTurnRetryTurn = turn;
 			return false;
 		end
+	end
+	if CivvisPolicy.settleDeck(turn, now) then
+		CivvisQueue.endTurnRetryTurn = turn;
+		return false;
 	end
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending(true) then return false; end
 	if CivvisProductionFocus ~= nil and CivvisProductionFocus.settleEndTurn(turn, now) then return false; end

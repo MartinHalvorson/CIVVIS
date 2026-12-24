@@ -2969,9 +2969,15 @@ impl Game {
                             fallback_nbrs.as_slice()
                         }
                     };
-                    nbrs.iter()
+                    let around = nbrs
+                        .iter()
                         .filter(|&&nb| tiles[nb as usize].terrain == names.lake)
-                        .count()
+                        .count();
+                    // Huey Teocalli's own Lake counts with those around it.
+                    // In five live games its city had exactly one Amenity
+                    // more than the Lakes beside it, on 135 of 135
+                    // city-turns (2026-12-24).
+                    around + usize::from(tiles[widx].terrain == names.lake)
                 } else {
                     self.nbrs(*position)
                         .iter()

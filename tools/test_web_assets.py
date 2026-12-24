@@ -1341,6 +1341,14 @@ def final_standings_block() -> str:
     return block[:block.index("// --------------------------------------------- a live game shows its standings")]
 
 
+def seat_player_name() -> str:
+    """The functions that write a seat's player in full (`seatPlayerName`),
+    and on two lines (`playerNameLines`)."""
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    block = standings[standings.index("function seatPlayerName(player) {"):]
+    return block[:block.index("function seatPlayerLines(name) {")]
+
+
 FINAL_STANDINGS_SCENARIOS = r"""
 const escapeAttr = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
   .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -1428,10 +1436,16 @@ alwaysPlayOn = false;
 // The table.
 const table = finalStandingsMarkup(st, [0]);
 const rows = table.split("<tr").slice(2).map(row => row.replace(/<[^>]+>/g, "|"));
+// A name in full stands on two lines, in its column and under its civ on a
+// phone: on one the live card cut "Lv 4 (Prince) CIVVIS SwingVote 26-12-24"
+// off after "SwingV" (2026-12-24), before the AI and its version.
+const twoLines = playerNameLines("Lv 4 (Prince) CIVVIS SwingVote 26-12-24");
+check(twoLines === '<span class="player-line player-level">Lv 4 (Prince) CIVVIS </span><span class="player-line">SwingVote 26-12-24</span>', `two lines: ${twoLines}`);
+check(playerNameLines("Lv 6 (Emperor) Firaxis").endsWith('<span class="player-line">Firaxis</span>') && playerNameLines("Ada <b>") === "Ada &lt;b&gt;", "a level's own AI, and a name with no level");
 check(rows.length === 4, `four majors, got ${rows.length}`);
 check(["Korea", "Egypt", "Rome", "Nubia"].every((civ, at) => rows[at].includes(`|${civ}|`)), "rows stand in the order of the final score");
 const heads = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>")).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
-check(heads.join(",") === "Civ,Player,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
+check(heads.join(",") === "Civ,Level-Player-Version,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
 // The winner's row is the one boxed, wherever its score puts it.
 const tagged = table.split("<tr").slice(2).map(row => row.slice(0, row.indexOf(">")));
 check(tagged[2].includes('class="final-winner"') && tagged.filter(tag => tag.includes("final-winner")).length === 1, "only the winner's row is boxed");
@@ -1678,7 +1692,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
     @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
     def test_the_line_and_the_table_as_they_are_built(self):
         done = subprocess.run(
-            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", final_standings_block())],
+            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", seat_player_name() + final_standings_block())],
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
@@ -5180,7 +5194,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
 
     def engine_scripts(self):
         """Every map script's id, and those the engine draws from the real Earth."""
-        setup = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+        setup = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
         setup = setup[setup.index("impl MapScript {"):]
         ids = dict(re.findall(r'Self::(\w+) => "([a-z0-9_]+)",', self.cut(
             "pub const fn id(self) -> &'static str {", "\n    }\n", setup)))
@@ -5572,7 +5586,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
         start = app.index("function compactStat(")
         compact = app[start:app.index("\n}\n", start)] + "\n}\n"
         done = subprocess.run(
-            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", compact).replace("__BLOCK__", block)],
+            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", seat_player_name() + compact).replace("__BLOCK__", block)],
             capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("game stats checks passed", done.stdout)

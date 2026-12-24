@@ -1,0 +1,387 @@
+//! What the seat asks its rivals for: the resource a siege gun waits on, fuel
+//! for a power bridge, a luxury for a spare copy, and army upgrade material.
+//!
+//! Each ask adds at most one order to the batch, or says in the note why it
+//! held when the reason is worth a glance.
+
+use super::*;
+use civvis::ai::AdvancedAi;
+
+/// The model's seat for the host player `seller`.
+fn seat_of(
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    seller: i64,
+) -> Option<usize> {
+    (1..mirror_state.game.players.len())
+        .find(|seat| host_player_target(mirror_state, state, *seat) == Some(seller))
+}
+
+/// A barter item at what it is worth to the seller's mirrored seat; nothing
+/// when the seat cannot be named.
+fn worth_to_seller(
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    seller: i64,
+    resource: &str,
+    amount: u32,
+) -> f64 {
+    seat_of(mirror_state, state, seller).map_or(0.0, |seat| {
+        mirror_state
+            .game
+            .resource_gold_value(seat, resource, amount)
+    })
+}
+
+/// `siege-buys-the-gun-resource`: the Niter or Oil the campaign's better
+/// siege gun waits on, bought from a met major's trade screen. See
+/// `append_gun_resource_buy_order`.
+pub(super) fn gun_resource(
+    ai: &AdvancedAi,
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    refusals: &HostOrderRefusals,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+) {
+    if !ai.siege_buys_the_gun_resource_enabled() {
+        return;
+    }
+    let game = &mirror_state.game;
+    let wants = ai.siege_gun_resource_wants(game, 0);
+    let held = ai.siege_gun_resources_held(game, 0, &wants);
+    let kept = drop_held_resource_sales(&held, orders);
+    note_bits.push_count("gun_resource_sale_held", kept);
+    let spares = ai.siege_barter_spares(game, 0, &held);
+    let worth = |resource: &str, amount: u32| game.strategic_gold_value(0, resource, amount);
+    let give_worth = |seller: i64, resource: &str, amount: u32| {
+        worth_to_seller(mirror_state, state, seller, resource, amount)
+    };
+    match append_gun_resource_buy_order(&wants, &spares, state, orders, &worth, &give_worth) {
+        None => {
+            note_bits.push("gun_resource_buy=1".to_string());
+            let cash_retry = orders.last_mut().is_some_and(|order| {
+                refusals.aluminum_barter.retry(
+                    state,
+                    order,
+                    ai.purchase_upkeep_floor_reading(game, 0),
+                    |count| worth("aluminum", count),
+                )
+            });
+            if cash_retry {
+                note_bits.push("aluminum_barter_short_cash_retry=1".to_string());
+            }
+        }
+        // The holds worth a glance: a gun waiting on its resource while the
+        // treasury, the sellers or their working deals stand in the way.
+        Some("gun_resource_buy_hold:no_need" | "gun_resource_buy_hold:cadence") => {}
+        Some(why) => note_bits.push(why.to_string()),
+    }
+}
+
+/// A power bridge uses the existing strategic market transport. It never
+/// competes with another purchase already proposed in this frame.
+pub(super) fn science_power_fuel(
+    ai: &AdvancedAi,
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+) {
+    if orders.iter().any(|order| order.kind == "buy") {
+        return;
+    }
+    let game = &mirror_state.game;
+    let wants = ai.science_power_fuel_wants(game, 0);
+    if wants.is_empty() {
+        return;
+    }
+    let reserve = (ai.purchase_upkeep_floor_reading(game, 0).ceil() as i64).max(100);
+    let bought = append_resource_buy_order(
+        &wants,
+        &[],
+        state,
+        orders,
+        &|resource: &str, amount: u32| game.strategic_gold_value(0, resource, amount),
+        &|_: i64, _: &str, _: u32| 0.0,
+        ResourceBuyBudget {
+            reserve,
+            gold_limit: Some(game.players[0].gold.floor() as i64),
+            credit_income: true,
+            cadence: true,
+        },
+    );
+    note_bits.push(match bought {
+        None => "science_power_fuel_buy=1".to_string(),
+        Some(why) => format!("science_power_fuel:{why}"),
+    });
+}
+
+/// `luxury-swap-asks`: a spare copy for a luxury the seat lacks, ahead of
+/// the Gold-only ask on the same slot. `luxury-swap-asks-2` fits the spare to
+/// the partner by the board: the rival's seat holds no copy of it.
+pub(super) fn luxury_swap(
+    ai: &AdvancedAi,
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+) {
+    if !ai.luxury_swap_asks_enabled() && !ai.luxury_swap_asks_2_enabled() {
+        return;
+    }
+    let game = &mirror_state.game;
+    let lacks = |seller: i64, resource: &str| {
+        let id = resource.strip_prefix("RESOURCE_")?.to_ascii_lowercase();
+        game.rules.resources.get(id.as_str())?;
+        seat_of(mirror_state, state, seller).map(|seat| game.resource_access_count(seat, &id) == 0)
+    };
+    let fit = ai
+        .luxury_swap_asks_2_enabled()
+        .then_some(&lacks as &dyn Fn(i64, &str) -> Option<bool>);
+    let swapped = if ai.luxury_asks_pay_in_strategics_2_enabled() {
+        append_luxury_swap_order_2(state, orders, fit, &ai.luxury_swap_stale_luxuries(game))
+    } else {
+        append_luxury_swap_order(state, orders, fit)
+    };
+    let Some(why) = swapped else {
+        note_bits.push("luxury_swap=1".to_string());
+        return;
+    };
+    let no_copy_fits = matches!(why, "luxury_swap_hold:no_spare" | "luxury_swap_hold:no_fit");
+    if no_copy_fits || why == "luxury_swap_hold:no_partner" {
+        note_bits.push(why.to_string());
+    }
+    if no_copy_fits && ai.luxury_asks_pay_in_strategics_enabled() {
+        luxury_for_strategics(ai, mirror_state, state, orders, note_bits);
+    }
+}
+
+/// `luxury-asks-pay-in-strategics`: no spare copy fits, so the slot pays in
+/// strategics the army does not need. See `append_luxury_strategic_ask`.
+fn luxury_for_strategics(
+    ai: &AdvancedAi,
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+) {
+    let game = &mirror_state.game;
+    let mut held = ai.siege_gun_resources_held(game, 0, &ai.siege_gun_resource_wants(game, 0));
+    if ai.army_upgrade_materials_enabled() {
+        held.extend(
+            ai.army_upgrade_material_wants(game, 0)
+                .into_iter()
+                .map(|want| want.resource),
+        );
+    }
+    let spares = ai.luxury_ask_strategic_spares(game, 0, &held);
+    let give_worth = |seller: i64, resource: &str, amount: u32| {
+        worth_to_seller(mirror_state, state, seller, resource, amount)
+    };
+    let asked = if ai.luxury_asks_pay_in_strategics_2_enabled() {
+        append_luxury_strategic_ask_2(
+            state,
+            orders,
+            &spares,
+            &give_worth,
+            &ai.luxury_barter_shorted_partners(game),
+        )
+    } else {
+        append_luxury_strategic_ask(state, orders, &spares, &give_worth)
+    };
+    note_bits.push(asked.unwrap_or("luxury_strategic_ask=1").to_string());
+}
+
+/// The material an army upgrade waits on, within the `gold` the turn has left.
+/// Returns whether it was bought for the seat's own defence.
+pub(super) fn army_materials(
+    ai: &AdvancedAi,
+    mirror_state: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    gold: i64,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+) -> bool {
+    if !ai.army_upgrade_materials_enabled() {
+        return false;
+    }
+    let game = &mirror_state.game;
+    let (wants, native_defense) =
+        ai.army_upgrade_material_wants_after_spending(game, 0, gold as f64);
+    let (held, kept) = protect_army_upgrade_material_sales(ai, game, &wants, orders);
+    note_bits.push_count("army_material_sale_held", kept);
+    // A model spare is not proof that the host can put that resource on
+    // our side of this rival's deal. Native 084123-cont1 t169 refused
+    // the whole Oil request as barter_short. Use the already bounded
+    // cash budget for native defensive materials; keep the upgrade bill.
+    let spares = if native_defense {
+        Vec::new()
+    } else {
+        ai.siege_barter_spares(game, 0, &held)
+    };
+    let worth = |resource: &str, amount: u32| {
+        if native_defense {
+            // Ask the host for its price within the carried cash ceiling.
+            // The model valued native t169's 30 Oil at 891 Gold; no
+            // native quote existed. Zero selects the transport's existing
+            // unpriced-book path, retaining all native reply checks.
+            0.0
+        } else {
+            game.strategic_gold_value(0, resource, amount)
+        }
+    };
+    let give_worth = |seller: i64, resource: &str, amount: u32| {
+        worth_to_seller(mirror_state, state, seller, resource, amount)
+    };
+    let held_why = append_army_upgrade_material_buy_order(
+        &wants,
+        &spares,
+        state,
+        orders,
+        &worth,
+        &give_worth,
+        gold,
+    );
+    match held_why {
+        None => {
+            if let Some(want) = wants.first() {
+                note_bits.push(format!(
+                    "army_material_buy=1 upgrade={} unit={} cash_kept={:.0}",
+                    want.unit, want.uid, want.gold_reserve
+                ));
+            }
+        }
+        Some("no_need") => {}
+        Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
+    }
+    if let Some(resource) = renewable_surplus::price_sale(state, &spares, orders, || {
+        game.strategic_stockpile_capacity(0)
+    }) {
+        note_bits.push(format!("renewable_surplus={resource}"));
+    }
+    native_defense && held_why.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mirror::{LiveMirror, Plot, Snapshot, StateCity, StateRival, StateSnapshot, TilesChunk};
+
+    /// A luxury turn (94 % 6 == 4) two amenities short, beside host player 4,
+    /// who is at peace with us and offers Silk. We hold `spices` copies.
+    fn board(spices: f64) -> (LiveMirror, StateSnapshot) {
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 94,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots: (0..8)
+                .flat_map(|x| (0..8).map(move |y| (x, y)))
+                .map(|(x, y)| {
+                    serde_json::from_value::<Plot>(serde_json::json!({
+                        "x": x, "y": y, "t": "TERRAIN_GRASS"
+                    }))
+                    .unwrap()
+                })
+                .collect(),
+        }]);
+        let state = StateSnapshot {
+            turn: 94,
+            gold: 200,
+            gold_per_turn: Some(12.0),
+            cities: vec![StateCity {
+                id: 7,
+                name: "Amphipolis".into(),
+                x: 4,
+                y: 4,
+                pop: 4,
+                capital: true,
+                amenities: 3.0,
+                amenities_needed: 5.0,
+                ..StateCity::default()
+            }],
+            luxury_counts: Some([("RESOURCE_SPICES".to_string(), spices)].into()),
+            rivals: vec![StateRival {
+                player: 4,
+                tradeable_luxuries: Some(vec!["RESOURCE_SILK".to_string()]),
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        (mirror, state)
+    }
+
+    fn swap(ai: &AdvancedAi, spices: f64) -> (Vec<Order>, Vec<String>) {
+        let (mirror, state) = board(spices);
+        let (mut orders, mut note) = (Vec::new(), Vec::new());
+        luxury_swap(ai, &mirror, &state, &mut orders, &mut note);
+        (orders, note)
+    }
+
+    #[test]
+    fn a_seller_is_priced_by_its_own_seat() {
+        let (mirror, state) = board(3.0);
+        assert_eq!(seat_of(&mirror, &state, 4), Some(1));
+        assert_eq!(
+            worth_to_seller(&mirror, &state, 4, "spices", 1),
+            mirror.game.resource_gold_value(1, "spices", 1)
+        );
+        assert_eq!(seat_of(&mirror, &state, 9), None);
+        assert_eq!(worth_to_seller(&mirror, &state, 9, "spices", 1), 0.0);
+    }
+
+    #[test]
+    fn a_spare_luxury_is_swapped_only_with_the_gene_on() {
+        let mut ai = AdvancedAi::new();
+        ai.disable_luxury_swap_asks();
+        ai.disable_luxury_swap_asks_2();
+        let (orders, note) = swap(&ai, 3.0);
+        assert!(orders.is_empty() && note.is_empty());
+
+        ai.enable_luxury_swap_asks();
+        let (orders, note) = swap(&ai, 3.0);
+        assert_eq!(orders.len(), 1);
+        assert_eq!((orders[0].kind, orders[0].subject), ("buy", Some(4)));
+        assert_eq!(note, ["luxury_swap=1"]);
+    }
+
+    #[test]
+    fn with_no_spare_copy_the_ask_turns_to_strategics() {
+        let mut ai = AdvancedAi::new();
+        ai.disable_luxury_swap_asks_2();
+        ai.disable_luxury_asks_pay_in_strategics();
+        ai.disable_luxury_asks_pay_in_strategics_2();
+        ai.enable_luxury_swap_asks();
+        assert_eq!(swap(&ai, 1.0).1, ["luxury_swap_hold:no_spare"]);
+
+        ai.enable_luxury_asks_pay_in_strategics();
+        let (orders, note) = swap(&ai, 1.0);
+        assert!(orders.is_empty(), "the seat has no strategics to pay with");
+        assert_eq!(
+            note,
+            [
+                "luxury_swap_hold:no_spare",
+                "luxury_strategic_hold:no_strategic"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_seat_that_asks_for_no_material_bought_none_for_its_defence() {
+        let mut ai = AdvancedAi::new();
+        ai.disable_army_upgrade_materials();
+        let (mirror, state) = board(3.0);
+        let (mut orders, mut note) = (Vec::new(), Vec::new());
+        assert!(!army_materials(
+            &ai,
+            &mirror,
+            &state,
+            200,
+            &mut orders,
+            &mut note
+        ));
+        assert!(orders.is_empty() && note.is_empty());
+    }
+}

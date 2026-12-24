@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
-(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **202 of Gathering Storm's 212 individuals**
+(190 before #9409, 188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -669,9 +669,9 @@ content, it read as an empire that had chosen Faith. Measured over eight
 being converted that way, seven of eight classes running dry, writers by median
 turn 106; at 65 the same measurement reported 5.4%.
 
-Four classes are now **complete**: every Writer (29), Artist (23), Musician
-(18) and Prophet (16) the shipped game has. Those four are complete because
-their whole shipped effect is the Great Works they create, and CIVVIS already
+Every class is now **complete** but Gran Colombia's own. Every Writer (29),
+Artist (23), Musician (18) and Prophet (16) was there first, because their
+whole shipped effect is the Great Works they create, and CIVVIS already
 creates Great Works — the per-individual work count comes from the `GreatWorks`
 table, which is why Dimitrie Cantemir and Scott Joplin carry three works where
 every other Musician carries two.
@@ -869,7 +869,7 @@ Eleven people already here gave a stand-in and now give what they ship:
 | Melitta Bentz | a Trade Route | and 25% more Tourism over Trade Routes |
 | Joan of Arc | a promotion | a Relic |
 | John Monash | an Army | a promotion |
-| Dwight Eisenhower | an Army | 5% Production toward military units |
+| Dwight Eisenhower | an Army | 5% Production toward military units, in the cities the empire has at that moment |
 | Douglas MacArthur | 1 Oil a turn | and a Tank |
 | Ahmad Shah Massoud | an Army | a Modern AT |
 | Chester Nimitz | an Armada | a Submarine, 1 Oil a turn, 20% toward naval raiders |
@@ -929,22 +929,38 @@ person, which the game's text says costs points that "apply as a discount" for
 everyone else. **Not modelled:** passing; a simulated player who does not want a
 person leaves the offer standing.
 
-### The 31 remaining individuals
+### The 10 remaining individuals
 
-Grouped by the one thing each would need.
+All ten are the **`comandante_general` class**, Gran Colombia's unique Great
+General: Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago
+Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel
+Piar, Jose Felix Ribas and Rafael Urdaneta. They need the class itself, which
+nobody recruits: Gran Colombia is given one at each new era.
 
-| engine surface still needed | n | individuals |
-|---|---:|---|
-| **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel Piar, Jose Felix Ribas, Rafael Urdaneta |
-| Something one city keeps: Loyalty a turn, Appeal, Housing and Amenities, regional range, a district slot | 8 | Aethelflaed, Jose de San Martin, Sudirman (gen); Alvar Aalto, Charles Correa, Jane Drew, Joseph Paxton (eng); Ibn Khaldun (sci) |
-| A named unit ability or aura (flanking, naval combat, ocean travel, capture) | 4 | Georgy Zhukov, Boudica (gen); Rajendra Chola, Leif Erikson (adm) |
-| A Corporation product granted to a city | 2 | John Spilsbury, Helena Rubinstein (mer) |
-| Suzerainty over, or absorption of, a city-state | 2 | Matthew Perry (adm), Stamford Raffles (mer) |
-| Units on enemy districts | 1 | Tupac Amaru (gen) |
-| Tourism from adjacency | 1 | Kenzo Tange (eng) |
-| A culture bomb trigger | 1 | Mimar Sinan (eng) |
-| Aerodrome air slots | 1 | Marina Raskova (gen) |
-| Buying out the wonder under construction | 1 | Shah Jahan (eng) |
+The other twelve joined on 2026-12-24, each with its whole shipped action. What
+the table's database says, and what we do:
+
+| individual | what the action does |
+|---|---|
+| Ibn Khaldun (sci) | 2 Housing and 1 Amenity for good in a city with a Campus; +2% of the five yields other than Food while a city is happy, +4% in ecstasy, in the cities the empire has at that moment (`RunOnce`). The host's own band was 10% before he was used and 12% after (`civvis-20261223T060358Z`, turn 83), and stayed at 10% and 20% in Phanom Rung, founded on turn 88 |
+| Shah Jahan (eng) | buys what a Wonder still needs at 2 Gold a point, as far as the treasury goes |
+| Mimar Sinan (eng) | every Industrial Zone finished later claims the tiles around it |
+| Kenzo Tange (eng) | one city's districts pay their adjacency in Tourism too, Gold and Faith at half |
+| Georgy Zhukov (gen) | half again the flanking bonus for land units |
+| Leif Erikson, Rajendra Chola (adm) | ships sail Ocean and see one tile farther; ships fight with 3 more |
+| Boudica (gen) | the Barbarians beside her change sides |
+| Marina Raskova (gen) | one more aircraft at an Aerodrome |
+| Tupac Amaru (gen) | a Musketman, or the owner's own version, on every undefended district of an enemy city |
+| Matthew Perry (adm) | Suzerain of a city-state, and nobody else has an Envoy left there |
+| Stamford Raffles (mer) | a city-state whose Suzerain the owner is joins the empire, with 10 Loyalty a turn |
+
+The last five act in a place the owner may not have. In the game they are
+recruited all the same and stand on the map until somebody sends them there, so
+here they are recruited and **wait**: each of the owner's turns asks again
+(`game/great_people/errands.rs`). Refusing the recruitment instead, which is
+what the other conditions do, would hold up a whole class: no second Classical
+General for anybody while Boudica had no Barbarian. Since a person here has no
+unit, the two who go with the army act beside any of its land troops.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
@@ -975,7 +991,8 @@ Adding 82 rows moves exactly two first draws:
 Every other class kept its opening pick: `bhasa` (writer), `confucius`
 (prophet), `hannibal_barca` (general), `antonio_vivaldi` (musician). #8788
 moved three more: `artemisia` ahead of `gaius_duilius`, `bi_sheng` of `imhotep`
-and `colaeus` of `marcus_licinius_crassus`. No ordering keeps all draws stable — a longer queue is the point of
+and `colaeus` of `marcus_licinius_crassus`. #9409 put `boudica` ahead of
+`hannibal_barca`. No ordering keeps all draws stable — a longer queue is the point of
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
@@ -6484,3 +6501,61 @@ of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
 
 The largest piece of what is left is water seen in Civ VI with no unit of ours
 near. It is not explained.
+
+## Prices, upkeep and city Strength read on the same turn (2026-12-24)
+
+`live_divergence` also compares 23 other figures the game reports about our seat
+(`src/mirror/board_numbers.rs`). The live board plans on the game's own prices and
+Housing, which hides a wrong rule of ours, so the comparison takes those answers
+away first. Over the same 40 Online games, the share that matched to 0.05:
+
+| Figure | rows | before | after |
+|---|---:|---:|---:|
+| Upkeep of districts and buildings | 4,655 | 87.0% | 99.6% |
+| Upkeep of units | 4,655 | 91.2% | 99.6% |
+| Faith price | 381 | 87.1% | 100% |
+| Gold price | 6,485 | 99.9% | 100% |
+| Production cost of a unit | 35,813 | 96.8% | 100% |
+
+Amenities needed, the Food for a Citizen, Governor titles, policy slots, domestic
+Tourists, upgrade prices, Wonder costs, Power and Spy capacity already matched.
+
+What changed in between:
+
+- **A pillaged building still costs its upkeep**, on 318 of 318 turns, and so do the
+  buildings of a pillaged district. The pillaged district itself is free (207 of 207).
+- **A Corps pays a whole Gold for the half**: 5 for a Corps of 3 Gold units, 8 for one
+  of 5. `Game::formation_upkeep` is the one place that says so. The AI held four
+  copies of the sum without the rounding.
+- **Mercenary Companies** changes the price of support units too, and rounds the half
+  up: a Battering Ram for 16 of 32, a Siege Tower for 25 of 50, a Medic for 93 of 185.
+- **Theocracy's 15%** applies to buildings bought with Faith: a Mosque for 160 of 190,
+  a Water Mill for 65 of 80.
+- **An upgraded Corps or Army counts with its 10 or 17** in the strongest unit that sets
+  every city's Strength. Joining units does not count, and neither does training a Fleet.
+- **Aircraft do not count toward a city's Strength.** On 367 city-turns in 4 games an
+  aircraft was stronger than every other unit. Counting it matched none of them and
+  leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
+  upgraded Corps would give. A Bomber parked in a city is no garrison (13 city-turns).
+- **The district discount counts finished districts at a technology or civic.** The
+  total and each family's count are taken when one completes, and districts under
+  construction count at once. So a district that finishes makes the next one of its
+  family cheap again until then. A district finished in the turn processing that also
+  completes the technology joins its family's count and not the total. Of 10,953 offers
+  in 14 games, 169 differed before and 59 differ now.
+
+What is left is in the reading, or known:
+
+- The live board does not know how many Builders, Settlers, Spies or religious units
+  came before, on which turn a district was placed, which Corps was upgraded or when
+  the district count was taken.
+- Great Person points and the score reach the log a turn late. Military strength
+  includes a share of the treasury that we only estimate.
+- **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
+  prices its Gold from 32.5. We charge the 32.5.
+- **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
+  bankruptcy.** The live board does not know the last two, nor the luxuries we have by
+  deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
+  land. Which of several equally needy cities a
+  luxury serves is not settled either: no order of ties that we tried matches more than
+  73% of cities. The live game's own totals correct both before the AI plans.

@@ -1875,6 +1875,14 @@ class TheBuildGuard(unittest.TestCase):
             self.assertEqual(gene_ledger.same_reporting_epoch([new], [old, older]), [])
             self.assertEqual(gene_ledger.same_reporting_epoch([new], [same, old]), [same])
             self.assertEqual(gene_ledger.same_reporting_epoch([], [old, older]), [old, older])
+            # Another mix is another epoch, except one shown to move no reading:
+            # ProdMaxxer's plan beside the seven others (2026-12-24).
+            seven = "civvis,science,culture,religion,diplomatic,domination,score"
+            before = batch("before.json", **{**observed, "target_mix": seven})
+            eight = batch("eight.json", **{**observed, "target_mix": seven + ",production"})
+            self.assertEqual(gene_ledger.same_reporting_epoch([eight], [before, same]), [before])
+            self.assertEqual(gene_ledger.player_epoch({**observed, "target_mix": seven + ",production"}),
+                             gene_ledger.player_epoch({**observed, "target_mix": seven}))
             self.assertEqual(
                 gene_ledger.latest_reporting_batches(
                     [new], gene_ledger.same_reporting_epoch([new], [old, older])),
