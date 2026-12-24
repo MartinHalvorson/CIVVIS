@@ -153,20 +153,24 @@ impl AdvancedAi {
         // reach leaves it before anything else, the heal included — a
         // condemned unit heals nothing.
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
+            self.corps_log(g, pid, uid, "evade_raider", None);
             return acted;
         }
         // `spreader-steps-out-of-the-apostle`: out of a rival Apostle's reach
         // before the heal, too — a unit killed in a fight heals nothing.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {
+            self.corps_log(g, pid, uid, "evade_apostle", None);
             return acted;
         }
         // `corps-comes-home-alive`: a wounded unit walks to a Holy Site of
         // ours and heals there. See `advanced/apostle_army.rs`.
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
+            self.corps_log(g, pid, uid, "heal", None);
             return acted;
         }
         if offensive {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
+                self.corps_log(g, pid, uid, "reinforce", None);
                 return acted;
             }
             // Apostles have already checked after adjacent combat. A scout
@@ -185,6 +189,7 @@ impl AdvancedAi {
             .army_apostle_step(g, pid, uid)
             .or_else(|| self.scout_missionary_step(g, pid, uid))
         {
+            self.corps_log(g, pid, uid, "army_or_scout", None);
             return acted;
         }
         let Some(religion) = g.units[&uid]
@@ -213,26 +218,31 @@ impl AdvancedAi {
         // See `holy_city_guard_step` (`founder-holds-the-holy-city`): the
         // guarded Holy City takes the spreader before any other target.
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &religion) {
+            self.corps_log(g, pid, uid, "guard", None);
             return acted;
         }
         if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
             return true;
         }
         if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
+            self.corps_log(g, pid, uid, "reinforce_foreign", None);
             return true;
         }
         if offensive && self.convert_before_scouting(g, pid, uid, &religion) {
+            self.corps_log(g, pid, uid, "convert_first", None);
             return true;
         }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
         // rival with no city on our map looks for it. False off. See
         // `advanced/religion_seat_seeks_the_unseen_rival.rs`.
         if self.religion_seat_seeker_step(g, pid, uid, &religion, offensive) {
+            self.corps_log(g, pid, uid, "seek", None);
             return true;
         }
         // `religion-seat-charts-the-rivals`: the corps' scout charts an
         // under-charted rival while the rest work. False off.
         if self.religion_seat_scout_charts(g, pid, uid, &religion, offensive) {
+            self.corps_log(g, pid, uid, "chart_quota", None);
             return true;
         }
         let current = g.units[&uid].pos;
@@ -328,7 +338,11 @@ impl AdvancedAi {
         // Version two is an intentionally separate long-range expedition, so
         // the registry can screen it beside the original local policy.
         let sites: Vec<Pos> = targets.iter().map(|(_, _, _, target)| *target).collect();
+        if targets.is_empty() {
+            self.corps_log(g, pid, uid, "no_target", None);
+        }
         if let Some(acted) = self.last_charge_missionary_explores(g, pid, uid, &religion, &sites) {
+            self.corps_log(g, pid, uid, "last_charge", None);
             return acted;
         }
         let mut march_ctx = None;
@@ -336,6 +350,7 @@ impl AdvancedAi {
         while idx < targets.len() {
             let target = targets[idx].3;
             if g.wdist(current, target) <= 1 {
+                self.corps_log(g, pid, uid, "spread", Some(target));
                 return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
             }
             let ctx = march_ctx.get_or_insert_with(|| self.religious_march_context(g, pid, uid));
@@ -389,16 +404,19 @@ impl AdvancedAi {
                     );
                 }
                 if picked_spread {
+                    self.corps_log(g, pid, uid, "spread", None);
                     return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
                 }
                 if let Some(decision) = picked_apostle {
                     if self.apply_apostle_march_decision(g, pid, uid, Some(decision)) {
+                        self.corps_log(g, pid, uid, "march", Some(targets[idx - 1].3));
                         return true;
                     }
                     continue;
                 }
                 if let Some(next) = picked_field {
                     if self.base.path_move(g, pid, uid, next) {
+                        self.corps_log(g, pid, uid, "march", Some(targets[idx - 1].3));
                         return true;
                     }
                     continue;
@@ -406,6 +424,7 @@ impl AdvancedAi {
                 break;
             }
             if self.base.step_toward_range(g, pid, uid, target, 1) {
+                self.corps_log(g, pid, uid, "march", Some(target));
                 return true;
             }
             idx += 1;
@@ -415,11 +434,14 @@ impl AdvancedAi {
         // for that city. False off. See
         // `advanced/spreaders_spread_before_they_chart.rs`.
         if self.held_spreader_waits_for_its_city(g, uid, &religion, &sites) {
+            self.corps_log(g, pid, uid, "wait", sites.first().copied());
             return false;
         }
         // `religion-seat-charts-the-rivals`: nothing in sight to convert, so
         // walk into an under-charted rival's ground. False off.
-        self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive)
+        let went = self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive);
+        self.corps_log(g, pid, uid, if went { "chart_rest" } else { "idle" }, sites.first().copied());
+        went
     }
 
     pub(super) fn advanced_religious_step(

@@ -31,6 +31,29 @@ const BORDER_RING: i32 = 4;
 const SEARCHERS_APART: i32 = 5;
 
 impl AdvancedAi {
+    /// EXPERIMENT ONLY: what this step of a spreader's turn did.
+    pub(super) fn corps_log(&self, g: &Game, pid: usize, uid: u32, what: &str, at: Option<Pos>) {
+        if !g.is_handicap_exempt(pid) || std::env::var("CIVVIS_CORPS_LOG").is_err() {
+            return;
+        }
+        let Some(unit) = g.units.get(&uid) else {
+            eprintln!("CORPS t{} gone {uid} {what}", g.turn);
+            return;
+        };
+        eprintln!(
+            "CORPS t{} {} {uid} {what} at {},{} hp {} charges {} moves {:.1} site {:?} away {:?}",
+            g.turn,
+            unit.kind,
+            unit.pos.0,
+            unit.pos.1,
+            unit.hp,
+            unit.charges,
+            unit.moves_left,
+            at.and_then(|at| g.city_at(at)),
+            at.map(|at| g.wdist(unit.pos, at))
+        );
+    }
+
     /// See the module. `held` is the goal this unit already walks to.
     pub(super) fn corps_new_ground(
         &self,
