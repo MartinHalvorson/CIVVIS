@@ -44,13 +44,13 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
-RULES = "src/rules.rs"
-PIN_FILE = "src/rules/tests.rs"
+RULES = "crates/civvis-rules/src/rules.rs"
+PIN_FILE = "crates/civvis-rules/src/rules/tests.rs"
 
-#: The table in `src/rules.rs` that names every shipped data file.
+#: The table in `crates/civvis-rules/src/rules.rs` that names every shipped data file.
 DATA_FILES = re.compile(r"pub const DATA_FILES: \[\(&str, &str\); (\d+)\] = \[(.*?)\n\];", re.DOTALL)
-DATA_FILE = re.compile(r'\(\s*"([^"]+)",\s*include_str!\("\.\./([^"]+)"\),?\s*\)')
-#: The assertion in `src/rules/tests.rs` that holds the fingerprint.
+DATA_FILE = re.compile(r'\(\s*"([^"]+)",\s*include_str!\("(?:\.\./)+([^"]+)"\),?\s*\)')
+#: The assertion in `crates/civvis-rules/src/rules/tests.rs` that holds the fingerprint.
 PIN = re.compile(r'(Rules::shipped\(\)\.source_fingerprint\(\),\s*")(fnv1a64:[0-9a-f]{16})(")')
 
 #: A float is written without an exponent when its first digit stands at a
