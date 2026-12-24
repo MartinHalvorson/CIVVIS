@@ -3320,3 +3320,21 @@ The engine before this change measures **16,995 decisions /
 `0x5ed4_8024_21cb_759b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v100 (2026-12-24) — combat, religion and research rules taken from their own rows
+
+`docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
+seventeen combat and unit rules, among them how Corps form, where allied land
+heals, what Battlecry counts against, and the Citizen a Janissary costs. "The
+last city is the end": a Settler no longer keeps a civilization that has lost its
+last city. "Culture and religion rules taken from their own rows": eighteen more,
+among them contact for the Writing Eureka, a Pantheon before a Religion, unspent
+Apostles, and a technology or civic that may be left for another and keeps its
+progress. "Four leaders' missing rows": Canada and surprise wars, Catherine's
+Spies, Mali's districts and the line of the Great Wall.
+
+The engine before this change measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
