@@ -128,6 +128,12 @@ class TheCharts(unittest.TestCase):
     def test_the_groups_stand_in_the_order_of_charts(self):
         self.assertEqual(re.findall(r'<section class="rnd-group rnd-([a-z]+)"', PAGE), [g[0] for g in GROUPS])
 
+    def test_every_chart_stands_once_in_the_list_by_question(self):
+        asked = PAGE[PAGE.index("const ASKED = ["):PAGE.index("].map(([name, ids])")]
+        listed = " ".join(re.findall(r'\[".*?", "([^"]+)"\]', asked)).split()
+        moved = PAGE[PAGE.index('id="random-moved"'):PAGE.index("</main>")]
+        self.assertEqual(sorted(listed), sorted(["ins-speed", *re.findall(r'<section class="res-section" id="([\w-]+)"', moved)]))
+
     def test_each_group_is_named_for_its_page_and_links_back(self):
         for key, slot, _, _, at, name, _ in GROUPS:
             with self.subTest(group=key):
@@ -1679,6 +1685,21 @@ class Drawn(InChrome):
         self.assertGreater(seen["links"], 1)
         self.assertEqual((seen["open"], seen["said"], seen["lost"]), (False, f"Jump to one of {seen['links']} charts", 0))
         self.assertTrue(seen["at"].startswith("#"), seen)
+
+    def test_the_list_is_by_question_and_leaves_out_what_is_not_drawn(self):
+        self.panels(390)
+        seen = self.dev.evaluate("""(() => ({
+          groups: [...document.querySelectorAll("#rnd-toc nav > div")].map((box) => [box.querySelector("b").textContent, [...box.querySelectorAll("a")].map((a) => [a.getAttribute("href").slice(1), a.textContent])]),
+          drawn: [...document.querySelectorAll("#random-moved section.res-section[id]")].filter((sec) => !sec.closest("[hidden]")).map((sec) => sec.id) }))()""")
+        listed = [id_ for _, links in seen["groups"] for id_, _ in links]
+        self.assertEqual(sorted(listed), sorted(seen["drawn"]))
+        self.assertNotIn("civ-clock", listed)
+        groups = {name: dict(links) for name, links in seen["groups"]}
+        self.assertNotIn("More", groups)
+        self.assertEqual(groups["What wins?"]["civ-victories"], "Wins, by the victory aimed for")
+        # Half of them ended in "week by week".
+        self.assertEqual(groups["Against the best rival"]["civ-gap"], "The early gap")
+        self.assertTrue(all(links for links in groups.values()))
 
     def test_axis_figures_stand_smaller_than_the_title_at_every_width(self):
         # A panel is drawn 320 wide and stretched to its column: in two

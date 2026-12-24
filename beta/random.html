@@ -455,9 +455,13 @@
   .rnd-toc[hidden] { display: none; }
   .rnd-toc summary { padding: 10px 12px; color: var(--muted); font-size: 13px; cursor: pointer; }
   .rnd-toc summary:hover, .rnd-toc[open] summary { color: #fff; }
-  .rnd-toc nav { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 0 12px 12px; }
-  .rnd-toc a { padding: 3px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font-size: 12px; text-decoration: none; }
-  .rnd-toc a:hover, .rnd-toc a:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
+  /* By question, a column each. Until 2026-12-24 it was 36 names in the
+     order the charts were added. */
+  .rnd-toc nav { columns: 4 220px; column-gap: 24px; padding: 2px 14px 6px; }
+  .rnd-toc nav > div { margin: 0 0 14px; break-inside: avoid; }
+  .rnd-toc b { display: block; margin: 0 0 3px; color: #fff; font-size: 12.5px; font-weight: 700; }
+  .rnd-toc a { display: block; padding: 3px 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; text-decoration: none; }
+  .rnd-toc a:hover, .rnd-toc a:focus-visible { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 
   /* From AI Insights. */
   /* From AI Insights (`beta/insights.html` until 2026-12-04, operator: "move
@@ -1287,7 +1291,7 @@
            victory by the turn it landed on, at the level pressed. It reads
            the `insights-data` record, which `beta/insights_page.py` writes
            when the site is published. -->
-      <div class="ins-insight" id="ins-speed">
+      <div class="ins-insight" id="ins-speed" data-index="When games end, and by which victory">
         <div class="ins-rows-head">
           <h3 class="ins-rows-title" id="ins-speed-rows-title">Half the games are over by turn</h3>
           <button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" hidden>Play Lv 5 to Lv 8</button>
@@ -1573,7 +1577,7 @@
           </div>
         </div>
         <div class="civ-pair">
-          <section class="res-section" id="civ-victories" aria-labelledby="civ-victories-title">
+          <section class="res-section" id="civ-victories" data-index="Wins, by the victory aimed for" aria-labelledby="civ-victories-title">
             <h3 class="rank-title" id="civ-victories-title">Victory aimed for</h3>
             <p class="rank-sub"><b class="civ-gap-says" id="civ-victories-says"></b> Win rate (games), by a win of any kind. Gold tick: par, the win rate of the same weeks&#8217; games with the same victories on.</p>
             <div data-list></div>
@@ -1973,7 +1977,7 @@
           <div class="res-timing" id="res-timing"></div>
         </section>
 
-        <section class="res-section" id="res-table" aria-labelledby="res-table-title">
+        <section class="res-section" id="res-table" data-index="Each victory&#8217;s timing, as a table" aria-labelledby="res-table-title">
           <h2 class="rank-title" id="res-table-title">The figures</h2>
           <div class="res-scroll">
             <table class="rank-table" id="res-summary">
@@ -2066,7 +2070,7 @@
            size/num of steps"). The path is the game's own action log,
            counted by `tools/path_steps.py --record` into
            `data/performance/path_steps.json`. -->
-      <section class="res-section" id="rnd-perf-steps" aria-labelledby="rnd-perf-steps-title" hidden>
+      <section class="res-section" id="rnd-perf-steps" data-index="The steps of one self-play game" aria-labelledby="rnd-perf-steps-title" hidden>
         <h3 class="res-kind-title" id="rnd-perf-steps-title">Where the steps are</h3>
         <p class="rank-sub"><b class="perf-says" id="rnd-path-says"></b> Every action of one self-play game by kind, at the newest reading.</p>
         <ul class="perf-keys" id="rnd-path-keys"></ul>
@@ -2090,7 +2094,7 @@
            newest build, once an hour says how its games were spread
            (`spans`, from 2026-12-23), and on the newest batch until then,
            saying what a game takes now. -->
-      <section class="res-section" id="rnd-perf-spans" aria-labelledby="rnd-perf-spans-title" hidden>
+      <section class="res-section" id="rnd-perf-spans" data-index="Self-play games, by how long they took" aria-labelledby="rnd-perf-spans-title" hidden>
         <h3 class="res-kind-title" id="rnd-perf-spans-title">The games by how long they took</h3>
         <p class="rank-sub">Six CIVVIS AI agents, a Continents map, Online speed, 250 turns. <span id="rnd-spans-now"></span></p>
         <div class="res-controls">
@@ -2133,7 +2137,7 @@
            since 2026-12-23 the benchmark hours after the last batch, one a
            day: is the simulator getting faster? The batches stop on
            2026-11-21, at 92.6 s, and the chart stopped with them. -->
-      <section class="res-section" id="perf-batches" aria-labelledby="perf-batches-title" hidden>
+      <section class="res-section" id="perf-batches" data-index="A self-play game&#8217;s time, build by build" aria-labelledby="perf-batches-title" hidden>
         <h2 class="rank-title" id="perf-batches-title">Game time, build by build</h2>
         <p class="rank-sub"><b class="perf-says" id="perf-batches-say"></b>Self-play games, oldest build on the left. <span id="perf-batches-counted"></span></p>
         <ul class="res-legend" aria-label="What is drawn">
@@ -7197,22 +7201,42 @@
   (() => {
     const toc = document.getElementById("rnd-toc");
     if (!toc) return;
-    const links = [];
-    for (const sec of document.querySelectorAll("#random-moved section.res-section[id]")) {
-      if (sec.hidden || sec.closest("[hidden]")) continue;
-      const head = sec.querySelector(".rank-title, h2, h3");
-      const label = head ? head.textContent.trim() : "";
-      if (!label) continue;
-      const a = document.createElement("a");
-      a.href = "#" + sec.id;
-      a.textContent = label;
-      links.push(a);
-    }
+    // The charts by the question they answer. One in no group stands under
+    // "More", so a new chart is never left out.
+    const ASKED = [
+      ["Progress, week by week", "civ-stronger civ-ends civ-volume civ-screens"],
+      ["What wins?", "civ-wins civ-marks civ-spent civ-science civ-wide civ-cities civ-road civ-districts civ-victories"],
+      ["Against the best rival", "civ-gap civ-research civ-makeup civ-army"],
+      ["Each victory’s race", "civ-statue civ-space civ-faith civ-culture res-each res-table"],
+      ["Who beats us, and how?", "civ-clock civ-beat civ-attacks civ-leaders civ-raids civ-mods civ-fix"],
+      ["Is self-play like the game?", "civ-carried elo-levels"],
+      ["How long is a game?", "ins-speed rnd-perf-steps rnd-perf-spans perf-batches"],
+    ].map(([name, ids]) => [name, ids.split(" ")]);
+    const known = new Set(ASKED.flatMap(([, ids]) => ids)), links = [];
+    ASKED.push(["More", [...document.querySelectorAll("#random-moved section.res-section[id]")].map((sec) => sec.id).filter((id) => !known.has(id))]);
+    const groups = ASKED.map(([name, ids]) => {
+      const box = document.createElement("div"), head = document.createElement("b");
+      head.textContent = name;
+      for (const id of ids) {
+        const sec = document.getElementById(id), title = sec && !sec.closest("[hidden]") && sec.querySelector(".rank-title, h2, h3");
+        // `data-index` is a chart's name here where its title needs the page
+        // around it.
+        const label = title ? sec.dataset.index || title.textContent.trim().replace(/, week by week$/, "") : "";
+        if (!label) continue;
+        const a = document.createElement("a");
+        a.href = "#" + id;
+        a.textContent = label;
+        box.append(a);
+        links.push(a);
+      }
+      box.prepend(head);
+      return box;
+    }).filter((box) => box.querySelector("a"));
     if (links.length >= 2) {
       // Folded: open, thirty links stood a phone's whole screen before the
       // first chart. Picking one folds it again.
       toc.querySelector("summary").textContent = "Jump to one of " + links.length + " charts";
-      toc.querySelector("nav").replaceChildren(...links);
+      toc.querySelector("nav").replaceChildren(...groups);
       toc.addEventListener("click", (event) => { if (event.target.closest("a")) toc.open = false; });
       toc.hidden = false;
     }
