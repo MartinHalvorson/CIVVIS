@@ -1242,20 +1242,17 @@ function syncTeams() {
   if (select.selectedOptions[0]?.disabled) select.value = "ffa";
 }
 
-// Earth supports both projections. Portals needs the flat sheet that
-// holds its separate boards. Re-enable the choice when leaving Portals.
+// Any map can be laid out on any shape, with one exception the engine makes
+// too (`MapScript::shape_built`): the zones of Portals are all alike, so True
+// Start Earth, with a homeland for each civilization, is not cut into them.
 function syncEarthShape() {
   const type = document.getElementById("maptype");
   const shape = document.getElementById("mapshape");
   if (!type || !shape) return;
-  if (type.value === "portals") {
-    shape.value = "flat";
-    shape.disabled = true;
-    shape.title = "Each zone is a flat board linked to every other zone.";
-  } else {
-    shape.disabled = false;
-    shape.title = "";
-  }
+  const portals = [...shape.options].find(option => option.value === "portals");
+  if (!portals) return;
+  portals.disabled = type.value === "true_start_earth";
+  if (portals.disabled && shape.value === "portals") shape.value = "planet";
 }
 
 // The saves this server is holding. A build without the save endpoints simply
@@ -1461,10 +1458,10 @@ document.getElementById("setup-start").onclick = startNewSimulation;
 function startPresetGame(players, map, shape) {
   if (newSimulationBusy) return;
   // A shape only a set world is built on does not outlive it. After a
-  // Tetrahedron or a Möbius Strip, a button that names no shape means a
+  // Tetrahedron, a Möbius Strip or Portals, a button that names no shape means a
   // planet again, not its own map laid out on what the last game left
   // selected.
-  if (!shape && ["tetrahedron", "mobius"].includes(document.getElementById("mapshape")?.value)) shape = "planet";
+  if (!shape && ["tetrahedron", "mobius", "portals"].includes(document.getElementById("mapshape")?.value)) shape = "planet";
   for (const [id, value] of [["np", String(players)], ["mapshape", shape], ["maptype", map]]) {
     const select = document.getElementById(id);
     if (!select || ![...select.options].some(option => option.value === value)) continue;
@@ -5527,6 +5524,14 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   PLANET_GPU_MAP_STATS.fullBakes++;
   return true;
 }
+// A camera that follows an empire flies for a whole game, but after the first
+// turns it hardly comes nearer or goes farther. Answers whether it has kept its
+// distance for a while: its ground is painted for that, as under one that stands.
+const PLANET_GPU_MAP_KEPT_MS = 1000, PLANET_GPU_MAP_KEPT_DRIFT = .1;
+function planetGpuMapKeepsDistance(map, radius, now) {
+  if (!(Math.abs(radius / map.keptRadius - 1) <= PLANET_GPU_MAP_KEPT_DRIFT)) { map.keptRadius = radius; map.keptSince = now; }
+  return now - map.keptSince >= PLANET_GPU_MAP_KEPT_MS;
+}
 // The ground under this frame: painted, patched, or on its way. Answers why
 // the painted ground cannot serve the frame, or "" when it can.
 function planetGpuMapBakeLines(gl, map, frame) {
@@ -5549,7 +5554,9 @@ function planetGpuMapBakeLines(gl, map, frame) {
     drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 && (viewChanging || begun?.ground === ground);
   // A cut to another view is no zoom: its ground is made once, and sharp.
   const whole = !bake || bake.ground !== ground && !standsIn;
-  const settling = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const moving = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
+  const keeps = planetGpuMapKeepsDistance(map, frame.radius, started) && moving && !far && !standsIn, settling = moving && !keeps;
+  const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
   // Until they are painted the faces there are serve, stretched.
   // Those of a view just cut to are finished for the next turn's frame.
@@ -5571,17 +5578,18 @@ function planetGpuMapBakeLines(gl, map, frame) {
       const drift = frame.radius / bake.radius;
       const renew = far && !settling ? false : bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
+        : keeps ? Math.max(drift, 1 / drift) > 1 + PLANET_GPU_MAP_MOVING_DRIFT || 2 * bake.faceSize <= faceSize
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
         if (typeof workerGroundBakeApplyRenew === "function" &&
             workerGroundBakeApplyRenew(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize})) {
           bake = map.bake; painted = 1;
-        } else if (planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
+        } else if (planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, moving)) bake = map.bake;
         else gpuNeedsSettledPaint = true;
       } else if (!settling) planetGpuMapDropAhead(gl, map);
       // A still globe gets no more frames by itself: ask for the sharp one.
       clearTimeout(map.settles);
-      if (settling && (bake.radius !== frame.radius || bake.faceSize !== sharp))
+      if (moving && (bake.radius !== frame.radius || bake.faceSize !== sharp))
         map.settles = setTimeout(() => { gpuNeedsSettledPaint = true; }, PLANET_GPU_MAP_SETTLE_MS + 20);
       const stretch = frame.radius / bake.radius;
       if (stretch > PLANET_GPU_MAP_MOVING_STRETCH || stretch * PLANET_GPU_MAP_MOVING_SHRINK < 1) return "zooming";
@@ -7176,7 +7184,11 @@ function workerGroundBakePlan(st) {
   if (standsIn) return null;
 
   const whole = !bake || bake.ground !== groundKey;
-  const settling = !whole && planetGpuMapSettling(map);
+  const moving = !whole && planetGpuMapSettling(map);
+  const keeps = moving && typeof PLANET_GPU_MAP_KEPT_DRIFT === "number" &&
+    Math.abs(radius / map.keptRadius - 1) <= PLANET_GPU_MAP_KEPT_DRIFT &&
+    performance.now() - map.keptSince >= PLANET_GPU_MAP_KEPT_MS;
+  const settling = moving && !keeps;
   const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   if (whole) {
     return workerGroundBakePlanWhole(st, map, frame, worldKey, groundKey, signature, faceSize, "whole", held, spectator, nextVisible);
@@ -7185,6 +7197,7 @@ function workerGroundBakePlan(st) {
   const drift = radius / bake.radius;
   const renew = bake.signature !== signature || (settling
     ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1)
+    : keeps ? Math.max(drift, 1 / drift) > 1 + PLANET_GPU_MAP_MOVING_DRIFT || 2 * bake.faceSize <= faceSize
     : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
   if (renew) {
     if (settling) return null;

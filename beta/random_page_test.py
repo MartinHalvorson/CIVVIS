@@ -1323,6 +1323,42 @@ class LikeWithLike(VictoriesRead):
         # Few games say so, where the page's others would.
         self.assertTrue(drawn(race_clock.clock(games[:12], 6, 250, 6))["shown"])
 
+    def test_whether_our_empire_grows_is_said_under_whether_we_win_more(self):
+        def week(day, played, **figures):
+            return [{"day": day, "set": "on", "level": 8, "mod": "", "aim": "science", "civ": "KOREA", "won": i < 9, "diplomatic": False,
+                     **{field: figure + (i % 2 or -1) for field, figure in figures.items()}} for i in range(played)]
+
+        first, last = ({"cities100": 6, "science_ours100": 60, "production100": 70}, {"cities100": 6, "science_ours100": 40, "production100": 110})
+        said = getting_stronger.stronger(week("2026-11-09", 80, **first) + week("2026-11-16", 90, **first) + week("2026-12-21", 70, **last))
+        look = """(() => { const box = document.getElementById("civ-stronger-economy");
+          return { shown: !box.hidden, says: document.getElementById("civ-stronger-built").textContent,
+            panels: [...box.querySelectorAll(".civ-gap-panel")].map((fig) => [fig.querySelector(".civ-gap-name").textContent, fig.querySelector(".civ-gap-key").textContent, !!fig.querySelector(".is-luck")]),
+            tips: [...box.querySelectorAll(".hit")].map((n) => n.getAttribute("aria-label")),
+            table: [...document.querySelectorAll("#civ-stronger-mark-figures tr")].map((tr) => [...tr.children].map((td) => td.textContent)),
+            past: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()"""
+
+        def drawn(stronger, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-economy-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "stronger": stronger})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate(look)
+
+        seen = drawn(said)
+        self.assertEqual(seen["says"], "Its empire at turn 100: more Production a turn, from 70 to 110; less science a turn, from 60 to 40; no clear change in cities (6.0).")
+        self.assertEqual(seen["panels"], [["Cities", "The average: 6.0 \u2192 6.0", True], ["Science a turn", "The average: 60 \u2192 40", False],
+                                          ["Production a turn", "The average: 70 \u2192 110", False]])
+        low, high = [round(v) for v in said["economy"]["production100"][-1][3:5]]
+        self.assertEqual(seen["tips"][-1], f"110: Week of Dec 21. Production a turn at turn 100: 95% range {low}\u2013{high}, from 70 games at every level and against every mod.")
+        self.assertEqual(seen["table"][:2], [["Week of", "At turn 100", "Games", "The average", "95% range"],
+                                             ["Dec 21", "Cities", "70", "6.0", "\u2013".join("%.1f" % v for v in said["economy"]["cities100"][-1][3:5])]])
+        for width in (390, 320):
+            self.assertLessEqual(drawn(said, width)["past"], 0, width)
+        # A record from before the figures, or with too few of them, has none.
+        self.assertFalse(drawn({**said, "economy": {}})["shown"])
+
     def test_whether_civvis_gets_stronger_is_said_and_drawn_for_each_set_of_victories(self):
         def week(day, played, won, kind, diplomatic=False):
             return [{"day": day, "set": kind, "level": 8, "mod": "", "aim": "science", "won": i < won, "diplomatic": diplomatic} for i in range(played)]

@@ -3318,6 +3318,42 @@ pictures too, and the panel is in the last, the one that is acknowledged.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
+### A view that follows an empire has ground for its own distance (2026-12-24)
+
+"Watch as" and Three Fronts keep the camera on an empire, so it flies from the
+first turn to the last. The ground was made again for a new distance only once
+the camera stopped. The flight in made it for a radius of 540 (833 with full
+effects), the globe then drew back to 290, and there it stayed: every changed
+tile painted at three to eight times the area it was shown at, and borders a half
+to a third of their width. It could also stay the other way: 256 a face, half as
+sharp as it should be, from turn 100 to the end.
+
+A camera that has stayed within a tenth of one distance for a second now counts
+as one that keeps it (`planetGpuMapKeepsDistance`). The ground is made for that
+distance beside the old one, a few squares a frame, and then left alone until the
+distance is a quarter off, so an empire that grows does not have it made again and
+again. From turn 70 to 200 of Three Fronts, 1366x768, by turns:
+
+| | before | after |
+| --- | --- | --- |
+| lean, a quarter of the speed: thousand pixels of ground a turn | 566 | 356 |
+| the page's thread, ms a turn (medians of three) | 108.7 | 104.1 |
+| 19 in 20 waits for a picture under, ms | 80 | 73 |
+| full effects: thousand pixels of ground a turn | 2377 | 876 |
+| the graphics process, ms a turn (means of two) | 31 | 26 |
+| graphics memory of the six faces and their smaller copies | 134 MB | 34 MB |
+
+The page's thread gains little for that many pixels, because its cost is in the
+lines: without the strokes the drawing of a batch took 0.75 ms and with them 2.9
+to 4.6. "Watch as" was as fast as before and is better to look at.
+
+Tried for the globe without a graphics processor and left: passing over a line or
+a mark whose four texels are empty (45% and 61% of them are, and asking costs as
+much as blending); faces of the nearest size instead of 512, 768, 1024 and 1536
+(1 ms of 19 at 2560x1440); tiles and lines blended into one picture beforehand
+(2.0 to 1.2 ms at 1366x768, but 18.1 to 15.1 at 2560x1440, where the marks are
+most of it: some 6 to 14% more pictures for a second set of faces).
+
 ## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)
 
 A sweep of the views at quarter speed put the zoomed-in ones last, and every zoom had

@@ -199,7 +199,7 @@ impl AdvancedAi {
                 .flat_map(|cid| g.cities[&cid].districts.keys().copied().collect::<Vec<_>>())
                 .map(|district| g.district_family(district))
                 .collect();
-            return Self::science_road_queue_turns(g, pid, 1, |item| {
+            return Self::road_queue_turns(g, pid, 1, |item| {
                 matches!(item, Item::District { district, .. } if {
                     let family = g.district_family(*district);
                     !owned.contains(&family)
@@ -211,7 +211,7 @@ impl AdvancedAi {
             });
         }
         if let Some(unit) = trigger.strip_prefix("units_of:") {
-            return Self::science_road_queue_turns(
+            return Self::road_queue_turns(
                 g,
                 pid,
                 remaining,
@@ -219,13 +219,13 @@ impl AdvancedAi {
             );
         }
         if let Some(building) = trigger.strip_prefix("building:") {
-            return Self::science_road_queue_turns(g, pid, remaining, |item| {
+            return Self::road_queue_turns(g, pid, remaining, |item| {
                 matches!(item, Item::Building { building: queued }
                     if *queued == building || g.building_is_family(*queued, Name::new(building)))
             });
         }
         if let Some(family) = trigger.strip_prefix("district:") {
-            return Self::science_road_queue_turns(
+            return Self::road_queue_turns(
                 g,
                 pid,
                 remaining,
@@ -280,7 +280,7 @@ impl AdvancedAi {
 
     /// Turns until `count` of our cities finish a queue head `wanted` names,
     /// read from the host's own count when the export carried it.
-    fn science_road_queue_turns(
+    pub(super) fn road_queue_turns(
         g: &Game,
         pid: usize,
         count: i64,

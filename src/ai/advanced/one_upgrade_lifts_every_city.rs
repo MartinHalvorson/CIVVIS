@@ -126,7 +126,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let threatened = Self::at_war_with_a_major(g, pid)
+        let threatened = g.at_war_with_a_major(pid)
             || self.deterrence_threat(g, pid).is_some()
             || self.capital_watched_major_power(g, pid).is_some();
         if !threatened {
@@ -173,7 +173,7 @@ impl AdvancedAi {
             return native;
         }
         let income = g.players[pid].gold_per_turn;
-        let at_major_war = Self::at_war_with_a_major(g, pid);
+        let at_major_war = g.at_war_with_a_major(pid);
         if !income.is_finite() || (income < 0.0 && !(at_major_war && income >= -5.0)) {
             return native;
         }
