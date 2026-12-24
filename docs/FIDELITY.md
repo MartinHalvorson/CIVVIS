@@ -5072,6 +5072,32 @@ and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whe
 not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
 converts its city.
 
+## The Cree's early Trader (2026-12-23)
+
+The three rows of `TRAIT_CIVILIZATION_CREE_TRADE_GAIN_TILES`, none of which the
+engine had:
+
+| Row | What it does |
+|---|---|
+| `TRAIT_POTTERY_TRADE_ROUTE` | one Trade Route more with Pottery |
+| `TRAIT_POTTERY_ADD_TRADER` | a Trader in the capital, once, with Pottery and a capital |
+| `TRAIT_TRADE_GAIN_TILES_EN_ROUTE` | an unowned tile a Trader enters becomes Cree land if a Cree city is within 3 tiles |
+
+`civvis-t11-20261222T115503Z` was played as Poundmaker, and shows all three:
+
+- On turn 24 Pottery came in, the capacity went from 1 to 2, and a Trader stood in
+  the capital, all on the one turn.
+- Its Traders entered 9 unowned tiles within three tiles of a Cree city. All 9 were
+  Cree on that same turn.
+- They entered 7 unowned tiles farther out and 7 that another player owned. None of
+  those became Cree.
+
+Two readings are ours. The land goes to the nearest Cree city, the older of two as
+near, since the log does not say which city took a tile. And all of it is taken as the
+route leaves, when the engine lays the route's road too, where the game takes each
+tile as the Trader reaches it. On a live board the host hands out both the Trader and
+the land. Not modelled: Poundmaker's shared sight with allies.
+
 ## Gaul's Mines and Ambiorix's fighters (2026-12-24)
 
 `GAUL_MINE_CULTURE_BOMB` (`Byzantium_Gaul_Civilizations.xml`; `ImprovementType`
@@ -5087,7 +5113,6 @@ one city. Both now take their share of the cost at this game's speed, which is
 what the city paid; the Basilikoi Paides took it of the Standard cost except for
 Corps and Armies. No logged Macedon built one and the export carries no civic
 progress, so the choice of price is not confirmed by a host reading.
-
 ## Four civilizations' land (2026-12-23)
 
 Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that
@@ -5317,3 +5342,138 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
+
+`game/leader_reach.rs`. A simulated game seats Mongolia, Kongo, Persia and the
+Mapuche with these rules; Kublai and Eleanor only play where a game names them.
+
+**In the logged live games:**
+
+- **Mongolia** (`civvis-t12-20261222T165539Z`, Kublai Khan). The turn his first
+  route to Arabia started (t99), his visibility of Arabia went from 0 to 2: one
+  level for the route, one for the post. It was 1 when the route ended. The
+  first route to the Zulu (t151) took it from 1 to 3. Each of those two turns
+  also brought exactly one Eureka and one Inspiration. A route to a city-state
+  brought neither.
+- **Eleanor** (`civvis-t12-20261222T121758Z`). Obuda left Hungary for her on
+  t212 at 100 Loyalty, undamaged and in the middle of a war, with no Free City
+  between. She scored `MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY` for it all
+  the same.
+- **Lautaro**, as our rival in the same game. On t191 he killed our Infantry a
+  tile from La Rochelle, in our Golden Age. The city went from 100 to 82: 40
+  off for the kill, 22 back that turn.
+
+**From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
+(she had none in that game), Mvemba's Apostles, and Cyrus's 5 Loyalty for a
+garrison in an occupied city.
+
+**Our readings where the text is short:** Eleanor takes a city if her Citizens
+press on it harder than any other civilization's, her Great Works not counted.
+A city-state still becomes a Free City first. A kill by a city's or an
+Encampment's strike does not shake the city it fell in.
+
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion, the
+experience a Mapuche Governor gives new units, and Cyrus's Movement after a
+Surprise War.
+
+## Caesar, the Varangian Harald and Victoria (2026-12-24)
+
+`game/leader_spoils.rs`. A simulated game plays Norway as the other Harald and
+Rome as Trajan, so only England's part moves one.
+
+**The Varangian Harald's upkeep is measured.** `civvis-t12-20261222T192525Z` was
+played as him. The host's `unit_maintenance_discount` reads 2, and 3 with
+Conscription. On all 143 turns logged, the bill it reports is each unit's
+upkeep less that discount, never below zero. We charged
+the full price: 35 Gold on t84 where he paid 2. So a card that saves upkeep, a
+disbanded unit and an upgrade were all priced on Gold he does not pay. The AI
+now asks `Game::unit_maintenance_discount`, which has cards and leader both.
+
+**From the rows and the text alone,** as no logged game shows them:
+
+- his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
+  Science and Culture for a levied unit's kill;
+- Caesar's Gold and Combat Strength, for no logged game was played as him. The
+  Gold is paid at the game's speed, as a camp's own is. His text says 700 with
+  Steel; the rows add up to 900 (300, 200 and 400), and we follow the rows;
+- Victoria's melee unit and Trade Route for the first city on each foreign
+  continent. Gathering Storm deletes the base game's rows, which gave a unit in
+  every such city;
+- "the strongest" unit. We take the highest Combat or Ranged Strength among the
+  units whose technology or civic is in, without asking for its resource.
+
+**Harald's raids were on both Haralds.** Raiding with melee ships, and Science
+and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
+which the Varangian does not have. Not modelled: his Influence from a Stave Church.
+
+## Governed and captured cities (2026-12-24)
+
+Seven rows of three civilizations and one leader that the engine did not have.
+The logged games are the 60 live ones of 2026-12-22.
+
+| Row | What it does | Seen in a logged game |
+|---|---|---|
+| `TOQUI_DOMESTIC_LOYALTY` 4 | Mapuche cities within 9 tiles of one with their Governor gain 4 Loyalty a turn | yes |
+| `TOQUI_FOREIGN_LOYALTY` 4 | other players' cities in that reach lose 4 | no |
+| `TRAIT_CAPTURED_LOYALTY` 4 | cities the Ottomans did not found gain 4 a turn | no |
+| `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100 | a city the Ottomans conquer keeps its Citizens | no |
+| `SULEIMAN_GOVERNOR_POINTS` 1 | a Governor title with Gunpowder | yes |
+| `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE` | Persia has one more Trade Route with Political Philosophy | yes |
+| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | Persia's Traders lay roads one level better | no |
+
+**Toqui**, `civvis-t11-20261222T130308Z`: Magnus was assigned to the capital on
+t32 and established on t36. On t32, not t36, the capital went from 20 to 32 (8
+for the Governor, 4 for Toqui), and the two other cities from -1.36 to 2.64 and
+from 9.03 to 13.03. The Governor's second posting, on t69, came a turn after
+the capital fell, with the pressures moving too, so it measures nothing. The
+rows are `OncePerCity`, so two Governors in reach count once for each player.
+
+**Suleiman**: his Governor points went from 7 to 8 on the turn of Gunpowder
+(t125). Five other Gunpowder turns in games of Trieu, Jayavarman and Laurier
+brought none.
+
+**Persia**: the Trade Route capacity went from 1 to 2 on the turn of Political
+Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
+Market or Lighthouse.
+
+Not modelled: the experience Mapuche units get from a Governor, Ibrahim, and
+Cyrus's Movement after a surprise war. The AI's own forecast of what a captured
+city will weigh still takes a quarter of its Citizens off for the Ottomans.
+
+## Macedon's conquests and Arabia's Prophet
+
+Rows of the shipped database that no rule of ours read. Nothing here is
+measured against a live game except where it says so.
+
+**Macedon**, `TRAIT_CIVILIZATION_HELLENISTIC_FUSION`. Conquering a city that is
+not a Free City brings a Eureka each for its Encampment and its Campus and an
+Inspiration each for its Holy Site and its Theater Square. A replacement
+district counts as the one it replaces, and one the conqueror has not unlocked
+counts for nothing, because the city loses it as it falls. Which boost comes is
+random, as with every other random boost of the engine. Not seen live: Alexander
+conquered no city in the logged games of 2026-12-22. (The city with a Campus he
+regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
+undamaged.)
+
+**To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
+of all war weariness: that same game shows none on any of its 22 turns at war,
+where six other logged games show it on 42 to 91 of their turns.
+`TRAIT_TOWORLDSEND_HEAL_ON_WONDER_CAPTURE` heals every military unit when he
+conquers a city with a World Wonder. A Free City's Wonder counts, because that
+row has no such exception.
+
+**Arabia**, `TRAIT_CIVILIZATION_LAST_PROPHET`. When the last but one Great
+Prophet is claimed and Arabia has none, the last comes to it. Religions founded
+and Prophets not yet used both count as claimed. Each foreign city that follows
+its religion pays 1 Science, to the player and not to a city, as a founder
+belief does.
+
+**Righteousness of the Faith** (Saladin the Vizier). Anybody buys the worship
+building of his religion at a tenth of its Faith
+(`TRAIT_RELIGIOUS_BUILDING_DISCOUNT`, 90). In his own cities it adds 10%
+Science, Faith and Culture, in the one additive sum with the other percentages.
+A pillaged one adds nothing. Saladin the Sultan has neither.
+
+**Not modelled:** the Sultan's doubled flanking and support, and any use the
+planner could make of these rules beyond the yields and prices it already reads.

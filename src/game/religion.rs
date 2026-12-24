@@ -721,6 +721,9 @@ impl Game {
     /// Cross-Cultural Dialogue, Lay Ministry, Sacred Places).
     #[inline]
     pub(super) fn founder_belief_has_science_or_culture(&self, pid: usize) -> bool {
+        if self.is_paid_for_faith_abroad(pid) {
+            return true;
+        }
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return false;
         };
@@ -744,7 +747,15 @@ impl Game {
         })
     }
 
+    /// What its religion pays the player who founded it: the beliefs, and
+    /// Arabia's Science beside them.
     pub(super) fn founder_belief_yields(&self, pid: usize) -> Yields {
+        let mut paid = self.beliefs_pay_founder(pid);
+        paid.science += self.last_prophet_science(pid);
+        paid
+    }
+
+    fn beliefs_pay_founder(&self, pid: usize) -> Yields {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
         };

@@ -554,6 +554,7 @@ impl Game {
                 // it never reaches this path.
                 self.dedication_trigger(pid, "district", 1);
                 self.note_district_completed_moments(pid, district, *pos);
+                self.launch_from_dockyard(pid, district, *pos);
                 if self.district_is_family(district, crate::name!("aerodrome")) {
                     self.dedication_trigger(pid, "aerodrome", 1);
                 }
@@ -599,6 +600,7 @@ impl Game {
                         self.share_team_technology_boost(pid, "apprenticeship");
                     }
                 }
+                self.send_convert_apostle(pid, cid, *district);
                 let warrior_monk_bomb =
                     self.players[pid]
                         .religion

@@ -177,7 +177,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let now = g.policy_effect(pid, "unit_maintenance_discount");
+        let now = g.unit_maintenance_discount(pid);
         let slotted = g.players[pid]
             .policies
             .iter()
@@ -258,7 +258,7 @@ impl AdvancedAi {
             .unwrap_or(g.rules.units[unit.kind].maintenance * formation)
             .max(0.0);
         let new = successor.maintenance * formation;
-        let discount = g.policy_effect(unit.owner, "unit_maintenance_discount");
+        let discount = g.unit_maintenance_discount(unit.owner);
         // The zero floor applies to EACH bill. Subtracting gross maintenance
         // first overprices upgrades from units already covered by the card.
         // Both units are military, so their per-unit surcharge cancels.
@@ -444,7 +444,7 @@ impl AdvancedAi {
                     .and_then(|facts| facts.maintenance)
                     .unwrap_or(spec.maintenance * formation)
                     .max(0.0);
-                let discount = g.policy_effect(pid, "unit_maintenance_discount");
+                let discount = g.unit_maintenance_discount(pid);
                 let surcharge = if spec.class == "military" {
                     g.policy_effect(pid, "unit_maintenance_surcharge")
                 } else {

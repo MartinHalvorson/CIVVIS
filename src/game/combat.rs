@@ -396,7 +396,10 @@ impl Game {
         if self.promotion_pending(uid) {
             return;
         }
-        if self.players[opponent.owner].is_barbarian && unit.level >= 2 {
+        if self.players[opponent.owner].is_barbarian
+            && unit.level >= 2
+            && !self.learns_from_barbarians(unit.owner)
+        {
             // Once a unit has its first promotion, combat with Barbarians and
             // Free Cities grants exactly 1 XP regardless of other modifiers.
             self.units.get_mut(&uid).unwrap().xp += 1;
@@ -1999,6 +2002,7 @@ impl Game {
     fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
+                + self.caesar_strength_against_barbarians(owner)
         } else if self.players[owner]
             .alliances
             .iter()

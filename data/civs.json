@@ -7,7 +7,7 @@
       "free_trading_posts": 1,
       "own_trading_post_route_gold": 1
     },
-    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS)",
+    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS). Veni, Vidi, Vici (Julius Caesar): 300 Gold for a city first conquered and for a barbarian camp, more with Metal Casting and Steel, and +5 Combat Strength against Barbarians",
     "agenda": "optimus_princeps",
     "traits": [
       "expansionist",
@@ -149,7 +149,7 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges. Pax Britannica (Victoria): the first city on each foreign continent brings a melee unit and a Trade Route, and a Royal Navy Dockyard the strongest ship",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
@@ -358,7 +358,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled",
+    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled. Religious Convert (Mvemba): an Apostle of the city's religion with each Mbanza and Theater Square",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
@@ -409,7 +409,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders",
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
     "contextual_modifiers": [
       "unique_leader_add_spy_capacity"
     ],
@@ -489,7 +489,7 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
-    "note": "Knarr: naval melee units can raid the coast. Thunderbolt of the North (Harald Hardrada): +50% production toward them",
+    "note": "Knarr: Shipbuilding opens the ocean, and embarking costs no Movement. Thunderbolt of the North (Harald Hardrada): naval melee units raid the coast, at +50% production. Varangian Guard (the other Harald): levies cost 75% less, every unit 2 Gold less upkeep, and a levied unit's kill pays Faith, Science and Culture",
     "traits": [
       "aggressive_military"
     ],
@@ -774,7 +774,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better",
     "traits": [
       "expansionist"
     ]
@@ -845,7 +845,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder",
     "traits": [
       "aggressive_military"
     ],
@@ -860,7 +860,7 @@
     "leader": "Saladin",
     "ability": "house_of_wisdom",
     "agenda": "ayyubid_dynasty",
-    "note": "House of Wisdom: its bonuses for the last Great Prophet and for foreign cities of the faith are not modelled yet",
+    "note": "The Last Prophet: the last Great Prophet comes when the one before it is claimed, and each foreign city of its religion pays 1 Science. Righteousness of the Faith (Saladin the Vizier): his worship building costs a tenth of its Faith and adds 10% Science, Faith and Culture in his cities",
     "traits": [
       "religious_major_civ"
     ]
@@ -1153,7 +1153,7 @@
     "ability": "yam_riders",
     "unique_unit": "keshig",
     "agenda": "horde",
-    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus.",
+    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus. Ortoo also leaves a Trading Post as a route starts, and a post is a level of visibility. Kublai Khan: a Eureka and an Inspiration for the first post in each civilization.",
     "traits": [
       "aggressive_military"
     ],
@@ -1404,7 +1404,7 @@
     "leader": "Lautaro",
     "ability": "malon",
     "agenda": "never_conquered",
-    "note": "Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
+    "note": "Toqui: a city with a Governor makes 5% more Production and Culture, 15% if another founded it, and every city within 9 tiles of one gains 4 Loyalty a turn toward the Mapuche. Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
     "traits": [
       "aggressive_military"
     ],
@@ -1478,7 +1478,7 @@
     "leader": "Poundmaker",
     "ability": "nihithaw",
     "agenda": "iron_confederacy",
-    "note": "Nihithaw: its early Trade Route is not modelled yet; the Mekewap is",
+    "note": "Nihithaw: Pottery brings a Trader and one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city; the Mekewap is modelled",
     "traits": [
       "expansionist",
       "pursue_diplomatic_victory"
@@ -1502,7 +1502,7 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
-    "note": "Great Nusantara: naval units can be bought with Faith, and Entertainment Complexes on the coast give +1 Amenity; its Coast adjacency is not modelled yet",
+    "note": "Great Nusantara: naval units can be bought with Faith, Entertainment Complexes on the coast give +1 Amenity, and every two Coast tiles beside a Campus, Holy Site, Theater Square or Industrial Zone pay 1",
     "traits": [
       "religious_major_civ"
     ],
@@ -1517,7 +1517,7 @@
     "leader": "Alexander",
     "ability": "hellenistic_fusion",
     "agenda": "short_life_of_glory",
-    "note": "Hellenistic Fusion: the Eurekas and Inspirations it takes from a conquered city are not modelled yet; the Hypaspist, Hetairoi and Basilikoi Paides are",
+    "note": "Hellenistic Fusion: a conquered city that is not a Free City brings a Eureka for its Encampment and its Campus and an Inspiration for its Holy Site and its Theater Square. To World's End (Alexander): no war weariness, and every military unit heals when he takes a city with a World Wonder",
     "traits": [
       "aggressive_military"
     ]

@@ -826,6 +826,15 @@ impl Game {
                 .counters
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+            if technology {
+                let titles = self.leader_governor_titles(pid, node);
+                if titles > 0 {
+                    *self.players[pid]
+                        .counters
+                        .entry("district_governor_titles".to_string())
+                        .or_insert(0) += titles;
+                }
+            }
             let points = effects
                 .get("diplomatic_victory_points")
                 .copied()
@@ -860,6 +869,9 @@ impl Game {
         self.players[pid].diplomatic_favor += favor;
         if self.players[pid].dvp >= DIPLOMATIC_VICTORY_POINTS {
             self.set_winner(pid, "diplomatic");
+        }
+        if technology && first && node == "pottery" {
+            self.grant_nihithaw_trader(pid);
         }
     }
 

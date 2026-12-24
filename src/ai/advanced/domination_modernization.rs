@@ -255,7 +255,7 @@ impl AdvancedAi {
     /// the same emergency floor used by the actual purchase pass. A host's
     /// price takes precedence, but never grants permission to upgrade here.
     pub(super) fn domination_upgrade_funding_shortfall(&self, g: &Game, pid: usize) -> bool {
-        let discount = g.policy_effect(pid, "unit_maintenance_discount");
+        let discount = g.unit_maintenance_discount(pid);
         let saves_upkeep = g.player_unit_ids(pid).into_iter().any(|uid| {
             let unit = &g.units[&uid];
             let bill = g
