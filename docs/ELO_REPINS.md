@@ -3165,3 +3165,18 @@ The engine before this change measures **16,355 decisions /
 `0x8189_3a16_14ba_7c77`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v91 (2026-12-24) — Logistics in our city-states, and where a chariot starts fast
+
+Three rules corrections (`src/game/turn.rs`, `src/game/movement.rs`,
+`src/game/barbarians.rs`). The Logistics
+card also counts the land of a city-state the seat is suzerain of. Heavy
+Chariots, Tanks and their like start fast from any city, and not from Marsh or
+other ground a feature slows. A camp does not raise a Scout on top of another
+player's unit. The anchor holds the card and builds the units.
+
+The engine before this change measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The corrected engine measures **16,713 decisions /
+`0x5172_93f6_3446_5b2c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
