@@ -193,8 +193,8 @@ impl AdvancedAi {
                     .get(&unit.id)
                     .and_then(|facts| facts.maintenance)
                     .unwrap_or_else(|| {
- Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation)
- });
+                        Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation)
+                    });
                 (bill - without).max(0.0) - (bill - without - off).max(0.0)
             })
             .sum()
@@ -247,9 +247,7 @@ impl AdvancedAi {
             .host_unit_facts
             .get(&uid)
             .and_then(|facts| facts.maintenance)
-            .unwrap_or_else(|| {
- Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation)
- })
+            .unwrap_or_else(|| Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation))
             .max(0.0);
         let new = Game::formation_upkeep(successor, unit.formation);
         let discount = g.unit_maintenance_discount(unit.owner);

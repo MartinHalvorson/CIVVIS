@@ -242,10 +242,24 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
             held.power.as_ref().and_then(|power| power.required),
             game.city_power_demand(city),
         );
+        // A district's price is fixed on the turn it is placed, and a board
+        // made from one frame does not know that turn.
+        let placed: BTreeSet<String> = held
+            .districts
+            .iter()
+            .filter(|district| !district.complete)
+            .filter_map(|district| {
+                super::civvis_node_name(&game.rules.districts, &district.kind, "DISTRICT_")
+            })
+            .map(|name| format!("district:{name}"))
+            .collect();
         for (menu, entry) in told.host_buildable.get(&cid).into_iter().flatten() {
             let Some((item, live)) = item_of(&game, menu, city.pos).zip(entry.cost) else {
                 continue;
             };
+            if placed.contains(menu) {
+                continue;
+            }
             if quoted.insert(("board_item_cost", menu.clone(), live.to_bits())) {
                 let ours = game.item_cost_for_city(0, cid, &item);
                 put("board_item_cost", menu.clone(), Some(live), ours);
