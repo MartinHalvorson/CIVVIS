@@ -1363,6 +1363,13 @@ pub(super) fn fitted(fit: Fit, target: VictoryTarget) -> bool {
         .any(|regime| regime.target() == target && regime.model(fit).fitted())
 }
 
+/// A road, as [`VictoryTarget::as_str`] names it, and the bias and slope of
+/// the line a lent table's clock on it is read through.
+pub(super) type RoadLine = (&'static str, f64, f64);
+
+/// A table, as [`MIRROR_BORROWED_TABLES`] lists it, and its lines.
+pub(super) type TableLines = ((usize, u32, usize), &'static [RoadLine]);
+
 /// A lent table's clock, at the fitted speed, read through the line the
 /// table's own mirrored games put on the road ([`MIRROR_BORROWED_LINES`]).
 /// The game's rivals do not finish a road at the pace the engine's own
