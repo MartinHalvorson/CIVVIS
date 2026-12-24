@@ -6424,7 +6424,7 @@ What changed in between:
 - **A pillaged building still costs its upkeep**, on 318 of 318 turns, and so do the
   buildings of a pillaged district. The pillaged district itself is free (207 of 207).
 - **A Corps pays a whole Gold for the half**: 5 for a Corps of 3 Gold units, 8 for one
-  of 5. `Game::formation_upkeep` is the one place that says so. The AI held three
+  of 5. `Game::formation_upkeep` is the one place that says so. The AI held four
   copies of the sum without the rounding.
 - **Mercenary Companies** changes the price of support units too, and rounds the half
   up: a Battering Ram for 16 of 32, a Siege Tower for 25 of 50, a Medic for 93 of 185.
@@ -6432,8 +6432,10 @@ What changed in between:
   a Water Mill for 65 of 80.
 - **An upgraded Corps or Army counts with its 10 or 17** in the strongest unit that sets
   every city's Strength. Joining units does not count, and neither does training a Fleet.
-- **Aircraft do not count toward a city's Strength.** With a Bomber stronger than every
-  other unit, 0 of 367 city-turns read it. A Bomber parked in a city is no garrison.
+- **Aircraft do not count toward a city's Strength.** On 367 city-turns in 4 games an
+  aircraft was stronger than every other unit. Counting it matched none of them and
+  leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
+  upgraded Corps would give. A Bomber parked in a city is no garrison (13 city-turns).
 - **The district discount counts finished districts at a technology or civic.** The
   total and each family's count are taken when one completes, and districts under
   construction count at once. So a district that finishes makes the next one of its

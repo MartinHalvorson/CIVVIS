@@ -228,7 +228,7 @@ fn a_corps_and_an_army_pay_for_every_body_they_carry() {
     }
 }
 
-/// 367 city-turns in the logged games had a Bomber stronger than every other
+/// 367 city-turns in the logged games had an aircraft stronger than every other
 /// unit, and no city's Strength read it.
 #[test]
 fn an_aircraft_lends_no_city_its_strength() {

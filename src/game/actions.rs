@@ -7475,7 +7475,7 @@ impl Game {
     /// The Gold a unit of `spec` costs a turn in this formation, before any
     /// discount: 1.5 times one unit's for a Corps and twice for an Army. The
     /// host charges a half as a whole Gold: 5 for a Corps of 3 Gold units, 8
-    /// for one of 5 (every one of 1,400 Corps rows in the logged games).
+    /// for one of 5 (all 1,278 rows of a Corps with a half, 13 logged games).
     pub(crate) fn formation_upkeep(spec: &crate::rules::UnitSpec, formation: u8) -> f64 {
         match formation {
             0 => spec.maintenance,

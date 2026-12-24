@@ -97,9 +97,9 @@ impl Game {
     pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
         if spec.class == "military" {
-            // An aircraft lends no city its strength: 0 of 367 city-turns with
-            // a Bomber stronger than every other unit (14 logged games,
-            // 2026-12-24).
+            // An aircraft lends no city its strength. On 367 city-turns with
+            // an aircraft stronger than every other unit (4 logged games,
+            // 2026-12-24) counting it never gave the city's figure.
             if spec.domain.as_deref() != Some("air") {
                 let best = self.players[owner]
                     .counters
