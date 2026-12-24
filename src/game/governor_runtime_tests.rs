@@ -1617,7 +1617,8 @@ fn cahokia_mound_matches_firaxis_suzerain_placement_and_progression() {
         .techs
         .insert(crate::name!("replaceable_parts"));
     let mechanized = game.player_tile_yields(0, mound, &game.map.tiles[&mound]);
-    assert_eq!(mechanized.food, initial.food + 2.0);
+    // The City Center is the third district beside it.
+    assert_eq!(mechanized.food, initial.food + 3.0);
     game.players[0]
         .civics
         .insert(crate::name!("cultural_heritage"));
