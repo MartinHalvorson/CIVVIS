@@ -55,6 +55,7 @@
     --v-religious: #c98500;
     --v-domination: #d55181;
     --v-score: #0ca30c;
+    --v-production: #9a7be8;
     --v-civvis: #c5cfdb;
     --p-expansion: #0ca30c;
     --p-science: #3987e5;
@@ -1207,8 +1208,8 @@
     };
     const VICTORIES = ["science", "culture", "diplomatic", "religious", "domination", "score"];
     const VICTORY = { science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
-    const AIMS = ["civvis", "science", "culture", "diplomatic", "religious", "domination", "score"];
-    const AIM = { all: "Every seat", civvis: "Its own choice", science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
+    const AIMS = ["civvis", "science", "culture", "diplomatic", "religious", "domination", "score", "production"];
+    const AIM = { all: "Every seat", civvis: "Its own choice", science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score", production: "Production" };
     // The sets of victories a batch's games are dealt, by what is off.
     const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
     const MEASURE = { cities: "Cities", science: "Science a turn", culture: "Culture a turn", military: "Military strength" };
@@ -1275,6 +1276,7 @@
         line.replaceChildren(el("b", "", fmt(t.seats) + " seats"));
         if (state.target === "all") line.append(" in " + fmt(counted().games) + " Prince self-play games");
         else if (state.target === "civvis") line.append(" told no victory: each chooses its own");
+        else if (state.target === "production") line.append(" told to build industry first and name a victory late");
         else line.append(" told to aim for the " + AIM[state.target] + " victory" + (split && state.rule.split("+").includes(state.target) ? ", which these games do not allow" : ""));
         if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " won (" + fmt(t.wins) + "), par " + pct(1 / 6));
         if (plans.began) line.append(" · snapshot " + plans.began);

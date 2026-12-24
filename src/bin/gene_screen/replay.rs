@@ -1,5 +1,6 @@
 //! Replay one original draw without producing a second batch of evidence.
-use super::{present, text, Header, Row, VictoryTarget};
+use super::{present, text, Header, Row};
+use civvis::ai::player::SeatPlan;
 use civvis::game::VictoryConditions;
 use serde::Serialize;
 use std::io::Write;
@@ -141,23 +142,20 @@ impl Flip {
 pub(super) struct Target {
     seat: usize,
     #[serde(serialize_with = "write_lane")]
-    before: Option<VictoryTarget>,
+    before: SeatPlan,
     #[serde(serialize_with = "write_lane")]
-    after: Option<VictoryTarget>,
+    after: SeatPlan,
 }
 
-fn write_lane<S: serde::Serializer>(
-    lane: &Option<VictoryTarget>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(lane.map_or("civvis", VictoryTarget::as_str))
+fn write_lane<S: serde::Serializer>(lane: &SeatPlan, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(lane.as_str())
 }
 
 impl Target {
     pub(super) fn parse(
         value: &str,
         seed: u64,
-        mix: &[Option<VictoryTarget>],
+        mix: &[SeatPlan],
         enabled: VictoryConditions,
         measured: impl FnOnce(usize) -> bool,
     ) -> Result<Self, String> {
@@ -169,15 +167,12 @@ impl Target {
                 "--replay-target seat {seat} is not a measured seat in this game"
             ));
         }
-        let after = if lane == "civvis" {
-            None
-        } else {
-            let target = lane.parse::<VictoryTarget>()?;
+        let after = lane.parse::<SeatPlan>()?;
+        if let SeatPlan::Lane(target) = after {
             if !enabled.is_enabled(target.as_str()) {
                 return Err(format!("--replay-target {lane} is disabled in this game"));
             }
-            Some(target)
-        };
+        }
         Ok(Self {
             seat,
             before: civvis::ai::player::target_for(seed, seat, mix),
@@ -189,9 +184,9 @@ impl Target {
 pub(super) fn target_for(
     seed: u64,
     seat: usize,
-    mix: &[Option<VictoryTarget>],
+    mix: &[SeatPlan],
     change: Option<&Target>,
-) -> Option<VictoryTarget> {
+) -> SeatPlan {
     match change {
         Some(target) if target.seat == seat => target.after,
         _ => civvis::ai::player::target_for(seed, seat, mix),
@@ -247,6 +242,7 @@ pub(super) fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use civvis::ai::VictoryTarget;
 
     #[test]
     fn replay_uses_the_worker_index_and_never_appends_to_a_screen() {
@@ -296,7 +292,7 @@ mod tests {
 
     #[test]
     fn replay_target_changes_only_the_measured_chair_and_respects_the_game_mask() {
-        let original = Some(VictoryTarget::Science);
+        let original = SeatPlan::Lane(VictoryTarget::Science);
         let mix = [original];
         let mask = super::super::VictoryMask::parse("cycle:none,diplomatic").unwrap();
         let enabled = mask.apply(1, VictoryConditions::default());
@@ -317,8 +313,9 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
         for (lane, expected) in [
-            ("civvis", None),
-            ("religion", Some(VictoryTarget::Religion)),
+            ("civvis", SeatPlan::Open),
+            ("religion", SeatPlan::Lane(VictoryTarget::Religion)),
+            ("production", SeatPlan::Production),
             ("science", original),
         ] {
             let change = parse(&format!("2:{lane}")).unwrap();
