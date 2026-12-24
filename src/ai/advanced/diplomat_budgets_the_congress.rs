@@ -90,14 +90,7 @@ fn favor_cost_of_votes(g: &Game, votes: u32) -> f64 {
 fn living_major_rivals(g: &Game, pid: usize) -> Vec<usize> {
     g.players
         .iter()
-        .filter(|p| {
-            p.id != pid
-                && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
-                && !p.is_free_city
-                && !g.same_team(pid, p.id)
-        })
+        .filter(|p| p.id != pid && p.alive && p.is_major() && !g.same_team(pid, p.id))
         .map(|p| p.id)
         .collect()
 }

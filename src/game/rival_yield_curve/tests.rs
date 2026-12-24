@@ -40,15 +40,19 @@ fn a_citizen(g: &Game, pid: usize) -> [f64; 3] {
 
 #[test]
 fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
-    assert_eq!(live_yields(7, 29.0), None, "nothing measured that early");
-    assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48]));
-    let between = live_yields(7, 90.0).unwrap();
+    assert_eq!(
+        live_yields(7, 29.0, false),
+        None,
+        "nothing measured that early"
+    );
+    assert_eq!(live_yields(7, 100.0, false), Some([3.89, 2.46, 2.48]));
+    let between = live_yields(7, 90.0, false).unwrap();
     assert!((between[0] - (3.54 + 3.89) / 2.0).abs() < 1e-9);
-    assert_eq!(live_yields(7, 400.0), live_yields(7, 225.0));
+    assert_eq!(live_yields(7, 400.0, false), live_yields(7, 225.0, false));
     let (king, emperor, deity) = (
-        live_yields(4, 100.0).unwrap()[0],
-        live_yields(5, 100.0).unwrap()[0],
-        live_yields(7, 100.0).unwrap()[0],
+        live_yields(4, 100.0, false).unwrap()[0],
+        live_yields(5, 100.0, false).unwrap()[0],
+        live_yields(7, 100.0, false).unwrap()[0],
     );
     assert!(king < emperor && emperor < deity);
 }
@@ -60,7 +64,7 @@ fn the_field_comes_to_what_live_rivals_make_a_citizen() {
     for _ in 0..40 {
         g.follow_live_yields();
     }
-    let live = live_yields(7, 100.0).unwrap();
+    let live = live_yields(7, 100.0, false).unwrap();
     let citizens = [1, 2].map(|pid| {
         g.player_city_ids(pid)
             .iter()
@@ -82,6 +86,31 @@ fn the_field_comes_to_what_live_rivals_make_a_citizen() {
     }
     assert_ne!(factors, RivalYieldCurve::default());
     assert_eq!(a_citizen(&g, 0), ours, "our own seat is not a rival");
+}
+
+#[test]
+fn rhai_rivals_follow_their_own_curve() {
+    assert_eq!(live_yields(7, 100.0, true), Some([5.12, 1.73, 1.58]));
+    // Below Deity: the unmodded AI there, moved by what RHAI changes at Deity.
+    let king = live_yields(4, 100.0, true).unwrap();
+    assert!((king[1] - 1.75 * 1.73 / 2.46).abs() < 1e-9);
+    let factors = |curve: RivalYieldCurve| {
+        let mut g = field(true);
+        g.ai_yield_curve = Some(curve);
+        g.follow_live_yields();
+        g.ai_yield_curve.unwrap()
+    };
+    let (unmodded, rhai) = (
+        factors(RivalYieldCurve::default()),
+        factors(RivalYieldCurve::of_rhai()),
+    );
+    assert!(rhai.rhai && !unmodded.rhai);
+    assert!(rhai.production > unmodded.production);
+    assert!(rhai.science < unmodded.science);
+    assert!(rhai.culture < unmodded.culture);
+    // An unmodded field is written as it was before RHAI had a curve.
+    let written = serde_json::to_string(&unmodded).unwrap();
+    assert!(!written.contains("rhai"), "{written}");
 }
 
 #[test]
@@ -107,4 +136,56 @@ fn it_waits_for_the_first_mark_and_survives_a_save() {
     let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
     assert_eq!(restored.ai_yield_curve, g.ai_yield_curve);
     assert_eq!(restored.handicap_yield_pct(1), g.handicap_yield_pct(1));
+}
+
+#[test]
+fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
+    let mut g = field(true);
+    for pid in 0..3 {
+        // A Holy City each: 8 Tourism whatever the city makes.
+        g.players[pid].holy_city = g.player_city_ids(pid).first().copied();
+    }
+    let ours = g.tourism_per_turn(0);
+    assert!(ours > 0.0);
+    for _ in 0..40 {
+        g.follow_live_yields();
+    }
+    // Seats 1 and 2 have 5 and 6 citizens. The turn is read on the Online
+    // scale, so ask for the pace a turn either side of 100.
+    let made = (g.tourism_per_turn(1) + g.tourism_per_turn(2)) / 11.0;
+    let (low, high) = (live_tourism(7, 99.0), live_tourism(7, 102.0));
+    assert!(
+        low.unwrap() < made && made < high.unwrap(),
+        "{made} a citizen against {low:?} to {high:?}"
+    );
+    assert_ne!(g.live_tourism_factor(1), 1.0);
+    assert_eq!(g.tourism_per_turn(0), ours, "our own seat is not a rival");
+    assert_eq!(g.live_tourism_factor(0), 1.0);
+}
+
+#[test]
+fn a_field_of_rhai_keeps_its_own_tourism() {
+    let mut g = field(true);
+    g.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
+    g.players[1].holy_city = g.player_city_ids(1).first().copied();
+    for _ in 0..5 {
+        g.follow_live_yields();
+    }
+    let curve = g.ai_yield_curve.unwrap();
+    assert_eq!(curve.tourism, 1.0);
+    assert_ne!(curve.production, 1.0, "its yields still follow RHAI's");
+}
+
+#[test]
+fn the_tourism_marks_rise_with_the_level() {
+    assert_eq!(live_tourism(7, 29.0), None, "nothing measured that early");
+    let pace = [3, 4, 5, 6, 7].map(|order| live_tourism(order, 150.0).unwrap());
+    assert!(pace.windows(2).all(|two| two[0] < two[1]), "{pace:?}");
+}
+
+#[test]
+fn a_save_from_before_the_tourism_factor_reads_one() {
+    let old: RivalYieldCurve =
+        serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();
+    assert_eq!(old.tourism, 1.0);
 }

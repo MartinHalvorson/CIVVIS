@@ -135,7 +135,7 @@ impl Game {
         let Some(player) = self.players.get(pid) else {
             return reading;
         };
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return reading;
         }
         // One memo scope over the sweep, as `ai::empire_reading` keeps: the
@@ -218,7 +218,7 @@ impl Game {
         let Some(player) = self.players.get(pid) else {
             return PolicyLedger::default();
         };
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return PolicyLedger::default();
         }
         self.speculative_clone().into_policy_ledger(pid)
@@ -241,7 +241,7 @@ impl Game {
         if self
             .players
             .get(pid)
-            .is_none_or(|player| player.is_minor || player.is_barbarian)
+            .is_none_or(|player| !player.is_major())
         {
             return PolicyLedger::default();
         }

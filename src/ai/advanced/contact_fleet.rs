@@ -209,12 +209,7 @@ impl AdvancedAi {
             return false;
         }
         let rival = |other: &crate::game::Player| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && !g.same_team(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && !g.same_team(pid, other.id)
         };
         let rivals: Vec<_> = g.players.iter().filter(|other| rival(other)).collect();
         if rivals.iter().any(|other| g.is_at_war(pid, other.id)) {

@@ -254,7 +254,11 @@ impl AdvancedAi {
                 direct += (effect("apostles")
                     + effect("gurus")
                     + effect("religious_spread_charges")
-                    + effect("apostles_gain_martyr"))
+                    + if g.wonder_grants_promotion(spec, "martyr") {
+                        1.0
+                    } else {
+                        0.0
+                    })
                     * STRATEGIC_WONDER_FREE_UNIT;
                 direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
                 direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
