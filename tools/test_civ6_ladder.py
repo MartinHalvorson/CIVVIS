@@ -5137,8 +5137,9 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
             self._attack(34, self.BARBARIANS, (5, 5)), war(30, 2), war(31, self.CHINA, "DECLARE_FRIEND", "friendship"),
             # On the last turn of a span it is that span's.
             self._attack(40, 2, (5, 5)), self._met(40, (self.CHINA, "WAR", 260, [(38, 5)]), (2, "DENOUNCED", 95, [(8, 5)])), self._attack(41, 2, (6, 5)),
-            self._met(130), self._attack(131, self.CHINA, (5, 5))])
-        self.assertEqual(reading, {"from": 1, "through": 130, "leaders": {str(self.CHINA): f"LEADER_{self.CHINA}", "2": "LEADER_2"}, "rivals": [
+            # Met too late for a reading, and still at the table.
+            self._met(130, (4, "NEUTRAL", 10, [])), self._attack(131, self.CHINA, (5, 5))])
+        self.assertEqual(reading, {"from": 1, "through": 130, "leaders": {str(self.CHINA): f"LEADER_{self.CHINA}", "2": "LEADER_2", "4": "LEADER_4"}, "rivals": [
             [20, self.CHINA, "unfriendly", 100, 250, 7, 29, 0], [20, 2, "declared_friend", 100, 90, None, 40, 30],
             [40, self.CHINA, "war", 100, 260, 7, 0, 0], [40, 2, "denounced", 100, 95, 2, 41, 0]]})
         self.assertIsNone(civ6_ladder.rival_turns_reading([self._board(20)]))

@@ -573,7 +573,9 @@ shares it and without a word: `git log`, `blame` and `merge-base` stop there,
 and every older line reads as that commit's. The gate's workflows fetch source
 revisions that way in a clone made for one run; copy the command without the
 `--depth`. `start` and `ship` mend a clone it has happened to when the history
-is still on disk (`mend_cut_history`), and say so.
+is still on disk (`mend_cut_history`), and say so. They look at the commits
+alone first, a fifth of a second, and read every file of the history only in a
+clone whose `main` is cut.
 
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
