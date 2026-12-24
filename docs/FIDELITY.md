@@ -284,7 +284,7 @@ totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
 
-### World's Fair Great People and Inspirations
+### What the World's Fair pays
 
 Gold earns 100 points in every Great Person class
 (`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
@@ -294,8 +294,8 @@ random Inspirations among the Industrial to Information civics
 Point and the Favor until 2026-12-24.
 
 The logged games are all at Online speed, so the speed does not scale the points:
-in 37 of 39 wins at least five classes rose by 100 on the turn of the award, the
-Prophet's among them. On award turns that finished no civic of our own, Gold gained
+in 37 of 39 wins at least five classes rose by 100 on the turn of the award, and
+the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, Gold gained
 two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
 
 ### World Games Tourism
