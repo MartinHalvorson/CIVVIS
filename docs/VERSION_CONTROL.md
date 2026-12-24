@@ -1263,3 +1263,4 @@ If conflict markers or an in-progress merge/rebase already exist, stop all
 automated Git writers first. Preserve the worktree and coordinate a single
 owner for recovery. Never reset a dirty checkout just to make synchronization
 green.
+
