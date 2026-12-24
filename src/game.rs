@@ -692,6 +692,8 @@ pub use research_quotes::HostResearchQuote;
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
+#[cfg(test)]
+mod cityless_civ_tests;
 
 #[cfg(test)]
 mod city_transfer_unit_removal_tests;
@@ -19657,6 +19659,10 @@ impl Game {
                     return;
                 }
             }
+            return;
+        }
+        self.retire_the_cityless();
+        if self.is_finished() {
             return;
         }
         // Strength is part of the live war ledger, not just its opening and

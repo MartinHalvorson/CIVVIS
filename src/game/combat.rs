@@ -727,6 +727,7 @@ impl Game {
             .city_at(target)
             .filter(|city| self.cities[city].owner != pid);
         let exposed: Vec<u32> = self.units_at(target);
+        let stood = self.owners_of(&exposed);
         for defender in exposed
             .iter()
             .filter_map(|uid| self.units.get(uid))
@@ -789,6 +790,7 @@ impl Game {
         // Throwing rocks at people from orbit is not free at home either,
         // though it is nothing like the price of a detonation.
         self.add_war_weariness(pid, 2.0);
+        self.lost_among(stood);
         Ok(())
     }
 
