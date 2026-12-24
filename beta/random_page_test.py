@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -903,6 +903,51 @@ class LikeWithLike(InChrome):
         self.assertIsNone(thin["rows"][1]["dot"])
         self.assertFalse(drawn(None)["shown"])
         self.assertFalse(drawn([])["shown"])
+
+    def test_the_rules_that_add_science_are_set_beside_their_wins(self):
+        def drawn(rules, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-science-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "science_rules": rules})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => ({
+              shown: !document.getElementById("civ-science").hidden, says: document.getElementById("civ-science-says").textContent,
+              heads: [...document.querySelectorAll("#civ-science .sci-set")].map((n) => n.textContent), over: document.getElementById("civ-science-over").textContent,
+              rows: [...document.querySelectorAll("#civ-science .sci-row:not(.is-head)")].map((row) => ({
+                name: [...row.querySelector(".scr-name").childNodes].map((n) => n.textContent), values: [...row.querySelectorAll(".car-value")].map((n) => n.textContent),
+                looks: [...row.querySelectorAll(".scr-track")].map((n) => n.className.replace("scr-track", "").trim()), tips: [...row.querySelectorAll(".scr-track")].map((n) => n.getAttribute("aria-label")),
+                at: [...row.querySelectorAll(".scr-track")].map((track) => { const box = track.getBoundingClientRect(), mid = (n) => { const r = n.getBoundingClientRect(); return ((r.left + r.right) / 2 - box.left) / box.width; };
+                  return track.querySelector("em") && [mid(track.querySelector("i")), mid(track.querySelector("em"))]; }) })),
+              wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
+        rules = {"games": 601138, "from": "2026-12-18", "to": "2026-12-23", "cuts": [-1, 1, 3, 10], "diplomatic": 0.901, "sets": {
+            "off": [[39, 0.0, 0.18], [720, 0.01, 0.01], [66, 0.28, 0.05], [29, 0.7, 0.16], [6, 4.5, 1.8]],
+            "all": [[39, 0.3, 0.5], [720, 0.02, 0.02], [66, 0.14, 0.06], [29, 0.2, 0.16], None]}}
+        seen = drawn(rules)
+        # Six rules are too few to tell the answer on, however much they add.
+        self.assertEqual(seen["says"], "Mostly with the Diplomatic victory off: rules adding 3 to 10 science a turn win 0.7 points more there, and 0.2 with every victory on.")
+        self.assertEqual(seen["heads"], ["Diplomatic victory off", "Every victory on90% end in a Diplomatic win"])
+        self.assertEqual(seen["over"], "Read over 601,138 games, Dec 18 to Dec 23.")
+        self.assertEqual([row["name"] + row["values"] for row in seen["rows"]], [
+            ["Adds 10 or more", "6 rules", "+4.5", "\u2013"], ["Adds 3 to 10", "29 rules", "+0.7", "+0.2"], ["Adds 1 to 3", "66 rules", "+0.3", "+0.1"],
+            ["Within 1 either way", "720 rules", "0", "0"], ["Takes 1 or more", "39 rules", "0", "+0.3"]])
+        self.assertEqual([row["looks"] for row in seen["rows"]], [["is-better", ""], ["is-better"] * 2, ["is-better"] * 2, ["", ""], ["", ""]])
+        self.assertTrue(seen["rows"][1]["tips"][0].startswith("+0.7 points (+0.5 to +0.9): Adds 3 to 10, Diplomatic victory off: the mean of 29 rules"))
+        # Both columns stand on one scale, so a dot is as far from its nought.
+        scale = (seen["rows"][0]["at"][0][1] - seen["rows"][0]["at"][0][0]) / 4.5
+        for row, worths in zip(seen["rows"][1:], ((0.7, 0.2), (0.28, 0.14), (0.01, 0.02), (0.0, 0.3))):
+            for (none, dot), worth in zip(row["at"], worths):
+                self.assertAlmostEqual((dot - none) / scale, worth, delta=0.08)
+        self.assertIsNone(seen["rows"][0]["at"][1])
+        self.assertLessEqual(drawn(rules, 320)["wide"], 0)
+        # As much under every victory, no more that is clear, and none at all.
+        self.assertTrue(drawn({**rules, "sets": {**rules["sets"], "all": rules["sets"]["off"]}})["says"].startswith("Yes: rules adding 3 to 10 science"))
+        loose = {**rules, "sets": {**rules["sets"], "all": [[29, 0.1, 0.3]] * 5}}
+        self.assertIn("0.7 points more there, and no more that is clear with every victory on.", drawn(loose)["says"])
+        flat = {**rules, "sets": {name: [[30, 0.0, 0.2]] * 5 for name in ("off", "all")}}
+        self.assertEqual(drawn(flat)["says"], "Not shown: no rules that add science clearly win more.")
+        self.assertFalse(drawn(None)["shown"])
 
     def test_a_victory_s_win_rate_stands_beside_its_own_weeks_par(self):
         # On 2026-12-22 the list put Diplomatic first, at its weeks' own rate,
