@@ -78,7 +78,8 @@
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
 //!               [--rival-apostle-attacks HEALTHY:HURT] [--rival-luxury-sales PCT]
-//!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
+//!               [--rival-war-pace PCT] [--rival-peace-rate PERMILLE] [--rival-walls PCT]
+//!               [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
 //!   gene_screen --list
@@ -131,6 +132,7 @@ use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use serde::{Deserialize, Serialize};
 use sha256::sha256_hex;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -1864,6 +1866,11 @@ struct Row {
     /// census, for calibrating the knob. Empty — and absent — otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     war_starts: Vec<u32>,
+    /// ⭐ With `war_starts`: `[start, end]` of each of those wars that ended in
+    /// peace. A war that ran to the end of the game, or of either side, is in
+    /// `war_starts` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    war_peaces: Vec<[u32; 2]>,
     /// ⭐ `--trace` or `--rival-war-pace`: cities this seat founded and
     /// somebody else held at raw turn 100, and cities it had captured by
     /// then — the live ladder's turn-100 marks. `None` otherwise.
@@ -2850,6 +2857,12 @@ struct Header {
     /// which every earlier file played. See [`rival_war_pace`].
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_war_pace: u32,
+    /// ⭐ `--rival-peace-rate` (2026-12-24): the chance in a thousand that a
+    /// rival chair takes a measured seat's peace offer on its turn, or 0 for
+    /// the chair's own answer, which every earlier file played. See
+    /// [`rival_war_pace`].
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    rival_peace_rate: u32,
     /// ⭐ `--rival-walls` (2026-11-04): the share of a chair's cities, in
     /// percent, that may raise walls, or 0 for every city, which every earlier
     /// file played. See [`rival_war_pace::veto_walls`].
@@ -3337,6 +3350,9 @@ struct Profile {
     /// measured seats, in percent of the live-fitted hazard
     /// ([`rival_war_pace`]). `None` is no knob.
     rival_war_pace: Option<u32>,
+    /// ⭐ `--rival-peace-rate`: the rival chairs' answer to a measured seat's
+    /// peace offer, in thousandths ([`rival_war_pace`]). `None` is no knob.
+    rival_peace_rate: Option<u32>,
     /// ⭐ `--rival-walls`: the share of a chair's cities that may raise walls
     /// ([`rival_war_pace::veto_walls`]). `None` is no knob.
     rival_walls: Option<u32>,
@@ -3917,7 +3933,8 @@ fn play_game_with_target(
     let war_census =
         profile.trace || profile.rival_war_pace.is_some() || profile.rival_walls.is_some();
     let mut war_starts: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
-    let mut at_war_with: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); world.players.len()];
+    let mut war_peaces: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
+    let mut at_war_with: Vec<BTreeMap<usize, u32>> = vec![BTreeMap::new(); world.players.len()];
     let mut marks_100: Option<Vec<(usize, usize)>> = None;
     // ⭐ `--rival-war-pace`: the rival chairs roll the live declaration
     // hazard ahead of their turns. Without the flag nothing is wrapped and the
@@ -3948,10 +3965,15 @@ fn play_game_with_target(
             for &seat in &measured {
                 for &other in &majors {
                     let war = other != seat && g.is_at_war(seat, other);
-                    if war && at_war_with[seat].insert(other) {
+                    if !war {
+                        if let Some(start) = at_war_with[seat].remove(&other) {
+                            if g.players[seat].alive && g.players[other].alive {
+                                war_peaces[seat].push([start, g.turn]);
+                            }
+                        }
+                    } else if let Entry::Vacant(war) = at_war_with[seat].entry(other) {
+                        war.insert(g.turn);
                         war_starts[seat].push(g.turn);
-                    } else if !war {
-                        at_war_with[seat].remove(&other);
                     }
                 }
             }
@@ -4083,6 +4105,7 @@ fn play_game_with_target(
                     own_wars: profile.oldguard && difficulty == "deity",
                     live_army: rhai_live,
                     moods: rhai_moods,
+                    peace_rate: profile.rival_peace_rate,
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })
@@ -4183,6 +4206,7 @@ fn play_game_with_target(
             (row.rival_moods, row.rival_openings, row.rival_contacts) = mood_census.take(seat);
             if war_census && this_rival.is_none() {
                 row.war_starts = std::mem::take(&mut war_starts[seat]);
+                row.war_peaces = std::mem::take(&mut war_peaces[seat]);
                 row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
                 row.cities_taken_100 = marks_100.as_ref().map(|marks| marks[seat].1);
             }
@@ -4374,6 +4398,7 @@ fn row_for_seat(
         rival_openings: Vec::new(),
         rival_contacts: Vec::new(),
         war_starts: Vec::new(),
+        war_peaces: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
         kind: "game".to_string(),
@@ -7262,6 +7287,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_space_floor != found.rival_space_floor
                                 || first.rival_luxury_sales != found.rival_luxury_sales
                                 || first.rival_war_pace != found.rival_war_pace
+                                || first.rival_peace_rate != found.rival_peace_rate
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
                                 || first.rival_mod != found.rival_mod
@@ -8399,6 +8425,12 @@ fn calibration_read(header: &Header) -> String {
             header.rival_war_pace
         ));
     }
+    if header.rival_peace_rate > 0 {
+        line.push_str(&format!(
+            ", the chairs take {} in 1,000 of our peace offers",
+            header.rival_peace_rate
+        ));
+    }
     line
 }
 
@@ -9524,6 +9556,15 @@ fn main() {
     // `rival_war_pace`.
     let rival_war_pace = present(&args, "--rival-war-pace")
         .then(|| number(&args, "--rival-war-pace", 100).clamp(1, 10_000) as u32);
+    // ⭐ `--rival-peace-rate PERMILLE`: the rival chairs take that many in
+    // 1,000 of a measured seat's peace offers, whatever the terms, once the
+    // war is as old as RHAI lets one end. See `rival_war_pace`.
+    let rival_peace_rate = present(&args, "--rival-peace-rate")
+        .then(|| number(&args, "--rival-peace-rate", 100).clamp(1, 1_000) as u32);
+    if rival_peace_rate.is_some() && rival_war_pace.is_none() {
+        eprintln!("--rival-peace-rate needs --rival-war-pace");
+        std::process::exit(2);
+    }
     // ⭐ `--rival-walls PCT`: only PCT percent of a chair's cities may raise
     // walls; the rest build a soldier (`rival_war_pace::veto_walls`).
     let rival_walls = present(&args, "--rival-walls")
@@ -10135,6 +10176,7 @@ fn main() {
         rival_space_floor: rival_space_floor.unwrap_or(0),
         rival_luxury_sales,
         rival_war_pace: rival_war_pace.unwrap_or(0),
+        rival_peace_rate: rival_peace_rate.unwrap_or(0),
         rival_walls: rival_walls.unwrap_or(0),
         rival_host_tactics,
         rival_mod: rival_mod.clone().unwrap_or_default(),
@@ -10228,6 +10270,7 @@ fn main() {
         rival_space_floor,
         rival_luxury_sales,
         rival_war_pace,
+        rival_peace_rate,
         rival_walls,
         rival_host_tactics,
         rival_mod,
@@ -10428,6 +10471,8 @@ mod tests {
         assert!(unknown_flags(&args(&[
             "--rival-war-pace",
             "200",
+            "--rival-peace-rate",
+            "65",
             "--rival-walls",
             "55",
             "--seat-civ",
@@ -10575,6 +10620,7 @@ mod tests {
             rival_space_floor: 0,
             rival_luxury_sales: None,
             rival_war_pace: 0,
+            rival_peace_rate: 0,
             rival_walls: 0,
             rival_host_tactics: false,
             rival_mod: String::new(),
@@ -10698,6 +10744,7 @@ mod tests {
             rival_openings: Vec::new(),
             rival_contacts: Vec::new(),
             war_starts: Vec::new(),
+            war_peaces: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
             kind: "game".into(),

@@ -173,6 +173,11 @@ green; something simply asserts a fact that nothing verifies.
   no unique ability (#1941, #1943). `tools/test_ci_wiring.py` now fails when a
   tool's own header claims CI use and no workflow runs it — wire it, or record
   in `CANNOT_RUN_IN_CI` why a runner cannot.
+- **A guard that reads the whole tree holds a pull request to the files it
+  changes** (`_common.pull_request_files`), and the run on `main` to all of
+  them. Two pull requests that are green apart can break a new rule together,
+  and a whole-tree check then stops every pull request in the repository over
+  a line none of them touched (#9397 with #9371, 2026-12-24).
 - **A sentence that states a fact is enforced by a test, or it is a guess with
   good posture.** `civ6_fidelity.py` printed "(Gathering Storm load order)"
   unconditionally and reported 210 divergences against a Vanilla database;

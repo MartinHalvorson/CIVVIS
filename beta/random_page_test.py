@@ -1492,6 +1492,10 @@ class LikeWithLike(VictoriesRead):
                   return { name: row.querySelector(".scr-name").textContent, value: value.textContent, look: row.className.replace("car-row mod-row", "").trim(), tip: track.getAttribute("aria-label"),
                     dot: track.querySelector("em") && mid(track.querySelector("em")), bar: track.querySelector("u") && track.querySelector("u").getBoundingClientRect().width / wide.width,
                     cut: value.scrollWidth - value.clientWidth, share: wide.width / row.getBoundingClientRect().width }; }) })),
+              ladder: document.getElementById("civ-mods-levels").offsetHeight > 0 && [...document.querySelectorAll("#civ-mods-ladder .lvl-row")].map((row) => { const track = row.querySelector(".lvl-track");
+                const mid = (n) => { const r = n.getBoundingClientRect(); return (r.left + r.right) / 2; }, box = track.getBoundingClientRect(), at = (which) => [...track.querySelectorAll(which)].map(mid);
+                return { name: row.querySelector(".scr-name").textContent, value: row.querySelector(".lvl-value").textContent, look: row.className.replace("lvl-row", "").trim(), above: row.querySelector(".scr-name").getBoundingClientRect().bottom <= box.top + 1, beside: row.querySelector(".scr-name").getBoundingClientRect().right <= box.left, tip: track.getAttribute("aria-label"), lines: at("i"), dots: at("b"),
+                  said: [...track.querySelectorAll("b")].map((n) => n.textContent).join(""), inside: [...track.querySelectorAll("b")].every((n) => { const r = n.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; }) }; }),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
         mods = {"since": "2026-12-06", "to": "2026-12-24", "measures": ["won", "eliminated", "invaded", "cities", "army", "techs"], "mods": [
             {"name": "RHAI v5.222 Beta", "games": 116, "gaps": [[-30, 14, 71, 93, 22, 52], [36, 15, 71, 93, 46, 10], [29, 25, 70, 93, 71, 42], [3.2, 0.5, 66, 85, 7.9, 4.7], [967, 222, 42, 46, 1578, 611], [2, 1.9, 56, 70, 39.7, 37.7]]},
@@ -1526,6 +1530,29 @@ class LikeWithLike(VictoriesRead):
         # None that is clear, too few of any, and no mod at all.
         level = {**mods, "mods": [{**mod, "gaps": [[1, 9, 40, 40, 41, 40]] * 6} for mod in mods["mods"]]}
         self.assertEqual(drawn(level)["says"], "No mod is clearly harder to beat.")
+        self.assertFalse(drawn(mods)["ladder"], "no mod's levels are known")
+        # With them, what each is worth stands first, on the levels of the
+        # game's own AI: a mod two harder has its Lv 4 on the line of Lv 6.
+        worth = {**mods, "plain": 238, "mods": [{**mods["mods"][0], "levels": [2.0, 0.61]}, {**mods["mods"][1], "levels": [-2.24, 0.67]}, {**mods["mods"][1], "name": "Even", "levels": [0.04, 0.5]}]}
+        for width in (1280, 320):
+            seen = drawn(worth, width)
+            self.assertEqual([(row["name"], row["value"], row["look"], row["said"]) for row in seen["ladder"]], [
+                ("Civilization VI\u2019s own AI", "", "", "45678"), ("RHAI v5.222 Beta", "+2.0+1.4 to +2.6", "is-worse", "45678"),
+                ("AI+ (2019-03-15)", "\u22122.2\u22122.9 to \u22121.6", "is-better", "45678"), ("Even", "0.0\u22120.5 to +0.5", "", "45678")])
+            lines = seen["ladder"][0]["lines"]
+            for row, above in zip(seen["ladder"], (0, 2.0, -2.24, 0.04)):
+                self.assertTrue(row["inside"], (width, row["name"]))
+                # A name under its row would read as the next one's.
+                self.assertTrue(row["beside"] if width > 520 else row["above"], (width, row["name"]))
+                self.assertAlmostEqual((row["dots"][0] - lines[0]) / (lines[1] - lines[0]), above, delta=0.06)
+                self.assertEqual([round(x) for x in row["lines"]], [round(x) for x in lines])
+            self.assertLessEqual(seen["wide"], 0)
+        self.assertEqual(seen["ladder"][1]["tip"], "+2.0 levels (+1.4 to +2.6): RHAI v5.222 Beta, 116 games, beside Civilization VI\u2019s own AI, 238: Lv 4 Prince is as hard as its Lv 6.0, and Lv 8 Deity harder than its Lv 8.")
+        self.assertTrue(seen["ladder"][2]["tip"].endswith("Lv 4 Prince is easier than its Lv 4, and Lv 8 Deity as hard as its Lv 5.8."))
+        self.assertTrue(seen["says"].startswith("RHAI v5.222 Beta plays 2.0 levels above Civilization VI\u2019s own AI: it settles more cities, builds a bigger army and eliminates CIVVIS more often."))
+        pair = {**worth, "mods": worth["mods"][:2]}
+        self.assertTrue(drawn(pair)["says"].endswith("more often. AI+ (2019-03-15) plays 2.2 levels below it."))
+        self.assertTrue(drawn({**pair, "mods": [level["mods"][0], pair["mods"][1]]})["says"].endswith("harder to beat. AI+ (2019-03-15) plays 2.2 levels below Civilization VI\u2019s own AI."))
         thin = drawn({**mods, "mods": [{**mod, "gaps": [None] * 6} for mod in mods["mods"]]})
         self.assertEqual((thin["says"], {row["value"] for panel in thin["panels"] for row in panel["rows"]}), ("Too few games to say yet.", {"\u2013"}))
         self.assertFalse(drawn(None)["shown"])

@@ -160,6 +160,8 @@ local function peace(d, who, turn, y)
 end
 local rich = player(50, 10, 500)
 
+-- The rival is one of the computer's: a seat's offer goes out in a session.
+rawget(Players, RIVAL).IsHuman = function() return false end
 CivvisControlConfig.Hotseat = true
 local hot = deal()
 local ok, reason = peace(hot, rich, 49)
