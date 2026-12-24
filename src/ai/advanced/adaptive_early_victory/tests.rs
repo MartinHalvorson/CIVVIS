@@ -706,8 +706,7 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
         (6, "deity", no_diplomacy, Religion),
         (6, "king", no_diplomacy, Religion),
         (4, "emperor", no_diplomacy, Religion),
-        (6, "deity", neither, Culture),
-        (6, "deity", "science,domination,score", Science),
+        (6, "deity", neither, Science),
         (4, "deity", all, Diplomacy),
         (3, "deity", all, Religion),
         (6, "prince", all, Culture),
@@ -731,18 +730,18 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
 }
 
 #[test]
-fn a_live_seat_above_prince_keeps_its_religion_and_leaves_a_lost_race_for_culture() {
-    let table = |rung: &str, live: bool| {
+fn a_live_seat_above_prince_keeps_a_contested_religion() {
+    let table = |live: bool| {
         let mut g = opening(6);
         lobby(&mut g, "science,culture,religious,domination,score");
-        g.difficulty = rung.to_string();
+        g.difficulty = "deity".to_string();
         if live {
             g.host_observed = Arc::new([(0, 0)].into());
         }
         g
     };
     // A rival holds to its own faith and nobody follows ours.
-    let mut g = table("deity", true);
+    let mut g = table(true);
     let mut ai = adaptive();
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
@@ -753,30 +752,12 @@ fn a_live_seat_above_prince_keeps_its_religion_and_leaves_a_lost_race_for_cultur
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
 
-    // Every religion is somebody else's.
-    let mut g = table("deity", true);
-    let mut ai = adaptive();
-    ai.enable_religion_lane_hands_over();
-    ai.choose_early_victory(&g, 0);
-    for pid in 1..=g.max_religions() {
-        founds(&mut g, pid, &format!("faith {pid}"));
-    }
-    for turn in [30, 31] {
-        g.turn = turn;
-        ai.hand_over_a_lost_religion_lane(&g, 0);
-    }
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
-
-    // Kongo founds nothing.
-    let mut g = table("deity", true);
+    // Kongo founds nothing and races to space, as before.
+    let mut g = table(true);
     g.players[0].civ = "Kongo".into();
-    assert_eq!(choice(&g), Some(VictoryTarget::Culture));
-    assert!(!AdvancedAi::races_the_hosts_bonus(
-        &table("deity", false),
-        0
-    ));
-    assert!(!AdvancedAi::races_the_hosts_bonus(
-        &table("prince", true),
-        0
-    ));
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+
+    assert!(AdvancedAi::strangers_at_a_bonus(&table(true), 0, 6));
+    assert!(!AdvancedAi::strangers_at_a_bonus(&table(false), 0, 6));
+    assert!(!AdvancedAi::strangers_at_a_bonus(&table(true), 0, 3));
 }

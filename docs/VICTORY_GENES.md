@@ -1291,37 +1291,40 @@ Culture. With Diplomacy closed that order said Science until the next section.
 Our space race ends around turn 205 whatever the difficulty. In real six-player
 games with Diplomacy closed, seats assigned Science won at a median turn 206 at
 Prince (18 of 18), King (14 of 18) and Emperor (7 of 17), and won 8 of 127 at
-Deity, where the opponents launch at a median turn 188.
+Deity, where the opponents launch at a median turn 188. Seats assigned Religion
+won 7 of 30 at Deity, at a median turn 167.
 
 The same maps with our seat assigned each victory, against rivals held to real
-ones' yields and Tourism (`docs/GENE_SCREEN.md`, "Rivals on the real economy"):
+ones' yields (`docs/GENE_SCREEN.md`, "Rivals on the real economy"):
 
 | Our seat plays | Prince | King | Emperor | Deity |
 |---|---:|---:|---:|---:|
 | Science | 77 of 84 | 68 of 84 | 31 of 60 | 4 of 60 |
-| Culture | 83 of 84 | 80 of 84 | 42 of 59 | 13 of 60 |
 | **Religion** | 83 of 84 | **81 of 84** | **46 of 59** | **26 of 60** |
 
 Median wins are at turns 206, 207, 205 and 197 for Science and 158, 165, 165 and
 164 for Religion. Real games read 206 and 206 at Prince and King for Science, 158
-and 164 for Religion. At Prince a free seat still opens on Culture, which wins as
-often there.
+and 164 for Religion.
 
 Then the seat that has to choose, with no assignment and no lane's extra rules,
 on 108 other Deity maps:
 
 | It opens on | Won | Against Science, map by map |
 |---|---:|---:|
-| Science, as before | 15 of 108 | |
-| **Religion, and keeps it** | **39 of 108** | won 31 it lost, lost 7 it won (z +3.9) |
-| Religion, left once a rival holds to its own | 12 of 108 | 10 and 13 |
-| Culture | 17 of 107 | 13 and 11 |
+| Science, as before | 15 | |
+| **Religion, and keeps it** | **39** | won 31 it lost, lost 7 it won (z +3.9) |
+| Religion, left for Culture once a rival holds to its own | 12 | 10 and 13 |
 
 Leaving a contested race is right at a table of our own players and wrong here:
 nearly every Deity rival that founds holds its faith at turn 50, and we convert
 them later. So a live seat stays until no religion can be founded, and then
-plays for Culture. Against RHAI v5 none of this is measured; in real games with
-it, Religion has no lead.
+plays for Science as before. At Prince a free seat still opens on Culture.
+
+Culture was played on the same maps and is left out on purpose. The simulated
+Culture seat won at Deity with several times the visitors that real seats have at
+the same turn (75 to 184 at turn 184), and none of 58 real Deity Culture seats
+won, so its simulated wins say nothing yet. Against RHAI v5 none of this is
+measured; in real games with it, Religion has no lead.
 
 ### A Domination seat with no war going plays for Culture (2026-12-24)
 

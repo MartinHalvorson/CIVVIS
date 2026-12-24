@@ -24,12 +24,12 @@
 //! A **live Civilization VI board** has nobody to split with either: its other
 //! seats are the host's players. That seat keeps the order the split replaced
 //! ([`AdvancedAi::opening_among_strangers`]). Above Prince with Diplomacy
-//! closed and four or more civilizations it opens on Religion, or on Culture
-//! where it cannot found one, and keeps that Religion while a rival holds to
-//! another: rivals that are not after it seldom take it back. It opened on
-//! Science until 2026-12-24. On the same maps against rivals held to real ones'
-//! yields (`docs/GENE_SCREEN.md`), a seat assigned Religion, Culture or Science
-//! won 26, 13 and 4 of 60 games at Deity and 46, 42 and 31 of 60 at Emperor.
+//! closed and four or more civilizations it opens on Religion where it can found
+//! one, and keeps it while a rival holds to another: rivals that are not after
+//! it seldom take it back. It opened on Science until 2026-12-24. On the same
+//! maps against rivals held to real ones' yields (`docs/GENE_SCREEN.md`), a seat
+//! assigned Religion won 26 of 60 games at Deity and 46 of 59 at Emperor, and
+//! one assigned Science 4 and 31 of 60.
 //!
 //! In a **duel** there is nobody to split with. Religion opens it, the race won
 //! 20 to 50 turns before any other, and Diplomacy from an Industrial start on.
@@ -233,18 +233,13 @@ impl AdvancedAi {
     /// On a live Civilization VI board the other seats are the host's own
     /// players and split nothing with us, so take the race that wins most
     /// often for one seat: Religion with up to four civilizations on level
-    /// terms and Culture with more; against a difficulty bonus Diplomacy, and
-    /// with it closed Religion, then Culture ([`Self::strangers_at_a_bonus`]).
+    /// terms and Culture with more; against a difficulty bonus Diplomacy, with
+    /// it closed Religion ([`Self::strangers_at_a_bonus`]), then Science.
     fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
-        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+        use VictoryTarget::{Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
-        if Self::strangers_at_a_bonus(g, pid, majors) {
-            if Self::may_found(g, pid, majors) {
-                return Some(Religion);
-            }
-            if rules.culture {
-                return Some(Culture);
-            }
+        if Self::strangers_at_a_bonus(g, pid, majors) && Self::may_found(g, pid, majors) {
+            return Some(Religion);
         }
         let builder = Self::opening_beside_religion(g, majors);
         let crusade = if Self::on_level_terms(g) {
@@ -270,13 +265,6 @@ impl AdvancedAi {
             && super::battle_planner::mirrored_board(g, pid)
     }
 
-    /// [`Self::strangers_at_a_bonus`] for a caller that has not counted the
-    /// lobby. A team plays its own order.
-    pub(super) fn races_the_hosts_bonus(g: &Game, pid: usize) -> bool {
-        Self::rivals_without_teams(g, pid)
-            .is_some_and(|rivals| Self::strangers_at_a_bonus(g, pid, rivals + 1))
-    }
-
     /// Whether this seat can enter the Prophet race.
     fn may_found(g: &Game, pid: usize, majors: usize) -> bool {
         let us = &g.players[pid];
@@ -290,7 +278,7 @@ impl AdvancedAi {
         // Prophet goes elsewhere. The model has a civilization but no separate
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
-        Self::race_after_religion(g, pid, majors).is_some()
+        Self::race_after_religion(g, majors).is_some()
             && us.civ != "Kongo"
             && !Self::religion_race_lost(g, pid)
     }
@@ -322,18 +310,16 @@ impl AdvancedAi {
     /// Where a seat goes when the Religion it opened on is contested. Culture
     /// before Diplomacy, at any difficulty: in duels above Prince 12 of the 13
     /// games won from a Religion opening were won there.
-    fn race_beside_a_crusade(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
-        if g.victory_conditions.culture
-            && (g.victory_conditions.diplomatic || Self::strangers_at_a_bonus(g, pid, majors))
-        {
+    fn race_beside_a_crusade(g: &Game, majors: usize) -> Option<VictoryTarget> {
+        if g.victory_conditions.culture && g.victory_conditions.diplomatic {
             return Some(VictoryTarget::Culture);
         }
         Self::opening_beside_religion(g, majors)
     }
 
     /// The same once no Prophet is left, when any race will do.
-    fn race_after_religion(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
-        Self::race_beside_a_crusade(g, pid, majors).or_else(|| Self::religion_handover_lane(g))
+    fn race_after_religion(g: &Game, majors: usize) -> Option<VictoryTarget> {
+        Self::race_beside_a_crusade(g, majors).or_else(|| Self::religion_handover_lane(g))
     }
 
     /// A lobby can ask for several kinds of victory. Once ours is banked it
@@ -394,7 +380,7 @@ impl AdvancedAi {
                 return;
             }
             match majors {
-                Some(majors) => Self::race_after_religion(g, pid, majors),
+                Some(majors) => Self::race_after_religion(g, majors),
                 None => Self::team_lane_beside_the_founder(g, pid),
             }
         } else {
@@ -409,7 +395,7 @@ impl AdvancedAi {
             {
                 return;
             }
-            Self::race_beside_a_crusade(g, pid, majors)
+            Self::race_beside_a_crusade(g, majors)
         };
         let Some(lane) = lane else {
             return;

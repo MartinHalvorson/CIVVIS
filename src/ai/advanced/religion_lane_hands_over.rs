@@ -18,9 +18,7 @@
 //! seat retargets to Science, the lane that came nearest at Immortal (census
 //! of 965 seats, 10-31). If Science is off it takes Culture, then
 //! Domination. A table offering only Religion and Score can still win
-//! at the turn limit. A live Civilization VI seat above Prince with Diplomacy
-//! closed takes Culture before Science (2026-12-24, `adaptive_early_victory`).
-//! The retarget is permanent. Off, nothing changes.
+//! at the turn limit. The retarget is permanent. Off, nothing changes.
 //!
 //! The native host can report the Prophet class exhausted before every
 //! rival founds. In `civvis-20261102T203602Z` that public signal arrived at
@@ -92,13 +90,7 @@ impl AdvancedAi {
         if g.turn <= first_read {
             return;
         }
-        // On a live board above Prince with Diplomacy closed our space race is
-        // too slow; see `adaptive_early_victory`.
-        let lane = if g.victory_conditions.culture && Self::races_the_hosts_bonus(g, pid) {
-            VictoryTarget::Culture
-        } else if let Some(lane) = Self::religion_handover_lane(g) {
-            lane
-        } else {
+        let Some(lane) = Self::religion_handover_lane(g) else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,
