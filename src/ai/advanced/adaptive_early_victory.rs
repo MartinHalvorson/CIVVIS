@@ -30,6 +30,13 @@
 //!   civilizations it won 86 of 266, against 42 of 250 opening on Religion and
 //!   68 of 267 on Culture.
 //!
+//! A game that **starts in a later era** is won by Diplomacy, wherever it is
+//! open: from the Classical era with four or more civilizations, the Medieval
+//! with three, the Renaissance in teams and the Industrial in a duel
+//! ([`AdvancedAi::diplomacy_opens_a_later_start`]). Seats there used to open on
+//! nothing. In six-player games from the Medieval, Industrial and Atomic eras
+//! that won 38 of 429 and Diplomacy 245 of 414.
+//!
 //! In a team one member founds a religion and stays with it; the others play
 //! for Science in a team of three or more and for Culture in a pair
 //! ([`AdvancedAi::team_opening`]). Teams used to open on nothing and turn to
@@ -44,6 +51,10 @@ use super::*;
 const LEVEL_TERMS_ORDER: usize = 3;
 /// The most civilizations a crusade is the better opening among on level terms.
 const CRUSADE_MAJORS: usize = 4;
+/// Start eras, counted from the Ancient era at 0.
+const CLASSICAL: usize = 1;
+const MEDIEVAL: usize = 2;
+const INDUSTRIAL: usize = 4;
 
 impl AdvancedAi {
     /// Called after releasing any assignment the lobby disabled, before the
@@ -60,7 +71,7 @@ impl AdvancedAi {
             self.leave_a_contested_religion(g, pid);
             return;
         }
-        if g.world_era > 1 || g.is_arena() {
+        if g.is_arena() {
             return;
         }
         // Use the game's clock. Durations such as a trade agreement scale
@@ -76,6 +87,11 @@ impl AdvancedAi {
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             None => Self::team_opening(g, pid),
+            Some(majors) if Self::diplomacy_opens_a_later_start(g, majors) => {
+                Some(VictoryTarget::Diplomacy)
+            }
+            // With Diplomacy closed the plans were level from here on.
+            Some(CRUSADE_MAJORS..) if g.world_era > MEDIEVAL => None,
             Some(majors) if Self::religion_opens(g, pid, majors) => Some(VictoryTarget::Religion),
             Some(majors) => Self::opening_beside_religion(g, majors),
         };
@@ -103,11 +119,28 @@ impl AdvancedAi {
         Some(rivals)
     }
 
+    /// Whether Diplomacy goes first because the game starts in a later era,
+    /// where the World Congress is open, or soon will be, before another
+    /// victory can be built. With few rivals to convert, Religion holds longer.
+    fn diplomacy_opens_a_later_start(g: &Game, majors: usize) -> bool {
+        let from = match majors {
+            ..=2 => INDUSTRIAL,
+            3 => MEDIEVAL,
+            _ => CLASSICAL,
+        };
+        g.victory_conditions.diplomatic && g.world_era >= from
+    }
+
     /// The race a seat with teammates opens on: one member founds a religion
     /// and the rest build together for another victory. A team wins by
     /// Religion once its opponents follow any faith of its members, and one
     /// founder is enough to keep the other side from doing it to them.
+    /// In a game that starts after the Medieval era the whole team plays for
+    /// Diplomacy instead.
     fn team_opening(g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if g.victory_conditions.diplomatic && g.world_era > MEDIEVAL {
+            return Some(VictoryTarget::Diplomacy);
+        }
         if g.victory_conditions.religious && Self::team_founder(g, pid) == Some(pid) {
             return Some(VictoryTarget::Religion);
         }

@@ -204,6 +204,7 @@ RHAI_LIVE_MARKS = {
     "wars_100": LiveMark("wars opened on us by t100", 1.97, 1.23, 36),
     "war_by_45": LiveMark("at war by t45", 0.42, 0.50, 36),
     "met_100": LiveMark("rivals met by t100", 3.72, 0.94, 36),
+    "friends_90": LiveMark("turns at peace as friends to t90", 0.052, 0.126, 36),
     "alive_100": LiveMark("alive at t100", 0.67, 0.48, 36),
 }
 
@@ -235,7 +236,7 @@ PROFILES: dict[str, Profile] = {
             "--rival-chairs", "5",
             "--rival-host-tactics",
             "--rival-mod", "rhai-5-live",
-            "--rival-war-pace", "800",
+            "--rival-war-pace", "525",
             "--turns", "120",
             "--trace",
         ),
@@ -248,7 +249,7 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=120,
         reference_note=(
-            "War rate refitted 2026-12-24 to 36 live games against RHAI v5.222 "
+            "War and friendship rates refitted 2026-12-24 to 36 live games against RHAI v5.222 "
             "(docs/CHEAT_SCALE.md)."
         ),
         live_reference=RHAI_LIVE_MARKS,
@@ -715,6 +716,10 @@ def _field_marks(row: dict[str, Any], recorded: set[str]) -> dict[str, float]:
         marks["war_by_45"] = 1.0 if any(turn <= 45 for turn in wars) else 0.0
     if "rival_contacts" in recorded:
         marks["met_100"] = float(sum(1 for c in row.get("rival_contacts") or [] if c["turn"] <= 100))
+    # Chair-turns met and at peace, and those as friends, by band of 30 turns.
+    census = (row.get("rival_friend_census") or [])[:3]
+    if peace := sum(turns for turns, _ in census):
+        marks["friends_90"] = sum(friends for _, friends in census) / peace
     return marks
 
 
