@@ -748,7 +748,7 @@ class TheRecord(unittest.TestCase):
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
-                                         "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
+                                         "spaceport", "launches", "space_lost", "space_won", "exoplanet", "offworld", "flight", "rival_flight",
                                          "cities100", "campuses100", "population100", "districts100",
                                          "army50", "army100", "settler_army",
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
@@ -770,7 +770,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 27
+        unread = [-1] * 28
         # No summary held a turn-150 board: the race reads -1.
         race = [-1] * 3
         research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
@@ -950,7 +950,8 @@ class TheRecord(unittest.TestCase):
                              "build_order_reading": 1,
                              "launch_marks": {"spaceport_turn": 160, "launches_completed": 4, "last_launch_turn": 188}}),
                 fifth + "-cont1": ([], {"launch_marks": {"spaceport_turn": 192, "launches_completed": 4,
-                                                         "last_launch_turn": 192}}),
+                                                         "last_launch_turn": 192},
+                                        "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": True, "turn": 203}}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20"),
@@ -962,7 +963,7 @@ class TheRecord(unittest.TestCase):
                                       "faith50": 20, "faith100": 131, "science_ours100": 51,
                                       "follow100": 9, "follow150": 14, "rel_progress": 61,
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
-                                      "spaceport": 171, "launches": 2, "space_lost": 196,
+                                      "spaceport": 171, "launches": 2, "space_lost": 196, "space_won": 0,
                                       "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40, "districts100": 11,
                                       "army50": 38, "army100": 53, "settler_army": 2,
@@ -982,7 +983,7 @@ class TheRecord(unittest.TestCase):
                                        "faith50": -1, "faith100": -1, "science_ours100": 5,
                                        "follow100": -1, "follow150": -1, "rel_progress": -1,
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
-                                       "spaceport": -1, "launches": -1, "space_lost": 0,
+                                       "spaceport": -1, "launches": -1, "space_lost": 0, "space_won": 0,
                                        "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1, "districts100": -1,
                                        "army50": -1, "army100": -1, "settler_army": -1,
@@ -1002,6 +1003,8 @@ class TheRecord(unittest.TestCase):
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
         self.assertEqual(out[fifth]["exoplanet"], 188)
+        # And the Science victory that ended it was ours, not a rival's.
+        self.assertEqual((out[fifth]["space_won"], out[fifth]["space_lost"]), (203, 0))
         # An opening read another way than the reader reads now is unread.
         self.assertEqual(out[fifth]["settler_army"], -1)
         # Only a game against an AI mod carries `rival_mods`.
