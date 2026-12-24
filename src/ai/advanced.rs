@@ -2325,6 +2325,12 @@ pub struct AdvancedAi {
     peace_routed: BTreeSet<usize>,
     /// See `PlanReport::peace_asks_city`.
     peace_asks_city: BTreeSet<usize>,
+    /// Stronger or routed majors currently at war with this seat, used by
+    /// `post_peace_defense_hold` to open a 10-turn consolidation window when
+    /// peace is signed.
+    post_peace_stronger_wars: BTreeSet<usize>,
+    /// Turn until which the 10-turn post-peace defense hold remains active.
+    post_peace_hold_until: u32,
     victory_planning: bool,
     victory_target: Option<VictoryTarget>,
     /// The tournament awards any enabled victory. Assigned strategies there
@@ -10696,6 +10702,8 @@ mod fresh_war_holds_the_home;
 /// `person-units-threaten-civilians`: see
 /// `advanced/person_units_threaten_civilians.rs`.
 mod person_units_threaten_civilians;
+/// 10-turn post-peace defense hold after routed/outmatched peace treaties.
+mod post_peace_defense_hold;
 /// `raiders-holding-a-settler-are-hunted`: see
 /// `advanced/raiders_holding_a_settler.rs`.
 mod raiders_holding_a_settler;
@@ -12195,9 +12203,7 @@ impl AdvancedAi {
             self.campaign_city_health_v3.clear();
             self.campaign_cities_pressured_v3.clear();
         }
-        let major_war = g.players.iter().any(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-        });
+        let major_war = g.at_war_with_a_major(pid);
         if major_war {
             self.major_war_since.get_or_insert(g.turn);
         } else {
@@ -12370,13 +12376,7 @@ impl AdvancedAi {
         if !self.modernize_before_spending || g.players[pid].is_barbarian {
             return 0;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let threatened = at_major_war
             || self.threatened_city(g, pid).is_some()
             || BasicAi::barbarian_military_gap(g, pid);
@@ -13583,7 +13583,8 @@ impl AdvancedAi {
         self.note_settlers_out(g, pid);
         let restore_wanderer_hold = self.base.delegated_wanderer_hold;
         self.base.delegated_wanderer_hold =
-            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len());
+            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len())
+                || self.post_peace_holds_extra_settlers(g, pid);
         // `front-weighted-floor`: the front for the floor's arrival test in
         // `BasicAi::pick_item`. The live siege the most land bodies are
         // assigned to, else the campaign's target city: the plan's target can
@@ -13730,13 +13731,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<f64> {
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
             return None;
         }
@@ -17067,13 +17062,7 @@ impl AdvancedAi {
             return false;
         }
         let city_count = g.player_city_ids(pid).len();
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let recovery_reserve = 100.0 + 25.0 * city_count as f64;
         let economic_recovery =
             g.players[pid].gold_per_turn < -0.5 && g.players[pid].gold < recovery_reserve;
@@ -17559,13 +17548,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.plan_city_target
             || active_major_war
             || matches!(
@@ -18552,14 +18535,7 @@ impl AdvancedAi {
             // fewer soldiers than cities).
             if committed.is_none()
                 && self.industrial_zone_in_the_producers
-                && !(counts.military < n_cities
-                    && g.players.iter().any(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_barbarian
-                            && !player.is_minor
-                            && g.is_at_war(pid, player.id)
-                    }))
+                && !(counts.military < n_cities && g.at_war_with_a_major(pid))
                 && !self
                     .base
                     .settler_due(g, pid, cid, n_cities, counts.settlers)
@@ -18605,14 +18581,7 @@ impl AdvancedAi {
                 && self.commercial_hub_in_the_strategic_queue
                 && self.base.commercial_hub_window_open(g)
                 && plan.threatened_city != Some(cid)
-                && !(counts.military < n_cities
-                    && g.players.iter().any(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_barbarian
-                            && !player.is_minor
-                            && g.is_at_war(pid, player.id)
-                    }))
+                && !(counts.military < n_cities && g.at_war_with_a_major(pid))
                 && !self
                     .base
                     .settler_due(g, pid, cid, n_cities, counts.settlers)
@@ -19512,13 +19481,7 @@ impl AdvancedAi {
             || plan.threatened_city.is_some()
             || g.turn >= g.max_turns
             || self.contestable_city_states(g, pid) == 0
-            || g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return false;
         }
@@ -19749,7 +19712,9 @@ impl AdvancedAi {
         // `settler-brake-counts-the-wanderer`: a Settler walking long without
         // founding closes the pipeline too. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
-        if self.wanderer_closes_the_pipeline(g, pid, city_count) {
+        if self.wanderer_closes_the_pipeline(g, pid, city_count)
+            || self.post_peace_holds_extra_settlers(g, pid)
+        {
             return 0;
         }
         let width = self.settler_in_flight_allowed(g, desired_cities, city_count, settlers);
@@ -20285,13 +20250,7 @@ impl AdvancedAi {
         // city objective yet”. A real war or a defended city keeps the
         // wartime target; otherwise the ordinary per-city garrison is enough
         // to hold the line while exploration finds a routeable objective.
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         // Expansion pays back only if the home empire survives to use the new
         // city. In live run `civvis-20260815T064852Z`, Recovery was already
         // losing cities and power at t113, yet an empty Ostia began a Settler
@@ -23852,6 +23811,8 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        // 10-turn post-peace defense hold after peace with a stronger major.
+        self.observe_post_peace_defense_hold(g, pid);
         // `production-first`: see `advanced/production_first.rs`. Exact no-op
         // with the gene off.
         self.production_first_citizens(g, pid);
@@ -24793,6 +24754,9 @@ impl AdvancedAi {
         // `border-cities-wall-against-the-stronger`: see
         // `advanced/border_cities_wall_against_the_stronger.rs`.
         self.claim_border_cities_wall_against_the_stronger(g, pid);
+        // 10-turn post-peace defense hold: finish walls and garrisons while
+        // lagging neighbors after a routed/outmatched peace treaty.
+        self.claim_post_peace_defense_hold(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
         // `raided-city-builds-its-walls`: see

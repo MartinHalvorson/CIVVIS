@@ -2215,6 +2215,8 @@ struct RegionalSlot {
     /// What Great People added to it, on top of the ruleset's own amounts.
     production: f64,
     amenity: f64,
+    /// James Watt's 2 on a Factory. Only the city that has it is paid them.
+    at_home: f64,
 }
 
 /// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`
@@ -3434,8 +3436,8 @@ struct StepTerms {
     hills_move_cost: f64,
     /// `promotion_effect(unit, crate::name!("amphibious"))`.
     amphibious: f64,
-    /// `has_ability(unit.owner, "knarr")`.
-    has_knarr: bool,
+    /// `unit_ignores_shores(unit)`, for a unit that embarks.
+    ignores_shores: bool,
 }
 
 /// The terms of `Game::unit_base_max_moves_at` that do not read the tile.
@@ -3470,8 +3472,8 @@ struct NavalMoveTerms {
     naval_movement_tree: f64,
     /// `tree_effect(unit.owner, "embarked_movement")`.
     embarked_movement_tree: f64,
-    /// `has_ability(unit.owner, "mana")`.
-    mana: bool,
+    /// 2 more embarked: the Maori's units and Phoenicia's Settlers.
+    embarks_faster: bool,
     /// `empire_wonder_effect(unit.owner, crate::name!("naval_movement"))`.
     naval_movement_wonder: f64,
     /// Hic Sunt Dracones in a Golden or Heroic Age.
@@ -7959,12 +7961,22 @@ pub struct DiplomaticIncident {
     pub requestable_at: u32,
 }
 
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct DiplomaticDeal {
     pub id: u32,
     pub from: usize,
     pub to: usize,
     pub give_gold: f64,
+    /// Recurring Gold per turn paid by `from` to `to` for the shipped
+    /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
+    /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
+    /// scaled by game speed (`STANDARD_DEAL_TURNS`).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub give_gpt: f64,
     pub request_gold: f64,
     pub open_borders: bool,
     pub friendship: bool,
@@ -9853,6 +9865,11 @@ pub struct Player {
 }
 
 impl Player {
+    /// A full civilization: not a city-state, the Barbarians or the Free Cities.
+    pub fn is_major(&self) -> bool {
+        !self.is_minor && !self.is_barbarian && !self.is_free_city
+    }
+
     fn new(id: usize, civ: &str, is_minor: bool) -> Player {
         Player {
             id,
@@ -10171,6 +10188,8 @@ pub enum Action {
         player: usize,
         #[serde(default)]
         give_gold: f64,
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        give_gpt: f64,
         #[serde(default)]
         request_gold: f64,
         #[serde(default)]
@@ -15536,6 +15555,14 @@ impl Game {
         Some(mask)
     }
 
+    /// Whether `pid` is at war with a living major civilization. A war with a
+    /// city-state, the Barbarians or the Free Cities does not count.
+    pub fn at_war_with_a_major(&self, pid: usize) -> bool {
+        self.players
+            .iter()
+            .any(|other| other.alive && other.is_major() && self.is_at_war(pid, other.id))
+    }
+
     #[inline]
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
         if a == b {
@@ -17132,7 +17159,7 @@ impl Game {
                     && self
                         .alliance_partner(pid, "military", 2)
                         .is_some_and(|partner| {
-                            self.at_war_with_any_major(pid) || self.at_war_with_any_major(partner)
+                            self.at_war_with_a_major(pid) || self.at_war_with_a_major(partner)
                         })
                 {
                     bonus += 0.15;

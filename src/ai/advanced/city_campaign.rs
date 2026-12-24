@@ -1128,13 +1128,7 @@ impl AdvancedAi {
             self.campaign_retry_after = self.campaign_retry_after.max(cooldown);
             previous = None;
         }
-        let major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let major_war = g.at_war_with_a_major(pid);
         if self.city_campaign_3 && major_war {
             // `city-campaign-3`: the war in hand. Versions one and two stop
             // here; this one plans inside the war it is already paying for.
@@ -1342,6 +1336,7 @@ impl AdvancedAi {
             &Action::ProposeDeal {
                 player: campaign.target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,

@@ -647,30 +647,42 @@ class Lanes(unittest.TestCase):
         self.assertTrue(json.loads(self.read(lane, "build.json"))["bundle_bytes"] > 0)
         self.assertEqual(self.git("status", "--porcelain"), "")
 
+    # ------------------------------------------------------- a tool of its own
+
+    def with_tool(self, name: str, tool: str, script: str, *, revision: str | None = None, **env: str):
+        """The lane of `revision`, main's if none is named, built with `script` as its `tool`.
+
+        It goes in `$HOME/.cargo/bin`, the one folder `publish.sh` looks in
+        before `/opt/homebrew/bin`: on a Mac with the real tool, a stand-in put
+        on `PATH` is never run."""
+        tools = self.scratch / f"{name}-home" / ".cargo" / "bin"
+        shutil.copytree(self.scratch / "home" / ".cargo" / "bin", tools)
+        (tools / tool).write_text(script, encoding="utf-8")
+        (tools / tool).chmod(0o755)
+        out = self.scratch / name
+        done = subprocess.run(
+            ["bash", str(self.repo / "beta" / "publish.sh"), "--commit", revision or self.main, "--out", str(out)],
+            cwd=self.repo, env={**self.env, "HOME": str(tools.parent.parent), **env},
+            capture_output=True, text=True, timeout=120)
+        return out, done
+
     # ------------------------------------------------- the engine's brotli copy
 
     def with_brotli(self, name: str, engine: str = 'cp "$file" "$out"'):
         """Main's lane, built with a `brotli` that copies what it is given and
         writes down its calls. `engine` is what it does with the engine."""
-        tools = self.scratch / f"{name}-tools"
-        tools.mkdir()
-        (tools / "brotli").write_text(textwrap.dedent(f"""\
+        calls = self.scratch / f"{name}-calls"
+        out, done = self.with_tool(name, "brotli", textwrap.dedent(f"""\
             #!/bin/bash
-            echo "$*" >> "{tools}/calls"
+            echo "$*" >> "{calls}"
             for file; do :; done
             while [ "$#" -gt 0 ]; do
               case "$1" in -o) out="$2"; shift ;; -c) exec cat "$file" ;; esac
               shift
             done
             case "$file" in */civvis.wasm) {engine} ;; *) cp "$file" "$out" ;; esac
-            """), encoding="utf-8")
-        (tools / "brotli").chmod(0o755)
-        out = self.scratch / name
-        done = subprocess.run(
-            ["bash", str(self.repo / "beta" / "publish.sh"), "--commit", self.main, "--out", str(out)],
-            cwd=self.repo, env={**self.env, "PATH": f"{tools}{os.pathsep}{self.env['PATH']}"},
-            capture_output=True, text=True, timeout=120)
-        return out, done, (tools / "calls").read_text(encoding="utf-8").splitlines()
+            """))
+        return out, done, calls.read_text(encoding="utf-8").splitlines()
 
     def test_the_engines_copy_is_whole_and_made_once(self):
         # It is started long before the lane is done, so this is what says
@@ -701,7 +713,8 @@ class Lanes(unittest.TestCase):
         self.assertFalse([name for name in listed if name.endswith(".br")])
 
     def test_a_lane_built_without_brotli_says_it_has_no_page_copies(self):
-        if shutil.which("brotli", path=self.env["PATH"]):
+        # `publish.sh` looks in Homebrew's folder too, whatever `PATH` it is given.
+        if shutil.which("brotli", path=os.pathsep.join(["/opt/homebrew/bin", self.env["PATH"]])):
             self.skipTest("this machine has a brotli")
         self.assertIs(json.loads(self.read(self.test, "build.json"))["page_copies"], False)
         self.assertFalse(list(self.test.rglob("index.html.br")))
@@ -719,19 +732,12 @@ class Lanes(unittest.TestCase):
     def with_cargo(self, name, build, *, revision=None):
         """A lane built with a cargo that runs `build` in place of compiling,
         given the lane's folder as `$lane` and the module's as `$module`."""
-        tools = self.scratch / f"{name}-home" / ".cargo" / "bin"
-        shutil.copytree(self.scratch / "home" / ".cargo" / "bin", tools)
-        out = self.scratch / name
-        (tools / "cargo").write_text(textwrap.dedent(f"""\
+        return self.with_tool(name, "cargo", textwrap.dedent(f"""\
             #!/bin/bash
-            lane="{out}"
+            lane="{self.scratch / name}"
             module="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/civvis.wasm"
-            """) + textwrap.dedent(build), encoding="utf-8")
-        done = subprocess.run(
-            ["bash", str(self.repo / "beta" / "publish.sh"), "--commit", revision or self.main, "--out", str(out)],
-            cwd=self.repo, env={**self.env, "HOME": str(tools.parent.parent), "CARGO_TARGET_DIR": str(self.scratch / f"{name}-target")},
-            capture_output=True, text=True, timeout=120)
-        return out, done
+            """) + textwrap.dedent(build), revision=revision,
+            CARGO_TARGET_DIR=str(self.scratch / f"{name}-target"))
 
     def test_the_pages_are_filled_while_the_engine_is_made(self):
         # The compiler takes minutes of one core, and nothing a page is filled

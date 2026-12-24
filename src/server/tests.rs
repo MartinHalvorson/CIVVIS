@@ -445,7 +445,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
         // A shape only a set world is built on does not outlive it.
-        "if (!shape && [\"tetrahedron\", \"mobius\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
+        "if (!shape && [\"tetrahedron\", \"mobius\", \"portals\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
         "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
@@ -4884,6 +4884,42 @@ fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     assert_eq!((flat.width, flat.height), (size.width, size.height));
 }
 
+/// Portals is a world shape: the lobby lists it there and not under Map, it is
+/// cut for the size asked for, and it lays out whichever map is chosen.
+#[test]
+fn a_portals_request_keeps_the_map_and_the_size_it_was_asked_with() {
+    let menu = |id: &str| {
+        EMBEDDED_INDEX
+            .split(&format!("<select id=\"{id}\""))
+            .nth(1)
+            .and_then(|rest| rest.split("</select>").next())
+            .unwrap()
+    };
+    assert!(menu("mapshape").contains("<option value=\"portals\">Portals</option>"));
+    assert!(!menu("maptype").contains("portals"));
+
+    let size = MapSize::for_players(6);
+    let ask = |map: &str, shape: &str| {
+        new_game_params(
+            &current(),
+            &json!({"num_players": 6, "map_script": map, "map_topology": shape}),
+        )
+    };
+    let islands = ask("islands", "portals");
+    assert_eq!(islands.map_script, MapScript::Islands);
+    assert_eq!(islands.map_topology, MapTopology::Portals);
+    assert_eq!((islands.width, islands.height), (size.width, size.height));
+    // The old map type of that name, as the page of the day asked for it.
+    let old = ask("portals", "flat");
+    assert_eq!(old.map_script, MapScript::Lakes);
+    assert_eq!(old.map_topology, MapTopology::Portals);
+    // Homelands are places on one Earth.
+    assert_eq!(
+        ask("true_start_earth", "portals").map_topology,
+        MapTopology::Planet
+    );
+}
+
 #[test]
 fn a_tactics_globe_request_without_dimensions_gets_the_smallest_of_its_ladder() {
     let planet = new_game_params(
@@ -7107,7 +7143,9 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "if ([...select.options].some(option => option.value === chosen)) select.value = chosen;"
     ));
     assert!(EMBEDDED_INDEX.contains("st.map.shape || \"planet\""));
-    assert!(EMBEDDED_INDEX.contains("shape.disabled = false"));
+    // One shape is withheld from one map: homelands are not cut into zones.
+    assert!(!EMBEDDED_INDEX.contains("shape.disabled = true"));
+    assert!(EMBEDDED_INDEX.contains("portals.disabled = type.value === \"true_start_earth\";"));
     assert!(!EMBEDDED_INDEX.contains("if (earth) shape.value = \"planet\""));
     assert!(EMBEDDED_INDEX.contains("id=\"gamespeed\""));
     for victory in [

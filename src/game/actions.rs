@@ -1516,6 +1516,7 @@ impl Game {
             Action::ProposeDeal {
                 player,
                 give_gold,
+                give_gpt,
                 request_gold,
                 open_borders,
                 friendship,
@@ -1525,6 +1526,7 @@ impl Game {
                 pid,
                 *player,
                 *give_gold,
+                *give_gpt,
                 *request_gold,
                 *open_borders,
                 *friendship,
@@ -6914,12 +6916,6 @@ impl Game {
             .map(|(partner, _)| *partner)
     }
 
-    pub(super) fn at_war_with_any_major(&self, pid: usize) -> bool {
-        self.players.iter().any(|other| {
-            other.alive && !other.is_minor && !other.is_barbarian && self.is_at_war(pid, other.id)
-        })
-    }
-
     pub(super) fn religious_alliance_blocks_pressure(&self, city: &City, incoming: &str) -> bool {
         let Some(dominant) = self.city_religion(city) else {
             return false;
@@ -7166,6 +7162,7 @@ impl Game {
             from,
             to,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: demand_gold.unwrap_or(0.0),
             open_borders: false,
             friendship: false,
@@ -8878,7 +8875,11 @@ impl Game {
     }
 
     pub(super) fn process_trade_deals(&mut self, pid: usize) {
-        self.active_trade_deals.retain(|deal| deal.ends > self.turn);
+        self.active_trade_deals.retain(|deal| {
+            deal.ends > self.turn
+                && self.players.get(deal.from).is_some_and(|p| p.alive)
+                && self.players.get(deal.to).is_some_and(|p| p.alive)
+        });
         let payments: Vec<(usize, usize, f64)> = self
             .active_trade_deals
             .iter()

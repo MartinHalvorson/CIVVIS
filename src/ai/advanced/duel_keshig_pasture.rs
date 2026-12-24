@@ -39,14 +39,7 @@ impl AdvancedAi {
                 .observed_strategic_income_adjustments
                 .get(&pid)
                 .is_some_and(|income| income.contains_key(&horses()))
-            || g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_barbarian
-                    && !rival.is_minor
-                    && !rival.is_free_city
-                    && g.is_at_war(pid, rival.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return false;
         }

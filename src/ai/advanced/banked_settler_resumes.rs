@@ -72,7 +72,7 @@ impl AdvancedAi {
                 .filter(|t| t.is_finite() && *t > 0.0)
         };
         let restart = quote(settler)?;
-        if restart <= 1.0 || !Self::at_war_with_a_major(g, pid) {
+        if restart <= 1.0 || !g.at_war_with_a_major(pid) {
             return None;
         }
         // Count only the expansion gate's visible, hostile land soldiers
@@ -105,7 +105,7 @@ impl AdvancedAi {
     /// The claim. Puts a banked Settler back at the head of each idle queue
     /// that qualifies; see the module documentation.
     pub(super) fn claim_banked_settler(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.banked_settler_resumes {
+        if !self.banked_settler_resumes || self.post_peace_holds_extra_settlers(g, pid) {
             return;
         }
         let item = Self::early_settler_item();

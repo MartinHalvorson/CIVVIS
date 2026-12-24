@@ -655,13 +655,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| Self::culture_faith_site_held(g, **cid))
             .count();
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         let mut best: Option<(u32, Item, f64)> = None;
         for cid in cities {
             let city = &g.cities[&cid];
