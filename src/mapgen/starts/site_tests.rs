@@ -1,5 +1,6 @@
 //! [`SiteTests`] on boards built for them, and on whole rolled worlds.
 
+use super::sites::{appeal, draw_by_appeal};
 use super::*;
 use crate::mapgen::resources::top_up_production;
 
@@ -205,12 +206,14 @@ fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
     }
 }
 
-/// Every stock script, over whole worlds: a major that failed a test is one
-/// whose region had no better site, which is rare.
+/// Every stock script, over whole worlds. A major that failed a test is one
+/// whose region had no better site, which is rare, and 55% of recorded starts
+/// stand on Hills.
 #[test]
 fn rolled_majors_pass_the_scripts_tests() {
     let rules = Rules::embedded();
     let size = &crate::setup::CIV6_MAP_SIZES[2];
+    let (mut all, mut on_hills) = (0, 0);
     for script in [
         MapScript::Continents,
         MapScript::Pangaea,
@@ -219,11 +222,8 @@ fn rolled_majors_pass_the_scripts_tests() {
         MapScript::InlandSea,
         MapScript::Lakes,
     ] {
-        let mut starts = 0;
-        let mut passed = 0;
-        let mut dry = 0;
-        let mut tally = [0; 6];
-        for seed in 0..std::env::var("CENSUS").map_or(6, |n| n.parse().unwrap()) {
+        let (mut starts, mut passed) = (0, 0);
+        for seed in 0..6 {
             let (wm, spawns) = generate_with_script(
                 &rules,
                 size.width,
@@ -248,17 +248,40 @@ fn rolled_majors_pass_the_scripts_tests() {
             for start in &spawns[..size.default_players] {
                 starts += 1;
                 passed += usize::from(tests.major(*start) == MAJOR_TESTS);
-                dry += usize::from(!tests.has_water(*start));
-                let tile = &wm.tiles[start];
-                tally[0] += usize::from(tile.hills);
-                tally[1] += usize::from(tile.feature.is_some());
-                tally[2] += usize::from(tests.ring(*start).impassable >= 2);
-                tally[3] += usize::from(!tests.luxury_near(*start));
-                tally[4] += usize::from(!tests.clear_of_wonders(*start, 2));
-                tally[5] += usize::from(!tests.clear_of_the_poles(*start));
+                on_hills += usize::from(wm.tiles[start].hills);
+                assert!(tests.has_water(*start), "{script:?} {seed}: {start:?}");
             }
         }
-        eprintln!("{script:?}: {starts} starts, {passed} passed, {dry} dry, hills/feature/2 impassable/no luxury/wonder/polar {tally:?}");
-        assert!(passed * 100 >= starts * 80, "{script:?}: {passed} of {starts}");
+        assert!(
+            passed * 100 >= starts * 95,
+            "{script:?}: {passed} of {starts}"
+        );
+        all += starts;
     }
+    assert!(
+        (all * 35..all * 65).contains(&(on_hills * 100)),
+        "{on_hills} of {all} on Hills"
+    );
+}
+
+/// A bare site is taken now and then, and a wooded Hill on a river beside a
+/// Mountain 3.7 x 3.1 x 3.0 x 2.2 times as often.
+#[test]
+fn a_site_is_drawn_by_the_ground_it_stands_on() {
+    let mut wm = board("grassland");
+    let sites = [(4, 8), (12, 8)].map(|(col, row)| hex::offset_to_axial(col, row));
+    assert_eq!(appeal(&wm, sites[0]), 10_000);
+    let best = wm.tiles.get_mut(&sites[1]).unwrap();
+    best.hills = true;
+    best.feature = Some(crate::name!("forest"));
+    best.river_edges[0] = true;
+    let beside = wm.neighbors(sites[1])[3];
+    wm.tiles.get_mut(&beside).unwrap().terrain = "mountain".into();
+    assert_eq!(appeal(&wm, sites[1]), 37 * 31 * 30 * 22);
+    let mut rng = Rng::new(5);
+    let bare = (0..7_800)
+        .filter(|_| draw_by_appeal(&wm, &sites, &mut rng) == Some(sites[0]))
+        .count();
+    assert!((60..=145).contains(&bare), "{bare} of 7,800, about 102");
+    assert_eq!(draw_by_appeal(&wm, &[], &mut rng), None);
 }

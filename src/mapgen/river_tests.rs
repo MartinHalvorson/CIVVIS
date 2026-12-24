@@ -4073,6 +4073,7 @@ fn one_flat_landmass_is_divided_into_equal_regions_with_evenly_spaced_starts() {
             foreign_buffer: MAJOR_START_BUFFER,
             own_buffer: MAJOR_START_BUFFER,
         },
+        None,
     );
     assert_eq!(seated.len(), 6, "every region seated a civilization");
     let starts: Vec<Pos> = seated.iter().map(|(_, start)| *start).collect();

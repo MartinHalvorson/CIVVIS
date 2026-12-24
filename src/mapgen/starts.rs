@@ -889,6 +889,9 @@ pub(super) struct StartBuffers<'a> {
 /// ([`SiteTests`]). The sites that get furthest are the only ones weighed, so
 /// a region with no site that passes them all falls back the way the script
 /// does.
+///
+/// With `draw` the choice among those is the game's: by the ground of the site
+/// itself, wherever in the region it lies ([`sites::draw_by_appeal`]).
 pub(super) fn regional_starts(
     rules: &Rules,
     wm: &WorldMap,
@@ -896,6 +899,7 @@ pub(super) fn regional_starts(
     standing: &BTreeMap<Pos, u8>,
     fertility: &BTreeMap<Pos, i32>,
     buffers: StartBuffers<'_>,
+    mut draw: Option<&mut Rng>,
 ) -> Vec<(usize, Pos)> {
     let mut seated: Vec<(usize, Pos)> = Vec::with_capacity(regions.len());
     let mut placed: Vec<Pos> = Vec::with_capacity(regions.len());
@@ -939,11 +943,19 @@ pub(super) fn regional_starts(
                 })
                 .collect();
             let furthest = open.iter().map(stands).max();
-            chosen = open
+            let mut best = open
                 .iter()
-                .filter(|position| Some(stands(position)) == furthest)
-                .max_by_key(|position| (worth(position), **position))
-                .copied();
+                .copied()
+                .filter(|position| Some(stands(position)) == furthest);
+            chosen = match draw.as_deref_mut() {
+                Some(rng) => {
+                    let best: Vec<Pos> = best.collect();
+                    sites::draw_by_appeal(wm, &best, rng)
+                }
+                None => best
+                    .by_ref()
+                    .max_by_key(|position| (worth(position), *position)),
+            };
             if chosen.is_some() {
                 break;
             }
@@ -1643,25 +1655,29 @@ pub(super) fn place_starts_and_finish(
                 foreign_buffer: MAJOR_START_BUFFER,
                 own_buffer: MAJOR_START_BUFFER,
             },
+            by_the_script.then_some(&mut *rng),
         );
-        equalize_start_quality(
-            rules,
-            &wm,
-            &major_regions,
-            &major_pool,
-            &fertility,
-            &mut seated,
-            &[],
-        );
-        let reachable: Vec<Pos> = major_regions.iter().flatten().copied().collect();
-        balance_territory(
-            rules,
-            &wm,
-            &reachable,
-            &major_regions,
-            &major_pool,
-            &mut seated,
-        );
+        // The game evens nothing out once the sites are chosen.
+        if !by_the_script {
+            equalize_start_quality(
+                rules,
+                &wm,
+                &major_regions,
+                &major_pool,
+                &fertility,
+                &mut seated,
+                &[],
+            );
+            let reachable: Vec<Pos> = major_regions.iter().flatten().copied().collect();
+            balance_territory(
+                rules,
+                &wm,
+                &reachable,
+                &major_regions,
+                &major_pool,
+                &mut seated,
+            );
+        }
         let mut starts: Vec<Pos> = seated.into_iter().map(|(_, start)| start).collect();
         // Seat order should not correlate with the order the regions were cut.
         for index in (1..starts.len()).rev() {
@@ -1849,6 +1865,7 @@ pub(super) fn place_starts_and_finish(
                 foreign_buffer: MINOR_MAJOR_BUFFER,
                 own_buffer: MINOR_MINOR_BUFFER,
             },
+            by_the_script.then_some(&mut *rng),
         );
         spawns.extend(minors.into_iter().map(|(_, start)| start));
     }

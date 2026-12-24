@@ -1942,8 +1942,8 @@ and should be checked before being treated as one.
 Civilization VI ships four `StartBias*` tables — 132 rows across
 `StartBiasTerrains`, `StartBiasFeatures`, `StartBiasRivers` and
 `StartBiasResources` — that decide *which* start a civilization is given. A
-lower `Tier` is a stronger pull. **CIVVIS applies none of it**: seat `i` simply
-takes `spawns[i]`, so which civilization lands on which start is an accident of
+lower `Tier` is a stronger pull. **CIVVIS applied none of it**: seat `i` simply
+took `spawns[i]`, so which civilization landed on which start was an accident of
 seat order.
 
 Five of the eight shipped civilizations have a bias, and it is most of what
@@ -1965,31 +1965,28 @@ tournament drafts, and a Scythia away from Horses is a different civilization.
 CPL allows duplicate civilizations, so drafting depends on each performing the
 way its bias implies.
 
-**Fixed.** The bias rows are carried in `data/civs.json`, mapped onto CIVVIS'
-own spelling — Hills are a tile flag rather than a terrain here, so Greece's four
-Hills rows become one `terrain_hills` requirement, and the floodplain variants
-take the names `features.json` uses. `start_bias_score` weighs a site by the
-biases it satisfies, each worth `6 - Tier`, across the tiles a city works rather
-than the centre alone, and `assign_starts_by_bias` permutes the major sites
-before any seat is handed one. Generation itself is untouched.
+**Fixed**, and since 2026-12-24 dealt as the script deals it. The rows are
+carried in `data/civs.json` for 34 civilizations and in `data/city_states.json`
+for Nan Madol, Rapa Nui and Nazca, one tier for each terrain and one for the
+features, the resources and the river. The deal is `src/mapgen/starts/bias.rs`:
 
-**2026-12-23: twenty more.** The table above predates most of the roster, and
-twenty civilizations with shipped rows still had none here: every coast bias
-(Australia, England, Indonesia, Japan, the Netherlands, Norway, Phoenicia,
-Portugal), every mountain one (America, the Inca, the Mapuche), four river ones
-(France, Germany, Hungary, the Khmer; the Netherlands has one too), and Canada's
-Tundra, Ethiopia's Hills, Mongolia's Horses, the Ottomans' Niter and Spain's
-Geothermal Fissures. A bias carries one tier for each kind of row, so the weaker
-rows of a kind are left out: Canada's Snow and the cold mountains of America and
-the Inca, all Tier 5.
+1. Every seat opens with the whole list of starts.
+2. Tier by tier, the seats with a row in that tier take turns in a shuffled
+   order. Each keeps only the starts that answer the row, if any does. So a
+   Tier 1 row is served before a Tier 2 row has a say.
+3. A seat left with one start owns it, and it comes off the other lists. When a
+   tier ends, each of its seats reserves the first start left on its list.
+4. After the last tier, everyone takes the first start left.
 
-Measured over ten seeds and the five biased civilizations, asking whether each
-civilization's own site beats the average of the other seven *for its bias*:
-
-| | better | worse |
+| Row | Where a major looks | A city-state |
 |---|---|---|
-| before | 34 | 16 |
-| after | **50** | **0** |
+| Resource | within 2 | within 1 |
+| Feature, terrain | within 3, the start with the most first | within 2, the same |
+| River | within 1, then within 3 if no start has one | within 1 |
+
+CIVVIS had weighed each start by the biases it met, `6 - Tier` for each, with one
+matching tile as good as ten and every kind looked for within 3, and gave the
+city-states no bias at all.
 
 ## Closed: the shipped world types are drawn by the shipped scripts
 
@@ -2239,6 +2236,17 @@ passes every test below, in this order. Where none does, it takes the best of
 those that got furthest. CIVVIS took bare Grassland and Plains by its own score
 and asked none of it. The code is `src/mapgen/starts/sites.rs`.
 
+**What "best" means** is `StartPositioner.GetPlotFertility`, which is compiled.
+455 recorded starts, each set against the plots within four of it that pass the
+same tests, say it is the ground of the site itself. The game takes a site on
+Hills 3.7 times as often as a bare one, on a river 3.1 times, beside a Mountain
+3.0 times, and in Woods or Rainforest 2.2 times. Grassland or Plains,
+Floodplains, the coast and the yields of the rings make no difference that can
+be measured. Knowing the four does not name the start: the recorded choice is
+spread as a draw by those odds would be, so CIVVIS draws. It no longer moves a
+start afterwards to even out the regions, which the game's Standard start
+positions do not do.
+
 | Test | Major | City-state |
 |---|---|---|
 | A luxury | within 2, unless the map holds more seats than its size is made for | none |
@@ -2255,9 +2263,19 @@ and asked none of it. The code is `src/mapgen/starts/sites.rs`.
 The water maps are Small Continents and Island Plates, and Fjords and Water
 World here, which the game does not have.
 
-| Major starts | Live |  CIVVIS before | CIVVIS now |
+| Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-@@TABLE@@
+| no fresh water and no coast | 0 of 982 | 8% | 0 of 432 |
+| 2 or more impassable neighbors | 0 | 4% | 0 |
+| no luxury within 2 | 2% | 31% | 0 |
+| on Hills | 55% | 21% | 46% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
+
+CIVVIS's six stock scripts at Small, 12 worlds each. Of those 432 starts, 431
+pass every test. The nearest rival Capital is 11 to 17 tiles away for four in
+five on Continents, with a median of 12; 71 recorded six-player games give 11
+to 18 and 13. 🟡 Why fewer stand on Hills than in the
+recorded games is not settled.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
