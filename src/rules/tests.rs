@@ -514,11 +514,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // removes them.
     // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
     // free University was a stand-in.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: six village rewards say they need a unit there (the shipped
+    // `RequiresUnit`), for villages that borders take.
     // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
     // of them new to the roster.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b3c327b7273e8fe7"
+        "fnv1a64:6ac95a4749f2ffa7"
     );
 }
 

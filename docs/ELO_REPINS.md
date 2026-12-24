@@ -3098,3 +3098,17 @@ The engine before this change measures **16,328 decisions /
 `0x03f0_3ee0_669d_e95d`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v86 (2026-12-24) — borders and fire take what stood on the tile
+
+A rules correction (`src/game/swallowed_sites.rs`). A Tribal Village or a
+Barbarian Outpost goes when a city's borders reach it, and pays the owner. A
+Lumber Mill, a village or an Outpost goes with the woods it stood on when they
+burn or are buried. The anchor's cities grow over the same map and lose mills to
+the same fires.
+
+The engine before this change measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The corrected engine measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
