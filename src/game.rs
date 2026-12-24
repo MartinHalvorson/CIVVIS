@@ -10667,6 +10667,13 @@ pub struct GameOptions {
     /// the native rival beelines the space branch and launches its first
     /// satellite knowing ~50 techs, the live Firaxis AI knowing ~59.
     pub ai_space_tech_floor: Option<u32>,
+    /// ⭐ How a [`Self::handicap_exempt`] seat gets a luxury from a handicapped
+    /// AI major: it asks only while one of its cities is short of Amenities,
+    /// this percentage of its trade turns finds the rival willing, and no
+    /// rival offers one unasked. `None` — the default, and every live game —
+    /// leaves the market open. A calibration knob for `gene_screen
+    /// --rival-luxury-sales`; see `rival_luxury_sales`.
+    pub ai_luxury_sale_pct: Option<u32>,
     /// ⭐ Every handicapped AI major leaves the Statue of Liberty alone: it is
     /// never a site the seat may build on ([`Game::wonder_left_to_others`]).
     /// `false` — the default, and every live game — changes nothing. A
@@ -10847,6 +10854,7 @@ impl GameOptions {
             ai_late_science_pct: None,
             ai_yield_curve: None,
             ai_space_tech_floor: None,
+            ai_luxury_sale_pct: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
             ai_contests_diplomacy: false,
@@ -12139,6 +12147,9 @@ pub struct Game {
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_space_tech_floor: Option<u32>,
+    /// `GameOptions::ai_luxury_sale_pct`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_luxury_sale_pct: Option<u32>,
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
@@ -12553,6 +12564,8 @@ struct GameSer {
     ai_yield_curve: Option<RivalYieldCurve>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_luxury_sale_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12873,6 +12886,7 @@ impl From<GameSer> for Game {
             ai_late_science_pct: s.ai_late_science_pct,
             ai_yield_curve: s.ai_yield_curve,
             ai_space_tech_floor: s.ai_space_tech_floor,
+            ai_luxury_sale_pct: s.ai_luxury_sale_pct,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
             ai_contests_diplomacy: s.ai_contests_diplomacy,
@@ -13189,6 +13203,7 @@ impl From<Game> for GameSer {
             ai_late_science_pct: g.ai_late_science_pct,
             ai_yield_curve: g.ai_yield_curve,
             ai_space_tech_floor: g.ai_space_tech_floor,
+            ai_luxury_sale_pct: g.ai_luxury_sale_pct,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
             ai_contests_diplomacy: g.ai_contests_diplomacy,
@@ -13573,6 +13588,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -13749,6 +13765,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -20119,6 +20136,7 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_luxury_sales;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 
