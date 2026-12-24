@@ -1422,7 +1422,13 @@
   /* The hundredths of a second ride on an attribute and are printed here, so
      the fraction can change with every painted frame without being a change
      of words the type fitter has to answer (`paintLiveClock`). */
-  .turn-live b[data-hundredths]::after { content: "." attr(data-hundredths); font-size: .78em; }
+  .live-fraction { position: relative; display: inline-block; font-size: .78em; }
+  /* The width of any fraction, for the figures are tabular. The one shown lies
+     over it in a box whose size and contents are nothing to the page outside,
+     so a new fraction lays out two digits and not the document. */
+  .live-fraction::before { content: ".00"; visibility: hidden; }
+  .live-fraction > span { position: absolute; inset: 0; contain: layout size style; }
+  .live-fraction > span::after { content: "." attr(data-hundredths); }
   .turn-era {
     min-width: 0; overflow: hidden; color: #e1e8e4;
     font-size: clamp(14px, 1vw, 15px); font-weight: 850; letter-spacing: -.01em;
