@@ -182,7 +182,11 @@ class TheScreensField(unittest.TestCase):
         self.assertRegex(game, r'pub fn default_difficulty\(\) -> String \{\s*"prince"\.to_string\(\)')
         screen = (ROOT / "src" / "bin" / "gene_screen.rs").read_text()
         self.assertIn('const SCREEN_BARBARIAN_DIFFICULTY: &str = "deity";', screen)
-        self.assertIn('text(&args, "--difficulty").unwrap_or_else(civvis::game::default_difficulty)', screen)
+        options = (ROOT / "src" / "bin" / "gene_screen" / "options.rs").read_text()
+        self.assertIn("difficulty: civvis::game::default_difficulty(),", options)
+        self.assertRegex(
+            options,
+            r'text\(args, "--difficulty"\)\s*\.unwrap_or_else\(civvis::game::default_difficulty\)')
 
     def test_the_continuous_batch_passes_no_field_flags(self):
         source = (ROOT / "tools" / "continuous_batch_scheduler.py").read_text()

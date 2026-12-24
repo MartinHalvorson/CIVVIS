@@ -20,6 +20,7 @@
 //! did not change is worthwhile even with exactly one viewer. `pace` and
 //! `paused` are kept here because `/state` is expected to carry them back.
 
+use super::http::request_path;
 use super::*;
 use std::cell::{Cell, RefCell};
 
@@ -313,66 +314,37 @@ fn deliver_browser_tiles(
     marked: Option<crate::obs::FrameTileMarks>,
 ) {
     TILES_DELIVERED.with(|count| count.set(count.get() + 1));
-    // Fast path for the browser `/state` observation: `obs_impl` already
-    // marked every tile and returned the prior `held` marks by move, so we
-    // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
-    // without cloning a single `Vec<u64>`.
-    if let Some(mut marked) = marked {
-        for (key, text) in marked.take_parts() {
-            write_out(key, text);
-        }
-        let Some(Value::Object(map)) = state.get_mut("map") else {
-            return;
-        };
-        let Some(text) = marked.take_text() else {
-            return;
-        };
-        map.remove("tiles");
-        map.insert(text.key().to_string(), Value::Null);
-        if text.key() == "tiles_changed" {
-            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
-            if let Some(added) = marked.take_added() {
-                // The page puts its own tiles round the new ones, then writes
-                // in every tile that came. It checks that it holds as many as
-                // this says.
-                let known = marked.take_held().map_or(0, |held| held.len());
-                map.insert("tiles_known".to_string(), json!(known));
-                map.insert("tiles_added".to_string(), json!(added));
-            }
-        }
-        WHOLE_MAP.with(|held| held.set(Some(text)));
-        BROWSER_TILE_PLACES.set(std::mem::take(&mut marked.places));
-        BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
-        return;
-    }
-
-    // Lift the array out only while considering a patch. A full response keeps
-    // the original values in place; the cache itself is just one u64 per tile.
-    let Some(tiles) = crate::server::FrameTiles::take(state, None) else {
+    // `obs_impl` marked every tile and returned the prior `held` marks by
+    // move, so `marked.marks` moves into `BROWSER_TILE_MARKS` without cloning
+    // a single `Vec<u64>`.
+    let Some(mut marked) = marked else {
         return;
     };
+    for (key, text) in marked.take_parts() {
+        write_out(key, text);
+    }
     let Some(Value::Object(map)) = state.get_mut("map") else {
         return;
     };
-    let marks = tiles.marks();
-    let prior = BROWSER_TILE_MARKS.with(|cached| {
-        cached
-            .borrow_mut()
-            .take()
-            .filter(|(held, prior)| {
-                held.seed == frame.seed && Some(*held) == have && prior.len() == marks.len()
-            })
-            .map(|(_, prior)| prior)
-    });
-
-    if let Some(prior) = prior {
-        let changed = tiles.changed(&prior, &marks);
+    let Some(text) = marked.take_text() else {
+        return;
+    };
+    map.remove("tiles");
+    map.insert(text.key().to_string(), Value::Null);
+    if text.key() == "tiles_changed" {
         map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
-        map.insert("tiles_changed".to_string(), Value::Array(changed));
-    } else {
-        map.insert("tiles".to_string(), tiles.into_array());
+        if let Some(added) = marked.take_added() {
+            // The page puts its own tiles round the new ones, then writes in
+            // every tile that came. It checks that it holds as many as this
+            // says.
+            let known = marked.take_held().map_or(0, |held| held.len());
+            map.insert("tiles_known".to_string(), json!(known));
+            map.insert("tiles_added".to_string(), json!(added));
+        }
     }
-    BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marks)));
+    WHOLE_MAP.with(|held| held.set(Some(text)));
+    BROWSER_TILE_PLACES.set(std::mem::take(&mut marked.places));
+    BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
 }
 
 /// Answer one request, exactly as the socket handler's `match` arm would.

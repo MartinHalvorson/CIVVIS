@@ -17,6 +17,7 @@ import civ6_city_banner_art as art
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "web/assets/app.js"
 SERVER = REPO / "src/server.rs"
+FILES = REPO / "src/server/files.rs"
 
 
 def png_rgba(path: Path) -> tuple[int, int, bytes]:
@@ -71,7 +72,7 @@ class CityBannerWallArt(unittest.TestCase):
         self.assertIn("drawCiv6CityBannerWallShields(cx", app)
         self.assertIn("(c.wall_max || 0) > 0", app)
         self.assertIn('include_bytes!("../web/assets/civ6-city-banner-shields.png")', server)
-        self.assertIn('("GET", "/assets/civ6-city-banner-shields.png")', server)
+        self.assertIn('"/assets/civ6-city-banner-shields.png"', FILES.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

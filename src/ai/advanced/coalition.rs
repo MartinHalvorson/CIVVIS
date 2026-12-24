@@ -250,7 +250,6 @@ impl AdvancedAi {
                 (!self.coalition_before_war_2 || *kind == "military")
                     && !kind_taken(pid, kind)
                     && !kind_taken(partner, kind)
-                    && (*kind != "research" || g.can_ally_in_research(pid, partner))
             })
         };
         let grievance = |holder: usize, against: usize| {
