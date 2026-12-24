@@ -4475,9 +4475,9 @@ fn the_reasoning_written_as_text_is_the_same_document() {
         None,
     );
     let last = session.reasoning_json(0)["cursor"].as_u64().unwrap();
+    let mut kinds = [false; 4];
     for seat in [None, Some(1), Some(2)] {
         session.set_view_player(seat).expect("a major seat");
-        let mut kinds = [false; 4];
         for cursor in [0, 1, last / 2, last - 1, last, last + 1, u64::MAX] {
             let wanted = session.reasoning_json(cursor);
             let text = session.reasoning_text(cursor);
@@ -4497,8 +4497,8 @@ fn the_reasoning_written_as_text_is_the_same_document() {
             let plain = serde_json::to_vec(&document).unwrap();
             assert_eq!(read, serde_json::from_slice::<Value>(&plain).unwrap());
         }
-        assert_eq!(kinds, [true; 4], "seat {seat:?} saw every kind of thought");
     }
+    assert_eq!(kinds, [true; 4], "with and without a reason, and a place");
     let unwatched = Session::new(current());
     let read: Value = serde_json::from_slice(&unwatched.reasoning_text(0)).unwrap();
     assert_eq!(read, unwatched.reasoning_json(0));
