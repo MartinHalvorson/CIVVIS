@@ -115,7 +115,7 @@ fn quests_of_kind<'a>(
         .filter(|(minor, _)| {
             g.players
                 .get(**minor)
-                .is_some_and(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .is_some_and(|state| state.alive && state.is_city_state())
         })
         .map(|(minor, quest)| (*minor, quest))
         .collect()
