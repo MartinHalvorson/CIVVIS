@@ -3298,7 +3298,9 @@ fn fascism_endures_war_worse_than_every_other_government() {
 fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     // THRESHOLD_SHIFT_PER_CITY 1, _PER_PAST_DARK_AGE -5,
     // _PER_PAST_GOLDEN_AGE +5.
-    let t = Game::normal_age_threshold;
+    let t = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
+    };
     assert_eq!(t(1, 1, 0, 0), 15);
     // Each extra city past the first raises it by one.
     assert_eq!(t(1, 4, 0, 0), 18);

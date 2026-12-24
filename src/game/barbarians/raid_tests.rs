@@ -186,3 +186,23 @@ fn a_save_keeps_the_raid_and_the_boldness() {
         game.barbarian_raid_objective(home)
     );
 }
+
+#[test]
+fn news_during_a_raid_waits_until_the_raid_is_over() {
+    let (mut game, home, target) = raided_board();
+    let barbarian = game.barb_pid.unwrap();
+    let kind = game.barbarian_recon_unit(game.barbarian_camp_tribe(home));
+    let scout = game
+        .spawn_barbarian_camp_recon(&kind, barbarian, home)
+        .expect("a Scout beside its camp");
+    game.barb_scout_homes.insert(scout, home);
+    let elsewhere = (target.0 + 1, target.1);
+    game.barb_scout_targets.insert(scout, elsewhere);
+    game.open_barbarian_raid(home);
+    game.barbarian_scout_phase(barbarian);
+    assert_eq!(game.barb_camp_targets.get(&home), Some(&target));
+    assert_eq!(game.barb_scout_targets.get(&scout), Some(&elsewhere));
+    game.end_barbarian_raid(home);
+    game.barbarian_scout_phase(barbarian);
+    assert_eq!(game.barb_camp_targets.get(&home), Some(&elsewhere));
+}

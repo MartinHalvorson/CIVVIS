@@ -1147,3 +1147,73 @@ With Religion closed the founder joins the others. With only Science and Culture
 to win by, three a side, Science from the first turn won 14 of 20 and the old
 rule 8 of 16. A person on the team is never counted on to found. Teams of four
 were not played.
+
+### A later start is won in the World Congress (2026-12-24)
+
+The opening rule passed over games that start after the Classical era too. The
+World Congress opens once the world reaches the Medieval era, so in those games
+it is open from the beginning, long before another victory can be built. The
+default genome, each seat's plan drawn at random, every victory open, Prince
+unless it says otherwise (wins of games). At a Classical start the old rule was
+Culture with six players and Religion with four or fewer:
+
+| Start era | Players | No plan, Science at 120 (the old rule) | Culture | Science | Religion | Diplomacy |
+|---|---:|---:|---:|---:|---:|---:|
+| Classical | 6 | | 28 of 117 | 8 of 118 | 16 of 133 | **43 of 128** |
+| Medieval | 6 | 8 of 141 | 21 of 164 | 10 of 144 | 11 of 141 | **70 of 130** |
+| Industrial | 6 | 17 of 153 | 9 of 140 | 8 of 138 | 4 of 159 | **82 of 130** |
+| Atomic | 6 | 13 of 135 | 5 of 155 | 8 of 130 | 1 of 146 | **93 of 154** |
+| Renaissance, Immortal | 6 | 10 of 103 | 27 of 144 | 18 of 122 | 18 of 132 | **27 of 99** |
+| Classical | 4 | | 46 of 179 | | 24 of 147 | **50 of 154** |
+| Medieval | 4 | | 27 of 166 | | 19 of 153 | **74 of 161** |
+| Renaissance | 4 | 10 of 105 | 21 of 120 | 11 of 124 | 18 of 117 | **90 of 134** |
+| Medieval | 3 | | 18 of 124 | | 56 of 136 | **46 of 100** |
+| Renaissance | 3 | | 25 of 124 | | 33 of 112 | **62 of 124** |
+| Classical | 2 | | 32 of 123 | | **113 of 144** | 55 of 133 |
+| Medieval | 2 | 51 of 120 | 40 of 109 | 23 of 126 | **107 of 126** | 79 of 119 |
+| Renaissance | 2 | | 29 of 129 | | **92 of 137** | 79 of 134 |
+| Industrial | 2 | | 40 of 130 | | 73 of 144 | **87 of 126** |
+| Modern | 2 | 49 of 125 | 60 of 135 | 39 of 116 | 60 of 111 | **92 of 113** |
+
+Bold is the rule now. A single seat on Diplomacy at a six-player table won 151
+of 157 games from a Medieval, Industrial or Atomic start, since nobody else
+contested it. Where two played for it one of them won 66 of 73, and where
+three did 23 of 29.
+
+With Diplomacy closed, Culture leads from a Medieval start with six players (49
+of 192, the old rule 17 of 178). From the Renaissance on the plans are level or
+the old rule is ahead, and it stays. In duels Religion leads at every start.
+
+Teams, against a team on another plan, three a side from a Medieval and a Modern
+start and two a side from a Renaissance one:
+
+| Plan of the whole team | 3 v 3, Medieval | 3 v 3, Modern | 2 v 2, Renaissance |
+|---|---:|---:|---:|
+| No plan, Science at 120 (the old rule) | 16 of 51 | 22 of 55 | 16 of 60 |
+| One founder and the others, as from an Ancient start | **37 of 47** | 14 of 41 | 42 of 61 |
+| Diplomacy | 33 of 44 | **50 of 51** | **58 of 67** |
+
+From a Medieval start the founder's team beat the Diplomatic one 8 to 3, so
+teams change plans from the Renaissance.
+
+### A banked victory is followed by another (2026-12-24)
+
+A lobby can require two to six kinds of victory from one civilization. A seat
+that finished the one it was playing for went on playing for it. It now goes on
+to Diplomacy, then Culture, Science and Score, whichever is open and not banked.
+
+Six players at Prince, two victories required, the change drawn per seat (wins
+of games):
+
+| Lobby | Stays on the banked one (the old rule) | Diplomacy next | Science next |
+|---|---:|---:|---:|
+| Every victory open | 61 of 646 | **157 of 674** | 56 of 324 |
+| Diplomacy closed | 20 of 269 | **54 of 229** | 46 of 222 |
+
+With Diplomacy closed the two orders differ only in which of Science and Culture
+follows a banked Score or Religion, and the default player opens on Culture, so
+both send it to Science.
+
+On 24 games of the site's own table (`clock_export --field site
+--required-victories 2`) the winner finished on turn 210 on average, against 231
+before, and none ran to the turn limit, against four.

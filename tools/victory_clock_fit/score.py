@@ -22,6 +22,7 @@ games are read by that table too (`by_record`), each group's entry has what it s
 what the build took off it as `replaced`, and two more groups are scored: `other_tables_already`,
 the other tables both were published at, and `tables_added`, the ones only this one is.
 """
+import copy
 import json
 import os
 import sys
@@ -129,7 +130,67 @@ def measure(corpus, clocks, samples=None, detail=None):
     return out
 
 
-def intervals(corpus, before, after, samples, draws=2000, seed=7):
+# `finite_clock` in victory_portfolio.rs: a turn limit from here up is no limit at all.
+NO_LIMIT = 100_000
+
+
+def held(corpus, clocks, near=0.0):
+    """`clocks` as the standings show them (`last_turn::hold`): no road's past the game's last
+    turn, and the Score road's on the last turn for the top score of the table, met or not,
+    and for nobody else. A game with no turn limit keeps every clock as it was read.
+
+    `near` is the rule the standings do not have, for the study that says why: a road read
+    as finishing inside the limit, within that share of the turns left to it, is read as
+    the limit as well."""
+    s = corpus.sample
+    limited = (s["limit"] > 0) & (s["limit"] < NO_LIMIT)
+    last = (s["limit"] - s["turn"]).astype(float)
+    reach = np.where(clocks >= (1.0 - near) * last[:, None], last[:, None], clocks)
+    out = np.where(limited[:, None], np.where(np.isfinite(clocks), reach, clocks), clocks)
+    score = ROAD["score"]
+    crowned = corpus.crowned & corpus.enabled[:, score]
+    out[:, score] = np.where(limited, np.where(crowned, last, np.nan), clocks[:, score])
+    return out
+
+
+def dated(corpus):
+    """The same games, each ended on the turn the standings date it. A game its turn limit
+    ended is exported on the wrap past the limit (`Game::turn`, a turn nobody plays) and
+    reported on the limit itself (`Game::reported_turn`): read by the export, a clock that
+    names the limit is a turn short of an end it called exactly."""
+    out = copy.copy(corpus)
+    out.sample = dict(corpus.sample, end=np.minimum(corpus.sample["end"], corpus.sample["limit"]))
+    return out
+
+
+def past_the_last_turn(corpus, clocks, samples=None):
+    """The share of the road clocks of living seats that read past the game's last turn."""
+    s = corpus.sample
+    rows = s["alive"] & (s["turn"] < s["end"])
+    if samples is not None:
+        rows = rows & samples
+    roads = [ROAD[road] for road in ROADS if road != "score"]
+    read = clocks[rows][:, roads]
+    last = (s["limit"] - s["turn"]).astype(float)[rows]
+    priced = np.isfinite(read)
+    return float((read > last[:, None])[priced].mean()) if priced.any() else 0.0
+
+
+# An interval's ends are estimates too. Drawn 2,000 times, the low end of what a fit took off
+# the 22 mirrored Prince games moved between -0.35 and +0.51 of a turn with the seed of the
+# draw alone, and a table lent on the sign of that end was lent or not by the order its games
+# were replayed in. So a group of few games is drawn more often: DRAWN picks of a game in
+# all, which reads that end to about 0.03 of a turn, and never fewer than FEWEST_DRAWS draws.
+FEWEST_DRAWS = 2000
+DRAWN = 4_000_000
+
+
+def draws_for(games):
+    """The draws an interval over so many games is made with."""
+    return max(FEWEST_DRAWS, DRAWN // max(games, 1))
+
+
+def intervals(corpus, before, after, samples, draws=None, seed=7):
     """95% intervals for the two headline means, before and after, and for what the fit took
     off each: the held-out games drawn again with replacement, whole games at a time, since
     the readings of one game are not independent of each other."""
@@ -143,12 +204,21 @@ def intervals(corpus, before, after, samples, draws=2000, seed=7):
         for name, (game, miss) in detail.items():
             totals[name, arm] = (np.bincount(slot[game], weights=miss, minlength=len(games)),
                                  np.bincount(slot[game], minlength=len(games)).astype(float))
+    if draws is None:
+        draws = draws_for(len(games))
     rng = np.random.default_rng(seed)
-    picks = rng.integers(0, len(games), size=(draws, len(games)))
+    names = (("winner", "winner_mean"), ("soonest", "soonest_mean"))
+    drawn = {(name, arm): [] for name, _ in names for arm in ("before", "after")}
+    # A few thousand draws at a time: the picks of every draw at once would not fit.
+    step = max(1, FEWEST_DRAWS * 1000 // max(len(games), 1))
+    for start in range(0, draws, step):
+        picks = rng.integers(0, len(games), size=(min(step, draws - start), len(games)))
+        for key, (total, count) in totals.items():
+            if key in drawn:
+                drawn[key].append(total[picks].sum(1) / count[picks].sum(1))
     out = {}
-    for name, key in (("winner", "winner_mean"), ("soonest", "soonest_mean")):
-        mean = {arm: totals[name, arm][0][picks].sum(1) / totals[name, arm][1][picks].sum(1)
-                for arm in ("before", "after")}
+    for name, key in names:
+        mean = {arm: np.concatenate(drawn[name, arm]) for arm in ("before", "after")}
         mean["gain"] = mean["before"] - mean["after"]
         out[key] = {arm: [float(v) for v in np.percentile(values, [2.5, 97.5])]
                     for arm, values in mean.items()}

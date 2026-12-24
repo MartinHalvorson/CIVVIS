@@ -433,12 +433,54 @@ fn a_duel_keeps_a_prophet_that_arrives_after_the_exhaustion_report() {
 }
 
 #[test]
-fn a_team_of_one_and_an_advanced_start_open_as_before() {
+fn a_team_of_one_opens_like_a_seat_without_one() {
     let mut g = opening(4);
     g.players[0].team = Some(5);
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    g.world_era = 2;
-    assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn a_later_start_opens_on_diplomacy_once_its_congress_is_near() {
+    use VictoryTarget::{Culture, Diplomacy, Religion};
+    for (players, first_era, before) in [
+        (2, INDUSTRIAL, Religion),
+        (3, MEDIEVAL, Religion),
+        (4, CLASSICAL, Religion),
+        (6, CLASSICAL, Culture),
+    ] {
+        for rung in ["prince", "deity"] {
+            let mut g = opening(players);
+            g.difficulty = rung.to_string();
+            for era in 0..=7 {
+                g.world_era = era;
+                let expected = if era >= first_era || (players >= 4 && rung == "deity") {
+                    Diplomacy
+                } else {
+                    before
+                };
+                assert_eq!(
+                    choice(&g),
+                    Some(expected),
+                    "{players} players, era {era}, {rung}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_later_start_without_diplomacy_keeps_the_ordinary_order_while_it_pays() {
+    let mut duel = opening(2);
+    duel.victory_conditions.diplomatic = false;
+    let mut table = opening(6);
+    table.victory_conditions.diplomatic = false;
+    for era in 0..=7 {
+        duel.world_era = era;
+        table.world_era = era;
+        assert_eq!(choice(&duel), Some(VictoryTarget::Religion), "era {era}");
+        let expected = (era <= MEDIEVAL).then_some(VictoryTarget::Culture);
+        assert_eq!(choice(&table), expected, "era {era}");
+    }
 }
 
 #[test]
@@ -502,6 +544,28 @@ fn one_member_of_a_team_founds_and_the_others_build_for_another_victory() {
 }
 
 #[test]
+fn a_team_in_a_later_start_plays_for_diplomacy_together() {
+    for (players, sides, rest) in [
+        (6, 2, VictoryTarget::Science),
+        (4, 2, VictoryTarget::Culture),
+    ] {
+        let mut g = teams(players, sides);
+        g.world_era = MEDIEVAL;
+        assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Religion));
+        assert_eq!(choice_of(&g, sides), Some(rest));
+        for era in MEDIEVAL + 1..=7 {
+            g.world_era = era;
+            g.victory_conditions.diplomatic = true;
+            assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Diplomacy));
+            assert_eq!(choice_of(&g, sides), Some(VictoryTarget::Diplomacy));
+            g.victory_conditions.diplomatic = false;
+            assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Religion));
+            assert_eq!(choice_of(&g, sides), Some(rest));
+        }
+    }
+}
+
+#[test]
 fn a_teams_founder_is_neither_a_person_nor_kongo() {
     let mut g = teams(6, 2);
     g.human_seats.insert(0);
@@ -538,4 +602,63 @@ fn a_teams_founder_stays_in_a_contested_race_and_leaves_a_lost_one() {
     g.turn += 1;
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+}
+
+fn banks(g: &mut Game, pid: usize, lane: VictoryTarget) {
+    g.victories_won
+        .entry(pid)
+        .or_default()
+        .insert(lane.as_str().to_string());
+}
+
+#[test]
+fn a_banked_victory_moves_the_seat_on_to_the_next_open_one() {
+    use VictoryTarget::{Culture, Diplomacy, Science, Score};
+    let mut g = opening(6);
+    g.victory_conditions.score = true;
+    g.required_victory_types = 4;
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(Culture));
+    // Long after the opening, and a rival's bank is not ours.
+    g.turn = 160;
+    banks(&mut g, 1, Culture);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(Culture));
+    for (done, next) in [(Culture, Diplomacy), (Diplomacy, Science), (Science, Score)] {
+        banks(&mut g, 0, done);
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(next));
+    }
+}
+
+#[test]
+fn an_assigned_seat_moves_on_only_when_the_game_takes_several_victories() {
+    let mut g = opening(6);
+    lobby(&mut g, "science,culture,domination");
+    g.turn = 160;
+    banks(&mut g, 0, VictoryTarget::Science);
+    let mut ai = adaptive();
+    ai.retarget(VictoryTarget::Science);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+    g.required_victory_types = 2;
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+    // Nothing else is open: stay.
+    banks(&mut g, 0, VictoryTarget::Culture);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+}
+
+#[test]
+fn a_teammates_bank_counts_as_ours() {
+    let mut g = teams(4, 2);
+    g.required_victory_types = 2;
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 2);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+    banks(&mut g, 0, VictoryTarget::Culture);
+    ai.choose_early_victory(&g, 2);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
 }

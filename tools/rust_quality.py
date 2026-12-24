@@ -351,6 +351,39 @@ def clippy(
     return diagnostics, raw if result.returncode else ""
 
 
+def layout_advice(repo: Path, trunk: str = "origin/main") -> str:
+    """What this check will say about layout, for the machine a change is
+    written on, and the command that puts it right; empty when it has nothing
+    to say or cannot tell.
+
+    ★ LAYOUT IS THE HALF OF THIS CHECK THAT COMPILES NOTHING, and it was found
+    out on a runner all the same: 17 of the 45 pull-request runs that failed
+    here in the 24 hours to 2026-12-24 12:40Z had it wrong. Asked on the
+    author's machine about those 17 commits, this names the same files each
+    time, in 0.2 to 1.9 s. 14 of the 17 were pushes to a draft, so the
+    pre-push hook says it (`tools/civvis_push_guard.py`, a note) as well as
+    `ship`, which refuses.
+
+    A machine with no `rustfmt` that runs is told nothing: rustup leaves a
+    stand-in for a component that is not installed, so it is asked its version
+    first.
+    """
+    try:
+        if run(repo, ["rustfmt", "--version"]).returncode:
+            return ""
+        base = merge_base(repo, trunk, "HEAD")
+        failures, _ = rustfmt(repo, changed_rust_files(repo, base, "HEAD"),
+                              changed_line_ranges(repo, base, "HEAD"))
+    except (OSError, RuntimeError):
+        return ""
+    if not failures:
+        return ""
+    names = " ".join(failure.split(":\n", 1)[0] for failure in failures)
+    shown = "\n".join("\n".join(failures).splitlines()[:40])
+    return (f"rust-quality will refuse the layout of lines this task changed; run "
+            f"`rustfmt --edition 2021 {names}` and commit:\n{shown}")
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())

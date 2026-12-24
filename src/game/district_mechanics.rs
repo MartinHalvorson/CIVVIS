@@ -2018,6 +2018,8 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
 
     for _ in 0..40 {
         game.turn += 1;
+        // The camp's new Scout has nothing to report in this test.
+        game.barb_scout_homes.clear();
         game.barbarian_phase();
         if !game.barb_alerted_until.contains_key(&home) {
             break;

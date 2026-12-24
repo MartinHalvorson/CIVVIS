@@ -2758,7 +2758,7 @@ fn a_unit_stays_on_the_menu_until_its_upgrade_can_be_paid_for() {
 fn a_promotion_the_host_refused_is_never_asked_for_again() {
     let (mut game, center, _ring) = controlled_game(31_435);
     let warrior = game.spawn_unit("warrior", 0, center);
-    game.award_xp(warrior, 20.0);
+    game.gain_xp(warrior, 20);
     let offers = game.available_promotions(warrior);
     assert!(
         offers.len() >= 2,
@@ -2815,7 +2815,7 @@ fn hybrid_units_offer_both_attacks_and_can_capture_cities() {
     game.players[0].civics.insert(crate::name!("nationalism"));
     let second_robot = game.spawn_unit("giant_death_robot", 0, ring[1]);
     assert_eq!(game.can_combine_units(0, robot, second_robot), None);
-    game.award_xp(robot, 20.0);
+    game.gain_xp(robot, 20);
     assert_eq!(game.units[&robot].xp, 0);
     assert!(game.available_promotions(robot).is_empty());
     let legal = game.legal_actions(0);
@@ -3613,19 +3613,21 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         },
     )
     .unwrap();
+    // 20 / 25 + 2 rounds up to 3, and Nubia's half more makes 4.5.
     assert_eq!(g.units[&archer].xp, 5);
-    assert_eq!(g.units[&defender].xp, 2);
-    assert_eq!(g.modified_xp(defender, 2.49), 2);
+    // 25 / 20 + 1 rounds up to 3.
+    assert_eq!(g.units[&defender].xp, 3);
+    assert_eq!(g.modified_xp(defender, 2.0), 2);
     assert_eq!(
-        g.modified_xp(defender, 2.50),
+        g.modified_xp(defender, 2.01),
         3,
-        "half an XP rounds upward, while smaller fractions do not"
+        "any fraction of an XP rounds upward"
     );
 
     g.players[0].government = Some("oligarchy".to_string());
     assert_eq!(
         g.modified_xp(archer, 3.0),
-        5,
+        6,
         "Nubia's 50% and Oligarchy's 20% XP modifiers stack"
     );
 
@@ -4845,7 +4847,7 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
 }
 
 #[test]
-fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
+fn harbors_and_city_centers_remove_the_shore_penalty_and_a_city_opens_its_cliffs() {
     let (mut g, land, ring) = controlled_game(3202);
     let coast = ring[0];
     g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
@@ -4858,33 +4860,44 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
         "an ordinary cliff blocks embarkation"
     );
     g.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
-    // A working Harbor opens its cliff edge on entry, and removes the
-    // disembarkation surcharge when leaving the Harbor onto land (embarking
-    // from open land into a water Harbor still pays the +2 embark surcharge).
+    // A working Harbor removes the disembarkation surcharge when leaving it onto
+    // land (embarking from open land into it still pays the +2). It opens no cliff.
     assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
     assert!(
-        g.can_move(warrior, coast),
-        "a working Harbor opens its cliff edge"
+        !g.can_move(warrior, coast),
+        "a Harbor at the foot of a cliff does not open it"
     );
+    g.map.set_cliff_edge(land, coast, false);
+    assert!(g.can_move(warrior, coast), "without the cliff it is open");
     let disembarking = g.spawn_unit("warrior", 0, coast);
     assert_eq!(g.unit_step_cost(disembarking, coast, land), 1.0);
     g.map.tiles.get_mut(&coast).unwrap().pillaged = true;
-    assert_eq!(g.unit_step_cost(disembarking, coast, land), 3.0);
-    assert!(
-        !g.can_move(warrior, coast),
-        "a pillaged Harbor loses both benefits"
+    assert_eq!(
+        g.unit_step_cost(disembarking, coast, land),
+        3.0,
+        "a pillaged Harbor loses the benefit"
     );
     g.remove_unit(disembarking);
 
-    g.map.set_cliff_edge(land, coast, false);
     g.map.tiles.get_mut(&coast).unwrap().district = None;
     g.map.tiles.get_mut(&coast).unwrap().pillaged = false;
+    g.map.set_cliff_edge(land, coast, true);
+    assert!(!g.can_move(warrior, coast), "the cliff is back");
     let city = g.found_city_for(0, land, None);
     assert_eq!(g.city_at(land), Some(city));
     assert_eq!(
         g.unit_step_cost(warrior, land, coast),
         1.0,
         "a coastal City Center also removes the transition surcharge"
+    );
+    assert!(
+        g.can_move(warrior, coast),
+        "a City Center opens the cliffs it stands on"
+    );
+    let galley = g.spawn_unit("galley", 0, land);
+    assert!(
+        g.can_move(galley, coast),
+        "and a ship built there can leave it"
     );
 }
 

@@ -6,7 +6,7 @@
 //! `first_historic_moment`, the district and wonder thresholds) and the
 //! era score they award; dedications (`available_dedications`,
 //! `projected_dedication_score`, `dedication_active`,
-//! `do_choose_dedication`); and `golden_age_threshold`.
+//! `do_choose_dedication`); and `age_thresholds`.
 //!
 //! The notes that award moments as things happen: a unit or formation
 //! created (`note_unit_created_moments`, `note_formation_moment`), a
@@ -462,13 +462,47 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn golden_age_threshold(
+    /// Era Score that ends `era` in a Normal Age, and the score that ends it in
+    /// a Golden one, fixed when the era opens. `cities` counts the first city
+    /// too, so a new game asks for one.
+    ///
+    /// The shipped bases are 14 and 28 (`DARK_AGE_SCORE_BASE_THRESHOLD`,
+    /// `GOLDEN_AGE_SCORE_BASE_THRESHOLD`). An Online game asks 10 and 21, three
+    /// quarters of them, and leaves the shifts whole: `EraScoreThresholdShift`
+    /// -3 in the Ancient era, `THRESHOLD_SHIFT_PER_CITY` 1, `_PER_PAST_DARK_AGE`
+    /// -5 and `_PER_PAST_GOLDEN_AGE` 5. All 2,024 era changes of 312 live games
+    /// fit (docs/FIDELITY.md, "What an age asks"); no log is of another speed,
+    /// so those keep the shipped bases.
+    ///
+    /// The past ages make ages self-correcting: a civilization that has
+    /// struggled finds Normal easier to reach next time, one that has prospered
+    /// finds it harder. `_PER_ANARCHY`, `_PER_INCOMPLETE_ERA_TECH`/`_CIVIC`,
+    /// `_PER_INCOMPLETE_OLD_TECH`/`_CIVIC` and `_PER_MISSING_AMENITY` all ship
+    /// as 0, so there is nothing to model for them.
+    pub(super) fn age_thresholds(
+        speed: GameSpeed,
         era: usize,
         cities: i64,
         past_dark: i64,
         past_golden: i64,
-    ) -> i64 {
-        28 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
+    ) -> (i64, i64) {
+        let (normal, golden) = if speed == GameSpeed::Online {
+            (10, 21)
+        } else {
+            (14, 28)
+        };
+        let ancient = if era == 0 { -3 } else { 0 };
+        let shift = ancient + cities - 5 * past_dark + 5 * past_golden;
+        (normal + shift, golden + shift)
+    }
+
+    /// Ask every player of a new game for the opening era's score.
+    pub(super) fn open_age_thresholds(&mut self) {
+        let (normal, golden) = Self::age_thresholds(self.game_speed, self.world_era, 1, 0, 0);
+        for pid in 0..self.players.len() {
+            self.players[pid].normal_age_threshold = normal;
+            self.players[pid].golden_age_threshold = golden;
+        }
     }
 
     /// The era a wonder belongs to: the era of its unlocking node.

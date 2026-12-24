@@ -971,10 +971,15 @@ pub struct CityKeepsakes {
     /// provides, and how many tiles farther those reach.
     pub entertainment_amenities: i16,
     pub entertainment_reach: i16,
+    /// Copies of a luxury no map holds, which a Great Merchant left here.
+    pub jeans: i16,
+    pub perfume: i16,
+    pub cosmetics: i16,
+    pub toys: i16,
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 9] {
+    fn fields(&self) -> [i16; 13] {
         [
             self.housing,
             self.amenities,
@@ -985,7 +990,24 @@ impl CityKeepsakes {
             self.industry_reach,
             self.entertainment_amenities,
             self.entertainment_reach,
+            self.jeans,
+            self.perfume,
+            self.cosmetics,
+            self.toys,
         ]
+    }
+
+    /// The luxuries kept here, with the copies of each.
+    pub fn luxuries(&self) -> impl Iterator<Item = (Name, i32)> {
+        [
+            (crate::name!("jeans"), self.jeans),
+            (crate::name!("perfume"), self.perfume),
+            (crate::name!("cosmetics"), self.cosmetics),
+            (crate::name!("toys"), self.toys),
+        ]
+        .into_iter()
+        .filter(|(_, copies)| *copies > 0)
+        .map(|(luxury, copies)| (luxury, i32::from(copies)))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1002,6 +1024,10 @@ impl CityKeepsakes {
         self.industry_reach += other.industry_reach;
         self.entertainment_amenities += other.entertainment_amenities;
         self.entertainment_reach += other.entertainment_reach;
+        self.jeans += other.jeans;
+        self.perfume += other.perfume;
+        self.cosmetics += other.cosmetics;
+        self.toys += other.toys;
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.
@@ -1268,6 +1294,25 @@ pub struct GovEffects {
     pub government_building_yields: Yields,
 }
 
+impl GovEffects {
+    /// Add what the card of a government left behind still pays. Combat
+    /// Strength is not here: which units it reaches depends on the government,
+    /// so `game/government_legacies.rs` adds it unit by unit.
+    pub(crate) fn add_legacy(&mut self, card: &GovEffects) {
+        self.governor_gold_pct += card.governor_gold_pct;
+        self.governor_faith_per_pop += card.governor_faith_per_pop;
+        self.governor_production_per_pop += card.governor_production_per_pop;
+        self.war_weariness_reduction_pct += card.war_weariness_reduction_pct;
+        self.wall_level_housing += card.wall_level_housing;
+        self.walled_city_diplomatic_favor += card.walled_city_diplomatic_favor;
+        self.allied_suzerain_trade_food += card.allied_suzerain_trade_food;
+        self.allied_suzerain_trade_production += card.allied_suzerain_trade_production;
+        self.religious_strength += card.religious_strength;
+        self.government_building_yields
+            .add(card.government_building_yields);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PolicySlots {
@@ -1464,6 +1509,14 @@ pub struct PolicySpec {
     /// [`ERA_NAMES`]. Ignored for ordinary cards.
     #[serde(default)]
     pub eras: Option<(usize, usize)>,
+    /// `Governments.PolicyToUnlock`, read from the card: the government that
+    /// leaves it behind. The Plaza building of that government's tier earns
+    /// it, and it cannot sit beside the government itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_of: Option<Name>,
+    /// What the card keeps of its government's own bonuses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_effects: Option<Box<GovEffects>>,
 }
 
 impl PolicySpec {
@@ -2884,6 +2937,9 @@ pub struct GoodyRewardSpec {
     pub min_turn: u32,
     #[serde(default)]
     pub requires_city: bool,
+    /// Shipped `RequiresUnit`: only for a village a unit walked into.
+    #[serde(default)]
+    pub requires_unit: bool,
     #[serde(default)]
     pub reward: BTreeMap<String, f64>,
 }

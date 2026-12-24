@@ -141,6 +141,20 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         self.assertGreater(len(blurs), 20)
         self.assertEqual([blur for blur in blurs if "!important" in blur], ["none !important"])
 
+    def test_the_panels_that_always_stand_over_the_map_have_no_blur_on_any_page(self):
+        # A `backdrop-filter` is drawn again for every picture of the map under it, paused or not.
+        sheet = re.sub(r"/\*.*?\*/", "", text(WEB / "index.html"), flags=re.S)
+        for panel in ("#playerhud", "#victoryhud", "#zoomctl-main"):
+            grounds = []
+            for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet):
+                if any(name.split()[-1:] == [panel] for name in names.split(",")):
+                    self.assertNotIn("backdrop-filter", body, names)
+                    grounds += re.findall(r"background:([^;]+);", body)
+            # The ground that wins, the last, lets no shape through: 95% or more at every stop.
+            stops = re.findall(r"#[0-9a-f]{6}([0-9a-f]{2})\b", grounds[-1])
+            self.assertTrue(stops, panel)
+            self.assertGreaterEqual(min(int(stop, 16) for stop in stops), 0xf2, panel)
+
     def test_lean_pages_stop_per_frame_chrome_animations_and_hud_transitions(self):
         index = text(WEB / "index.html")
         # The spin button's animated meridian has specificity (2,2,1); the lean

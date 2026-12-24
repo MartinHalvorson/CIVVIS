@@ -255,7 +255,7 @@ hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace 800`:
+`--rival-host-tactics` and `--rival-war-pace 525`:
 
 | Part | Set from |
 | --- | --- |
@@ -318,6 +318,34 @@ says when they part. `rhai-5-moods` was read again too, on the hard maps: at war
 turn 45 in 30% of games, first war at a median turn 54, 1.64 wars and 61% alive by
 turn 100. `--rival-mod rhai-5`, at 1500, still has the rush and has not been read
 again since the Scouts.
+
+**Refitted again 2026-12-24: the chairs befriend our seat as rarely as live RHAI,
+and the war rate is 525.** They had used the friendship rate of Firaxis' own AI.
+In the same 36 live games RHAI struck its first friendship with us in none of 349
+rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
+(`RHAI_WARM_HAZARD`). A friend declares no war, so with fewer friends the rate of
+800 gave more wars, and it came down.
+
+| By turn 100 | Live (36 games) | Firaxis friendships, 800 | RHAI friendships, 800 | 675 | **525** | **525, new maps** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Turns at peace spent as friends, t31-60 / 61-90 | 3% / 9% | 17% / 27% | 6% / 10% | 6% / 11% | 7% / 11% | 6% / 7% |
+| Wars on our seat | 1.97 | 1.97 | 2.33 | 2.21 | 2.09 | 2.33 |
+| At war by turn 45 | 42% | 43% | 44% | 42% | 39% | 46% |
+| Seat alive | 67% | 54% | 52% | 49% | 53% | 53% |
+| Rivals within 7 tiles of our cities that went to war with us | 84% of 61 | - | - | - | 88% of 120 | 88% of 122 |
+| The other rivals we met | 12% of 90 | - | - | - | 26% of 267 | 34% of 244 |
+
+100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
+one build of `main` (414e082c3c). That build is a little harder on our seat than
+the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**Still off: too many wars from rivals who live far away.** Live, a rival opens its
+first war on us 3.1 times in 100 turns once one of its cities stands within 7 tiles
+of ours, and 1.0 times before that. The chairs do so 4.0 and 1.7 times, and fewer of
+them become neighbors (1.2 a game, live 1.7). Each screen row now carries the turn
+a chair became one (`rival_contacts`, `near`). Survival is 1.5 standard errors
+under live on both map sets, so read a rule's difference between two arms here,
+not the level.
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for

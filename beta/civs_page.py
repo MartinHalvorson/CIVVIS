@@ -129,6 +129,7 @@ import carried_over
 import cities_rules
 import elo_page
 import home_rankings as ranks
+import race_clock
 import research_page
 import rival_attacks
 import science_rules
@@ -318,6 +319,23 @@ def endings(rows: list[dict]) -> dict[str, int]:
             for key, row in best.items()}
 
 
+def clock_games(rows: list[dict]) -> list[tuple[int, bool, int]]:
+    """Every finished game at the hardest level as `race_clock.clock` takes
+    it: the last turn of its ending run, whether CIVVIS won it, and the
+    victory it ended in (`endings`)."""
+    ended, last = endings(rows), {}
+    for row in rows:
+        turn = row.get("turns")
+        if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0:
+            last.setdefault((ranks.game_key(row), row.get("outcome")), turn)
+    out = []
+    for key, _, won, _, level in finished_games(rows):
+        turn = next((last[key, outcome] for outcome in ranks.OUTCOMES if (key, outcome) in last), None)
+        if level == max(LEVELS) and turn:
+            out.append((turn, won, ended.get(key, 0)))
+    return out
+
+
 def _founded(turn) -> int:
     """The turn a game's religion was founded, 0 when none was."""
     return turn if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0 else 0
@@ -428,7 +446,8 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
       Science victory, 0 when none did (the `outcome` of the last run that
       ended in a victory: its `victory_type` and `won`). The Science seat
       loses most often that way, so its turn is the clock our Spaceport
-      races.
+      races. `space_won` is the turn we won with one, read the same way: a
+      launch is in time when its flight ends before a rival's.
     - `exoplanet`, the turn our Exoplanet Expedition launched (the race's
       last stage, `last_launch_turn` once all four are done), the earliest
       of the game's runs, 0 when its readings never saw it. The Deity
@@ -529,7 +548,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
         mahabodhi: dict[str, int] | None = None
         short = -1
         religious = -1
-        spaceport, launches, space_lost = -1, -1, 0
+        spaceport, launches, space_lost, space_won = -1, -1, 0, 0
         exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
         space_offered, space_ours, space_share = -1, -1, -1
         found: dict[str, dict] = {}
@@ -574,8 +593,9 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
             builds = builds or opening
             modded = modded or bool(mods)
             if isinstance(ended, dict) and ended.get("kind") == "victory":
-                lost = ended.get("victory_type") == "VICTORY_TECHNOLOGY" and ended.get("won") is False
-                space_lost = _count(ended.get("turn")) if lost and _count(ended.get("turn")) > 0 else 0
+                technology = ended.get("victory_type") == "VICTORY_TECHNOLOGY"
+                space_lost = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is False else 0
+                space_won = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is True else 0
             if isinstance(launch, dict):
                 built = launch.get("spaceport_turn")
                 if _count(built) > 0:
@@ -664,6 +684,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
             "spaceport": spaceport,
             "launches": launches,
             "space_lost": space_lost,
+            "space_won": space_won,
             "exoplanet": exoplanet,
             "offworld": offworld,
             "flight": flight,
@@ -1835,7 +1856,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("faith50", -1), ("faith100", -1), ("science_ours100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
-            ("spaceport", -1), ("launches", -1), ("space_lost", -1),
+            ("spaceport", -1), ("launches", -1), ("space_lost", -1), ("space_won", -1),
             ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
             ("cities100", -1), ("campuses100", -1), ("population100", -1), ("districts100", -1),
             ("army50", -1), ("army100", -1), ("settler_army", -1),
@@ -2112,7 +2133,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2192,6 +2213,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         out["rival_winners"] = rival_attacks.winners(rivals, roster, len(ENDINGS))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
         print(f"civs_page: no rivals' attacks ({error})", file=sys.stderr)
+    try:
+        out["race_clock"] = race_clock.clock(clock_games(rows), len(ENDINGS), research_page.TURNS, ENDINGS.index("VICTORY_SCORE") + 1) if rows else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
+        print(f"civs_page: no turns the games were lost by ({error})", file=sys.stderr)
     try:
         out["science_rules"] = science_rules.science_rules(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
@@ -2397,7 +2422,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners") if k in data and f".{k}" not in page]
+    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
