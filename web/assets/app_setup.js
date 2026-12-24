@@ -3323,6 +3323,8 @@ function wipeUnitFlagSheet() {
 // picture faded as a whole comes out greyer.
 const CITY_BADGE_SHEET_SIDE = 512, CITY_BADGE_FULL_SIDE = 1024;
 const cityBadgeSheet = {canvas: null, context: null, full: false, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+// The minimap's badges have a sheet to themselves, in memory as the minimap is.
+const cityMiniBadgeSheet = {...cityBadgeSheet, places: new Map(), shelves: new Map(), dirty: []};
 function cityBadgeSheetPlace(side, sheet = cityBadgeSheet) {
   let shelf = sheet.shelves.get(side);
   if (!shelf || shelf.x + side > sheet.side) {
@@ -3353,8 +3355,8 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
   const r = Math.max(.75, radius);
   const step = Math.max(.5, Math.round(r * scale * 2) / 2), through = context.globalAlpha ?? 1;
   const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}|${fine}|${through}`;
-  const sheet = cityBadgeSheet;
-  if (sheet.full && !pictureSheetHeld(sheet)) { sheet.full = false; wipeCityBadgeSheet(); }
+  const sheet = withAura ? cityBadgeSheet : cityMiniBadgeSheet;
+  if (sheet.full && !pictureSheetHeld(sheet)) { sheet.full = false; wipeCityBadgeSheet(sheet); }
   let picture = sheet.places.get(key);
   if (!picture) {
     const bakeScale = withAura ? scale * fine : scale * 2;
@@ -3369,11 +3371,11 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
       sheet.side = room;
       sheet.canvas = document.createElement("canvas");
       sheet.canvas.width = sheet.canvas.height = sheet.side;
-      sheet.context = sheet.canvas.getContext("2d");
+      sheet.context = sheet.canvas.getContext("2d", withAura ? undefined : {willReadFrequently: true});
     }
-    let place = cityBadgeSheetPlace(side);
+    let place = cityBadgeSheetPlace(side, sheet);
     if (!place && pictureSheetHeld(sheet)) { sheet.full = true; return false; }
-    if (!place) { wipeCityBadgeSheet(); place = cityBadgeSheetPlace(side); }
+    if (!place) { wipeCityBadgeSheet(sheet); place = cityBadgeSheetPlace(side, sheet); }
     if (!place) return false;
     const g = sheet.context;
     g.save();

@@ -153,6 +153,23 @@ fn through_fog(mut ai: AdvancedAi) -> AdvancedAi {
     ai
 }
 
+/// A planner of the roster as it is seated: through the fog, and with a vote
+/// in every session of the World Congress, one free vote a resolution when
+/// the victory it plays for is not the Diplomatic one.
+///
+/// ⭐ An agent told to win one way sits out the Congress unless told otherwise
+/// (`AdvancedAi::enable_tournament_ballots`), and only the gene screen told
+/// it. So HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay cast no vote
+/// at any rated table or on the website, and the few that did carried every
+/// resolution, where Civilization VI makes every player vote on every
+/// proposal (operator 2026-12-24, asked whether every strategy should vote in
+/// both: "yes"). The frozen OldGuard plays for no one victory and has always
+/// voted; it is left as it was.
+fn seated(mut ai: AdvancedAi) -> AdvancedAi {
+    ai.enable_tournament_ballots();
+    through_fog(ai)
+}
+
 /// One frozen genome a person can pick and a rating can be attached to.
 #[derive(Debug)]
 pub struct PlayerStrategy {
@@ -313,7 +330,7 @@ impl PlayerStrategy {
                         .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
                     (gene.enable)(&mut ai);
                 }
-                Box::new(through_fog(ai))
+                Box::new(seated(ai))
             }
         }
     }
@@ -444,7 +461,7 @@ impl Named {
                 (gene.disable)(&mut ai);
             }
         }
-        Ok(through_fog(ai))
+        Ok(seated(ai))
     }
 
     /// The name written the one way: the row's id, the target, the switches.
