@@ -1129,13 +1129,7 @@ impl AdvancedAi {
         if our_cities.is_empty() {
             return None;
         }
-        let at_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if at_war {
             return None;
         }

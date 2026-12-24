@@ -141,31 +141,26 @@ the halves 373 and 386 s to build and 57 and 76 s to run, the thirds 334 to
 ignored ones between their shares, as the one binary does, and every second
 build found the first one fresh (`Finished` in 0.02 s).
 
-FOUR SHARES ON A PULL REQUEST, TWO ON `main`, AND NEIGHBOURS TOGETHER. By
-2026-12-24 the two halves ended last in 13 of the 15 pull requests' runs that
-also measured `paired-cost`, a median 169 s after everything else: they alone
-decided what a change of Rust waits for. A share used to be every `n`th test,
-which is a little of every module and so reaches nearly all of the library.
-Tests that stand together reach much the same code, so a share of those is a
-smaller build. Measured that day, each job from nothing, build and run
-(#9287, one runner to a column, one reading to a figure):
-
-    tests in the build                     EPYC 7763     Xeon 8573C
-    every second                           504, 502 s    442 s
-    every fourth                           429 s         387, 379 s
-    a fifth to a third, all neighbours     348 to 409 s  356 s
-
-Cut in two, neighbours gain nothing (365 and 376 s against 352 on a third
-runner), and nor did every third test there (348 s). On `main` nobody waits
-for these jobs and two shares take a third less of the runners' time than
-four, so a push builds two. The number is the `N` the workflow's jobs give
-this tool.
+TWO SHARES. FOUR WERE TRIED FOR AN HOUR ON 2026-12-24 AND TAKEN BACK (#9311).
+These jobs do decide what a pull request with Rust waits for: they ended last
+in 13 of 15 runs. Four of them, each a run of neighbouring tests, took the
+gate from a median 553 s to 468 while runners were free. But they held runners
+for 1,500 to 1,600 s a run where two hold them for 1,000, the account runs
+forty jobs at a time, and that day a job waited more than a minute for a
+runner in 14 hours of 24: then every pull request pays for them, those without
+Rust too. What helps in every hour is a build that costs less. Of ways to cut,
+on one runner each from nothing (#9287, #9321): every third test and halves
+of neighbours save nothing over every second (348, 365 and 376 s against
+352), quarters of neighbours save a fifth to a third of a job, and the
+engine's own tests alone still compile the AI (7.1 GB). The number is the `N`
+the workflow's jobs give this tool.
 
 HOW. Every `#[test]` of the library stands alone on its line
 (`tools/test_harness_share.py` holds the tree to that). The tests are
 numbered in the order of their files and lines, and share `k` of `n` keeps
-the `k`th of `n` equal runs of those numbers: a module's tests stay together,
-but for the few files a run ends in. In every other test's place the line becomes
+the tests whose number leaves `k - 1` when divided by `n`: neighbours go to
+different shares, so each share is the same mix of quick and slow tests and
+of every module. In every other test's place the line becomes
 `#[cfg(any())]`, a condition that is never true: the compiler reads the
 function and drops it. Same number of lines, so a failure still names the
 line the test is on. Nothing else changes: every helper is still there for
@@ -308,17 +303,16 @@ def switch_on(data: bytes) -> tuple[bytes, int]:
     return b"\n".join(lines), found
 
 
-def a_share(which: int, of: int, total: int) -> Choice:
-    """The `which`th of `of` equal runs of the library's `total` tests,
-    counted across files: neighbours stay together."""
-    return lambda path, before: lambda number: (before + number) * of // total == which - 1
+def split(data: bytes, before: int, which: int, of: int) -> tuple[bytes, int, int]:
+    """`data` as share `which` of `of` builds it, when `before` tests precede
+    this file. Returns the bytes, how many tests the file holds and how many
+    of them this share keeps."""
+    return switch_off(data, lambda number: (before + number) % of == which - 1)
 
 
-def split(data: bytes, before: int, which: int, of: int, total: int) -> tuple[bytes, int, int]:
-    """`data` as share `which` of `of` builds it, when `before` of the
-    library's `total` tests precede this file. Returns the bytes, how many
-    tests the file holds and how many of them this share keeps."""
-    return switch_off(data, a_share(which, of, total)(Path(), before))
+def a_share(which: int, of: int) -> Choice:
+    """Every `of`th test, starting at the `which`th, counted across files."""
+    return lambda path, before: lambda number: (before + number) % of == which - 1
 
 
 def the_files(root: Path, named: Sequence[str]) -> Choice:
@@ -700,8 +694,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         else:
             which, of = parse_share(asked[0])
             what = f"share {which} of {of}"
-            total = sum(tests_in(path) for path in library_sources(root))
-            applied = plan(root, a_share(which, of, total))
+            applied = plan(root, a_share(which, of))
     except Refused as refusal:
         print(f"harness_share: {refusal}", file=sys.stderr)
         return 2

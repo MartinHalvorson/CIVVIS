@@ -996,7 +996,7 @@ impl AdvancedAi {
             || unit.kind != "settler"
             || unit.linked_to.is_some()
             || self.settler_targets.contains_key(&uid)
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
             || !reach.ships_only()
             || !reach.covers(g, here)
             || g.city_at(here).is_some()

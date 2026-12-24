@@ -5920,13 +5920,7 @@ impl BasicAi {
                 && g.cities[cid].is_capital
                 && self.book_pos < 4
             {
-                let opening_major_war = g.players.iter().any(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && g.is_at_war(pid, player.id)
-                });
+                let opening_major_war = g.at_war_with_a_major(pid);
                 if !opening_major_war {
                     let opening_item = self.pick_item(
                         g,

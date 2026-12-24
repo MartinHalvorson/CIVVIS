@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import civ6_agent_errors as errors
+import civ6_events
 
 
 def game(root: Path, name: str, rows: list[object]) -> None:
@@ -33,7 +34,7 @@ class Census(unittest.TestCase):
         self.holder.cleanup()
 
     def census(self, runs: int):
-        return errors.census(errors.recent_games(self.root, runs, smallest=0)[0])
+        return errors.census(civ6_events.recent_games(self.root, runs, smallest=0)[0])
 
     def test_a_site_counts_games_and_its_worst_repeat(self):
         game(self.root, "a", [report("X:1: boom"), report("X:1: boom", 10, turn=9)])
@@ -78,7 +79,7 @@ class Census(unittest.TestCase):
         for argv, seen in (([], ["ours"]), (["--experiments"], ["ours", "the trial's"])):
             out = io.StringIO()
             with (mock.patch("sys.argv", ["civ6_agent_errors.py", *argv]),
-                  mock.patch.object(errors, "RUN_ROOT", self.root), contextlib.redirect_stdout(out)):
+                  mock.patch.object(civ6_events, "RUN_ROOT", self.root), contextlib.redirect_stdout(out)):
                 self.assertEqual(errors.main(), 0)
             said = out.getvalue()
             self.assertEqual([name for name in ("ours", "the trial's") if name in said], seen)
