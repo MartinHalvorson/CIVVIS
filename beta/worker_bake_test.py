@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
 """Hermetic parity, complete-frame, and memory-release tests for `?worker-bake=1`.
 
-Stage 1 of `docs/VIEWER_SMOOTHNESS.md` moves globe ground-patch painting
-(`planetGpuMapPaintGround`) into a dedicated Web Worker
-(`web/assets/ground_bake_worker.js`) sharing pure painters
+Stages 1 & 2 of `docs/VIEWER_SMOOTHNESS.md` move globe ground-patch painting
+(`planetGpuMapPaintGround`), whole-face bakes, close-up square bakes, and
+incremental `planetGpuMapMarkKeys` computation into a dedicated Web Worker
+(`web/assets/ground_bake_worker.js`) sharing pure painters and mark-key helpers
 (`web/assets/ground_bake_shared.js`) over `OffscreenCanvas` -> `ImageBitmap` ->
-`texSubImage2D`, opt-in behind `?worker-bake=1` (default OFF).
+`texSubImage2D`/`texImage2D`, opt-in behind `?worker-bake=1` (default OFF).
 
 These tests run the shipping JavaScript files in Node to prove:
 1. Default mode (no `?worker-bake=1`) spawns zero workers and is 100% unchanged.
 2. Under `?worker-bake=1`, every Canvas 2D draw call emitted by both the pure
-   shared module and the worker matches the main-thread `planetGpuMapPaintGround`
-   identically across all 10 layers and multi-turn dirty patches (zero drift).
-3. Complete-frame invariant: while a worker bake is in flight, `paintedQuery()`
+   shared module and the worker matches the main-thread `planetGpuMapPaintGround`,
+   `planetGpuMapPaintFaces`, and `planetGpuClosePaint` identically across all 10
+   layers, multi-turn dirty patches, whole faces, and close-up squares.
+3. Stage 2 worker `planetGpuMapMarkKeys` (both full and incremental delta modes,
+   including `tiles._added`, rules updates, camps, cities, district buildings,
+   disasters, artifact/resource toggles, and fallout) matches main-thread
+   `planetGpuMapMarkKeys` byte-for-byte, and shared constants never drift.
+4. Complete-frame invariant: while a worker bake is in flight, `paintedQuery()`
    is not acknowledged and the previous turn stays presented; once the matching
-   `ImageBitmap` returns, `texSubImage2D` uploads, bitmaps close, and the turn
-   commits atomically; stale `worldGen` / `bakeSeq` responses are dropped safely;
-   worker errors fall back cleanly to synchronous main-thread painting without
-   stalling.
-4. World-end resets and oversized patch sheets release worker `OffscreenCanvas`
-   memory cleanly, and cache-busting versions both new assets with zero strangers.
+   `ImageBitmap` + `markResult` return, textures upload, bitmaps close, mark
+   keys install atomically, and the turn commits; stale `worldGen` / `bakeSeq`
+   responses and superseded mark epochs are handled safely; worker errors fall
+   back cleanly to synchronous main-thread painting without stalling.
+5. World-end resets, whole-face transit caps (<= 1024px, <= 16 MB), close-up
+   fill caps, and oversized patch sheets preserve the 8 GB laptop memory budget,
+   and cache-busting versions both worker assets with zero strangers.
 """
 
 from __future__ import annotations
@@ -482,6 +489,569 @@ console.log("PARITY_OK");
 """
         self.assertEqual(run_node(test_script).strip(), "PARITY_OK")
 
+    def test_shared_mark_constants_match_app_and_palette(self):
+        script = f"""
+const assert = require("node:assert/strict");
+const shared = require({json.dumps(str(SHARED_PATH))});
+{between(PALETTE, "const NATURAL_WONDER_ART =", "function isNaturalWonder(")}
+{between(PALETTE, "const VOLCANO_FEATURES =", "function isVolcano(")}
+{between(PALETTE, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS =")}
+{between(APP, "const ARTIFACT_RESOURCES =", "\n")}
+{between(APP, "const DISTRICT_FAMILY =", "const districtColor =")}
+{between(APP, "const PLANET_GPU_MARK_UNREAD =", "function planetGpuMapMarkFields(")}
+
+assert.deepEqual([...shared.DEFAULT_NATURAL_WONDERS].sort(), Object.keys(NATURAL_WONDER_ART).sort());
+assert.deepEqual([...shared.DEFAULT_VOLCANO_FEATURES].sort(), [...VOLCANO_FEATURES].sort());
+assert.deepEqual([...shared.ARTIFACT_RESOURCES].sort(), [...ARTIFACT_RESOURCES].sort());
+assert.deepEqual(shared.DISTRICT_FAMILY, DISTRICT_FAMILY);
+assert.deepEqual([...shared.PLANET_GPU_MARK_UNREAD].sort(), [...PLANET_GPU_MARK_UNREAD].sort());
+assert.deepEqual([...shared.PLANET_GPU_MARK_DISASTERS].sort(), [...PLANET_GPU_MARK_DISASTERS].sort());
+assert.equal(shared.PLANET_GPU_CLOSE_SLOT, PLANET_GPU_CLOSE_SLOT);
+assert.equal(shared.PLANET_GPU_CLOSE_GUTTER, PLANET_GPU_CLOSE_GUTTER);
+assert.equal(shared.PLANET_GPU_CLOSE_PITCH, PLANET_GPU_CLOSE_PITCH);
+console.log("CONSTANTS_OK");
+"""
+        self.assertEqual(run_node(script).strip(), "CONSTANTS_OK")
+
+    def test_stage2_worker_mark_keys_match_main_thread_identically(self):
+        main_mark_src = "\n".join([
+            between(PALETTE, "const S = 36", "\n") + "\n",
+            "const YS = 0.92;\n",
+            between(PALETTE, "function withGaps(", "function sightMoved("),
+            between(PALETTE, "const NATURAL_WONDER_ART =", "const VOLCANO_FEATURES ="),
+            function_src(APP, "hash2"),
+            function_src(SETUP, "farmLot"),
+            between(APP, "const ARTIFACT_RESOURCES =", "\n") + "\n",
+            between(APP, "const DISTRICT_FAMILY =", "const districtColor ="),
+            between(APP, "function districtIconPositions(", "// A district's completed buildings"),
+            function_src(APP, "resourceIsImproved"),
+            function_src(APP, "hillSeatsLow"),
+            between(APP, "function shouldDrawResourceBadges()", "// Flat-map wrapping"),
+            between(APP, "const PLANET_GPU_MARK_UNREAD =", "function planetGpuMapPaintMark("),
+        ])
+        script = f"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const shared = require({json.dumps(str(SHARED_PATH))});
+const workerSource = fs.readFileSync({json.dumps(str(WORKER_PATH))}, "utf8");
+
+const key = pos => pos[0] + "," + pos[1];
+let state = null;
+let RULES = {{
+  features: {{}},
+  buildings: {{
+    library: {{district: "campus", cost: 90}},
+    university: {{district: "campus", cost: 250}},
+    shrine: {{district: "holy_site", cost: 70}},
+    monument: {{district: "city_center", cost: 60}},
+  }},
+}};
+let SHOW_RESOURCES = true;
+let SHOW_ARTIFACT_SITES = false;
+let mapLens = "terrain";
+let falloutHeld = new Set();
+const districtLensDistrict = () => null;
+
+{main_mark_src}
+
+class MockOffscreenCanvas {{
+  constructor(w, h) {{ this.width = w; this.height = h; }}
+  getContext() {{ return {{setTransform(){{}}, clearRect(){{}}, save(){{}}, restore(){{}}}}; }}
+  transferToImageBitmap() {{ return {{width: this.width, height: this.height, close(){{}}}}; }}
+}}
+
+const outbox = [];
+const scope = {{
+  OffscreenCanvas: MockOffscreenCanvas,
+  CIVVIS_GROUND_BAKE: shared,
+  postMessage(msg, transfer) {{ outbox.push({{msg, transfer}}); }},
+}};
+scope.self = scope; scope.globalThis = scope;
+vm.runInNewContext(workerSource, scope);
+scope.onmessage({{data: {{type: "init", sharedUrl: null}}}});
+assert.equal(outbox.pop().msg.type, "ready");
+
+function makeTile(pos, overrides = {{}}) {{
+  // Realistic TileDoc property order including heavy unread fields.
+  return {{
+    adjacency: [{{bonus: 2}}],
+    appeal: 3,
+    cliff_edges: [false, false, false, false, false, false],
+    coastal_lowland: 0,
+    continent: 1,
+    disaster_yields: {{faith: 0, food: 0, production: 0}},
+    district: null,
+    district_yields: null,
+    drought: false,
+    fallout_until: 0,
+    feature: null,
+    flooded: false,
+    hills: false,
+    improvement: null,
+    owner: null,
+    owner_city: null,
+    owner_city_name: null,
+    pillaged: false,
+    planned_district: null,
+    pos,
+    resource: null,
+    river: false,
+    river_edges: [false, false, false, false, false, false],
+    road: 0,
+    storm: null,
+    submerged: false,
+    terrain: "grassland",
+    tourism: 0,
+    wonder: null,
+    yields: {{food: 2, production: 1}},
+    ...overrides,
+  }};
+}}
+
+let tiles = [
+  makeTile([0, 0], {{terrain: "mountain"}}),
+  makeTile([1, 0], {{hills: true, owner: 0, improvement: "farm"}}),
+  makeTile([2, 0], {{hills: true, owner: 0, district: "campus"}}),
+  makeTile([3, 0], {{feature: "forest", resource: "iron", improvement: "mine", owner: 1}}),
+  makeTile([4, 0], {{feature: "ice", terrain: "coast"}}),
+  makeTile([5, 0], {{feature: "great_barrier_reef", terrain: "coast"}}),
+  makeTile([6, 0], {{resource: "antiquity_site", owner: 0}}),
+  makeTile([7, 0], {{terrain: "plains", fallout_until: 14}}),
+  makeTile([8, 0], {{terrain: "desert"}}),
+  makeTile([9, 0], {{hills: true, owner: 1, wonder: "pyramids"}}),
+  makeTile([10, 0], {{feature: "custom_wonder", terrain: "plains"}}),
+];
+
+function extractBuildingSpecs(rules) {{
+  const out = {{}};
+  for (const [id, b] of Object.entries(rules.buildings || {{}})) {{
+    if (b && b.district && b.district !== "city_center") out[id] = {{district: b.district, cost: b.cost || 0}};
+  }}
+  return out;
+}}
+
+scope.onmessage({{
+  data: {{
+    type: "initWorld",
+    worldGen: 1,
+    seed: 909,
+    cells: [],
+    corners: new Float64Array(0),
+    cellKeys: [],
+    trueArea: new Float64Array(0),
+    trueInradius: new Float64Array(0),
+    faceCells: [[], [], [], [], [], []],
+    tiles: tiles.map(shared.slimTile),
+    volcanoFeatures: [],
+    naturalWonderFeatures: [],
+    buildingSpecs: extractBuildingSpecs(RULES),
+    rulesVersion: 1,
+  }},
+}});
+assert.equal(outbox.pop().msg.type, "worldReady");
+
+let prevMainKeys = null;
+let workerApplied = null;
+let lastEpoch = 0;
+
+function applyWorkerMarkResult(mr, curTiles) {{
+  if (mr.mode === "full") {{
+    const byIndex = new Array(curTiles.length).fill(null);
+    const wanted = [];
+    for (const [idx, tileKey, markKey] of mr.entries) {{
+      const item = {{tileKey, markKey}};
+      byIndex[idx] = item;
+      wanted.push(item);
+    }}
+    workerApplied = {{
+      byIndex,
+      wanted,
+      looks: mr.looks,
+      campSet: new Set(mr.campKeys),
+      cityTiles: new Set(mr.cityKeys),
+      disasters: new Map(mr.disasterEntries),
+      districtBuildings: new Map(mr.districtBuildingEntries),
+      falloutIndices: new Set(mr.falloutIndices),
+    }};
+  }} else {{
+    assert.equal(mr.mode, "delta");
+    const byIndex = workerApplied.byIndex;
+    for (const [idx, tileKey, markKey] of mr.changes) {{
+      byIndex[idx] = markKey === null ? null : {{tileKey, markKey}};
+    }}
+    if (mr.campKeys) workerApplied.campSet = new Set(mr.campKeys);
+    if (mr.cityKeys) workerApplied.cityTiles = new Set(mr.cityKeys);
+    if (mr.disasterEntries) workerApplied.disasters = new Map(mr.disasterEntries);
+    if (mr.districtBuildingEntries) workerApplied.districtBuildings = new Map(mr.districtBuildingEntries);
+    for (const idx of mr.falloutAdded || []) workerApplied.falloutIndices.add(idx);
+    for (const idx of mr.falloutRemoved || []) workerApplied.falloutIndices.delete(idx);
+    workerApplied.wanted = byIndex.filter(Boolean);
+    workerApplied.looks = mr.looks;
+  }}
+  lastEpoch = mr.markEpoch;
+}}
+
+function verifyTurn(stepName, nextTiles, opts) {{
+  const turn = opts.turn;
+  const camps = opts.camps || [];
+  const cities = opts.cities || [];
+  const active_disasters = opts.active_disasters || [];
+  SHOW_RESOURCES = opts.showResources !== undefined ? opts.showResources : true;
+  SHOW_ARTIFACT_SITES = opts.showArtifacts !== undefined ? opts.showArtifacts : false;
+  falloutHeld = new Set(opts.held || []);
+  const about = `909|${{SHOW_RESOURCES}}|symbol_word|${{SHOW_ARTIFACT_SITES}}|${{shouldDrawResourceBadges()}}|true|`;
+
+  state = {{turn, seed: 909, camps, cities, active_disasters, map: {{tiles: nextTiles}}}};
+  const mainKeys = planetGpuMapMarkKeys({{visible: null, spectator: true}}, opts.resetMain ? null : prevMainKeys);
+  prevMainKeys = mainKeys;
+
+  const msg = {{
+    type: "bakePatches",
+    worldGen: 1,
+    bakeSeq: opts.seq,
+    turn,
+    seed: 909,
+    tileDelta: opts.tileDelta ?? null,
+    tilesAdded: opts.tilesAdded ?? null,
+    fullTiles: opts.fullTiles ?? null,
+    rulesUpdate: opts.rulesUpdate ?? null,
+    palette: {{}},
+    env: {{scale: 0.72, radius: 400, turn, spectator: true, visible: null, empireLens: false, roadProminence: 1, falloutHeld: falloutHeld.size ? [...falloutHeld] : null}},
+    size: 512,
+    k: 1,
+    whole: false,
+    patches: [],
+    markRequest: {{
+      about,
+      incremental: Boolean(opts.expectDelta),
+      prevMarkEpoch: opts.expectDelta ? lastEpoch : 0,
+      showResourceBadges: shouldDrawResourceBadges(),
+      showArtifactSites: SHOW_ARTIFACT_SITES,
+      camps,
+      cities: cities.map(c => ({{pos: c.pos, districts: c.districts || null, buildings: c.buildings || null, pillaged_buildings: c.pillaged_buildings || null}})),
+      activeDisasters: active_disasters.filter(e => shared.PLANET_GPU_MARK_DISASTERS.has(e.kind)),
+    }},
+  }};
+  scope.onmessage({{data: msg}});
+  const reply = outbox.pop().msg;
+  assert.equal(reply.type, "baked", stepName);
+  assert.ok(reply.markResult, `${{stepName}} must include markResult`);
+  if (opts.expectMode) assert.equal(reply.markResult.mode, opts.expectMode, `${{stepName}} expected mode`);
+  if (opts.expectUnchangedContext) {{
+    assert.equal(reply.markResult.campKeys, null, `${{stepName}} unchanged camps should omit array`);
+    assert.equal(reply.markResult.cityKeys, null, `${{stepName}} unchanged cities should omit array`);
+    assert.equal(reply.markResult.disasterEntries, null, `${{stepName}} unchanged disasters should omit entries`);
+    assert.equal(reply.markResult.districtBuildingEntries, null, `${{stepName}} unchanged buildings should omit entries`);
+  }}
+  applyWorkerMarkResult(reply.markResult, nextTiles);
+
+  const mainPairs = mainKeys.wanted.map(x => [x.tileKey, x.markKey]);
+  const workerPairs = workerApplied.wanted.map(x => [x.tileKey, x.markKey]);
+  assert.deepEqual(workerPairs, mainPairs, `${{stepName}}: markKey parity mismatch`);
+  assert.equal(workerApplied.looks, new Set(mainPairs.map(([, k]) => k)).size, `${{stepName}}: looks count mismatch`);
+  assert.deepEqual([...workerApplied.campSet].sort(), [...mainKeys.context.campSet].sort(), `${{stepName}}: campSet`);
+  assert.deepEqual([...workerApplied.cityTiles].sort(), [...mainKeys.context.cityTiles].sort(), `${{stepName}}: cityTiles`);
+  assert.deepEqual([...workerApplied.disasters.entries()].sort(), [...mainKeys.disasters.entries()].sort(), `${{stepName}}: disasters`);
+  assert.deepEqual([...workerApplied.districtBuildings.entries()].sort(), [...mainKeys.context.districtBuildings.entries()].sort(), `${{stepName}}: districtBuildings`);
+  assert.deepEqual([...workerApplied.falloutIndices].sort((a, b) => a - b), [...mainKeys.falloutIndices].sort((a, b) => a - b), `${{stepName}}: falloutIndices`);
+}}
+
+// Turn 10: initial full pass with city, district buildings, camp, and blizzard + ignored flood.
+const citiesT10 = [
+  {{pos: [1, 0], districts: {{campus: [2, 0]}}, buildings: ["university", "library", "monument"], pillaged_buildings: ["library"]}},
+];
+verifyTurn("turn10-full", tiles, {{
+  seq: 1, turn: 10, camps: [[8, 0], [5, 0]], cities: citiesT10,
+  active_disasters: [{{kind: "blizzard", tiles: [[8, 0], [5, 0]]}}, {{kind: "flood", tiles: [[1, 0]]}}],
+  expectDelta: false, expectMode: "full",
+}});
+
+// Turn 11: incremental delta — only tile 3 owner changes (improves resource color!) & tile 8 gets yields only.
+const tilesT11 = tiles.slice();
+tilesT11[3] = {{...tiles[3], owner: 2}};
+tilesT11[8] = {{...tiles[8], yields: {{food: 5}}}};
+tilesT11._prevTiles = tiles;
+tilesT11._changedIndices = [3, 8];
+verifyTurn("turn11-delta-same-context", tilesT11, {{
+  seq: 2, turn: 11, camps: [[8, 0], [5, 0]], cities: citiesT10,
+  active_disasters: [{{kind: "blizzard", tiles: [[8, 0], [5, 0]]}}],
+  tileDelta: [[3, "3,0", shared.slimTile(tilesT11[3]), null], [8, "8,0", shared.slimTile(tilesT11[8]), null]],
+  expectDelta: true, expectMode: "delta", expectUnchangedContext: true,
+}});
+
+// Turn 12: delta with building pillage cleared, camp removed, fallout held toggled, hurricane added.
+const tilesT12 = tilesT11.slice();
+tilesT12[4] = {{...tilesT11[4], submerged: true}};
+tilesT12._prevTiles = tilesT11;
+tilesT12._changedIndices = [4];
+const citiesT12 = [
+  {{pos: [1, 0], districts: {{campus: [2, 0]}}, buildings: ["university", "library"], pillaged_buildings: []}},
+];
+verifyTurn("turn12-delta-context-and-fallout-held", tilesT12, {{
+  seq: 3, turn: 12, camps: [], cities: citiesT12,
+  active_disasters: [{{kind: "hurricane", tiles: [[8, 0]]}}],
+  held: ["7,0"],
+  tileDelta: [[4, "4,0", shared.slimTile(tilesT12[4]), null]],
+  expectDelta: true, expectMode: "delta",
+}});
+
+// Turn 13: player-view exploration splice (`tiles._added`) inserts a newly discovered tile at index 2.
+const newExplored = makeTile([11, 0], {{hills: true, resource: "horses", improvement: "pasture", owner: 0}});
+const tilesT13 = [...tilesT12.slice(0, 2), newExplored, ...tilesT12.slice(2)];
+tilesT13._prevTiles = tilesT12;
+tilesT13._added = [2];
+tilesT13._before = withGaps(tilesT12, [2]);
+tilesT13._changedIndices = [2];
+verifyTurn("turn13-added-splice", tilesT13, {{
+  seq: 4, turn: 13, camps: [], cities: citiesT12,
+  active_disasters: [{{kind: "hurricane", tiles: [[8, 0]]}}],
+  held: [],
+  tilesAdded: [2],
+  tileDelta: [[2, "11,0", shared.slimTile(newExplored), null]],
+  expectDelta: true, expectMode: "full",
+}});
+
+// Turn 14: rulesUpdate arrives adding custom_wonder as natural_wonder + fallout expires at turn 14.
+RULES = {{
+  features: {{custom_wonder: {{natural_wonder: true}}}},
+  buildings: {{...RULES.buildings, library: {{district: "campus", cost: 400}}}},
+}};
+const tilesT14 = tilesT13.map(t => ({{...t}}));
+tilesT14._prevTiles = tilesT13;
+tilesT14._changedIndices = [];
+verifyTurn("turn14-rules-update-and-fallout-expiry", tilesT14, {{
+  seq: 5, turn: 14, camps: [], cities: citiesT12,
+  active_disasters: [],
+  rulesUpdate: {{
+    volcanoFeatures: [],
+    naturalWonderFeatures: ["custom_wonder"],
+    buildingSpecs: extractBuildingSpecs(RULES),
+    rulesVersion: 2,
+  }},
+  fullTiles: tilesT14.map(shared.slimTile),
+  expectDelta: false, expectMode: "full", resetMain: true,
+}});
+
+// Turn 15: toggle SHOW_ARTIFACT_SITES on -> antiquity_site at [6,0] appears in marks!
+const tilesT15 = tilesT14.slice();
+tilesT15._prevTiles = tilesT14;
+tilesT15._changedIndices = [];
+verifyTurn("turn15-artifact-toggle", tilesT15, {{
+  seq: 6, turn: 15, camps: [], cities: citiesT12, active_disasters: [],
+  showArtifacts: true, tileDelta: [],
+  expectDelta: false, expectMode: "full", resetMain: true,
+}});
+
+console.log("MARK_KEYS_PARITY_OK");
+"""
+        self.assertEqual(run_node(script).strip(), "MARK_KEYS_PARITY_OK")
+
+    def test_stage2_whole_face_and_closeup_square_draw_call_parity(self):
+        main_painters = "\n".join([
+            between(PALETTE, "const S = 36", "\n") + "\n",
+            between(PALETTE, "const COASTLINE_INK =", "function tileGroundColor("),
+            between(PALETTE, "const isWater =", "// Every natural wonder"),
+            between(PALETTE, "const VOLCANO_FEATURES =", "// The ground painters"),
+            between(PALETTE, "function iceSheetGeometry(", "const FLAT_ICE_SHEET_CACHE"),
+            between(PALETTE, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS ="),
+            between(APP, "const MAP_CIV_HIERARCHY =", "const EDGE_CORNERS ="),
+            function_src(APP, "hash2"),
+            function_src(APP, "roadProminence"),
+            between(APP, "function planetGpuMapFaceCoords(", "function planetGpuMapGeometry("),
+            between(APP, "function planetGpuMapFaceGeometry(", "function planetGpuMapFaceSize("),
+            between(APP, "const PLANET_GPU_MAP_INK_REACH =", "function planetGpuMapSettling("),
+            function_src(APP, "planetPath"),
+            function_src(APP, "appendPlanetPaintPath"),
+            function_src(APP, "planetCellInradius"),
+            between(APP, "const PLANET_LANE_TILE =", "// The globe has pentagons"),
+            "const SKY_MARKERS = 58;\nconst YS = 0.92;\n",
+            between(APP, "function drawPlanetGroundWash(", "function buildPlanetNaturalWonderPlacements("),
+            function_src(SETUP, "planetGroupsInOrder"),
+            function_src(SETUP, "planetGpuMapJoinRect"),
+            between(LAUNCHES, "let falloutHeld =", "function newFallout("),
+            between(LAUNCHES, "function falloutStrength(", "function drawFlatFallout("),
+            between(LAUNCHES, "function drawPlanetFallout(", "// The radiation sign"),
+        ])
+        script = f"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const shared = require({json.dumps(str(SHARED_PATH))});
+const workerSource = fs.readFileSync({json.dumps(str(WORKER_PATH))}, "utf8");
+{RECORDER_JS}
+
+const key = pos => pos[0] + "," + pos[1];
+let state = {{turn: 25, players: []}};
+let TMAP = new Map();
+let RULES = null;
+let mapLens = "terrain";
+let cam = {{scale: 0.95}};
+let PLANET = null;
+let cx = null;
+const PALETTE = {{
+  0: {{col: "#c0392b", lanes: ["#5c1610", "#f5b7b1"], cs: false}},
+  1: {{col: "#2980b9", lanes: ["#154360", "#aed6f1"], cs: false}},
+}};
+const pcol = id => PALETTE[id].col;
+const jerseyLanes = id => PALETTE[id].lanes;
+const ownerIsCityState = () => false;
+const document = {{
+  createElement() {{ return {{width: 0, height: 0, _tag: "fallout-glow", getContext: () => makeRecordingContext([])}}; }},
+}};
+
+{main_painters}
+
+function norm3(x, y, z) {{ const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }}
+const cornerList = [];
+const cornerIndex = new Map();
+function addCorner(x, y, z) {{
+  const [nx, ny, nz] = norm3(x, y, z);
+  const k = nx.toFixed(6) + "," + ny.toFixed(6) + "," + nz.toFixed(6);
+  if (cornerIndex.has(k)) return cornerIndex.get(k);
+  const id = cornerList.length / 3;
+  cornerList.push(nx, ny, nz); cornerIndex.set(k, id); return id;
+}}
+const gridCells = [];
+const step = 0.085;
+for (let r = 0; r < 3; r++) {{
+  for (let q = 0; q < 3; q++) {{
+    const s = (q - 1) * step * 1.8, t = (r - 1) * step * 1.8;
+    const center = norm3(1, -t, -s), ids = [], nbrs = [];
+    for (let k = 0; k < 6; k++) {{
+      const ang = (Math.PI * 2 * k) / 6 + 0.1;
+      ids.push(addCorner(1, -(t + Math.sin(ang) * step * 0.85), -(s + Math.cos(ang) * step * 0.85)));
+      nbrs.push(((q + (k === 0 ? 1 : k === 3 ? -1 : 0) + 3) % 3) + "," + ((r + (k === 1 ? 1 : k === 4 ? -1 : 0) + 3) % 3));
+    }}
+    gridCells.push({{pos: [q, r], center, ids, nbrs}});
+  }}
+}}
+const corners = new Float64Array(cornerList);
+const trueArea = new Float64Array(gridCells.length).fill(0.009);
+const trueInradius = new Float64Array(gridCells.length).fill(0.055);
+const cellKeys = gridCells.map(c => key(c.pos));
+const faceCells = [gridCells.map((_, i) => i), [], [], [], [], []];
+PLANET = {{corners}};
+const map = {{cells: gridCells, cellKeys, cellIndex: new Map(cellKeys.map((k, i) => [k, i])), trueArea, trueInradius, faceCells}};
+const tiles = gridCells.map((c, i) => ({{
+  pos: c.pos, terrain: i % 3 === 0 ? "coast" : "grassland", feature: i === 2 ? "ice" : i === 4 ? "volcanic_soil" : null,
+  owner: i % 2, road: i === 1 || i === 4 ? 2 : 0, river_edges: i === 4 ? [true, false, false, false, false, false] : null,
+  cliff_edges: i === 1 ? [false, true, false, false, false, false] : null, fallout_until: i === 4 ? 30 : 0,
+}}));
+state = {{turn: 25, map: {{tiles}}}};
+TMAP = new Map(tiles.map(t => [key(t.pos), t]));
+
+const createdCanvases = [];
+class MockOffscreenCanvas {{
+  constructor(w, h) {{
+    this.width = w; this.height = h;
+    this._log = []; this._ctx = makeRecordingContext(this._log);
+    this._tag = (w === 64 && h === 64) ? "fallout-glow" : "sheet";
+    createdCanvases.push(this);
+  }}
+  getContext() {{ return this._ctx; }}
+  transferToImageBitmap() {{
+    const ops = this._log.splice(0);
+    return {{width: this.width, height: this.height, ops, closed: false, close() {{ this.closed = true; }}}};
+  }}
+}}
+
+const outbox = [];
+const scope = {{
+  OffscreenCanvas: MockOffscreenCanvas, CIVVIS_GROUND_BAKE: shared,
+  postMessage(msg, transfer) {{ outbox.push({{msg, transfer}}); }},
+}};
+scope.self = scope; scope.globalThis = scope;
+vm.runInNewContext(workerSource, scope);
+scope.onmessage({{data: {{type: "init", sharedUrl: null}}}}); outbox.pop();
+scope.onmessage({{
+  data: {{
+    type: "initWorld", worldGen: 1, seed: 505, cells: gridCells, corners, cellKeys,
+    trueArea, trueInradius, faceCells, tiles: tiles.map(shared.slimTile), volcanoFeatures: [],
+  }},
+}}); outbox.pop();
+
+// ---- 1. Whole-face parity (1024px face) & sheet shrink back to 512px ----
+const wholeSize = 1024, wholeRadius = 460, wholeK = 2 * wholeSize / (Math.PI * wholeRadius);
+const wholeGeom = planetGpuMapFaceGeometry(map, {{radius: wholeRadius}}, 0);
+const mainWholeLog = [];
+const mainWholeCtx = makeRecordingContext(mainWholeLog);
+mainWholeCtx.setTransform(1, 0, 0, 1, 0, 0);
+mainWholeCtx.globalAlpha = 1;
+mainWholeCtx.clearRect(0, 0, wholeSize, wholeSize);
+mainWholeCtx.save();
+mainWholeCtx.setTransform(wholeK, 0, 0, wholeK, wholeSize / 2, wholeSize / 2);
+cx = mainWholeCtx;
+planetGpuMapPaintGround(planetGpuMapFaceEntries(map, wholeGeom, null), {{scale: 0.95, radius: wholeRadius, visible: null, spectator: true}});
+mainWholeCtx.restore();
+
+scope.onmessage({{
+  data: {{
+    type: "bakePatches", worldGen: 1, bakeSeq: 1, turn: 25, seed: 505, mode: "whole",
+    palette: PALETTE,
+    env: {{scale: 0.95, radius: wholeRadius, turn: 25, spectator: true, visible: null, empireLens: false, roadProminence: roadProminence(cam.scale), falloutHeld: null}},
+    size: wholeSize, k: wholeK, whole: true, patches: [{{face: 0, patchIndex: 0}}, {{face: 1, patchIndex: 1}}],
+  }},
+}});
+const wholeReply = outbox.pop();
+assert.equal(wholeReply.msg.type, "baked");
+assert.equal(wholeReply.msg.whole, true);
+assert.equal(wholeReply.msg.bitmaps.length, 2);
+assert.equal(wholeReply.transfer.length, 2);
+assert.deepEqual(wholeReply.msg.bitmaps[0].ops, mainWholeLog, "whole-face worker draw ops must match main-thread face paint");
+const sheetCanvas = createdCanvases.find(c => c._tag === "sheet");
+assert.equal(sheetCanvas.width, 512, "1024px whole-face sheet must shrink back to 512px steady state");
+assert.equal(sheetCanvas.height, 512);
+
+// ---- 2. Close-up square parity (negative gutter coords, mixed dirty spot + full 512x512 square, patchIndex preserved) ----
+const closeSide = 3, closeFaceSize = closeSide * PLANET_GPU_CLOSE_PITCH, closeRadius = 1200;
+const closeK = 2 * closeFaceSize / (Math.PI * closeRadius);
+const closeGeom = planetGpuMapFaceGeometry(map, {{radius: closeRadius}}, 0);
+const closePatches = [
+  {{face: 0, rect: {{x0: 620, y0: 640, x1: 760, y1: 740}}, at: [120, 140], patchIndex: 0}},
+  {{face: 0, rect: {{x0: -PLANET_GPU_CLOSE_GUTTER, y0: -PLANET_GPU_CLOSE_GUTTER, x1: PLANET_GPU_CLOSE_PITCH + PLANET_GPU_CLOSE_GUTTER, y1: PLANET_GPU_CLOSE_PITCH + PLANET_GPU_CLOSE_GUTTER}}, at: [512, 0], patchIndex: 1}},
+];
+const mainCloseLog = [];
+const mainCloseCtx = makeRecordingContext(mainCloseLog);
+const mainCloseCanvas = {{width: 512, height: 512}};
+const mockGl = {{
+  TEXTURE_2D: 1, TEXTURE_CUBE_MAP_POSITIVE_X: 10, RGBA: 2, UNSIGNED_BYTE: 3,
+  UNPACK_SKIP_PIXELS: 4, UNPACK_SKIP_ROWS: 5, pixelStorei(){{}}, texSubImage2D(){{}},
+}};
+cx = {{}};
+planetGpuMapPaintPatches(
+  mockGl,
+  {{...map, patchCanvas: mainCloseCanvas, patchContext: mainCloseCtx, readOut: false}},
+  closePatches.map(p => ({{face: p.face, geometry: closeGeom, rect: p.rect, at: p.at}})),
+  closeFaceSize, closeK, {{scale: 0.95, radius: closeRadius, visible: null, spectator: true}}
+);
+
+scope.onmessage({{
+  data: {{
+    type: "bakePatches", worldGen: 1, bakeSeq: 2, turn: 25, seed: 505, mode: "close",
+    palette: PALETTE,
+    env: {{scale: 0.95, radius: closeRadius, turn: 25, spectator: true, visible: null, empireLens: false, roadProminence: roadProminence(cam.scale), falloutHeld: null}},
+    size: closeFaceSize, k: closeK, whole: false, patches: closePatches,
+  }},
+}});
+const closeReply = outbox.pop();
+assert.equal(closeReply.msg.type, "baked");
+assert.equal(closeReply.msg.mode, "close");
+assert.equal(closeReply.msg.whole, false);
+assert.deepEqual(closeReply.msg.bitmaps[0].ops, mainCloseLog, "close-up square draw ops must match planetGpuMapPaintPatches");
+// Verify patchIndex & at survived layoutPatchSheet sorting (patch 1 is taller 512px than patch 0 100px)!
+const byIndex = new Map(closeReply.msg.placements.map(p => [p.patchIndex, p]));
+assert.deepEqual(byIndex.get(0).at, [120, 140]);
+assert.deepEqual(byIndex.get(1).at, [512, 0]);
+assert.equal(byIndex.get(1).width, PLANET_GPU_CLOSE_SLOT);
+assert.equal(byIndex.get(1).height, PLANET_GPU_CLOSE_SLOT);
+assert.equal(sheetCanvas.width, 512, "close-up sheet must shrink back to 512px steady state");
+assert.equal(sheetCanvas.height, 512);
+
+console.log("WHOLE_AND_CLOSE_PARITY_OK");
+"""
+        self.assertEqual(run_node(script).strip(), "WHOLE_AND_CLOSE_PARITY_OK")
+
 
 @unittest.skipUnless(NODE, "needs node to run viewer scripts")
 class WorkerBakeCompleteFrameTests(unittest.TestCase):
@@ -856,6 +1426,455 @@ assert.equal(mainPaintCalls, 2);
 console.log("COMPLETE_FRAME_OK");
 """
         self.assertEqual(run_node(script).strip(), "COMPLETE_FRAME_OK")
+
+    def test_stage2_mark_keys_whole_face_and_closeup_complete_frame(self):
+        # Extract real coordinator, bakeLines, and close-up functions from app_setup.js + worker!
+        worker_block = SETUP[SETUP.index("// ---- Opt-in OffscreenCanvas worker ground-patch bake"):]
+        bake_lines_block = between(
+            SETUP,
+            "// ---- The globe's painted ground, a square at a time",
+            "// ---- Without a graphics processor",
+        )
+        close_block = between(
+            SETUP,
+            "// ---- Zoomed in, only the squares on the stage are kept",
+            "// The first ground of a world",
+        )
+        dirty_block = between(APP, "function planetGpuMapDirtyCells(", "// --- marks")
+        face_coords_block = between(APP, "function planetGpuMapFaceCoords(", "function planetGpuMapGeometry(")
+        painted_query = between(APP, "function paintedQuery()", "// One published boundary")
+        spec_loop = between(APP, "let specPending = null;", "// Take over a replacement server process")
+        palette_helpers = (
+            between(PALETTE, "function sameTilePosition(", "// Mountain ground")
+            + between(PALETTE, "const isWater =", "// Every natural wonder")
+            + between(PALETTE, "const VOLCANO_FEATURES =", "// A footprint continues")
+            + between(PALETTE, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS =")
+        )
+        harness = "\n".join([
+            f'const shared = require({json.dumps(str(SHARED_PATH))});',
+            "globalThis.CIVVIS_GROUND_BAKE = shared;",
+            palette_helpers,
+            face_coords_block,
+            dirty_block,
+            bake_lines_block,
+            close_block,
+            painted_query,
+            worker_block,
+            spec_loop,
+        ])
+        script = f"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const workerSource = fs.readFileSync({json.dumps(str(WORKER_PATH))}, "utf8");
+
+const key = pos => pos[0] + "," + pos[1];
+const VIEWER_ID = "stage2-viewer";
+const reasoningLog = {{cursor: 0}};
+const PLANET_STRATEGIC_DETAIL_SCALE = 0.30, SKY_MARKERS = 58, DPR = 1;
+const PLANET_GPU_MAP = true, PLANET_GPU_MAP_SETTLE_MS = 100, PLANET_GPU_MAP_REBAKE_DRIFT = 0.1;
+const PLANET_GPU_MAP_MOVING_DRIFT = 0.25, PLANET_GPU_MAP_MOVING_REBAKE_MS = 200;
+const PLANET_GPU_MAP_FACE_QUALITY = 1.2;
+const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+const MAPW = 800, MAPH = 600;
+let clock = 1000, SPEC = true, state = null, TMAP = new Map(), tileStore = null, paintedFrame = null;
+let lastSeed2 = null, sel = null, selCity = null, mapLens = "terrain";
+let cameraZoom = null, cameraFlight = null, touchGesture = null, viewChanging = false;
+let gpuNeedsSettledPaint = false, turnGivesWayUntil = 0, lastIdleDraw = 0, drawCost = 1;
+let falloutHeld = new Set(), cx = {{}};
+let SHOW_RESOURCES = true, RESOURCE_DISPLAY = "symbol_word", SHOW_ARTIFACT_SITES = false;
+let RULES = {{buildings: {{library: {{district: "campus", cost: 90}}}}, features: {{}}}};
+let fakeLean = false;
+const leanEffects = () => fakeLean;
+const shouldDrawResourceBadges = () => SHOW_RESOURCES;
+const cam = {{scale: 0.72}};
+let activeRadius = 180;
+const PLANET = {{corners: new Float64Array([1,0,0, 1,0.1,0, 1,0,0.1, 1,0.1,0.1])}};
+const PLANET_GPU_MAP_STATS = {{faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0}};
+const performance = {{now: () => clock}};
+const window = {{CIVVIS_PAGE_MODE: "watch"}};
+const addEventListener = () => {{}};
+const rafQueue = [];
+const requestAnimationFrame = fn => {{ rafQueue.push(fn); }};
+const flushRaf = () => {{ const batch = rafQueue.splice(0); for (const fn of batch) fn(clock); }};
+
+let currentUrl = "https://civvis.ai/?worker-bake=1";
+globalThis.location = {{get href() {{ return currentUrl; }}}};
+
+class MockOffscreenCanvas {{
+  constructor(w, h) {{ this.width = w; this.height = h; }}
+  getContext() {{
+    const noop = () => {{}};
+    return new Proxy({{}}, {{
+      get(_, prop) {{
+        if (prop === "createRadialGradient") return () => ({{addColorStop: noop}});
+        return noop;
+      }},
+    }});
+  }}
+  transferToImageBitmap() {{ return {{width: this.width, height: this.height, closed: false, close() {{ this.closed = true; }}}}; }}
+}}
+globalThis.OffscreenCanvas = MockOffscreenCanvas;
+
+// Run the REAL ground_bake_worker.js asynchronously via manual drain queue!
+const liveWorkers = [];
+class RealAsyncWorker {{
+  constructor(url) {{
+    this.url = url;
+    this.posted = [];
+    this.inQueue = [];
+    this.outQueue = [];
+    this.terminated = false;
+    this.onmessage = null;
+    this.onerror = null;
+    this.scope = {{
+      OffscreenCanvas: MockOffscreenCanvas,
+      CIVVIS_GROUND_BAKE: shared,
+      postMessage: (msg, transfer) => {{ this.outQueue.push({{data: msg, transfer}}); }},
+      close: () => {{ this.terminated = true; }},
+    }};
+    this.scope.self = this.scope; this.scope.globalThis = this.scope;
+    vm.runInNewContext(workerSource, this.scope);
+    liveWorkers.push(this);
+  }}
+  postMessage(msg) {{
+    this.posted.push(msg);
+    this.inQueue.push(msg);
+  }}
+  stepIn() {{
+    while (this.inQueue.length) {{
+      const msg = this.inQueue.shift();
+      this.scope.onmessage({{data: msg}});
+    }}
+  }}
+  stepOut() {{
+    this.stepIn();
+    const batch = this.outQueue.splice(0);
+    for (const ev of batch) if (this.onmessage) this.onmessage(ev);
+    return batch;
+  }}
+  terminate() {{ this.terminated = true; }}
+}}
+globalThis.Worker = RealAsyncWorker;
+
+const glLog = [];
+let nextTexId = 10;
+const skip = {{}};
+const gl = {{
+  TEXTURE_CUBE_MAP: 1, TEXTURE_2D: 2, TEXTURE_CUBE_MAP_POSITIVE_X: 100,
+  RGBA: 10, RGBA8: 16, UNSIGNED_BYTE: 11, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 12,
+  UNPACK_FLIP_Y_WEBGL: 13, UNPACK_SKIP_PIXELS: 14, UNPACK_SKIP_ROWS: 15,
+  TEXTURE_MIN_FILTER: 20, TEXTURE_MAG_FILTER: 21, TEXTURE_WRAP_S: 22, TEXTURE_WRAP_T: 23,
+  LINEAR: 24, NEAREST: 25, LINEAR_MIPMAP_LINEAR: 26, CLAMP_TO_EDGE: 27,
+  createTexture() {{ return nextTexId++; }},
+  deleteTexture(t) {{ glLog.push({{op: "deleteTexture", t}}); }},
+  bindTexture(target, t) {{ glLog.push({{op: "bindTexture", target, t}}); }},
+  texParameteri() {{}},
+  texStorage2D(target, levels, fmt, w, h) {{ glLog.push({{op: "texStorage2D", target, w, h}}); }},
+  pixelStorei(p, v) {{ skip[p] = v; }},
+  texImage2D(target, level, fmt, ...rest) {{
+    const src = rest.at(-1);
+    glLog.push({{op: "texImage2D", target, isNull: src === null, src}});
+  }},
+  texSubImage2D(target, level, x, y, ...rest) {{
+    const src = rest.at(-1);
+    if (rest.length === 3) glLog.push({{op: "texSubImage2D_readOut", target, x, y, w: src.width, h: src.height}});
+    else glLog.push({{op: "texSubImage2D", target, x, y, w: rest[0], h: rest[1], sx: skip[14], sy: skip[15], src}});
+  }},
+  generateMipmap(target) {{ glLog.push({{op: "generateMipmap", target}}); }},
+}};
+const fake2d = {{
+  setTransform(){{}}, clearRect(){{}}, save(){{}}, restore(){{}},
+  beginPath(){{}}, rect(){{}}, clip(){{}}, drawImage(){{}},
+  getImageData(x, y, w, h) {{ return {{x, y, width: w, height: h}}; }},
+}};
+const map = {{
+  maxCube: 1024, maxClose: 4096, lines: 1, planet: PLANET, readOut: false,
+  faceCanvas: {{width: 1, height: 1}}, patchCanvas: {{width: 1, height: 1}},
+  faceContext: fake2d, patchContext: fake2d,
+  cells: [{{pos: [0, 0], center: [1, 0, 0], ids: [0, 1, 2], nbrs: ["1,0"]}},
+          {{pos: [1, 0], center: [1, 0.01, 0], ids: [1, 2, 3], nbrs: ["0,0"]}}],
+  cellKeys: ["0,0", "1,0"],
+  cellIndex: new Map([["0,0", 0], ["1,0", 1]]),
+  trueArea: new Float64Array([0.01, 0.01]),
+  trueInradius: new Float64Array([0.05, 0.05]),
+  faceCells: [[0, 1], [], [], [], [], []],
+  bake: null,
+  close: null,
+  closeAhead: null,
+  closeOn: false,
+  markKeys: null,
+}};
+const PLANET_GPU = {{gl, lost: false, soft: false, map}};
+
+const pcol = () => "#c0392b";
+const jerseyLanes = () => ["#5c1610", "#f5b7b1"];
+const ownerIsCityState = () => false;
+const roadProminence = () => 1;
+const planetMap = () => true;
+const planetReady = () => true;
+const tetraNetIsOpen = () => false;
+const planetCamera = () => ({{radius: activeRadius / cam.scale, chart: false}});
+const planetEarthCenter = () => [400, 300];
+const skyOnCanvas = () => true;
+const planetGpuMapDeclines = () => "";
+const planetViewBasis = () => ({{out: [1, 0, 0], right: [0, 0, -1], up: [0, 1, 0]}});
+const planetGpuMapFaceSize = r => {{
+  const w = r * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY;
+  return Math.max(256, 2 ** Math.ceil(Math.log2(Math.max(1, w))));
+}};
+const planetGpuMapFaceGeometry = (m, b, face) => ({{
+  reach: 10,
+  byIndex: new Map(face === 0 ? [[0, {{box: [-40, -40, -20, -20]}}], [1, {{box: [20, 20, 40, 40]}}]] : []),
+}});
+const planetGpuMapFaceEntries = () => [];
+let mainGroundPaintCalls = 0, mainFacePaintCalls = 0, mainPatchPaintCalls = 0;
+function planetGpuMapPaintGround() {{ mainGroundPaintCalls++; }}
+function planetGpuMapPaintPatches() {{ mainPatchPaintCalls++; }}
+function planetGpuMapPaintFaces(glArg, m, bakeArg) {{
+  mainFacePaintCalls++;
+  for (let f = 0; f < 6; f++) glArg.texImage2D(glArg.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, glArg.RGBA, 512, 512, 0, glArg.RGBA, glArg.UNSIGNED_BYTE, null);
+  bakeArg.tiles = state.map.tiles; bakeArg.turn = state.turn; bakeArg.held = falloutHeld; bakeArg.visible = null;
+  return 6;
+}}
+const planetGpuMapTexture = () => nextTexId++;
+const falloutStrength = (t, turn = state?.turn || 0) => shared.falloutStrength(t, turn, falloutHeld);
+const gameFinished = st => Boolean(st && st.finished);
+const stateFrameSequence = st => st.turn;
+const worldTransitionPending = () => false;
+const handOnCamera = () => false;
+const samePausedSnapshot = () => false;
+const heldFinishedWorld = () => 0;
+const adoptTiles = st => st;
+const paintTurnSides = () => {{}};
+const paintTurnPanels = () => {{}};
+const initAdvancedSettings = () => {{}};
+const fetchedQueries = [];
+function fetchJSON(url) {{ fetchedQueries.push(url); return new Promise(() => {{}}); }}
+
+let mainMarkKeyFallbackCalls = 0;
+function simulatePlanetGpuMapMarks(frame) {{
+  const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES, shouldDrawResourceBadges()].join("|");
+  const seenBy = `${{about}}|${{frame.spectator}}|${{state.view_player ?? ""}}`;
+  const keys = map.markKeys;
+  if (!keys || keys.state !== state || keys.visible !== frame.visible || keys.about !== seenBy || keys.held !== falloutHeld) {{
+    mainMarkKeyFallbackCalls++;
+  }}
+}}
+
+function render(st, recordChronicle = true, accepting = false) {{
+  if (workerGroundBakeHold(st, recordChronicle, accepting)) return;
+  state = st;
+  TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
+  const frame = {{
+    scale: cam.scale, radius: activeRadius, visible: null, spectator: true,
+    centerX: 400, centerY: 300, basis: planetViewBasis(), sheet: null,
+  }};
+  planetGpuMapBakeLines(gl, map, frame);
+  simulatePlanetGpuMapMarks(frame);
+  paintedFrame = {{seed: st.seed, turn: st.turn, finished: gameFinished(st), sequence: st.turn}};
+  if (gameFinished(st)) workerGroundBakeReset();
+}}
+
+{harness}
+
+function makeState(seed, turn, tiles, prevTiles, changedIndices, opts = {{}}) {{
+  if (prevTiles) {{
+    tiles._prevTiles = prevTiles;
+    tiles._changedIndices = changedIndices;
+  }}
+  return {{
+    seed, turn, spectate: true, view_player: null, finished: Boolean(opts.finished),
+    players: [{{id: 0, civ: "Rome"}}, {{id: 1, civ: "Greece"}}],
+    camps: opts.camps || [],
+    cities: opts.cities || [{{pos: [0, 0], districts: {{campus: [1, 0]}}, buildings: ["library"]}}],
+    active_disasters: opts.disasters || [],
+    map: {{tiles}},
+  }};
+}}
+
+// ---- 1. Turn 1 builds initial bake synchronously; Turns 2 & 3 offload patches + markKeys ----
+const t1Tiles = [
+  {{pos: [0, 0], terrain: "grassland", hills: true, owner: 0, road: 0, feature: null}},
+  {{pos: [1, 0], terrain: "plains", district: "campus", owner: 0, road: 0, feature: "forest"}},
+];
+render(makeState(500, 1, t1Tiles));
+assert.equal(paintedFrame.turn, 1);
+assert.equal(mainFacePaintCalls, 1);
+assert.equal(mainMarkKeyFallbackCalls, 1, "Turn 1 ran main markKeys");
+
+// Turn 2: border changes on tile 0 -> patches + full markResult in ONE worker round-trip!
+const t2Tiles = [{{...t1Tiles[0], owner: 1}}, t1Tiles[1]];
+render(makeState(500, 2, t2Tiles, t1Tiles, [0]));
+assert.equal(state.turn, 1, "Turn 2 held while worker runs");
+assert.equal(paintedFrame.turn, 1, "complete-frame rule held");
+const w = liveWorkers[0];
+const t2Out = w.stepOut();
+assert.equal(t2Out.at(-1).data.type, "baked");
+assert.equal(t2Out.at(-1).data.markResult.mode, "full");
+const t2Bm = t2Out.at(-1).data.bitmaps[0];
+mainMarkKeyFallbackCalls = 0; mainPatchPaintCalls = 0;
+flushRaf();
+assert.equal(state.turn, 2);
+assert.equal(paintedFrame.turn, 2);
+assert.equal(t2Bm.closed, true, "bitmap closed after commit");
+assert.equal(mainPatchPaintCalls, 0);
+assert.equal(mainMarkKeyFallbackCalls, 0, "planetGpuMapMarks hit worker-populated map.markKeys!");
+assert.equal(map.markKeys.wanted.length, 2);
+assert.equal(map.markKeys.looks, 2);
+assert.equal(map.markKeys._workerMarkEpoch, 1);
+assert.equal(map.markKeys.wanted[0].tile, t2Tiles[0], "live tile object wired on markKeys");
+
+// Turn 3: incremental delta markResult + dirty patch in ONE worker round-trip!
+const t3Tiles = [{{...t2Tiles[0], owner: 0, improvement: "mine", resource: "iron"}}, t2Tiles[1]];
+render(makeState(500, 3, t3Tiles, t2Tiles, [0]));
+assert.equal(state.turn, 2);
+const t3Out = w.stepOut();
+assert.equal(t3Out.at(-1).data.markResult.mode, "delta", "steady turn uses delta markResult");
+assert.equal(t3Out.at(-1).data.markResult.changes.length, 1);
+assert.equal(t3Out.at(-1).data.markResult.cityKeys, null, "unchanged cities omitted in delta");
+flushRaf();
+assert.equal(state.turn, 3);
+assert.equal(mainMarkKeyFallbackCalls, 0, "delta markKeys bypassed main-thread planetGpuMapMarkKeys");
+assert.equal(map.markKeys._workerMarkEpoch, 2);
+assert.equal(map.markKeys.wanted[0].tile, t3Tiles[0]);
+assert.equal(WORKER_GROUND_BAKE.stats.markKeyCommits, 2);
+
+// ---- 2. Superseded turn safety: Turn 4 superseded by Turn 5 before Turn 4 commits ----
+const t4Tiles = [{{...t3Tiles[0], owner: 1}}, t3Tiles[1]];
+const t5Tiles = [{{...t4Tiles[0], owner: 0, road: 2, hills: false}}, t4Tiles[1]];
+render(makeState(500, 4, t4Tiles, t3Tiles, [0]));
+w.stepIn(); // worker executes Turn 4 (advancing worker markEpoch to 3), reply still queued!
+render(makeState(500, 5, t5Tiles, t4Tiles, [0])); // supersedes Turn 4 before Turn 4 commits!
+const supersededOut = w.stepOut(); // emits stale Turn 4 + fresh Turn 5!
+assert.equal(supersededOut[0].data.bitmaps[0].closed, true, "superseded Turn 4 bitmap closed immediately");
+assert.equal(supersededOut[1].data.markResult.mode, "full", "epoch mismatch auto-upgrades to full markResult");
+assert.equal(WORKER_GROUND_BAKE.stats.droppedStale, 1);
+flushRaf();
+assert.equal(state.turn, 5);
+assert.equal(mainMarkKeyFallbackCalls, 0);
+assert.equal(map.markKeys.wanted[0].markKey.includes('["hills",false]'), true);
+
+// ---- 3. Whole-face offload: (a) renew on zoom change, (b) whole when map.bake = null + lean defer ----
+activeRadius = 320; // faceSize jumps 512 -> 1024 (>16 MB for 6 faces -> transit cap defers back faces!)
+const t6Tiles = [{{...t5Tiles[0], owner: 1}}, t5Tiles[1]];
+glLog.length = 0; mainFacePaintCalls = 0;
+render(makeState(500, 6, t6Tiles, t5Tiles, [0]));
+assert.equal(state.turn, 5, "whole-face renew holds previous frame");
+const t6Msg = w.posted.at(-1);
+assert.equal(t6Msg.whole, true);
+assert.equal(t6Msg.mode, "renew");
+assert.equal(t6Msg.size, 1024);
+assert.ok(t6Msg.patches.length < 6, "1024px defers off-stage faces so transit <= 24 MB");
+assert.ok(t6Msg.patches.length * 1024 * 1024 * 4 <= WORKER_GROUND_BAKE_MAX_TRANSIT_BYTES);
+const t6Out = w.stepOut();
+const t6Bitmaps = t6Out.at(-1).data.bitmaps;
+flushRaf();
+assert.equal(state.turn, 6);
+assert.equal(mainFacePaintCalls, 0, "whole-face renew bypassed main-thread painting");
+assert.equal(map.bake.faceSize, 1024);
+assert.ok(map.bake.pending.size > 0, "deferred off-stage squares tracked in bake.pending");
+assert.ok(t6Bitmaps.every(bm => bm.closed), "every whole-face bitmap closed immediately");
+assert.equal(glLog.filter(e => e.op === "texImage2D").length, 6, "all 6 cube faces updated (painted + null deferred)");
+assert.equal(WORKER_GROUND_BAKE.stats.wholeBakes, 1);
+
+// Also test whole when map.bake = null (e.g. after context reset) at 512px!
+activeRadius = 180;
+map.bake = null;
+fakeLean = true; // lean page defers off-stage faces even at 512px
+const t7Tiles = [{{...t6Tiles[0], owner: 0}}, t6Tiles[1]];
+glLog.length = 0;
+render(makeState(500, 7, t7Tiles, t6Tiles, [0]));
+assert.equal(w.posted.at(-1).whole, true);
+assert.equal(w.posted.at(-1).mode, "whole");
+const t7Out = w.stepOut();
+const t7Bitmaps = t7Out.at(-1).data.bitmaps;
+flushRaf();
+assert.equal(state.turn, 7);
+assert.equal(mainFacePaintCalls, 0);
+assert.ok(t7Bitmaps.every(bm => bm.closed));
+assert.equal(WORKER_GROUND_BAKE.stats.wholeBakes, 2);
+fakeLean = false;
+
+// ---- 4. Close-up square offload (far && map.close): dirty patch + free-slot fill + readOut safety ----
+activeRadius = 900; // sharp = 2048 > maxCube (1024) -> far = true -> close-up squares!
+const t8Tiles = [{{...t7Tiles[0], owner: 1}}, t7Tiles[1]];
+render(makeState(500, 8, t8Tiles, t7Tiles, [0])); // first close-up turn creates map.close synchronously
+assert.equal(state.turn, 8);
+assert.ok(map.close && map.closeOn, "Turn 8 initialized map.close");
+const close = map.close;
+// Force one visible square to be missing (in close.free) so Stage 2 plans BOTH dirty patch AND missing fill!
+const face0Squares = planetGpuMapSquares(close.side * PLANET_GPU_MAP_SQUARE).filter(sq => sq.face === 0 && planetGpuCloseShows(sq, {{radius: activeRadius, centerX: 400, centerY: 300, basis: planetViewBasis(), sheet: null}}));
+assert.ok(face0Squares.length >= 2);
+const droppedSquare = face0Squares.find(sq => close.places.has(sq) && sq.a !== 1);
+if (droppedSquare) planetGpuClosePut(close, droppedSquare, -1);
+
+const t9Tiles = [{{...t8Tiles[0], owner: 0}}, t8Tiles[1]];
+glLog.length = 0; mainPatchPaintCalls = 0; mainMarkKeyFallbackCalls = 0;
+render(makeState(500, 9, t9Tiles, t8Tiles, [0]));
+assert.equal(state.turn, 8, "close-up turn held while worker paints");
+const t9Msg = w.posted.at(-1);
+assert.equal(t9Msg.mode, "close");
+assert.equal(t9Msg.whole, false);
+assert.ok(t9Msg.patches.length >= 1, "planned close-up dirty/fill patches");
+assert.ok(t9Msg.patches.every(p => Array.isArray(p.at) && p.at.length === 2));
+const t9Out = w.stepOut();
+const t9Bm = t9Out.at(-1).data.bitmaps[0];
+flushRaf();
+assert.equal(state.turn, 9);
+assert.equal(t9Bm.closed, true, "close-up bitmap closed immediately");
+assert.equal(mainPatchPaintCalls, 0, "close-up dirty & fill bypassed main-thread painting");
+assert.equal(mainMarkKeyFallbackCalls, 0, "close-up turn committed markKeys too");
+assert.ok(glLog.some(e => e.op === "texSubImage2D" && e.target === gl.TEXTURE_2D), "uploaded to close.ink TEXTURE_2D");
+assert.equal(WORKER_GROUND_BAKE.stats.closeBakes, 1);
+
+// Test Safari map.readOut = true on close-up commit too!
+map.readOut = true;
+const t10Tiles = [{{...t9Tiles[0], owner: 1}}, t9Tiles[1]];
+glLog.length = 0;
+render(makeState(500, 10, t10Tiles, t9Tiles, [0]));
+const t10Out = w.stepOut();
+flushRaf();
+assert.equal(state.turn, 10);
+assert.equal(t10Out.at(-1).data.bitmaps[0].closed, true);
+assert.ok(glLog.some(e => e.op === "texSubImage2D_readOut" && e.target === gl.TEXTURE_2D));
+map.readOut = false;
+
+// Test close-up slot contention: intermediate rAF consumes the planned free slot before worker commits!
+const droppedSquare2 = face0Squares.find(sq => close.places.has(sq) && sq.a !== 1);
+if (droppedSquare2) {{
+  planetGpuClosePut(close, droppedSquare2, -1);
+  const t11Tiles = [{{...t10Tiles[0], owner: 0}}, t10Tiles[1]];
+  render(makeState(500, 11, t11Tiles, t10Tiles, [0]));
+  assert.equal(state.turn, 10);
+  const plannedSlot = WORKER_GROUND_BAKE.pending.plan.fillSquares[0]?.slot;
+  if (plannedSlot !== undefined) {{
+    // Simulate an intermediate rAF stealing `plannedSlot` from close.free while worker is in flight.
+    const idxInFree = close.free.indexOf(plannedSlot);
+    if (idxInFree >= 0) close.free.splice(idxInFree, 1);
+    const t11Out = w.stepOut();
+    flushRaf();
+    assert.equal(state.turn, 11, "Turn 11 commits safely despite stolen close-up free slot");
+    assert.equal(t11Out.at(-1).data.bitmaps[0].closed, true);
+    assert.ok(close.places.has(droppedSquare2), "planetGpuCloseFill backfills skipped square on same frame");
+    // Restore stolen slot into free pool.
+    close.free.push(plannedSlot);
+  }}
+}}
+
+// Test 2048px whole-face memory cap: faceSize > 1024 must NOT dispatch whole-face to worker!
+map.maxCube = 2048;
+activeRadius = 700; // sharp = 2048 <= maxCube (2048) -> !far, faceSize = 2048 > 1024 cap!
+map.bake = null; map.close = null; map.closeOn = false;
+const prevDispatched = WORKER_GROUND_BAKE.stats.dispatched;
+const t12Tiles = [{{...t10Tiles[0], owner: 1}}, t10Tiles[1]];
+render(makeState(500, 12, t12Tiles, t10Tiles, [0]));
+assert.equal(state.turn, 12, "2048px whole-face falls back synchronously to respect 8 GB memory cap");
+assert.equal(WORKER_GROUND_BAKE.stats.dispatched, prevDispatched, "zero worker dispatch for 2048px whole-face");
+
+console.log("STAGE2_COMPLETE_FRAME_OK");
+"""
+        self.assertEqual(run_node(script).strip(), "STAGE2_COMPLETE_FRAME_OK")
 
 
 class WorkerBakeAssetWiringTests(unittest.TestCase):

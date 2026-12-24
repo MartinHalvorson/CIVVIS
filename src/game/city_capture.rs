@@ -566,6 +566,10 @@ impl Game {
         // a unique World Wonder cannot be constructed for a second time.
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        // The card in the place a Wonder here gave its conqueror goes too.
+        if !city.wonders.is_empty() {
+            self.trim_policies_to_slots(pid);
+        }
         self.check_elimination(defeated);
         self.city_state_elimination_grievances(defeated, pid, true);
         self.civilization_elimination_grievances(defeated, pid);
@@ -638,6 +642,9 @@ impl Game {
             }
         }
         self.invalidate_routing_paths();
+        if !self.cities[&cid].wonders.is_empty() {
+            self.trim_policies_to_slots(pid);
+        }
         self.players[original_owner].alive = true;
         self.relieve_liberation_grievances(pid, relief);
         // Gathering Storm's `FAVOR_FOR_LIBERATE_CITY_STATE` and

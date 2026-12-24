@@ -172,6 +172,7 @@ revision's: a page from before the level picker reads the Deity games under
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import json
 import math
@@ -183,10 +184,11 @@ import sys
 
 import home_rankings as ranks
 import interpretability_page
+import page_slot
 import self_play_hours
 import self_play_page
 
-SLOT = re.compile(r'(<script type="application/json" id="research-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("research-data")
 
 #: The snapshot of the self-play games, in the source tree.
 SELF_PLAY = pathlib.Path("data/research/self_play_endings.json")
@@ -2382,12 +2384,8 @@ def for_page(page: str, data: dict | None) -> dict | None:
     return out
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

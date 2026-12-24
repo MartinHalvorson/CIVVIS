@@ -97,6 +97,7 @@ costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -107,10 +108,11 @@ import sys
 
 import control_times
 import home_rankings
+import page_slot
 import performance_page
 import self_play_page
 
-SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("general-data")
 
 #: The days in "the week": seven days of 24 hours back from the moment the
 #: record is read.
@@ -634,12 +636,8 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
     return data
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so nothing in the record can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def said(data: dict) -> str:

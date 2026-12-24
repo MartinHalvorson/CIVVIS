@@ -67,7 +67,7 @@ SUBSYSTEM_ORDER = [
     "city_science", "city_culture", "city_gold", "city_faith", "city_food",
     "city_production", "empire_gold_delta", "empire_faith_delta",
     "empire_favor_delta", "city_loyalty", "city_religion", "tourism",
-    "combat_damage", "deal_outcome",
+    "unit_movement", "combat_damage", "deal_outcome",
 ]
 
 

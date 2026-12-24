@@ -53,12 +53,15 @@ holds the committed file to the same shape, so a bad line fails there first.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="chronology-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("chronology-data")
 DATA = pathlib.Path("data/chronology.json")
 REPO = "https://civvis.ai/github"
 #: The kinds of source a milestone may name, and what each `ref` must be.
@@ -301,12 +304,8 @@ def record(source_tree: pathlib.Path) -> dict | None:
     }
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no title or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

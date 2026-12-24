@@ -160,6 +160,27 @@ fn a_lost_scout_is_replaced() {
     }
     assert_eq!(scouts(&game).len(), 1);
     assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
+
+    // Not on a tile where somebody's Builder stands.
+    game.remove_unit(scouts(&game)[0]);
+    let builders: Vec<u32> = game
+        .nbrs(camp)
+        .into_iter()
+        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .collect();
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+        assert!(scouts(&game).is_empty(), "raised on top of a Builder");
+    }
+    for builder in builders {
+        game.remove_unit(builder);
+    }
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
 }
 
 #[test]
