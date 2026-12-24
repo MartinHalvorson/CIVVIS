@@ -27,4 +27,5 @@ if job['conclusion']!='success':
     for a,b in (('{V}',str(v)),('{OLD_DEC}',f'{od:,}'),('{OLD_FP}',fp(of)),('{NEW_DEC}',f'{nd:,}'),('{NEW_FP}',fp(nf))): t=t.replace(a,b)
     open('docs/ELO_REPINS.md','w').write(d+'\n\n'+t+'\n'); print('anchor',nd,fp(nf),'v%d'%v,flush=True)
     sh('git','add','src/main.rs','docs/ELO_REPINS.md'); open(D+f'rp{PR}.txt','w').write(f'Pin the anchor of v{v}, measured by GitHub\n\nComputer: mbp-m5-max-128\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n'); sh('git','commit','-q','-F',D+f'rp{PR}.txt')
+if os.environ.get('NOSHIP'): sh('git','push','-q'); sys.exit('pinned and pushed, not shipped')
 print(subprocess.run(['zsh',D+'ghship.zsh',W,PR],capture_output=True,text=True,stdin=subprocess.DEVNULL).stdout[-600:])

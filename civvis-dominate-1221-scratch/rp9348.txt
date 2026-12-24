@@ -1,4 +1,4 @@
-Pin the anchor of v98, measured by GitHub
+Pin the anchor of v99, measured by GitHub
 
 Computer: mbp-m5-max-128
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

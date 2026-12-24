@@ -1,0 +1,7 @@
+Give the test band the game's own list of stages
+
+Without one the engine offers no concert in enemy land, so the tests had
+no enemy stage to rank.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
