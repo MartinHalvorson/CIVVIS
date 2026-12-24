@@ -101,7 +101,6 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisFrames.wakeHeld = true;
 	end);
 	function CivvisSolo.fought(fight)
-		if fight.player ~= CivvisSolo.seat then return; end
 		local first, struck = nil, nil;
 		for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
 			if shot.player == fight.player and shot.unit == fight.unit

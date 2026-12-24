@@ -8,6 +8,9 @@
 -- interface can make works for it, attacks included. Marking it once its own
 -- turn has begun is too late, and the mark needs the broadcast to stick.
 --
+-- The mark comes off again as soon as the turn is open: the turn stays open, the
+-- orders still land, and deals settle at once as between computer players.
+--
 -- Closing it: the end-turn action belongs to the local player, so the seat is
 -- the local player for the length of one call, with the person's seat put back
 -- before the interface has drawn anything.
@@ -51,8 +54,9 @@ local function yields(pid, when)
 	end);
 end
 
--- Give a seat back to the computer: only once its turn is over. An open turn
--- whose seat turns back into a computer player's is never closed by the game.
+-- The seat's turn is over. Its mark came off when the turn opened
+-- (CivvisSoloMark.lua) and may be back on after refused presses, so it is taken
+-- off again here.
 X.CivvisSoloRelease = function()
 	local open = X.CivvisSoloOpen;
 	if type(open) ~= "table" then return; end
@@ -108,6 +112,7 @@ X.CivvisSoloPress = function()
 	if type(open) ~= "table" then return; end
 	if not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(); return; end
 	open.presses = (open.presses or 0) + 1;
+	-- Refused as a computer player's turn: ask again as a person's.
 	if open.presses == 4 then X.CivvisSoloMark(open.seat, true); end
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- A unit left with moves would hold the end of turn.
