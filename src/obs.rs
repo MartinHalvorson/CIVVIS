@@ -348,6 +348,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let tiles: Vec<Value> = if omniscient {
         let dense = g.map.tiles.is_complete_dense();
         let tile_count = g.map.tiles.len();
+        let on_map = |tile: &&Tile| dense || g.map.tiles.contains_key(&tile.pos);
         if let Some(request) = marks_asked {
             let prior_held = request.held;
             let held_slice = prior_held
@@ -360,28 +361,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .for_the_page
                 .then(|| TileText::new(held_slice.is_none(), tile_count));
             let mut values = Vec::with_capacity(if text.is_some() { 0 } else { tile_count });
-            let doc_of = |tile: &Tile| {
-                let owner_city = tile.owner_city.and_then(|city| g.cities.get(&city));
-                let owner = TileOwner {
-                    owner: owner_city.map(|city| city.owner),
-                    city_name: owner_city.map(|city| city.name.as_str()),
-                };
-                let tile_planned = if planned.is_empty() {
-                    None
-                } else {
-                    planned.get(&tile.pos).copied()
-                };
-                tile_doc(
-                    &tile_ctx,
-                    tile,
-                    owner,
-                    TileLiveness::Live { on_map: true },
-                    tile_planned,
-                )
-            };
-            let on_map = |tile: &&Tile| dense || g.map.tiles.contains_key(&tile.pos);
             for (at, tile) in g.map.tiles.values().filter(on_map).enumerate() {
-                let doc = doc_of(tile);
+                let doc = tile_doc_in_sight(&tile_ctx, tile, &planned);
                 if doc.improvement == Some(crate::name!("barbarian_camp")) {
                     camps_from_docs.push(json!(doc.pos));
                 }
@@ -402,10 +383,14 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 let all = g.map.tiles.values().filter(on_map).enumerate();
                 if let Some(text) = &mut text {
                     *text = TileText::new(true, tile_count);
-                    all.for_each(|(at, tile)| text.push(at, &doc_of(tile)));
+                    all.for_each(|(at, tile)| {
+                        text.push(at, &tile_doc_in_sight(&tile_ctx, tile, &planned))
+                    });
                 } else {
                     values = all
-                        .map(|(_, tile)| serde_json::to_value(doc_of(tile)).ok())
+                        .map(|(_, tile)| {
+                            serde_json::to_value(tile_doc_in_sight(&tile_ctx, tile, &planned)).ok()
+                        })
                         .collect();
                 }
             }
@@ -426,31 +411,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             });
             Vec::new()
         } else {
-            let mut out = Vec::with_capacity(tile_count);
-            for tile in g.map.tiles.values() {
-                if !dense && !g.map.tiles.contains_key(&tile.pos) {
-                    continue;
-                }
-                let owner_city = tile.owner_city.and_then(|city| g.cities.get(&city));
-                let owner = TileOwner {
-                    owner: owner_city.map(|city| city.owner),
-                    city_name: owner_city.map(|city| city.name.as_str()),
-                };
-                let tile_planned = if planned.is_empty() {
-                    None
-                } else {
-                    planned.get(&tile.pos).copied()
-                };
-                let doc = tile_doc(
-                    &tile_ctx,
-                    tile,
-                    owner,
-                    TileLiveness::Live { on_map: true },
-                    tile_planned,
-                );
-                out.push(serde_json::to_value(&doc).unwrap_or(Value::Null));
-            }
-            out
+            let tiles = g.map.tiles.values().filter(on_map);
+            let docs = tiles.map(|tile| tile_doc_in_sight(&tile_ctx, tile, &planned));
+            docs.map(|doc| serde_json::to_value(doc).unwrap_or(Value::Null))
+                .collect()
         }
     } else {
         let mut tile_docs: Vec<TileDoc> = if as_marks {
@@ -2396,6 +2360,21 @@ struct TileOwner<'a> {
 enum TileLiveness {
     Remembered,
     Live { on_map: bool },
+}
+
+/// A tile as whoever sees it now is told of it.
+fn tile_doc_in_sight<'a>(
+    ctx: &TileObsCtx<'a>,
+    tile: &'a Tile,
+    planned: &BTreeMap<Pos, Name>,
+) -> TileDoc<'a> {
+    let city = tile.owner_city.and_then(|city| ctx.g.cities.get(&city));
+    let owner = TileOwner {
+        owner: city.map(|city| city.owner),
+        city_name: city.map(|city| city.name.as_str()),
+    };
+    let live = TileLiveness::Live { on_map: true };
+    tile_doc(ctx, tile, owner, live, planned.get(&tile.pos).copied())
 }
 
 fn tile_doc<'a>(
