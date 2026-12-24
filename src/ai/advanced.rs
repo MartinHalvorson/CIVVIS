@@ -2325,6 +2325,12 @@ pub struct AdvancedAi {
     peace_routed: BTreeSet<usize>,
     /// See `PlanReport::peace_asks_city`.
     peace_asks_city: BTreeSet<usize>,
+    /// Stronger or routed majors currently at war with this seat, used by
+    /// `post_peace_defense_hold` to open a 10-turn consolidation window when
+    /// peace is signed.
+    post_peace_stronger_wars: BTreeSet<usize>,
+    /// Turn until which the 10-turn post-peace defense hold remains active.
+    post_peace_hold_until: u32,
     victory_planning: bool,
     victory_target: Option<VictoryTarget>,
     /// The tournament awards any enabled victory. Assigned strategies there
@@ -10696,6 +10702,8 @@ mod fresh_war_holds_the_home;
 /// `person-units-threaten-civilians`: see
 /// `advanced/person_units_threaten_civilians.rs`.
 mod person_units_threaten_civilians;
+/// 10-turn post-peace defense hold after routed/outmatched peace treaties.
+mod post_peace_defense_hold;
 /// `raiders-holding-a-settler-are-hunted`: see
 /// `advanced/raiders_holding_a_settler.rs`.
 mod raiders_holding_a_settler;
@@ -13575,7 +13583,8 @@ impl AdvancedAi {
         self.note_settlers_out(g, pid);
         let restore_wanderer_hold = self.base.delegated_wanderer_hold;
         self.base.delegated_wanderer_hold =
-            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len());
+            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len())
+                || self.post_peace_holds_extra_settlers(g, pid);
         // `front-weighted-floor`: the front for the floor's arrival test in
         // `BasicAi::pick_item`. The live siege the most land bodies are
         // assigned to, else the campaign's target city: the plan's target can
@@ -19703,7 +19712,9 @@ impl AdvancedAi {
         // `settler-brake-counts-the-wanderer`: a Settler walking long without
         // founding closes the pipeline too. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
-        if self.wanderer_closes_the_pipeline(g, pid, city_count) {
+        if self.wanderer_closes_the_pipeline(g, pid, city_count)
+            || self.post_peace_holds_extra_settlers(g, pid)
+        {
             return 0;
         }
         let width = self.settler_in_flight_allowed(g, desired_cities, city_count, settlers);
@@ -23800,6 +23811,8 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        // 10-turn post-peace defense hold after peace with a stronger major.
+        self.observe_post_peace_defense_hold(g, pid);
         // `production-first`: see `advanced/production_first.rs`. Exact no-op
         // with the gene off.
         self.production_first_citizens(g, pid);
@@ -24741,6 +24754,9 @@ impl AdvancedAi {
         // `border-cities-wall-against-the-stronger`: see
         // `advanced/border_cities_wall_against_the_stronger.rs`.
         self.claim_border_cities_wall_against_the_stronger(g, pid);
+        // 10-turn post-peace defense hold: finish walls and garrisons while
+        // lagging neighbors after a routed/outmatched peace treaty.
+        self.claim_post_peace_defense_hold(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
         // `raided-city-builds-its-walls`: see
