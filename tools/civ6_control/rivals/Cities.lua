@@ -403,14 +403,6 @@ local function peopleForSpace()
     return scientist, engineer
 end
 
-local function soldiers(player)
-    local count = 0
-    for _, unit in player:GetUnits():Members() do
-        if (GameInfo.Units[unit:GetType()].Combat or 0) > 0 then count = count + 1 end
-    end
-    return count
-end
-
 -- What opens a wall: a ram or a siege tower, beside which every melee unit gets its
 -- full strength against the city, and guns. The best that a rival can have comes first.
 local siegeTrain
