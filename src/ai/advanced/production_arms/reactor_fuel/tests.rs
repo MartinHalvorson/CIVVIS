@@ -116,3 +116,31 @@ fn a_paid_conversion_and_an_unknown_plant_keep_the_older_rule() {
         .retain(|building| *building != "coal_power_plant");
     assert!(!refuses(&g, plantless, "oil"));
 }
+
+/// The conversions the default build would still run in `cid`.
+fn default_switches(g: &Game, cid: u32) -> Vec<&'static str> {
+    BasicAi::new()
+        .fallback_projects(g, 0, cid)
+        .iter()
+        .filter_map(|item| match item {
+            Item::Project { project } => AdvancedAi::reactor_switch_target(project.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_default_build_leaves_a_working_plant_alone() {
+    let (mut g, [city, _]) = two_coal_cities();
+    g.players[0].techs = g.rules.techs.keys().copied().collect();
+    income(&mut g, "oil", 9.0);
+    assert!(g.can_produce(0, city, &to("oil")));
+    assert_eq!(
+        default_switches(&g, city),
+        ["oil"],
+        "dark, with Oil to spare"
+    );
+    power(&mut g, city, 5.0);
+    assert!(g.can_produce(0, city, &to("oil")));
+    assert!(default_switches(&g, city).is_empty(), "it has full Power");
+}
