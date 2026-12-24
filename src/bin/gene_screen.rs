@@ -98,7 +98,8 @@
 //!
 //! Those shares are the fieldless screen of August and September 2026. Since
 //! the ledger batches draw a lane for each measured seat (`--target-mix`,
-//! `player::TRAINING_TARGETS`, one seat in seven per lane) the standard screen
+//! `player::TRAINING_TARGETS`, one seat in seven per lane until 2026-12-24 and
+//! one in eight since ProdMaxxer's plan joined them) the standard screen
 //! itself ends about a quarter of its games diplomatically: 24-26% Diplomatic,
 //! 23-27% Culture, 4-8% Religious and 38-43% Science in the seven batches of
 //! 2026-11-23 to 12-01 (`endings.by_kind` in each `docs/gene_screens` batch
@@ -119,7 +120,7 @@
 //! says `foldover` or `prior`) still analyse: their rows are seats with a
 //! genome and an outcome like any other, and the estimator here never needed
 //! the pairing. Only the sampling changed.
-use civvis::ai::player::ViewYields;
+use civvis::ai::player::{SeatPlan, ViewYields};
 use civvis::ai::{run_game_observed, AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
 use civvis::host_tactics::{
@@ -145,6 +146,11 @@ mod edge_ledger_tests;
 #[cfg(test)]
 #[path = "gene_screen/edge_unit_takes_the_soft_city_tests.rs"]
 mod edge_unit_takes_the_soft_city_tests;
+#[path = "gene_screen/fair_deal.rs"]
+mod fair_deal;
+#[cfg(test)]
+#[path = "gene_screen/fair_deal_tests.rs"]
+mod fair_deal_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_only_tests.rs"]
 mod host_only_tests;
@@ -3264,7 +3270,7 @@ fn seat_from_bits(genes: &[Gene], genome: &[bool], live_order: bool) -> Advanced
 }
 
 struct Profile {
-    target_mix: Vec<Option<VictoryTarget>>,
+    target_mix: Vec<SeatPlan>,
     players: usize,
     width: i32,
     height: i32,
@@ -3841,9 +3847,7 @@ fn play_game_with_target(
                         if profile.seat_pace {
                             ai.set_seat_city_pace();
                         }
-                        if let Some(target) = request(index) {
-                            ai.retarget(target);
-                        }
+                        request(index).give(&mut ai);
                         ai
                     }
                 }
@@ -4191,9 +4195,7 @@ fn play_game_with_target(
             row.claim_crossings = claims.map();
             row.unit_turns = Some(claims.unit_turns);
             row.unordered_unit_turns = Some(claims.unordered_unit_turns);
-            row.player_target = request(index)
-                .map_or("civvis", VictoryTarget::as_str)
-                .to_string();
+            row.player_target = request(index).as_str().to_string();
             row.difficulty = difficulty.clone();
             row.techs_150 = Some(
                 techs_at_pace
@@ -5133,6 +5135,11 @@ impl<'a> Seats<'a> {
     fn contrast(&self, column: usize, outcome: &[f64]) -> (f64, f64) {
         self.column(column).contrast(outcome)
     }
+
+    /// `outcome` as a fair deal would have it: see [`fair_deal`].
+    fn fair(&self, outcome: &[f64]) -> fair_deal::Fair {
+        fair_deal::allow_for_the_deal(&self.rows, self.groups(), outcome)
+    }
 }
 
 /// The two columns [1, sign] for one gene in seat order. Every outcome
@@ -5193,6 +5200,13 @@ impl GeneColumn {
                 (mean(on, n_on) - mean(off, n_off), f64::INFINITY)
             }
         }
+    }
+
+    /// [`GeneColumn::contrast`] on a win column the deal was taken out of. The
+    /// floor below reads whole wins, so it is taken from the games as played.
+    fn fair_contrast(&self, fair: &[f64], as_played: &[f64]) -> (f64, f64) {
+        let (delta, se) = self.contrast(fair);
+        (delta, se.max(self.empty_arm_floor(as_played)))
     }
 
     /// A floor under the clustered error for a binary outcome one of whose
@@ -5264,7 +5278,7 @@ impl Seats<'_> {
     /// Every gene's win Δ at once: the regression of the win on an intercept
     /// and every screened sign, so a gene is not credited with the chance
     /// imbalance of its neighbours. `None` until the seats can support it.
-    fn adjusted(&self, outcome: &[f64]) -> Option<Vec<(f64, f64)>> {
+    fn adjusted(&self, outcome: &[f64], as_played: &[f64]) -> Option<Vec<(f64, f64)>> {
         debug_assert_eq!(outcome.len(), self.design.len());
         let design = seat_fit::signed_design(&self.design)?;
         let fit = clustered_estimates(&design, &self.design, outcome, self.groups())?;
@@ -5278,7 +5292,7 @@ impl Seats<'_> {
                     // same floor. See `empty_arm_floor`.
                     (
                         2.0 * b,
-                        (2.0 * se).max(self.column(column).empty_arm_floor(outcome)),
+                        (2.0 * se).max(self.column(column).empty_arm_floor(as_played)),
                     )
                 })
                 .collect(),
@@ -5361,6 +5375,10 @@ struct Estimates {
     seats: usize,
     overall_win: f64,
     overall_share: f64,
+    /// The share of who won, and of the score, that the deal alone predicted
+    /// ([`fair_deal`]); it is out of every win and score column above.
+    deal_win: Option<f64>,
+    deal_share: Option<f64>,
 }
 
 fn estimate(header: &Header, rows: &[Row]) -> Estimates {
@@ -5372,30 +5390,32 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
     } else {
         0.0
     };
-    let adjusted = seats.adjusted(&seats.wins);
+    let fair_wins = seats.fair(&seats.wins);
+    let fair_shares = seats.fair(&seats.shares);
+    let adjusted = seats.adjusted(&fair_wins.values, &seats.wins);
     let genes = seats
         .columns
         .iter()
         .enumerate()
         .map(|(column, &index)| {
-            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0usize, 0usize, 0usize, 0usize);
-            for (row, seat) in seats.signs().zip(&seats.rows) {
+            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0.0, 0usize, 0.0, 0usize);
+            for (row, win) in seats.signs().zip(&fair_wins.values) {
                 if row[column] > 0.0 {
                     n_on += 1;
-                    wins_on += usize::from(seat.win);
+                    wins_on += win;
                 } else {
                     n_off += 1;
-                    wins_off += usize::from(seat.win);
+                    wins_off += win;
                 }
             }
             let design = seats.column(column);
-            let (win_delta, win_se) = design.contrast(&seats.wins);
-            let (share_delta, share_se) = design.contrast(&seats.shares);
+            let (win_delta, win_se) = design.fair_contrast(&fair_wins.values, &seats.wins);
+            let (share_delta, share_se) = design.contrast(&fair_shares.values);
             let (done_delta, done_se) = design.contrast(&seats.done);
             let (forgotten_delta, forgotten_se) = design.contrast(&seats.forgotten);
             let pace =
                 |outcome: &Option<Vec<f64>>| outcome.as_ref().map(|values| design.contrast(values));
-            let rate = |wins: usize, n: usize| if n > 0 { wins as f64 / n as f64 } else { 0.0 };
+            let rate = |wins: f64, n: usize| if n > 0 { wins / n as f64 } else { 0.0 };
             GeneEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -5427,6 +5447,8 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
         seats: n,
         overall_win,
         overall_share,
+        deal_win: fair_wins.explained,
+        deal_share: fair_shares.explained,
     }
 }
 
@@ -5480,6 +5502,8 @@ struct FamilyEstimate {
 /// file) is left out of that family rather than filed under either.
 fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
     let seats = Seats::of(header, rows);
+    let wins = seats.fair(&seats.wins).values;
+    let shares = seats.fair(&seats.shares).values;
     header
         .families()
         .into_iter()
@@ -5513,8 +5537,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                     FamilyCell {
                         label: labels[level].clone(),
                         seats: n,
-                        win: mean(&seats.wins),
-                        share: mean(&seats.shares),
+                        win: mean(&wins),
+                        share: mean(&shares),
                     }
                 })
                 .collect();
@@ -5537,8 +5561,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                         .slope(&y)
                         .unwrap_or((cells[b].win - cells[a].win, f64::INFINITY))
                 };
-                let (win_delta, win_se) = fit(&seats.wins);
-                let (share_delta, share_se) = fit(&seats.shares);
+                let (win_delta, win_se) = fit(&wins);
+                let (share_delta, share_se) = fit(&shares);
                 FamilyContrast {
                     a: labels[a].clone(),
                     b: labels[b].clone(),
@@ -5886,6 +5910,7 @@ struct WinTable {
 fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> WinTable {
     let seats = Seats::of(header, rows);
     let n = seats.rows.len();
+    let fair_wins = seats.fair(&seats.wins).values;
     let estimates = seats
         .columns
         .iter()
@@ -5893,7 +5918,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
         .map(|(column, &index)| {
             let gene = seats.column(column);
             let n_on = gene.design.iter().filter(|row| row[1] > 0.0).count();
-            let (win_delta, win_se) = gene.contrast(&seats.wins);
+            let (win_delta, win_se) = gene.fair_contrast(&fair_wins, &seats.wins);
             WinEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -6303,6 +6328,14 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         100.0 * estimates.overall_share,
         100.0 / header.players as f64
     );
+    if let Some(explained) = estimates.deal_win {
+        println!(
+            "allowed for the deal: the assigned and open victories, rivals in the same race and \
+             the civilization predict {:.1}% of who wins; every win and score column has that \
+             taken out",
+            100.0 * explained
+        );
+    }
     if header.design == "independent" {
         let screened = header.screened_mask();
         let mut by_p: BTreeMap<String, usize> = BTreeMap::new();
@@ -7097,6 +7130,12 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
         "overall_share": estimates.overall_share,
+        // What the deal alone predicted, already out of the win and score
+        // columns; null on a file too small or too old to allow for it.
+        "deal_explains": {
+            "win": estimates.deal_win,
+            "share": estimates.deal_share,
+        },
         "family_wise_z": family_z,
         // The `resolution:` line this run prints, kept rather than left in the
         // terminal. Everything an artifact needs to be read honestly on its
@@ -7443,7 +7482,8 @@ fn ending_census(rows: &[Row]) -> serde_json::Value {
 
 /// ⭐ WHO WINS, BY THE LANE A SEAT WAS DEALT (2026-12-11). Each measured seat
 /// draws its target from `--target-mix` (`player::target_for`), and
-/// `civvis` is the unassigned seat that picks its own. Over 125,000 seats of
+/// `civvis` is the unassigned seat that picks its own, and `production` the
+/// one that plays ProdMaxxer's plan. Over 125,000 seats of
 /// the 12-08..12-11 batches the Diplomatic lane won 33.4% and the Culture
 /// lane 14.2%, against 16.7% by symmetry. The Domination lane won 10.9%, all
 /// by Science. That is what this records, per report, so the Tournaments
@@ -9033,7 +9073,7 @@ fn usage() -> ! {
          [--target-games N] [--out PATH] [--append] [--quiet] [--p-on 0.25] [--p-default-on 0.75]\n       \
          a standard self-play screen draws five costly, losing default-off genes at 0.05 (see docs/GENE_SCREEN.md); \
          pass --p-on 0.25 for the uniform default-off rate\n       \
-         [--target-mix civvis,science,culture,religion,diplomatic,domination,score] (independent per seat; repetitions weight a target)\n       \
+         [--target-mix civvis,science,culture,religion,diplomatic,domination,score,production] (independent per seat; repetitions weight a target)\n       \
          (6 majors, 74x46 continents, 9 city-states, online/250, all six lanes, every seat its own \
          random genome, shuffled civs — the one shape the ledger accepts)\n       \
          probe only, NOT a ledger source: [--turn-structure simultaneous [--planners N]] (every seat plans against the board at the top of the turn, the seats in parallel across N threads, default one per major; a different, faster game) [--contested] [--contested-field lane,lane] \
@@ -10869,7 +10909,7 @@ mod tests {
         let target = replay::Target::parse(
             "0:diplomacy",
             row.seed,
-            &[None],
+            &[SeatPlan::Open],
             civvis::game::VictoryConditions::default(),
             |seat| seat == 0,
         )
@@ -11104,7 +11144,7 @@ mod tests {
         });
         let seats = Seats::of(&header, &rows);
         let fitted = seats
-            .adjusted(&seats.shares)
+            .adjusted(&seats.shares, &seats.shares)
             .expect("1,200 seats support 5 genes");
         for (i, (effect, se)) in fitted.iter().enumerate() {
             assert!(

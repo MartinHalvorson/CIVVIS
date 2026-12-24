@@ -15,7 +15,8 @@ pub mod scripted;
 /// experimental regime even when the set of randomized gene names does not.
 pub const CONTRACT: &str = "observed-player-v1";
 /// Coverage prior, not a claim to have recovered Firaxis's private policy.
-pub const TRAINING_TARGETS: &str = "civvis,science,culture,religion,diplomatic,domination,score";
+pub const TRAINING_TARGETS: &str =
+    "civvis,science,culture,religion,diplomatic,domination,score,production";
 /// Opening frame plus the live launcher's two default observation refreshes.
 pub const REPLAN_FRAMES: usize = 2;
 
@@ -126,31 +127,67 @@ fn plan_ordinary(ai: &mut AdvancedAi, view: &mut Game, pid: usize) -> usize {
     ordinary_begin
 }
 
-pub fn parse_targets(text: &str) -> Result<Vec<Option<super::VictoryTarget>>, String> {
+/// What a tournament seat is told to play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatPlan {
+    /// `civvis`: nothing, and the seat follows whichever victory is open.
+    Open,
+    /// One victory, from turn 1.
+    Lane(super::VictoryTarget),
+    /// `production`: ProdMaxxer's plan (`AdvancedAi::play_industry_first`),
+    /// industry first and the victory named late. In the standard mix since
+    /// 2026-12-24 (operator: "we should be swapping this in more often in our
+    /// self-play games and testing, like the other civvis strategies"). It
+    /// came up in 2.6% of seats before, when a draw left `production-first` on
+    /// and `adaptive-early-victory` off in a seat with no lane.
+    Production,
+}
+
+impl SeatPlan {
+    /// The name a row, a report and `--target-mix` know it by.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SeatPlan::Open => "civvis",
+            SeatPlan::Lane(target) => target.as_str(),
+            SeatPlan::Production => "production",
+        }
+    }
+
+    /// Tell a seat to play it.
+    pub fn give(self, ai: &mut AdvancedAi) {
+        match self {
+            SeatPlan::Open => {}
+            SeatPlan::Lane(target) => ai.retarget(target),
+            SeatPlan::Production => ai.play_industry_first(),
+        }
+    }
+}
+
+impl std::str::FromStr for SeatPlan {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        match name {
+            "civvis" => Ok(SeatPlan::Open),
+            "production" => Ok(SeatPlan::Production),
+            lane => lane
+                .parse()
+                .map(SeatPlan::Lane)
+                .map_err(|_| format!("unknown victory target: {lane}")),
+        }
+    }
+}
+
+pub fn parse_targets(text: &str) -> Result<Vec<SeatPlan>, String> {
     if text.is_empty() {
         return Err("target mix must not be empty".into());
     }
-    text.split(',')
-        .map(|target| {
-            if target == "civvis" {
-                Ok(None)
-            } else {
-                target
-                    .parse()
-                    .map(Some)
-                    .map_err(|_| format!("unknown victory target: {target}"))
-            }
-        })
-        .collect()
+    text.split(',').map(str::parse).collect()
 }
 
 /// Domain-separated from map generation and genome sampling. Repeated entries
 /// are explicit weights; no chair is reserved and every genome remains data.
-pub fn target_for(
-    seed: u64,
-    seat: usize,
-    targets: &[Option<super::VictoryTarget>],
-) -> Option<super::VictoryTarget> {
+pub fn target_for(seed: u64, seat: usize, targets: &[SeatPlan]) -> SeatPlan {
     assert!(!targets.is_empty());
     let mut mixed = seed ^ (seat as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ 0x504c415945524149;
     mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
