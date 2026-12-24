@@ -176,7 +176,7 @@ fn thin_wartime_gold_claims_hub_in_safe_rear_city_but_healthy_gold_holds() {
     let found = game
         .players
         .iter()
-        .find(|p| p.id != 0 && p.alive && !p.is_barbarian && !p.is_minor)
+        .find(|p| p.id != 0 && p.alive && p.is_major())
         .map(|p| p.id);
     let rival = match found {
         Some(id) => id,

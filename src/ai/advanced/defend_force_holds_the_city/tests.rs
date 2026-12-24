@@ -1293,3 +1293,156 @@ fn safe_defending_shooter_keeps_its_shot_over_two_move_cover() {
         "shooter fires at the enemy in range on the same turn"
     );
 }
+
+#[test]
+fn breach_imminent_walled_hold_posts_one_healthy_ring_blocker_without_premature_sally() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(name!("walls"));
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    g.cities.get_mut(&cid).unwrap().hp = 200;
+
+    // Make the eastern ring-1 approach tile a forested hill so the ring
+    // blocker prefers it cleanly and has low death chance.
+    let approach_tile = ring_tile_toward(&g, city, at(12, 8));
+    {
+        let tile = g.map.tiles.get_mut(&approach_tile).unwrap();
+        tile.hills = true;
+        tile.feature = Some(name!("forest"));
+    }
+
+    // Garrison archer in the centre, a second field archer safely behind the
+    // city in range of the enemy wave, and two healthy swordsmen beside the
+    // city (one within a single turn's step of the forested-hill approach tile).
+    spawn(&mut g, "archer", 0, city);
+    let field_archer = spawn(&mut g, "archer", 0, at(7, 8));
+    let blocker_a = spawn(&mut g, "swordsman", 0, at(8, 7));
+    let blocker_b = spawn(&mut g, "swordsman", 0, at(7, 9));
+
+    // Enemy wave: two catapults at actual hex distance 2 (in firing range,
+    // able to collapse ~50 wall HP in one enemy turn) plus an approaching
+    // melee swordsman at distance 2 directly behind `approach_tile`.
+    let enemy_melee = spawn(&mut g, "swordsman", 1, at(10, 8));
+    let cat_n = at(9, 6);
+    let cat_s = at(9, 10);
+    spawn(&mut g, "catapult", 1, cat_n);
+    spawn(&mut g, "catapult", 1, cat_s);
+    assert_eq!(g.wdist(at(10, 8), city), 2);
+    assert_eq!(g.wdist(cat_n, city), 2);
+    assert_eq!(g.wdist(cat_s, city), 2);
+    assert_eq!(g.wdist(approach_tile, at(10, 8)), 1);
+    assert!(can_reach(&g, blocker_a, approach_tile));
+
+    // Part 1: healthy full walls (100/100) must NOT sally prematurely.
+    {
+        let mut board = g.clone();
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_posts = [blocker_a, blocker_b]
+            .iter()
+            .filter(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(uid)
+                    .is_some_and(|p| p.role == HoldRole::Ring)
+            })
+            .count();
+        assert_eq!(
+            ring_posts, 0,
+            "healthy full walls (100/100) must not sally a melee unit onto the ring"
+        );
+    }
+
+    // Part 2: damaged walls (50/100, city hp 190) — capture_soon is still false,
+    // yet two catapults drop wall_hp 50 -> 0 in a single enemy turn while a
+    // melee swordsman stands at dist 2 ready to walk in.
+    g.cities.get_mut(&cid).unwrap().wall_hp = 50;
+    g.cities.get_mut(&cid).unwrap().hp = 190;
+    {
+        let mut board = g.clone();
+        let mut ai = v2_on();
+        assert!(
+            !ai.city_capture_soon(&board, 0, cid),
+            "fixture isolates the breach-imminent trigger ahead of capture_soon"
+        );
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_blockers: Vec<(u32, Pos)> = [blocker_a, blocker_b]
+            .into_iter()
+            .filter_map(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(&uid)
+                    .filter(|p| p.role == HoldRole::Ring)
+                    .map(|p| (uid, p.at))
+            })
+            .collect();
+        assert_eq!(
+            ring_blockers.len(),
+            1,
+            "breach-imminent walls should post exactly one healthy melee ring blocker: {:?}",
+            ai.defend_hold_plan.posts
+        );
+        assert_eq!(
+            ring_blockers[0].1, approach_tile,
+            "ring blocker must step onto the forested-hill capture approach tile"
+        );
+        assert_eq!(
+            ai.defend_hold_plan.posts[&field_archer].role,
+            HoldRole::Shooter,
+            "field shooter must remain a Shooter and never be pulled into ring blocking"
+        );
+        assert!(
+            board.units[&field_archer].moves_left > 0.0,
+            "field shooter keeps movement to fire on the same turn"
+        );
+    }
+
+    // Part 3: without a melee capturer able to reach ring 1, catapults alone
+    // must not pull a melee blocker out onto the ring.
+    {
+        let mut board = g.clone();
+        board.remove_unit(enemy_melee);
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_posts = [blocker_a, blocker_b]
+            .iter()
+            .filter(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(uid)
+                    .is_some_and(|p| p.role == HoldRole::Ring)
+            })
+            .count();
+        assert_eq!(
+            ring_posts, 0,
+            "catapults alone with no melee capturer must not trigger breach ring blocking"
+        );
+    }
+
+    // Part 4: battered melee below BREACH_BLOCKER_MIN_HP must not be thrown
+    // onto the breach ring.
+    {
+        let mut board = g.clone();
+        board.units.get_mut(&blocker_a).unwrap().hp = BREACH_BLOCKER_MIN_HP - 10;
+        board.units.get_mut(&blocker_b).unwrap().hp = BREACH_BLOCKER_MIN_HP - 10;
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_posts = [blocker_a, blocker_b]
+            .iter()
+            .filter(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(uid)
+                    .is_some_and(|p| p.role == HoldRole::Ring)
+            })
+            .count();
+        assert_eq!(
+            ring_posts, 0,
+            "unhealthy melee defenders must not step onto the breach ring"
+        );
+    }
+}

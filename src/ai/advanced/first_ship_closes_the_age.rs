@@ -47,7 +47,7 @@ impl AdvancedAi {
             return None;
         }
         let player = &g.players[pid];
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return None;
         }
         let value = g.rules.historic_moments.get(FIRST_SHIP_MOMENT)?.era_score;

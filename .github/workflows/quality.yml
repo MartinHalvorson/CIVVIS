@@ -38,6 +38,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -52,6 +62,8 @@ jobs:
           # blobs needed by the unchanged quality diff on demand.
           filter: blob:none
           fetch-depth: 0
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

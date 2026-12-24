@@ -63,7 +63,7 @@ impl PolicyWindow {
 
 /// City-states and Barbarians hold no cards.
 pub(super) fn seats_a_deck(game: &Game, pid: usize) -> bool {
-    !game.players[pid].is_minor && !game.players[pid].is_barbarian
+    game.players[pid].is_major()
 }
 
 /// `GetNumPolicySlotsOpen() > 0`.

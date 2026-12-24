@@ -760,6 +760,8 @@ def performance(source: pathlib.Path) -> dict | None:
 
 
 RANDOM_PERF_KEYS = ("batches", "days", "hour", "path", "spans_per_tenfold", "taken", "windows")
+#: And of where a turn goes (`turn_split`), what it draws: each rival's.
+RANDOM_TURN_KEYS = ("rivals", "rival_turns")
 
 
 def for_page(data: dict | None, page: str) -> dict | None:
@@ -767,7 +769,10 @@ def for_page(data: dict | None, page: str) -> dict | None:
     if not isinstance(data, dict):
         return data
     if 'id="rnd-perf-steps"' in page and 'id="perf-line"' not in page:
-        return {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+        kept = {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+        if data.get("turn"):
+            kept["turn"] = {k: data["turn"][k] for k in RANDOM_TURN_KEYS}
+        return kept
     if "data.days" not in page:
         return {k: value for k, value in data.items() if k != "days"}
     return data

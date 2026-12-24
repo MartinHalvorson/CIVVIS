@@ -308,7 +308,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let tourism_by_tile = if omniscient {
         let mut combined = BTreeMap::new();
         for player in &g.players {
-            if !player.is_minor && !player.is_barbarian {
+            if player.is_major() {
                 for (position, amount) in g.tourism_by_tile(player.id) {
                     *combined.entry(position).or_default() += amount;
                 }
@@ -679,7 +679,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let leading_score = g
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| g.team_score_rank_key(player.id).0)
         .max()
         .unwrap_or(0);
@@ -708,7 +708,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let mut minor_suzerain: Vec<Option<usize>> = vec![None; g.players.len()];
     let mut suzerain_counts: Vec<usize> = vec![0; g.players.len()];
     for player in &g.players {
-        if player.is_minor && !player.is_barbarian {
+        if player.is_city_state() {
             let suzerain = g.suzerain_of(player.id);
             minor_suzerain[player.id] = suzerain;
             if let Some(count) = player
@@ -950,7 +950,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             "tourism": round1(p.tourism_lifetime),
             "religious_tourism": round1(p.religious_tourism_lifetime),
             "tourism_pressure": g.players.iter()
-                .filter(|target| target.id != pid && !target.is_minor && !target.is_barbarian)
+                .filter(|target| target.id != pid && target.is_major())
                 .map(|target| (target.id.to_string(), round1(g.tourism_pressure_against(pid, target.id))))
                 .collect::<BTreeMap<_, _>>(),
             "monopoly_gold_per_turn": round1(monopoly_gold),
@@ -1169,7 +1169,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 "is_minor": o.is_minor,
                 "is_barbarian": o.is_barbarian,
                 "is_free_city": o.is_free_city,
-                "cs_type": if o.is_minor && !o.is_barbarian {
+                "cs_type": if o.is_city_state() {
                     Some(g.cs_type(&o.civ))
                 } else {
                     None
@@ -1208,7 +1208,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     .unwrap_or_else(|| owner_cities.iter()
                         .map(|city| city.wonders.len())
                         .sum::<usize>()),
-                "victories": if !o.is_minor && !o.is_barbarian {
+                "victories": if o.is_major() {
                     Some(victory_progress_json(
                         g,
                         o.id,
@@ -1229,7 +1229,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 // The yields added up over the turns this world has played.
                 // A mirrored board's rivals are read from the host, which
                 // keeps no such record, so they have none.
-                "totals": (public_stats.is_none() && !o.is_minor && !o.is_barbarian)
+                "totals": (public_stats.is_none() && o.is_major())
                     .then(|| totals_json(&totals[o.id])),
                 "tourism_per_turn": round1(public_stats
                     .and_then(|stats| stats.tourism_per_turn)
@@ -1475,7 +1475,7 @@ fn world_politics_json(g: &Game, pid: usize, omniscient: bool) -> Value {
         let majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+            .filter(|p| p.alive && p.is_major())
             .filter(|p| omniscient || g.has_met(pid, p.id))
             .map(|p| p.id)
             .collect();
@@ -2204,7 +2204,7 @@ fn revealed_resources(g: &Game, pid: usize, omniscient: bool) -> RevealedResourc
     let majors: Vec<usize> = if omniscient {
         g.players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect()
     } else {

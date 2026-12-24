@@ -276,7 +276,7 @@ impl FlipRows {
 }
 
 fn living_major(seat: &crate::game::Player) -> bool {
-    seat.alive && !seat.is_minor && !seat.is_barbarian && !seat.is_free_city
+    seat.alive && seat.is_major()
 }
 
 impl AdvancedAi {
@@ -291,9 +291,11 @@ impl AdvancedAi {
             return None;
         }
         let mut demand = 0;
-        for rival in g.players.iter().filter(|rival| {
-            rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
-        }) {
+        for rival in g
+            .players
+            .iter()
+            .filter(|rival| rival.alive && rival.is_major())
+        {
             let cities: Vec<&crate::game::City> = g
                 .cities
                 .values()
@@ -598,9 +600,7 @@ impl AdvancedAi {
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.same_team(pid, rival.id)
                 && self.religion_target_war_allowed(g, pid, rival.id, religion)
                 // The target loop cannot use these scores. In the winning

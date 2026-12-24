@@ -32,13 +32,11 @@ impl AdvancedAi {
         }
         let mut holdout = None;
         let mut converted = 0;
-        for rival in g.players.iter().filter(|rival| {
-            rival.id != pid
-                && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
-        }) {
+        for rival in g
+            .players
+            .iter()
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+        {
             match g.observed_majority_religion.get(&rival.id) {
                 Some(religion) if religion == faith => converted += 1,
                 Some(_) if holdout.is_none() => holdout = Some(rival.id),
