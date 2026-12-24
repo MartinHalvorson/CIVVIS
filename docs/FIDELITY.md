@@ -1332,6 +1332,31 @@ against 2, and the Knight and the Cuirassier none. The others follow the rows.
 "Home" for the Inquisitor is its owner's land. Whether the host counts an ally's
 is not known.
 
+## Movement from where a turn starts (2026-12-24)
+
+`live_divergence` pairs the full Movement the game reports for each of our units
+that has not moved with `Game::unit_turn_moves_model`. On 24 Online games
+(56,016 unit-turns) they agree for 98.6%.
+
+| Rule | Shipped row | Live turns that had it |
+|---|---|---|
+| Vietnam's land units in Woods, Rainforest and Marsh, own land: 2 | `TRIEU_FRIENDLY_MOVEMENT` | 2,239 of 2,284 |
+| The same elsewhere: 1 | `TRIEU_UNFRIENDLY_MOVEMENT` | 482 of 483 |
+| Longship on the coast: 1 | `LONGSHIP_FASTER_COAST` | 110 of 110 |
+| Phoenicia's Settlers embarked: 2 | `MEDITERRANEAN_COLONIES_EXTRA_MOVEMENT` | 26 of 26 |
+| Berserker on an enemy's land: 2 | `BERSERKER_FASTER_ENEMY_TERRITORY` | 1 of 1 |
+| Logistics in the land of a city-state we lead: 1 | `LOGISTICS_FRIENDLYTERRITORYMOVEMENTBONUS` | 1,157 of 1,323 |
+| Heavy Chariot, Tank and Modern Armor in a city on Hills: 1 | `HEAVYCHARIOT_FASTER_CLEAR_TERRAIN` | 691 of 691 |
+
+The class `CLASS_ALL_COMBAT_UNITS` has no unit in `TypeTags`, and the game gives
+its abilities to every combat unit all the same: Menelik's Hills bonus is one.
+Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it
+is for soldiers too.
+
+Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
+the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
+declaring a surprise, territorial or liberation war.
+
 ## What a unit brings against a city (2026-12-23)
 
 `PreviewCombat` has 158 previews of our units attacking a rival's city in the

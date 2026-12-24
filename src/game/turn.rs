@@ -240,11 +240,12 @@ impl Game {
 
     /// The engine's own full Movement for a unit that starts its turn where it
     /// stands, ignoring any host reading: what `live_divergence` scores against
-    /// the game's.
+    /// the game's. The unit's own, as the game reports it, though a slower one
+    /// is linked to it.
     pub fn unit_turn_moves_model(&self, uid: u32) -> f64 {
         let unit = &self.units[&uid];
         let policy = |effect| self.policy_effect(unit.owner, effect);
-        self.unit_max_moves_at(uid, unit.pos)
+        self.unit_base_max_moves_for(unit, unit.pos)
             + self.start_territory_movement(
                 unit.owner,
                 &self.map.tiles[&unit.pos],
