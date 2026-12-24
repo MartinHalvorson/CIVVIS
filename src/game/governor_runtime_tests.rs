@@ -1246,12 +1246,14 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
         )
     };
     let bomber = air(&game, "bomber");
-    let jet = air(&game, "jet_bomber");
     game.players[0].policies = [crate::name!("finest_hour")].into_iter().collect();
-    // Modern and Atomic air units only. The Jet Bomber is Information era
-    // and stays outside the window.
-    assert_eq!(air(&game, "bomber"), bomber + 0.5);
-    assert_eq!(air(&game, "jet_bomber"), jet);
+    // `Expansion2_RemoveData.xml` deletes its four air Production rows, and
+    // the description Gathering Storm shows no longer names them.
+    assert_eq!(air(&game, "bomber"), bomber);
+    assert_eq!(
+        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        5.0
+    );
 
     // Gathering Storm reduced Raid and Total War to +50%.
     for card in ["raid", "total_war"] {
@@ -1319,6 +1321,47 @@ fn unique_improvements_pay_their_conditional_clauses() {
             .culture,
         riverside.culture + 1.0
     );
+}
+
+/// `Improvement_Tourism`: from Flight on, a Kurgan pays Tourism for its Faith
+/// (it paid none here) and a Kampung for its Food (it paid a flat 1).
+#[test]
+fn a_kurgan_pays_tourism_for_its_faith_and_a_kampung_for_its_food() {
+    let mut game = Game::new_full(1, 24, 16, 91_977, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    let ring = game.nbrs(game.cities[&city].pos);
+    let site = ring[0];
+    let beside: Vec<Pos> = game
+        .nbrs(site)
+        .into_iter()
+        .filter(|position| ring.contains(position))
+        .collect();
+    assert_eq!(beside.len(), 2);
+    for (improvement, neighbor, terrain, expected) in [
+        ("kurgan", "pasture", "plains", 1.0 + 2.0),
+        ("kampung", "fishing_boats", "coast", 2.0),
+    ] {
+        for (position, built) in [
+            (site, improvement),
+            (beside[0], neighbor),
+            (beside[1], neighbor),
+        ] {
+            let tile = game.map.tiles.get_mut(&position).unwrap();
+            tile.terrain = Name::new(terrain);
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+            tile.district = None;
+            tile.pillaged = false;
+            tile.river_edges = [false; 6];
+            tile.improvement = Some(Name::new(built));
+        }
+        let tourism = |game: &Game| game.tourism_by_tile(0).get(&site).copied().unwrap_or(0.0);
+        game.players[0].techs.remove(&crate::name!("flight"));
+        assert_eq!(tourism(&game), 0.0, "{improvement} before Flight");
+        game.players[0].techs.insert(crate::name!("flight"));
+        assert_eq!(tourism(&game), expected, "{improvement} after Flight");
+    }
 }
 
 #[test]

@@ -5,8 +5,10 @@
 //! treasury is already under its reserve. Both stand on one fact about the
 //! engine — a purchase charges its quote in one subtraction and moves no
 //! other Gold — and the first test pins that fact on boards from a played
-//! game. The second compares the two scorers over those boards at a spread
-//! of treasuries and reserves.
+//! game. A plot with a village or an outpost on it is the exception: that pays
+//! its finder. Plots are screened on the whole quote, so the reward never
+//! makes a refused one affordable. The second test compares the two scorers
+//! over those boards at a spread of treasuries and reserves.
 
 use super::*;
 use crate::ai::{run_game_observed, Ai, BasicAi};
@@ -44,6 +46,14 @@ fn majors(game: &Game) -> Vec<usize> {
         .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
         .map(|player| player.id)
         .collect()
+}
+
+/// Whether a village or an outpost stands on `pos`.
+fn holds_a_reward(game: &Game, pos: Pos) -> bool {
+    game.barb_camps.contains_key(&pos)
+        || game.map.tiles[&pos]
+            .improvement
+            .is_some_and(|name| name == "goody_hut")
 }
 
 /// A Gold purchase of a unit, a building or a district, as the pass reads it.
@@ -96,8 +106,9 @@ fn gold_option(action: &Action) -> Option<(u32, Item)> {
 }
 
 /// `apply` charges exactly what `purchase_quote` quotes, in one subtraction,
-/// and nothing else about a purchase moves the buyer's Gold. Everything the
-/// shortcuts refuse, they refuse on this.
+/// and nothing else about a purchase moves the buyer's Gold, except what a
+/// village or an outpost on a bought plot pays. Everything the shortcuts
+/// refuse, they refuse on this.
 #[test]
 fn a_gold_purchase_charges_its_quote_and_moves_no_other_gold() {
     let mut checked = 0;
@@ -118,6 +129,14 @@ fn a_gold_purchase_charges_its_quote_and_moves_no_other_gold() {
                 assert!(quote >= 0.0, "{action:?} quotes {quote}");
                 let mut after = rich.speculative_clone();
                 if after.apply(pid, &action).is_err() {
+                    continue;
+                }
+                if matches!(&action, Action::BuyPlot { pos, .. } if holds_a_reward(&rich, *pos)) {
+                    assert!(
+                        after.players[pid].gold >= bank - quote,
+                        "turn {} seat {pid}: {action:?} cost more than its quote of {quote}",
+                        board.turn
+                    );
                     continue;
                 }
                 assert_eq!(

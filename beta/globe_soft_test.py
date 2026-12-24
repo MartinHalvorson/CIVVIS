@@ -42,7 +42,7 @@ SOURCE = "\n".join([
     "const PARCH = '#c8b88a', PARCH_SPHERE = ['#e0d0a0', '#c8b88a', '#8a7a50', '#403010'], PLANET_STRATEGIC_INRADIUS = 20;",
     "const planetGroundPoint = p => p, planetGroundInputY = y => y, planetGroundScreenY = y => y, tetraNetIsOpen = () => false;",
     "const PLANET_STRATEGIC_DETAIL_SCALE = .3; let state = {map:{tiles:[]}};",
-    "class ImageData { constructor(width, height) { Object.assign(this, {width, height, data:new Uint8ClampedArray(4 * width * height)}); } }",
+    "class ImageData { constructor(data, width, height) { assert.equal(data.length, 4 * width * height); Object.assign(this, {width, height, data}); } }",
     r"""
 // A canvas that keeps its pixels, as they are given to it, and can be filled.
 function canvas(width = 1, height = 1) {
@@ -138,11 +138,18 @@ const parts = c => [c & 255, c >>> 8 & 255, c >>> 16 & 255];
 """])
 
 
+BUILT = re.search(r'PLANET_SOFT_FILL =\n  "([A-Za-z0-9+/=]+)";', SOURCE)[1]
+WITHOUT_VECTORS = SOURCE.replace(BUILT, "")
+
+
 @unittest.skipUnless(shutil.which("node"), "needs node to run the viewer")
 class GlobeWithoutAGraphicsProcessor(unittest.TestCase):
-    def check_js(self, body):
-        done = subprocess.run(["node", "-"], input=SOURCE + body, text=True, capture_output=True)
-        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+    def check_js(self, body, ways=("vectors", "script")):
+        # Each by the vector fill, and as in a browser that has no vector instructions.
+        for way in ways:
+            source = SOURCE if way == "vectors" else WITHOUT_VECTORS
+            done = subprocess.run(["node", "-"], input=source + body, text=True, capture_output=True)
+            self.assertEqual(done.returncode, 0, f"by {way}: {done.stderr[-3000:]}")
 
     def test_each_pixel_is_what_the_shader_would_make_it(self):
         self.check_js(r"""
@@ -155,7 +162,7 @@ let checked = 0, between = 0;
 for (const chart of [false, true]) for (const radius of [70, 104, 160]) {
   const frame = frameOf(radius, chart); map.bake.faces = null; map.soft.ids = [];
   planetSoftDraw(gpu, frame);
-  const {out} = map.soft.stage;
+  const {out} = map.soft;
   for (let i = 0; i < 500; i++) {
     const x = whole(gpu.width), y = whole(gpu.height), at = lookAt(frame, x, y), got = parts(out[y * gpu.width + x]);
     if (!at) { if (frame.sheet == null && Math.hypot(x + .5 - frame.centerX, y + .5 - frame.centerY) > radius + 1) assert.deepEqual(got, [0, 0, 0], "the sky is black"); continue; }
@@ -177,6 +184,84 @@ for (const chart of [false, true]) for (const radius of [70, 104, 160]) {
 }
 assert.ok(checked > 1000 && between > 50, `${checked} ${between}`);
 """)
+
+    def test_the_vector_fill_makes_the_picture_the_script_makes(self):
+        self.check_js(r"""
+const lines = (face, x, y) => (x >> 3) + (y >> 4) & 1 ? ink() : 0, gpu = world(192, lines), {map} = gpu, {soft} = map;
+// Marks from a sheet of its own, some of them out of sight, and a lens over some tiles.
+const slot = 32, sheet = canvas(128, 128); for (let i = 0; i < sheet.ink.length; i++) sheet.ink[i] = i % 5 ? ink() : 0;
+map.gl = gpu.gl; gpu.gl.bindTexture(gpu.gl.TEXTURE_2D, map.marks); gpu.gl.texImage2D(gpu.gl.TEXTURE_2D, 0, 0, 0, 0, sheet); map.marks_ = {slot, atlas:128};
+map.cells.forEach((cell, index) => {
+  const at = index * 8, data = map.instances.data;
+  data[at + 3] = [1, 1, .3, -1][index % 4]; if (index % 3) { data[at + 4] = slot * whole(3); data[at + 5] = slot * whole(3); }
+  if (index % 5 === 0) { data[at + 6] = whole(1 << 24); data[at + 7] = chance(); }
+});
+assert.ok(soft.room.fill, "this node has vector instructions");
+let script = 0, pixels = 0, apart = 0, far = 0, marks = 0, lens = 0;
+const plain = planetSoftFill; planetSoftFill = (...asked) => { script++; plain(...asked); };
+for (const chart of [false, true]) for (const radius of [60, 100, 150, 400]) for (let turn = 0; turn < 3; turn++) {
+  const frame = Object.assign(frameOf(radius, chart), {scale:1}); soft.stage = null; soft.ids = [];
+  planetSoftDraw(gpu, frame); const fast = soft.out.slice(), fill = planetSoftFillFast;
+  marks += soft.kind.filter(kind => kind & 1).length; lens += soft.kind.filter(kind => kind & 2).length;
+  planetSoftFillFast = () => false; planetSoftDraw(gpu, frame); planetSoftFillFast = fill;
+  soft.out.forEach((c, i) => {
+    if (c === 0xff000000 && fast[i] === c) return;
+    pixels++; if (c === fast[i]) return;
+    // The two round in singles and in doubles, so that a pixel may look a sixteenth of a texel aside.
+    apart++; const was = parts(c), is = parts(fast[i]); far += Math.max(...was.map((v, k) => Math.abs(v - is[k]))) > 48;
+  });
+}
+assert.equal(script, 24, "the vector fill draws by itself");
+assert.ok(marks > 500 && lens > 500 && pixels > 4e5, `${marks} marks, ${lens} tints, ${pixels} pixels`);
+assert.ok(apart < pixels * .004 && far < pixels * .0004, `${apart} of ${pixels} apart, ${far} far`);
+""", ["vectors"])
+
+    def test_what_is_kept_moves_with_its_memory(self):
+        self.check_js(r"""
+const room = planetSoftRoom(), one = {}, two = {}, three = {};
+const fill = array => array.forEach((_, i) => { array[i] = i * 7 + 1; }), holds = array => array.every((value, i) => value === (i * 7 + 1 & 0xffffffff) >>> 0);
+fill(room.make(one, "a", Uint32Array, 1000)); fill(room.make(one, "b", Uint32Array, 3)); fill(room.make(two, "a", Uint32Array, 20000));
+const before = one.a;
+room.make(three, "a", Uint32Array, 3e6);                     // more than there is: it grows
+assert.ok(holds(one.a) && holds(one.b) && holds(two.a) && one.a.length === 1000 && two.a.length === 20000);
+assert.ok(three.a.every(value => value === 0));
+if (room.fill) {
+  assert.equal(before.length, 0, "what was held of it before is empty");
+  // What is let go of is used again, and no two arrays share a place.
+  const top = three.a.byteOffset; room.drop(one, "a"); fill(room.make(one, "c", Uint32Array, 900));
+  assert.ok(one.c.byteOffset < one.b.byteOffset && holds(one.b) && holds(two.a));
+  room.drop(three); assert.equal(room.make(three, "b", Uint32Array, 1000).byteOffset, top);
+  assert.ok(three.b.every(value => value === 0), "and is empty again");
+  for (const array of [one.b, one.c, two.a, three.b]) assert.equal(array.byteOffset % 16, 0);
+  // A close look asks for much more, and once that is let go of so is the memory.
+  const four = {}; room.make(four, "a", Uint8Array, 9e7); assert.ok(room.frame.buffer.byteLength > 9e7);
+  fill(room.make(four, "z", Uint32Array, 5000)); assert.ok(four.z.byteOffset > 9e7, "the last stands far beyond what is left");
+  room.make(four, "a", Uint8Array, 10); room.make(four, "b", Uint8Array, 10);
+  assert.ok(room.frame.buffer.byteLength < 2e6, `${room.frame.buffer.byteLength} bytes`);
+  assert.ok(room.fill && holds(four.z) && holds(one.b) && holds(one.c) && holds(two.a) && three.b.length === 1000 && four.a.length === 10);
+  const spans = [one.b, one.c, two.a, three.b, four.a, four.b, four.z, room.frame].map(array => [array.byteOffset, array.byteOffset + array.byteLength, array.buffer]).sort((a, b) => a[0] - b[0]);
+  spans.forEach(([from, , buffer], i) => { assert.equal(buffer, room.frame.buffer); if (i) assert.ok(from >= spans[i - 1][1], "no two share a place"); });
+}
+""")
+
+    def test_a_page_out_of_memory_goes_on_in_script(self):
+        self.check_js(r"""
+const grow = WebAssembly.Memory.prototype.grow; let refuse = false;
+WebAssembly.Memory.prototype.grow = function (pages) { if (refuse) throw new RangeError("no more"); return grow.call(this, pages); };
+const dots = (face, x, y) => (x * 31 + y * 17 + face) % 7 ? 0 : 0xff2040c0, gpu = world(256, dots), {map} = gpu;
+const frame = frameOf(104, false); planetSoftDraw(gpu, frame); const want = map.soft.out.slice();
+refuse = true; map.soft.stage = null; gpu.width += 900; gpu.height += 900;
+planetSoftDraw(gpu, frame);
+assert.equal(map.soft.room.fill, null);
+let same = 0, all = 0;
+for (let y = 0; y < MAPH; y++) for (let x = 0; x < MAPW; x++) { all++; same += map.soft.out[y * gpu.width + x] === want[y * MAPW + x]; }
+assert.ok(same > all * .99, `${same} of ${all}`); assert.equal(map.soft.image.width, gpu.width);
+""", ["vectors"])
+
+    def test_the_script_holds_the_build_of_its_source(self):
+        import sys
+        asked = subprocess.run([sys.executable, str(ASSETS.parents[1] / "tools" / "globe_fill.py"), "--check"], text=True, capture_output=True)
+        self.assertEqual(asked.returncode, 0, asked.stdout + asked.stderr)
 
     def test_every_texel_knows_its_tile(self):
         self.check_js(r"""
@@ -233,7 +318,7 @@ const [marked, faint, tinted, dark, unseen] = map.cells.map((_, index) => index)
 data.set([0, 1, 0, 1, 0, 0, 0, 0], marked * 8); data.set([0, 1, 0, 0, 0, 0, 0, 0], faint * 8);
 data.set([0, 1, 0, 1, -1, -1, 0x4080c0, .5], tinted * 8); data.set([1, 1, 1, 0, -1, -1, 0, 0], dark * 8); data[unseen * 8 + 3] = -1;
 planetSoftDraw(gpu, frame);
-const at = cell => { const c = map.cells[cell].center; return parts(map.soft.stage.out[Math.floor(frame.centerY - dot3(c, frame.basis.up) * frame.radius) * gpu.width + Math.floor(frame.centerX + dot3(c, frame.basis.right) * frame.radius)]); };
+const at = cell => { const c = map.cells[cell].center; return parts(map.soft.out[Math.floor(frame.centerY - dot3(c, frame.basis.up) * frame.radius) * gpu.width + Math.floor(frame.centerX + dot3(c, frame.basis.right) * frame.radius)]); };
 const near = (got, want, why) => assert.ok(got.every((v, k) => Math.abs(v - want[k]) <= 3), `${why}: ${got} for ${want}`);
 const lit = cell => 255 * Math.min(1, .70 + .34 * facing[cell]);
 near(at(marked), [255, 0, 0], "a mark covers its tile");
@@ -250,7 +335,7 @@ const gpu = world(256, () => 0), {map} = gpu; let checked = 0;
 for (let cell = 0; cell < map.cells.length; cell++) map.instances.data[cell * 8 + 3] = -1;
 for (const chart of [false, true]) for (const radius of [61, 83, 200]) {
   const frame = frameOf(radius, chart); planetSoftDraw(gpu, frame);
-  const {out} = map.soft.stage, reach = chart ? Math.acos(-.7) * radius : radius + .5, left = Math.max(0, Math.ceil(frame.centerX - reach - .5)), top = Math.max(0, Math.floor(frame.centerY - reach));
+  const {out} = map.soft, reach = chart ? Math.acos(-.7) * radius : radius + .5, left = Math.max(0, Math.ceil(frame.centerX - reach - .5)), top = Math.max(0, Math.floor(frame.centerY - reach));
   for (let i = 0; i < 300; i++) {
     const x = whole(gpu.width), y = whole(gpu.height); if (Math.hypot(x + .5 - frame.centerX, y + .5 - frame.centerY) > reach - 2) continue;
     const [across, down] = parts(out[y * gpu.width + x]); checked++;
@@ -278,9 +363,9 @@ for (let i = 0; i < 12; i++) {
   // Turned where it stands, zoomed where it stands, or somewhere else.
   const frame = [() => frameOf(60 + whole(80), i % 2 === 0), () => ({...last, basis:basis()}), () => ({...last, radius:last.radius * 1.2})][i % 3](); last = frame;
   map.soft.ids = []; planetSoftDraw(gpu, frame);
-  const kept = map.soft.stage.out.slice(), {image} = map.soft; assert.equal(image.width, gpu.width);
+  const kept = map.soft.out.slice(), {image} = map.soft; assert.equal(image.width, gpu.width);
   map.soft.stage = null; planetSoftDraw(gpu, frame);
-  assert.deepEqual(kept, map.soft.stage.out);
+  assert.deepEqual(kept, map.soft.out);
 }
 """)
 

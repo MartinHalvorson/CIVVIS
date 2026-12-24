@@ -401,6 +401,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
@@ -1064,6 +1072,7 @@
               The games against Civilization VI&#8217;s own AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
+              The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
               The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
@@ -1411,25 +1420,27 @@
       const sig = [onlyVictory || "", charts.clientWidth].join("|");
       if (charts.dataset.sig === sig) return;
       charts.dataset.sig = sig;
-      const at = (iso) => Date.parse(iso + "T00:00:00Z") / 864e5;
+      // A day, or a moment of one: "2026-12-24", "2026-12-24 09:05".
+      const at = (iso) => Date.parse(iso.length > 10 ? iso.replace(" ", "T") + "Z" : iso + "T00:00:00Z") / 864e5;
       const all = ruleSets.flatMap(([, held]) => held), first = Math.min(...all.map(([d]) => at(d))), last = Math.max(...all.map(([d]) => at(d)));
       const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
       document.getElementById("res-rules-count").textContent = fmt(plus(all.map(([, ...won]) => plus(won)))) + " games · " + days({ from: iso(first), to: iso(last) }) + " · a column is a day";
-      // How most of a set's games ended on its last day.
+      // How most of a set's games ended in the newest batch, or on its last
+      // day where that batch does not say: a day can hold batches from before
+      // a change and after it.
       const lead = (won) => VICTORIES.map((v, i) => ({ v, share: won[i] / plus(won) })).sort((a, b) => b.share - a.share)[0];
       const said = ruleSets.map(([off, held]) => {
-        const [then, ...before] = held[0], [now, ...won] = held[held.length - 1], top = lead(won), i = VICTORIES.indexOf(top.v);
+        const [then, ...before] = held[0], [now, ...day] = held[held.length - 1], won = (data.self_play_newest || {})[off] || day, top = lead(won), i = VICTORIES.indexOf(top.v);
         const was = before[i] / plus(before);
-        return { off, top, now, then, was, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
+        return { off, top, now, then, was, won, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
       });
       const { top, then, was, moved } = said[0];
       // The day self-play's games began to end by Diplomacy, and how the same
       // deals end without what changed that day (Civ AI Interpretability).
       // Since 2026-12-24 the votes stay put again: a second line closes the
       // days they moved.
-      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) <= last;
+      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) < last + 1;
       const why = votes && (votes.until ? within(votes.until) : top.v === "diplomatic" && within(votes.since)) ? votes : null;
-      const between = why && why.until ? ruleSets[0][1].filter(([d]) => d >= why.since && d < why.until).map(([, ...won]) => won) : [];
       // The day a seat with no victory to play for turned from Science to
       // Culture where Diplomacy is off, marked in each chart whose Culture has
       // gained a tenth of the games since.
@@ -1438,8 +1449,9 @@
         .filter(([, was, now]) => now && now[0] / now[1] - was[0] / was[1] >= 0.1) : [];
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
-        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(at(why.until) - 1) }) + "," : " Until " + day(why.until) + ", the dashed line,")
-          + " every seat moved its World Congress votes to the winning side, and " + pct(plus(between.map((won) => won[VICTORIES.indexOf("diplomatic")])) / plus(between.map(plus))) + " ended in a Diplomatic victory."
+        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(Math.ceil(at(why.until)) - 1) }) + "," : " Until " + day(why.until.slice(0, 10)) + ", the dashed line,")
+          + " every seat moved its World Congress votes to the winning side, and " + pct(why.between[0] / why.between[1]) + " ended in a Diplomatic victory"
+            + (top.v === "diplomatic" ? "." : "; " + pct(said[0].won[VICTORIES.indexOf("diplomatic")] / plus(said[0].won)) + " do now.")
           : why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
         free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
           + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")
@@ -1551,8 +1563,10 @@
       const tally = box.querySelector("[data-count]");
       const medText = s && s.med != null ? " · med t" + s.med : "";
       tally.textContent = !s ? ""
-        : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + days(s.w) + noneSince(s.w) + medText
-        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + pct(s.games / s.w.games) + medText
+        : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (chart.kind === "ai" ? " ended in a victory · " : " · ") + days(s.w) + noneSince(s.w) + medText
+        // The side's own part is a share of the victories, not the win rate
+        // over the charts: a percentage only of the one victory picked.
+        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (onlyVictory ? " · " + pct(s.games / s.w.games) : "") + medText
           + (scaleOf(chart) === chart.kind ? "" : " · on its own scale");
       // Self-play's count of games stands out in big white type, its days
       // after it as before (operator 2026-11-24: "hightlight the civvis self
@@ -1774,20 +1788,19 @@
       // Every heading and key that names the games against the AI names the
       // level chosen.
       for (const node of document.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
-      // Under the AI's side's name, the win rate: CIVVIS's wins as a share
-      // of the games counted, which is what the chart of CIVVIS's wins adds
-      // up to. How many games are counted, and from which days, stands on
-      // each side's chart of every victory.
+      // Under the AI's side's name, the win rate, over every finished game as
+      // everywhere on the site: a game lost by elimination or conceded early
+      // has no victory for the charts to show, and is a loss. Until
+      // 2026-12-24 it was left out, and "Every game" at Lv 5 King read 50%
+      // where CIVVIS had won 28%.
       const rate = document.getElementById("res-counted-ai"), w = win("ai");
       rate.replaceChildren();
       if (!w || !w.games) rate.textContent = "No games yet";
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
         const extra = Number(w.other_losses) || 0;
-        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
-          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only"
-          + (extra > 0 ? "; " + fmt(extra) + (extra === 1 ? " more was" : " more were") + " lost by elimination or conceded" : ""));
-        rate.title = "Victory-ending games only (eliminations and early concessions have no victory turn and are counted in the benchmark tables above, not these histograms).";
+        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " of " + fmt(w.games + extra) + " games (" + pct(won / (w.games + extra)) + ")"),
+          worded(" · {rung} AI won ") + fmt(w.games - won) + (extra ? " · " + fmt(extra) + " lost by elimination or conceded" : ""));
       }
     };
 

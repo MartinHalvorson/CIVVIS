@@ -241,7 +241,7 @@ now counts only units the seat's own civilization can field.
 | Macedon | hetairoi | horseman | horseback riding | 195 | 36 (+0) |  | 4 | added |
 | Macedon | hypaspist | swordsman | iron working | 225 | 38 (+3) |  | 2 |  |
 | Mali | mandekalu cavalry | knight | stirrups | 1080 | 55 (+5) |  | 4 |  |
-| Maori | toa | swordsman | iron working | 225 | 38 (+3) |  | 2 |  |
+| Maori | toa | swordsman | construction | 500 | 38 (+3) |  | 2 |  |
 | Mapuche | malon raider | — | gunpowder | 2375 | 55 |  | 4 | added |
 | Maya | hulche | archer | archery | 75 | 15 (+0) | 28 | 2 | added |
 | Mongolia | keshig | — | stirrups | 1080 | 35 | 45 | 4 |  |
@@ -275,6 +275,7 @@ now counts only units the seat's own civilization can field.
   civic-gated unique units.
 - **Unique-unit tactics.** The Llanero's adjacency bonus and the Hoplite's
   pairing reward keeping them together; formations do not yet prefer it.
-- **Existing fidelity gaps** the game database shows in older entries (the
-  Toa's unlock is Construction, not Iron Working; the Maryannu Chariot Archer
-  replaces the Heavy Chariot) are left for the fidelity ratchet.
+- **Existing fidelity gaps** in older entries were left for the fidelity
+  ratchet. The Toa's (Construction, not Iron Working, and no Iron) was closed on
+  2026-12-24. The Maryannu Chariot Archer had none: the loaded game has no
+  `UnitReplaces` row for it.

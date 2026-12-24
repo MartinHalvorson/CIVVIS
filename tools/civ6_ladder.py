@@ -620,7 +620,8 @@ def boost_totals(events_path: Path) -> dict | None:
     the 08-30..09-01 live corpus: 13–40% of techs, 5–12% of civics.
 
     `at_t100` / `at_t150` carry the same four counts at the first frame of
-    that turn or later, so a screen can read the pace without the outcome.
+    that turn (`MARK_TURN_WINDOW`), so a screen can read the pace without the
+    outcome.
 
     `None` when no `state` frame carries a `techs` list, which is a run
     whose mod predates state export, not an empire that researched nothing.
@@ -649,7 +650,7 @@ def boost_totals(events_path: Path) -> dict | None:
         if isinstance(turn, int):
             for mark in BOOST_MARK_TURNS:
                 key = f"t{mark}"
-                if turn >= mark and key not in marks:
+                if mark <= turn <= mark + MARK_TURN_WINDOW and key not in marks:
                     marks[key] = _boost_counts(
                         techs, civics, ever_boosted_techs, ever_boosted_civics)
     if not seen_state or techs is None:
@@ -709,12 +710,14 @@ def tech_marks(events_path: Path) -> dict | None:
     marks are enough to see the pace and where it is lost, and they match
     `boost_totals`' `at_t100` / `at_t150` so the two readings share a frame.
 
-    The reading is the FIRST `state` frame whose turn is >= the mark — the
+    The reading is the FIRST `state` frame of the mark's turn — the
     opening board of that turn, before the seat acted (docs/LIVE_TACTICS.md
     §8; a later frame of the same turn repeats the board with our own moves
-    on it). "At or after" rather than "exactly" because a frame can be
-    missing on the mark turn itself; a run stopped before the mark reads
-    nothing rather than its last board. Our count is the length of the
+    on it). A frame can be missing on the mark turn itself, so one up to
+    `MARK_TURN_WINDOW` later stands for it; a run stopped before the mark
+    reads nothing rather than its last board. (To 2026-12-24 any later frame
+    did, and a game resumed at t187 read its 49 techs there as its t100: 78
+    games, September to early November.) Our count is the length of the
     `techs` list, the rival's the maximum over rivals with a readable count
     (`_rival_tech_count`), so an unreadable seat lowers the field rather than
     turning it into -1.
@@ -734,7 +737,7 @@ def tech_marks(events_path: Path) -> dict | None:
         if not isinstance(turn, int):
             continue
         for mark in BOOST_MARK_TURNS:
-            if turn >= mark and mark not in marks:
+            if mark <= turn <= mark + MARK_TURN_WINDOW and mark not in marks:
                 rivals = [_rival_tech_count(r)
                           for r in event.get("rivals") or []
                           if isinstance(r, dict)]
@@ -874,7 +877,7 @@ def culture_marks(events_path: Path) -> dict | None:
     a frame with `tech_marks` and `boost_totals` so the three readings describe
     the same board.
 
-    The reading is the FIRST `state` frame whose turn is >= the mark, matching
+    The reading is the FIRST `state` frame of the mark's turn, matching
     `tech_marks`: the opening board of that turn, before the seat acted.
 
     `None` when no `state` frame carried our own `foreign_tourists` at all --
@@ -913,7 +916,7 @@ def culture_marks(events_path: Path) -> dict | None:
         if not isinstance(turn, int):
             continue
         for mark in BOOST_MARK_TURNS:
-            if turn >= mark and mark not in marks:
+            if mark <= turn <= mark + MARK_TURN_WINDOW and mark not in marks:
                 marks[mark] = _culture_race(
                     event, event.get("rivals") or [])
         if len(marks) == len(BOOST_MARK_TURNS):
@@ -2056,6 +2059,7 @@ def rival_turns_reading(events) -> dict | None:
     boards: dict[int, dict] = {}
     attacks: dict[tuple[int, int], int] = {}
     declared: dict[tuple[int, int], int] = {}
+    leaders: dict[str, str] = {}
 
     def span(turn: int) -> int | None:
         """The turn of `RIVAL_TURNS` whose span holds `turn`."""
@@ -2078,6 +2082,9 @@ def rival_turns_reading(events) -> dict | None:
         elif kind == "state" and "rivals" in event:
             first = turn if first is None else first
             through = turn if through is None else max(through, turn)
+            for rival in event["rivals"] or []:
+                if isinstance(rival, dict) and type(rival.get("player")) is int and rival.get("leader"):
+                    leaders.setdefault(str(rival["player"]), str(rival["leader"]))
             if turn in RIVAL_TURNS:
                 boards.setdefault(turn, event)
         elif span(turn) is None:
@@ -2092,7 +2099,6 @@ def rival_turns_reading(events) -> dict | None:
     if local_player is None or first is None:
         return None
     read = []
-    leaders: dict[str, str] = {}
     for mark, board in sorted(boards.items()):
         ours = _readable_metric(board.get("military"))
         cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
@@ -2100,8 +2106,6 @@ def rival_turns_reading(events) -> dict | None:
             if not isinstance(rival, dict) or type(rival.get("player")) is not int:
                 continue
             who = rival["player"]
-            if rival.get("leader"):
-                leaders.setdefault(str(who), str(rival["leader"]))
             state = str(rival.get("diplomatic_state") or "").removeprefix("DIPLO_STATE_").lower()
             # A map goes round the world: a neighbour across its seam is near.
             theirs = [{**city, "x": city["x"] + across}
@@ -2122,8 +2126,10 @@ def rival_turns(events_path: Path) -> dict | None:
     and the nearest of its we had seen, the turn it first attacked us on our own
     land in the span (`first_invasion`'s rule) and the turn we declared war on
     it, 0 for neither. A span is only whole when `through`, the last turn on
-    record, is past its end. `leaders` is each player's leader: Canada attacked
-    us in none of 128 such games and Hungary in 36% of 111.
+    record, is past its end. `leaders` is the leader of each player met by
+    the record's end, which also names the winner of a game a rival won (the
+    `team` of the `outcome`): Canada attacked us in none of 128 such games and
+    Hungary in 36% of 111, and Kongo's Nzinga Mbande won 48% of 69.
 
     ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
     as often as one never invaded, and nothing said which rivals attack. Over

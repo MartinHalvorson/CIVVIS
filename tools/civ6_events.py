@@ -14,8 +14,22 @@ Usage::
     python3 tools/civ6_events.py strikes            # could each melee attack have landed?
     python3 tools/civ6_events.py plots VERB ...     # what stood on the plot when a unit order failed
     python3 tools/civ6_events.py stalls             # moves that left their unit standing, and why
+    python3 tools/civ6_events.py steps              # on what ground single steps fail
 
-Pass ``--runs N`` for more logs, or ``--root DIR`` for another directory. One
+The newest normal games are read. A run whose folder holds
+``native-diagnostic.json`` was an experiment, often with few of our rules on, so
+it is left out and counted in the first line; ``--experiments`` reads it too.
+
+One computer holds few normal games. ``--ledger`` reads the games every computer
+recorded, once ``python3 tools/live_ledger.py pull --since 2026-12-20`` has copied
+them here.
+
+A computer or hotseat game keeps one log per seat: name its folder as the root,
+``--root ~/civvis-civ6-runs/hotseat/single-<timestamp>``. A root you name is
+read whole, experiments included, unless ``--runs N`` asks for its newest N.
+
+Pass ``--runs N`` for more logs, or ``--root DIR`` for another directory. A log
+may be packed (``events.jsonl.gz``), as the ledger keeps it. One
 game continued from a save writes one log per sitting (``<run>-cont1`` and so
 on), so a report says how many logs and how many games it read.
 Line numbers in Lua errors refer to the installed agent; see civ6_agent_errors.py.
@@ -25,22 +39,103 @@ from __future__ import annotations
 
 import argparse
 import collections
+import gzip
 import json
 import re
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Iterable, Iterator, TextIO
 
 RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
+
+# Where `live_ledger.py pull` puts the games of every computer.
+LEDGER_ROOT = Path.home() / ".cache" / "civvis" / "ledger" / "runs"
 
 # Fragments of a run's log so small they cannot hold a game.
 MIN_GAME_BYTES = 1_000_000
 
+# 61 full games packed to between a seventh and a ninth of their size.
+PACKED = 10
 
-def recent_games(root: Path, runs: int) -> list[Path]:
-    """The newest event logs that hold a game, newest first."""
-    logs = [path for path in root.glob("*/events.jsonl") if path.stat().st_size >= MIN_GAME_BYTES]
-    return sorted(logs, key=lambda path: path.stat().st_mtime, reverse=True)[:runs]
+# Written into a run's folder before an experiment starts. The ledger keeps such
+# a run off the live record by the same file (`with_diagnostic` in civ6_ladder.py).
+EXPERIMENT_MARK = "native-diagnostic.json"
+
+
+def log_in(folder: Path, smallest: int) -> Path | None:
+    """A run's event log, plain or packed, if it is big enough to hold a game."""
+    for name, least in (("events.jsonl", smallest), ("events.jsonl.gz", smallest // PACKED)):
+        path = folder / name
+        if path.is_file():
+            return path if path.stat().st_size >= least else None
+    return None
+
+
+def played_at(path: Path) -> float:
+    """When a run started, from its name: a copied log is as new as its copy."""
+    stamp = re.search(r"\d{8}T\d{6}Z", path.parent.name)
+    if stamp is None:
+        return path.stat().st_mtime
+    return datetime.strptime(stamp[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+def is_experiment(folder: Path) -> bool:
+    """Marked before it started, or, on the ledger, in its summary."""
+    if (folder / EXPERIMENT_MARK).exists():
+        return True
+    try:
+        summary = json.loads((folder / "summary.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(summary, dict) and "diagnostic" in summary
+
+
+def recent_games(root: Path, runs: int | None, experiments: bool = False,
+                 smallest: int = MIN_GAME_BYTES) -> tuple[list[Path], int]:
+    """The newest event logs that hold a game, newest first, and how many newer
+    experiments were passed over. `runs=None` reads them all."""
+    folders = root.iterdir() if root.is_dir() else ()
+    logs = [log for log in (log_in(folder, smallest) for folder in folders) if log]
+    chosen: list[Path] = []
+    left_out = 0
+    for path in sorted(logs, key=lambda path: (played_at(path), path.parent.name), reverse=True):
+        if len(chosen) == runs:
+            break
+        if not experiments and is_experiment(path.parent):
+            left_out += 1
+        else:
+            chosen.append(path)
+    return chosen, left_out
+
+
+def add_game_choice(parser: argparse.ArgumentParser, runs: int) -> None:
+    """The arguments that say which games a report reads."""
+    parser.add_argument("--runs", type=int, help=f"newest games to read ({runs}, or all of a --root)")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--root", type=Path, help="read every game in this folder, experiments too")
+    where.add_argument("--ledger", action="store_true",
+                       help="read the games of every computer, as live_ledger.py pull copied them")
+    parser.add_argument("--experiments", action="store_true", help="read experiments as well as normal games")
+    parser.set_defaults(usual_runs=runs)
+
+
+def chosen_games(args: argparse.Namespace, smallest: int = MIN_GAME_BYTES) -> tuple[list[Path], int]:
+    """The logs those arguments ask for, and how many newer experiments were passed over."""
+    if args.root is not None:
+        return recent_games(args.root, args.runs, True, smallest)
+    runs = args.usual_runs if args.runs is None else args.runs
+    return recent_games(LEDGER_ROOT if args.ledger else RUN_ROOT, runs, args.experiments, smallest)
+
+
+def left_out_note(left_out: int) -> str:
+    """What a report's first line adds when it passed experiments over."""
+    return f"; {left_out} newer experiment logs left out (--experiments reads them)" if left_out else ""
+
+
+def open_log(path: Path) -> TextIO:
+    """A log's text, plain or packed."""
+    return gzip.open(path, "rt", errors="replace") if path.suffix == ".gz" else path.open(errors="replace")
 
 
 def game_of(path: Path) -> str:
@@ -51,7 +146,7 @@ def game_of(path: Path) -> str:
 def events(path: Path, needles: Iterable[str] = ()) -> Iterator[dict]:
     """Parsed events from one log. `needles` skip the JSON parse on other lines."""
     wanted = tuple(needles)
-    with path.open(errors="replace") as handle:
+    with open_log(path) as handle:
         for line in handle:
             if wanted and not any(needle in line for needle in wanted):
                 continue
@@ -235,11 +330,23 @@ def order_plots(logs: list[Path], verbs: Iterable[str] = ()) -> dict[tuple, coll
     return table
 
 
+def _journal_moves(journal: Path) -> dict[tuple, tuple]:
+    """`_first_moves` from a brain's `decisions.jsonl`, for a seat that has no order database."""
+    moves: dict[tuple, tuple] = {}
+    for row in events(journal, ('"MOVE_TO"',)):
+        turn = (row.get("decision") or {}).get("turn")
+        for order in row.get("orders") or []:
+            if order.get("kind") == "unit" and order.get("verb") == "MOVE_TO":
+                moves.setdefault((turn, order.get("subject")), (order.get("x"), order.get("y")))
+    return moves
+
+
 def _first_moves(path: Path) -> dict[tuple, tuple]:
-    """(turn, unit) -> the destination of that unit's first `MOVE_TO`, from `orders.sqlite`."""
+    """(turn, unit) -> the destination of that unit's first `MOVE_TO`."""
     database = path.parent / "orders.sqlite"
     if not database.exists():
-        return {}
+        journal = path.parent / "decisions.jsonl"
+        return _journal_moves(journal) if journal.exists() else {}
     connection = sqlite3.connect(f"file:{database}?immutable=1", uri=True)
     try:
         rows = connection.execute(
@@ -296,15 +403,95 @@ def stalled_moves(logs: list[Path]) -> collections.Counter:
     return table
 
 
+SEA = ("TERRAIN_COAST", "TERRAIN_OCEAN")
+
+
+def _edge(start: tuple, end: tuple) -> int:
+    """The bit `rv` and `cf` give the edge from `start` to its neighbour `end`; 0 when they do not touch.
+
+    The host's flag is the plot's own side: `IsWOfRiver` (1) puts the river on
+    its EAST edge. So 1, 2, 4 are E, SE, SW and 8, 16, 32 are W, NW, NE; `y`
+    grows north. See `apply_rivers` in `src/mirror/board.rs`.
+    """
+    (x, y), odd = start, start[1] & 1
+    return {(x + 1, y): 1, (x + odd, y - 1): 2, (x - 1 + odd, y - 1): 4,
+            (x - 1, y): 8, (x - 1 + odd, y + 1): 16, (x + odd, y + 1): 32}.get(end, 0)
+
+
+def _ground(start: dict, end: dict, edge: int) -> str:
+    """What a step between two neighbouring plots crosses."""
+    if (start.get("t") in SEA) == (end.get("t") in SEA):
+        return "water" if end.get("t") in SEA else "land"
+    if (start.get("cf") or 0) & edge:
+        return "shore, marked cliff"
+    land = start if end.get("t") in SEA else end
+    return "shore, hills" if "HILLS" in (land.get("t") or "") else "shore, flat"
+
+
+def steps_by_ground(logs: list[Path]) -> dict[tuple, collections.Counter]:
+    """(ground, district) stepped onto -> first steps of a turn that were made, or not.
+
+    A movement rule the simulator lacks shows up as one kind of ground our units
+    are ordered over and never cross. That is how the missing cliffs were found:
+    51% of steps over a hilly shore failed, against 2% on land. Read a unit's
+    first `MOVE_TO` of the turn when it names a neighbouring plot. `went_round`
+    got there the same turn over other plots, which a road often makes cheaper;
+    `fell_short` left and did not arrive; `stood` did not leave. A step onto a
+    plot one of our own units held is filed apart: it fails for another reason.
+    A log with no `host_move` cannot be judged and is left out.
+    """
+    table: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
+    for path in logs:
+        moves = _first_moves(path)
+        plots: dict[tuple, dict] = {}
+        units: dict[int, dict] = {}
+        steps: dict[tuple, tuple] = {}
+        made: dict[tuple, set] = collections.defaultdict(set)
+
+        def file_steps(turn: int) -> None:
+            stood = units.get(turn, {})
+            for unit, start in stood.items():
+                end = moves.get((turn, unit))
+                edge = _edge(start, end) if end else 0
+                if not edge or start not in plots or end not in plots:
+                    continue
+                held = any(other != unit and plot == end for other, plot in stood.items())
+                ground = "onto our own unit" if held else _ground(plots[start], plots[end], edge)
+                steps[(turn, unit)] = (start, end, (ground, plots[end].get("d") or "-"))
+
+        turn_open = None
+        for event in events(path, ('"state"', '"tiles"', '"host_move"')):
+            kind, turn = event.get("kind"), event.get("turn")
+            if kind == "state" and turn not in units:
+                if turn_open is not None:
+                    file_steps(turn_open)
+                turn_open = turn
+                units[turn] = {unit.get("id"): (unit.get("x"), unit.get("y")) for unit in event.get("units") or []}
+            elif kind == "tiles":
+                for plot in event.get("plots") or []:
+                    plots[(plot.get("x"), plot.get("y"))] = plot
+            elif kind == "host_move" and "from_x" in event:
+                made[(turn, event.get("unit"))].add(((event["from_x"], event["from_y"]), (event.get("x"), event.get("y"))))
+        if turn_open is not None:
+            file_steps(turn_open)
+        if not made:
+            continue
+        for key, (start, end, ground) in steps.items():
+            taken = made.get(key, set())
+            left = {to for frm, to in taken if frm == start}
+            arrived = any(to == end for _, to in taken)
+            table[ground]["made" if end in left else "stood" if not left else "went_round" if arrived else "fell_short"] += 1
+    return table
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("report", choices=("kinds", "failures", "noops", "strikes", "plots", "stalls"))
+    parser.add_argument("report", choices=("kinds", "failures", "noops", "strikes", "plots", "stalls", "steps"))
     parser.add_argument("verbs", nargs="*", help="plots only: the unit verbs to read, or every one")
-    parser.add_argument("--runs", type=int, default=8, help="newest games to read")
-    parser.add_argument("--root", type=Path, default=RUN_ROOT)
+    add_game_choice(parser, runs=8)
     args = parser.parse_intermixed_args()
-    logs = recent_games(args.root, args.runs)
-    print(f"{len(logs)} logs read, {len({game_of(path) for path in logs})} games")
+    logs, left_out = chosen_games(args)
+    print(f"{len(logs)} logs read, {len({game_of(path) for path in logs})} games{left_out_note(left_out)}")
     if args.report == "kinds":
         for kind, row in sorted(kinds(logs).items(), key=lambda item: -item[1]["count"]):
             fields = ",".join(sorted(row["fields"] - {"kind", "ctx", "run", "t", "utc"}))
@@ -319,6 +506,12 @@ def main() -> int:
     elif args.report == "stalls":
         for why, count in stalled_moves(logs).most_common():
             print(f"{count:6}  {why}")
+    elif args.report == "steps":
+        for (ground, district), outcomes in sorted(
+                steps_by_ground(logs).items(), key=lambda item: (-item[1]["fell_short"] - item[1]["stood"], item[0])):
+            total, failed = sum(outcomes.values()), outcomes["fell_short"] + outcomes["stood"]
+            print(f"failed {failed:5} of {total:6} ({failed / total:4.0%})  stood {outcomes['stood']:4}  "
+                  f"went round {outcomes['went_round']:4}  {ground:20} {district}")
     elif args.report == "plots":
         for (verb, improvement, feature, resource), outcomes in sorted(
                 order_plots(logs, args.verbs).items(), key=lambda item: (-item[1]["failed"], item[0])):

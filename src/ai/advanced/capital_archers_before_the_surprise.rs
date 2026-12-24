@@ -214,7 +214,7 @@ impl AdvancedAi {
         }
         for unit in g.units.values() {
             if Self::capital_watch_suspect(g, pid, unit.owner)
-                && Self::capital_watch_soldier(g, unit)
+                && g.rules.units[unit.kind].is_land_soldier()
                 && g.wdist(unit.pos, at) <= CAPITAL_ARCHERS_DOOR_TILES
             {
                 let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));

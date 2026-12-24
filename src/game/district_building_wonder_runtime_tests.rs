@@ -2472,3 +2472,104 @@ fn a_moderate_flood_takes_the_buildings_and_spares_the_district_and_the_army() {
         .contains(&Name::new("shrine")));
     assert_eq!(game.units[&warrior].hp, hp, "and wounds no one");
 }
+
+fn finish_wonder(game: &mut Game, city: u32, position: Pos, wonder: &str) {
+    let spec = game.rules.wonders[wonder].clone();
+    game.apply_wonder_completion_effects(0, city, wonder, position, &spec);
+}
+
+fn units_of(game: &Game, kind: &str) -> Vec<Option<String>> {
+    game.units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == kind)
+        .map(|unit| unit.religion.clone())
+        .collect()
+}
+
+#[test]
+fn stonehenge_sends_an_apostle_once_no_prophet_can_be_earned() {
+    // A Prophet still to be earned and no religion to preach: the Prophet alone.
+    let (mut game, city, position) = one_city(774_409);
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(game.players[0].prophet_pending);
+    assert!(units_of(&game, "apostle").is_empty());
+
+    // The city follows somebody's religion: the Prophet, and then an Apostle.
+    let (mut game, city, position) = one_city(774_409);
+    let pressure = &mut game.cities.get_mut(&city).unwrap().pressure;
+    pressure.insert("Adopted Faith".to_string(), 10_000.0);
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(game.players[0].prophet_pending);
+    let adopted = Some("Adopted Faith".to_string());
+    assert_eq!(units_of(&game, "apostle"), [adopted]);
+
+    // A founder earns no second Prophet: an Apostle of the religion founded.
+    let (mut game, city, position) = one_city(774_409);
+    game.players[0].religion = Some("Own Faith".to_string());
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(!game.players[0].prophet_pending);
+    let own = Some("Own Faith".to_string());
+    assert_eq!(units_of(&game, "apostle"), [own]);
+}
+
+#[test]
+fn the_statue_of_liberty_brings_no_settlers() {
+    let (mut game, city, position) = one_city(774_410);
+    let before = units_of(&game, "settler").len();
+    finish_wonder(&mut game, city, position, "statue_of_liberty");
+    assert_eq!(units_of(&game, "settler").len(), before);
+}
+
+#[test]
+fn forts_and_the_wonders_like_them_fortify_whoever_stands_there() {
+    let (mut game, city, position) = one_city(774_411);
+    let center = game.cities[&city].pos;
+    let open_ground = |game: &mut Game| {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.wonder = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+    };
+    let warrior = game.spawn_unit("warrior", 0, center);
+    let stand_on = |game: &mut Game| {
+        game.relocate(warrior, center);
+        game.units.get_mut(&warrior).unwrap().fortify_turns = 0;
+        game.relocate(warrior, position);
+        let turns = game.units[&warrior].fortify_turns;
+        (game.tile_defense_bonus(position), turns)
+    };
+
+    open_ground(&mut game);
+    assert_eq!(stand_on(&mut game), (0.0, 0));
+    for (wonder, defense) in [("alhambra", 4.0), ("mont_st_michel", 6.0), ("petra", 0.0)] {
+        open_ground(&mut game);
+        game.map.tiles.get_mut(&position).unwrap().wonder = Some(Name::new(wonder));
+        let turns = if defense > 0.0 { 2 } else { 0 };
+        assert_eq!(stand_on(&mut game), (defense, turns), "{wonder}");
+    }
+    for improvement in ["fort", "great_wall", "roman_fort"] {
+        open_ground(&mut game);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.improvement = Some(Name::new(improvement));
+        assert_eq!(stand_on(&mut game), (4.0, 2), "{improvement}");
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert_eq!(stand_on(&mut game), (0.0, 0), "pillaged {improvement}");
+    }
+}
+
+#[test]
+fn a_chancery_adds_no_spy_defense_to_its_consulate() {
+    let (mut game, city, position) = one_city(774_412);
+    let center = game.cities[&city].pos;
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let build = |game: &mut Game, building: &str| {
+        let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+        owned.push(Name::new(building));
+        game.spy_defense_level(city, center)
+    };
+    let with_consulate = build(&mut game, "consulate");
+    assert_eq!(build(&mut game, "chancery"), with_consulate);
+}

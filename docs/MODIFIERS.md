@@ -157,9 +157,10 @@ expressed without building the interpreter.
    not -- the Ski Resort reads "+4 Tourism" but ships TOURISMSOURCE_APPEAL, so
    **tables win on magnitude and mechanism, descriptions on the existence of a
    clause**. And a card whose effects look nothing like its description is
-   usually half-implemented rather than wrong: Finest Hour and Public
-   Transport each had one of their two modifiers, and the description named
-   the other.
+   usually half-implemented rather than wrong: Public Transport had one of its
+   two modifiers, and the description named the other. (Finest Hour was read the
+   same way, from the base game's description. Gathering Storm deletes its air
+   Production and shows another text.)
 
    **When two rows disagree, ask the shipped text.** Gathering Storm restates
    beliefs, promotions and city-state bonuses without deleting the base rows,

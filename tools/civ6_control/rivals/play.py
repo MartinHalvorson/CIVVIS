@@ -32,6 +32,8 @@ VICTORIES = ("VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_CONQUEST", "VICTO
 # The game modes a player can add, and the first ruleset that offers each.
 MODES = {"GAMEMODE_HEROES": 0, "GAMEMODE_SECRETSOCIETIES": 0, "GAMEMODE_MONOPOLIES": 0, "GAMEMODE_BARBARIAN_CLANS": 0,
          "GAMEMODE_TOWERDEFENSE": 0, "GAMEMODE_TREE_RANDOMIZER": 0, "GAMEMODE_DRAMATICAGES": 1, "GAMEMODE_APOCALYPSE": 2}
+# Two leaders every ruleset has.
+PLAIN = [("LEADER_TRAJAN", "CIVILIZATION_ROME"), ("LEADER_CLEOPATRA", "CIVILIZATION_EGYPT")]
 # What the scripts and the stand-in read. One that a ruleset lacks stays nil, as in the game.
 TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Government_SlotCounts GovernmentSlots
     Policies ObsoletePolicies Buildings BuildingReplaces BuildingPrereqs MutuallyExclusiveBuildings
@@ -40,7 +42,7 @@ TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Gover
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
     GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
 # Every game must have given each of these orders somewhere, or the check proves nothing.
-ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch", "reload")
+ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch", "reload", "quiet")
 
 
 def _find(path: Path) -> Path | None:
@@ -253,7 +255,7 @@ def _game(job: dict) -> tuple[dict, dict]:
         seats.append(lua.table_from({"leader": leader, "civ": civ, "traits": lua.table_from({t: True for t in traits})}))
     conditions = [r[0] for r in source.db.execute(
         "SELECT ThresholdValue FROM StrategyConditions WHERE StringValue='CivvisRivalsActive'")]
-    options = {**{k: job[k] for k in ("ruleset", "lineup", "speed", "seed", "turns", "blind", "reload")},
+    options = {**{k: job[k] for k in ("ruleset", "lineup", "table", "speed", "seed", "turns", "blind", "reload")},
                "off": lua.table_from({name: True for name in job["off"]}),
                "modes": lua.table_from(dict.fromkeys(job["modes"], 1)), "seats": lua.table_from(seats),
                "conditions": lua.table_from(conditions),
@@ -271,16 +273,17 @@ def _game(job: dict) -> tuple[dict, dict]:
 def games(assets: Path, content: Path, extra: int = 60, before: Path | None = None) -> list[dict]:
     """Every civilization of every ruleset, two a game, `extra` games without the packs,
     and every specialty in each game mode and in all of them at once. Half are saved and
-    loaded again on the way, from the scripts of `before` when it is given."""
+    loaded again on the way. With `before` those start on its scripts; the others play the
+    build from the first turn. Every seventh is a Hot Seat game. The last ones are games the
+    build must leave alone: online, and with the original AI chosen."""
     pick, jobs = random.Random(6), []
     for ruleset in RULESETS:
         civs = [tuple(r) for r in _rules(assets, ruleset, content, True).db.execute("""
             SELECT min(LeaderType), CivilizationType FROM CivilizationLeaders JOIN Civilizations USING(CivilizationType)
             WHERE StartingCivilizationLevelType='CIVILIZATION_LEVEL_FULL_CIV' GROUP BY 2 ORDER BY 2""")]
-        plain = [("LEADER_TRAJAN", "CIVILIZATION_ROME"), ("LEADER_CLEOPATRA", "CIVILIZATION_EGYPT")]
         packs = [(lineup, [civ, civs[(i + 1 + j) % len(civs)]], True)
                  for j, lineup in enumerate(LINEUPS) for i, civ in enumerate(civs) if (i + j) % 2 == 0]
-        packs += [(LINEUPS[i % len(LINEUPS)], plain, False) for i in range(extra // len(RULESETS))]
+        packs += [(LINEUPS[i % len(LINEUPS)], PLAIN, False) for i in range(extra // len(RULESETS))]
         packs = [(*pack, ()) for pack in packs]
         offered = tuple(mode for mode, first in MODES.items() if first <= list(RULESETS).index(ruleset))
         packs += [(lineup, pick.sample(civs, 2), True, modes)
@@ -291,7 +294,14 @@ def games(assets: Path, content: Path, extra: int = 60, before: Path | None = No
                          "off": pick.sample(VICTORIES, pick.choice((0, 0, 0, 1, 2, 5))),
                          # The interface may be missing: the game script then observes by itself.
                          "blind": pick.random() < 0.15,
-                         "reload": len(jobs) % 2 * pick.randint(2, 119), "before": before})
+                         "reload": len(jobs) % 2 * pick.randint(2, 119)})
+            jobs[-1]["table"] = "hotseat" if len(jobs) % 7 == 0 else "single"
+            jobs[-1]["before"] = before if jobs[-1]["reload"] else None
+    for ruleset in RULESETS:
+        for lineup, table in [("firaxis", "single"), ("firaxis", "hotseat"), *((lineup, "online") for lineup in LINEUPS)]:
+            reload = len(jobs) % 2 * 60
+            jobs.append({**jobs[0], "ruleset": ruleset, "dlc": False, "lineup": lineup, "table": table, "seats": PLAIN,
+                         "seed": len(jobs) + 1, "off": [], "blind": False, "reload": reload, "before": before if reload else None})
     return jobs
 
 

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -223,6 +224,21 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertIn("HotseatHumanSeats = { 0 },", closer)
         frontend = (out / "CivvisControlConfig.xml").read_text()
         self.assertIn("<DefaultValue>DIFFICULTY_KING</DefaultValue>", frontend)
+
+    def test_every_hotseat_install_repairs_the_notification_list(self) -> None:
+        """Civ VI empties the list at every change of the local player, and leaves
+        every second entry with a destroyed button (NotificationPanel_Civvis.lua)."""
+        config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        name = f"{install.HOTSEAT_NOTIFICATIONS}.lua"
+        self.assertTrue(name.startswith("NotificationPanel_"), "the shipped panel loads it by this prefix")
+        for humans in (config["HotseatHumanSeats"], []):
+            out = self.install({**config, "HotseatHumanSeats": humans})
+            tree = ET.parse(out / "CivvisControl.modinfo")
+            self.assertEqual(1, [f.text for f in tree.findall("Files/File")].count(name))
+            self.assertEqual([name], [f.text for f in tree.findall(
+                "InGameActions/ImportFiles[@id='CivvisHotseatNotifications']/File")])
+            self.assertTrue((out / name).is_file())
+        self.assertNotIn(name, (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
 
     def test_quick_deals_wraps_only_person_facing_hotseat_trade_contexts(self) -> None:
         config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
@@ -1035,6 +1051,46 @@ class LiveGenomeTest(unittest.TestCase):
             run, _ = self.decider((2, "civvis-orders: --with treatment(s) x already ship in the "
                                       "deployment genome; name at least one\n"))
             self.assertEqual(hotseat.armed_treatments(Path("/bin/x"), ["x"], Path(tmp), run)["with"], [])
+
+    def test_a_decider_the_system_does_not_run_is_said_and_nothing_else_is(self) -> None:
+        def ends(code):
+            return lambda *_, **__: argparse.Namespace(returncode=code)
+
+        def raises(error):
+            def run(*_, **__):
+                raise error
+            return run
+        for runs in (ends(2), ends(0), ends(101), raises(subprocess.TimeoutExpired("x", 1))):
+            self.assertIsNone(hotseat.engine_blocked(Path("/bin/civvis_orders"), runs))
+        import civvis_play_app as window
+        for run, why in ((ends(-9), "stopped at once, signal 9"), (ends(0xC0000022), "stopped at once, 0xC0000022"),
+                         (raises(PermissionError(13, "Permission denied")), "error 13"),
+                         (raises(OSError(8, "Exec format error")), "error 8")):
+            said = hotseat.engine_blocked(Path("/bin/civvis_orders"), run)
+            self.assertIn(why, said)
+            # The window shows this line as it is, and not the advice for a locked mod folder.
+            self.assertEqual(window.failure_kind(said), "other")
+            self.assertEqual(window.last_line("[06:01:02] ready\n" + said + "\n"), said)
+
+    @unittest.skipIf(os.name == "nt", "a shell script stands in for the decider")
+    def test_no_game_is_set_up_for_a_decider_that_does_not_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decider = root / "civvis_orders"
+            decider.write_text("#!/bin/sh\nkill -9 $$\n")
+            decider.chmod(0o755)
+            places = {"CIV6_INSTALL": "install", "CIV6_USER_DIR": "user", "CIVVIS_GAME_LOCK_DIR": "game.lock",
+                      "CIVVIS_OPERATOR_HALT_FILE": "halt.json", "CIVVIS_HOTSEAT_RUNS": "runs",
+                      "CIVVIS_PLAYER_MODS_DIR": "player-mods"}
+            for name in ("install", "user"):
+                (root / name).mkdir()
+            done = subprocess.run(
+                [sys.executable, str(Path(hotseat.__file__)), "--manual-lobby", "--orders-bin", str(decider)],
+                env={**os.environ, "CIVVIS_SCREEN_FREE": "1", **{k: str(root / v) for k, v in places.items()}},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 4, done.stdout[-600:] + done.stderr[-600:])
+            self.assertIn("did not run civvis_orders, the program that decides", done.stdout)
+            self.assertEqual(list((root / "install").rglob("*")), [], "no mod is installed for it")
 
     def test_every_seats_worker_and_the_mod_play_the_live_arms(self) -> None:
         command = hotseat.brain_command(Path("/r/hs-p2"), Path("/r/o.sqlite"), Path("/r/civvis_orders"),

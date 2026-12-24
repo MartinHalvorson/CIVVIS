@@ -172,6 +172,7 @@ revision's: a page from before the level picker reads the Deity games under
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import json
 import math
@@ -183,10 +184,11 @@ import sys
 
 import home_rankings as ranks
 import interpretability_page
+import page_slot
 import self_play_hours
 import self_play_page
 
-SLOT = re.compile(r'(<script type="application/json" id="research-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("research-data")
 
 #: The snapshot of the self-play games, in the source tree.
 SELF_PLAY = pathlib.Path("data/research/self_play_endings.json")
@@ -839,6 +841,9 @@ def level_groups(rows: list[dict], limit=lambda tags: {}) -> dict[int, list[dict
 BATCH_TABLE = {"players": 6, "map": "continents", "turns": 250, "speed": "online", "rivals": "", "difficulty": "prince"}
 #: The days of batches the page draws, back from the newest.
 RULE_DAYS = 30
+#: The games of a set the newest batch is read by itself with: a share of
+#: them is known to three points.
+NEWEST_GAMES = 1000
 
 
 def rule_batches(found: list[tuple[str, dict]]):
@@ -877,6 +882,37 @@ def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     since = (newest - datetime.timedelta(days=RULE_DAYS - 1)).isoformat()
     kept = [[off, [[day, *won] for day, won in sorted(days.items()) if day >= since and sum(won)]] for off, days in sets.items()]
     return sorted(([off, days] for off, days in kept if days), key=lambda held: (held[0] != "none", len(held[0]))) or None
+
+
+def newest_rules(found: list[tuple[str, dict]]) -> dict | None:
+    """How the newest batch's games ended, by the victories they allowed:
+    `{the victories off, or "none": games by each of `VICTORIES`}`, of a batch
+    with `NEWEST_GAMES` or more of each.
+
+    ⭐ WHY (2026-12-24). The page called a day's games what self-play does
+    "now", and a day holds up to eleven batches. On December 24, 2026 four of
+    five were built before the World Congress votes were changed: it said 76%
+    ended in a Diplomatic victory, and of the newest batch 33% did."""
+    for _, ends in sorted(rule_batches(found), key=lambda batch: batch[0], reverse=True):
+        if ends and all(sum(won.values()) >= NEWEST_GAMES for won in ends.values()):
+            return {off: [won.get(victory, 0) for victory in VICTORIES] for off, won in ends.items()}
+    return None
+
+
+def congress_votes(source: pathlib.Path, found: list[tuple[str, dict]]) -> dict | None:
+    """The World Congress trial (`interpretability_page.votes`) beside the
+    batches of the days drawn, each by its own start: a day's batches can be
+    from both sides of a change. `between` is the Diplomatic victories and the
+    games of the batches whose votes moved."""
+    played = sorted((began, ends["none"]) for began, ends in rule_batches(found) if "none" in ends)
+    if not played:
+        return None
+    since = (datetime.date.fromisoformat(played[-1][0][:10]) - datetime.timedelta(days=RULE_DAYS - 1)).isoformat()
+    told = interpretability_page.votes(source, [batch for batch in played if batch[0] >= since])
+    if told and "until" in told:
+        moving = [won for began, won in played if max(since, told["since"]) <= began < told["until"]]
+        told["between"] = [sum(won.get("diplomatic", 0) for won in moving), sum(sum(won.values()) for won in moving)]
+    return told
 
 
 def culture_turn(found: list[tuple[str, dict]]) -> dict | None:
@@ -1935,14 +1971,13 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
     try:
         batches = self_play_page.reports(source)
         out["self_play_rules"], out["culture_turn"] = self_play_rules(batches), culture_turn(batches)
+        # Why nine in ten that allow the Diplomatic victory ended by it from
+        # 2026-12-15: the trial Civ AI Interpretability tells of, and the
+        # first batch drawn whose games no longer do.
+        out["self_play_newest"], out["congress_votes"] = newest_rules(batches), congress_votes(source, batches)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
-        out["self_play_rules"] = out["culture_turn"] = None
-    # Why nine in ten that allow the Diplomatic victory ended by it from
-    # 2026-12-15: the trial Civ AI Interpretability tells of, and the first day
-    # drawn whose games no longer do.
-    drawn = dict(out["self_play_rules"] or []).get("none") or []
-    out["congress_votes"] = interpretability_page.votes(source, [(day, dict(zip(VICTORIES, won))) for day, *won in drawn])
+        out["self_play_rules"] = out["culture_turn"] = out["self_play_newest"] = out["congress_votes"] = None
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
@@ -2341,20 +2376,16 @@ def for_page(page: str, data: dict | None) -> dict | None:
         if 'id="res-side-tourney"' not in page:
             drop.add("tournament_rates")
         if 'id="res-rules"' not in page:
-            drop.update(("self_play_rules", "congress_votes", "culture_turn"))
+            drop.update(("self_play_rules", "self_play_newest", "congress_votes", "culture_turn"))
         return data if not drop else {key: value for key, value in data.items() if key not in drop}
-    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules", "congress_votes", "culture_turn")}
+    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules", "self_play_newest", "congress_votes", "culture_turn")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
     return out
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

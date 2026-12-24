@@ -664,12 +664,16 @@ reserved_self_play_hold() {
 #   - `CIVVIS_SCOREBOARD_CONDUCTOR_AUTO=1` (env var; `0`/`off`/`false` forces off), OR
 #   - creating `~/.civvis-scoreboard-conductor-auto` (overridable via
 #     `CIVVIS_SCOREBOARD_CONDUCTOR_FILE`; contents `0`/`off`/`false` disable).
-# Runs strictly between games, validates every returned directive before
-# atomically merging into the policy file (preserving unrelated host keys), and
-# leaves the existing policy untouched on any failure.
+# Runs strictly between games, enforces a fail-closed snapshot freshness guard
+# (`CIVVIS_SCOREBOARD_MAX_AGE_S`, default 86400s; `0` disables; optional
+# `CIVVIS_SCOREBOARD_REFRESH_CMD` hook), validates every returned directive
+# before atomically merging into the policy file (preserving unrelated host
+# keys), and leaves the existing policy untouched on any failure or staleness.
 SCOREBOARD_CONDUCTOR_AUTO_ENV=${CIVVIS_SCOREBOARD_CONDUCTOR_AUTO:-}
 SCOREBOARD_CONDUCTOR_FILE=${CIVVIS_SCOREBOARD_CONDUCTOR_FILE:-$HOME/.civvis-scoreboard-conductor-auto}
 SCOREBOARD_LIVE_FILE=${CIVVIS_SCOREBOARD_LIVE_FILE:-$HOME/.civvis-scoreboard-live.json}
+SCOREBOARD_MAX_AGE_S=${CIVVIS_SCOREBOARD_MAX_AGE_S:-86400}
+SCOREBOARD_REFRESH_CMD=${CIVVIS_SCOREBOARD_REFRESH_CMD:-}
 
 scoreboard_conductor_enabled() {
   (( ${CAPTURE_FREE:-0} )) && return 1
@@ -695,17 +699,32 @@ apply_scoreboard_conductor() {
     say "scoreboard conductor: scheduler missing at $scheduler; keeping existing policy $policy_file"
     return 0
   fi
-  if [[ ! -r "$SCOREBOARD_LIVE_FILE" ]]; then
+  if [[ ! "$SCOREBOARD_MAX_AGE_S" =~ '^[0-9]+$' ]]; then
+    say "scoreboard conductor: invalid CIVVIS_SCOREBOARD_MAX_AGE_S='$SCOREBOARD_MAX_AGE_S' (expected non-negative integer); keeping existing policy $policy_file"
+    return 0
+  fi
+  if [[ ! -r "$SCOREBOARD_LIVE_FILE" && -z "$SCOREBOARD_REFRESH_CMD" ]]; then
     say "scoreboard conductor: scoreboard snapshot missing or unreadable ($SCOREBOARD_LIVE_FILE); keeping existing policy $policy_file"
     return 0
   fi
-  local out="" pick="" details=""
-  if ! out=$(python3 "$scheduler" \
+  local -a extra_args=()
+  if [[ -n "$SCOREBOARD_REFRESH_CMD" ]]; then
+    extra_args+=(--refresh-cmd "$SCOREBOARD_REFRESH_CMD")
+  fi
+  local out="" pick="" details="" rc=0
+  out=$(python3 "$scheduler" \
       --scoreboard "$SCOREBOARD_LIVE_FILE" \
+      --max-scoreboard-age-s "$SCOREBOARD_MAX_AGE_S" \
+      "${extra_args[@]}" \
       --next-policy \
       --single-player-only \
-      --apply-policy "$policy_file" 2>>"$SUP"); then
-    say "scoreboard conductor: scheduler failed or rejected policy; keeping existing policy $policy_file"
+      --apply-policy "$policy_file" 2>>"$SUP")
+  rc=$?
+  if (( rc == 3 )); then
+    say "scoreboard conductor: scoreboard snapshot stale (max_age=${SCOREBOARD_MAX_AGE_S}s, file=$SCOREBOARD_LIVE_FILE); keeping existing policy $policy_file"
+    return 0
+  elif (( rc != 0 )); then
+    say "scoreboard conductor: scheduler failed or rejected policy (exit $rc); keeping existing policy $policy_file"
     return 0
   fi
   pick=$(print -r -- "$out" | sed -n 's/^# Scoreboard scheduler pick: //p' | head -n 1)

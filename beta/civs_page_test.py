@@ -98,6 +98,9 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertNotIn("targeted(", PAGE)
         card = PAGE[PAGE.index('id="civ-step-victory"'):PAGE.index("</details>", PAGE.index('id="civ-step-victory"'))]
         self.assertIn('<p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>', card)
+        # A victory is only worth the race if it can come in time.
+        self.assertIn('is in reach. <a href="../unreviewed-gen-ai-charts/#civ-clock">How soon must CIVVIS win?</a></p>', card)
+        self.assertIn('id="civ-clock"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<h2 class="res-side-title" id="res-title-builds">Early build order: win rate against Lv 8 Deity AI</h2>', PAGE)
         self.assertIn('<h2 class="res-side-title" id="civ-civs-title">Winningest civs</h2>', PAGE)
         # Two tables of civs: against Deity, and the self-play seats.
@@ -112,6 +115,9 @@ class TheOrderOfThePage(unittest.TestCase):
         # Two rankings that disagree, and the chart of how far one tells of the other.
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>', why)
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
+        # And the same civs as rivals.
+        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat us?</a>', why)
+        self.assertIn('id="civ-beat"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.
@@ -335,7 +341,21 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("A card is read against the games that could have slotted it", PAGE)
-        self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+        self.assertIn("<b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+
+    def test_each_table_carries_its_own_note_and_no_note_runs_long(self):
+        # Until 2026-12-24 one note of 1,027 words stood under the last chart
+        # and held the rules of the two tables, five charts above it.
+        def note(start: str, end: str) -> str:
+            part = PAGE[PAGE.index(start):]
+            part = part[:part.index(end)]
+            return part[part.index('<details class="fine">'):part.index("</details>")]
+        self.assertIn("<b>Edge when early.</b>", note('id="civ-techs"', "</section>"))
+        self.assertIn("<b>Edge.</b>", note('id="civ-cards"', "</section>"))
+        self.assertIn('id="civ-left"', note('id="civ-step-victory"', "</section>"))
+        for inner in re.findall(r'<details class="fine">(.*?)</details>', PAGE, flags=re.S):
+            for text in re.findall(r"<p\b[^>]*>(.*?)</p>", inner, flags=re.S):
+                self.assertLessEqual(len(re.sub(r"<[^>]+>", " ", text).split()), 160, text[:80])
 
     def test_a_column_and_its_interval_are_drawn_to_one_scale(self):
         # Until 2026-12-22 the interval was a share of a height 20px less
@@ -742,7 +762,7 @@ class TheRecord(unittest.TestCase):
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
-                                         "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
+                                         "spaceport", "launches", "space_lost", "space_won", "exoplanet", "offworld", "flight", "rival_flight",
                                          "cities100", "campuses100", "population100", "districts100",
                                          "army50", "army100", "settler_army",
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
@@ -764,7 +784,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 27
+        unread = [-1] * 28
         # No summary held a turn-150 board: the race reads -1.
         race = [-1] * 3
         research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
@@ -944,7 +964,8 @@ class TheRecord(unittest.TestCase):
                              "build_order_reading": 1,
                              "launch_marks": {"spaceport_turn": 160, "launches_completed": 4, "last_launch_turn": 188}}),
                 fifth + "-cont1": ([], {"launch_marks": {"spaceport_turn": 192, "launches_completed": 4,
-                                                         "last_launch_turn": 192}}),
+                                                         "last_launch_turn": 192},
+                                        "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": True, "turn": 203}}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20"),
@@ -956,7 +977,7 @@ class TheRecord(unittest.TestCase):
                                       "faith50": 20, "faith100": 131, "science_ours100": 51,
                                       "follow100": 9, "follow150": 14, "rel_progress": 61,
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
-                                      "spaceport": 171, "launches": 2, "space_lost": 196,
+                                      "spaceport": 171, "launches": 2, "space_lost": 196, "space_won": 0,
                                       "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40, "districts100": 11,
                                       "army50": 38, "army100": 53, "settler_army": 2,
@@ -976,7 +997,7 @@ class TheRecord(unittest.TestCase):
                                        "faith50": -1, "faith100": -1, "science_ours100": 5,
                                        "follow100": -1, "follow150": -1, "rel_progress": -1,
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
-                                       "spaceport": -1, "launches": -1, "space_lost": 0,
+                                       "spaceport": -1, "launches": -1, "space_lost": 0, "space_won": 0,
                                        "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1, "districts100": -1,
                                        "army50": -1, "army100": -1, "settler_army": -1,
@@ -996,6 +1017,8 @@ class TheRecord(unittest.TestCase):
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
         self.assertEqual(out[fifth]["exoplanet"], 188)
+        # And the Science victory that ended it was ours, not a rival's.
+        self.assertEqual((out[fifth]["space_won"], out[fifth]["space_lost"]), (203, 0))
         # An opening read another way than the reader reads now is unread.
         self.assertEqual(out[fifth]["settler_army"], -1)
         # Only a game against an AI mod carries `rival_mods`.
@@ -1003,6 +1026,23 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out[fourth]["cities50"], 4)
         self.assertNotIn("rival_mods", out[first])
         self.assertNotIn("rival_mods", out[second])
+
+    def test_a_reload_whose_first_run_left_no_summary_does_not_say_its_turn_100(self):
+        """Resumed at turn 187, it read its board there for turn 100's: "our"
+        49 technologies stood among games with 26 until 2026-12-24."""
+        lost, kept = "civvis-20261107T010000Z", "civvis-20261107T020000Z"
+        late = {"tech_marks": {"100": {"techs": 49, "rival_techs": 76}, "150": {"techs": 49, "rival_techs": 76}},
+                "boosts": {"at_t100": {"techs_boosted": 0, "civics_inspired": 0}}, "victory_target": "culture",
+                "economy_marks": {"150": {"cities": 7, "science": 80, "rival_science": 200}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = ledger(scratch, [run(lost + "-cont1", "rival_victory"), run(kept + "-cont1", "rival_victory")],
+                          {lost + "-cont1": ([], late), kept: ([], {"victory_target": "culture"}), kept + "-cont1": ([], late)})
+            out = civs_page.progress(repo, [(tag, [tag, tag + "-cont1"], False, "2026-11-07") for tag in (lost, kept)])
+        read = lambda tag: [out[tag][field] for field in ("techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100")]
+        self.assertEqual(read(lost), [-1] * 6)
+        self.assertEqual(read(kept), [49, 76, 49, 76, 0, 0])
+        # Its other word stands, for the marks that say when they were read.
+        self.assertEqual((out[lost]["victory"], out[lost]["dvp150"]), (civs_page.TARGETS.index("culture") + 1, -1))
 
 
 class TheSnapshots(unittest.TestCase):
