@@ -569,6 +569,7 @@ mod leader_comforts;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
+mod leader_india;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
@@ -715,6 +716,9 @@ mod modifier_tests;
 
 #[cfg(test)]
 mod age_tests;
+
+#[cfg(test)]
+mod golden_dedication_tests;
 
 #[cfg(test)]
 mod disaster_tests;
@@ -3422,6 +3426,8 @@ struct NavalMoveTerms {
     mana: bool,
     /// `empire_wonder_effect(unit.owner, crate::name!("naval_movement"))`.
     naval_movement_wonder: f64,
+    /// Hic Sunt Dracones in a Golden or Heroic Age.
+    exploration_age: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -8038,6 +8044,17 @@ pub struct Emergency {
     pub contributions: BTreeMap<usize, i64>,
     pub started: u32,
     pub ends: u32,
+}
+
+impl Emergency {
+    /// Whether the crisis gives its members Movement in the target's land and
+    /// takes Combat Strength off the target. `EmergencyBuffs` has the
+    /// `*_MEMBER_MOVEMENT_BUFF` and `*_MEMBER_COMBAT_STRENGTH_*` rows for the
+    /// Military, Nuclear and Betrayal Emergencies. The City-State Emergency's
+    /// one row is `EMERGENCY_PREVENT_FREE_CITY_BUFF`, the city's Loyalty.
+    pub(crate) fn arms_its_members(&self) -> bool {
+        self.kind != "city_state"
+    }
 }
 
 /// A scored World Congress competition observed from the live Civilization VI
@@ -16724,11 +16741,12 @@ impl Game {
                                 .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
                                 / 100.0)
                         * (1.0
-                            + self.governor_effect(
+                            + (self.governor_effect(
                                 c.owner,
                                 c.id,
                                 crate::name!("religious_pressure_pct"),
-                            ) / 100.0);
+                            ) + self.city_active_project_effect(c, "religious_pressure_pct"))
+                                / 100.0);
                     let range = (10.0
                         * (1.0
                             + self.religion_belief_effect(r, crate::name!("pressure_range_pct"))
@@ -16794,6 +16812,7 @@ impl Game {
                     if let Some(city) = self.cities.get(&other) {
                         if let Some(religion) = self.city_religion(city) {
                             let amt = share
+                                * self.leader_route_pressure(route.owner)
                                 * (1.0
                                     + self.governor_effect(
                                         city.owner,
@@ -16955,6 +16974,7 @@ impl Game {
         let mut extras = self.founder_belief_yields(pid);
         if include_point_faith {
             extras.faith += self.unused_great_person_faith(pid);
+            extras.faith += self.leader_peaceful_founder_faith(pid);
         }
         extras.add(self.player_policy_yields(pid));
         extras
@@ -17148,9 +17168,6 @@ impl Game {
                 }
                 if unit == "giant_death_robot" {
                     bonus += self.policy_effect(pid, crate::name!("gdr_production_pct")) / 100.0;
-                    if self.dedication_active(pid, "automaton_warfare") {
-                        bonus += 0.50;
-                    }
                 }
                 if unit == "aircraft_carrier" {
                     bonus +=

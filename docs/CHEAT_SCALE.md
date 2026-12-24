@@ -164,6 +164,44 @@ as `RH_POLV_AUX_REQ_S` are excluded):
 | Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
 | Lv 8 Deity | 4 | 6 | ★★★★★★ | Immortal mod tier (+2 steps) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
 
+**Rules it changes for every player, ours too (read 2026-12-24).** The table
+above is what RHAI hands its AI players. Its data files also rewrite rows of the
+shipped rules that apply to all seats, so a live game against `rhai-5` is not a
+game under the shipped rules. Found by applying the pinned Workshop files, with
+default settings, to a copy of the shipped database and comparing every table:
+
+| Rule | Shipped | RHAI v5.222 |
+| --- | --- | --- |
+| Trade Policy resolution, option A: 4 Gold a route | paid to the city the route arrives at | paid to the city that sent it |
+| `DIPLOMACY_WAR_MIN_TURNS`, `DIPLOMACY_PEACE_MIN_TURNS` | 10, 10 | 15, 15 |
+| `COMBAT_STRENGTH_REDUCTION_INSUFFICIENT_FUEL` | 20 | 15 |
+| War weariness lost at peace: on signing, then each turn | 2000, 200 | 2200, 220 |
+| Grievances for a civilization's last city: major, city-state (percent) | 200, 100 | 220, 135 |
+| Grievances for razing (percent); points for a liberation | 200; 32 | 280; 96 |
+| City-state Production for military units, for Walls | +200%, +200% | +350%, +500% |
+| Ibn Khaldun, happy and ecstatic cities (percent) | 2, 4 | 4, 8 |
+| A friendship that runs out, or an alliance that is left, leaves the pair | Friendly | Neutral |
+| City-states at the Classical era | nothing | Ancient Walls, free |
+
+It also raises most of what leaders hold against each other (agenda and
+diplomacy penalties) by about a half. The other new rows do nothing for us: they
+ask for an AI player, add to a yield only the AI reads, or set a marker for the
+mod's scripts. Farms on Hills and a few more placements move from a table to a
+modifier, which human players still have.
+
+Two of these were checked against the logs. The Trade Policy payment: in games
+without `rhai-5` the receiving city's Gold shows 4 a route and the sender's does
+not move; in games with it the receiver shows nothing and the sender's route
+gains and loses exactly 4 as the resolution starts and ends (13 games between
+them). The war minimum: the engine still made peace at turn 88 of a war begun at
+75, so the parameter alone does not say when peace is open
+(`CivvisTrade.aiPeaceLocked`).
+
+So take a rule, or the size of one, from games without `rhai-5`: the engine keeps
+the shipped values. Fifteen of the twenty December games replayed for
+[the divergence scoreboard](fidelity/SCOREBOARD.md) had it; the scoreboard's
+newest three did not.
+
 **In the native simulator (2026-12-17).** `gene_screen --rivals … --rival-mod
 rhai-5` seats every rival chair under part of this audit, as runtime player
 attachments (`data/modifiers.json`: `rhai5`, `rhai5_maintenance_2`,

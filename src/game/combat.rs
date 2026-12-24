@@ -318,7 +318,8 @@ impl Game {
     /// is 2 and `_IN_ALLIED_LANDS` is 1; fighting on your own soil is the
     /// cheapest case. Policy and government reductions apply here, which is
     /// what makes `war_weariness_multiplier` mean anything.
-    pub(super) fn accrue_combat_weariness(&mut self, pid: usize, at: Pos) {
+    /// `foe` is what the side fought against makes of it, 1.0 as a rule.
+    pub(super) fn accrue_combat_weariness(&mut self, pid: usize, at: Pos, foe: f64) {
         if !self.at_war_with_any_civilization(pid) {
             return;
         }
@@ -334,7 +335,7 @@ impl Game {
             Some(other) if self.are_allied(pid, other) || self.same_team(pid, other) => 1.0,
             _ => 2.0,
         };
-        self.add_war_weariness(pid, points * self.war_weariness_multiplier(pid, home));
+        self.add_war_weariness(pid, points * foe * self.war_weariness_multiplier(pid, home));
     }
 
     /// Whether a siege unit may still attack after moving this turn.
@@ -1771,6 +1772,13 @@ impl Game {
             multiplier += 0.5;
         }
         multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
+        // `COMMEMORATION_AERONAUTICAL_GA_AIR`.
+        if spec.domain.as_deref() == Some("air")
+            && !self.players[owner].dedications.is_empty()
+            && self.dedication_active(owner, "sky_and_stars")
+        {
+            multiplier += 1.0;
+        }
         (amt * multiplier).round() as i64
     }
 
