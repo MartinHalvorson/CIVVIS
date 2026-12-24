@@ -3672,11 +3672,12 @@ with the whole map, where the front page and a played order get a patch. With
 patches there too, a turn of Doctor Strange sent 473 KB instead of 1,207, and
 every state was the same over 297 operations on three worlds. It was not faster:
 240 ms of the page's thread a turn against 245 at a quarter of the speed, 343 ms
-of processor time against 349 over the page and its engines, and a click in the
-debugger took as long as before (step 248 ms against 250 on turn 125). It took
-changes to ten Rust files. The engine's own answer to a step back or forward did
-fall, from about 7 ms to 4, which is what a later attempt could build on; the
-code is commit `feffc5de` on pull request #9291.
+of processor time against 349 over the page and its engines (means of three runs
+each; a fourth pair, on a busier computer, went the other way), and a click in
+the debugger took as long as before (step 248 ms against 250 on turn 125). It
+took changes to ten Rust files. The engine's own answer to a step back or forward
+did fall in Doctor Strange's world, from about 7 ms to 4, which is what a later
+attempt could build on; the code is commit `feffc5de` on pull request #9291.
 
 ## A silent sound device ran for the whole visit (2026-12-24)
 
