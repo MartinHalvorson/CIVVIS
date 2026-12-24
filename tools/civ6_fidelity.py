@@ -180,6 +180,7 @@ TABLE_KEYS = {
     "Building_RequiredFeatures": ("BuildingType", "FeatureType"),
     "Policies": "PolicyType",
     "ObsoletePolicies": ("PolicyType", "ObsoletePolicy"),
+    "Policy_GovernmentExclusives_XP2": ("PolicyType", "GovernmentType"),
     "Governments": "GovernmentType",
     "Government_SlotCounts": ("GovernmentType", "GovernmentSlotType"),
     "Beliefs": "BeliefType",
@@ -2408,9 +2409,16 @@ def project_policies(database: Database) -> dict[str, dict]:
             predecessors.setdefault(successor, set()).add(slug(row["PolicyType"], "POLICY_"))
         if person := row.get("RequiresAvailableGreatPersonClass"):
             needs_class[row["PolicyType"]] = slug(person, "GREAT_PERSON_CLASS_")
+    governments = {
+        row["PolicyType"]: slug(row["GovernmentType"], "GOVERNMENT_")
+        for row in database.rows("Policy_GovernmentExclusives_XP2")
+    }
     projected = {}
     for row in database.rows("Policies"):
-        entry = {"slot": POLICY_SLOTS.get(row.get("GovernmentSlotType"), "?")}
+        entry = {
+            "slot": POLICY_SLOTS.get(row.get("GovernmentSlotType"), "?"),
+            "only_under": governments.get(row["PolicyType"], ""),
+        }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
         if "ObsoletePolicies" in database.tables:
@@ -3138,6 +3146,7 @@ def ours_policies() -> dict[str, dict]:
         replaces = entry.get("replaces", [])
         row = {
             "slot": entry.get("slot", "?"),
+            "only_under": entry.get("only_under", ""),
             "replaces": [replaces] if isinstance(replaces, str) else sorted(replaces),
             "requires_great_person": entry.get("requires_great_person"),
         }

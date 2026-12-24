@@ -272,13 +272,7 @@ impl AdvancedAi {
             || g.strategic_stockpile(pid, crate::name!("oil")) >= 4.0;
         let uranium_available = g.strategic_resource_rate(pid, "uranium") > 0.0
             || g.strategic_stockpile(pid, crate::name!("uranium")) >= 4.0;
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let launch_city = self.science_drive_launch_city(g, pid);
         let iz_logistics = Item::Project {
             project: crate::name!("industrial_zone_logistics"),

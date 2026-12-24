@@ -207,13 +207,7 @@ impl BasicAi {
         if !self.builders_cover_the_worked_backlog || self.minor || self.barb {
             return None;
         }
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let alarm =
             self.barbarian_tactics && self.barbarian_local_alarm_for_controller(g, pid, cid);
         if ((at_major_war || alarm) && military < n_cities.max(1))
