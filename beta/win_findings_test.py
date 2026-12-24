@@ -67,7 +67,7 @@ RECORD = {
             "30": window({"culture": {196: 1}}, {"science": {200: 30}}),
             "all": window({}, {"science": {200: 30}})}},
     },
-    "tournament_rates": {"to": "2026-12-16 12:24Z", "days": [2, 7, 30, None], "games": 229, "mods_since": 0, "tables": {
+    "tournament_rates": {"to": "2026-12-16 12:24Z", "days": [2, 7, 30, None], "games": 229, "since": {"games": 0, "mods": 0}, "tables": {
         "religion_off": {"games": 229, "levels": [{"level": 8, "windows": [
             {"days": 2, "games": 8, "wins": 1}, {"days": 7, "games": 29, "wins": 1},
             {"days": 30, "games": 229, "wins": 3}, {"days": None, "games": 229, "wins": 3}]}]}}},
