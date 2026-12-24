@@ -451,6 +451,11 @@
   .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rank-note a { color: var(--accent); }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
+  .rnd-toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); }
+  .rnd-toc[hidden] { display: none; }
+  .rnd-toc-label { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 4px; }
+  .rnd-toc a { padding: 3px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font-size: 12px; text-decoration: none; }
+  .rnd-toc a:hover, .rnd-toc a:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
 
   /* From AI Insights. */
   /* From AI Insights (`beta/insights.html` until 2026-12-04, operator: "move
@@ -1191,6 +1196,7 @@
          (this file opened as it is committed, or a build that could not
          read the figures) stays folded away; with none, the one sentence. -->
     <p class="rnd-empty" id="rnd-empty">This copy of the page has no figures. They are written in when the site is published.</p>
+    <nav class="rnd-toc" id="rnd-toc" aria-label="Jump to a chart" hidden></nav>
     <div class="rnd-record" id="random-moved">
       <section class="rnd-group rnd-insights" id="rnd-insights" data-slot="insights-data" aria-labelledby="rnd-insights-from" hidden>
         <p class="rnd-from" id="rnd-insights-from">From AI Insights</p>
@@ -3445,7 +3451,8 @@
       const head = el("h4", "mod-name", "Games that aim for Culture");
       head.append(key("#7fb8f5", "CIVVIS"), key("#e8906a", "closest rival"));
       left.append(head, ...race.levels.map((level) => {
-        const { row, track } = line(levelName(level.level), fmt(level.won) + " of " + fmt(level.games) + " won", level.theirs && [near(level.ours[1]), near(level.theirs[1])], !level.theirs);
+        const cultSub = level.won_culture != null && level.won_culture !== level.won ? " (" + fmt(level.won_culture) + " by Culture)" : "";
+        const { row, track } = line(levelName(level.level), fmt(level.won) + " of " + fmt(level.games) + " won" + cultSub, level.theirs && [near(level.ours[1]), near(level.theirs[1])], !level.theirs);
         if (!level.theirs) { tipped(track, "Too few games", levelName(level.level) + ": " + plural(level.read, "game", "games") + " that aimed for Culture reached turn 150."); return row; }
         mark(track, "is-ours", level.ours, reach);
         mark(track, "is-theirs", level.theirs, reach);
@@ -6538,6 +6545,28 @@
       drawBatchTable();
       watched(document.getElementById("perf-spans-plot"), drawSpans);
       watched(document.getElementById("perf-batches-plot"), drawBatches);
+    }
+  })();
+  (() => {
+    const toc = document.getElementById("rnd-toc");
+    if (!toc) return;
+    const links = [];
+    for (const sec of document.querySelectorAll("#random-moved section.res-section[id]")) {
+      if (sec.hidden || sec.closest("[hidden]")) continue;
+      const head = sec.querySelector(".rank-title, h2, h3");
+      const label = head ? head.textContent.trim() : "";
+      if (!label) continue;
+      const a = document.createElement("a");
+      a.href = "#" + sec.id;
+      a.textContent = label;
+      links.push(a);
+    }
+    if (links.length >= 2) {
+      const tag = document.createElement("span");
+      tag.className = "rnd-toc-label";
+      tag.textContent = "Jump to";
+      toc.replaceChildren(tag, ...links);
+      toc.hidden = false;
     }
   })();
   </script>
