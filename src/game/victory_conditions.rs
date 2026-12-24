@@ -628,7 +628,7 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!(
         game.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         12
     );
@@ -2013,7 +2013,7 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("a city-state");
     g.players[0].envoys.clear();
@@ -2265,7 +2265,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     // City-state elimination grievances are public only to leaders that
@@ -2310,7 +2310,7 @@ fn city_state_liberation_envoys_and_border_growth_scale_by_world_era() {
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -3086,6 +3086,42 @@ fn remaining_stock_congress_candidates_obey_their_era_windows() {
     assert!(future.contains("arms_control"));
     assert!(!future.contains("public_works_program"));
     assert!(!future.contains("deforestation_treaty"));
+}
+
+#[test]
+fn a_card_goes_with_the_place_a_world_ideology_lent() {
+    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
+    for pid in 0..2 {
+        g.players[pid].government = Some(["autocracy", "oligarchy"][pid].to_string());
+        g.players[pid].policies.clear();
+    }
+    g.active_congress_effects.push(CongressEffect {
+        resolution: "world_ideology".to_string(),
+        outcome: "A".to_string(),
+        target: "autocracy".to_string(),
+        expires: g.turn + 2,
+    });
+    let places = |g: &Game| {
+        let slots = g.gov_slots(0);
+        slots.military + slots.economic + slots.diplomatic + slots.wildcard
+    };
+    let lent = places(&g);
+    for card in ["discipline", "survey", "maneuver", "agoge", "strategos"] {
+        let mut deck = g.players[0].policies.clone();
+        deck.insert(Name::new(card));
+        if g.policies_fit(0, &deck) {
+            g.players[0].policies = deck;
+        }
+    }
+    let held = g.players[0].policies.len();
+    g.turn += 1;
+    g.expire_congress_effects();
+    assert_eq!(g.players[0].policies.len(), held, "still in force");
+    g.turn += 1;
+    g.expire_congress_effects();
+    assert_eq!(places(&g), lent - 1);
+    assert_eq!(g.players[0].policies.len(), held - 1);
+    assert!(g.policies_fit(0, &g.players[0].policies));
 }
 
 #[test]

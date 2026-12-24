@@ -79,15 +79,10 @@ impl AdvancedAi {
 
     fn rival_near_religious_victory(&self, g: &Game, pid: usize) -> bool {
         g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && other.religion.is_some()
-                && {
-                    let (converted, living) = self.religious_conversion_tally(g, other.id);
-                    living > 0 && converted * 2 >= living
-                }
+            other.id != pid && other.alive && other.is_major() && other.religion.is_some() && {
+                let (converted, living) = self.religious_conversion_tally(g, other.id);
+                living > 0 && converted * 2 >= living
+            }
         })
     }
 }

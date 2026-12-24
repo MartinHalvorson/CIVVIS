@@ -64,14 +64,7 @@ impl AdvancedAi {
         if cities.len() < 2 {
             return None;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         if at_major_war {
             return None;
         }

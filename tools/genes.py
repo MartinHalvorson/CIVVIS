@@ -286,6 +286,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import _common
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -348,13 +350,6 @@ class Gene:
         return self.universe_on or self.opt_in
 
 
-def _uncommented(text: str) -> str:
-    """`text` with `/* */` and `//` comments removed, so a tag mentioned in a
-    comment cannot join the table."""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", "", text)
-
-
 def _table_body(text: str, name: str) -> str:
     """The body of `pub const <name>: … = &[ … ];`, brackets balanced."""
     start = text.index(f"pub const {name}")
@@ -371,7 +366,7 @@ def _table_body(text: str, name: str) -> str:
 
 def genes_from_text(text: str) -> list[Gene]:
     """Every row of `GENES` in `text`, in registry order."""
-    body = _uncommented(_table_body(text, "GENES"))
+    body = _common.strip_rust_comments(_table_body(text, "GENES"))
     rows = [Gene(tag, field, kind, toggle) for tag, field, kind, toggle, _ in ROW.findall(body)]
     if not rows:
         raise ValueError("genes.rs yielded no rows; the scrape broke rather than finding an empty registry")
@@ -412,7 +407,7 @@ def screenable_tags_from(read) -> list[str]:
     for path, name, offset in LEGACY_TABLES:
         if path not in cache:
             cache[path] = read(path)
-        found = re.findall(r'"([^"\\]*)"', _uncommented(_table_body(cache[path], name)))
+        found = re.findall(r'"([^"\\]*)"', _common.strip_rust_comments(_table_body(cache[path], name)))
         tags += found[offset::2] if offset else found
     return tags
 

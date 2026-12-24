@@ -241,6 +241,17 @@ class TheRestOfThePage(unittest.TestCase):
         self.assertAlmostEqual(out[2], 5 / 3)
         self.assertAlmostEqual(out[-1], 2, 2)
 
+    @unittest.skipUnless(shutil.which("node"), "needs node to run the viewer")
+    def test_one_costly_picture_does_not_put_turns_back_into_one_lump(self):
+        script = "let drawCost = 8, drawCosts = 0;" + cut("function noteDrawCost(", "\n") + \
+            "const play = (times, ...ms) => { let most = 0; for (let i = 0; i < times; i++) for (const one of ms) { noteDrawCost(one); most = Math.max(most, drawCost); } return most; };" \
+            "console.log(JSON.stringify([play(20, 4), play(1, 50, 4), play(20, 17, 4, 4), play(20, 40)]));"
+        steady, once, one_in_three, slow = json.loads(subprocess.run(["node", "-"], input=script, text=True, capture_output=True, check=True).stdout)
+        self.assertEqual(steady, 4)
+        self.assertLess(once, 5, "ground painted anew once, in 50 ms, is not what a picture costs")
+        self.assertLess(one_in_three, 9, "nor are the marks, one picture in three")
+        self.assertGreater(slow, 35, "a page whose every picture is slow is found out")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

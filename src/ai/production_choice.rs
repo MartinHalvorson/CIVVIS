@@ -773,13 +773,7 @@ impl BasicAi {
             }
         }
         let city_pop = g.cities[&cid].pop;
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let recovery_reserve = 100.0 + 25.0 * n_cities as f64;
         let economic_recovery = !self.minor
             && !self.barb
@@ -1756,13 +1750,7 @@ impl BasicAi {
             || self.minor
             || self.barb
             || self.plan_threatened_city == Some(cid)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -1954,11 +1942,7 @@ impl BasicAi {
     /// (z -8.7) and earned 0.4 with Diplomacy closed.
     pub(crate) fn diplomacy_settles_the_game(g: &Game) -> bool {
         g.victory_conditions.diplomatic
-            && g.players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count()
-                >= 4
+            && g.players.iter().filter(|player| player.is_major()).count() >= 4
     }
 
     /// See `campus_before_the_army`: this city's first Campus, else the

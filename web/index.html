@@ -2607,6 +2607,7 @@
   body.live-pause-available #specpause,
   body.live-pause-available #collapsepause,
   body.live-pause-available #finale-pause,
+  body.live-pause-available #finale-new-game,
   body.live-pause-available #specbar { display: none !important; }
   #empire {
     position: absolute; z-index: 18;
@@ -2949,8 +2950,8 @@
   }
   /* The result screen's answers keep their hierarchy: the offer that replaces
      the world spans the row, while the three ways to keep it sit side by side
-     underneath. A simulation offers its charts and one continuation, so
-     those choices share a row, however many are on offer.
+     underneath. A simulation's menu (watchedResultMenu, app_standings.js) is
+     one row, in the order it is written, that wraps where it has not the room.
      `.winner-content > *` sets every child to `display: block` further down
      this sheet at the same specificity, so the grid has to be named through
      its parent to survive. */
@@ -2961,29 +2962,42 @@
   .winner-actions .winner-again { margin: 0; }
   .winner-actions .primary { grid-column: 1 / -1; justify-self: center; }
   .winner-content > .winner-actions.winner-actions-sim {
-    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px); justify-content: center;
+    display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center;
   }
-  /* Always on, to the right of One more turn (alwaysPlayOnMarkup,
-     app_standings.js). The two answers stay where they stand without it, one
-     each side of the card's centre line: the empty first column is as wide as
-     the box's own while the card has the room, and gives way to it after. */
+  /* Gold is what happens next, and moves with Always on, so it is a colour
+     here and nothing else: gold or plain, a button's words are the same size
+     and nothing in the row shifts under the pointer. */
+  .winner-actions-sim .winner-again {
+    width: auto; min-width: 104px; min-height: 44px; padding: 7px 14px;
+    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;
+  }
+  .winner-actions-sim > .winner-again:not(.primary) { border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a); }
+  /* As wide as its longer reading, Unpause, in both. */
+  .winner-actions-sim > #finale-pause { min-width: 112px; }
+  /* One more turn and its Always on, one box round the two (oneMoreTurnMarkup,
+     app_standings.js): the box has the border and the colour, and a line
+     parts the button from the tick box. */
+  .winner-playon-box {
+    display: inline-flex; align-items: stretch; overflow: hidden; border-radius: 10px;
+    color: var(--text); background: linear-gradient(180deg, #24282b, #181b1e);
+    border: 1px solid color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a);
+  }
+  .winner-playon-box.primary {
+    color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435);
+    border-color: #d8b763; box-shadow: 0 7px 22px #0006, inset 0 1px #fff4;
+  }
+  .winner-playon-box > .winner-playon { color: inherit; background: none; border: 0; border-radius: 0; box-shadow: none; }
+  .winner-playon-box > :is(.winner-playon, .winner-always):hover { transform: none; background: #ffffff1f; }
+  .winner-playon-box > .winner-playon:focus-visible { outline-offset: -3px; }
   .winner-always {
-    display: inline-flex; align-items: center; align-self: center; justify-self: start; gap: 7px; min-height: 44px; margin: 0;
-    color: #cbd3ce; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-transform: none;
+    display: inline-flex; align-items: center; gap: 7px; margin: 0; padding: 0 13px;
+    border-left: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+    color: inherit; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-transform: none;
     white-space: nowrap; cursor: pointer;
   }
   .winner-always input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; cursor: pointer; }
-  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 260px) minmax(0, 260px) minmax(max-content, 1fr);
-  }
-  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: ""; }
-  #winner .winner-actions-sim:has(> #play-on-one-more-turn:first-child) { grid-template-columns: minmax(0, 260px) max-content; }
-  /* No room to centre on a phone: Charts keeps to its word there, and One more
-     turn has what the box leaves. */
-  @media (max-width: 760px) {
-    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) { grid-template-columns: auto minmax(0, 260px) max-content; }
-    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: none; }
-  }
+  /* The tick box's own gold would be lost on the gold. */
+  .winner-playon-box.primary > .winner-always input { accent-color: #17130c; }
   /* Playing on is quieter than replacing the world, while both continuation
      rules remain equally legible choices. */
   .winner-playon {
@@ -3149,8 +3163,9 @@
      line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
      Victory type") and two since 2026-12-23 (operator: "maybe have turn|time
      on top. then player (civ) victory type"): the turn and the time the game
-     took, smaller, then the player and its civilization and the kind of win,
-     with the star in the winner's colour between them. The bar between the
+     took, smaller, then the kind of win, the civilization and its player
+     (operator 2026-12-24: "victory type - Civ (small text: played by)
+     Player"). The bar between the
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
@@ -3159,25 +3174,12 @@
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
   .winner-turn > :last-child { text-align: left; }
-  .winner-title .winner-mark { display: inline; margin: 0 .12em; font-size: .62em; vertical-align: .14em; }
-  /* The star parts the line's two readings, so a dark jersey's is lifted
-     toward white until it reads on the card. */
-  .winner-title:has(.winner-turn) .winner-mark { color: color-mix(in srgb, var(--winner-color, var(--gold-bright)) 62%, #fff); }
+  .winner-who small { color: #cbd3ce; font-size: .58em; }
   .winner-title .winner-kind { color: #f3e5bd; }
-  /* Under the title, the count to the next game, the pause that holds it and
-     the wait between games (watchedResultHold, app_standings.js; operator
-     2026-12-23: "then the countdown pause dropdown time line", with "pause /
-     unpause be the gold box"). The columns on its two sides are equal, so
-     Pause stands on the card's centre line, under the bar, and stays under the
-     pointer that pressed it while the words beside it change. */
-  .winner-content > .winner-hold {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 18px;
-    margin-top: 14px; container: winner-hold / inline-size;
-  }
-  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }
-  /* As wide as its longer reading, Unpause, in both. */
-  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }
-  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }
+  /* Under the title, the count to what happens next (watchedResultCount,
+     app_standings.js). It keeps a running count's height when it reads "Game
+     paused", so nothing under it moves for a press of Pause. */
+  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }
   /* Under the line, the final standings (finalStandingsMarkup,
      app_standings.js; operator 2026-12-20: "below the line, lets list the
      players in the final score order. we can place a box around the winner
@@ -3186,23 +3188,25 @@
      card's other widths, below), and a map area too narrow or too short for
      them scrolls the table inside the card, its heads held at the top. */
   .winner-content > .final-standings {
-    max-height: min(46vh, 440px); margin-top: 14px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
+    max-height: min(46vh, 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
     border-top: 1px solid #d7b66a55; color: #e6ebe8; text-align: left;
-    font: 600 12.5px/1.2 var(--font-ui); letter-spacing: 0;
+    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;
   }
   .final-standings table { width: 100%; border-collapse: separate; border-spacing: 0; white-space: nowrap; }
-  .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }
-  /* Fifteen columns of a long game's figures (four digits a yield, five for
-     the military) ask for about 1,020 px. A window too narrow to give the
-     card that much takes the room out of the gaps between the columns first,
-     so the last column, the score the rows are ordered by, is not the one
-     cut off: measured, the table then fits down to a 1280 px window, and a
-     narrower one scrolls it. */
-  @media (max-width: 1399px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
-  @media (max-width: 1319px) { .final-standings th, .final-standings td { padding-inline: 3px; } }
+  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }
+  /* The type and the gaps between the columns are set by the room the card has
+     for them, which the side panel changes as much as the window does.
+     Fifteen columns of a long game's figures (four digits in every yield, a
+     capital lost, a player of eighteen letters) ask for 937 px as they stand
+     above, which a 1280 px window has with its panel open, and for 989, 1031
+     and 1087 px in the three steps up: measured in Chrome, 2026-12-24. So the
+     last column, the score the rows are ordered by, is not the one cut off. */
+  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }
+  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
+  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
   .final-standings thead th {
     position: sticky; top: 0; z-index: 1; padding-block: 2px 6px; background: #0d1011;
-    color: #9aa49f; font: 800 10px/1.2 var(--font-ui); letter-spacing: .08em; text-transform: uppercase;
+    color: #b3bdb8; font: 800 .79em/1.2 var(--font-ui); letter-spacing: .06em; text-transform: uppercase;
   }
   .final-standings .final-civ, .final-standings .final-player, .final-standings .final-closest { text-align: left; }
   .final-jersey {
@@ -3258,10 +3262,10 @@
     display: inline-block; width: 1em; margin-left: .3em; color: #ff5148; font-weight: 900; text-align: center;
   }
   .final-stat .absent { visibility: hidden; }
-  /* A window under 1280 px scrolls the table sideways, between the two
-     columns a row is read by: the civilization stays at the left edge and the
+  /* A card with less room than that scrolls the table sideways, between the
+     two columns a row is read by: the civilization stays at the left edge and the
      score, which the rows are ordered by, at the right. */
-  @media (max-width: 1279px) {
+  @container final-standings (max-width: 936px) {
     .final-standings tr > :is(:first-child, :last-child) { position: sticky; z-index: 1; background: #0d1011; }
     .final-standings tr > :first-child { left: 0; }
     .final-standings tr > :last-child { right: 0; border-left: 1px solid #d7b66a55; }
@@ -3279,7 +3283,7 @@
     .final-standings .final-player { display: none; }
     .final-name {
       display: block; max-width: 9em; margin-top: 3px; overflow: hidden;
-      color: #f3e5bd; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis;
+      color: #f3e5bd; font-size: .92em; font-weight: 600; text-overflow: ellipsis;
     }
     .final-standings thead th { vertical-align: bottom; }
     .final-standings thead .final-closest { white-space: normal; }
@@ -3305,8 +3309,8 @@
   #winner:has(.game-stats-one-row) { height: min(600px, calc(100% - 24px)); }
   /* The band. Each part of the verdict is a child of the card's content and
      gets a named place: what happened and when on the left, the answers on
-     the right. A watched game has the count and its Pause between them; a
-     played one has its reign and four answers. */
+     the right. A watched game has the count there and its menu on a line of
+     its own; a played one has its reign and four answers. */
   #winner:has(.game-stats) .winner-content {
     display: grid; height: 100%; align-items: center; column-gap: 14px; text-align: left;
     grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
@@ -3318,13 +3322,14 @@
       "stats   stats   stats   stats   stats   stats";
   }
   #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
-    grid-template-columns: auto minmax(340px, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas:
-      "title hold  actions"
-      "stats stats stats";
+      "title   count"
+      "actions actions"
+      "stats   stats";
   }
-  #winner:has(.game-stats) .winner-content > .winner-hold { grid-area: hold; }
+  #winner:has(.game-stats) .winner-content > .winner-countdown { grid-area: count; }
   /* The charts take the card, so the final standings give way to them until
      Hide charts. */
   #winner:has(.game-stats) .winner-content > .final-standings { display: none; }
@@ -3356,17 +3361,24 @@
   /* A watched result with the final standings under its lines is as wide as
      their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-    top: 47%; width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));
+    top: 47%; width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));
     padding-inline: clamp(12px, 2.2vmin, 24px);
   }
-  .winner-actions-sim .winner-again { padding-inline: 12px; }
   #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) #finale-charts { grid-column: auto; justify-self: stretch; }
-  #winner:has(.game-stats) .winner-content > .winner-actions.winner-actions-sim {
-    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
-    justify-self: end; margin-top: 0;
+  #winner:has(.game-stats) .winner-content > .winner-actions.winner-actions-sim { justify-content: flex-start; }
+  /* A card with the room has the title, the count and the menu on one line. */
+  @container winner-stats (min-width: 1500px) {
+    #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+        "title count actions"
+        "stats stats stats";
+    }
+    #winner:has(.game-stats) .winner-content > .winner-actions.winner-actions-sim { margin-top: 0; }
   }
   #winner:has(.game-stats) .winner-content > .winner-countdown-choice {
     grid-area: choice; justify-self: end; margin-top: 4px;
@@ -3387,21 +3399,8 @@
         "actions actions actions actions choice"
         "stats   stats   stats   stats   stats";
     }
-    /* A watched result has one title where a played one has four parts. */
-    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: auto auto minmax(0, 1fr);
-      grid-template-areas:
-        "title actions"
-        "hold  hold"
-        "stats stats";
-    }
-    #winner .winner-content:has(> .game-stats) > .winner-hold { margin-top: 8px; }
     #winner .winner-content:has(> .game-stats) > .reign { margin-top: 8px; }
     #winner .winner-content:has(> .game-stats) > .winner-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #winner .winner-content:has(> .game-stats) > .winner-actions.winner-actions-sim {
-      grid-template-columns: none; margin-top: 0;
-    }
     #winner .winner-content:has(> .game-stats) > .winner-countdown-choice { align-self: center; margin-top: 8px; }
   }
   @container winner-stats (max-width: 600px) {
@@ -3418,16 +3417,14 @@
         "actions actions"
         "stats   stats";
     }
-    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+    /* A watched result has one title where a played one has four parts. */
+    #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: repeat(3, auto) minmax(0, 1fr);
-      grid-template-areas: "title" "hold" "actions" "stats";
+      grid-template-areas: "title" "count" "actions" "stats";
     }
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
-    #winner .winner-content:has(> .game-stats) > .winner-actions.winner-actions-sim {
-      grid-auto-columns: minmax(0, 1fr); justify-self: stretch; margin-top: 8px;
-    }
   }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
@@ -3503,7 +3500,7 @@
      from the same control as Display Settings. Named through its parent, as
      .winner-actions is, to outrank the block rule above; the select drops the
      row's spaced capitals so its own values read as values. */
-  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {
+  .winner-actions-sim > .winner-countdown-choice, .winner-content > .winner-countdown-choice {
     display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     color: #cbd3ce; font: 800 var(--type-small)/1.5 var(--font-ui); letter-spacing: .14em; text-transform: uppercase;
   }
@@ -3512,14 +3509,8 @@
     width: auto; min-width: 0; margin: 0; padding: 4px 8px;
     font-size: var(--type-small); letter-spacing: 0; text-transform: none;
   }
-  /* A card too narrow for the hold's one line of words stands each side of
-     Pause on two. After the rules above, which weigh as much. */
-  @container winner-hold (max-width: 560px) {
-    .winner-hold > .winner-countdown, .winner-hold > .winner-countdown-choice {
-      flex-direction: column; gap: 2px; letter-spacing: .04em; text-align: center;
-    }
-    .winner-hold > .winner-countdown { min-height: 50px; }
-  }
+  .winner-actions-sim > .winner-countdown-choice { letter-spacing: .06em; }
+  .winner-actions-sim > .winner-countdown-choice select { min-height: 44px; font-size: var(--type-control); }
   /* A Tactics result is written in the final positions of the armies, so the
      arena's verdict card must not cover them: it sits in the upper-right
      third of the map area — the fitted rectangle the world is actually drawn
@@ -3540,11 +3531,10 @@
   #winner.winner-tactics .winner-title { font-size: 24px; }
   #winner.winner-tactics .winner-mark { margin-top: 6px; font-size: 18px; }
   /* Three ways to play on will not share a row a third of the map wide, so
-     the answers stack; a simulation's one or two still fit side by side. */
+     the answers stack; a simulation's menu wraps. */
   #winner.winner-tactics .winner-content > .winner-actions {
     grid-template-columns: minmax(0, 1fr);
   }
-  #winner.winner-tactics .winner-content > .winner-actions.winner-actions-sim { grid-template-columns: none; }
 
   /* Rich panel content */
   .research-card { width: 100%; height: 55px; min-height: 55px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
@@ -7801,6 +7791,7 @@
           <option value="planet" selected>Planet</option>
           <option value="tetrahedron">Tetrahedron</option>
           <option value="mobius">Möbius strip</option>
+          <option value="portals">Portals</option>
         </select></label>
         <!-- The Map menu in four parts (operator, 2026-12-03: "lets add
              another subcatoegires of menus to the maps option: original (ones
@@ -7838,7 +7829,6 @@
           <optgroup label="Geometric" data-group="geometric">
           <option value="tetrahedron">Tetrahedron</option>
           <option value="mobius_strip">Möbius Strip</option>
-          <option value="portals">Portals</option>
           </optgroup>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">

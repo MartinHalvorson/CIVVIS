@@ -177,7 +177,7 @@ impl Game {
     fn swan_majors(&self) -> Vec<usize> {
         self.players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .filter(|pid| self.cities.values().any(|city| city.owner == *pid))
             .collect()
@@ -279,7 +279,7 @@ impl Game {
         let told: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         let news = format!("Black swan: {}", swan.text);
@@ -365,7 +365,7 @@ impl Game {
             "nuclear_device"
         }]
         .clone();
-        let major = !self.players[attacker].is_barbarian && !self.players[attacker].is_minor;
+        let major = self.players[attacker].is_major();
         let blast: Vec<Pos> = self.wdisk(target, spec.blast_radius);
         let fallout_until = self.turn.saturating_add(spec.fallout_duration);
         let struck_cities: Vec<(usize, String)> = blast
@@ -726,10 +726,7 @@ impl Game {
                 .values()
                 .filter(|city| {
                     let holder = &self.players[city.owner];
-                    holder.alive
-                        && !holder.is_minor
-                        && !holder.is_barbarian
-                        && self.wdist(from, city.pos) <= reach
+                    holder.alive && holder.is_major() && self.wdist(from, city.pos) <= reach
                 })
                 .max_by_key(|city| (city.pop, std::cmp::Reverse(city.id)))
                 .map(|city| city.pos);

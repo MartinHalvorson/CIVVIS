@@ -4,7 +4,7 @@
 
 Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves and uses your normal difficulty settings.
 
-[b]How strong are they?[/b] We put version 7 and the original Firaxis AI on the same map in six Deity games, with no human player. Both had the same bonuses. A CIVVIS opponent won all six.
+[b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
 
 [h2]Start playing[/h2]
 [list]
@@ -12,6 +12,8 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [*]Launch Civ VI and open [b]Single Player → Create Game[/b].
 [*]Leave [b]Choose AI[/b] on [b]CIVVIS - Mixed AI Strategies[/b]. Pick your difficulty and start with Computer opponents.
 [/list]
+In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
+
 Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. The mod adds no extra bonuses.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
@@ -60,6 +62,6 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-The Steam subscription was tested in Gathering Storm single-player on macOS. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or difficulty bonuses.
+We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or difficulty bonuses.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

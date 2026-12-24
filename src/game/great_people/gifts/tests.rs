@@ -563,3 +563,65 @@ fn supply_of_seven_cities(game: &Game) -> Vec<i64> {
         .map(|city| game.city_luxury_amenities(&game.cities[city]))
         .collect()
 }
+
+/// civvis-20261223T082112Z: on every one of the 78 turns after she retired,
+/// the Lavra's line in Science equalled its line in Faith, 4 with Scripture
+/// and 2 without it.
+#[test]
+fn hildegard_pays_her_holy_sites_faith_adjacency_in_science_too() {
+    let (mut game, city) = offer("hildegard_of_bingen", &["holy_site"]);
+    let site = game
+        .city_district_family_position(&game.cities[&city], crate::name!("holy_site"))
+        .unwrap();
+    let around = game.nbrs(site);
+    for at in around {
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        if tile.district.is_none() {
+            tile.terrain = crate::name!("mountain");
+            tile.feature = None;
+        }
+    }
+    let adjacency = |game: &Game| game.holy_site_faith_adjacency(&game.cities[&city]);
+    assert!(adjacency(&game) >= 2.0);
+    let before = game.city_yields(city).science;
+    retire(&mut game, "hildegard_of_bingen");
+    assert_eq!(game.cities[&city].keepsakes.holy_site_science, 1);
+    let paid = |game: &Game| {
+        let mut without = game.clone();
+        without.cities.get_mut(&city).unwrap().keepsakes = Default::default();
+        game.city_yields(city).science - without.city_yields(city).science
+    };
+    assert!((paid(&game) - adjacency(&game)).abs() < 1e-9, "{before}");
+    let plain = adjacency(&game);
+    game.players[0].policies.insert(crate::name!("scripture"));
+    assert_eq!(adjacency(&game), 2.0 * plain);
+    assert!((paid(&game) - 2.0 * plain).abs() < 1e-9);
+}
+
+/// Khmer in civvis-20261223T060358Z, after James Watt: a city whose own
+/// Factory had no Power was paid 6, max(3 + 2, 6), beside a powered one and 5
+/// away from it, and a powered one was paid 8.
+#[test]
+fn a_city_takes_the_better_of_its_own_factory_with_watt_and_the_best_in_reach() {
+    let (mut game, city) = offer("james_watt", &["industrial_zone"]);
+    retire(&mut game, "james_watt");
+    let [near, _] = more_cities(&mut game, city, [5, 10]);
+    let regional = |game: &Game, id: u32| {
+        game.regional_building_effects_uncached(&game.cities[&id])
+            .0
+            .production
+    };
+    let base = game.rules.buildings["factory"].yields.production;
+    assert_eq!(regional(&game, city), base + 2.0);
+    assert_eq!(regional(&game, near), base, "his 2 stay at home");
+
+    install_test_district(&mut game, near, "industrial_zone");
+    let near_city = game.cities.get_mut(&near).unwrap();
+    near_city.buildings.push(crate::name!("factory"));
+    assert_eq!(regional(&game, near), base + 2.0);
+    // Tesla's 2 on the first city's Factory: the better one, not both.
+    let kept = &mut game.cities.get_mut(&city).unwrap().keepsakes;
+    kept.industry_production = 3;
+    assert_eq!(regional(&game, near), base + 3.0);
+    assert_eq!(regional(&game, city), base + 5.0);
+}

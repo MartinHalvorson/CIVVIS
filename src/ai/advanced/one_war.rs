@@ -259,8 +259,7 @@ impl AdvancedAi {
             .filter(|other| {
                 other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
+                    && other.is_major()
                     && !g.player_city_ids(other.id).is_empty()
                     && g.is_at_war(pid, other.id)
             })
@@ -333,12 +332,7 @@ impl AdvancedAi {
         let mut holders = g
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !g.same_team(pid, player.id)
-            })
+            .filter(|player| player.id != pid && player.is_major() && !g.same_team(pid, player.id))
             .filter_map(|player| {
                 g.cities
                     .values()
@@ -386,9 +380,10 @@ impl AdvancedAi {
         if !self.favor_spares_the_surprise_war || !g.victory_conditions.diplomatic {
             return false;
         }
-        let contender = g.players.iter().any(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && p.dvp >= FAVOR_SURPRISE_DVP
-        });
+        let contender = g
+            .players
+            .iter()
+            .any(|p| p.id != pid && p.alive && p.is_major() && p.dvp >= FAVOR_SURPRISE_DVP);
         let clock_out = self
             .observed_culture_finish(g, target)
             .is_some_and(|turns| turns <= FAVOR_SURPRISE_CLOCK_TURNS)
@@ -491,11 +486,7 @@ impl AdvancedAi {
     /// before it the counter still names the campaign target, and the
     /// ordinary readiness gates decide the war.
     pub(crate) fn faith_at_match_point(&self, g: &Game, rival: usize) -> bool {
-        let living = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .count() as i32;
+        let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
         let pressure = self.rival_victory_pressure(g, rival);
         let progress = if pressure.strategy == GrandStrategy::Religion {
             pressure.progress
@@ -537,9 +528,7 @@ impl AdvancedAi {
         }
         g.players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .map(|rival| rival.id)
             .filter(|rival| !g.is_at_war(pid, *rival) && g.player_city_ids(*rival).is_empty())
             .filter(|rival| self.culture_counter_due(g, pid, *rival))
@@ -581,7 +570,7 @@ impl AdvancedAi {
         let bar = g
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian && p.id != rival)
+            .filter(|p| p.alive && p.is_major() && p.id != rival)
             .map(|p| g.domestic_tourists(p.id))
             .max()
             .unwrap_or(1)
@@ -722,8 +711,7 @@ impl AdvancedAi {
             other.id != pid
                 && Some(other.id) != front
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
+                && other.is_major()
                 && g.has_met(pid, other.id)
         }) {
             let Some(capital) = g
@@ -837,7 +825,7 @@ impl AdvancedAi {
         let rivals: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
             .map(|p| p.id)
             .collect();
         if !self.prey_reads_a_steady_power {
@@ -1179,8 +1167,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && rival.dvp >= ELIMINATION_CONTENDER_DVP
                     && !g.is_at_war(pid, rival.id)
                     && self.campaign_target_legal(g, pid, rival.id)
@@ -1355,8 +1342,7 @@ impl AdvancedAi {
             && g.players.iter().any(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && rival.dvp >= LIBERATION_DVP_FLOOR
             })
     }
@@ -1410,7 +1396,7 @@ impl AdvancedAi {
         self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.players
                 .get(other)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.alive && player.is_major())
             && !g.player_city_ids(other).is_empty()
             && g.military_power(pid) >= ONE_WAR_WINNING_RATIO * g.military_power(other).max(1.0)
             && !g

@@ -620,12 +620,7 @@ impl AdvancedAi {
             return Some("the turn limit is here");
         }
         let arriving = g.players.iter().any(|rival| {
-            if rival.id == pid
-                || !rival.alive
-                || rival.is_minor
-                || rival.is_barbarian
-                || g.same_team(pid, rival.id)
-            {
+            if rival.id == pid || !rival.alive || !rival.is_major() || g.same_team(pid, rival.id) {
                 return false;
             }
             let speed = g.exoplanet_speed(rival.id);
@@ -739,14 +734,7 @@ impl AdvancedAi {
             let name = g.cities[&cid].name.clone();
             let release = self.diplo_finisher_release(g, pid, points).or_else(|| {
                 let threatened = *endangered.get_or_insert_with(|| {
-                    let at_major_war = g.players.iter().any(|rival| {
-                        rival.id != pid
-                            && rival.alive
-                            && !rival.is_minor
-                            && !rival.is_barbarian
-                            && !rival.is_free_city
-                            && g.is_at_war(pid, rival.id)
-                    });
+                    let at_major_war = g.at_war_with_a_major(pid);
                     // This runs after the military response. Re-read the
                     // threat after our moves, not from the old war plan.
                     at_major_war.then(|| self.threatened_city(g, pid)).flatten()
@@ -849,13 +837,7 @@ impl AdvancedAi {
         if under_way > 0.0 && !self.lesser_wonder_counts(g, pid, under_way) {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
             let Some((item, points, turns)) = self

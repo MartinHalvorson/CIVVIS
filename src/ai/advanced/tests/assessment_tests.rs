@@ -185,7 +185,7 @@ fn a_requested_city_state_campaign_preserves_its_suzerain() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.record_contact(0, 1);

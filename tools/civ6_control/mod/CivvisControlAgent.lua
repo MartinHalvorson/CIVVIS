@@ -12513,6 +12513,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 				temperature = try(function() return GameClimate.GetTemperatureChange(); end, nil),
 				co2_total = try(function() return GameClimate.GetTotalCO2Footprint(); end, nil),
 				co2_ours = try(function() return GameClimate.GetPlayerCO2Footprint(pid, false); end, nil),
+				-- The world's total is lifted by this percentage for the
+				-- Woods, Rainforest and Marsh it has lost (ClimateScreen.lua
+				-- :401 and :412); `co2_ours` is not.
+				co2_surcharge_pct = try(function() return GameClimate.GetCO2FootprintModifier(); end, nil),
+				deforestation = try(function() return GameClimate.GetDeforestationType(); end, nil),
 				sea_level_turns = try(function() return GameClimate.GetNextSeaLevelRiseTurns(); end, nil),
 				tiles_flooded = try(function() return GameClimate.GetTilesFlooded(); end, nil),
 				storm_pct = try(function() return GameClimate.GetStormPercentChance(); end, nil),
@@ -37827,15 +37832,17 @@ function CivvisSelfPlay.measure(row, player)
 			r:GetUnitResourceDemandPerTurn(kind), r:GetReservedResourceAmount(kind), r:GetResourceStockpileCap(kind) }, "/");
 	end, nil);
 end
--- A policy request can leave a different deck in place. Read the slots on
--- the next TurnBegin, after per-slot change events. Only the self-play trial's
--- turn log sees these readings. Both sides of a comparison are computer seats.
+-- A policy or government request can leave a different deck or government in
+-- place. Read the slots, active government and anarchy state on the next
+-- TurnBegin, after per-slot change events. Only the self-play trial's turn log
+-- sees these readings. Both sides of a comparison are computer seats.
 function CivvisSelfPlay.trialPolicies(row, player)
 	if try(function() return player:IsHuman(); end, nil) ~= false then return; end
+	local culture = try(function() return player:GetCulture(); end, nil);
 	-- GovernmentScreen.lua:2284-2310. Keep an explicit vacancy and omit
 	-- the whole deck if a slot cannot be read.
 	row.fix_cards = try(function()
-		local culture, cards = player:GetCulture(), {};
+		local cards = {};
 		local size = culture and culture:GetNumPolicySlots();
 		if type(size) ~= "number" or size < 0 then return nil; end
 		for i = 0, size - 1 do
@@ -37846,6 +37853,21 @@ function CivvisSelfPlay.trialPolicies(row, player)
 			cards[i + 1] = name;
 		end
 		return table.concat(cards, ",");
+	end, nil);
+	-- GovernmentScreen.lua:2250-2255, DiplomacyActionView.lua:1320-1328,
+	-- MinimapPanel.lua:601-613 and LaunchBar.lua:58. Keep "-" when no
+	-- government is active (index -1, e.g. during Anarchy) and omit if unreadable.
+	row.fix_gov = try(function()
+		if not (culture and culture.GetCurrentGovernment) then return nil; end
+		local index = culture:GetCurrentGovernment();
+		if index == -1 then return "-"; end
+		local gov = type(index) == "number" and index >= 0 and GameInfo.Governments and GameInfo.Governments[index];
+		return gov and gov.GovernmentType or nil;
+	end, nil);
+	row.fix_anarchy = try(function()
+		if not (culture and culture.IsInAnarchy) then return nil; end
+		local anarchy = culture:IsInAnarchy();
+		if type(anarchy) == "boolean" then return anarchy; end
 	end, nil);
 	-- CityStates.lua:635 and ReportScreen.lua:463-467. These balances can
 	-- have changed since the player chose its cards.

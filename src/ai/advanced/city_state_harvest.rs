@@ -170,16 +170,6 @@ impl AdvancedAi {
             .or_insert(0) += 1;
     }
 
-    fn harvest_major_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        })
-    }
-
     /// Our land military bodies within the muster radius of `city`, and
     /// their strength.
     fn harvest_muster(g: &Game, pid: usize, city: u32) -> (usize, f64) {
@@ -229,9 +219,11 @@ impl AdvancedAi {
         // city of ours that rebelled into it is the cheapest city on the
         // board (live Immortal 221554Z: Okayama, population 7, flipped at
         // turn 90 with no defender and was never retaken).
-        for minor in g.players.iter().filter(|p| {
-            p.alive && ((city_states_open && p.is_minor && !p.is_barbarian) || p.is_free_city)
-        }) {
+        for minor in g
+            .players
+            .iter()
+            .filter(|p| p.alive && ((city_states_open && p.is_city_state()) || p.is_free_city))
+        {
             let m = minor.id;
             if !g.has_met(pid, m) {
                 continue;
@@ -328,7 +320,7 @@ impl AdvancedAi {
                 && !refused
                 && !outclassed
                 && owner == Some(target.player)
-                && !Self::harvest_major_war(g, pid)
+                && !g.at_war_with_a_major(pid)
             {
                 let (bodies, power) = Self::harvest_muster(g, pid, target.city);
                 let theirs = g.military_power(target.player).max(1.0);
@@ -364,7 +356,7 @@ impl AdvancedAi {
                 // reading would have forfeited 7 of 13 live captures there.
                 Self::harvest_count(g, pid, "outclassed");
                 Some("the city's field outclasses our army")
-            } else if Self::harvest_major_war(g, pid) {
+            } else if g.at_war_with_a_major(pid) {
                 Some("a major is at war with us")
             } else if target.declared_turn.is_none()
                 && g.turn >= target.named_turn + HARVEST_DECLARE_PATIENCE
@@ -401,7 +393,7 @@ impl AdvancedAi {
         }
         if g.turn < harvest_floor(g, HARVEST_FROM_TURN)
             || g.turn < self.city_state_harvest_cooldown
-            || Self::harvest_major_war(g, pid)
+            || g.at_war_with_a_major(pid)
             || g.emergency_objective(pid).is_some()
         {
             return;
@@ -461,7 +453,7 @@ impl AdvancedAi {
             return;
         }
         if plan.strategy == GrandStrategy::Recovery {
-            if plan.threatened_city.is_some() || Self::harvest_major_war(g, pid) {
+            if plan.threatened_city.is_some() || g.at_war_with_a_major(pid) {
                 return;
             }
             let Some(lane) = self.active_victory_target(g) else {

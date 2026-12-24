@@ -331,7 +331,8 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('key === "edge" ? r.sure', PAGE)
         self.assertIn("rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a)", PAGE)
         self.assertIn("techsChart();\n        cardsChart();", PAGE)
-        self.assertIn('let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];', PAGE)
+        self.assertIn('const tableKey = () => (pick.rivals === "mods" ? "mods/" : "") + pick.games + "/" + pick.diplo + "/" + pick.days;', PAGE)
+        self.assertIn("let t = PT.tables[tableKey()];", PAGE)
         # The keys the page asks for are the keys the record holds.
         self.assertEqual(set(civs_page.WINDOWS), {"7", "30", "all"})
         for value in civs_page.WINDOWS:
@@ -725,7 +726,8 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(len(civs_page.ENDINGS), len(civs_page.TARGET_NAMES))
 
     def test_a_row_per_game_with_its_level_switch_result_day_cities_and_faith(self):
-        # "e" was played against an AI mod (T12): in no row and not finished.
+        # "e" was played against an AI mod nobody rates: in no row and not
+        # finished.
         games = [("a", ["a"], True, "2026-11-20", 8), ("b", ["b"], False, "2026-11-22", 8),
                  ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6),
                  ("e", ["e"], True, "2026-11-19", 8)]
@@ -743,7 +745,7 @@ class TheRecord(unittest.TestCase):
                     "a": {"cities50": 6, "rival_cities50": 5, "science100": 81, "victory": 1,
                           "screen": "free-shot-is-taken", "arm": 1},
                     "b": {"screen": "", "arm": -1},
-                    "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": True}}), \
+                    "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": ["deity-plus-plus"]}}), \
                 mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}), \
                 mock.patch.object(civs_page.research_page, "summaries", side_effect=lambda source, tags, read: (
                     {"a": "on", "b": "religion_off"} if read is civs_page.research_page.rate_table else {})), \
@@ -804,6 +806,93 @@ class TheRecord(unittest.TestCase):
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research, *scouting, *spent, religion_off]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
+        self.assertIsNone(out["modded"])
+
+    def test_the_games_against_a_rated_mod_stand_apart(self):
+        # From 2026-12-13 nearly every live game was against an AI mod, and
+        # the page counted none. "a" and "f" were against Civilization VI's
+        # own AI; "b" (by its summary) and "c" (by its ledger row) against a
+        # mod the ELO Rankings rate, "d" against two at once, "e" against one
+        # nobody rates, and "g" with a rated one ended before it read a thing.
+        games = [("a", ["a"], True, "2026-12-01", 8), ("b", ["b"], False, "2026-12-13", 8), ("c", ["c"], True, "2026-12-12", 7),
+                 ("d", ["d"], True, "2026-12-14", 8), ("e", ["e"], True, "2026-12-14", 8), ("f", ["f"], False, "2026-12-02", 8),
+                 ("g", ["g"], False, "2026-12-14", 8)]
+        cities = {"cities": [1, 12], "pantheon": None, "religion": None}
+        with mock.patch.object(civs_page, "finished_games", return_value=games) as finished, \
+                mock.patch.object(civs_page, "summary_marks", return_value={}), \
+                mock.patch.object(civs_page, "summary_invasions", return_value={}), \
+                mock.patch.object(civs_page, "progress", return_value={
+                    "b": {"victory": 1, "cities50": 4, "rival_mods": ["real-strategy"], "screen": "free-shot-is-taken", "arm": 1}, "d": {"rival_mods": ["rhai", "ai-plus"]},
+                    "e": {"rival_mods": ["deity-plus-plus"]}, "g": {"rival_mods": ["rhai"]}}), \
+                mock.patch.object(civs_page.research_page, "switches", return_value={}), \
+                mock.patch.object(civs_page.research_page, "summaries", return_value={}), \
+                mock.patch.object(civs_page, "_held_openings", return_value={}):
+            out = civs_page.game_rows(BETA.parent, [run("a", "win"), run("b", "defeat"), run("c", "win", rival_mods=["rhai-5"])],
+                                      {key: cities for key in "abcdef"}, {})
+        # Their ledger rows no longer say so to `finished_games`, which would
+        # leave them out.
+        self.assertFalse(any("rival_mods" in row for row in finished.call_args.args[0]))
+        at = lambda table, name: [row[table["fields"].index(name)] for row in table["rows"]]
+        self.assertEqual((at(out, "level"), at(out, "day"), at(out, "won")), ([8, 8], [0, 1], [1, 0]))
+        self.assertEqual(out["finished"], {"8": 2})
+        modded = out["modded"]
+        self.assertEqual(modded["fields"], [*out["fields"], "rival_mod"])
+        self.assertEqual((at(modded, "level"), at(modded, "day"), at(modded, "won"), at(modded, "cities50")), ([7, 8], [11, 12], [1, 0], [-1, 4]))
+        self.assertEqual([modded["mods"][mod - 1] for mod in at(modded, "rival_mod")], ["RHAI v5.222 Beta", "Real Strategy v2.3.1"])
+        self.assertEqual((modded["first"], modded["finished"], modded["newest"]), ("2026-12-01", {"7": 1, "8": 2}, {"7": 11, "8": 12}))
+        # A rule dealt at random is as fairly tried against a mod: the live
+        # screens read these too, by the file's own list of them.
+        self.assertEqual((at(modded, "screen"), at(modded, "arm"), modded["screens"], modded["blocks"]), ([0, 1], [-1, 1], ["free-shot-is-taken"], []))
+
+    def test_the_games_against_mods_go_in_a_file_of_their_own(self):
+        # Only a visitor who picks them is sent them: 25 KB of 258 packed.
+        def made() -> dict:
+            fields = ["level", "won", "day", "cities50", "launches"]
+            return {"games": {"fields": fields, "first": "2026-12-01", "rows": [[8, 1, 0, 6, 0]], "finished": {"8": 1}, "level": 8,
+                              "modded": {"fields": [*fields, "rival_mod"], "first": "2026-12-01", "rows": [[8, 0, 9, 4, 0, 2]], "mods": ["One", "Two"],
+                                         "finished": {"8": 1}, "newest": {"8": 9}}}}
+        asks = '<script>const unpackRows = 0, PAGE = [GAMES.modded, MOD_FILE.rest, "level", "won", "day", "cities50"];</script>'
+        kept, beside = civs_page.set_apart(civs_page.for_page(made(), asks), asks)
+        self.assertEqual(kept["games"]["modded"], {"rest": "mods.json", "newest": {"8": 9}})
+        # Cut to the fields the page reads, as the rows it opens on are, and
+        # the mod kept, which the slot has no use for.
+        self.assertEqual(kept["games"]["fields"], ["level", "won", "day", "cities50"])
+        self.assertEqual(beside["fields"], ["level", "won", "day", "cities50", "rival_mod"])
+        self.assertEqual((beside["mods"], beside["finished"], beside["first"]), (["One", "Two"], {"8": 1}, "2026-12-01"))
+        self.assertIsInstance(beside["rows"], str)
+        # A page that reads none is given none.
+        plain = asks.replace("GAMES.modded", "GAMES")
+        kept, beside = civs_page.set_apart(civs_page.for_page(made(), plain), plain)
+        self.assertIsNone(beside)
+        self.assertNotIn("modded", kept["games"])
+        # Civ Analytics reads a third as many of their fields, in the summary
+        # it opens on: they are in its slot, without what they share.
+        whole = made()
+        whole["games"]["modded"].update(names=["Tithe"], screens=[], blocks=[])
+        reads = asks.replace("MOD_FILE.rest", "0")
+        kept, beside = civs_page.set_apart(civs_page.for_page(whole, reads), reads)
+        self.assertIsNone(beside)
+        self.assertEqual(sorted(kept["games"]["modded"]), ["fields", "finished", "first", "mods", "newest", "rows"])
+        self.assertEqual(kept["games"]["modded"]["fields"], [*kept["games"]["fields"], "rival_mod"])
+        self.assertIsInstance(kept["games"]["modded"]["rows"], str)
+        self.assertIn(civs_page.ASKS_FOR_THE_MODS, PAGE)
+        self.assertNotIn(civs_page.ASKS_FOR_THE_MODS_FILE, PAGE)
+        # Unreviewed asks for the file; with no such game there is none.
+        random = (BETA / "random.html").read_text(encoding="utf-8")
+        self.assertTrue(civs_page.ASKS_FOR_THE_MODS in random and civs_page.ASKS_FOR_THE_MODS_FILE in random)
+        none = made()
+        none["games"]["modded"] = None
+        self.assertIsNone(civs_page.set_apart(civs_page.for_page(none, asks), asks)[1])
+        self.assertEqual(civs_page.set_apart(None, asks), (None, None))
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(asks + (BETA / "random.html").read_text(encoding="utf-8"), encoding="utf-8")
+            with mock.patch.object(civs_page, "record", return_value=made()), contextlib.redirect_stderr(io.StringIO()), \
+                 mock.patch.dict("os.environ", clear=False) as env:
+                env.pop("CIVVIS_FILL_CACHE", None)
+                self.assertEqual(civs_page.main(["civs_page.py", scratch, str(page)]), 0)
+            self.assertEqual(json.loads((page.parent / "mods.json").read_text(encoding="utf-8"))["mods"], ["One", "Two"])
+            self.assertIn('"rest":"mods.json"', page.read_text(encoding="utf-8"))
 
     def test_capital_settlement_pools_online_games_through_turn_five(self):
         rows = [run("a", "win"), run("b", "defeat"), run("b-cont1", "defeat"),
@@ -1026,6 +1115,23 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out[fourth]["cities50"], 4)
         self.assertNotIn("rival_mods", out[first])
         self.assertNotIn("rival_mods", out[second])
+
+    def test_a_reload_whose_first_run_left_no_summary_does_not_say_its_turn_100(self):
+        """Resumed at turn 187, it read its board there for turn 100's: "our"
+        49 technologies stood among games with 26 until 2026-12-24."""
+        lost, kept = "civvis-20261107T010000Z", "civvis-20261107T020000Z"
+        late = {"tech_marks": {"100": {"techs": 49, "rival_techs": 76}, "150": {"techs": 49, "rival_techs": 76}},
+                "boosts": {"at_t100": {"techs_boosted": 0, "civics_inspired": 0}}, "victory_target": "culture",
+                "economy_marks": {"150": {"cities": 7, "science": 80, "rival_science": 200}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = ledger(scratch, [run(lost + "-cont1", "rival_victory"), run(kept + "-cont1", "rival_victory")],
+                          {lost + "-cont1": ([], late), kept: ([], {"victory_target": "culture"}), kept + "-cont1": ([], late)})
+            out = civs_page.progress(repo, [(tag, [tag, tag + "-cont1"], False, "2026-11-07") for tag in (lost, kept)])
+        read = lambda tag: [out[tag][field] for field in ("techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100")]
+        self.assertEqual(read(lost), [-1] * 6)
+        self.assertEqual(read(kept), [49, 76, 49, 76, 0, 0])
+        # Its other word stands, for the marks that say when they were read.
+        self.assertEqual((out[lost]["victory"], out[lost]["dvp150"]), (civs_page.TARGETS.index("culture") + 1, -1))
 
 
 class TheSnapshots(unittest.TestCase):
@@ -1466,6 +1572,29 @@ class TheSnapshots(unittest.TestCase):
         with mock.patch.object(civs_page, "policy_tech") as counted, contextlib.redirect_stderr(io.StringIO()):
             civs_page.record(repo, cards_and_techs=False)
         counted.assert_not_called()
+
+    def test_the_cards_and_techs_of_games_against_a_rated_mod_have_tables_of_their_own(self):
+        """2026-12-24: 540 games against AI mods had been read for no table."""
+        own, modded, told, unrated, both = (f"civvis-20261215T0{hour}0000Z" for hour in range(1, 6))
+        rows = [run(own, "win"), run(modded, "defeat"), {**run(told, "win"), "rival_mods": ["rhai"]}, run(unrated, "win"), run(both, "win")]
+        board = lambda turn, techs, cards: {"kind": "state", "turn": turn, "techs": techs, "policies": cards, "available_policies": cards}
+        log = lambda tech: [board(1, [], ["POLICY_DISCIPLINE"]), board(9, [tech], ["POLICY_DISCIPLINE"])]
+        with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()):
+            repo = ledger(scratch, rows, {
+                own: (log("TECH_MINING"), {}), modded: (log("TECH_WRITING"), {"rival_mods": ["rhai-5"]}), told: (log("TECH_POTTERY"), {}),
+                unrated: (log("TECH_WHEEL"), {"rival_mods": ["deity-plus-plus"]}), both: (log("TECH_WHEEL"), {"rival_mods": ["rhai", "rhai-5"]})})
+            taken = civs_page.policy_tech_refresh(repo)
+            self.assertEqual([game[0] for game in taken["games"]], [own, modded, told])
+            with mock.patch.object(civs_page, "read_policy_techs", return_value={}) as read:
+                # A publish reads no log of theirs: the snapshot has it.
+                found = civs_page.policy_tech(repo, rows, {})
+                self.assertEqual([[game[0] for game in call.args[1]] for call in read.call_args_list], [[own]])
+                self.assertIsNone(found)
+                found = civs_page.policy_tech(repo, rows, civs_page.held_policy_tech(taken))
+        self.assertEqual(found["finished"], {"8": 1})
+        self.assertEqual({key: found["tables"][key]["techs"]["games"] for key in ("8/any/7", "mods/8/any/7")}, {"8/any/7": 1, "mods/8/any/7": 2})
+        self.assertEqual({found["techs"][row[0]] for row in found["tables"]["mods/8/any/7"]["techs"]["rows"]}, {"Writing", "Pottery"})
+        self.assertEqual({found["techs"][row[0]] for row in found["tables"]["8/any/7"]["techs"]["rows"]}, {"Mining"})
 
     def test_a_log_is_read_for_the_offers_of_a_game_a_table_counts(self):
         # A summary from before the cards on offer were read sends the publish
@@ -1927,7 +2056,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual([row[:4] for row in shown], [["#civ-cities100", "Nine cities by turn 100", "+24", "33%"],
                                                          ["#civ-science100", "Half the leader\u2019s science at turn 100", "+37", "\u2014"]])
             self.assertEqual(shown[0][4], "Nine cities by turn 100: won 35% of 80 games; the rest, 6.7% of 120 games."
-                                          " Among like games +24, 95% range +14 to +35. In the last 30 days 33% of games had them, down from 50%."
+                                          " Among like games +24, 95% range +14 to +35. In the last two weeks 33% of games had them, down from 50%."
                                           " Week by week: 50%, 33%.")
             # A line where there are weeks to join, and none over one week.
             self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-levers-list path')].map((n) => (n.getAttribute('d').match(/[ML]/g) || []).length)"), [2, 0])
@@ -1946,6 +2075,72 @@ class Drawn(unittest.TestCase):
         self.assertEqual(json.loads(self.dev.evaluate(
             "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
             ["No mark clearly goes with more wins yet.", 0, 0])
+
+    def with_mods(self, *lots) -> dict:
+        """`levers_record` with games against two mods, `lots` of (level, mod,
+        day, cities at turn 100, games, won), and their techs and cards."""
+        record = levers_record()
+        fields = record["games"]["fields"]
+        kept = {"diplo": 1, "city2": 15, "city3": 30, "invaded": -1, "rival_cities50": 4, "victories_on": 1, "victory": 1, "cities50": 4, "science100": -1}
+        rows = [[*({**kept, "level": level, "day": day, "cities100": cities, "won": int(i < won)}.get(name, 0) for name in fields), mod]
+                for level, mod, day, cities, games, won in lots for i in range(games)]
+        record["games"]["modded"] = {"fields": [*fields, "rival_mod"], "first": record["games"]["first"], "rows": rows, "mods": ["One", "Two", "Unmet"],
+                                     "finished": {str(level): 1 + sum(row[fields.index("level")] == level for row in rows) for level, *_ in lots},
+                                     "newest": {str(level): max(lot[2] for lot in lots if lot[0] == level) for level, *_ in lots}}
+        tables = record["policy_tech"]["tables"]
+        whole = tables["8/any/all"]
+        tables["mods/8/any/all"] = {**whole, "techs": {**whole["techs"], "games": 41}, "cards": {**whole["cards"], "games": 42}}
+        return record
+
+    def test_the_games_against_ai_mods_are_a_pick_of_their_own(self):
+        """2026-12-24: the page left them out, and from December 13 nearly
+        every game was one: every card had stopped on December 22."""
+        record = self.with_mods((8, 1, 60, 9, 20, 12), (8, 2, 60, 4, 20, 2))
+        slot, rest = civs_page.split(civs_page.packed(record, PAGE), PAGE)
+        (self.stage / "mods.html").write_text(civs_page.fill(PAGE, slot), encoding="utf-8")
+        (self.stage / civs_page.REST).write_text(json.dumps(rest), encoding="utf-8")
+        self.addCleanup((self.stage / civs_page.REST).write_text, json.dumps(civs_page.split(made_record(), PAGE)[1]), encoding="utf-8")
+        for width in (1440, 390):
+            self.opened(width, "mods.html")
+            text = lambda place: self.dev.evaluate(f"document.querySelector({json.dumps(place)}).textContent")
+            own = text("#civ-counted")
+            self.assertRegex(own, r"^200 games against Lv 8 Deity AI · .*, none since except against AI mods · CIVVIS won 36 \(18%\)$")
+            self.press("civ-f-rivals", "mods")
+            self.assertRegex(text("#civ-counted"), r"^40 games against Lv 8 Deity AI mods · .* · CIVVIS won 14 \(35%\)$")
+            self.assertIn("All 40 games: 35%.", text("#civ-cities100 [data-sub]"))
+            self.until("/41 games/.test(document.querySelector('#civ-techs [data-sub]').textContent) && /42 games/.test(document.querySelector('#civ-cards [data-sub]').textContent)")
+            self.assertTrue(text("#civ-left").startswith("1 of the 41 finished games at this level are left out"))
+            # Those met, and not every mod that is rated.
+            self.assertIn("ELO Rankings rates: One and Two.", text("#civ-modded"))
+            self.assertTrue(self.dev.evaluate("document.documentElement.scrollWidth <= innerWidth"), width)
+            # Nothing to pick in self-play, and the pick holds on the way back.
+            self.press("civ-f-rivals", "own")
+            self.assertEqual(text("#civ-counted"), own)
+        # With no such game there is no such pick.
+        self.opened(1440)
+        self.assertEqual(self.dev.evaluate("document.getElementById('civ-rivals').offsetHeight + document.getElementById('civ-modded').offsetHeight"), 0)
+
+    def test_the_biggest_levers_count_the_games_against_ai_mods_too(self):
+        def said(*lots):
+            (self.stage / "both.html").write_text(civs_page.fill(PAGE, civs_page.split(civs_page.packed(self.with_mods(*lots), PAGE), PAGE)[0]), encoding="utf-8")
+            self.opened(1440, "both.html")
+            return json.loads(self.dev.evaluate(
+                "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.getElementById('civ-levers-games').textContent,"
+                " document.querySelector('#civ-levers-list a').dataset.tipText])"))
+        # A mod that is beaten by nine cities as Civilization VI's own AI is.
+        say, games, tip = said((8, 1, 58, 9, 20, 12), (8, 1, 58, 4, 20, 2))
+        self.assertEqual(games, "Lv 8 Deity AI, 240 of them, 40 against AI mods")
+        self.assertIn("won 40% of 100 games; the rest, 7.1% of 140 games", tip)
+        # Of all the last two weeks' games; that it fell is by those against
+        # Civilization VI's own AI, met before.
+        self.assertTrue(say.endswith("and lately 38% had them, down from 50%."), say)
+        # Met by the mod alone, a fall may be the mod's doing.
+        say, _, _ = said((8, 1, 90, 9, 10, 9), (8, 1, 90, 4, 40, 0))
+        self.assertTrue(say.endswith("and lately 20% had them."), say)
+        # Two mods, one beaten by any number of cities and met with nine, one
+        # by none and met with four: no lead is made of the difference.
+        _, _, tip = said((8, 1, 58, 9, 40, 40), (8, 2, 58, 4, 40, 0))
+        self.assertIn("won 57% of 120 games; the rest, 5.0% of 160 games. Among like games +24, 95% range +14 to +35.", tip)
 
     def test_a_lead_is_set_against_games_of_as_many_cities(self):
         """Until 2026-12-24 the list held no districts, which led it, and said

@@ -54,9 +54,7 @@ impl AdvancedAi {
                 city.owner != pid
                     && g.players.get(city.owner).is_some_and(|owner| {
                         owner.alive
-                            && !owner.is_minor
-                            && !owner.is_barbarian
-                            && !owner.is_free_city
+                            && owner.is_major()
                             && owner.science_projects.contains(EXOPLANET_EXPEDITION)
                     })
                     && g.has_met(pid, city.owner)
