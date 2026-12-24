@@ -438,7 +438,7 @@ fn a_captured_city_lost_again_is_refunded_at_the_peace() {
     game.turn += game.standard_duration(WAR_MIN_TURNS);
     game.do_make_peace(0, 1).unwrap();
     assert!((game.players[1].grievances[&0] - declaration).abs() < 1e-9);
-    assert!(game.wars[&pair(0, 1)].capture_refunds.is_empty());
+    assert!(!game.wars.contains_key(&pair(0, 1)));
 }
 
 /// `RazeCity_Expansion2.lua:42`: 100 for the city and 200 for its owner.

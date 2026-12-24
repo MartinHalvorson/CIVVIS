@@ -11343,6 +11343,13 @@ fn headless_ai_resolves_mandatory_capture_choices() {
         .unwrap();
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
+    // Player 1 keeps a city: its last one is charged to the whole world.
+    let theirs = g
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.found_city_for(1, g.units[&theirs].pos, None);
     {
         let captured = g.cities.get_mut(&city).unwrap();
         // This is an unresolved capture of player 1's original city;
