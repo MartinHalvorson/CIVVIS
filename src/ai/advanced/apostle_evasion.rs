@@ -687,6 +687,9 @@ impl AdvancedAi {
         match decision {
             None => false,
             Some(ApostleMarchDecision::Move { next, detour }) => {
+                if self.spreads_before_a_zone_ends_its_turn(g, pid, uid, next) {
+                    return true;
+                }
                 let acted = self.base.path_move(g, pid, uid, next);
                 if detour && acted {
                     crate::think!(self.journal(), Faith, Decision,
