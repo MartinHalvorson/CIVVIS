@@ -8243,6 +8243,9 @@ impl Game {
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
         }
+        if player.counters.has_leader_war() {
+            pct.production += self.leader_war_production_pct(city.owner);
+        }
         if has_policy_effects {
             let (foreign_gold, foreign_prod, science_pct_per_suzerain, culture_pct_per_suzerain) =
                 if let Some(fp) = fast_policies {

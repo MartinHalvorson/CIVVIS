@@ -103,10 +103,11 @@ impl Game {
 
     /// What `u` has of its leader's trait whatever tile it fights over.
     pub(super) fn leader_unit_strength(&self, u: &Unit) -> f64 {
-        match self.leader_combat(u.owner) {
+        let row = match self.leader_combat(u.owner) {
             None => 0.0,
             Some(row) => self.leader_row_unit_strength(row, u),
-        }
+        };
+        row + self.leader_war_strength(u.owner)
     }
 
     #[cold]
