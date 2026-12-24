@@ -1,0 +1,50 @@
+name: exp-heavy-light
+# An experiment, not for merge. The gate builds two equal halves of the unit
+# tests at opt-level 1. How long does each test take at 1 and at 0, and how long
+# does the build? If a few tests hold most of the time, one share could be those
+# few, optimised, and the other all the rest, not optimised. One runner.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-heavy-light.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: --cap-lints allow
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build and time each level
+        run: |
+          rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"; cp -r tools "$T/tools"; mkdir -p "$T/times"
+          cargo fetch --locked
+          arm() {
+            level="$1"; export CARGO_PROFILE_CI_OPT_LEVEL="$level"; f="$T/peak.json"; rm -rf "$f" target
+            python3 "$T/tools/ci_peak_memory.py" watch "$f" & w=$!
+            start=$(date +%s); cargo test --profile ci --locked --lib --no-run > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+            built=$(( $(date +%s) - start )); start=$(date +%s); code=0
+            RUSTC_BOOTSTRAP=1 cargo test --profile ci --locked --lib --no-fail-fast -- -Zunstable-options --report-time > "$T/times/opt$level.txt" 2>&1 || code=$?
+            ran=$(( $(date +%s) - start )); kill $w || true
+            echo "ARM level $level: built in $built s, ran in $ran s, exit $code; $(grep '^test result' "$T/times/opt$level.txt"); $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c1-140)"
+            grep -E "FAILED|overflowed|SIGABRT|SIGSEGV" "$T/times/opt$level.txt" | head -20 | sed 's/^/ARM    /' || true
+          }
+          arm 0
+          arm 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: times
+          path: ${{ runner.temp }}/times
