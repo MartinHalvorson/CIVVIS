@@ -7927,6 +7927,20 @@ fn envoy_dividends_remains_a_drawable_opt_in_gene() {
     assert!(!ai.envoy_building_dividends);
 }
 
+/// `gene_screen`'s rival chairs play our published rules, which open with a
+/// Slinger and train no Scout. Live rivals look for the other players.
+#[test]
+fn a_rival_chair_opens_with_a_scout() {
+    let mut chair = AdvancedAi::new();
+    chair.enable_opening_ranged_support();
+    chair.disable_recon_replacement();
+    assert!(!chair.base.scout_first_opening);
+    chair.set_rival_scouts();
+    assert!(!chair.opening_ranged_support && !chair.base.opening_ranged_support);
+    assert!(chair.scout_first_opening && chair.base.scout_first_opening);
+    assert!(chair.base.recon_replacement);
+}
+
 #[test]
 fn scout_first_opening_registry_toggles_both_governors() {
     let gene = crate::ai::GENES

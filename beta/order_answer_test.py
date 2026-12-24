@@ -169,7 +169,7 @@ for (let n = 0; n < 3; n++) {
             text = path.read_text(encoding="utf-8")
             self.assertNotIn('fetchJSON("/action"', text, path.name)
             self.assertNotIn('fetchJSON("/autoplay"', text, path.name)
-        self.assertEqual(APP.count('orderAnswer("/action", {action'), 3)
+        self.assertEqual(APP.count('orderAnswer("/action", {action'), 2)
         self.assertEqual(APP.count('orderAnswer("/autoplay", order'), 1)
 
     def test_the_engine_marks_the_answer_and_not_what_a_rival_saw(self):

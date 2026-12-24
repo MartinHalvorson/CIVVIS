@@ -1021,5 +1021,82 @@ pub fn action(
     }
 }
 
+/// The most steps one order takes in a turn. A unit's movement ends its walk
+/// long before this does; it only bounds one that would not end.
+const TRAVEL_STEPS: usize = 12;
+
+/// Where a unit of the played seat stands, and the movement it has left as the
+/// page is told it.
+fn standing(session: &Session, unit: u32) -> Option<((i32, i32), f64)> {
+    let held = session.game.units.get(&unit)?;
+    (held.owner == 0).then(|| (held.pos, crate::obs::round1(held.moves_left)))
+}
+
+/// `POST /travel` — walk units under standing orders as far as this turn lets
+/// them, and answer with the world once they all stand.
+///
+/// `orders` is a list of `{unit, to}`, walked in the order given. Each walk is
+/// what the page used to do a step at a time: ask [`route_step`] for the next
+/// step, give it to [`action`] as a `move_to`, and stop on arrival, without
+/// movement or a route, or at a step that gains no ground. Only the answers in
+/// between are gone. Each was the whole world, built, sent and drawn, and a
+/// dozen units on the road held up the opening of every turn.
+///
+/// The answer is the state, with the path each unit walked in `movement_paths`,
+/// the last refusal in `error` and, in `walks`, which orders found no route.
+pub fn travel(
+    session: &mut Session,
+    parsed: &Value,
+    state: impl FnOnce(&Session) -> Value,
+) -> Value {
+    let mut walks = Vec::new();
+    let mut paths = serde_json::Map::new();
+    let mut refused = Value::Null;
+    for order in parsed["orders"].as_array().into_iter().flatten() {
+        let Some(unit) = order["unit"].as_u64().map(|unit| unit as u32) else {
+            continue;
+        };
+        let id = unit.to_string();
+        let mut path: Vec<Value> = Vec::new();
+        let mut no_route = false;
+        for _ in 0..TRAVEL_STEPS {
+            let Some((at, moves)) = standing(session, unit) else {
+                break;
+            };
+            if order["to"] == json!([at.0, at.1]) || moves <= 0.0 {
+                break;
+            }
+            let step = route_step(session, order)["step"].take();
+            if !step.is_array() {
+                no_route = true;
+                break;
+            }
+            let ask = json!({"action": {"type": "move_to", "unit": unit, "to": step}});
+            let mut out = action(session, &ask, |_| json!({})).out;
+            if !out["error"].is_null() {
+                refused = out["error"].take();
+            }
+            if let Value::Array(walked) = out["movement_paths"][&id].take() {
+                // The next step sets out from the tile the last one ended on.
+                path.extend(walked.into_iter().skip(usize::from(!path.is_empty())));
+            }
+            if standing(session, unit).is_none_or(|(now, _)| now == at) {
+                break;
+            }
+        }
+        walks.push(json!({"unit": unit, "no_route": no_route}));
+        if path.len() > 1 {
+            paths.insert(id, Value::Array(path));
+        }
+    }
+    let mut out = state(session);
+    if !paths.is_empty() {
+        out["movement_paths"] = Value::Object(paths);
+    }
+    out["error"] = refused;
+    out["walks"] = Value::Array(walks);
+    out
+}
+
 #[cfg(test)]
 mod tests;
