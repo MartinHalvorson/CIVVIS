@@ -1454,6 +1454,8 @@ pub(crate) struct SeatGift {
     /// Percent on the seat's Great Person points and on its Tourism.
     pub great_people: f64,
     pub tourism: f64,
+    /// Diplomatic Favor a turn.
+    pub favor: f64,
 }
 
 /// The product of every window of `list` that holds `turn`.
@@ -1535,6 +1537,7 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "theology" => gift.theology = value,
                 "spread" => gift.spread = value,
                 "greatpeople" => gift.great_people = value,
+                "favor" => gift.favor = value,
                 "tourism" => gift.tourism = value,
                 "envoys" => gift.growth_envoys = value > 0.0,
                 "housing" => gift.housing = value,

@@ -1429,6 +1429,9 @@ impl Game {
                         self.city_has_active_building_family(city, crate::name!("broadcast_center"))
                     })
                     .count() as f64
+            + crate::game::seat_gift()
+                .filter(|_| self.is_handicap_exempt(pid))
+                .map_or(0.0, |gift| gift.favor)
             - diplomatic_penalty;
         self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
         *self.players[pid]
