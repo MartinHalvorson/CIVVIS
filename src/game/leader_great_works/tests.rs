@@ -1,0 +1,222 @@
+use super::*;
+
+fn capital(civ: &str) -> (Game, u32) {
+    let mut game = Game::new_full(1, 24, 16, 4_121, 300, 0, false);
+    game.players[0].civ = civ.to_string();
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    (game, city)
+}
+
+/// What the city earns more with `kind` works by `creator` than without.
+fn paid(civ: &str, kind: &str, creator: &str, works: usize) -> Yields {
+    let (mut game, city) = capital(civ);
+    let before = game.city_yields(city);
+    for _ in 0..works {
+        game.grant_great_work(0, kind, 0, creator);
+    }
+    let after = game.city_yields(city);
+    Yields {
+        food: after.food - before.food,
+        production: after.production - before.production,
+        gold: after.gold - before.gold,
+        science: after.science - before.science,
+        culture: after.culture - before.culture,
+        faith: after.faith - before.faith,
+    }
+}
+
+fn close(a: Yields, b: [f64; 6]) {
+    let a = [a.food, a.production, a.gold, a.science, a.culture, a.faith];
+    assert!(
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6),
+        "{a:?} is not {b:?}"
+    );
+}
+
+#[test]
+fn a_relic_pays_kongo_and_poland_more() {
+    close(
+        paid("Rome", "relic", "shrine", 1),
+        [0.0, 0.0, 0.0, 0.0, 0.0, 4.0],
+    );
+    close(
+        paid("Kongo", "relic", "shrine", 1),
+        [2.0, 2.0, 4.0, 0.0, 0.0, 5.0],
+    );
+    close(
+        paid("Poland", "relic", "shrine", 1),
+        [0.0, 0.0, 4.0, 0.0, 2.0, 6.0],
+    );
+}
+
+#[test]
+fn kongo_is_paid_for_a_sculpture_and_not_for_a_portrait() {
+    close(
+        paid("Kongo", "art", "donatello", 1),
+        [2.0, 2.0, 4.0, 0.0, 3.0, 1.0],
+    );
+    close(
+        paid("Kongo", "art", "mary_cassatt", 1),
+        [0.0, 0.0, 0.0, 0.0, 3.0, 0.0],
+    );
+    close(
+        paid("Poland", "art", "donatello", 1),
+        [0.0, 0.0, 0.0, 0.0, 3.0, 0.0],
+    );
+}
+
+#[test]
+fn kongos_palace_holds_five_works() {
+    let housed = |civ: &str| {
+        let (mut game, city) = capital(civ);
+        for _ in 0..7 {
+            game.grant_great_work(0, "relic", 0, "shrine");
+        }
+        game.players[0]
+            .counters
+            .insert("great_work:relic".to_string(), 7);
+        game.housed_great_works(0)[&city]["relic"]
+    };
+    assert_eq!(housed("Rome"), 1);
+    assert_eq!(housed("Kongo"), 5);
+}
+
+/// The logged Kongo game: a Commercial Hub earned 1.5 Merchant points a turn
+/// and its Market another 1.5, while a Campus and its Library earned one each.
+#[test]
+fn three_kinds_of_great_people_come_faster_to_kongo() {
+    let points = |civ: &str| {
+        let (mut game, city) = capital(civ);
+        for (district, building) in [("commercial_hub", "market"), ("campus", "library")] {
+            install_test_district(&mut game, city, district);
+            let city = game.cities.get_mut(&city).unwrap();
+            city.buildings.push(Name::new(building));
+        }
+        let points = game.great_person_points_per_turn(0);
+        (points["merchant"], points["scientist"])
+    };
+    assert_eq!(points("Rome"), (2.0, 2.0));
+    assert_eq!(points("Kongo"), (3.0, 2.0));
+}
+
+/// The logged Polish game, 11 readings: Chiefdom one Economic and one
+/// Wildcard slot, Monarchy and Theocracy one Military slot fewer and one
+/// Wildcard more than the government's own.
+#[test]
+fn poland_trades_one_military_slot_for_a_wildcard() {
+    let slots = |civ: &str, government: &str| {
+        let (mut game, _) = capital(civ);
+        game.players[0].government = Some(government.to_string());
+        let slots = game.gov_slots(0);
+        [
+            slots.military,
+            slots.economic,
+            slots.diplomatic,
+            slots.wildcard,
+        ]
+    };
+    assert_eq!(slots("Rome", "chiefdom"), [1, 1, 0, 0]);
+    assert_eq!(slots("Poland", "chiefdom"), [0, 1, 0, 1]);
+    for government in ["monarchy", "theocracy"] {
+        let [military, economic, diplomatic, wildcard] = slots("Rome", government);
+        assert_eq!(
+            slots("Poland", government),
+            [military - 1, economic, diplomatic, wildcard + 1]
+        );
+    }
+    // A government with no Military slot has none to trade.
+    assert_eq!(
+        slots("Poland", "classical_republic"),
+        slots("Rome", "classical_republic")
+    );
+}
+
+#[test]
+fn a_polish_encampment_claims_the_land_around_it() {
+    let claimed = |civ: &str| {
+        let (mut game, city) = capital(civ);
+        let center = game.cities[&city].pos;
+        let site = game
+            .wdisk(center, 2)
+            .into_iter()
+            .find(|&at| {
+                game.wdist(at, center) == 2
+                    && game
+                        .nbrs(at)
+                        .iter()
+                        .any(|next| game.map.tiles[next].owner_city.is_none())
+            })
+            .unwrap();
+        game.players[0].techs.insert(crate::name!("bronze_working"));
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+        tile.owner_city = Some(city);
+        game.cities.get_mut(&city).unwrap().owned_tiles.push(site);
+        let free: Vec<Pos> = game
+            .nbrs(site)
+            .into_iter()
+            .filter(|next| game.map.tiles[next].owner_city.is_none())
+            .collect();
+        assert!(game.complete_item(
+            0,
+            city,
+            &Item::District {
+                district: crate::name!("encampment"),
+                pos: site,
+            },
+        ));
+        free.iter()
+            .all(|at| game.map.tiles[at].owner_city == Some(city))
+    };
+    assert!(!claimed("Rome"));
+    assert!(claimed("Poland"));
+}
+
+#[test]
+fn a_polish_fort_claims_the_land_around_it() {
+    let claimed = |civ: &str| {
+        let (mut game, city) = capital(civ);
+        let center = game.cities[&city].pos;
+        let site = game
+            .wdisk(center, 2)
+            .into_iter()
+            .find(|&at| game.wdist(at, center) == 2)
+            .unwrap();
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.hills = false;
+        tile.owner_city = Some(city);
+        game.cities.get_mut(&city).unwrap().owned_tiles.push(site);
+        game.players[0].techs.insert(crate::name!("siege_tactics"));
+        let unit = game.spawn_test_unit("military_engineer", 0, site);
+        let free: Vec<Pos> = game
+            .nbrs(site)
+            .into_iter()
+            .filter(|next| game.map.tiles[next].owner_city.is_none())
+            .collect();
+        assert!(!free.is_empty());
+        game.apply(
+            0,
+            &Action::Improve {
+                unit,
+                improvement: crate::name!("fort"),
+            },
+        )
+        .unwrap();
+        free.iter()
+            .all(|at| game.map.tiles[at].owner_city == Some(city))
+    };
+    assert!(!claimed("Rome"));
+    assert!(claimed("Poland"));
+}
