@@ -551,7 +551,7 @@ class Pages(unittest.TestCase):
             self.assertIn(f'<span class="gen-swatch" aria-hidden="true"></span>{name}</h2>', PAGE)
             self.assertIn(f'<span class="games-swatch" aria-hidden="true"></span>{name}</span>', HOME)
         # One row of switches over all six charts, and a table for each.
-        self.assertEqual(re.findall(r'data-view="([a-z]+)" aria-pressed="(true|false)"', PAGE), [("week", "true"), ("day", "false")])
+        self.assertEqual(re.findall(r'data-view="([a-z]+)" aria-pressed="(true|false)"', PAGE), [("week", "true"), ("day", "false"), ("total", "false")])
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
@@ -1193,6 +1193,38 @@ class Drawn(unittest.TestCase):
         first = datetime.date.fromisoformat(part["from"])
         self.assertEqual(said["first"], [f"{first:%b} {first.day}, {first.year}", f"{daily[0]:,} in the 7 days to it", f"{daily[0]:,} that day"])
         self.assertIsNone(said["gone"])
+
+    def test_cumulative_view_avg_legend_and_synced_crosshairs(self):
+        self.opened("general", 1280, PAGE_READ)
+        # Inspecting one card syncs crosshairs on the other cards at the same date.
+        synced = self.dev.evaluate("""(() => {
+          const firaxis = document.getElementById("firaxis").querySelector(".gen-plot");
+          firaxis.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          const spCross = document.querySelector("#self-play .gen-cross").getAttribute("visibility");
+          const fCross = document.querySelector("#firaxis .gen-cross").getAttribute("visibility");
+          const spTipHidden = document.querySelector("#self-play .gen-tip").hidden;
+          firaxis.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          const cleared = document.querySelector("#self-play .gen-cross").getAttribute("visibility");
+          return { spCross, fCross, spTipHidden, cleared }; })()""")
+        self.assertEqual(synced, {"spCross": "visible", "fCross": "visible", "spTipHidden": True, "cleared": "hidden"})
+        # Switching to Each day reveals the 7-day average legend on non-few cards;
+        # Cumulative switches all six cards to lines and hides the legend.
+        modes = self.dev.evaluate("""(() => {
+          document.querySelector('[data-view="day"]').click();
+          const dayKeyVisible = !document.querySelector("#firaxis .gen-avg-key").hidden;
+          const fewKeyHidden = document.querySelector("#centaur-games .gen-avg-key").hidden;
+          document.querySelector('[data-view="total"]').click();
+          const totalLines = document.querySelectorAll(".gen-card .gen-line").length;
+          const totalKeyHidden = document.querySelector("#firaxis .gen-avg-key").hidden;
+          const plot = document.getElementById("firaxis").querySelector(".gen-plot");
+          plot.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          const tip = [...document.querySelectorAll("#firaxis .gen-tip p")].map((p) => p.textContent);
+          return { dayKeyVisible, fewKeyHidden, totalLines, totalKeyHidden, tip }; })()""")
+        self.assertTrue(modes["dayKeyVisible"])
+        self.assertTrue(modes["fewKeyHidden"])
+        self.assertEqual(modes["totalLines"], 6)
+        self.assertTrue(modes["totalKeyHidden"])
+        self.assertEqual(modes["tip"][1], f"{self.record['firaxis']['total']:,} cumulative to now")
 
     def test_a_date_stands_at_one_place_under_every_chart(self):
         # Each chart ran from its own first game: a day in one stood over
