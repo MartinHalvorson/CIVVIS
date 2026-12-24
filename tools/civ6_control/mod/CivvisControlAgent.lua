@@ -6198,6 +6198,14 @@ local function fillPolicies(player)
 	if open <= 0 then return nil; end
 	local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 	if slots <= 0 then return nil; end
+	-- The slots of a government that just came in are for the deck ordered with it: the
+	-- first cards that fit took them, and a deck can change only once a turn
+	-- (single-20261224T093510Z t20-t22, three rivals of five).
+	local deck = CivvisPolicy.waiting;
+	if deck ~= nil and deck.turn == try(function() return Game.GetCurrentGameTurn(); end) then
+		CivvisPolicy.settleDeck(deck.turn, CivvisClock.now());
+		if CivvisPolicy.waiting == deck then return deck.sent ~= nil and "policies+deck" or nil; end
+	end
 	local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 	if not allowed then
 		emit("policy_change_deferred", {

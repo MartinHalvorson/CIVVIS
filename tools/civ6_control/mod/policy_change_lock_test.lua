@@ -71,4 +71,16 @@ made = false; cost = nil; assert(fill(player) == nil and calls == 0);
 cost = 0; assert(fill(player) == "policies+1" and calls == 1);
 assert(events[1].kind == "policy_change_deferred"
 	and events[1].value.why == "policy_change_locked");
+-- A new government's slots are left to the deck ordered with it, until that is given up.
+Game = { GetCurrentGameTurn = function() return 7 end };
+CivvisClock = { now = function() return 1 end };
+local gone = false;
+CivvisPolicy.settleDeck = function() if gone then CivvisPolicy.waiting = nil end end;
+CivvisPolicy.waiting = { turn = 7 };
+assert(fill(player) == nil and calls == 1);
+CivvisPolicy.waiting.sent = 1;
+assert(fill(player) == "policies+deck" and calls == 1);
+gone = true; assert(fill(player) == "policies+1" and calls == 2);
+gone = false; CivvisPolicy.waiting = { turn = 6 };
+assert(fill(player) == "policies+1" and calls == 3);
 print("ok   native policy windows gate deck fallback and automatic slot filling");
