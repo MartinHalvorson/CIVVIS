@@ -291,7 +291,7 @@ fn patronage(game: &mut Game, pid: usize) {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     for player in game.players.iter_mut() {

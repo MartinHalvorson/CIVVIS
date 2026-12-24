@@ -1175,6 +1175,10 @@ class ThePage(unittest.TestCase):
         random = (pathlib.Path(performance_page.__file__).resolve().parent / "random.html").read_text(encoding="utf-8")
         self.assertEqual(performance_page.for_page(record, random), {"days": days, "hour": {"p": [1, 2, 3]}, "windows": {}})
         self.assertEqual(performance_page.for_page(record, PAGE), {key: value for key, value in record.items() if key != "days"})
+        # Of where a turn goes it draws each rival's, and is sent no more.
+        turn = {"games": 69, "a_turn": [2.4, 1.0, 0.4], "stretches": [1, 2], "rivals": [3], "rival_turns": 150}
+        self.assertEqual(performance_page.for_page({**record, "turn": turn}, random)["turn"], {"rivals": [3], "rival_turns": 150})
+        self.assertEqual(performance_page.for_page({**record, "turn": turn}, PAGE)["turn"], turn)
 
     def test_a_chart_is_drawn_from_its_second_reading(self):
         self.assertIn('<div class="res-kind perf-path-pair" id="perf-path-kind" hidden>', PAGE)

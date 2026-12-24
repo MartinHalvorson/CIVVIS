@@ -12852,10 +12852,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|minor| {
-                minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && g.suzerain_of(minor.id) == Some(pid)
+                minor.alive && minor.is_city_state() && g.suzerain_of(minor.id) == Some(pid)
             })
             .count() as i64;
         let diplomacy = (player.dvp * 5 + suzerain * 6).clamp(0, 100) as i32;
@@ -19402,9 +19399,7 @@ impl AdvancedAi {
             .iter()
             .filter(|player| {
                 player.alive
-                    && player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
+                    && player.is_city_state()
                     && g.has_met(pid, player.id)
                     && !g.is_at_war(pid, player.id)
                     && g.suzerain_of(player.id) != Some(pid)
@@ -23433,8 +23428,7 @@ impl AdvancedAi {
                     .players
                     .iter()
                     .filter(|minor| {
-                        minor.is_minor
-                            && !minor.is_barbarian
+                        minor.is_city_state()
                             && minor.alive
                             && after.suzerain_of(minor.id) == Some(pid)
                     })
