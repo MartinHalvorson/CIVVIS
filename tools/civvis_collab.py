@@ -2473,6 +2473,17 @@ def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def layout_errors(repo: Path) -> List[str]:
+    """What the gate would refuse in the layout of this task's Rust, asked of
+    the gate's own tool before anything is sent (`rust_quality.layout_advice`)."""
+    try:
+        import rust_quality  # a sibling in tools/; see the note below the imports
+    except ImportError:
+        return []
+    advice = rust_quality.layout_advice(repo)
+    return [advice] if advice else []
+
+
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
     return run(
         ("git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant),
@@ -3262,34 +3273,20 @@ def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
 
 
 def merge_current_main(repo: Path) -> bool:
-    """Integrate a newly advanced main and type-check the merged result.
+    """Integrate a newly advanced main, and leave compiling it to the gate.
 
-    This used to rerun the entire `cargo test --profile ci --locked` suite —
-    several local minutes per ship whenever the trunk had moved, duplicating
-    the full CI gate that runs on the pushed result minutes later anyway. The
-    author already validated the branch before shipping (AGENTS.md), and the
-    exact merged tree is what CI tests and auto-merge gates on. What a clean
-    auto-merge can still break locally is names and types drifting under the
-    diff, and `cargo check` catches that whole class in a fraction of the
-    time. A conflicted merge never reaches this path — it raises above, and
-    resolving plus revalidating it is on the author.
-
-    The type-check is skipped when nothing the task changes can reach the Rust
-    build. The merged tree then compiles exactly what `main` compiles, which
-    `main`'s own gate checks, and `cargo check` here was a cold build of the
-    whole crate (in a task worktree that never built it, on a laptop, several
-    minutes and about a gigabyte of `target/`) to learn nothing. The question
-    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
-    skip Rust for the same changes, so the two cannot disagree about which
-    paths those are.
-
-    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
-    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
-    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
-    commit made and not pushed. The second `ship` went through, because by
-    then the branch held `main` and this function had nothing to do: the
-    check had never been needed to ship, only to learn of a type error a few
-    minutes before the gate's own build of the same tree reports it.
+    Once this ran the whole `cargo test` here, and from 2026-08 to 2026-12 a
+    `cargo check` of the merged result, for the names and types a clean merge
+    can still break. ★ THE GATE READS THE SAME TREE FOR THE SAME THING AT ONCE:
+    `rust-warnings` has its answer about two minutes after the push, nothing
+    merges without it, and `ship` stops on it by name. Here the check was a
+    build from nothing in nearly every task worktree: 33 to 123 s in the eight
+    ships timed on the fleet's fastest machine, longer on its laptops, and
+    half a gigabyte of `target/` each. It was there to save a failure its gate
+    run, and none of the thirty or so ships whose output was still on that
+    machine had been stopped by it. In the 24 hours to 2026-12-24 12:40Z five
+    gate runs, on four branches, had a tree that did not compile: it had
+    stopped none of those either.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -3302,50 +3299,7 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    if not task_changes_rust_inputs(repo):
-        print(
-            "nothing this task changes can reach the Rust build "
-            "(tools/ci_scope.py); no type-check needed"
-        )
-    elif shutil.which("cargo") is None:
-        print(
-            "no `cargo` on this shell's PATH to type-check the merged result with; "
-            "the gate's build of it is the check"
-        )
-    else:
-        print("type-checking the merged result")
-        run(
-            ("cargo", "check", "--locked"),
-            cwd=repo,
-            capture=False,
-        )
     return True
-
-
-def task_changes_rust_inputs(repo: Path) -> bool:
-    """Whether the task's changes against `main` can affect the Rust build.
-
-    Compares the two trees, as the hosted gate does: once `main` is merged
-    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
-    not detected, so a Rust file moved under `docs/` still reports the path
-    it left. Anything unreadable or empty answers yes.
-    """
-    # A sibling in tools/. Not at module level: see the note below the imports.
-    try:
-        import ci_scope
-    except ImportError:
-        return True
-
-    listed = run(
-        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
-         "origin/main", "HEAD"),
-        check=False,
-    )
-    if listed.returncode:
-        return True
-    return ci_scope.requires_rust_gate(
-        [path for path in (listed.stdout or "").split("\0") if path]
-    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
@@ -3706,7 +3660,7 @@ def ship_task(args: argparse.Namespace) -> int:
         raise CommandError("the task has no file changes relative to main")
 
     pr = current_pr(root)
-    errors = ship_errors(root, pr, branch)
+    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
     if errors:
         raise CommandError("; ".join(errors))
 
