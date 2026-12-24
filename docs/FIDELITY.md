@@ -2200,6 +2200,35 @@ only one that may change the climate of the ground or shrink a wonder.
 Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
 and nothing in the logs shows the ground before the wonder was laid.
 
+## Closed: one floodplain to a river
+
+`FeatureGenerator.lua:96` calls `TerrainBuilder.GenerateFloodplains` with a
+least size of 4 and a most of 10. The call is compiled, so the rule was read off
+the maps of 80 recorded six-player games on 2026-12-24. The code is
+`src/mapgen/floodplains.rs`.
+
+- List a river's banks from its source down, each plot where the river first
+  meets it, and read the list from the mouth up. At the source, where both banks
+  are new, the plot north or west of the edge is first.
+- The first four or more plots in a row that are flat Grassland, Plains or Desert
+  are the floodplain. It stops at ten plots.
+- A river has one floodplain or none. A tributary is a river of its own, and
+  ground its main river has flooded counts towards its stretch.
+
+| Recorded rivers seen whole | laid by this rule, plot for plot |
+|---|---:|
+| no tributary | 628 of 634 |
+| one tributary | 70 of 78 |
+
+CIVVIS flooded every flat Desert plot on a river, and 18% of the Grassland and
+Plains with no regard to the river.
+
+| Flat ground on a river | Live | CIVVIS before |
+|---|---:|---:|
+| Grassland | 48% | 21% |
+| Plains | 39% | 14% |
+| Desert | 46% | 100% |
+
 ## Closed: the tests a start site has to pass
 
 Read against `AssignStartingPlots.lua` on 2026-12-24 and checked against the

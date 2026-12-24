@@ -16,6 +16,7 @@ use crate::{hex, Pos};
 mod canals;
 mod cliffs;
 mod earth;
+mod floodplains;
 mod ice;
 mod lakes;
 mod lowlands;
@@ -2342,7 +2343,7 @@ pub fn generate_with_script_and_leader_starts(
         .into_iter()
         .filter(|pos| land.contains(pos))
         .collect();
-    generate_rivers(&mut wm, &plots, rng);
+    let courses = generate_rivers(&mut wm, &plots, rng);
 
     // --- lakes and inland seas, in the stock order: the rivers already have
     // their outlets, so nothing that floods now can dam one. `add_lakes` only
@@ -2386,6 +2387,7 @@ pub fn generate_with_script_and_leader_starts(
     // supply the Campus's major Gathering Storm adjacency source.
     // The walk returns `iNumLandPlots`, the open land it counted, which sets
     // the oasis and fissure budgets further down.
+    floodplains::add_floodplains(&mut wm, &land, &courses);
     let open_land = add_features(&mut wm, &land, rows, rng);
 
     // --- cliffs, where the stock scripts lay them: after the features, so
@@ -3193,8 +3195,8 @@ fn within_share(count: usize, considered: usize, percent: usize) -> bool {
     considered == 0 || (count * 100).div_ceil(considered) <= percent
 }
 
-/// `FeatureGenerator:AddFeatures`: floodplains, then one walk of the map that
-/// rolls a reef on each stretch of shallow water and marsh, rainforest or
+/// `FeatureGenerator:AddFeatures` after its floodplains
+/// ([`floodplains::add_floodplains`]): one walk of the map that rolls a reef on each stretch of shallow water and marsh, rainforest or
 /// woods, in that order, on each plot of open land. Returns `iNumLandPlots`,
 /// the open land the walk counted, which the oasis and fissure budgets are
 /// measured against afterwards.
@@ -3205,26 +3207,6 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
     // degrees of a map that is a hundred and eighty from edge to edge.
     let equator = (height + 1) / 2;
     let tropics = (20.0 * f64::from(height) / 180.0).max(2.0);
-
-    // Floodplains come first (`TerrainBuilder.GenerateFloodplains`), on flat
-    // ground beside a river. Every such desert tile floods.
-    // 🟡 The Grassland and Plains variants stand in for river size, which
-    // this generator does not model.
-    for pos in &order {
-        let tile = &wm.tiles[pos];
-        if !land.contains(pos) || tile.hills || tile.feature.is_some() || !tile.has_river() {
-            continue;
-        }
-        let floodplain = match tile.terrain.as_str() {
-            "desert" => Some("floodplains"),
-            "grassland" if rng.chance(0.18) => Some("grassland_floodplains"),
-            "plains" if rng.chance(0.18) => Some("plains_floodplains"),
-            _ => None,
-        };
-        if let Some(feature) = floodplain {
-            wm.tiles.get_mut(pos).unwrap().feature = Some(feature.into());
-        }
-    }
 
     let mut land_plots = 0;
     let mut jungle_candidates = 0;
