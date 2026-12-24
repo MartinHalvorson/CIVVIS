@@ -697,7 +697,9 @@ The Rust gate is several jobs of `tests.yml` that compile side by side, and
 and `rust-unit-tests-second` run the library's unit tests, half each (below);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
-all from one build with the `developer-tools` feature on; `rust-warnings`
+all from one build with the `developer-tools` feature on and without
+optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
+runner, though the tests themselves take 32 s and not 5); `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
