@@ -659,8 +659,10 @@ impl Game {
             || other >= self.players.len()
             || !self.players[other].alive
             || !self.has_met(pid, other)
-            || !self.players[other].is_major()
-            || !self.players[pid].is_major()
+            || self.players[other].is_minor
+            || self.players[other].is_barbarian
+            || self.players[pid].is_minor
+            || self.players[pid].is_barbarian
             || !give_gold.is_finite()
             || !request_gold.is_finite()
             || give_gold < 0.0

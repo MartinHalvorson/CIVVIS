@@ -29,7 +29,9 @@ ALLOWED = {
     "src/ai/advanced/science_road_builds.rs": 1,  # #8051
     "src/ai/advanced/units/native_apostle_foothold/coverage.rs": 1,  # #8042
     "src/ai/barbarians.rs": 1,  # #8346
+    "src/bin/decision_corpus.rs": 1,  # #9379
     "src/game.rs": 4,  # and #8980, #8984, #9101
+    "src/game/actions/diplomacy.rs": 2,  # #9344
     "src/game/actions/legal.rs": 1,  # #8047
     "src/game/barbarians.rs": 1,  # #9332
     "src/game/espionage.rs": 1,  # #7304

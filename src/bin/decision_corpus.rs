@@ -352,7 +352,7 @@ fn build_deity_world(
 
     let mut seats = Vec::with_capacity(world.players.len());
     for pid in 0..world.players.len() {
-        if !world.players[pid].is_major() {
+        if world.players[pid].is_minor || world.players[pid].is_barbarian {
             seats.push(HostTacticsSeat::new(AdvancedAi::new(), None));
             continue;
         }
