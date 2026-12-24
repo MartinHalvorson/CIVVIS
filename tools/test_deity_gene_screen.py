@@ -148,7 +148,7 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("rhai-5-live", rhai.gene_screen_args)
         self.assertIn("--rival-host-tactics", rhai.gene_screen_args)
         args = rhai.gene_screen_args
-        self.assertEqual(args[args.index("--rival-war-pace") + 1], "800")
+        self.assertEqual(args[args.index("--rival-war-pace") + 1], "525")
         self.assertIn("120", rhai.gene_screen_args)
         self.assertIn("--trace", rhai.gene_screen_args)
 
@@ -335,7 +335,7 @@ class TestMetricExtraction(unittest.TestCase):
 class TestFieldAgainstLiveGames(unittest.TestCase):
     """A field that stops treating the seat as live rivals do says so."""
 
-    def records(self, wars, contacts, games=60):
+    def records(self, wars, contacts, friends=2, games=60):
         rows = []
         for seed in range(games):
             measured, rival = _make_game_rows(seed, alive=seed % 3 != 0)
@@ -343,6 +343,7 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
                 measured["war_starts"] = wars[seed % len(wars)]
             if wars is not None:
                 measured["rival_contacts"] = [{"turn": turn, "rival": turn} for turn in contacts]
+                measured["rival_friend_census"] = [[10, 0], [20, 0], [20, friends], [30, 30]]
             rows += [measured, rival]
         with tempfile.TemporaryDirectory() as tmp:
             path = _write_jsonl(Path(tmp) / "f.jsonl", _make_header(["settle-sooner"], turns=120), rows)
@@ -370,6 +371,14 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
         found = self.checked([[21, 30, 39], [25, 33, 60], [31, 40, 70]], [20, 50, 70, 90])
         self.assertTrue(found["wars_100"]["off"] and found["war_by_45"]["off"])
         self.assertFalse(found["met_100"]["off"])
+
+    def test_the_friendships_of_2026_12_24_are_called_off(self):
+        """Chairs that befriended the seat at the rate of Firaxis' own AI."""
+        live, firaxis = (self.checked([[40, 70]], [20, 50, 70, 90], friends)["friends_90"] for friends in (2, 9))
+        self.assertAlmostEqual(live["field"], 0.04)  # the band from turn 91 is not read
+        self.assertFalse(live["off"])
+        self.assertAlmostEqual(firaxis["field"], 0.18)
+        self.assertTrue(firaxis["off"])
 
     def test_the_report_warns_and_a_file_without_the_readings_does_not(self):
         profile = dgs.PROFILES["rhai-5-live"]

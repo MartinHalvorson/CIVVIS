@@ -12530,11 +12530,12 @@ function frontsMount() {
 
 if (FRONTS) {
   frontsMount();
-  const drawState = render;
-  render = function (st, ...rest) {
-    const drawn = drawState(st, ...rest);
+  // The panel goes with a turn's complete picture, which is the last of two or three
+  // on a slow computer (`turnTakesTwoPictures`), as the standings do.
+  const finishPicture = finishTurnPicture;
+  finishTurnPicture = function (...turn) {
+    finishPicture(...turn);
     try { frontsRead(); frontsDraw(); } catch (error) { console.error("fronts", error); }
-    return drawn;
   };
   let frontsResizeRaf = 0;
   window.addEventListener("resize", () => {

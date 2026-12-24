@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
-(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
+(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -701,6 +701,22 @@ into Faith. Where only part of a kit is modelled, the missing part is a row in
 the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
+
+### Four Merchants with a luxury of their own
+
+Read against the game's loaded database on 2026-12-24 (#9249):
+
+| Individual | Shipped rows | Before |
+| --- | --- | --- |
+| John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
+| Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
+| Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
+| Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
+
+`EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
+they are `CityKeepsakes`: they go with the city, can be traded, and serve the
+empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -932,7 +948,8 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
 
 Charles Darwin was on that list until 2026-12-24, paid a free University and +2
 Science on every University. He now pays the shipped 500 Science for each
@@ -6143,3 +6160,33 @@ Republic's only.
 **Finest Hour** paid 50% Production toward Modern and Atomic air units.
 `Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
 database has only the +5 Combat Strength.
+
+## Cliffs: which ones there are, and what opens them (2026-12-24)
+
+A cliff stands on one edge between a Hills plot and the sea
+(`MountainsCliffs.lua:276`), and no unit embarks or lands across it.
+
+**The live board had none.** `src/mirror/board.rs` cleared the generated map's
+cliffs and said the game offers no way to read the real ones. It does: the
+shipped `PlotToolTip` prints its "Cliff" line from `Plot:IsWOfCliff`,
+`IsNWOfCliff` and `IsNEOfCliff`. They are now exported as `cf`, in the bits of
+the river mask `rv`, and written by `apply_cliffs`.
+
+Ordered steps between land and water, first frame of the turn, in 56 logged
+seats of 2026-12-22, and whether the host walked straight across:
+
+| Land side | Water side | Crossed | Did not |
+|---|---|---:|---:|
+| flat, open | open | 2,231 | 218 |
+| flat, own City Center | open | 527 | 63 |
+| flat, open | Harbor | 80 | 8 |
+| Hills, open | open | 683 | 762 |
+| Hills, own City Center | open | 169 | 19 |
+| Hills, open | Harbor | 24 | 51 |
+
+**A City Center opens the cliffs it stands on; a Harbor opens none.** Hills with
+a city cross as flat ground does (90%), and Hills beside a Harbor as rarely as
+any other Hills (32% v 47%). The engine had it the other way round: a Harbor
+opened its edge, and a ship built in a Hills city could not cross its cliff.
+Commando units and the Golden Gate Bridge still cross, as before.
+`embarkation_facility_at`, the shore's Movement cost, is unchanged.

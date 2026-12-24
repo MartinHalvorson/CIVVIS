@@ -652,6 +652,7 @@ fn district_merchants_require_a_site_and_follow_the_owners_completed_districts()
 fn both_district_merchants_follow_lauder_and_stack_on_their_own_tiles() {
     let (mut game, city, campus) = scientist_game(95_004);
     let zone = install_test_district(&mut game, city, "industrial_zone");
+    install_test_district(&mut game, city, "commercial_hub");
     skip_to_great_person(&mut game, "estee_lauder");
     assert_eq!(recruit_current_merchant(&mut game), "estee_lauder");
     let before = game.tourism_per_turn_model(0);

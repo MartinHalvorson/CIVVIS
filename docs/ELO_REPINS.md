@@ -3127,15 +3127,28 @@ The engine before this change measures **16,202 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v88 (2026-12-24) — closed borders and embarked units move as live ones do
+## v88 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v89 (2026-12-24) — closed borders and embarked units move as live ones do
 
 A rules correction (`src/game/movement.rs`). Closing borders move a unit to the
 nearest plot it may stand on, not home first, and Mathematics speeds up ships
 only, not embarked land units. The anchor's units cross the same borders and
 seas.
 
-The engine before this change measures **16,266 decisions /
-`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,206 decisions /
-`0x30d9_506c_00c6_ed85`**. The legacy planning configuration and the five anchor
+The engine before this change measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **@@N decisions /
+`@@F`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
