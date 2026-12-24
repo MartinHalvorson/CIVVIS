@@ -376,7 +376,7 @@ pub(super) fn answer(
         ("GET", "/pedia") => whole(crate::routes::pedia(session)),
         ("GET", "/policy-effects") => whole(crate::routes::policy_effects(session)),
         ("GET", "/map-search-buildings") => whole(crate::routes::map_search_buildings(session)),
-        ("GET", "/save") => bare(crate::routes::save(session)),
+        ("GET", "/save") => bare(crate::protocol::save_value(&session.game).unwrap_or(Value::Null)),
         // Only an uploaded game: a save named in storage is the front end's
         // to read, and it arrives here as the game it held.
         ("POST", "/load") => {
@@ -388,9 +388,9 @@ pub(super) fn answer(
             };
             whole(out)
         }
-        ("POST", "/action") => whole(crate::routes::action(session, parsed).out),
+        ("POST", "/action") => whole(crate::routes::action(session, parsed, Session::state).out),
         ("POST", "/autoplay") => whole(
-            match crate::routes::autoplay(session, parsed, server_instance) {
+            match crate::routes::autoplay(session, parsed, server_instance, Session::state) {
                 Ok(outcome) => outcome.out,
                 Err(error) => error,
             },
