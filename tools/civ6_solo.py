@@ -66,7 +66,7 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
     """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
     others for strangers and opens on Diplomacy, where several only take each other's
     votes: at Deity the first of six won at t141, and at t119 with the races shared out
-    (docs/CIV6_COMPUTER_CONTROL.md). One seat plays for Diplomacy, one for Religion and
+    (docs/CIV6_WORKSHOP.md). One seat plays for Diplomacy, one for Religion and
     the others for Culture and Science, as the engine deals them among its own players
     (src/ai/advanced/adaptive_early_victory.rs, `split_opening`). Which seat has which
     is drawn from the game's seed: another game differs, a loaded save does not."""

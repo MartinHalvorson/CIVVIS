@@ -590,6 +590,27 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    what it sees to the game's log, and its engine answers with orders.
 4. The turn is ended for it, with the next rival's seat marked first.
 
+**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+choose, every engine at a Civ VI table took the others for strangers and opened on
+Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
+other's votes. Now one plays for Diplomacy, one for Religion and the others for Culture
+and Science. The game's seed decides who has which, so opponents differ from game to game
+and a loaded save goes on with the same ones. A closed victory is left out, Kongo is never
+sent for a religion, beside Firaxis' own players no rival plays for Religion, and a
+specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
+with Deity's bonuses on a Small Continents map at Online speed (150 maps, default
+genome with the live lists):
+
+| Every seat's goal | First win, median turn | Won by |
+|---|---:|---|
+| Diplomacy, as before | 141 | Science 141, Diplomacy 9 |
+| Science | 128 | Science |
+| Culture | 121 | Culture |
+| The races shared out | **119** | Culture 90, Religion 54, Diplomacy 6 |
+
+The first row is the real game's too: engine rivals won there on Science at turns 138 and
+140. The simulated table that shares the races leaves Science out.
+
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
 
