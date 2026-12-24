@@ -3526,6 +3526,50 @@ class PublicationTiming(unittest.TestCase):
         self.assertEqual(json.loads(text), report)
         self.assertIn('\n{"tag":"one","win_z":-0.5},\n{"tag":"two","win_z":null}\n]', text)
 
+    def test_a_published_reading_leaves_out_only_what_its_gene_already_says(self):
+        reading = {"diff": 0.010630813553595075, "se": 0.016393091724329817,
+                   "z": 0.010630813553595075 / 0.016393091724329817, "n_on": 15, "n_off": 45}
+        gene = {"tag": "one", "n_on": 15, "n_off": 45, "win_delta_pp": 0.12345678901234,
+                "science_pace": reading, "techs_end": None,
+                "unit_ledger": {"cities_150": reading, "cities_lost": None,
+                                "other_arms": {**reading, "n_on": 14},
+                                "no_error": {**reading, "se": 0.0, "z": 0.0},
+                                "own_z": {**reading, "z": 3.0}},
+                "win_tranches": [{"position": "latest", "win_z": 0.123456789}]}
+        report = {"kind": "gene_screen_analysis", "games": 10, "genes": [gene]}
+        before = json.dumps(report)
+
+        [said] = scheduler.said_once(report)["genes"]
+
+        short = {"diff": 0.0106308, "se": 0.0163931}
+        self.assertEqual(said["science_pace"], short)
+        self.assertEqual(said["unit_ledger"], {
+            "cities_150": short, "cities_lost": None,
+            "other_arms": {**short, "n_on": 14},
+            "no_error": {"diff": 0.0106308, "se": 0.0, "z": 0.0},
+            "own_z": {**short, "z": 3.0}})
+        # Every column that is not a reading is as the analyzer wrote it, and
+        # the analysis handed in is not changed.
+        for column in ("tag", "n_on", "n_off", "win_delta_pp", "techs_end", "win_tranches"):
+            self.assertEqual(said[column], gene[column])
+        self.assertEqual(json.dumps(report), before)
+        self.assertEqual(scheduler.said_once({"kind": "x"}), {"kind": "x"})
+
+    def test_the_published_copy_is_the_short_one_and_the_frozen_analysis_is_whole(self):
+        reading = {"diff": 1.0, "se": 0.5, "z": 2.0, "n_on": 3, "n_off": 3}
+        with tempfile.TemporaryDirectory() as temporary:
+            source, target = Path(temporary) / "analysis.json", Path(temporary) / "report.json"
+            source.write_text(json.dumps({
+                "kind": "gene_screen_analysis", "games": 1,
+                "genes": [{"tag": "one", "n_on": 3, "n_off": 3, "techs_end": reading}]}), encoding="utf-8")
+            batch = scheduler.new_batch(1, 1, ident="short")
+            batch.update({"complete_games": 1})
+
+            scheduler.write_reporting_artifact(source, target, batch)
+
+            told = [json.loads(path.read_text(encoding="utf-8"))["genes"][0]["techs_end"] for path in (source, target)]
+        self.assertEqual(told, [reading, {"diff": 1.0, "se": 0.5}])
+
 
 class DeadlineRotation(unittest.TestCase):
     DEADLINE = scheduler.parse_utc_timestamp("2026-08-26T12:00:00Z", name="test deadline")

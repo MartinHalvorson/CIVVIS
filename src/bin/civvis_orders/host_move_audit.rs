@@ -222,15 +222,27 @@ pub(super) fn audit_host_move(
     let Some(uid) = mirror.uid_of.get(&observed.unit).copied() else {
         return HostMoveAuditVerdict::Unverifiable("unit_unmapped".to_string());
     };
+    // The host walks a Trader along its route; no order of ours moves one.
+    if mirror
+        .game
+        .units
+        .get(&uid)
+        .is_some_and(|unit| unit.kind == "trader")
+    {
+        return HostMoveAuditVerdict::Unverifiable("host_driven_trader".to_string());
+    }
+    // The board the live seat plans on: our travelling Traders are off it.
+    let mut game = mirror.game.clone();
+    mirror.prune_active_trade_route_traders(&mut game);
     let admitted = if walked_on {
-        mirror.game.can_cross_observed_step(uid, from, to)
+        game.can_cross_observed_step(uid, from, to)
     } else {
-        mirror.game.can_move_observed_step(uid, from, to)
+        game.can_move_observed_step(uid, from, to)
     };
     match admitted {
         Some(true) => HostMoveAuditVerdict::ModelAllowed,
         Some(false) => {
-            HostMoveAuditVerdict::ModelRefused(model_move_refusal_reason(&mirror.game, uid, to))
+            HostMoveAuditVerdict::ModelRefused(model_move_refusal_reason(&game, uid, to))
         }
         None => HostMoveAuditVerdict::Unverifiable("unit_missing".to_string()),
     }

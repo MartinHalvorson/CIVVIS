@@ -451,9 +451,11 @@
   .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rank-note a { color: var(--accent); }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
-  .rnd-toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); }
+  .rnd-toc { margin: 0 0 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); }
   .rnd-toc[hidden] { display: none; }
-  .rnd-toc-label { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 4px; }
+  .rnd-toc summary { padding: 10px 12px; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .rnd-toc summary:hover, .rnd-toc[open] summary { color: #fff; }
+  .rnd-toc nav { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 0 12px 12px; }
   .rnd-toc a { padding: 3px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font-size: 12px; text-decoration: none; }
   .rnd-toc a:hover, .rnd-toc a:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
 
@@ -737,6 +739,13 @@
   .rnd-civs .car-row.mod-row { grid-template-columns: 116px minmax(0, 1fr) 54px; gap: 4px 8px; padding: 5px 0; }
   .rnd-civs .car-row.mod-row .scr-name { grid-column: auto; font-size: 12px; font-weight: 400; }
   @media (max-width: 360px) { .rnd-civs .car-row.mod-row { grid-template-columns: 84px minmax(0, 1fr) 54px; } }
+  /* Which rivals attack us: a share is a bar from nought, its range over it. */
+  .rnd-civs #civ-attacks .mod-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  .rnd-civs .car-row.raid-row { grid-template-columns: minmax(112px, 156px) minmax(0, 1fr) 44px; --ink: #e8906a; }
+  @media (max-width: 520px) { .rnd-civs .car-row.raid-row { grid-template-columns: 112px minmax(0, 1fr) 44px; } }
+  .rnd-civs .car-row.raid-row.is-friend { --ink: #7fb8f5; }
+  .rnd-civs .raid-row .scr-track b { position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--at); min-width: 2px; border-radius: 0 3px 3px 0; background: var(--ink); }
+  .rnd-civs .raid-row .scr-track u { background: var(--text); }
   .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
@@ -1196,7 +1205,7 @@
          (this file opened as it is committed, or a build that could not
          read the figures) stays folded away; with none, the one sentence. -->
     <p class="rnd-empty" id="rnd-empty">This copy of the page has no figures. They are written in when the site is published.</p>
-    <nav class="rnd-toc" id="rnd-toc" aria-label="Jump to a chart" hidden></nav>
+    <details class="rnd-toc" id="rnd-toc" hidden><summary></summary><nav aria-label="Jump to a chart"></nav></details>
     <div class="rnd-record" id="random-moved">
       <section class="rnd-group rnd-insights" id="rnd-insights" data-slot="insights-data" aria-labelledby="rnd-insights-from" hidden>
         <p class="rnd-from" id="rnd-insights-from">From AI Insights</p>
@@ -1306,6 +1315,25 @@
             <p class="rank-note">
               Each seat of a self-play game is dealt every rule of the AI on or off at random. A rule is told when its cities stand three standard errors from no change. <span id="civ-wide-over"></span>
               Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. A rule can win games by more than the cities it adds.
+            </p>
+          </details>
+        </section>
+        <!-- Which rivals attack us, and how often a neighbour is a friend. An
+             agent added it on 2026-12-24: being invaded early goes with a
+             lost Deity game more than nearly anything, and nothing said what
+             keeps rivals off (`beta/rival_attacks.py`). Its level is fixed, so
+             it stands above the filters. -->
+        <section class="res-section" id="civ-attacks" aria-labelledby="civ-attacks-title" hidden>
+          <h3 class="rank-title" id="civ-attacks-title">Which rivals attack us?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-attacks-says"></b> Lv 8 Deity. Line: 95% range.</p>
+          <div class="mod-grid" id="civ-attacks-grid"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              <span id="civ-attacks-over"></span> At turns 20, 40, 60, 80 and 100, every rival we had met and were at peace with is read once: how it stood with us, and whether it attacked us on our own land in the next 20 turns. Wars we declared are left out, and a neighbour has a city within <span id="civ-attacks-near"></span> tiles of one of ours.
+              Friendship is no mere sign of peace: the game gives a declared friend or an ally no war to declare on us, and any other rival one. At the same turn and distance, friends attacked 0.2% of the time and the rest 9.4% (December 24, 2026). Rivals who agree to it may be the milder ones all the same, so a new friend may prevent fewer attacks than that.
+              Our army is set against each neighbour&#8217;s own. Of the neighbours of one game on one turn, those weaker than us attacked 4.9% of the time and the rest 16.5% (December 24, 2026).
+              No game was dealt its friends at random. Among games of one week, with the same victories allowed and aimed for and as many cities at turn 50, a friend at turn 60 went with 5.4 points more games won, give or take 3.4 (December 24, 2026).
             </p>
           </details>
         </section>
@@ -1608,7 +1636,7 @@
         </section>
         <section class="res-section" id="civ-army" aria-labelledby="civ-army-title">
           <h3 class="rank-title" id="civ-army-title">Our army against the strongest rival&#8217;s, week by week</h3>
-          <p class="rank-sub" id="civ-army-sub"><b class="civ-gap-says" id="civ-army-says">Is our army big enough to keep rivals off?</b> Every game, by the week it began.</p>
+          <p class="rank-sub" id="civ-army-sub"><b class="civ-gap-says" id="civ-army-says">Is our army big enough to keep rivals off?</b> Every game, by the week it began. <span id="civ-army-near" hidden>Neighbours weaker than us attack less: <a href="#civ-attacks">which rivals attack us?</a></span></p>
           <div class="civ-gap-grid" id="civ-army-grid"></div>
           <p class="civ-none" id="civ-army-none" hidden></p>
           <details class="fine">
@@ -1616,7 +1644,7 @@
             <p class="rank-note">
               Strength is the game&#8217;s own military strength reading, ours over the strongest of the rivals we had met. The weekly figure is the median of the week&#8217;s games that read it.
               Invaded counts a game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.
-              Why: in 45 Deity games from December 4 to 8, the rivals that declared war on us held a median 2.6 times our army, and an Unfriendly rival weaker than us declared within ten turns a third as often as one at least as strong. Their opinion of us did not set them apart. At turn 50 our army was a median 28% of the strongest rival&#8217;s.
+              Why: in 45 Deity games from December 4 to 8, the rivals that declared war on us held a median 2.6 times our army, and an Unfriendly rival weaker than us declared within ten turns a third as often as one at least as strong. How a rival stood with us sets them apart more: <a href="#civ-attacks">which rivals attack us?</a> At turn 50 our army was a median 28% of the strongest rival&#8217;s.
               A Settler dropped for a soldier is one our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity); a game counts once its opening is on record, which for Deity reaches back to October. Each drop held the next city up a median six turns. Over the whole Deity record (2,102 games to December 9) two drops or more left us about half a city fewer at turn 50 on every seat, and only the Science seat with the Diplomatic victory on won less for it: 21% with none, 17% with one, 11% with two or more.
               A week of under ten games is counted with the week before it, and a bar over fewer is faint; Days does not apply.
             </p>
@@ -1720,6 +1748,7 @@
               The answer weighs each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were; it calls a gap under its 95% margin too close to call.
               At Deity to December 22 the median was 1.4 a city, and any cut from 1 to 2 gave the same answer, as did each seat and each half of the games. Over 1,014 six-player games, with the cities, citizens, week, victories allowed and victory aimed for held the same, each further district went with 1.15 times the odds of a win.
               What else set them apart is averaged the same way, a use of Production as its share of all of it. The gap in soldiers and walls is mostly of the invaded games: at Deity to December 23, 2026, the rest spent 15% and 13%, while Production and Settlers differed as much in both.
+              Settling sooner does not explain the lead: at Deity to December 22, with the cities at turn 50 held the same as well, it was 12 points, give or take 5.
               No game was dealt its districts at random, so a game already going well may simply have built more.
             </p>
             <div class="civ-gap-wide" id="civ-districts-figures"></div>
@@ -3411,6 +3440,61 @@
       byLead.append(leadThead, leadBody);
       figures.replaceChildren(table, byLead);
     };
+
+    // ---- Which rivals attack us: lots of `[name, [readings, hits, percent,
+    // low, high]]`, by how a rival stood with us, its distance, and our army
+    // beside a neighbour's; turn by turn the neighbours that were friends; and
+    // the games won by how many friends we had. All on one scale.
+    const attackers = data.rival_attacks;
+    if (attackers && attackers.rows) {
+      const lots = attackers.rows, said = (v) => (v > 0 && v < 0.95 ? v.toFixed(1) : Math.round(v)) + "%", of = (name, key) => (lots[name].find(([one]) => one === key) || [])[1];
+      const near = attackers.neighbour, [close, , far] = lots.tiles.map(([end]) => end), times = (v) => ({ 0.25: "a quarter", 0.5: "half", 1: "equal", 2: "double" })[v];
+      const STANCES = { friend: "Friend or ally", warm: "Friendly or neutral", cold: "Unfriendly", denounced: "Denounced us" };
+      const starts = lots.army.map(([start]) => start);
+      const PANELS = [
+        ["stance", "Attacked, by how they stood with us", "", (key) => STANCES[key]],
+        ["tiles", "Attacked, by distance", "friends left out", (key, i) => (key === "unseen" ? "No city seen" : key === "more" ? "Over " + far + " tiles" : i ? lots.tiles[i - 1][0] + 1 + "\u2013" + key + " tiles" : "Within " + close + " tiles")],
+        ["army", "Neighbours that attacked, by our army against theirs", "friends left out", (key, i) => (!i ? "Under " + times(starts[1]) : i === starts.length - 1 ? times(key).replace(/^d/, "D") + " or more" : times(key).replace(/^./, (c) => c.toUpperCase()) + " to " + times(starts[i + 1]))],
+        ["friends", "Neighbours that were friends", "", (key) => "Turn " + key],
+        ...[60, 100].map((turn) => ["won" + turn, "Games won, by friends at turn " + turn, "", (key) => (key > 1 ? "Two or more" : key ? "One friend" : "None")]),
+      ];
+      // The panels where a longer bar is good news, and what each counts.
+      const won = ["game won.", "games won."], GOOD = { friends: ["neighbour was a declared friend or an ally.", "neighbours were declared friends or allies."], won60: won, won100: won };
+      const [friend, cold, denounced] = ["friend", "cold", "denounced"].map((key) => of("stance", key));
+      const [alone, among] = [0, 2].map((key) => of("won100", key));
+      document.getElementById("civ-attacks-says").textContent = "A declared friend attacked within 20 turns " + said(friend[2]) + " of the time, an unfriendly rival " + said(cold[2])
+        + (denounced ? ", one that had denounced us " + said(denounced[2]) : "") + "."
+        + (alone && among && among[3] > alone[4] ? " With two or more friends at turn 100 we won " + said(among[2]) + " of games; with none, " + said(alone[2]) + "." : "");
+      const top = Math.max(...Object.values(lots).flat().map(([, lot]) => (lot ? lot[4] : 0)));
+      const at = (v) => (100 * v / top).toFixed(2) + "%";
+      document.getElementById("civ-attacks-grid").replaceChildren(...PANELS.map(([name, title, under, called]) => {
+        const panel = el("div"), head = el("h4", "mod-name", title + " ");
+        head.append(el("small", "", under));
+        panel.append(head, ...lots[name].map(([key, lot], i) => {
+          const row = el("div", "car-row mod-row raid-row" + (name in GOOD ? " is-friend" : "")), label = el("div", "scr-name", called(key, i)), track = el("div", "scr-track");
+          if (lot) {
+            const bar = el("b"), range = el("u");
+            bar.style.setProperty("--at", at(lot[2]));
+            range.style.setProperty("--from", at(lot[3]));
+            range.style.setProperty("--wide", at(lot[4] - lot[3]));
+            track.append(bar, range);
+          }
+          tipped(track, lot ? said(lot[2]) + " (" + said(lot[3]) + " to " + said(lot[4]) + ")" : "Too few readings", called(key, i) + ": " + (!lot ? "not told." : name in GOOD
+            ? fmt(lot[1]) + " of " + plural(lot[0], ...GOOD[name])
+            : "attacked us within 20 turns " + plural(lot[1], "time", "times") + " in " + plural(lot[0], "reading", "readings") + "."));
+          row.append(label, track, el("span", "car-value", lot ? said(lot[2]) : "\u2013"));
+          return row;
+        }));
+        return panel;
+      }));
+      document.getElementById("civ-attacks-over").textContent = "Finished Lv 8 Deity games of six players, whichever AI the rivals play: " + plural(attackers.games, "game", "games") + (attackers.from ? ", " + day(attackers.from) + " to " + day(attackers.to) : "") + ".";
+      document.getElementById("civ-attacks-near").textContent = near;
+      // The army chart sets ours against the strongest rival anywhere: it
+      // says so beside a neighbour's once those lots are clear of each other.
+      const weak = of("army", 1), strong = of("army", starts[1]);
+      document.getElementById("civ-army-near").hidden = !(weak && strong && weak[4] < strong[3]);
+      document.getElementById("civ-attacks").hidden = false;
+    }
 
     // ---- The Culture race at turn 150: a row a level of the games that
     // aimed for it, `ours` and `theirs` the first quarter, middle and third
@@ -6626,10 +6710,11 @@
       links.push(a);
     }
     if (links.length >= 2) {
-      const tag = document.createElement("span");
-      tag.className = "rnd-toc-label";
-      tag.textContent = "Jump to";
-      toc.replaceChildren(tag, ...links);
+      // Folded: open, thirty links stood a phone's whole screen before the
+      // first chart. Picking one folds it again.
+      toc.querySelector("summary").textContent = "Jump to one of " + links.length + " charts";
+      toc.querySelector("nav").replaceChildren(...links);
+      toc.addEventListener("click", (event) => { if (event.target.closest("a")) toc.open = false; });
       toc.hidden = false;
     }
   })();

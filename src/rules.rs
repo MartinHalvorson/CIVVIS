@@ -602,6 +602,9 @@ pub struct UnitSpec {
     pub cavalry: bool, // light, heavy, and ranged cavalry ignore enemy ZOC
     #[serde(default)]
     pub siege: bool, // full damage vs city walls
+    /// `CLASS_FIELD_SETUP`: sets up before it fires, as siege units do.
+    #[serde(default)]
+    pub field_setup: bool,
     #[serde(default)]
     pub religious_strength: f64,
     /// Base pressure from one Spread Religion charge.
@@ -651,6 +654,13 @@ pub struct UnitSpec {
 impl UnitSpec {
     pub fn ranged_attack_strength(&self) -> f64 {
         self.ranged_strength.max(self.bombard_strength)
+    }
+
+    /// `ABILITY_NO_MOVE_AND_SHOOT` (`CLASS_SIEGE_SETUP`, `CLASS_FIELD_SETUP`):
+    /// a turn it moved is a turn it cannot fire, unless something lifts it
+    /// (`Game::siege_may_attack_after_moving`).
+    pub fn sets_up(&self) -> bool {
+        self.siege || self.field_setup
     }
 
     pub fn has_ranged_attack(&self) -> bool {
@@ -1031,6 +1041,13 @@ pub struct GovernorSpec {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ProjectSpec {
     pub cost: f64,
+    /// `Project_ResourceCosts.ResourceType` and `StartProductionCost`: the
+    /// strategic resource, in Standard-speed units, that starting the project
+    /// takes from the stockpile.
+    #[serde(default)]
+    pub requires_resource: Option<Name>,
+    #[serde(default)]
+    pub resource_cost: f64,
     /// COST_PROGRESSION_GAME_PROGRESS maximum cost as a percentage of the
     /// base cost (1500 means the project grows linearly from 1x to 15x).
     #[serde(default)]

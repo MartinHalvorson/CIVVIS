@@ -103,7 +103,7 @@ impl EnvelopeUnitFlags {
             if has_ranged {
                 f |= ENV_U_RANGED;
             }
-            if spec.siege {
+            if spec.sets_up() {
                 f |= ENV_U_SIEGE;
             }
             match spec.domain.as_deref() {
