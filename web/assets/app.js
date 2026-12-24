@@ -1898,6 +1898,8 @@ let renderOwesMapPaint = false;
 function repaintMap() {
   if (mapPaintHold) { mapPaintHold.owed = true; return; }
   if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }
+  // The turn's own painting serves, if it paints all of the ground.
+  else if (typeof flatChart !== "undefined") flatChart.tiles = null;
 }
 // Work that lays the page out in steps, each of which moves the map's box or
 // its camera: the map is painted once, for the last of them. `fits` says the
@@ -25890,8 +25892,14 @@ function drawScene() {
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
 function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
-  cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  // The kept picture of a whole world is clear where it has no ground: it is
+  // shown a second time past its seam (`flatChart`).
+  const kept = typeof flatChart !== "undefined" ? flatChart.near : null;
+  if (kept) cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);
+  else {
+    cx.fillStyle = "#0a0e14";
+    cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  }
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
@@ -25924,7 +25932,7 @@ function drawFlatGround(now0) {
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
       }, []);
-  const onscreen = typeof uncoveredFlatTiles === "function" ? uncoveredFlatTiles(inView) : inView;
+  const onscreen = kept ? inView.filter(kept) : typeof uncoveredFlatTiles === "function" ? uncoveredFlatTiles(inView) : inView;
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -26347,6 +26355,7 @@ function drawFlatOverGround(ground, now0) {
   }
   // --- cities
   const cityHidden = typeof flatCityHidden === "function" ? flatCityHidden() : null;
+  const towns = typeof flatTownStamper === "function" ? flatTownStamper() : null;
   for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
@@ -26408,7 +26417,7 @@ function drawFlatOverGround(ground, now0) {
       cx.fillText(label, x, ly);
       cx.restore();
     }
-    drawSettlement(c, x, y);
+    if (!towns?.stamp(c, x, y)) drawSettlement(c, x, y);
     // The settlement scales with the map so it can become a real town up
     // close; this badge has a bounded screen size so every city remains
     // unmistakable while surveying an empire.
@@ -26445,6 +26454,7 @@ function drawFlatOverGround(ground, now0) {
     }
     if (cityState) cx.restore();
   }
+  towns?.made();
   // --- espionage in progress. A spy is the only piece on the board with no
   // presence on it at all: it sits inside a city, runs a mission with a known
   // target and a known end turn, and the map showed nothing whatsoever. A
