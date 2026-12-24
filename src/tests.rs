@@ -918,7 +918,7 @@ fn every_requested_city_state_is_seated_once() {
         let minors: Vec<&str> = g
             .players
             .iter()
-            .filter(|p| p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_city_state())
             .map(|p| p.civ.as_str())
             .collect();
         assert_eq!(minors.len(), 12, "seed {seed} seated {minors:?}");
@@ -940,7 +940,7 @@ fn city_states_stay_single() {
     let minors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     assert!(!minors.is_empty());
@@ -1918,7 +1918,7 @@ fn trade_routes_and_envoys() {
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .expect("city-state")
         .id;
     match g.players[minor].civ.as_str() {
@@ -2163,7 +2163,8 @@ fn great_people() {
         .collect();
     g.retired_great_people.extend(classical_bench);
     let hypatia_cost = g.gp_cost(0, "scientist");
-    assert_eq!(hypatia_cost, 78.0);
+    // An Ancient world charges nobody for being ahead of it.
+    assert_eq!(hypatia_cost, 60.0);
     // Reaching the threshold auto-claims Hypatia. Because this Campus
     // already has a Library, her instant building is a no-op while her
     // permanent +1 Science to Libraries still applies.
@@ -2177,15 +2178,15 @@ fn great_people() {
     assert_eq!(g.players[0].boosted_techs, boosts_before);
     assert!((g.city_yields(cid).science - science_before - 1.0).abs() < 1e-9);
     // The global market advances to the next named Scientist rather than
-    // fabricating a generic doubled threshold, and prices them in their own
-    // era. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
+    // fabricating a generic doubled threshold, at the next Scientist's own
+    // base price. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
     // shipped game offers; before the era chain was filled in the market
     // skipped an era to Newton.
     assert_eq!(
         g.current_great_person("scientist").unwrap().0,
         "abu_al_qasim_al_zahrawi"
     );
-    assert_eq!(g.gp_cost(0, "scientist"), 307.0);
+    assert_eq!(g.gp_cost(0, "scientist"), 120.0);
 }
 
 #[test]
@@ -2391,7 +2392,7 @@ fn loyalty_governors_congress() {
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .map(|p| p.id)
         .unwrap();
     g.players[0].envoys = vec![(minor, 3)];

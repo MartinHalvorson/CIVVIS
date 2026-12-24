@@ -188,13 +188,7 @@ impl AdvancedAi {
         if !self.culture_road_triggers_active(g) {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let horizon = g.standard_duration(ROAD_TRIGGER_HORIZON) as f64;
         for building in ROAD_TRIGGER_BUILDINGS {
             let family = Name::new(building);

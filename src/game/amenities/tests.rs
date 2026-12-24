@@ -91,12 +91,7 @@ fn luxury_candidates_include_both_sides_of_current_deals() {
 #[test]
 fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
     let mut game = Game::new_full(2, 26, 16, 91_780, 200, 1, false);
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let city = game.player_city_ids(minor)[0];
     let pos = game.cities[&city].pos;
     let resource = crate::name!("spices");

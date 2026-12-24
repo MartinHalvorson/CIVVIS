@@ -228,7 +228,7 @@ fn configure_faithful_rival(ai: &mut AdvancedAi, seed: u64, offset: usize, pace:
     }
     ai.set_rival_leaves_the_statue();
     ai.set_rival_votes_host_world_leader();
-    ai.set_rival_races_for_the_prophet();
+    ai.set_rival_races_for_the_prophet(seed, offset);
     ai.set_rival_knows_the_drawn_tree();
     ai.set_rival_leaves_fertility_rites();
     ai.set_rival_scouts();
@@ -436,7 +436,7 @@ fn seat0_score_ratio(g: &Game) -> f64 {
     let best_rival = g
         .players
         .iter()
-        .filter(|p| p.id != 0 && p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.id != 0 && p.alive && p.is_major())
         .map(|p| g.score(p.id).max(0) as f64)
         .fold(0.0_f64, f64::max);
     if best_rival <= 0.0 {

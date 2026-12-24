@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import unittest
@@ -541,7 +542,8 @@ class StageReveal(unittest.TestCase):
 
     def test_only_the_exhibition_holds_its_stage_back(self):
         index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
-        head = index[:index.index("</script>")]
+        # The first script but one: beta/lost_script_test.py has the first.
+        head = index[:index.index("</script>", index.index("<script>"))]
         # CIVVIS: Three Fronts is a watched game too, and holds its stage
         # back the same way (2026-12-02).
         self.assertIn('if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts")', head)
@@ -3349,6 +3351,47 @@ console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, s
         self.assertGreater(said["veil"]["looked"], 100000)
         self.assertTrue(said["veil"]["both"])
         self.assertEqual((said["veil"]["astray"], said["veil"]["words"]), (0, 0))
+
+
+class PanelsArePaintedInOnePass(unittest.TestCase):
+    """The standings and the tracker change every turn, so nothing in them may ask for a sheet of its own.
+
+    Text under an `opacity`, a blurred inner shadow and a rounded cut inside a rounded cut are each painted
+    off the screen and laid over the panel, every time a number beside them changes.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        sheet = re.sub(r"/\*.*?\*/", "", re.search(r"<style[^>]*>(.*?)</style>", index, re.S).group(1), flags=re.S)
+        cls.rules = [(" ".join(names.split()), body) for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)]
+
+    def said(self, part: str, about: str) -> list[tuple[str, str]]:
+        """The values `about` is given by the rules that have a selector ending in `part`."""
+        return [(names, value.strip()) for names, body in self.rules
+                if any(re.search(part + r"(?::[\w-]+(?:\([^)]*\))?|\.[\w-]+)*$", name.strip()) for name in names.split(","))
+                for value in re.findall(rf"(?:^|;)\s*{about}\s*:([^;]+)", body)]
+
+    def test_text_that_changes_is_dimmed_in_its_colour(self):
+        for part in (r"\.odds-start", r"\.odds-now", r"\.odds-move", r"\.hud-city-caret", r"\.hud-city-stat b"):
+            self.assertEqual(self.said(part, "opacity"), [], part)
+        for part in (r"\.odds-start", r"\.hud-city-caret"):
+            self.assertTrue(self.said(part, "color"), part)
+
+    def test_a_meter_has_no_inner_shadow(self):
+        self.assertTrue(self.said(r"\.victory-meter", "background"))
+        for part in (r"\.victory-meter", r"\.victory-half"):
+            self.assertEqual(self.said(part, "box-shadow"), [], part)
+
+    def test_the_tracker_is_cut_by_its_rail_alone(self):
+        self.assertEqual(self.said("#victoryhud", "overflow"), [])
+        self.assertEqual([value for _, value in self.said(r"\.victory-region", "overflow")], ["visible"])
+        self.assertTrue(self.said(r"#victoryhud \.hud-rail", "overflow-y"))
+
+    def test_a_name_is_not_cut_round_while_it_rests(self):
+        rest = [value for names, value in self.said(r"#playerhud \.diplomacy-identity", "border-radius")
+                if ":hover" not in names]
+        self.assertEqual(rest, ["0"])
 
 
 class HandOnTheCamera(unittest.TestCase):

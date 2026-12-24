@@ -822,7 +822,7 @@ class HowTheArmyFought(LedgerCase):
              "techs": ["TECH_MINING", "TECH_ARCHERY", "TECH_POTTERY", "TECH_MASONRY"],
              "civics": ["CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP"],
              "boosted_techs": [], "boosted_civics": []},
-            {"kind": "state", "turn": 160, "frame": 0,
+            {"kind": "state", "turn": 151, "frame": 0,
              "techs": ["TECH_MINING", "TECH_ARCHERY", "TECH_POTTERY", "TECH_MASONRY",
                        "TECH_WRITING"],
              "civics": ["CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP", "CIVIC_FOREIGN_TRADE"],
@@ -835,12 +835,12 @@ class HowTheArmyFought(LedgerCase):
         self.assertEqual(totals["civics_inspired"], 1)
         self.assertEqual(totals["techs_boosted_share"], 0.4)
         self.assertEqual(totals["civics_inspired_share"], round(1 / 3, 4))
-        # The turn-100 mark is the FIRST frame at or past 100: Masonry is
+        # The turn-100 mark is the FIRST frame of turn 100: Masonry is
         # boosted but not yet researched there.
         self.assertEqual(totals["at_t100"]["techs_researched"], 3)
         self.assertEqual(totals["at_t100"]["techs_boosted"], 1)
         self.assertEqual(totals["at_t100"]["civics_inspired"], 1)
-        # The turn-150 mark comes from the first frame past 150.
+        # No frame on turn 150 itself, so the one after it stands for it.
         self.assertEqual(totals["at_t150"]["techs_researched"], 5)
         self.assertEqual(totals["at_t150"]["techs_boosted"], 2)
 
@@ -3724,7 +3724,7 @@ class TheRowCarriesTheCultureClock(unittest.TestCase):
 
     def test_the_marks_share_a_frame_with_the_tech_marks(self):
         """One board, three readings: `boost_totals`, `tech_marks` and this
-        read the same first frame at or after each mark, so a row's research
+        read the same first frame of each mark's turn, so a row's research
         gap and culture gap describe the same turn."""
         self.assertEqual(civ6_ladder.BOOST_MARK_TURNS, (100, 150))
         with TemporaryDirectory() as tmp:
@@ -3738,6 +3738,22 @@ class TheRowCarriesTheCultureClock(unittest.TestCase):
             self.assertEqual(
                 set(civ6_ladder.tech_marks(events)),
                 set(civ6_ladder.culture_marks(events)))
+
+    def test_a_segment_resumed_past_a_mark_does_not_read_it(self):
+        """A game resumed at t111 plays through t150 and not t100. Its first
+        board stood for both until 2026-12-24."""
+        def board(turn: int) -> dict:
+            return {"kind": "state", "turn": turn, "frame": 0, "techs": [f"TECH_{i}" for i in range(turn // 4)],
+                    "civics": [], "boosted_techs": [], "boosted_civics": [], "foreign_tourists": 8, "domestic_tourists": 4,
+                    "rivals": [{"techs": 60, "foreign_tourists": 20, "domestic_tourists": 2}]}
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [board(turn) for turn in range(111, 156)])
+            self.assertEqual(list(civ6_ladder.tech_marks(events)), [150])
+            self.assertEqual(list(civ6_ladder.culture_marks(events)), [150])
+            boosts = civ6_ladder.boost_totals(events)
+            self.assertEqual((boosts["at_t100"], boosts["at_t150"]["techs_researched"]), (None, 37))
+            events = self._events(Path(tmp) / "late.jsonl", [board(187), board(188)])
+            self.assertEqual((civ6_ladder.tech_marks(events), civ6_ladder.culture_marks(events)), ({}, {}))
 
 
 class TheRowCarriesTheSpaceRace(unittest.TestCase):

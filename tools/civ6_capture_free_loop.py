@@ -20,11 +20,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +31,7 @@ from typing import Callable
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import _common  # noqa: E402
 import civ6_brain  # noqa: E402
 import civ6_capture_free_setup as setup  # noqa: E402
 import civ6_env as env  # noqa: E402
@@ -82,34 +81,9 @@ REHOST_HANDOFF_SILENCE_S = 600.0
 STOP_REQUESTED = False
 
 
-def utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def run_tag(index: int) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return f"civvis-{stamp}-capture-free-{index}"
-
-
-def atomic_json(path: Path, payload: dict) -> None:
-    """Write a run-local receipt without exposing a partial JSON document."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", dir=path.parent,
-            prefix=f".{path.name}.", suffix=".tmp", delete=False,
-        ) as handle:
-            temporary = handle.name
-            json.dump(payload, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    except OSError:
-        if temporary:
-            Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 def build_config(args: argparse.Namespace, tag: str, orders_db: Path) -> dict:
@@ -165,7 +139,7 @@ def prepare_run(args: argparse.Namespace, tag: str, root: Path = RUN_ROOT) -> tu
     connection.close()
     config = build_config(args, tag, orders_db)
     install.install(config)
-    atomic_json(run_dir / "capture-free-config.json", config)
+    _common.write_json_atomic(run_dir / "capture-free-config.json", config)
     return run_dir, orders_db
 
 
@@ -495,9 +469,9 @@ def run_once(args: argparse.Namespace, index: int) -> tuple[bool, str, str]:
             sample_game(run_dir)
         turn = latest_turn(run_dir / "events.jsonl")
         write_play_marker(Path(args.logs), tag, turn, reason)
-        atomic_json(run_dir / "capture-free-result.json", {
+        _common.write_json_atomic(run_dir / "capture-free-result.json", {
             "tag": tag,
-            "finished_utc": utc_now(),
+            "finished_utc": _common.utc_stamp(),
             "reason": reason,
             "turn": turn,
             "wedge_detected": reason == "wedge",

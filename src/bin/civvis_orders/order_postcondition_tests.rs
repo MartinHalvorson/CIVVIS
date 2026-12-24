@@ -4,6 +4,31 @@ use civvis::mirror::{
     StateTradeRoute, StateUnit, TilesChunk,
 };
 
+/// The source of everything that writes an order: `civvis_orders.rs` and the
+/// modules beside it, so that an order moved into a module of its own is still
+/// seen. Left out are the tests, and `verification.rs`, whose `kind`s are
+/// verdicts.
+fn order_writers() -> String {
+    let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+    let mut source = include_str!("../civvis_orders.rs").to_string();
+    let mut folders = vec![bin.join("civvis_orders")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("the bridge's modules are readable") {
+            let path = entry.expect("a readable folder entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "verification.rs" {
+                source.push('\n');
+                source.push_str(&std::fs::read_to_string(&path).expect("a readable module"));
+            }
+        }
+    }
+    source
+}
+
 fn order(
     kind: &str,
     subject: Option<i64>,
@@ -1873,7 +1898,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     // above one. Both are read. Comments are stripped first — they quote
     // verbs, and they quote ordinary shouted words too ("ZERO captures"),
     // which a bare literal scan cannot tell apart.
-    let source = include_str!("../civvis_orders.rs");
+    let source = order_writers();
     let code: String = source
         .lines()
         .map(|line| match line.find("//") {
@@ -2522,8 +2547,8 @@ fn native_war_type_permissions_reopen_only_the_exact_refused_type() {
 
 #[test]
 fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
-    // Discover, never list: every `kind: "..."` literal this file can emit.
-    let source = include_str!("../civvis_orders.rs");
+    // Discover, never list: every `kind: "..."` literal the bridge can emit.
+    let source = order_writers();
     let mut kinds: std::collections::BTreeSet<&str> = Default::default();
     // An `Order` literal is `kind: <expr>, subject: ...`; the expression is
     // a string literal or an `if` choosing between literals (`purchase` /
@@ -2531,7 +2556,8 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     // comparison operand (`== "faith"`) names a kind.
     for (index, _) in source.match_indices("kind: ") {
         let rest = &source[index + 6..];
-        let Some(end) = rest.find("subject:") else {
+        // Up to the next field, `subject: …` or the shorthand `subject,`.
+        let Some(end) = rest.find("subject") else {
             continue;
         };
         let expr = &rest[..end];
@@ -2562,29 +2588,27 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
     after.units = before.units.clone();
+    // Some kinds are answered from a part of the board that a bare frame lacks:
+    // the dedications, the hotseat deals, and a plot the host has shown again.
+    after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
+    after.deals = Some(serde_json::json!({ "v": 1 }));
+    let shown_again: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn": 2, "width": 4, "height": 4,
+        "plots": [{ "x": 1, "y": 1, "vis": true, "o": 0, "oc": 1 }]
+    }))
+    .expect("a readable plot");
+    let tiles = Snapshot::from_chunks(&[shown_again]);
     for kind in kinds {
         if VERDICT_ROW_KINDS.contains(&kind) {
             continue;
         }
-        let probe = if kind == "unit" {
-            order("unit", Some(1), Some("MOVE_TO"), Some((1, 1)))
-        } else if kind == "dedication" {
-            order(
-                kind,
-                Some(1),
-                Some("COMMEMORATION_SCIENTIFIC"),
-                Some((1, 1)),
-            )
-        } else {
-            order(kind, Some(1), Some(""), Some((1, 1)))
+        let verb = match kind {
+            "unit" => "MOVE_TO",
+            "dedication" => "COMMEMORATION_SCIENTIFIC",
+            _ => "",
         };
-        let verdict = if kind == "dedication" {
-            let mut dedication_after = after.clone();
-            dedication_after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
-            check(&probe, &before, &dedication_after, &[])
-        } else {
-            check(&probe, &before, &after, &[])
-        };
+        let probe = order(kind, Some(1), Some(verb), Some((1, 1)));
+        let verdict = verify_order(&probe, before.turn, &before, &after, &tiles, &[]);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_kind(kind),
             "order kind {kind:?} is neither checked by `verify_order` nor listed in \

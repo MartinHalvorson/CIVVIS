@@ -36,6 +36,7 @@ ungated suites and a whole language from the hotspot ranking.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
@@ -98,6 +99,7 @@ def marks(lines: list[str]) -> list[tuple[int, tuple[str, str]]]:
             if (match := MARKER.match(line))]
 
 
+@functools.cache  # it reads every Rust source there is, and nothing here changes one
 def anchors() -> dict[str, list[tuple[int, tuple[str, str]]]]:
     """{path: markers}, discovered from the WORKING TREE.
 
@@ -119,6 +121,7 @@ def bucket(name: str) -> tuple[str, str]:
     raise AssertionError(f"no range holds {name!r}")
 
 
+@functools.cache
 def _blob(rev: str, path: str) -> str:
     return git("show", f"{rev}:{path}")
 
@@ -176,22 +179,34 @@ def _gene_pr(rev: str, name: str, under: tuple[str, str] | None = None
     return {GENE_PATH: _gene_with_entry(_blob(rev, GENE_PATH), name, under)}
 
 
-def _commit(rev: str, files: dict[str, str], message: str) -> str:
-    """A commit on `rev` carrying those file contents, built with plumbing."""
-    index = Path(git("rev-parse", "--absolute-git-dir").strip()) / f"ix-{message}"
+@functools.cache
+def _git_dir() -> Path:
+    return Path(git("rev-parse", "--absolute-git-dir").strip())
+
+
+def _commit(rev: str | None, files: dict[str, str], message: str) -> str:
+    """A commit on `rev` carrying those file contents, built with plumbing.
+
+    With no `rev` it holds those files and nothing else. The merges here are
+    of the anchored files alone, and writing the repository's thousands of
+    others into an index for each of forty commits was three quarters of this
+    suite's time: 17 to 43 s of it on a runner, the longest of all the
+    tooling's on 2026-12-24.
+    """
+    index = _git_dir() / f"ix-{message}"
     env = {"GIT_INDEX_FILE": str(index)}
     try:
-        git("read-tree", rev, env=env)
+        git("read-tree", *([rev] if rev else ["--empty"]), env=env)
         for path, text in files.items():
             blob = subprocess.run(["git", "-C", str(REPO), "hash-object", "-w",
                                    "--stdin"], input=text,
                                   capture_output=True, text=True,
                                   check=True).stdout.strip()
-            git("update-index", "--cacheinfo", f"100644,{blob},{path}", env=env)
+            git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
         tree = git("write-tree", env=env).strip()
     finally:
         index.unlink(missing_ok=True)
-    return git("commit-tree", tree, "-p", rev, "-m", message).strip()
+    return git("commit-tree", tree, *(["-p", rev] if rev else []), "-m", message).strip()
 
 
 # Git's empty tree: reading attributes from it switches `.gitattributes` off.
@@ -272,7 +287,7 @@ class TwoTreatmentPullRequestsMerge(unittest.TestCase):
         # The base is the WORKING TREE's version of every anchored file, so a
         # marker run being edited right now is what gets merged.
         cls.base = _commit(
-            git("rev-parse", "HEAD").strip(),
+            None,
             {path: (REPO / path).read_text(encoding="utf-8")
              for path in anchors()},
             "append-base")
@@ -411,7 +426,7 @@ class TwoGenePullRequestsMerge(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.base = _commit(
-            git("rev-parse", "HEAD").strip(),
+            None,
             {GENE_PATH: (REPO / GENE_PATH).read_text(encoding="utf-8")},
             "gene-append-base")
 

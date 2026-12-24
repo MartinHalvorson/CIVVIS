@@ -132,6 +132,7 @@ there.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import math
 import pathlib
@@ -139,11 +140,10 @@ import re
 import sys
 
 import home_rankings as ranks
+import page_slot
 import research_page
 
-SLOT = re.compile(
-    r'(<script type="application/json" id="tournaments-data">)(.*?)(</script>)', re.S
-)
+SLOT = page_slot.named("tournaments-data")
 
 #: A result video is a video on YouTube, named by its eleven-character id in
 #: either of the two addresses YouTube gives for one.
@@ -730,12 +730,8 @@ def tournaments(source: pathlib.Path) -> dict | None:
         return None
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

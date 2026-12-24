@@ -238,15 +238,15 @@ import json
 import math
 import os
 import pathlib
-import re
 import statistics
 import subprocess
 import sys
 
 import home_rankings as ranks
+import page_slot
 import research_page
 
-SLOT = re.compile(r'(<script type="application/json" id="elo-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("elo-data")
 
 #: The fits of the strategy Elo, in the source tree: the stock game's, and
 #: the one played with the Diplomatic victory off (`strategy_elo --no-diplo`).
@@ -2049,10 +2049,7 @@ def with_scoreboard(page: str) -> str:
 
 def fill(page: str, data: dict | None) -> str | None:
     """The page with the Elo table and its slot filled, or `None` when it has no slot."""
-    page = with_scoreboard(page)
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+    return page_slot.fill(SLOT, with_scoreboard(page), data)
 
 
 def main(argv: list[str]) -> int:

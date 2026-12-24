@@ -194,8 +194,7 @@ impl AdvancedAi {
         let prior = g.cities.get(&prior_id)?;
         let prior_wall_max = g.city_max_wall_hp(prior);
         if !g.is_at_war(pid, prior.owner)
-            || g.players[prior.owner].is_minor
-            || g.players[prior.owner].is_barbarian
+            || !g.players[prior.owner].is_major()
             || prior.hp < CITY_MAX_HP
             || (prior_wall_max > 0 && prior.wall_hp < prior_wall_max)
         {
@@ -275,8 +274,7 @@ impl AdvancedAi {
             .filter(|p| {
                 p.id != pid
                     && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
+                    && p.is_major()
                     // A mirror retains empty seats for civilizations the host has
                     // not introduced. Their generated zero power must not make a
                     // real, met rival look weak enough to attack. This is part of
@@ -458,11 +456,7 @@ impl AdvancedAi {
         // A war-lane game keeps the full +19 by construction.)
         let conversion_race_live = g.victory_conditions.religious
             && g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && player.religion.is_some()
+                player.id != pid && player.alive && player.is_major() && player.religion.is_some()
             });
         let active_victory_target = self.active_victory_target(g);
         let specialization_active = self.phase_specialization_active(g);
@@ -1503,7 +1497,7 @@ impl AdvancedAi {
                     g.is_at_war(pid, *target)
                         && g.players
                             .get(*target)
-                            .is_some_and(|player| !player.is_minor && !player.is_barbarian)
+                            .is_some_and(|player| player.is_major())
                 })
                 .and_then(|target| {
                     self.plan

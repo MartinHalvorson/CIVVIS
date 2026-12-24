@@ -311,7 +311,7 @@ impl Game {
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                if !owner.is_major() {
                     continue;
                 }
             }
@@ -752,6 +752,7 @@ impl Game {
             None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos),
         };
         delta += self.captured_city_loyalty(pid, city);
+        delta += self.industrial_zone_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -954,7 +955,9 @@ impl Game {
     ) -> LoyaltyChange {
         let city = &self.cities[&cid];
         let cpos = city.pos;
-        if self.loyalty_is_wonder_protected(pid, cpos, ctx) {
+        if self.loyalty_is_wonder_protected(pid, cpos, ctx)
+            || self.is_loyal_colony(pid, city.original_owner, cpos)
+        {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
                 locked: true,
@@ -1027,7 +1030,9 @@ impl Game {
             return self.loyalty_change_for_city_with_ctx(pid, cid, None, is_free_city, ctx);
         }
         let cpos = city.pos;
-        if self.loyalty_is_wonder_protected(pid, cpos, ctx) {
+        if self.loyalty_is_wonder_protected(pid, cpos, ctx)
+            || self.is_loyal_colony(pid, city.original_owner, cpos)
+        {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
                 locked: true,
@@ -1122,7 +1127,9 @@ impl Game {
         if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
             return SpeculativeLoyaltyBounds::Unknown;
         }
-        if self.loyalty_is_wonder_protected(pid, site, Some(ctx)) {
+        if self.loyalty_is_wonder_protected(pid, site, Some(ctx))
+            || self.is_loyal_colony(pid, pid, site)
+        {
             return SpeculativeLoyaltyBounds::LockedZero;
         }
         let names = loyalty_names();
@@ -1409,7 +1416,9 @@ impl Game {
         if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
             return None;
         }
-        if self.loyalty_is_wonder_protected(pid, site, Some(ctx)) {
+        if self.loyalty_is_wonder_protected(pid, site, Some(ctx))
+            || self.is_loyal_colony(pid, pid, site)
+        {
             return Some(0.0);
         }
         let is_minor = player.is_minor;
@@ -1714,9 +1723,9 @@ impl Game {
                     .free_city_pressure
                     .iter()
                     .filter(|(owner, _)| {
-                        self.players.get(**owner).is_some_and(|player| {
-                            player.alive && !player.is_minor && !player.is_barbarian
-                        })
+                        self.players
+                            .get(**owner)
+                            .is_some_and(|player| player.alive && player.is_major())
                     })
                     .max_by(|(left_owner, left), (right_owner, right)| {
                         left.total_cmp(right)

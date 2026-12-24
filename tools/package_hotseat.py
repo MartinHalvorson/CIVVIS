@@ -99,7 +99,6 @@ decode (byte 0x90), so `install.py` would fail on its first read.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -115,6 +114,7 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+from _common import sha256_file  # noqa: E402
 from hotseat_rating_profiles import named_profiles  # noqa: E402
 
 PYINSTALLER = "6.22.3"  # 2026-09-12
@@ -200,14 +200,6 @@ def platform_tag() -> str:
     machine = platform.machine().lower()
     machine = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
     return f"{system}-{machine}"
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def git_revision() -> str:
@@ -805,14 +797,14 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         "signing": signing_mode(identity=identity, sign_command=sign_command,
                                 notary_creds=credentials if archive else None),
         "civvis_orders": {"name": ORDERS_NAME, "bytes": pinned.stat().st_size,
-                          "sha256": sha256(pinned), "built_from": str(orders)},
-        "mod": {path.name: sha256(path) for path in mod},
-        "deploy": {path.name: sha256(path) for path in deploy},
-        "lanes": {path.name: sha256(path) for path in lanes},
-        "fixture": sha256(FIXTURE),
-        "elo": sha256(ELO),
-        "elo_profiles": {path.name: sha256(path) for path, _ in named_profiles(ELO.parent)},
-        "leaders": sha256(LEADERS),
+                          "sha256": sha256_file(pinned), "built_from": str(orders)},
+        "mod": {path.name: sha256_file(path) for path in mod},
+        "deploy": {path.name: sha256_file(path) for path in deploy},
+        "lanes": {path.name: sha256_file(path) for path in lanes},
+        "fixture": sha256_file(FIXTURE),
+        "elo": sha256_file(ELO),
+        "elo_profiles": {path.name: sha256_file(path) for path, _ in named_profiles(ELO.parent)},
+        "leaders": sha256_file(LEADERS),
     }
     (stage / "bundle.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
                                        encoding="utf-8")

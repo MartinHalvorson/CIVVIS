@@ -501,9 +501,45 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
+    // say what `game/leader_grants.rs` now gives them.
+    // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
+    // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
+    // fortify whoever stands on them.
+    // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
+    // names, and Finest Hour loses the air Production Gathering Storm deletes;
+    // the rule is in `game/government_legacies.rs`.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: six village rewards say they need a unit there (the shipped
+    // `RequiresUnit`), for villages that borders take.
+    // 2026-12-24: Scripture presses 25% harder again once its founder has
+    // Printing, and Alfred Nobel pays 100 points toward every Great Person.
+    // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
+    // of them new to the roster.
+    // 2026-12-24: Chocolate Hills and Gobustan block sight and Piopiotahi is no
+    // taller than Woods, nine improvements pay their own plunder, and the Toa
+    // comes with Construction and needs no Iron.
+    // 2026-12-24: museums, Zoos, Aquariums and Thermal Baths are no concert
+    // venues, and Kurgans and Kampungs pay Tourism for their Faith and Food.
+    // 2026-12-24: New Deal, Finest Hour, Martial Law, Third Alternative,
+    // Collectivization and Defense of the Motherland name their government.
+    // 2026-12-24: Terrace Farms name their own kind as the neighbour that feeds
+    // them, and an Outback Station names what it pays a Pasture.
+    // 2026-12-24: Hildegard's Holy Site pays its Faith adjacency in Science too.
+    // 2026-12-24: GRANT_PROMOTION (4 GDR tech upgrades + Mont St. Michel),
+    // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
+    // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
+    // flow from data/modifiers.json.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:fb20b112f5a8e66f"
+        "fnv1a64:89b08982893fe45d"
     );
 }
 
@@ -946,6 +982,98 @@ fn rules_objects_cannot_attach_an_unknown_modifier() {
         error.contains("civs.json.Phoenicia attaches missing contextual modifier missing"),
         "{error}"
     );
+
+    let mut bad_tech = Rules::shipped_values();
+    bad_tech.get_mut("techs").unwrap()["cybernetics"]["contextual_modifiers"] = json!(["missing"]);
+    let error = Rules::from_values(bad_tech).err().unwrap();
+    assert!(
+        error.contains("techs.json.cybernetics attaches missing contextual modifier missing"),
+        "{error}"
+    );
+
+    let mut bad_wonder = Rules::shipped_values();
+    bad_wonder.get_mut("wonders").unwrap()["mont_st_michel"]["contextual_modifiers"] =
+        json!(["missing"]);
+    let error = Rules::from_values(bad_wonder).err().unwrap();
+    assert!(
+        error.contains("wonders.json.mont_st_michel attaches missing contextual modifier missing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn grant_promotion_and_movement_modifiers_compile_and_match_unit_class_tags() {
+    let rules = Rules::shipped();
+    // GRANT_PROMOTION bundles compile into grant_promotion:<name> keys.
+    assert_eq!(
+        rules.modifiers["gdr_armor_upgrade"].effects
+            [&grant_promotion_effect_key("gdr_armor_upgrade")],
+        1.0
+    );
+    assert!(rules.modifiers["gdr_armor_upgrade"].promotions.is_empty());
+    assert_eq!(
+        rules.modifiers["gdr_armor_upgrade"].collection,
+        ModifierCollection::PlayerUnits
+    );
+    assert_eq!(
+        rules.modifiers["mont_st_michel_grant_martyr"].effects
+            [&grant_promotion_effect_key("martyr")],
+        1.0
+    );
+    // ADJUST_UNIT_IGNORE_TERRAIN_COST and ADJUST_UNIT_IGNORE_SHORES expand onto units & promotions.
+    assert_eq!(rules.promotions["alpine"].effects["hills_move_cost"], 1.0);
+    assert_eq!(rules.promotions["ranger"].effects["woods_move_cost"], 1.0);
+    assert_eq!(rules.promotions["amphibious"].effects["ignore_shores"], 1.0);
+    assert_eq!(rules.units["khevsureti"].effects["hills_move_cost"], 1.0);
+    assert_eq!(rules.units["oromo_cavalry"].effects["hills_move_cost"], 1.0);
+    assert_eq!(
+        rules.units["kongo_shield_bearer"].effects["woods_move_cost"],
+        1.0
+    );
+    assert_eq!(
+        rules.units["helicopter"].effects["ignore_terrain_cost"],
+        1.0
+    );
+    assert_eq!(rules.units["redcoat"].effects["ignore_shores"], 1.0);
+    // Class-level unit tags match Norway (Knarr), Phoenicia (Settler), and Indonesia (Religious).
+    let knarr = &rules.modifiers["knarr_ignore_embark_disembark_cost"].requirements;
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_class: Some("military"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("settler"),
+        unit_class: Some("civilian"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("battering_ram"),
+        unit_class: Some("support"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(!knarr.matches(&ModifierContext {
+        unit_kind: Some("spy"),
+        unit_class: Some("espionage"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    let gitarja = &rules.modifiers["gitarja_religious_no_embark_disembark_cost"].requirements;
+    assert!(gitarja.matches(&ModifierContext {
+        unit_kind: Some("missionary"),
+        unit_class: Some("religious"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(!gitarja.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_class: Some("military"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
 }
 
 #[test]
@@ -1476,9 +1604,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and one legacy card.
+    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 130);
+    assert_eq!(rules.policies.len(), 138);
     assert_eq!(
         rules
             .policies
@@ -1486,7 +1614,17 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             .filter(|(_, spec)| spec.civic.is_none() && !spec.dark_age)
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>(),
-        ["gov_classical_republic"]
+        [
+            "gov_autocracy",
+            "gov_classical_republic",
+            "gov_communism",
+            "gov_democracy",
+            "gov_fascism",
+            "gov_merchant_republic",
+            "gov_monarchy",
+            "gov_oligarchy",
+            "gov_theocracy",
+        ]
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
@@ -1640,8 +1778,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             "{id} has invalid slot {}",
             spec.slot
         );
+        // A card a government leaves behind acts through `legacy_effects`.
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.legacy_effects.is_some(),
             "policy {id} has no runtime effect"
         );
         for replaced in &spec.replaces {

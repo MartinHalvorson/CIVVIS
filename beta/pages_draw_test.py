@@ -182,7 +182,8 @@ def opened(dev: Devtools, address: str, width: int, phone: bool = False) -> None
     deadline = time.time() + 30
     while time.time() < deadline:
         with contextlib.suppress(Exception):  # the page may be between two documents
-            if dev.evaluate(f"location.href === {json.dumps(address)} && document.readyState === 'complete'"):
+            # Unreviewed Gen AI Charts draws its lower sections after it loads.
+            if dev.evaluate(f"location.href === {json.dumps(address)} && document.readyState === 'complete' && !document.querySelector('html.drawing')"):
                 break
         time.sleep(0.01)
 
@@ -199,11 +200,17 @@ class OneChrome(unittest.TestCase):
     def test_a_page_finds_nothing_another_one_left(self):
         address = self.written("<script>window.found = localStorage.getItem('kept'); localStorage.setItem('kept', 'mine');</script>")
         first, second = browser(self), browser(self)
-        for dev in (first, second):
-            opened(dev, address, 700)
-            self.assertIsNone(dev.evaluate("window.found"))
-        opened(second, address + "?again", 320)
-        self.assertEqual(second.evaluate("window.found"), "mine")
+        opened(first, address, 700)
+        self.assertIsNone(first.evaluate("window.found"))
+        # What a page keeps reaches the next one when Chrome has written it
+        # down, which a busy runner did after the next one had looked (#9252).
+        # Not until it is there to be found does the other page's answer count.
+        deadline = time.time() + 10
+        while first.evaluate("window.found") != "mine" and time.time() < deadline:
+            opened(first, f"{address}?{time.time()}", 700)
+        self.assertEqual(first.evaluate("window.found"), "mine", "nothing is kept at all")
+        opened(second, address, 320)
+        self.assertIsNone(second.evaluate("window.found"))
         self.assertEqual([dev.evaluate("innerWidth") for dev in (first, second)], [700, 320])
 
     def test_a_page_is_closed_with_its_test_and_the_chrome_is_not(self):

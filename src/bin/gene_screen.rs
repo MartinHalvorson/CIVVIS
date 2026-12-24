@@ -77,7 +77,7 @@
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
-//!               [--rival-apostle-attacks HEALTHY:HURT]
+//!               [--rival-apostle-attacks HEALTHY:HURT] [--rival-luxury-sales PCT]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -1286,9 +1286,10 @@ fn rival_seat_on(
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
-    // religions 17 and 29 turns behind the live field. See
+    // religions 17 and 29 turns behind the live field. Each chair enters at
+    // its own turn of the live field's spread. See
     // `AdvancedAi::set_rival_races_for_the_prophet`.
-    ai.set_rival_races_for_the_prophet();
+    ai.set_rival_races_for_the_prophet(seed, offset);
     // ...and plans on the game's drawn future tree, as the Firaxis AI does,
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.
@@ -1694,6 +1695,16 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// ⭐ The kinds of luxury the empire has, how many of them a running deal
+    /// brings in, and its cities' Amenities over what they need, summed. The
+    /// live reads are `luxury_counts` and the cities' `amenities` less
+    /// `amenities_needed`. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    luxuries: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    luxuries_bought: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    amenity_balance: Option<i64>,
 }
 
 impl TraceSample {
@@ -1787,6 +1798,9 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            luxuries: Some(g.empire_luxuries(pid)),
+            luxuries_bought: Some(g.bought_luxuries(pid)),
+            amenity_balance: Some(g.amenity_balance(pid)),
         }
     }
 }
@@ -2820,6 +2834,11 @@ struct Header {
     /// before a space project, or 0 for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_space_floor: u32,
+    /// ⭐ `--rival-luxury-sales` (2026-12-24): how often a rival chair sold
+    /// the measured seat a luxury it asked for, in percent. `None` is the open
+    /// market every earlier file played, and 0 is no sale at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_luxury_sales: Option<u32>,
     /// ⭐ `--rival-war-pace` (2026-11-04): the odds multiplier, in percent, on
     /// the rival chairs' live-fitted declaration hazard, or 0 for no knob,
     /// which every earlier file played. See [`rival_war_pace`].
@@ -3305,6 +3324,9 @@ struct Profile {
     /// ⭐ `--rival-space-floor`: the techs a rival chair needs before a space
     /// project (`GameOptions::ai_space_tech_floor`).
     rival_space_floor: Option<u32>,
+    /// ⭐ `--rival-luxury-sales`: how often a rival chair sells the measured
+    /// seat a luxury (`GameOptions::ai_luxury_sale_pct`).
+    rival_luxury_sales: Option<u32>,
     /// ⭐ `--rival-war-pace`: the rival chairs' declaration odds on the
     /// measured seats, in percent of the live-fitted hazard
     /// ([`rival_war_pace`]). `None` is no knob.
@@ -3714,8 +3736,16 @@ fn play_game_with_target(
         ai_yield_rung,
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
-        ai_yield_curve: profile.rival_live_yields.then(Default::default),
+        ai_yield_curve: profile.rival_live_yields.then(|| {
+            // Every rival mod so far is a form of RHAI v5.
+            if profile.rival_mod.is_some() {
+                civvis::game::RivalYieldCurve::of_rhai()
+            } else {
+                Default::default()
+            }
+        }),
         ai_space_tech_floor: profile.rival_space_floor,
+        ai_luxury_sale_pct: profile.rival_luxury_sales,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
         ai_contests_diplomacy: profile.rival_contests_diplomacy,
@@ -4299,7 +4329,7 @@ fn row_for_seat(
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     let scores: BTreeMap<usize, i64> = majors.iter().map(|&pid| (pid, game.score(pid))).collect();
@@ -4371,14 +4401,14 @@ fn row_for_seat(
         religions_founded: game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.religion.is_some())
+            .filter(|p| p.is_major() && p.religion.is_some())
             .count(),
         rival_majority_bloc: {
             let mut blocs: BTreeMap<&str, usize> = BTreeMap::new();
             for other in game
                 .players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
             {
                 if let Some(faith) = game.majority_religion_of(other.id) {
                     *blocs.entry(faith).or_insert(0) += 1;
@@ -4389,12 +4419,12 @@ fn row_for_seat(
         rivals_alive: game
             .players
             .iter()
-            .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != seat && p.alive && p.is_major())
             .count(),
         rivals_on_our_faith: religion.as_deref().map_or(0, |ours| {
             game.players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
                 .filter(|p| game.majority_religion_of(p.id) == Some(ours))
                 .count()
         }),
@@ -7191,6 +7221,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_late_science != found.rival_late_science
                                 || first.rival_live_yields != found.rival_live_yields
                                 || first.rival_space_floor != found.rival_space_floor
+                                || first.rival_luxury_sales != found.rival_luxury_sales
                                 || first.rival_war_pace != found.rival_war_pace
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
@@ -8276,6 +8307,11 @@ fn calibration_read(header: &Header) -> String {
         line.push_str(&format!(
             ", space projects from {} techs",
             header.rival_space_floor
+        ));
+    }
+    if let Some(share) = header.rival_luxury_sales {
+        line.push_str(&format!(
+            ", a luxury sold to a short seat {share}% of the time"
         ));
     }
     if !header.seat_civ.is_empty() {
@@ -9425,16 +9461,21 @@ fn main() {
     let rival_space_floor = present(&args, "--rival-space-floor")
         .then(|| number(&args, "--rival-space-floor", 0).clamp(0, 200) as u32)
         .filter(|floor| *floor > 0);
+    // ⭐ `--rival-luxury-sales PCT`: the measured seat gets luxuries as the
+    // live one does (`GameOptions::ai_luxury_sale_pct`).
+    let rival_luxury_sales = present(&args, "--rival-luxury-sales")
+        .then(|| number(&args, "--rival-luxury-sales", 100).clamp(0, 100) as u32);
     if (rival_victory_pace.is_some()
         || rival_late_science.is_some()
         || rival_space_floor.is_some()
+        || rival_luxury_sales.is_some()
         || rival_live_yields)
         && (!(faithful || oldguard) || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
     {
         eprintln!(
-            "--rival-victory-pace, --rival-late-science, --rival-space-floor and \
-             --rival-live-yields act on the handicapped rival chairs, \
-             so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+            "--rival-victory-pace, --rival-late-science, --rival-space-floor, \
+             --rival-luxury-sales and --rival-live-yields act on the handicapped \
+             rival chairs, so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
         );
         std::process::exit(2);
     }
@@ -10052,6 +10093,7 @@ fn main() {
         rival_late_science: rival_late_science.unwrap_or(0),
         rival_live_yields,
         rival_space_floor: rival_space_floor.unwrap_or(0),
+        rival_luxury_sales,
         rival_war_pace: rival_war_pace.unwrap_or(0),
         rival_walls: rival_walls.unwrap_or(0),
         rival_host_tactics,
@@ -10144,6 +10186,7 @@ fn main() {
         rival_late_science,
         rival_live_yields,
         rival_space_floor,
+        rival_luxury_sales,
         rival_war_pace,
         rival_walls,
         rival_host_tactics,
@@ -10490,6 +10533,7 @@ mod tests {
             rival_late_science: 0,
             rival_live_yields: false,
             rival_space_floor: 0,
+            rival_luxury_sales: None,
             rival_war_pace: 0,
             rival_walls: 0,
             rival_host_tactics: false,
@@ -12936,6 +12980,9 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            luxuries: Some(4),
+            luxuries_bought: Some(1),
+            amenity_balance: Some(-2),
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
@@ -13038,6 +13085,9 @@ mod tests {
         assert!(rivals_line(&late).contains("the live AI's yields a citizen"));
         late.rival_space_floor = 58;
         assert!(rivals_line(&late).contains("space projects from 58 techs"));
+        assert!(!rivals_line(&late).contains("luxury"));
+        late.rival_luxury_sales = Some(0);
+        assert!(rivals_line(&late).contains("a luxury sold to a short seat 0% of the time"));
     }
 
     /// The faithful header names its one kind in the banner and the report.
@@ -14549,7 +14599,7 @@ mod tests {
         let majors: Vec<usize> = world
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect();
         let mut steps: BTreeMap<String, [u32; 2]> = BTreeMap::new();

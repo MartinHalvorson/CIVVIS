@@ -2758,7 +2758,7 @@ fn a_unit_stays_on_the_menu_until_its_upgrade_can_be_paid_for() {
 fn a_promotion_the_host_refused_is_never_asked_for_again() {
     let (mut game, center, _ring) = controlled_game(31_435);
     let warrior = game.spawn_unit("warrior", 0, center);
-    game.award_xp(warrior, 20.0);
+    game.gain_xp(warrior, 20);
     let offers = game.available_promotions(warrior);
     assert!(
         offers.len() >= 2,
@@ -2815,7 +2815,7 @@ fn hybrid_units_offer_both_attacks_and_can_capture_cities() {
     game.players[0].civics.insert(crate::name!("nationalism"));
     let second_robot = game.spawn_unit("giant_death_robot", 0, ring[1]);
     assert_eq!(game.can_combine_units(0, robot, second_robot), None);
-    game.award_xp(robot, 20.0);
+    game.gain_xp(robot, 20);
     assert_eq!(game.units[&robot].xp, 0);
     assert!(game.available_promotions(robot).is_empty());
     let legal = game.legal_actions(0);
@@ -3613,19 +3613,21 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         },
     )
     .unwrap();
+    // 20 / 25 + 2 rounds up to 3, and Nubia's half more makes 4.5.
     assert_eq!(g.units[&archer].xp, 5);
-    assert_eq!(g.units[&defender].xp, 2);
-    assert_eq!(g.modified_xp(defender, 2.49), 2);
+    // 25 / 20 + 1 rounds up to 3.
+    assert_eq!(g.units[&defender].xp, 3);
+    assert_eq!(g.modified_xp(defender, 2.0), 2);
     assert_eq!(
-        g.modified_xp(defender, 2.50),
+        g.modified_xp(defender, 2.01),
         3,
-        "half an XP rounds upward, while smaller fractions do not"
+        "any fraction of an XP rounds upward"
     );
 
     g.players[0].government = Some("oligarchy".to_string());
     assert_eq!(
         g.modified_xp(archer, 3.0),
-        5,
+        6,
         "Nubia's 50% and Oligarchy's 20% XP modifiers stack"
     );
 
@@ -4484,6 +4486,26 @@ fn embarkation_and_ocean_access_unlock_in_distinct_stages() {
     assert_eq!(g.route_step(galley, ocean, 0), Some(ocean));
 }
 
+/// Mathematics speeds up ships, and embarked units have their own three
+/// technologies. Every count is what live embarked units showed.
+#[test]
+fn an_embarked_unit_gains_movement_from_its_own_technologies() {
+    let (mut game, land, ring) = controlled_game(3_202);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    let warrior = game.spawn_unit("warrior", 0, land);
+    game.relocate(warrior, ring[0]);
+    for (tech, moves) in [
+        ("shipbuilding", 2.0),
+        ("mathematics", 2.0),
+        ("square_rigging", 3.0),
+        ("steam_power", 5.0),
+        ("combustion", 6.0),
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+        assert_eq!(game.unit_max_moves(warrior), moves, "after {tech}");
+    }
+}
+
 #[test]
 fn norway_and_maori_use_their_stock_early_ocean_rules() {
     let (mut g, land, ring) = controlled_game(3_201);
@@ -4677,6 +4699,46 @@ fn enforced_or_expired_borders_expel_only_units_that_need_access() {
     );
 }
 
+/// The nearest plot takes the unit, whoever owns it. Ours used to go home first,
+/// eleven tiles in one self-play game.
+#[test]
+fn a_closing_border_moves_a_unit_to_the_nearest_plot_not_home() {
+    let (mut game, foreign, ring) = controlled_game(3_207);
+    game.at_war.clear();
+    let far_from = |game: &Game, others: &[Pos]| {
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .find(|position| others.iter().all(|other| game.wdist(*other, *position) > 4))
+            .unwrap()
+    };
+    let theirs = far_from(&game, &[foreign]);
+    let ours = far_from(&game, &[foreign, theirs]);
+    let city = game.found_city_for(1, theirs, None);
+    let home = game.found_city_for(0, ours, None);
+    game.map.tiles.get_mut(&foreign).unwrap().owner_city = Some(city);
+    game.players[1].civics.insert(crate::name!("early_empire"));
+
+    let mut neutral = game.clone();
+    let warrior = neutral.spawn_unit("warrior", 0, foreign);
+    neutral.begin_turn(0);
+    let landed = neutral.units[&warrior].pos;
+    assert_eq!(neutral.wdist(foreign, landed), 1);
+    assert_eq!(neutral.territory_owner_at(landed), None);
+
+    for (index, position) in ring.iter().enumerate() {
+        let owner = if index == 3 { home } else { city };
+        game.map.tiles.get_mut(position).unwrap().owner_city = Some(owner);
+    }
+    let warrior = game.spawn_unit("warrior", 0, foreign);
+    game.begin_turn(0);
+    assert_eq!(
+        game.units[&warrior].pos, ring[3],
+        "home, when it is nearest"
+    );
+}
+
 #[test]
 fn known_target_routes_reuse_the_planned_path_after_each_step() {
     let (mut g, start, _) = controlled_game(3_206);
@@ -4824,8 +4886,8 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
     }
     assert_eq!(
         g.unit_base_max_moves(warrior),
-        7.0,
-        "embarked speed is 2 plus the stock sea and embarked technology bonuses"
+        6.0,
+        "embarked speed is 2 plus the embarked technology bonuses, without Mathematics"
     );
     g.units.get_mut(&warrior).unwrap().moves_left = 7.0;
     assert_eq!(g.unit_step_cost(warrior, coast, land), 3.0);
@@ -4845,7 +4907,7 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
 }
 
 #[test]
-fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
+fn harbors_and_city_centers_remove_the_shore_penalty_and_a_city_opens_its_cliffs() {
     let (mut g, land, ring) = controlled_game(3202);
     let coast = ring[0];
     g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
@@ -4858,33 +4920,44 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
         "an ordinary cliff blocks embarkation"
     );
     g.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
-    // A working Harbor opens its cliff edge on entry, and removes the
-    // disembarkation surcharge when leaving the Harbor onto land (embarking
-    // from open land into a water Harbor still pays the +2 embark surcharge).
+    // A working Harbor removes the disembarkation surcharge when leaving it onto
+    // land (embarking from open land into it still pays the +2). It opens no cliff.
     assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
     assert!(
-        g.can_move(warrior, coast),
-        "a working Harbor opens its cliff edge"
+        !g.can_move(warrior, coast),
+        "a Harbor at the foot of a cliff does not open it"
     );
+    g.map.set_cliff_edge(land, coast, false);
+    assert!(g.can_move(warrior, coast), "without the cliff it is open");
     let disembarking = g.spawn_unit("warrior", 0, coast);
     assert_eq!(g.unit_step_cost(disembarking, coast, land), 1.0);
     g.map.tiles.get_mut(&coast).unwrap().pillaged = true;
-    assert_eq!(g.unit_step_cost(disembarking, coast, land), 3.0);
-    assert!(
-        !g.can_move(warrior, coast),
-        "a pillaged Harbor loses both benefits"
+    assert_eq!(
+        g.unit_step_cost(disembarking, coast, land),
+        3.0,
+        "a pillaged Harbor loses the benefit"
     );
     g.remove_unit(disembarking);
 
-    g.map.set_cliff_edge(land, coast, false);
     g.map.tiles.get_mut(&coast).unwrap().district = None;
     g.map.tiles.get_mut(&coast).unwrap().pillaged = false;
+    g.map.set_cliff_edge(land, coast, true);
+    assert!(!g.can_move(warrior, coast), "the cliff is back");
     let city = g.found_city_for(0, land, None);
     assert_eq!(g.city_at(land), Some(city));
     assert_eq!(
         g.unit_step_cost(warrior, land, coast),
         1.0,
         "a coastal City Center also removes the transition surcharge"
+    );
+    assert!(
+        g.can_move(warrior, coast),
+        "a City Center opens the cliffs it stands on"
+    );
+    let galley = g.spawn_unit("galley", 0, land);
+    assert!(
+        g.can_move(galley, coast),
+        "and a ship built there can leave it"
     );
 }
 
@@ -5219,6 +5292,17 @@ fn pillaging_pays_the_yield_and_amount_its_row_ships() {
         ("camp", "faith", 25.0),
         ("pasture", "faith", 25.0),
         ("plantation", "faith", 25.0),
+        // The nine leaders' and city-states' own that paid a guess until
+        // 2026-12-24: the audit did not compare the two columns.
+        ("chateau", "faith", 25.0),
+        ("chemamull", "faith", 25.0),
+        ("mahavihara", "faith", 25.0),
+        ("moai", "faith", 25.0),
+        ("open_air_museum", "faith", 25.0),
+        ("polder", "faith", 25.0),
+        ("golf_course", "heal", 50.0),
+        ("hacienda", "heal", 50.0),
+        ("ice_hockey_rink", "heal", 50.0),
     ] {
         let spec = &rules.improvements[improvement];
         assert_eq!(spec.plunder_type.as_deref(), Some(kind), "{improvement}");
@@ -5233,6 +5317,19 @@ fn pillaging_pays_the_yield_and_amount_its_row_ships() {
             .or(Some("science")),
         Some("science")
     );
+}
+
+/// `Units.PrereqTech` is Construction and `StrategicResource` is empty; the
+/// Swordsman's Iron Working and Iron are the Swordsman's alone.
+#[test]
+fn the_toa_waits_for_construction_and_spends_no_iron() {
+    let rules = crate::rules::Rules::embedded();
+    let (toa, swordsman) = (&rules.units["toa"], &rules.units["swordsman"]);
+    assert_eq!(toa.tech.as_deref(), Some("construction"));
+    assert_eq!(toa.requires_resource, None);
+    assert_eq!(toa.resource_cost, 0.0);
+    assert_eq!(swordsman.tech.as_deref(), Some("iron_working"));
+    assert_eq!(swordsman.requires_resource.as_deref(), Some("iron"));
 }
 
 #[test]

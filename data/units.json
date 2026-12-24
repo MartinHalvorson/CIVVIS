@@ -537,9 +537,7 @@
     "charges": 1,
     "moves": 2,
     "strength": 38,
-    "tech": "iron_working",
-    "requires_resource": "iron",
-    "resource_cost": 10,
+    "tech": "construction",
     "unique_to": "Maori",
     "replaces": "swordsman",
     "promotion_class": "melee",
@@ -563,10 +561,12 @@
     "zone_of_control": true,
     "upgrade_to": "man_at_arms",
     "obsolete_tech": "replaceable_parts",
+    "modifiers": [
+      "nagao_forest_movement"
+    ],
     "effects": {
       "defend_ranged": 10,
-      "see_through_woods": 1,
-      "woods_move_cost": 1
+      "see_through_woods": 1
     }
   },
   "hoplite": {
@@ -801,9 +801,9 @@
     "zone_of_control": true,
     "upgrade_to": "cavalry",
     "obsolete_tech": "synthetic_materials",
-    "effects": {
-      "hills_move_cost": 1
-    }
+    "modifiers": [
+      "ethiopian_oromo_cavalry_ignore_hills_movement_penalty"
+    ]
   },
   "skirmisher": {
     "class": "military", "cost": 150, "maintenance": 2, "moves": 3, "strength": 20,
@@ -905,7 +905,8 @@
     "class": "military", "cost": 360, "maintenance": 5, "moves": 2, "strength": 70,
     "tech": "military_science", "requires_resource": "niter", "resource_cost": 10,
     "unique_to": "England", "replaces": "line_infantry", "promotion_class": "melee",
-    "zone_of_control": true, "upgrade_to": "infantry"
+    "zone_of_control": true, "upgrade_to": "infantry",
+    "modifiers": ["redcoat_disembark"]
   },
   "garde_imperiale": {
     "class": "military", "cost": 360, "maintenance": 5, "moves": 2, "strength": 70,
@@ -918,7 +919,7 @@
     "tech": "military_tactics", "requires_resource": "iron", "resource_cost": 10,
     "unique_to": "Georgia", "replaces": "man_at_arms", "promotion_class": "melee",
     "zone_of_control": true, "upgrade_to": "musketman", "obsolete_tech": "replaceable_parts",
-    "effects": {"hills_move_cost": 1}
+    "modifiers": ["khevsureti_ignore_hills"]
   },
   "u_boat": {
     "class": "military", "cost": 430, "maintenance": 6, "moves": 3, "strength": 65,
@@ -1151,7 +1152,8 @@
   "helicopter": {
     "class": "military", "cost": 600, "maintenance": 7, "moves": 4, "strength": 86,
     "sight": 3,
-    "ignores_terrain_movement_cost": true, "ignores_river_movement_cost": true,
+    "ignores_river_movement_cost": true,
+    "modifiers": ["mod_ignore_terrain_cost"],
     "tech": "synthetic_materials", "requires_resource": "aluminum", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "light_cavalry", "zone_of_control": true
   },

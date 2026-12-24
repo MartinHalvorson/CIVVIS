@@ -67,10 +67,13 @@ local function world(mode, multiplayer, hotseat)
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
     end
-    local gc = {IsAnyMultiplayer=constant(multiplayer), IsHotseat=constant(hotseat),
+    -- The gameplay context has the mode value. Only the UI has IsHotseat.
+    h.hotseat = hotseat
+    local gc = {IsAnyMultiplayer=constant(multiplayer),
         GetStartTurn=constant(1), GetGameSpeedType=constant(1)}
     function gc.GetValue(key)
         if key == "CIVVIS_LINEUP" then return h.mode end
+        if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
         if key == "GAME_HANDICAP" then return h.difficulty end
         return 0
@@ -154,6 +157,28 @@ assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
+-- Hot Seat starts with two people and four computers. A mode switch must
+-- never turn on decisions for a person, a Firaxis seat or a network game.
+local function checkHotSeat()
+    for _, mode in ipairs({"mixed", "split", "firaxis"}) do
+        for _, hotseat in ipairs({true, false}) do
+            local row = world(mode, true, hotseat)
+            row.players[1].IsHuman = constant(true)
+            for id = 0, 5 do
+                row:start(id)
+                local expected = hotseat and id >= 2 and (mode == "mixed" or (mode == "split" and id % 2 == 0))
+                assert(row:active(id, "WORKS") == expected)
+                assert((next(row.players[id].properties) ~= nil) == expected)
+            end
+        end
+    end
+    local unknown = world("mixed", true, false)
+    unknown.env.GameConfiguration.GetValue = function() return nil end
+    unknown:load()
+    unknown:start(1)
+    assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
+end
+checkHotSeat()
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -549,6 +574,8 @@ local function spaceMilestones()
     row.info.Projects.PROJECT_LAUNCH_EARTH_SATELLITE = {Index=8}
     row.info.Projects.PROJECT_LAUNCH_MARS_BASE = {Index=10}
     row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION = {Index=11}
+    local cards
+    row.env.ExposedMembers.CivvisRivalsCards = function(id, job) if id == 1 then cards = job end end
     row.info.Districts[4] = {DistrictType="DISTRICT_SPACEPORT"}
     row.p.districts = {{GetType=constant(4)}}
     row:addCity()
@@ -558,10 +585,12 @@ local function spaceMilestones()
         row.tech, row.project = i-1,i
         row:next()
         assert(row:active(1,"RESEARCH") and not row:active(1,"DENY_SPACE"))
+        assert(cards == "RESEARCH")
         assert(not row:active(1,"LASER") and not row:active(1,"LAUNCH"))
         row.tech = i
         row:next()
         assert(row:active(1,i==11 and "LASER" or "LAUNCH") and not row:active(1,"RESEARCH"))
+        assert(cards == (i==11 and "LASER" or "LAUNCH"))
     end
     row.p.stats.GetDiplomaticVictoryPoints=constant(18)
     row:addCity(202)
@@ -1290,6 +1319,7 @@ local function reportUI(row)
         PartialScreenHooks_CloseReportsList=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
+    ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
     assert(row.env.ExposedMembers.CivvisRivalsObserve)
     assert(controls.RivalsButton.parent)
@@ -1460,6 +1490,8 @@ local function handoff()
     local seat,reads=0,0
     row.env.Game.GetLocalPlayer=function() return seat end
     row.players[4].IsHuman=constant(true)
+    row:start(1)
+    assert(row:active(1,"WORKS"))
     row.players[0].met[1],row.players[4].met[3]=true,true
     for id=0,5 do
         row.players[id].GetProperty=function(p,key)
@@ -1476,6 +1508,7 @@ local function handoff()
         assert(ctx.hidden and controls.Report.hidden)
         row.open=true
         buttons.RivalsButton()
+        assert(controls.Connection.text=="Mixed AI Strategies   /   Connected")
         assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()

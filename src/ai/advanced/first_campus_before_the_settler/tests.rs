@@ -213,7 +213,7 @@ fn the_floor_trains_its_next_settler_elsewhere_and_leaves_the_campus() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
     // A fresh replan: nothing paid into the Campus yet.
     g.cities.get_mut(&cid).unwrap().production = 0.0;
-    assert!(AdvancedAi::early_settler_may_displace(&g, 0, cid));
+    assert!(AdvancedAi::queue_head_may_give_way(&g, 0, cid));
     assert!(ai.first_campus_holds_the_settler(&g, 0, cid, &plan));
     assert!(ai.science_campus_holds_repeat_settler(&g, 0, cid, &plan));
 

@@ -138,6 +138,14 @@ const RING_RADIUS: i32 = 6;
 /// the 127 of a full ring.
 const NEAR_RADIUS: i32 = 3;
 
+/// How far past [`RING_RADIUS`] a centre's rings are kept once it has been
+/// walked from. Loyalty is felt nine tiles out and a settler looks for land
+/// eleven and twelve away, from the same cities turn after turn.
+const KEPT_RADIUS: i32 = 12;
+
+/// The most centres whose rings are kept, about 1.4 KB each.
+const KEPT_CENTRES: usize = 4096;
+
 const SHORT_SIGHT_ARC_BYTES: usize = 16 * 1024 * 1024;
 
 /// Distinct samples of the original great-circle walk, including endpoints.
@@ -405,6 +413,10 @@ pub struct Sphere {
     distance_hits: Vec<AtomicU16>,
     /// Number of initialized rows, capped by [`DISTANCE_ROW_CACHE_BYTES`].
     distance_row_count: AtomicUsize,
+    /// The rings from past [`RING_RADIUS`] out to [`KEPT_RADIUS`] around each
+    /// centre a wide walk has started from, at most [`KEPT_CENTRES`] of them.
+    kept_rings: Vec<OnceLock<KeptRings>>,
+    kept_ring_count: AtomicUsize,
     /// Topology-only short rays, shared by cloned games. A large globe keeps
     /// the scalar reader if its complete logical cache exceeds the budget.
     short_sight_arcs: OnceLock<Option<ShortSightArcRows>>,
@@ -628,6 +640,14 @@ impl WideRingSearch {
         }
         std::mem::swap(&mut self.frontier, &mut self.next);
     }
+}
+
+/// Each ring past [`RING_RADIUS`] around one centre, in the order the
+/// breadth-first walk reaches its tiles.
+struct KeptRings {
+    cells: Box<[u32]>,
+    /// Where each ring ends in `cells`, the nearest ring first.
+    ends: [usize; (KEPT_RADIUS - RING_RADIUS) as usize],
 }
 
 const EMPTY: u32 = u32::MAX;
@@ -1199,6 +1219,18 @@ impl Sphere {
         for &(pos, distance) in &self.rings[from as usize] {
             visit(pos, Some(distance as i32));
         }
+        if radius <= KEPT_RADIUS {
+            if let Some(kept) = self.kept_rings(from) {
+                let mut start = 0;
+                for (step, &end) in (RING_RADIUS + 1..=radius).zip(&kept.ends) {
+                    for &cell in &kept.cells[start..end] {
+                        visit(self.pos[cell as usize], Some(step));
+                    }
+                    start = end;
+                }
+                return;
+            }
+        }
         self.with_wide_ring_search(from, |wide| {
             for step in (RING_RADIUS + 1)..=radius {
                 if wide.frontier.is_empty() {
@@ -1278,7 +1310,7 @@ impl Sphere {
         }
         let observe = |index: u32| {
             self.distance_hits[index as usize]
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |hits| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |hits| {
                     (hits != u16::MAX).then_some(hits.saturating_add(1))
                 })
                 .unwrap_or(u16::MAX)
@@ -1306,7 +1338,7 @@ impl Sphere {
         }
         let reserved =
             self.distance_row_count
-                .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
+                .try_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
                     (count < self.distance_row_capacity()).then_some(count + 1)
                 });
         if reserved.is_err() {
@@ -1496,6 +1528,34 @@ impl Sphere {
                 f(&mut wide)
             }
         })
+    }
+
+    /// The rings kept for `from`, walked now if this is the first time they
+    /// are asked for. `None` once [`KEPT_CENTRES`] others are held.
+    fn kept_rings(&self, from: u32) -> Option<&KeptRings> {
+        let slot = &self.kept_rings[from as usize];
+        if let Some(kept) = slot.get() {
+            return Some(kept);
+        }
+        self.kept_ring_count
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < KEPT_CENTRES).then_some(count + 1)
+            })
+            .ok()?;
+        Some(slot.get_or_init(|| {
+            self.with_wide_ring_search(from, |wide| {
+                let mut cells = Vec::with_capacity(342);
+                let ends = std::array::from_fn(|_| {
+                    wide.advance(self);
+                    cells.extend_from_slice(&wide.frontier);
+                    cells.len()
+                });
+                KeptRings {
+                    cells: cells.into_boxed_slice(),
+                    ends,
+                }
+            })
+        }))
     }
 
     fn wide_ring_search(&self, from: u32) -> WideRingSearch {
@@ -1981,6 +2041,8 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         distance_rows: (0..pos.len()).map(|_| OnceLock::new()).collect(),
         distance_hits: (0..pos.len()).map(|_| AtomicU16::new(0)).collect(),
         distance_row_count: AtomicUsize::new(0),
+        kept_rings: (0..pos.len()).map(|_| OnceLock::new()).collect(),
+        kept_ring_count: AtomicUsize::new(0),
         short_sight_arcs: OnceLock::new(),
         pos,
         around,
@@ -2299,6 +2361,35 @@ mod tests {
                 globe.for_each_disk(center, radius, |pos| plain.push(pos));
                 assert_eq!(walked, plain, "{center:?} radius {radius}");
             }
+        }
+    }
+
+    /// A walk is the same tile for tile whether its rings are kept, are being
+    /// kept, or found no room, and wherever it stops: at a corner of five
+    /// neighbours, past what is kept, or round the far side of a small globe.
+    #[test]
+    fn a_kept_ring_is_walked_in_the_order_it_was_found() {
+        for frequency in [2, 7] {
+            let (kept, full) = (build(frequency), build(frequency));
+            full.kept_ring_count.store(KEPT_CENTRES, Ordering::Relaxed);
+            let walk = |globe: &Sphere, center, radius| {
+                let mut tiles = Vec::new();
+                globe.for_each_disk_with_distance(center, radius, |pos, distance| {
+                    tiles.push((pos, distance));
+                });
+                tiles
+            };
+            for center in kept.positions().step_by(13) {
+                for radius in [KEPT_RADIUS + 1, 9, RING_RADIUS + 1, KEPT_RADIUS, 9] {
+                    assert_eq!(
+                        walk(&kept, center, radius),
+                        walk(&full, center, radius),
+                        "{center:?} radius {radius} on frequency {frequency}"
+                    );
+                }
+            }
+            assert!(kept.kept_ring_count.load(Ordering::Relaxed) > 0);
+            assert!(full.kept_rings.iter().all(|slot| slot.get().is_none()));
         }
     }
 

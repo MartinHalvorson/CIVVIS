@@ -20,6 +20,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import continuous_batch_scheduler as scheduler
+import self_play_hold
 
 # Fixtures record segments started minutes to hours ago under made-up pids:
 # a CI runner may have booted since, and on any host a made-up pid may name a
@@ -1023,46 +1024,6 @@ class MachineSharing(unittest.TestCase):
         self.assertIsNone(log.line(state, report, now=299.0))
         self.assertIsNotNone(log.line(state, report, now=300.0))
 
-    def test_active_reserved_self_play_hold_validates_schema_ttl_pid_and_self_play_hour_interop(self):
-        import self_play_hour
-
-        with tempfile.TemporaryDirectory() as temporary:
-            hold = Path(temporary) / "reserved.json"
-            # Absent file fails open.
-            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1000.0))
-
-            # Acquire via self_play_hour.py -> detected as active by continuous_batch_scheduler.
-            self_play_hour.acquire_hold(
-                hold, ttl_seconds=600.0, host="mbp-m5-max-128",
-                minutes=60.0, pid=os.getpid(), now=1000.0,
-            )
-            found = scheduler.active_reserved_self_play_hold(hold, now=1200.0)
-            self.assertIsNotNone(found)
-            self.assertEqual(found["pid"], os.getpid())
-
-            # Expired TTL fails open immediately.
-            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1600.0))
-            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=2000.0))
-
-            # Dead holder PID fails open even before expiry.
-            self.assertIsNone(
-                scheduler.active_reserved_self_play_hold(hold, now=1200.0, alive=lambda _p: False))
-
-            # Released via self_play_hour.py -> immediately inactive.
-            self.assertTrue(self_play_hour.release_hold(hold, pid=os.getpid()))
-            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1200.0))
-
-            # Malformed JSON, wrong schema, bool/non-positive PID, NaN expiry all fail open.
-            for bad_text in (
-                "{not json",
-                json.dumps({"schema": "other/v1", "pid": os.getpid(), "expires_epoch": 9999.0}),
-                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": True, "expires_epoch": 9999.0}),
-                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": 0, "expires_epoch": 9999.0}),
-                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": os.getpid(), "expires_epoch": float("nan")}),
-            ):
-                hold.write_text(bad_text, encoding="utf-8")
-                self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1000.0))
-
     def test_governor_raises_ceiling_during_valid_reserved_hold_and_restores_on_expiry_or_clear(self):
         import threading
         import time
@@ -1093,7 +1054,7 @@ class MachineSharing(unittest.TestCase):
                 send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
                 load_ceiling=12.0, loadavg=lambda: (load["now"], 0.0, 0.0),
                 reserved_hold_file=hold, reserved_ceiling_percent=95.0,
-                reserved_hold_probe=lambda: scheduler.active_reserved_self_play_hold(
+                reserved_hold_probe=lambda: self_play_hold.active_hold(
                     hold, now=clock["now"], alive=lambda _p: pid_alive["ok"]),
             )
 
@@ -1116,7 +1077,7 @@ class MachineSharing(unittest.TestCase):
 
                 # 2. Valid reservation appears -> ceiling jumps to 95%, load cap lifts, workers run.
                 hold.write_text(json.dumps({
-                    "schema": scheduler.RESERVED_HOLD_SCHEMA,
+                    "schema": self_play_hold.HOLD_SCHEMA,
                     "pid": os.getpid(),
                     "expires_epoch": 2000.0,
                 }), encoding="utf-8")
@@ -1305,7 +1266,7 @@ class SourcePreparation(unittest.TestCase):
 
             with mock.patch.object(scheduler, "git_output", side_effect=git_output), \
                     mock.patch.object(scheduler, "run_checked", side_effect=run_checked), \
-                    mock.patch.object(scheduler, "sha256", return_value="b" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="b" * 64):
                 source = scheduler.ensure_source(root, scheduler.new_state(100, 1), root / "repo")
 
             self.assertEqual(source["commit"], commit)
@@ -1321,7 +1282,7 @@ class SourcePreparation(unittest.TestCase):
             commands.clear()
             with mock.patch.object(scheduler, "git_output", side_effect=git_output), \
                     mock.patch.object(scheduler, "run_checked", side_effect=run_checked), \
-                    mock.patch.object(scheduler, "sha256", return_value="b" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="b" * 64):
                 scheduler.ensure_source(root, scheduler.new_state(100, 1), root / "repo",
                                         build_jobs=9)
             self.assertIn(
@@ -2047,7 +2008,7 @@ class PublicationOverlap(unittest.TestCase):
                 raw = root / batch["rows"]
                 complete_rows(raw, seed_first=6_000, target_games=100, complete_games=2)
                 raw.write_bytes(raw.read_bytes() + b'{"kind":"game","seed":6002,"arm":0,"seat":0')
-                raw_hash = scheduler.sha256(raw)
+                raw_hash = scheduler.sha256_file(raw)
                 ident = batch["id"]
                 if resume_sealed:
                     scheduler.seal_deadline_cutoff(root, path, state, analyze=False)
@@ -2203,7 +2164,7 @@ class PrebuiltSource(unittest.TestCase):
         binary.write_bytes(b"prebuilt binary")
         record = {"schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
                   "commit": self.COMMIT, "worktree": str(worktree), "binary": str(binary),
-                  "binary_sha256": scheduler.sha256(binary), "build": "pgo", **changes}
+                  "binary_sha256": scheduler.sha256_file(binary), "build": "pgo", **changes}
         path = root / scheduler.PREBUILT_SOURCE_NAME
         scheduler.atomic_json(path, record)
         return path
@@ -4340,7 +4301,7 @@ class SerialSpeculativeBuild(unittest.TestCase):
             root = Path(temporary)
             repo, base = self.repo(root)
             with mock.patch.object(scheduler, "build_gene_screen", return_value="plain") as build, \
-                    mock.patch.object(scheduler, "sha256", return_value="e" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="e" * 64):
                 worktree = root / "state" / "sources" / base
                 worktree.parent.mkdir(parents=True)
                 git(repo, "worktree", "add", "-q", "--detach", str(worktree), base)
@@ -4480,7 +4441,7 @@ class SerialSpeculativeBuild(unittest.TestCase):
         scheduler.atomic_json(state_root / scheduler.PREBUILT_SOURCE_NAME, {
             "schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
             "commit": commit, "worktree": str(worktree), "binary": str(binary),
-            "binary_sha256": scheduler.sha256(binary), "build": "pgo"})
+            "binary_sha256": scheduler.sha256_file(binary), "build": "pgo"})
         return state_root, worktree
 
     def test_a_build_of_the_publication_head_is_adopted_for_a_main_that_built_the_same(self):
