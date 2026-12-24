@@ -937,6 +937,14 @@ fn autosearch_command(args: Vec<String>) {
 /// the standings — is the game, so two builds whose reports hash alike played
 /// the same game and wrote the same documents.
 fn site_bench_command(args: Vec<String>) {
+    if args.iter().any(|a| a == "--list-genes") {
+        for row in civvis::strategies::ROSTER {
+            if let Ok((name, on)) = civvis::strategies::genes_on(row.id) {
+                println!("{name}: {}", on.join(","));
+            }
+        }
+        return;
+    }
     let seed = arg(&args, "--seed", 7).max(1) as u64;
     let turns = arg(&args, "--turns", 100).max(1) as u32;
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -965,6 +973,15 @@ fn site_bench_command(args: Vec<String>) {
     };
     let started = Instant::now();
     let report = civvis::server::site_bench::run_with(seed, turns, options);
+    for (frame, cost) in civvis::ai::player::FRAME_COST.iter().enumerate() {
+        let [n, view, plan, act] =
+            [0, 1, 2, 3].map(|i| cost[i].load(std::sync::atomic::Ordering::Relaxed));
+        let ms = |ns: u64| ns as f64 / 1e6;
+        println!(
+            "[frame {frame}: {n} planned, view {:.0} ms, plan {:.0} ms, carry out {:.0} ms]",
+            ms(view), ms(plan), ms(act)
+        );
+    }
     println!("[{:.3}s]", started.elapsed().as_secs_f64());
     for band in &report.bands {
         let last = if band.last == u32::MAX {

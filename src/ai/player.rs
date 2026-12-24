@@ -19,6 +19,15 @@ pub const TRAINING_TARGETS: &str =
     "civvis,science,culture,religion,diplomatic,domination,score,production";
 /// Opening frame plus the live launcher's two default observation refreshes.
 pub const REPLAN_FRAMES: usize = 2;
+/// Measuring only, never committed: per frame of a turn, how many there were
+/// and the nanoseconds spent on [the view, the plan, carrying it out].
+pub static FRAME_COST: [[std::sync::atomic::AtomicU64; 4]; 3] =
+    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 4] }; 3];
+fn spent(frame: usize, part: usize, from: std::time::Instant) -> std::time::Instant {
+    let now = std::time::Instant::now();
+    FRAME_COST[frame][part].fetch_add((now - from).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+    now
+}
 
 /// How a production player's planning view answers for a city yield it has
 /// already derived in the same frame.
@@ -289,6 +298,8 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         if game.current != pid || game.winner.is_some() {
             return;
         }
+        FRAME_COST[frame][0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let clock = std::time::Instant::now();
         game.flush_deferred_visibility_if_pending();
         ai.policy_window.open(game, pid);
         let deck = game.players[pid].policies.clone();
@@ -299,6 +310,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
         let movement_memory = ai.observed_movement_memory();
+        let clock = spent(frame, 1, clock);
         let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
         // A volley with a target on the board is fired before the rest of the
         // turn is planned, while a frame is left to plan it in: the plan then
@@ -325,9 +337,11 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             ai.policy_window.note(game, pid, &deck);
             ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
             record_replan(game, pid);
+            spent(frame, 3, clock);
             continue;
         }
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
+        let clock = spent(frame, 2, clock);
         // Extract the small outputs needed from `view` and drop it before
         // mutating `game` (`adopt_notes`, `city_directives`, and
         // `execute_frame_recorded`). Keeping `view` alive across frame
@@ -417,6 +431,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
         ai.drop_unheld_posts_from_snapshot(&planned_posts, game);
+        spent(frame, 3, clock);
         if !changed {
             break;
         }

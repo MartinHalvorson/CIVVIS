@@ -350,6 +350,12 @@ impl PlayerStrategy {
                         .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
                     (gene.enable)(&mut ai);
                 }
+                // Measuring only, never committed: what does each gene cost?
+                for tag in std::env::var("CIVVIS_WITHOUT").unwrap_or_default().split(',') {
+                    if let Some(gene) = crate::ai::gene(tag) {
+                        (gene.disable)(&mut ai);
+                    }
+                }
                 Box::new(seated(ai))
             }
         }

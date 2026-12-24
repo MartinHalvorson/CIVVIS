@@ -401,11 +401,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     values,
                     text,
                     parts: Vec::new(),
-                    #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
-                    #[cfg(any(target_arch = "wasm32", test))]
                     places: Vec::new(),
-                    #[cfg(any(target_arch = "wasm32", test))]
                     added: None,
                 }))
             });
@@ -514,11 +511,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     values,
                     text,
                     parts: Vec::new(),
-                    #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
-                    #[cfg(any(target_arch = "wasm32", test))]
                     places,
-                    #[cfg(any(target_arch = "wasm32", test))]
                     added,
                 }))
             });
@@ -2547,21 +2541,16 @@ pub(crate) struct FrameTileMarks {
     values: Vec<Option<Value>>,
     /// The tiles to send already written out, for the page's own frame
     /// ([`with_whole_map_as_text`]). `values` holds none then.
-    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
     text: Option<TileText>,
     /// Other lists of that frame, by their key in the document, which holds
     /// nothing there ([`hand_over`]).
-    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
     parts: Vec<(&'static str, Vec<u8>)>,
-    #[cfg(any(target_arch = "wasm32", test))]
     held: Option<Vec<u64>>,
     /// Where each tile stands, for a seated view, whose list grows as it
     /// explores. Empty for a spectator, who has every tile from the start.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) places: Vec<Pos>,
     /// The tiles of this frame that the page's shorter list lacks, when it has
     /// all the others in the same order ([`tiles_added`]).
-    #[cfg(any(target_arch = "wasm32", test))]
     added: Option<Vec<usize>>,
 }
 
@@ -2590,7 +2579,6 @@ fn tiles_added(places: &[Pos], held: usize, now: &[Pos]) -> Option<Vec<usize>> {
 
 impl FrameTileMarks {
     /// See [`FrameTileMarks::added`].
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn take_added(&mut self) -> Option<Vec<usize>> {
         self.added.take()
     }
@@ -2602,20 +2590,17 @@ impl FrameTileMarks {
     }
 
     /// The tiles as text, when that is how they were built.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn take_text(&mut self) -> Option<TileText> {
         self.text.take()
     }
 
     /// The lists that came as text beside the tiles.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn take_parts(&mut self) -> Vec<(&'static str, Vec<u8>)> {
         std::mem::take(&mut self.parts)
     }
 
     /// Reclaim the `held` mark vector handed to [`with_whole_map_as_text`] so a
     /// single-viewer caller (`wasm.rs`) can compare it without cloning it twice.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn take_held(&mut self) -> Option<Vec<u64>> {
         self.held.take()
     }
@@ -2656,7 +2641,6 @@ impl TileText {
     }
 
     /// The key of the document's `map` it belongs under.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn key(&self) -> &'static str {
         if self.whole {
             "tiles"
@@ -2675,7 +2659,6 @@ impl TileText {
 /// Write `document` with what its route wrote out itself where placeholders
 /// stand: `tiles` in the `map`, each of `parts` under its own key.
 /// Everything else is written as `serde_json` writes it.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn write_document(
     out: &mut Vec<u8>,
     document: &Value,
@@ -2755,7 +2738,6 @@ pub(crate) fn with_frame_tiles<T>(
 
 /// [`with_frame_tiles`] for the page's own frame, whose caller writes the
 /// answer: its tiles and its other long lists come as text.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn with_whole_map_as_text<T>(
     held: Option<Vec<u64>>,
     places: Vec<Pos>,
@@ -2837,7 +2819,6 @@ fn tile_marks_asked() -> Option<TileRequest> {
     })
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod frame_text;
 mod listed;
 use listed::{Fields, Listed};
