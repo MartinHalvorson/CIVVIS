@@ -1665,6 +1665,63 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// Experiment only: where the measured seat's yields come from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    books: BTreeMap<String, f64>,
+}
+
+/// Experiment only: a seat's worked tiles, districts, specialists, buildings,
+/// Amenities and Housing at a mark, summed over its cities.
+fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
+    let mut books: BTreeMap<String, f64> = BTreeMap::new();
+    let first_city = |seat: usize| {
+        g.cities
+            .values()
+            .filter(|city| city.original_owner == seat)
+            .min_by_key(|city| city.id)
+            .map(|city| city.pos)
+    };
+    let Some(home) = first_city(pid) else {
+        return books;
+    };
+    let mut land = BTreeSet::from([home]);
+    let mut front = vec![home];
+    while let Some(at) = front.pop() {
+        for next in g.nbrs(at) {
+            if g.map
+                .get(next)
+                .is_some_and(|tile| !g.rules.is_water(tile))
+                && land.insert(next)
+            {
+                front.push(next);
+            }
+        }
+    }
+    books.insert("land".into(), land.len() as f64);
+    for seat in g
+        .players
+        .iter()
+        .filter(|seat| !seat.is_minor && !seat.is_barbarian && !seat.is_free_city)
+    {
+        let id = seat.id;
+        books.insert(format!("x{id}"), seat.explored.iter().count() as f64);
+        for uid in g.player_unit_ids(id) {
+            let kind = g.units[&uid].kind.as_str();
+            if matches!(kind, "scout" | "galley" | "caravel" | "quadrireme") {
+                *books.entry(format!("{kind}{id}")).or_default() += 1.0;
+            }
+        }
+        if id == pid {
+            continue;
+        }
+        if let Some(pos) = first_city(id) {
+            books.insert(format!("d{id}"), f64::from(g.wdist(home, pos)));
+            books.insert(format!("same{id}"), f64::from(u8::from(land.contains(&pos))));
+        }
+        let met = g.players[pid].met.contains(&id);
+        books.insert(format!("met{id}"), f64::from(u8::from(met)));
+    }
+    books
 }
 
 impl TraceSample {
@@ -1758,6 +1815,11 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            books: if g.is_handicap_exempt(pid) {
+                seat_books(g, pid)
+            } else {
+                BTreeMap::new()
+            },
         }
     }
 }
@@ -12788,6 +12850,7 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            books: BTreeMap::new(),
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
