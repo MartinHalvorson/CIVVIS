@@ -3316,6 +3316,7 @@ counts from live games are in `docs/FIDELITY.md`, under the names given here.
   for a free turn.
 
 The engine before this change measures **16,995 decisions /
-`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **MEASURED**. The legacy
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
