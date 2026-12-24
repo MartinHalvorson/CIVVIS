@@ -112,6 +112,7 @@ def files() -> dict[str, str]:
         MANIFEST: source(MANIFEST),
         "CivvisSetup.sql": source("CivvisSetup.sql"),
         "CivvisPriorities.sql": priorities.sql(),
+        "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + source("Observe.lua") + source("Cards.lua") + source("Cities.lua") + source("CivvisReport.lua"),
@@ -131,7 +132,7 @@ def files() -> dict[str, str]:
 #: setup values stay shared, so one lineup setting reaches both builds.
 _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
-                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities)"), "CivvisTrial"))
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 
 
 def trial_names(text: str) -> str:

@@ -38,6 +38,7 @@ local info = {
     Projects = rows("ProjectType", {{ProjectType = "PROJECT_ORBITAL_LASER", SpaceRace = true},
         {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false},
         {ProjectType = "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE", SpaceRace = false},
+        {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
@@ -51,7 +52,7 @@ local info = {
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}}),
-    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}}),
+    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}}),
     Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
     GreatPersonIndividuals = {},
     Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
@@ -111,6 +112,7 @@ local function city(id, spec)
         end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
+            GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
@@ -125,6 +127,9 @@ local function city(id, spec)
             end})}
 end
 
+info.Terrains.TERRAIN_COAST = info.Terrains.TERRAIN_COAST or {TerrainType = "TERRAIN_COAST", Index = 77}
+info.Yields.YIELD_GOLD = {Index = 14}
+info.Buildings.BUILDING_STATUE_LIBERTY.PrereqCivic = "CIVIC_CIVIL_ENGINEERING"
 -- The orders by city: a name, and for a district "NAME tile".
 local function direct(cities, options)
     options = options or {}
@@ -135,21 +140,32 @@ local function direct(cities, options)
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
     for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
-    local player = {GetID = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
+    local function major(id, points)
+        return {GetID = constant(id), GetTeam = constant(options.team == id and 1 or id),
+            GetStats = constant({GetDiplomaticVictoryPoints = constant(points or 0)}),
+            GetCities = constant({Members = function() return ipairs(options.liberty == id and {city(1, {built = {"BUILDING_STATUE_LIBERTY"}})} or {}) end})}
+    end
+    local player = {GetID = constant(1), GetTeam = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
         GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
         GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
-        GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end}),
-        GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end})}
+        GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end,
+            GetDiplomaticVictoryPoints = constant(options.own or 0)}),
+        GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end,
+            HasMet = function(_, id) return options.unmet ~= id end})}
     local speeds = options.speed == false and {} or {[-27] = {CostMultiplier = options.speed or 50}}
     local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds}, {__index = info}),
         GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
-        Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60),
+        Players = {[1] = player}, GlobalParameters = {DIPLOMATIC_VICTORY_POINTS_REQUIRED = 20},
+        Game = {GetCurrentGameTurn = constant(options.turn or 60), IsVictoryEnabled = function(name)
+                assert(name == "VICTORY_DIPLOMATIC")
+                return options.votes ~= false
+            end,
             GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         CityCommandResults = {FAILURE_REASONS = "reasons"},
-        PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
+        DirectionTypes = {NUM_DIRECTION_TYPES = 6}, PlayerManager = {GetAliveMajors = constant({major(0), major(1, 19), major(2, options.points)})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
         TerrainManager = options.low and {
             GetCoastalLowlandType = function(p) return options.low[p:GetIndex()] or -1 end,
@@ -157,6 +173,12 @@ local function direct(cities, options)
         Map = {GetPlot = function(x, y)
             assert(y == x + 1)
             return {GetIndex = constant(x / 10)}
+        end, GetAdjacentPlot = function(x, y, direction)
+            assert(y == x + 1 and direction >= 0 and direction < 6)
+            local side = (options.coast or {})[x / 10]
+            if not side or direction ~= 4 then return nil end
+            return {GetTerrainType = constant(side.land and 1 or info.Terrains.TERRAIN_COAST.Index), GetOwner = constant(side.owner or 1),
+                GetDistrictType = constant(side.district or -1), GetFeatureType = constant(side.feature or -1), GetResourceType = constant(side.resource or -1)}
         end, GetCityPlots = constant({GetPurchasedPlots = function(_, town)
             local own = {}
             for i, tile in ipairs(town.spec.land or {}) do own[i] = plot(tile) end
@@ -164,14 +186,18 @@ local function direct(cities, options)
         end}), GetPlotByIndex = function(index)
             if index > 100 then return plots[index] end
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
-                GetAdjacencyYield = function(_, owner, town, district, yield)
+                GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
-                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13}
+                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_HARBOR = 14}
                     return yield == (wanted[info.Districts[district].DistrictType] or 11) and tiles[index] or 99
                 end}
         end},
         CityManager = {
             GetOperationTargets = function(town, kind, params)
+                if params.building then
+                    assert(kind == "build" and info.Buildings[params.building].BuildingType == "BUILDING_STATUE_LIBERTY")
+                    return {plots = town.spec.shore}
+                end
                 assert(kind == "build" and params.district)
                 return town.spec.tiles and {plots = town.spec.tiles} or {}
             end,
@@ -184,9 +210,9 @@ local function direct(cities, options)
                     or info.Units[hash] and params.unit)
                 local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
                 if params.x then
-                    assert(params.district and params.y == params.x + 1)
+                    assert((params.district or params.building) and params.y == params.x + 1 and not town.spec.placed)
                     name = name .. " " .. params.x / 10
-                else assert(not params.district or town.spec.placed) end
+                else assert(not params.district and params.building ~= info.Buildings.BUILDING_STATUE_LIBERTY.Hash or town.spec.placed) end
                 orders[town:GetID()] = name
             end},
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
@@ -271,6 +297,84 @@ towns = direct({{can = {LIBRARY, TEMPLE}, pace = 20}, {can = {LIBRARY, TEMPLE}, 
 assert(towns[1] == TEMPLE and towns[2] == LIBRARY, "whatever the order of the cities")
 towns = direct({{can = {"DISTRICT_SPACEPORT", TEMPLE}, tiles = {1}, pace = 20}, {can = {LIBRARY}, pace = 10}}, {faith = FAITH, count = 5, job = "PORT"})
 assert(towns[1] == "DISTRICT_SPACEPORT 1", "not in the city that builds the Spaceport")
+
+-- A rival eight points from a diplomatic win: the project that scores in a World
+-- Congress competition comes before work that can wait, in half of the cities.
+local AID = "PROJECT_SEND_AID"
+gets({can = {LIBRARY, AID}}, {points = 12}, AID)
+gets({can = {LIBRARY, "PROJECT_TRAIN_ATHLETES"}}, {points = 12}, "PROJECT_TRAIN_ATHLETES")
+gets({now = WALLS, can = {LIBRARY, AID}}, {points = 12}, AID)
+gets({now = "BUILDING_GRANARY", can = {AID}}, {points = 12}, nil)
+gets({can = {LIBRARY, AID}}, {points = 11}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, unmet = 2}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, team = 2}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, votes = false}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, support = "GUARD"}, nil)
+gets({can = {LIBRARY, AID}}, {points = 12, job = "LASER"}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, count = 3, turn = 44}, LIBRARY)
+local function aid(pace, now) return {now = now, can = {LIBRARY, AID}, pace = pace} end
+local crews = direct({aid(10), aid(40), aid(20), aid(30), aid(5)}, {points = 12})
+assert(crews[2] == AID and crews[4] == AID, "the two most productive of five")
+assert(crews[1] == LIBRARY and crews[3] == LIBRARY and crews[5] == LIBRARY, "the others go on")
+crews = direct({aid(10, AID), aid(40), aid(20), aid(30), aid(5)}, {points = 12})
+assert(not crews[1] and crews[2] == AID and crews[4] == LIBRARY, "one that is at it counts, and stays")
+
+-- From eight points the Statue of Liberty is worth more to a rival than a school. One
+-- city builds it, the one that is done first, where the game offers a plot.
+local LIBERTY, HARBOR = "BUILDING_STATUE_LIBERTY", "DISTRICT_HARBOR"
+local KNOWS = {CIVIC_CIVIL_ENGINEERING = true}
+local function shore(pace, now, done) return {now = now, can = {LIBRARY, LIBERTY}, shore = {7}, pace = pace, done = {[LIBERTY] = done}} end
+local function race(more) more.points, more.knows = more.points or 8, more.knows or KNOWS return more end
+gets(shore(10), race({}), LIBERTY .. " 7")
+gets(shore(10, WALLS), race({}), LIBERTY .. " 7")
+gets(shore(10, "BUILDING_GRANARY"), race({}), nil)
+gets(shore(10), race({points = 7}), LIBRARY)
+gets(shore(10), race({own = 8}), LIBRARY)
+gets(shore(10), race({unmet = 2}), LIBRARY)
+gets(shore(10), race({votes = false}), LIBRARY)
+gets(shore(10), race({support = "GUARD"}), nil)
+gets(shore(10), race({knows = {CIVIC_FEUDALISM = true}}), LIBRARY)
+gets(shore(10), race({liberty = 2}), LIBRARY)
+gets(shore(10), race({liberty = 0}), LIBRARY)
+gets(shore(9), race({}), LIBRARY) -- 34 turns
+gets(shore(9, nil, 30), race({}), LIBERTY .. " 7") -- 30 turns, some of it was done before
+gets(shore(9), race({speed = 100}), LIBERTY .. " 7") -- on Standard speed it may take twice as long
+gets({can = {LIBRARY, LIBERTY}, shore = {}, pace = 12}, race({}), LIBRARY)
+crews = direct({shore(12), shore(30), shore(20)}, race({count = 5}))
+assert(crews[1] == LIBRARY and crews[2] == LIBERTY .. " 7" and crews[3] == LIBRARY, "one city, the fastest")
+crews = direct({shore(30), shore(12, LIBERTY)}, race({count = 5}))
+assert(crews[1] == LIBRARY and not crews[2], "one that is under way is enough")
+-- It stands beside a Harbor. Without one that comes first, next to open coast, and
+-- only where both are done in time: here 200 and 300 Production.
+local function bay(pace, now) return {now = now, can = {LIBRARY, HARBOR}, tiles = {1, 2, 3}, pace = pace} end
+local OPEN = {[2] = {}, [1] = {}}
+gets(bay(17), race({coast = OPEN}), HARBOR .. " 2")
+gets(bay(17, WALLS), race({coast = OPEN}), HARBOR .. " 2")
+gets(bay(16), race({coast = OPEN}), LIBRARY)
+gets(bay(17), race({points = 7, coast = OPEN}), LIBRARY)
+gets(bay(17), race({knows = {CIVIC_FEUDALISM = true}, coast = OPEN}), LIBRARY)
+gets(bay(17), race({liberty = 2, coast = OPEN}), LIBRARY)
+gets(bay(17), race({coast = {}}), LIBRARY)
+for _, side in ipairs({{land = true}, {owner = 2}, {district = 3}, {feature = 0}, {resource = 5}}) do
+    gets(bay(17), race({coast = {[1] = side, [2] = side, [3] = side}}), LIBRARY)
+end
+crews = direct({bay(40), shore(12), bay(18, HARBOR)}, race({count = 5, coast = OPEN}))
+assert(crews[1] == LIBRARY and crews[2] == LIBRARY and not crews[3], "a Harbor under way comes first")
+crews = direct({bay(40), shore(12), bay(60)}, race({count = 5, coast = OPEN}))
+assert(crews[1] == LIBRARY and crews[2] == LIBRARY and crews[3] == HARBOR .. " 2", "8 turns for both beat 25 for the Statue alone")
+-- What the game's own auction took a city off is taken up again, in its old place.
+local function again(town) town.placed, town.shore, town.tiles = true, nil, nil return town end
+gets(again(shore(10, WALLS, 40)), race({}), LIBERTY)
+gets(again(shore(9)), race({}), LIBRARY)
+crews = direct({shore(40), again(shore(10))}, race({count = 5}))
+assert(crews[1] == LIBRARY and crews[2] == LIBERTY, "never a second place for it")
+crews = direct({again(shore(10)), shore(40)}, race({count = 5}))
+assert(crews[1] == LIBERTY and crews[2] == LIBRARY, "whichever city comes first")
+gets(again(bay(17)), race({coast = OPEN}), HARBOR)
+crews = bay(14) crews.placed, crews.tiles, crews.done = true, nil, {[HARBOR] = 80}
+gets(crews, race({coast = OPEN}), HARBOR) -- 120 and 300 left
+crews = direct({bay(18), shore(12)}, race({count = 5, coast = OPEN}))
+assert(crews[1] == LIBRARY and crews[2] == LIBERTY .. " 7", "25 turns beat 28")
 
 -- With a ship in flight the stations that speed it up come before anything.
 local ORBITAL, GROUND = "PROJECT_ORBITAL_LASER", "PROJECT_TERRESTRIAL_LASER"

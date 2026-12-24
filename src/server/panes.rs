@@ -135,7 +135,7 @@ fn only_reads(method: &str, path: &str) -> bool {
 
 /// Whether a request is one a pane answers from its own session.
 pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
-    const WORLD: [(&str, &str); 21] = [
+    const WORLD: [(&str, &str); 22] = [
         ("GET", "/state"),
         ("GET", "/rules"),
         ("GET", "/pedia"),
@@ -145,6 +145,7 @@ pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
         ("POST", "/save"),
         ("POST", "/load"),
         ("POST", "/action"),
+        ("POST", "/travel"),
         ("POST", "/autoplay"),
         ("POST", "/debug"),
         ("POST", "/play-on"),
@@ -389,6 +390,7 @@ pub(super) fn answer(
             whole(out)
         }
         ("POST", "/action") => whole(crate::routes::action(session, parsed, Session::state).out),
+        ("POST", "/travel") => whole(crate::routes::travel(session, parsed, Session::state)),
         ("POST", "/autoplay") => whole(
             match crate::routes::autoplay(session, parsed, server_instance, Session::state) {
                 Ok(outcome) => outcome.out,
