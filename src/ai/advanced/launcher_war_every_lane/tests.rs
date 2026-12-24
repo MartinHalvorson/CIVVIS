@@ -172,29 +172,6 @@ fn only_the_leading_racer_is_the_counter() {
     );
 }
 
-/// 025738Z declared at 0.83x on a neighbour, raided no pad and lost half its
-/// Favor income: off Domination the counter needs 1.4x on a Diplomatic seat
-/// and 1.2x on another lane, though the launcher war's own edge is 0.8.
-#[test]
-fn off_domination_the_war_needs_the_lane_edge() {
-    let (mut g, mut ai) = fixture(VictoryTarget::Diplomacy);
-    ai.enable_launcher_war_serves_every_lane();
-    assert!(ai.launcher_lane_war(&g, 0, 1), "8 to 5: past 1.4x");
-    // Two more rival cavalry: 8 to 7, about 1.14x.
-    for at in [(32, 10), (32, 12)] {
-        g.spawn_test_unit("cavalry", 1, at);
-    }
-    let ratio = g.military_power(0) / ai.steady_rival_power(&g, 1).max(1.0);
-    assert!(ratio > 0.8 && ratio < 1.2, "{ratio}");
-    assert!(
-        ai.launcher_war_opens(&g, 0, 1),
-        "the launcher war's own edge passes"
-    );
-    assert!(!ai.launcher_lane_war(&g, 0, 1), "Diplomatic: short of 1.4x");
-    ai.retarget(VictoryTarget::Culture);
-    assert!(!ai.launcher_lane_war(&g, 0, 1), "Culture: short of 1.2x");
-}
-
 /// Operator 10-31: Science seats now play the lane. A Science seat keeps
 /// racing while it has landed as many projects as the racer; once the racer
 /// is ahead, the war is its counter.

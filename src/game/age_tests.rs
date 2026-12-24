@@ -201,6 +201,42 @@ fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
     );
 }
 
+/// Thresholds logged by live Online games (docs/FIDELITY.md, "What an age asks").
+#[test]
+fn an_online_game_asks_the_live_era_score() {
+    let ask = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Online, era, cities, dark, golden)
+    };
+    // Every one of 313 logged games opens at 8 and 19.
+    assert_eq!(ask(0, 1, 0, 0), (8, 19));
+    // civvis-20261223T080602Z, less the score each era opened with: Golden
+    // with three cities, then Dark with five, Golden with eight.
+    assert_eq!(ask(1, 3, 0, 1), (37 - 19, 48 - 19));
+    assert_eq!(ask(2, 5, 1, 1), (44 - 29, 55 - 29));
+    assert_eq!(ask(3, 8, 1, 2), (85 - 62, 96 - 62));
+    // The shipped bases stay for the speeds nobody has logged.
+    assert_eq!(
+        Game::age_thresholds(GameSpeed::Standard, 1, 3, 0, 1),
+        (22, 36)
+    );
+}
+
+#[test]
+fn a_new_game_opens_with_its_own_speeds_thresholds() {
+    for (speed, normal, golden) in [("online", 8, 19), ("standard", 12, 26)] {
+        let game = Game::new_with(super::GameOptions {
+            speed: speed.to_string(),
+            ..super::GameOptions::new(2, 30, 18, 517, 300, 0)
+        });
+        for player in game.players.iter().filter(|player| !player.is_minor) {
+            assert_eq!(
+                (player.normal_age_threshold, player.golden_age_threshold),
+                (normal, golden)
+            );
+        }
+    }
+}
+
 #[test]
 fn every_dedication_carries_both_halves_and_an_era_span() {
     let rules = crate::rules::Rules::embedded();
@@ -405,7 +441,7 @@ fn dark_age_policy_cards_are_offered_only_inside_a_dark_age() {
 }
 
 #[test]
-fn gathering_storm_retired_dark_age_cards_are_never_available() {
+fn dark_age_cards_the_engine_lacks_are_never_offered() {
     let mut game = two_player_game();
     game.world_era = 2;
     game.players[0].age = "dark".to_string();
@@ -414,11 +450,11 @@ fn gathering_storm_retired_dark_age_cards_are_never_available() {
     for card in ["twilight_valor", "letters_of_marque"] {
         assert!(
             !game.rules.policies.contains_key(card),
-            "{card} is deleted by Byzantium & Gaul's Gathering Storm removal data"
+            "{card} has no rule behind it yet"
         );
         assert!(
             !available.contains(&Name::new(card)),
-            "{card} must not be offered after its source row was removed"
+            "{card} must not be offered without one"
         );
     }
 }
@@ -431,8 +467,8 @@ fn every_dark_age_card_is_a_wildcard_with_a_cost() {
         .iter()
         .filter(|(_, spec)| spec.dark_age)
         .collect();
-    // The eleven Gathering Storm cards that remain after Byzantium & Gaul
-    // removes Twilight Valor and Letters of Marque.
+    // Thirteen ship. Twilight Valor and Letters of Marque are not modelled;
+    // only the Dramatic Ages mode deletes them.
     assert_eq!(dark.len(), 11);
     for (name, spec) in dark {
         assert_eq!(spec.slot, "wildcard", "{name} must take a Wildcard slot");
@@ -1192,7 +1228,7 @@ fn envoys_and_levies_pay_city_state_moments() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_free_city && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[0].met.insert(minor);

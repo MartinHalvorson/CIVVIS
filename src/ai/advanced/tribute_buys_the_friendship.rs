@@ -66,6 +66,9 @@
 //! Once the rival reads Friendly, the friendship genes ask as they already
 //! do. `Kind::OptIn`.
 //!
+//! With the host's own attitude rules in the frame (`StateSnapshot::attitude_rules`),
+//! `civvis_orders::friend_price` prices and aims the gift instead.
+//!
 //! ## Version two: `tribute-buys-the-friendship-2`
 //!
 //! Live Deity games of 2026-11-18 (83 that reached turn 60, version one armed

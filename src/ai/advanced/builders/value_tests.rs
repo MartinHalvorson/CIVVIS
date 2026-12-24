@@ -28,3 +28,93 @@ fn only_a_priced_appeal_effect_reads_the_site() {
         }
     }
 }
+
+#[test]
+fn a_plot_no_citizen_can_work_is_worth_only_what_pays_unworked() {
+    // Civilization VI: borders reach ring 5, citizens work out to ring 3.
+    // A Farm in the fourth ring is a wasted charge; a Plantation there
+    // still opens its luxury.
+    let mut game = Game::new_full(1, 30, 20, 61_404, 40, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    game.remove_unit(settler);
+    let center = game.cities[&city].pos;
+    let mut ring = |d: i32| {
+        let p = game
+            .map
+            .disk(center, d)
+            .into_iter()
+            .find(|&p| game.wdist(center, p) == d && game.map.tiles[&p].owner_city.is_none())
+            .unwrap();
+        let tile = game.map.tiles.get_mut(&p).unwrap();
+        tile.owner_city = Some(city);
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.improvement = None;
+        game.cities.get_mut(&city).unwrap().owned_tiles.push(p);
+        p
+    };
+    let near = ring(3);
+    let far = ring(4);
+    game.board_written();
+    let ai = AdvancedAi::new();
+    let farm = |g: &Game, p| {
+        ai.improvement_value_with_appeal(g, 0, p, "farm", GrandStrategy::Science, &OnceCell::new())
+    };
+    assert!(farm(&game, near) > 0.0);
+    assert_eq!(farm(&game, far), 0.0);
+    // The luxury still counts beyond the worked rings.
+    game.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("citrus"));
+    game.board_written();
+    let plantation = ai.improvement_value_with_appeal(
+        &game,
+        0,
+        far,
+        "plantation",
+        GrandStrategy::Science,
+        &OnceCell::new(),
+    );
+    assert!(plantation >= 14.0, "{plantation}");
+}
+
+/// A Terrace Farm prints 1 Food, less than a Mine's Production is worth. The
+/// Builder has to see the Mountains to choose it.
+#[test]
+fn mountains_make_the_incas_terrace_farm_the_best_job() {
+    let mut g = Game::new_full(1, 40, 24, 86_951, 200, 0, false);
+    for unit in g.player_unit_ids(0) {
+        g.remove_unit(unit);
+    }
+    let plots: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in plots {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    g.players[0].civ = "Inca".to_string();
+    g.players[0].techs.insert(crate::name!("mining"));
+    let home = (8, 12);
+    g.found_city_for(0, home, None);
+    let site = g.nbrs(home)[0];
+    g.map.tiles.get_mut(&site).unwrap().hills = true;
+    let ai = AdvancedAi::new();
+    let best = |g: &Game| {
+        ai.worthwhile_improvements(g, 0, site, GrandStrategy::Science)
+            .first()
+            .copied()
+    };
+    assert_eq!(best(&g), Some(crate::name!("mine")));
+    let slopes: Vec<Pos> = g.nbrs(site).into_iter().filter(|&p| p != home).collect();
+    for pos in &slopes[..2] {
+        g.map.tiles.get_mut(pos).unwrap().terrain = crate::name!("mountain");
+    }
+    assert_eq!(best(&g), Some(crate::name!("terrace_farm")));
+    // The frozen anchor keeps the printed price.
+    let anchor = AdvancedAi::legacy().worthwhile_improvements(&g, 0, site, GrandStrategy::Science);
+    assert_eq!(anchor.first(), Some(&crate::name!("mine")));
+}

@@ -3,7 +3,7 @@
 //!
 //! The ledger is an **observer at the turn boundary**. At the end of every
 //! acting turn it reads the target maps the controller already keeps —
-//! `settler_targets`, `builder_targets`, the war plan's objective city —
+//! `settler_targets`, `builder_targets`, the Conquest plan's target city —
 //! compares them with what it saw the turn before, and classifies what became
 //! of each decision: completed, retargeted, dropped, lost with its owner, or
 //! still open — and for an open one, whether the owner acted on it this turn
@@ -22,6 +22,8 @@
 //! what this counts.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use crate::game::{Action, Game};
 use crate::name::Name;
@@ -29,7 +31,7 @@ use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
 
-use super::{civilian_safety, AdvancedAi, GrandStrategy, WarPhase};
+use super::{civilian_safety, AdvancedAi, GrandStrategy};
 
 /// Turns without a better progress reading before an open commitment counts
 /// as stalled. Three is `SETTLER_STALL_LIMIT`'s value, so the two readings
@@ -46,9 +48,9 @@ const SETTLED_ELSEWHERE_RADIUS: i32 = 3;
 
 /// `capture-go-or-stand-down`: consecutive declared-war turns with nobody of
 /// ours within [`CAPTURE_PRESENCE_RADIUS`] of the objective before the gene
-/// stands the target down. Six is longer than any march the war plan prices
-/// for a target it appointed (`estimated_march_turns` is bounded by the
-/// package gate), so a streak this long is a target no army is going to.
+/// stands the target down. Six was longer than any march the appointed war
+/// (since removed) priced for its objective, so a streak this long is a
+/// target no army is going to.
 pub const CAPTURE_GO_TURNS: u32 = 6;
 
 /// How long a stood-down city stays out of the target ranking. Twenty is
@@ -60,16 +62,8 @@ pub const CAPTURE_STAND_DOWN_TURNS: u32 = 20;
 /// down. A stalled reading starts [`STALL_TURNS`] turns after the last new
 /// low, so six of them is nine turns of a siege that is not winning: the
 /// arena's `the_storming` board resolves in 34 and a live siege that took a
-/// city did it inside ten of the declaration (`TIMED_WAR_CAPTURE_WINDOW`).
+/// city did it inside ten of the declaration.
 pub const CAPTURE_STALL_TURNS: u32 = 6;
-
-/// `commitment-patience`: consecutive forgotten turns a settle or improve
-/// commitment survives before the ledger retires it — the target dropped and
-/// parked in the owner's avoid map for the hysteresis window, so the next
-/// pick is a different one. Three is [`STALL_TURNS`] and
-/// `SETTLER_STALL_LIMIT`: the controller's own definition of "not getting
-/// there". A passing raider moves on inside it; a camp guard does not.
-pub const COMMITMENT_PATIENCE: u32 = 3;
 
 /// The terrain walk price looks this far; a target beyond it is priced at a
 /// hex a turn, the pessimistic reading.
@@ -91,9 +85,9 @@ const EXPORTED_FIELDS: [&str; 11] = [
     "eta_turns",
 ];
 
-/// The ETA a Conquest target carries when no appointed war priced one: the
-/// campaign layer's own patience (`CAMPAIGN_PATIENCE`), the longest the
-/// controller lets a planned city wait before it drops the plan.
+/// The ETA a Conquest target carries: the campaign layer's own patience
+/// (`CAMPAIGN_PATIENCE`), the longest the controller lets a planned city wait
+/// before it drops the plan.
 pub const CONQUEST_ETA_TURNS: u32 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -102,7 +96,7 @@ pub enum Kind {
     Settle,
     /// A Builder bound for a tile to improve (`builder_targets`).
     Improve,
-    /// The appointed war's objective city (`war_plan.objective_city`).
+    /// The Conquest plan's target city (`StrategicPlan::target_city`).
     Capture,
 }
 
@@ -295,8 +289,8 @@ impl CommitmentCensus {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct CommitmentLedger {
-    open: BTreeMap<(Kind, Owner), Commitment>,
+pub struct CommitmentLedgerInner {
+    pub(super) open: BTreeMap<(Kind, Owner), Commitment>,
     pub census: CommitmentCensus,
     /// How commitments ended, by kind and the reason the observer can tell
     /// from outside: `completed`, `retargeted`, `dropped`, `lost`,
@@ -308,12 +302,39 @@ pub struct CommitmentLedger {
     pub forgotten_why: BTreeMap<(Kind, &'static str), u32>,
     /// Our city ids at the last reading, so a city that is new this turn can
     /// be told from one that was already there.
-    cities_seen: BTreeSet<u32>,
+    pub(super) cities_seen: BTreeSet<u32>,
+}
+
+/// Copy-on-write commitment ledger so tactical/rehearsal `AdvancedAi::clone`
+/// calls share the ledger maps in O(1) without deep-cloning them.
+#[derive(Clone, Debug)]
+pub struct CommitmentLedger(Arc<CommitmentLedgerInner>);
+
+impl Default for CommitmentLedger {
+    fn default() -> Self {
+        Self(Arc::new(CommitmentLedgerInner::default()))
+    }
+}
+
+impl Deref for CommitmentLedger {
+    type Target = CommitmentLedgerInner;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for CommitmentLedger {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 impl CommitmentLedger {
     pub fn open(&self) -> impl Iterator<Item = &Commitment> {
-        self.open.values()
+        self.0.open.values()
     }
 
     /// Carry the open decisions through a live board rebuild, which hands
@@ -325,7 +346,8 @@ impl CommitmentLedger {
         unit: impl Fn(u32) -> Option<u32>,
         city: impl Fn(u32) -> Option<u32>,
     ) {
-        for ((kind, owner), mut c) in std::mem::take(&mut self.open) {
+        let inner = Arc::make_mut(&mut self.0);
+        for ((kind, owner), mut c) in std::mem::take(&mut inner.open) {
             let owner = match owner {
                 Owner::Unit(uid) => match unit(uid) {
                     Some(uid) => Owner::Unit(uid),
@@ -340,9 +362,9 @@ impl CommitmentLedger {
                 }
             }
             c.owner = owner;
-            self.open.insert((kind, owner), c);
+            inner.open.insert((kind, owner), c);
         }
-        self.cities_seen = self
+        inner.cities_seen = inner
             .cities_seen
             .iter()
             .filter_map(|cid| city(*cid))
@@ -352,7 +374,8 @@ impl CommitmentLedger {
     /// `stall-rebases-on-new-walls`: the open capture's best reading starts
     /// again at `reading`, its stall streak cleared.
     pub(super) fn rebase_capture(&mut self, turn: u32, reading: i32) {
-        if let Some(c) = self.open.get_mut(&(Kind::Capture, Owner::Empire)) {
+        let inner = Arc::make_mut(&mut self.0);
+        if let Some(c) = inner.open.get_mut(&(Kind::Capture, Owner::Empire)) {
             c.best = reading;
             c.best_turn = turn;
             c.stalled_streak = 0;
@@ -360,11 +383,12 @@ impl CommitmentLedger {
     }
 
     pub fn open_for(&self, kind: Kind, owner: Owner) -> Option<&Commitment> {
-        self.open.get(&(kind, owner))
+        self.0.open.get(&(kind, owner))
     }
 
     fn end(&mut self, commitment: Commitment, how: &'static str, turn: u32) {
-        let census = self.census.slot(commitment.kind);
+        let inner = Arc::make_mut(&mut self.0);
+        let census = inner.census.slot(commitment.kind);
         match how {
             "completed" => {
                 census.completed += 1;
@@ -375,7 +399,7 @@ impl CommitmentLedger {
             "lost" => census.lost += 1,
             _ => census.abandoned += 1,
         }
-        *self.endings.entry((commitment.kind, how)).or_default() += 1;
+        *inner.endings.entry((commitment.kind, how)).or_default() += 1;
     }
 
     fn observe_open(
@@ -387,10 +411,11 @@ impl CommitmentLedger {
         pos: Option<Pos>,
         why: &'static str,
     ) {
-        let Some(c) = self.open.get_mut(&key) else {
+        let inner = Arc::make_mut(&mut self.0);
+        let Some(c) = inner.open.get_mut(&key) else {
             return;
         };
-        let census = self.census.slot(key.0);
+        let census = inner.census.slot(key.0);
         let new_turn = turn > c.observed_turn;
         if new_turn {
             c.observed_turn = turn;
@@ -413,7 +438,7 @@ impl CommitmentLedger {
                     c.forgotten_turns += 1;
                     c.forgotten_streak += 1;
                     census.forgotten_turns += 1;
-                    *self.forgotten_why.entry((key.0, why)).or_default() += 1;
+                    *inner.forgotten_why.entry((key.0, why)).or_default() += 1;
                 }
                 c.stalled_streak = 0;
             }
@@ -437,8 +462,10 @@ impl CommitmentLedger {
     }
 
     fn open_new(&mut self, commitment: Commitment) {
-        self.census.slot(commitment.kind).made += 1;
-        self.open
+        let inner = Arc::make_mut(&mut self.0);
+        inner.census.slot(commitment.kind).made += 1;
+        inner
+            .open
             .insert((commitment.kind, commitment.owner), commitment);
     }
 
@@ -448,12 +475,6 @@ impl CommitmentLedger {
     #[cfg(test)]
     fn walk_eta(turn: u32, hexes: i32) -> u32 {
         turn + (hexes.max(0) as u32).div_ceil(2)
-    }
-
-    /// `commitment-patience`: a commitment the gene gave up on. Ends as
-    /// `retired`, counted with the abandoned.
-    pub(super) fn retire(&mut self, key: (Kind, Owner), turn: u32) -> bool {
-        self.end_open(key, "retired", turn)
     }
 
     /// `commitment-owner-acts`: a commitment the gene released because its
@@ -618,9 +639,8 @@ impl CommitmentLedger {
         }
     }
 
-    /// The city the empire means to take: the appointed war's objective when
-    /// one is appointed, otherwise the grand strategy's Conquest target. One
-    /// commitment per empire.
+    /// The city the empire means to take: the grand strategy's Conquest
+    /// target. One commitment per empire.
     fn reconcile_capture(&mut self, g: &Game, pid: usize, war: Option<CaptureReading>) {
         let turn = g.turn;
         let key = (Kind::Capture, Owner::Empire);
@@ -810,7 +830,7 @@ impl CommitmentLedger {
         // not trigger `Arc<Player>::make_mut`, and changed turns only update
         // the handful of keys whose value actually moved.
         let mut seen = [None; 44];
-        for (key, &val) in g.players[pid].counters.rules().range::<str, _>((
+        for (key, &val) in g.players[pid].counters.notes().range::<str, _>((
             std::ops::Bound::Included("commit:"),
             std::ops::Bound::Excluded("commit;"),
         )) {
@@ -866,11 +886,11 @@ pub(super) enum OwnerAct {
     Released(&'static str),
 }
 
-/// The war plan as the ledger reads it.
+/// The Conquest target as the ledger reads it.
 struct CaptureReading {
     city: u32,
     eta: u32,
-    /// Lower is closer: phases still to go, then the city's hit points and
+    /// Lower is closer: a declared war first, then the city's hit points and
     /// walls.
     reading: i32,
     declared: bool,
@@ -1012,12 +1032,16 @@ impl AdvancedAi {
     /// pass and before `EndTurn`, so `Unit::acted` still says what each unit
     /// did this turn.
     pub(super) fn reconcile_commitments(&mut self, g: &mut Game, pid: usize) {
-        let new_cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && !self.commitments.cities_seen.contains(&city.id))
-            .map(|city| city.pos)
-            .collect();
+        let mut new_cities: Vec<Pos> = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                if !self.commitments.cities_seen.contains(&cid) {
+                    if let Some(city) = g.cities.get(&cid) {
+                        new_cities.push(city.pos);
+                    }
+                }
+            }
+        });
         let presence = |g: &Game, at: Pos| {
             g.units.with_owner_ids(pid, |uids| {
                 uids.iter().any(|uid| {
@@ -1028,54 +1052,7 @@ impl AdvancedAi {
                 })
             })
         };
-        // `capture-waits-on-the-march`: see `advanced/capture_march.rs`.
-        let march_target = self
-            .war_plan
-            .as_ref()
-            .map(|plan| plan.objective_city)
-            .or_else(|| {
-                self.plan
-                    .as_ref()
-                    .filter(|plan| plan.strategy == GrandStrategy::Conquest)
-                    .and_then(|plan| plan.target_city)
-            });
-        let marching = march_target
-            .filter(|cid| self.capture_marching(g, pid, *cid))
-            .map(|cid| (cid, "while its army marches in"));
-        let march_note = |cid: u32| {
-            marching
-                .filter(|(city, _)| *city == cid)
-                .map(|(_, why)| why)
-        };
-        let appointed = self.war_plan.as_ref().and_then(|plan| {
-            let city = g.cities.get(&plan.objective_city)?;
-            let phases_to_go = match plan.phase {
-                WarPhase::Research => 4,
-                WarPhase::Mobilize => 3,
-                WarPhase::Stage => 2,
-                WarPhase::Strike => 1,
-                WarPhase::Exploit => 0,
-            };
-            let declared = plan.declared_turn.is_some();
-            Some(CaptureReading {
-                city: plan.objective_city,
-                eta: plan.appointed_turn
-                    + plan.estimated_research_turns
-                    + plan.estimated_production_turns
-                    + plan.estimated_march_turns,
-                reading: phases_to_go * 1000 + city.hp + city.wall_hp,
-                declared,
-                present: declared && presence(g, city.pos),
-                waiting: declared
-                    .then(|| {
-                        self.capture_waits_on_the_train(g, pid, plan.objective_city)
-                            .or_else(|| march_note(plan.objective_city))
-                            .or_else(|| self.muster_after_the_breaker(g, pid, plan.objective_city))
-                    })
-                    .flatten(),
-            })
-        });
-        let conquest = self.plan.as_ref().and_then(|plan| {
+        let war = self.plan.as_ref().and_then(|plan| {
             if plan.strategy != GrandStrategy::Conquest {
                 return None;
             }
@@ -1100,13 +1077,11 @@ impl AdvancedAi {
                 waiting: declared
                     .then(|| {
                         self.capture_waits_on_the_train(g, pid, cid)
-                            .or_else(|| march_note(cid))
                             .or_else(|| self.muster_after_the_breaker(g, pid, cid))
                     })
                     .flatten(),
             })
         });
-        let war = appointed.or(conquest);
         // `stall-waits-for-the-breach`: the last turn the capture held for a
         // breaker on its way; the muster that follows counts from there.
         if self.stall_waits_for_the_breach {
@@ -1132,13 +1107,15 @@ impl AdvancedAi {
         // the controller's own maps and the board say. Only the first hold
         // that applies is named, in this order.
         let war_mask = g.war_mask_cached(pid);
-        let hostile_near = |g: &Game, at: Pos| {
+        let mut hostile_military_pos: Option<Vec<Pos>> = None;
+        let mut hostile_near = |g: &Game, at: Pos| {
             if war_mask == Some(0) {
                 return false;
             }
-            match war_mask {
+            let positions = hostile_military_pos.get_or_insert_with(|| match war_mask {
                 Some(mut mask) => {
                     let by_owner = g.units.by_owner_arc();
+                    let mut out = Vec::new();
                     while mask != 0 {
                         let enemy = mask.trailing_zeros() as usize;
                         mask &= mask - 1;
@@ -1148,23 +1125,26 @@ impl AdvancedAi {
                         if let Some(uids) = by_owner.get(enemy) {
                             for uid in uids {
                                 let unit = &g.units[uid];
-                                if g.rules.units[unit.kind].class == "military"
-                                    && g.wdist_capped(unit.pos, at, 2) <= 2
-                                {
-                                    return true;
+                                if g.rules.units[unit.kind].class == "military" {
+                                    out.push(unit.pos);
                                 }
                             }
                         }
                     }
-                    false
+                    out
                 }
-                None => g.units.values().any(|unit| {
-                    unit.owner != pid
-                        && g.is_at_war(pid, unit.owner)
-                        && g.rules.units[unit.kind].class == "military"
-                        && g.wdist_capped(unit.pos, at, 2) <= 2
-                }),
-            }
+                None => g
+                    .units
+                    .values()
+                    .filter(|unit| {
+                        unit.owner != pid
+                            && g.is_at_war(pid, unit.owner)
+                            && g.rules.units[unit.kind].class == "military"
+                    })
+                    .map(|unit| unit.pos)
+                    .collect(),
+            });
+            positions.iter().any(|&pos| g.wdist_capped(pos, at, 2) <= 2)
         };
         let in_own_city = |g: &Game, at: Pos| {
             g.city_at(at)
@@ -1253,72 +1233,19 @@ impl AdvancedAi {
         ledger.reconcile_units(g, pid, Kind::Settle, &self.settler_targets, &ctx);
         ledger.reconcile_units(g, pid, Kind::Improve, &self.builder_targets, &ctx);
         ledger.reconcile_capture(g, pid, war);
-        // `commitment-patience`: a settle or improve decision forgotten for
-        // COMMITMENT_PATIENCE turns running is retired — target dropped and
-        // parked for the hysteresis window — instead of held for ever.
-        if self.commitment_patience {
-            self.builder_avoid.retain(|_, (_, until)| g.turn < *until);
-            let expired: Vec<(Kind, u32, Pos)> = self
-                .commitments
-                .open()
-                .filter(|c| c.forgotten_streak >= COMMITMENT_PATIENCE)
-                .filter_map(|c| match (c.kind, c.owner, c.target) {
-                    (Kind::Capture, _, _) => None,
-                    (kind, Owner::Unit(uid), Target::Tile(site)) => Some((kind, uid, site)),
-                    _ => None,
-                })
-                .collect();
-            for (kind, uid, site) in expired {
-                let until = g.turn + g.standard_duration(super::SETTLER_TARGET_HYSTERESIS_TURNS);
-                match kind {
-                    Kind::Settle => {
-                        self.settler_targets.remove(&uid);
-                        self.settler_dead_sites
-                            .entry(uid)
-                            .or_default()
-                            .insert(site, until);
-                    }
-                    Kind::Improve => {
-                        self.builder_targets.remove(&uid);
-                        self.builder_avoid.insert(uid, (site, until));
-                    }
-                    Kind::Capture => continue,
-                }
-                self.commitments.retire((kind, Owner::Unit(uid)), g.turn);
-                let retired_key = match kind {
-                    Kind::Settle => "commit:settle:retired",
-                    Kind::Improve => "commit:improve:retired",
-                    Kind::Capture => "commit:capture:retired",
-                };
-                let counters = &mut g.players[pid].counters;
-                if let Some(slot) = counters.get_mut(retired_key) {
-                    *slot += 1;
-                } else {
-                    counters.insert(retired_key.to_string(), 1);
-                }
-                think!(self.journal(), Expansion, Detail, "Giving up a target nobody is walking to";
-                       "{} {uid} held {site:?} for {COMMITMENT_PATIENCE} turns without acting on it; the site is set aside until turn {until}",
-                       kind.as_str(); site);
-            }
-        }
         let ledger = &mut self.commitments;
         // `capture-go-or-stand-down`: the one place the ledger acts. A
         // declared objective forgotten for CAPTURE_GO_TURNS running is stood
         // down: out of the ranking until the stand-down expires, and
         // `plan_stale` re-assesses the strategy next turn.
-        if self.capture_go_or_stand_down || self.capture_go_or_stand_down_2 {
+        if self.capture_go_or_stand_down {
             self.capture_stood_down.retain(|_, until| g.turn < *until);
             if let Some(c) = ledger.open_for(Kind::Capture, Owner::Empire) {
                 let Target::City(cid) = c.target else {
                     unreachable!("a capture targets a city")
                 };
                 let nobody_went = c.forgotten_streak >= CAPTURE_GO_TURNS;
-                // Version 2: bodies at the objective and the city not pushed
-                // to a new low for CAPTURE_STALL_TURNS stalled readings — a
-                // siege that is not winning is stood down the same way.
-                let not_winning =
-                    self.capture_go_or_stand_down_2 && c.stalled_streak >= CAPTURE_STALL_TURNS;
-                if (nobody_went || not_winning) && !self.capture_stood_down.contains_key(&cid) {
+                if nobody_went && !self.capture_stood_down.contains_key(&cid) {
                     let (turns_open, forgotten, stalled) =
                         (c.turns_open, c.forgotten_streak, c.stalled_streak);
                     self.capture_stood_down
@@ -1348,8 +1275,6 @@ impl AdvancedAi {
                 }
             }
         }
-        // `siege-target-needs-a-road`: see `advanced/siege_road.rs`.
-        self.reconcile_siege_roads(g, pid);
         let ledger = &mut self.commitments;
         ledger.cities_seen = g
             .cities
@@ -1362,9 +1287,7 @@ impl AdvancedAi {
 
     /// `capture-go-or-stand-down` family: either version is on.
     pub(super) fn capture_stand_down_on(&self) -> bool {
-        self.capture_go_or_stand_down
-            || self.capture_go_or_stand_down_2
-            || self.siege_target_needs_a_road
+        self.capture_go_or_stand_down || self.siege_target_needs_a_road
     }
 
     /// `capture-go-or-stand-down`: whether the gene holds this city out of
@@ -1375,9 +1298,6 @@ impl AdvancedAi {
                 .capture_stood_down
                 .get(&city)
                 .is_some_and(|until| g.turn < *until)
-            // `siege-target-needs-a-road`: a road stand-down lifts when the
-            // border that shut the road opens.
-            && !self.siege_road_reopened(g, city)
     }
 
     /// `commitment-owner-acts`: the owners the unit pass left standing act
@@ -1398,10 +1318,7 @@ impl AdvancedAi {
     /// parks a retired one, so the next pick is a different one. The holds it
     /// leaves standing are the step that is itself inside a hostile's reach or
     /// over the settler step-risk limit: a passing raider is a wait, not a new
-    /// decision, and `commitment-patience` prices how long. With
-    /// `route-block-is-a-wait` on, a step that is merely not legal this turn
-    /// joins them, bounded by the same `COMMITMENT_PATIENCE` — see the field
-    /// doc for the live measurement that says a route block is transient too.
+    /// decision, and `commitment-patience` prices how long.
     ///
     /// Exact no-op while the gene is off.
     pub(super) fn commitment_owners_act(&mut self, g: &mut Game, pid: usize) {
@@ -1432,7 +1349,7 @@ impl AdvancedAi {
                 .filter(|c| c.target == Target::Tile(site))
                 .map_or(0, |c| c.forgotten_streak);
             let unit_kind = g.units[&uid].kind;
-            let act = self.commitment_owner_act(g, pid, kind, uid, site, streak);
+            let act = self.commitment_owner_act(g, pid, kind, uid, site);
             let field = match act {
                 OwnerAct::Completed => "owner_completed",
                 OwnerAct::Stepped(_) => "owner_stepped",
@@ -1476,7 +1393,6 @@ impl AdvancedAi {
         kind: Kind,
         uid: u32,
         site: Pos,
-        streak: u32,
     ) -> OwnerAct {
         let current = g.units[&uid].pos;
         // A linked civilian has no move of its own; the formation carrying
@@ -1502,22 +1418,27 @@ impl AdvancedAi {
                 Kind::Capture => OwnerAct::Held("a capture has no unit owner"),
             };
         }
-        // `route-block-is-a-wait`: a step that is not legal THIS TURN is a
-        // wait, not a new decision. `route_step` returns `None` for a zone of
-        // control exactly as it does for no route at all (the predicate is
-        // private to `game`), and `can_move` refuses a tile a passing unit
-        // will vacate — so the unbounded release below discards sites over
-        // blockers that clear on their own. Measured over 53 live runs: 502
-        // of 547 releases are this one turn, and 18% of the settle drops sit
-        // within two tiles of the site. Hold until the block outlasts
-        // `COMMITMENT_PATIENCE` consecutive forgotten turns, which
-        // `reconcile_units` counts whether or not `commitment_patience` is on.
+        // On the live bridge's later frames of a turn the rebuilt board no
+        // longer says the owner acted, so one that has already walked reaches
+        // this pass with the movement it has left. Whatever refuses its next
+        // step now (a tile that costs more than the point it kept, a retread)
+        // answers for the end of this turn's move, not for the road: it keeps
+        // the decision and walks on next turn. Read from the host's own
+        // allowance, which a native board does not have: there a unit that
+        // moved is marked acted and never gets here.
+        let walked = g
+            .host_unit_facts
+            .get(&uid)
+            .and_then(|facts| facts.max_moves)
+            .is_some_and(|full| g.units[&uid].moves_left < full);
         let route_step = g
             .route_step(uid, site, 0)
             .filter(|next| g.can_move(uid, *next));
         let Some(next) = route_step else {
-            if self.route_block_is_a_wait && streak < COMMITMENT_PATIENCE {
-                return OwnerAct::Held("no legal route step toward it this turn");
+            if walked {
+                return OwnerAct::Held(
+                    "it has walked this turn and cannot pay or take the next tile",
+                );
             }
             self.release_commitment(g, pid, kind, uid, site);
             return OwnerAct::Released("no legal route step toward it this turn");
@@ -1535,10 +1456,8 @@ impl AdvancedAi {
         }
         if self.base.path_move(g, pid, uid, next) {
             OwnerAct::Stepped(next)
-        } else if self.route_block_is_a_wait && streak < COMMITMENT_PATIENCE {
-            // Same patience as the no-step case above: the mover refused this
-            // turn's step, which the next turn may well allow.
-            OwnerAct::Held("the route step toward it was refused")
+        } else if walked {
+            OwnerAct::Held("it has walked this turn and the next step was refused")
         } else {
             self.release_commitment(g, pid, kind, uid, site);
             OwnerAct::Released("the route step toward it was refused")
@@ -1569,7 +1488,7 @@ impl AdvancedAi {
             }
         }
         let science_targeted = self.active_victory_target(g) == Some(super::VictoryTarget::Science);
-        let verdict = if self.base.loyalty_rate_alarm || science_targeted {
+        let verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, site)
         } else {
             self.settle_site_frontier_loyalty_verdict(g, pid, site)

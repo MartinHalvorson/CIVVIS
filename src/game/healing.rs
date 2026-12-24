@@ -107,12 +107,10 @@ impl Game {
     /// What a unit standing in nuclear fallout loses at the start of its turn.
     ///
     /// The shipped WMDs table carries the blast radius, the ICBM range and how
-    /// long the fallout lasts, but not what standing in it costs — the same gap
-    /// the per-ring blast damage has. This is the one number here: enough that
-    /// holding irradiated ground is a decision rather than an oversight, and
-    /// slow enough that a full-health unit can still cross a contaminated
-    /// corridor and live.
-    pub const FALLOUT_UNIT_DAMAGE: i32 = 20;
+    /// long the fallout lasts; what standing in it costs is Civ VI's
+    /// `PLOT_CONTAMINATION_DAMAGE_BASE`, 50 (the Civilopedia: units "take 50
+    /// damage each turn" in contaminated tiles).
+    pub const FALLOUT_UNIT_DAMAGE: i32 = 50;
 
     fn pantheon_holy_site_heal_at(&self, owner: usize, pos: Pos) -> i32 {
         let names = HealingNames::get();
@@ -184,7 +182,7 @@ impl Game {
     /// 1 or more. Domination duel civvis-t12-20261212T191501Z ran its Oil to
     /// 0 at turn 204, and four Rocket Artillery sat at 37-57 hp in our cities
     /// to the score loss at 251 while the Siege of Istanbul waited for a fit
-    /// gun. The -1 Strength per unpaid unit is modelled separately in
+    /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
         if unit.free_upkeep {

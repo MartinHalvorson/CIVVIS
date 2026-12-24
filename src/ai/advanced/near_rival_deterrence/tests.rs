@@ -179,58 +179,6 @@ fn the_settler_floor_keeps_its_city() {
     );
 }
 
-/// `deterrence-spares-the-faith-defence`: off, a Shrine or an uninvested Holy
-/// Site at the head of the only queue gives way to the deterrent (G222142Z's
-/// 17-turn churn); on, the faith defence keeps its queue.
-#[test]
-fn the_faith_defence_keeps_its_queue_with_the_gene() {
-    let Some((mut game, ours, _theirs)) = neighbours(DETERRENCE_NEAR_TILES) else {
-        panic!("fixture: two capitals within the neighbour radius");
-    };
-    game.players[0].techs.insert(crate::name!("bronze_working"));
-    power(&mut game, 0, 100.0);
-    power(&mut game, 1, 200.0);
-    let home = game.cities[&ours].pos;
-    let site = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| game.wdist(*pos, home) == 1)
-        .min()
-        .expect("fixture: a neighbouring tile");
-    for head in [
-        Item::Building {
-            building: crate::name!("shrine"),
-        },
-        Item::District {
-            district: crate::name!("holy_site"),
-            pos: site,
-        },
-    ] {
-        let mut queued = game.clone();
-        queued.cities.get_mut(&ours).unwrap().queue = vec![head.clone()];
-
-        let off = armed();
-        let mut displaced = queued.clone();
-        let plan = off.assess(&displaced, 0);
-        off.claim_deterrence_unit(&mut displaced, 0, &plan);
-        assert_eq!(
-            land_units_queued(&displaced),
-            1,
-            "off: the deterrent displaces {head:?}"
-        );
-
-        let mut on = armed();
-        on.enable_deterrence_spares_the_faith_defence();
-        let mut kept = queued.clone();
-        let plan = on.assess(&kept, 0);
-        on.claim_deterrence_unit(&mut kept, 0, &plan);
-        assert_eq!(land_units_queued(&kept), 0, "on: {head:?} keeps its queue");
-        assert_eq!(kept.cities[&ours].queue.first(), Some(&head));
-    }
-}
-
 /// A Catapult out-ranges an Archer in `best_military`'s ranged pick but is a
 /// poor deterrent: with both trainable and the army due a ranged unit, the
 /// claim trains the Archer; with the army due a melee unit, the pick is
@@ -354,7 +302,6 @@ fn peaceful_native_deterrence_leaves_the_first_paid_defended_temple() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(
         ai.deterrence_threat(&g, 0).is_some(),
@@ -458,4 +405,52 @@ fn unfortified_first_temple_needs_a_close_screen_and_enough_power() {
         }
         assert!(!ai.native_deterrence_spares_the_first_temple(&state, 0, cid));
     }
+}
+
+#[test]
+fn bankrupt_drain_skips_paid_deterrent_training() {
+    let (mut g, cid, _) = neighbours(DETERRENCE_NEAR_TILES).unwrap();
+    g.players[0].techs.insert(crate::name!("archery"));
+    // One standing melee unit makes `deterrence_unit` request a ranged
+    // deterrent (Archer, maintenance 1) instead of a free-upkeep Warrior.
+    let home = g.cities[&cid].pos;
+    g.spawn_test_unit("warrior", 0, home);
+    power(&mut g, 0, 100.0);
+    power(&mut g, 1, 250.0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_near_rival_deterrence();
+    ai.enable_bankruptcy_exits_the_drain();
+
+    let science_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 5,
+        assessed_turn: g.turn,
+    };
+
+    // Drained at negative GPT and low treasury: paid Archer deterrent is
+    // skipped so it does not feed the train-disband loop.
+    g.players[0].gold = 5.0;
+    g.players[0].gold_per_turn = -6.0;
+    let mut drained_game = g.clone();
+    ai.claim_deterrence_unit(&mut drained_game, 0, &science_plan);
+    assert!(
+        drained_game.cities[&cid].queue.is_empty(),
+        "paid deterrent must not train during a bankruptcy drain"
+    );
+
+    // Positive GPT trains the Archer deterrent normally.
+    g.players[0].gold = 5.0;
+    g.players[0].gold_per_turn = 4.0;
+    let mut solvent_game = g.clone();
+    ai.claim_deterrence_unit(&mut solvent_game, 0, &science_plan);
+    assert_eq!(
+        solvent_game.cities[&cid].queue.first(),
+        Some(&Item::Unit {
+            unit: crate::name!("archer")
+        }),
+        "solvent seat still trains its Archer deterrent"
+    );
 }

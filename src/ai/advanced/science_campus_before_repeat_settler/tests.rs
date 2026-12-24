@@ -65,8 +65,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
             );
     }
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.disable_campus_claims_the_free_slot();
-    ai.disable_campus_claims_the_free_slot_2();
     ai.enable_early_settler_floor();
     ai.enable_science_campus_before_repeat_settler();
     let plan = StrategicPlan {
@@ -76,7 +74,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
     assert!(ai.free_slot_campus_item(&g, 0, cid, &plan).is_some());
@@ -111,7 +108,6 @@ fn exception_requires_native_quotes_pipeline_and_safe_science_plan() {
         "off",
         "culture",
         "science disabled",
-        "rush",
         "threat",
         "recent attack",
         "war",
@@ -131,7 +127,6 @@ fn exception_requires_native_quotes_pipeline_and_safe_science_plan() {
             "off" => ai.disable_science_campus_before_repeat_settler(),
             "culture" => ai.victory_target = Some(VictoryTarget::Culture),
             "science disabled" => g.victory_conditions.science = false,
-            "rush" => plan.rush = true,
             "threat" => plan.threatened_city = Some(cid),
             "recent attack" => g.cities.get_mut(&cid).unwrap().last_attacked = g.turn - 1,
             "war" => {
@@ -208,7 +203,7 @@ fn commitment_survives_zero_progress_and_native_repricing_without_a_walker() {
         .get_mut(&Game::production_block_key(&campus))
         .unwrap()
         .turns = Some(6.0);
-    assert!(AdvancedAi::early_settler_may_displace(&g, 0, cid));
+    assert!(AdvancedAi::queue_head_may_give_way(&g, 0, cid));
     assert!(ai.science_campus_holds_repeat_settler(&g, 0, cid, &plan));
     let mut control = g.clone();
     let mut off = ai.clone();

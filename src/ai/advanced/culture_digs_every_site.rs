@@ -38,9 +38,8 @@
 //!   (within [`ARCHAEOLOGIST_MAX_STANDARD`] standard turns) puts it at the
 //!   head of its queue over a deferrable head. A threatened or freshly
 //!   attacked city keeps its queue, and so does a military unit at war
-//!   (`culture_theater_may_defer`). The claim runs even while
-//!   `threatened-war-holds-the-claims` holds the economy's claims: the
-//!   Archaeologist is one civilian, and the Recovery plan is the plan this
+//!   (`culture_theater_may_defer`). The claim runs on a Recovery plan too:
+//!   the Archaeologist is one civilian, and Recovery is the plan this
 //!   seat plays from about t150. The governor's rescoring leaves the claimed
 //!   unit alone ([`AdvancedAi::dig_archaeologist_holds`]). When the queue
 //!   would take more than [`ARCHAEOLOGIST_BUY_AFTER_TURNS`] turns, the
@@ -205,13 +204,7 @@ impl AdvancedAi {
         if !self.dig_every_site_active(g) {
             return None;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let mut best: Option<(f64, u32, Item, Option<Item>)> = None;
         for cid in g.player_city_ids(pid) {
             let Some((digger, turns)) = self.dig_archaeologist_item(g, pid, cid, plan) else {
@@ -224,7 +217,6 @@ impl AdvancedAi {
             if let Some(item) = &head {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.culture_monument_holds(g, pid, cid, plan, item)
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
@@ -282,10 +274,7 @@ impl AdvancedAi {
         if !self.dig_every_site_active(g) {
             return false;
         }
-        let budget = g.players[pid].gold
-            - self
-                .purchase_upkeep_floor(g, pid, 0.0)
-                .max(self.war_treasury_floor(g, pid));
+        let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
         if budget <= 0.0 {
             return false;
         }

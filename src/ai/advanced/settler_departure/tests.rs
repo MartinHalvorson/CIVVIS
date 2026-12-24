@@ -31,7 +31,6 @@ fn departure() -> (Game, AdvancedAi, StateSnapshot, u32, u32, Pos) {
     let mut ai = AdvancedAi::new();
     ai.enable_live_formationless_settler_shadow();
     ai.enable_live_settler_capture_lessons();
-    ai.enable_civilian_out_of_reach();
     ai.observe_turn_start_hostiles(&game, 0);
     assert!(ai.hostile_last_seen.contains_key(&851980));
     let mut state = StateSnapshot::default();

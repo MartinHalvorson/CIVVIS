@@ -5,6 +5,7 @@ use crate::setup::{MapPoles, MapScript, MapTopology, CIV6_MAP_SIZES};
 /// it asks for rather than as four trailing arguments.
 const FLAT: MapTopology = MapTopology::Flat;
 const GLOBE: MapTopology = MapTopology::Planet;
+const PORTALS: MapTopology = MapTopology::Portals;
 const POLED: MapPoles = MapPoles::Poles;
 const SCATTERED: MapPoles = MapPoles::Randomized;
 
@@ -51,7 +52,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 42] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
     (1013, GLOBE, MapScript::Continents, 0x26b5_f44f_3d6a_e460),
     (1037, GLOBE, MapScript::Continents, 0xdb3f_9c1f_adca_1c76),
     (4242, GLOBE, MapScript::Continents, 0x8b06_a92d_812b_9e29),
@@ -139,9 +140,13 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 42] = [
     (1013, GLOBE, MapScript::Tetrahedron, 0x315c_27a8_a67d_0b01),
     (31337, GLOBE, MapScript::Tetrahedron, 0x3654_3121_26f3_0c8e),
     // A strip whatever shape is asked for, like the mirror worlds above.
-    // Closed east to west since 2026-12-06, drawn the script's own way round.
-    (1013, FLAT, MapScript::MobiusStrip, 0x8e38_976c_34d6_2f55),
-    (31337, GLOBE, MapScript::MobiusStrip, 0x09f5_c6ff_2c5a_3b44),
+    // Both faces of the band end to end since 2026-12-23.
+    (1013, FLAT, MapScript::MobiusStrip, 0xe8a1_c48d_52f1_0dd5),
+    (31337, GLOBE, MapScript::MobiusStrip, 0x737d_e148_4874_aadd),
+    // Zones cut from a flat world of the type: gates on land, both, and at sea.
+    (1013, PORTALS, MapScript::Lakes, 0x4a6c_a06d_deee_1e53),
+    (1013, PORTALS, MapScript::Continents, 0xf50e_cd19_6e05_e2ae),
+    (1013, PORTALS, MapScript::Islands, 0xc36d_7a5b_9850_6b04),
 ];
 
 /// The digest every platform must agree on, per seed and shape.

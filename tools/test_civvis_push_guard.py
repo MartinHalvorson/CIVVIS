@@ -291,6 +291,30 @@ class InstalledHookTests(unittest.TestCase):
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
         self.assertNotEqual(self.on_remote(self.BRANCH), "")
 
+    def with_a_quality_tool(self, text):
+        (self.clone / "tools").mkdir(exist_ok=True)
+        (self.clone / "tools" / "rust_quality.py").write_text(text, encoding="utf-8")
+
+    def test_layout_the_gate_will_refuse_is_a_note_and_the_push_goes_on(self):
+        self.with_a_quality_tool("def layout_advice(repo):\n    return f'run `rustfmt` in {repo.name}'\n")
+        self.commit("mine")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertIn("NOTE, the push goes on: run `rustfmt` in clone", pushed.stderr)
+        self.assertNotEqual(self.on_remote(self.BRANCH), "")
+
+    def test_a_note_that_cannot_be_made_stops_nothing(self):
+        for at, text in enumerate((None, "def layout_advice(repo):\n    raise ValueError\n", "not python(", "",
+                     "def layout_advice(repo):\n    return ''\n")):
+            with self.subTest(tool=text):
+                if text is not None:
+                    self.with_a_quality_tool(text)
+                self.commit(f"mine-{at}")
+                pushed = self.push(self.BRANCH)
+                self.assertEqual(pushed.returncode, 0, pushed.stderr)
+                self.assertNotIn("NOTE", pushed.stderr)
+                self.assertNotIn("Traceback", pushed.stderr)
+
     def test_history_github_already_has_is_not_rechecked(self):
         # main carries old placeholder commits that can no longer be rewritten;
         # building on main must not trip on them.

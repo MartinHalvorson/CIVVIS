@@ -178,6 +178,8 @@ async function downloadOnce(wasmUrl, attempt) {
       // again. One that arrived whole and does not compile is.
       if (await whole) throw error;
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
+    } finally {
+      counter.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);
@@ -190,7 +192,7 @@ async function downloadOnce(wasmUrl, attempt) {
 // build's downloaded the next build's whole: megabytes for a file that is
 // mostly the one it holds. A build is published with the differences from
 // the engines the site served before it (`beta/engine_delta.mjs`, where the
-// format is set out), about 200-250 KB each. When the page's browser holds
+// format is set out), 0.4 to 1.7 MB each. When the page's browser holds
 // one of those engines the page says so before its first request
 // (`engineFrom`: the held engine's address and the difference's), and this
 // build's engine is made here: the old one read out of the browser's cache,
@@ -257,6 +259,12 @@ async function fetchedWhole(what, url, options) {
   try {
     const response = await fetch(url, { ...options, signal: abort.signal });
     if (!response.ok) throw new Error(`${what}: ${response.status}`);
+    // Local cache reads (`only-if-cached`) already live on disk; reading via
+    // `arrayBuffer()` avoids holding streamed chunks beside the assembled copy
+    // (~20 MB peak RAM saved on the old WASM engine during delta patching).
+    if (options && options.cache === "only-if-cached") {
+      return new Uint8Array(await response.arrayBuffer());
+    }
     const encoded = response.headers && response.headers.get("content-encoding");
     const rawLen = !encoded && response.headers ? Number(response.headers.get("content-length")) : 0;
     const expected = Number.isSafeInteger(rawLen) && rawLen > 0 && rawLen <= 64 * 1024 * 1024 ? rawLen : 0;
@@ -351,6 +359,30 @@ async function patched(wasmUrl, from) {
   const version = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
   if (version !== wanted) throw new Error("the patched engine is not this build's");
   return WebAssembly.instantiate(bytes, {});
+}
+
+// ------------------------------------------- compiled code, for the next visit
+//
+// Chrome keeps the code it compiled for a module beside that module in its
+// cache, and the next visit takes it up. Only for a response out of that cache,
+// though: an engine patched here is run from its bytes, so the visit after an
+// update left nothing, and the one after that, which has the whole engine in the
+// cache, compiled all of it again.
+//
+// Once the whole engine has arrived (`keepWholeEngine` in shim.js) it is
+// compiled from the cache too. A browser process has one copy of the code of a
+// module, whoever asked for it, so this takes up what the running engine has
+// (20 ms, nothing compiled twice), and what is compiled from then on is kept
+// as well. Read out of the cache or not at all. Not in Safari or Firefox: they
+// would compile it a second time, and neither has `userAgentData`.
+let codeKept = null;
+async function keepCode(wasmUrl) {
+  if (codeKept || !compiled || !self.navigator.userAgentData) return;
+  try {
+    codeKept = await WebAssembly.compileStreaming(
+      fetch(wasmUrl, { cache: "only-if-cached", mode: "same-origin" }));
+    self.postMessage({ loading: { codeKept: true } });
+  } catch (_) {}   // The next visit compiles it, as it always did.
 }
 
 // ---------------------------------------------------------------------- forks
@@ -450,6 +482,10 @@ function metered(answer) {
 self.onmessage = async (event) => {
   if (event.data.engineFrom) {
     engineFrom = event.data.engineFrom;
+    return;
+  }
+  if (event.data.engineHeld) {
+    keepCode(event.data.engineHeld);
     return;
   }
   const { id, method, path, body, wasmUrl, seed, fork } = event.data;

@@ -146,30 +146,34 @@ impl AdvancedAi {
             // the other thirteen come from.
             GrandStrategy::Diplomacy => {
                 direct += effect("diplomatic_victory_points") * victory_point;
-                let suzerainties = g
-                    .players
-                    .iter()
-                    .filter(|minor| {
-                        minor.is_minor
-                            && !minor.is_barbarian
-                            && g.suzerain_of(minor.id) == Some(pid)
-                    })
-                    .count() as f64;
                 // The Building arm pays 300 an envoy in this lane; the same
                 // envoy bought by a wonder is the same envoy.
                 direct += effect("envoys") * DIPLOMATIC_ENVOY_PRODUCTION_VALUE;
-                direct += effect("envoys_per_wonder")
-                    * DIPLOMATIC_ENVOY_PRODUCTION_VALUE
-                    * g.cities
-                        .values()
-                        .filter(|other| other.owner == pid)
-                        .map(|other| other.wonders.len() as f64)
-                        .sum::<f64>();
+                let envoys_per_wonder = effect("envoys_per_wonder");
+                if envoys_per_wonder != 0.0 {
+                    let mut own_wonders = 0.0;
+                    g.cities.with_ids_for_owner(pid, |cids| {
+                        for cid in cids {
+                            own_wonders += g.cities[cid].wonders.len() as f64;
+                        }
+                    });
+                    direct += envoys_per_wonder * DIPLOMATIC_ENVOY_PRODUCTION_VALUE * own_wonders;
+                }
                 // Orszaghaz doubles the favour every suzerainty pays, which is
                 // worth what the suzerainties are — nothing at none held.
-                direct += effect("suzerain_diplomatic_favor_pct") / 100.0
-                    * DIPLOMATIC_ENVOY_PRODUCTION_VALUE
-                    * suzerainties;
+                let suzerain_favor_pct = effect("suzerain_diplomatic_favor_pct");
+                if suzerain_favor_pct != 0.0 {
+                    let suzerainties = g
+                        .players
+                        .iter()
+                        .filter(|minor| {
+                            minor.is_city_state() && g.suzerain_of(minor.id) == Some(pid)
+                        })
+                        .count() as f64;
+                    direct += suzerain_favor_pct / 100.0
+                        * DIPLOMATIC_ENVOY_PRODUCTION_VALUE
+                        * suzerainties;
+                }
                 direct += effect("diplomatic_policy_slots") * STRATEGIC_WONDER_POLICY_SLOT;
             }
             // ──────────────────────────────────────────────────────────────
@@ -248,7 +252,11 @@ impl AdvancedAi {
                 direct += (effect("apostles")
                     + effect("gurus")
                     + effect("religious_spread_charges")
-                    + effect("apostles_gain_martyr"))
+                    + if g.wonder_grants_promotion(spec, "martyr") {
+                        1.0
+                    } else {
+                        0.0
+                    })
                     * STRATEGIC_WONDER_FREE_UNIT;
                 direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
                 direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
@@ -370,104 +378,6 @@ impl AdvancedAi {
         mine < cost && mine + award + f64::EPSILON >= cost
     }
 
-    /// Whether this project's own district has a concrete first-building
-    /// debt the city can pay now.
-    ///
-    /// V1 inferred underdevelopment from the global turn number and therefore
-    /// suppressed a project even after the relevant district was developed.
-    /// V2 asks the board directly. A locked building is not debt yet, a
-    /// district family with no building is never debt, and one standing family
-    /// building is enough to release the project at any turn.
-    fn project_first_building_debt(g: &Game, pid: usize, cid: u32, project: &str) -> bool {
-        let spec = &g.rules.projects[project];
-        let city = &g.cities[&cid];
-        let Some(district) = spec.district else {
-            return false;
-        };
-        let family = g.district_family(district);
-        let first_building = match family.as_str() {
-            "campus" => "library",
-            "holy_site" => "shrine",
-            "commercial_hub" => "market",
-            "harbor" => "lighthouse",
-            "encampment" => "barracks",
-            "industrial_zone" => "workshop",
-            "theater_square" => "amphitheater",
-            _ => return false,
-        };
-        if city.buildings.iter().any(|building| {
-            g.rules.buildings[building]
-                .district
-                .is_some_and(|built| g.district_family(built) == family)
-        }) {
-            return false;
-        }
-        BasicAi::civ_building(g, pid, cid, first_building).is_some()
-    }
-
-    /// Whether this completion changes a live Great-Person race immediately.
-    ///
-    /// V1 made named exceptions only for Prophets and a short list of
-    /// Scientists. V2 keeps the building debt subordinate to the board's
-    /// generic forcing facts: one completion either recruits the current
-    /// person or overtakes the leading rival. The ordinary affinity and
-    /// project valuation still decide whether that newly admitted move wins
-    /// the queue.
-    fn project_changes_great_person_race(
-        g: &Game,
-        pid: usize,
-        awards: &BTreeMap<String, f64>,
-    ) -> bool {
-        awards.iter().any(|(kind, award)| {
-            if *award <= f64::EPSILON
-                || !g.great_person_class_earnable(pid, kind)
-                || !g.great_person_class_offered_now(pid, kind)
-                || g.live_great_person_offer_blocker(pid, kind).is_some()
-            {
-                return false;
-            }
-            let cost = g.gp_cost(pid, kind);
-            let mine = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
-            let rival = g
-                .players
-                .iter()
-                .filter(|player| {
-                    player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-                })
-                .map(|player| player.gpp.get(kind).copied().unwrap_or(0.0))
-                .fold(0.0_f64, f64::max);
-            (mine < cost && mine + award + f64::EPSILON >= cost)
-                || (rival > mine && mine + award > rival)
-        })
-    }
-
-    /// Whether any completion points advance the empire's active lane.
-    ///
-    /// A Science empire should not sacrifice its Scientist race merely to
-    /// finish a Library first; the project's normal value already compares
-    /// that race with the building. V2's restraint is for off-lane project
-    /// churn, where a concrete first building is the compounding move.
-    fn project_serves_great_person_lane(
-        lane: GrandStrategy,
-        awards: &BTreeMap<String, f64>,
-    ) -> bool {
-        awards.iter().any(|(kind, award)| {
-            *award > f64::EPSILON
-                && match lane {
-                    GrandStrategy::Science => matches!(kind.as_str(), "scientist" | "engineer"),
-                    GrandStrategy::Culture => {
-                        matches!(kind.as_str(), "writer" | "artist" | "musician")
-                    }
-                    GrandStrategy::Religion => kind == "prophet",
-                    GrandStrategy::Diplomacy => kind == "merchant",
-                    GrandStrategy::Conquest => matches!(kind.as_str(), "general" | "admiral"),
-                    GrandStrategy::Expansion | GrandStrategy::Recovery => {
-                        matches!(kind.as_str(), "engineer" | "merchant")
-                    }
-                }
-        })
-    }
-
     /// Evaluate a repeatable district project as a bounded race move. The
     /// ongoing conversion is valued over the actual build horizon, while the
     /// completion award is priced against the live global Great Person race.
@@ -533,12 +443,8 @@ impl AdvancedAi {
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
         let early_gpp_project_restrained = repeatable_gpp_project
             && !named_race_exception
-            && ((self.early_project_restraint
-                && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS))
-                || (self.early_project_restraint_2
-                    && Self::project_first_building_debt(g, pid, cid, project)
-                    && !Self::project_serves_great_person_lane(great_person_lane, &gpp_awards)
-                    && !Self::project_changes_great_person_race(g, pid, &gpp_awards)));
+            && (self.early_project_restraint
+                && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS));
         let host_competition_gpp_scores = [
             (
                 "EMERGENCY_WORLDS_FAIR",
@@ -631,34 +537,7 @@ impl AdvancedAi {
         }
 
         if project == "bread_and_circuses" {
-            let loyalty_need = (100.0 - city.loyalty).max(0.0);
-            let nearby_foreign_pressure = g
-                .cities
-                .values()
-                .filter(|other| {
-                    other.owner != pid
-                        && !g.players[other.owner].is_barbarian
-                        && g.alliance_with(pid, other.owner)
-                            .is_none_or(|alliance| alliance.kind != "cultural")
-                })
-                .filter_map(|other| {
-                    let distance = g.wdist(city.pos, other.pos);
-                    (distance <= 9)
-                        .then_some(other.pop.max(1) as f64 * (10 - distance) as f64 / 10.0)
-                })
-                .sum::<f64>();
-            if loyalty_need < 5.0 && nearby_foreign_pressure < 2.0 {
-                value -= 260.0;
-            } else {
-                value += loyalty_need * 8.0
-                    + nearby_foreign_pressure * horizon * 7.0
-                    + spec
-                        .effects
-                        .get("completion_loyalty")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * 7.0;
-            }
+            value += Self::loyalty_project_worth(g, pid, city, spec, horizon);
         }
 
         // A project may exploit completed infrastructure, but should not
@@ -672,13 +551,14 @@ impl AdvancedAi {
                     .district
                     .is_some_and(|built| g.district_family(built) == family)
             });
-            let family_has_building = g.rules.buildings.values().any(|building| {
-                building.buildable
-                    && building
-                        .district
-                        .is_some_and(|built| g.district_family(built) == family)
-            });
-            if family_has_building && !has_family_building {
+            if !has_family_building
+                && g.rules.buildings.values().any(|building| {
+                    building.buildable
+                        && building
+                            .district
+                            .is_some_and(|built| g.district_family(built) == family)
+                })
+            {
                 value -= 420.0;
             }
         }
@@ -705,13 +585,10 @@ impl AdvancedAi {
         let research_project_guard = self.buildings_before_projects
             || (self.phase_specialization_active(g)
                 && self.active_victory_target(g) == Some(VictoryTarget::Science));
-        // `industrial-chain-debt` historically joined this guard only when
-        // `buildings-before-projects` had opened it, so retain that adaptive
-        // experiment unchanged. A named victory target is different: its
-        // Workshop/Factory/power chain is a production contract in its own
-        // right, even in Culture, Religion, Diplomacy, Domination, or Score.
-        let industrial_project_guard = self.active_victory_target(g).is_some()
-            || (self.industrial_chain_debt && research_project_guard);
+        // A named victory target's Workshop/Factory/power chain is a
+        // production contract in its own right, even in Culture, Religion,
+        // Diplomacy, Domination, or Score.
+        let industrial_project_guard = self.active_victory_target(g).is_some();
         if (research_project_guard || industrial_project_guard) && spec.repeatable {
             let waiting_for = BUILDINGS_BEFORE_PROJECTS
                 .iter()
@@ -727,7 +604,7 @@ impl AdvancedAi {
                         0
                     },
                 ))
-                // See `industrial_chain_debt`: the Factory and the plant wait
+                // See `industrial_production_foundation`: the Factory and the plant wait
                 // in the same line as the Workshop. Every named lane has the
                 // production-foundation contract even if the ledger withholds
                 // the adaptive opt-in.
@@ -739,14 +616,10 @@ impl AdvancedAi {
                     },
                 ));
             let owed = waiting_for.into_iter().any(|building| {
-                g.rules.buildings.contains_key(building)
-                    && g.can_produce(
-                        pid,
-                        cid,
-                        &Item::Building {
-                            building: Name::new(building),
-                        },
-                    )
+                let bname = Name::new(building);
+                !city.buildings.contains(&bname)
+                    && g.rules.buildings.contains_key(bname)
+                    && g.can_produce(pid, cid, &Item::Building { building: bname })
             });
             if owed {
                 value = value.min(PROJECT_BEHIND_BUILDINGS_CAP);
@@ -763,6 +636,52 @@ impl AdvancedAi {
                 .into_iter()
                 .map(|(kind, score)| self.host_competition_score_value(g, pid, kind, score, turns))
                 .sum::<f64>()
+    }
+
+    /// What Bread and Circuses is worth to `city`: the loyalty it saves there.
+    ///
+    /// A city at full loyalty that loses none has nothing to save, whoever its
+    /// neighbours are. It was credited with the 20 points on completion, which
+    /// stop at 100, and with every foreign Citizen in reach, those of
+    /// city-states included, though they press on nobody. Three computer seats
+    /// in each of three live games of 2026-12-24 put 17% of their production
+    /// from turn 70 into it, 806 runs, and in all but 8 of the 4,342 city-turns
+    /// that offered it the city stood at 100 and was not falling.
+    fn loyalty_project_worth(
+        g: &Game,
+        pid: usize,
+        city: &crate::game::City,
+        spec: &crate::rules::ProjectSpec,
+        horizon: f64,
+    ) -> f64 {
+        let need = (100.0 - city.loyalty).max(0.0);
+        let falling = (-g.city_loyalty_per_turn(city)).max(0.0);
+        if need < 5.0 && falling <= f64::EPSILON {
+            return -260.0;
+        }
+        let foreign_pressure = g
+            .cities
+            .values()
+            .filter(|other| {
+                let owner = &g.players[other.owner];
+                other.owner != pid
+                    && owner.is_major()
+                    && !g.same_team(pid, other.owner)
+                    && g.alliance_with(pid, other.owner)
+                        .is_none_or(|alliance| alliance.kind != "cultural")
+            })
+            .filter_map(|other| {
+                let distance = g.wdist(city.pos, other.pos);
+                (distance <= 9).then_some(other.pop.max(1) as f64 * (10 - distance) as f64 / 10.0)
+            })
+            .sum::<f64>();
+        let on_completion = spec
+            .effects
+            .get("completion_loyalty")
+            .copied()
+            .unwrap_or(0.0)
+            .min(need + falling * horizon);
+        need * 8.0 + foreign_pressure * horizon * 7.0 + on_completion * 7.0
     }
 
     /// Firaxis's EmergencyScoreSources award one score per Great Person point:
@@ -994,13 +913,7 @@ impl AdvancedAi {
                     .values()
                     .filter(|city| plan.target_city != Some(city.id)),
             )
-            // `early-conquest-opening`: the opening's walled target is one
-            // before the war it is being prepared for.
-            .filter(|city| {
-                city.wall_hp > 0
-                    && (g.is_at_war(pid, city.owner)
-                        || self.conquest_breach_target(g) == Some(city.id))
-            })
+            .filter(|city| city.wall_hp > 0 && g.is_at_war(pid, city.owner))
             .collect();
         let useful_breach = |kind: &str| {
             target_cities
@@ -1126,7 +1039,6 @@ impl AdvancedAi {
                 } else {
                     0.0
                 }
-                + self.conquest_breaker_value(g, pid, cid, unit)
         } else {
             -10_000.0
         }
@@ -1275,7 +1187,9 @@ impl AdvancedAi {
     ///
     /// Domination also reuses its wall-research approach warning to prepare
     /// an exposed city before damage, even when another city is the plan's
-    /// named threat. The same legal wall-versus-defender choice applies.
+    /// named threat. The same legal wall-versus-defender choice applies. A
+    /// duel that turns from Domination to the tally keeps the warning
+    /// ([`Self::conquest_or_duel_tally_seat`]).
     /// All paths preserve fortification repairs, walls, and local defenders,
     /// and claim at most one unsafe queue each turn.
     pub(super) fn redirect_unsafe_city_queue_for_defense(
@@ -1289,44 +1203,30 @@ impl AdvancedAi {
         if let Some(claim) = self.claim_native_duel_capital_wall(g, pid) {
             return Some(claim);
         }
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
-        // `siege-preempts-the-queue` already supplies an operator-armed
-        // local-defence contract for a barbarian ring. Reuse that contract for
-        // the narrower rival-war case only when the plan has named this city,
-        // the battlefront observation is live, and the war is active. This
-        // keeps the default and frozen controllers byte-identical while making
-        // the existing major-war branch reachable for the deployed live arm
-        // that currently carries `siege-preempts-the-queue`.
-        let armed_major_war_threat = self.base.siege_preempts_the_queue
-            && self.battlefront_observation
-            && active_major_war
-            && threatened_city.is_some();
-        if !self.base.garrison_under_fire
-            && !self.native_emergency_purchase_on()
-            && !armed_major_war_threat
-        {
+        let active_major_war = g.at_war_with_a_major(pid);
+        if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
-        let visible = armed_major_war_threat.then(|| self.battlefront_visibility(g, pid));
         // The plan names only one threatened city. A second exposed city
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
         // arbitration, legal defender choice, and completed-defense guard.
-        let approach_visible = (self.victory_planning
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && active_major_war)
-            .then(|| g.player_vision_frame(pid));
+        let approach_visible =
+            (self.victory_planning && self.conquest_or_duel_tally_seat(g, pid) && active_major_war)
+                .then(|| g.player_vision_frame(pid));
         let mut best: Option<(i32, u32, Option<Item>, Item)> = None;
         let mut retained: Option<(i32, u32, Item)> = None;
         let mut counter_rescue: Option<(i32, u32, Option<Item>, Item)> = None;
         for city in g.player_city_ids(pid) {
             let committed = g.cities[&city].queue.first().cloned();
+            // A city in ruins has no health for a defender to save: standing
+            // its center up again is its defence.
+            if committed
+                .as_ref()
+                .is_some_and(|head| Self::repairs_the_city_center(g, city, head))
+            {
+                continue;
+            }
             let siege_defence = self.base.besieged_city_item(g, pid, city);
             let native_defence = self.native_emergency_item(g, pid, city);
             let preemptive_defence = self.preemptive_major_war_defense_item(
@@ -1335,11 +1235,7 @@ impl AdvancedAi {
                 city,
                 threatened_city,
                 active_major_war,
-                armed_major_war_threat
-                    && threatened_city == Some(city)
-                    && visible
-                        .as_ref()
-                        .is_some_and(|visible| Self::imminent_city_attack(g, pid, city, visible)),
+                false,
             );
             let defence = siege_defence
                 .or(native_defence)
@@ -1546,13 +1442,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         broad_wartime_only: bool,
     ) {
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.amenity_project_preemption_on() || plan.strategy == GrandStrategy::Recovery {
             return;
         }
@@ -1784,7 +1674,6 @@ impl AdvancedAi {
                     || shortfall < need
                     || plan.threatened_city == Some(candidate)
                     || (next.last_attacked > 0 && g.turn.saturating_sub(next.last_attacked) <= 4)
-                    || self.campus_first_veto(g, next, "entertainment_complex")
                     || g.item_invested_production(candidate, head) <= 0.0
                     || quoted_turns(candidate, head)? > 1.0
                 {
@@ -1950,11 +1839,6 @@ impl AdvancedAi {
             if threatened {
                 continue;
             }
-            // See `campus_first_veto`: the crisis path may not make an
-            // Entertainment Complex a city's first specialty district.
-            if self.campus_first_veto(g, city, "entertainment_complex") {
-                continue;
-            }
             let mut production = None;
             for item in g.producible_items(pid, cid) {
                 let (stage, need, amenity) = match &item {
@@ -2062,6 +1946,8 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod loyalty_project_tests;
 #[cfg(test)]
 mod paid_host_defender_tests;
 #[cfg(test)]

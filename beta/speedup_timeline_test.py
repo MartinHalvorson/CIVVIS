@@ -21,6 +21,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import home_rankings  # noqa: E402
+import pages_draw_test  # noqa: E402
 import performance_page  # noqa: E402
 import speedup_timeline  # noqa: E402
 
@@ -168,9 +169,11 @@ class Ledger(unittest.TestCase):
         self.assertEqual(stops["hand"]["time"], "5 h")
         # His "10-15mins", benchmarked with our own games: the reading
         # written down, and over it the computer control benchmark's own
-        # record where this clone holds it.
-        self.assertTrue(600 <= stops["control"]["seconds"] <= 900, stops["control"]["seconds"])
+        # record where this clone holds it, which moves with every game
+        # (912 s on 2026-12-22) and is held to no more than its size.
         written = next(stop for stop in LEDGER["stops"] if stop["key"] == "control")
+        self.assertTrue(600 <= written["readings"][-1]["seconds"] <= 900, written["readings"][-1]["seconds"])
+        self.assertTrue(300 <= stops["control"]["seconds"] <= 3600, stops["control"]["seconds"])
         self.assertEqual(written.get("benchmark"), "control")
         self.assertIn("our own games", written["readings"][-1]["from"])
         self.assertTrue("our own games" in stops["control"]["from"] or "computer control benchmark" in stops["control"]["from"])
@@ -358,19 +361,20 @@ class Ledger(unittest.TestCase):
             self.assertEqual(entry.get("lead"), "rate", entry["key"])
         led = [entry["key"] for entry in entries if entry.get("lead") == "rate"]
         self.assertEqual(led, ["all_cores", "m5_max", "scale_up", "million"])
-        # The M5 Max as it runs today is short of a game a second and
-        # leads with its games a second all the same: its time per game is
-        # the second measure. Its goal is in the measure it leads with,
-        # the game a second the operator named from the first (2026-11-22:
-        # "Can scale across M5 Max cores to 1 game per second").
+        # The M5 Max leads with its games a second under one of them, as it
+        # ran until 2026-12-14, and over one: its time per game is the
+        # second measure. Its goal is in the measure it leads with, the game
+        # a second the operator named from the first (2026-11-22: "Can scale
+        # across M5 Max cores to 1 game per second").
         every = next(entry for entry in entries if entry["key"] == "all_cores")
-        self.assertLess(every["multiplier"] / base, 1)
-        self.assertRegex(every["rate"], r"^0\.\d\d games/s$")
-        self.assertEqual(every["goal"], "goal 1 game/s, 18,000x")
+        self.assertRegex(every["rate"], r"^\d+(\.\d+)? games/s$")
+        self.assertRegex(every["goal"], r"^goal 1 game/s, 18,000x(: met [A-Z][a-z]{2} \d{1,2})?$")
+        self.assertEqual(": met" in every["goal"], every["multiplier"] / base >= 1)
         # One game on one core is no amortized time, and its goal is a
         # game's time.
         alone = next(entry for entry in entries if entry["key"] == "self_play")
-        self.assertEqual(alone["goal"], "goal 10 s, 1,800x")
+        self.assertRegex(alone["goal"], r"^goal 10 s, 1,800x(: met [A-Z][a-z]{2} \d{1,2})?$")
+        self.assertEqual(": met" in alone["goal"], alone["seconds"] <= 10)
         # The page takes the lead from the slot and words the second
         # measure to match.
         self.assertIn('const fast = row.amortized && row.lead === "rate";', PAGE)
@@ -473,7 +477,7 @@ class Ledger(unittest.TestCase):
             bare = speedup_timeline.timeline(tree(scratch, LEDGER, runs))
         self.assertEqual([span["key"] for span in bare["spans"]], ["hyperscale"])
         self.assertEqual([lane["key"] for lane in bare["lanes"]], list(lanes))
-        self.assertEqual(bare["head"]["speed"]["times"], entries["self_play"]["times"])
+        self.assertEqual(bare["head"]["speed"]["times"], next(stop for stop in bare["stops"] if stop["key"] == "self_play")["times"])
         # And one with no rows keeps the one line, as every ledger did, with
         # no arrows: they are drawn between rows.
         ledger = json.loads(json.dumps(LEDGER))
@@ -508,11 +512,12 @@ class Ledger(unittest.TestCase):
             self.assertEqual(arrow["times"], speedup_timeline.times(entries[fast]["multiplier"] / entries[slow]["multiplier"]))
             self.assertEqual(arrow.get("out_of"), None if entries[slow]["lane"] == entries[fast]["lane"] else entries[slow]["lane"])
         # Firaxis self-play to CIVVIS self-play is the gap the part under the
-        # line explains, with its figure: about ten times.
+        # line explains, with its figure: about ten times when he asked, and
+        # more with every faster build of the simulator.
         first = pointed[("firaxis_self_play", "self_play")]
         self.assertEqual((first.get("gap"), first["times"], first["out_of"], first["through"]),
                          (True, shown["gap"]["times"], "firaxis", ["civvis_theoretical"]))
-        self.assertLess(abs(math.log10(entries["self_play"]["multiplier"] / entries["firaxis_self_play"]["multiplier"])), 1.3)
+        self.assertGreater(entries["self_play"]["multiplier"] / entries["firaxis_self_play"]["multiplier"], 10)
         self.assertEqual([key for key, arrow in pointed.items() if arrow.get("gap")], [("firaxis_self_play", "self_play")])
         # CIVVIS self-play to the M5 Max on every core: both played, so
         # solid, and down through the hardware row's theoretical part, which
@@ -555,14 +560,15 @@ class Ledger(unittest.TestCase):
         # game's over its point, as the arrow from self-play comes up into it
         # from under; and CIVVIS self-play's, which that arrow leaves over
         # its point and the one to the M5 Max on every core leaves straight
-        # down from it, under its point and ending just short of it, clear
-        # of the arrow through it (2026-12-10, theoretical over experimental).
+        # down from it, just short of its point, clear of the arrow through
+        # it (2026-12-10, theoretical over experimental), on whichever side
+        # and to whichever hand its place on the line leaves room.
         for key, entry in entries.items():
             marks = crossed.get(entry["lane"], {}).get(entry["side"], [])
             self.assertFalse(speedup_timeline.meets(speedup_timeline.reach(entry["at"], entry.get("flush")), marks), key)
         self.assertEqual(entries["firaxis_self_play"]["side"], "above")
         self.assertEqual((entries["irreducible"]["side"], entries["irreducible"].get("flush")), ("above", None))
-        self.assertEqual((entries["self_play"]["side"], entries["self_play"].get("flush")), ("below", "clear-end"))
+        self.assertIn((entries["self_play"]["side"], entries["self_play"].get("flush")), (("below", "clear-end"), ("above", "clear-start")))
         self.assertEqual([key for key, entry in entries.items() if entry.get("flush")], ["self_play"])
         # The rules: a side an arrow runs through is left for the other
         # while that is clear, and where neither is, the words end at their
@@ -610,8 +616,12 @@ class Ledger(unittest.TestCase):
         videos = json.loads((ROOT / LEDGER["head"]["fastest"]).read_text(encoding="utf-8"))["videos"]
         quickest = min(video["seconds"] for video in videos)
         played, base = stops["self_play"], shown["stops"][0]["seconds"]
-        self.assertEqual(head["speed"]["times"], f"{played['times']} – {speedup_timeline.times(base / quickest)}")
-        self.assertEqual(head["speed"]["time"], f"{speedup_timeline.clock(quickest)} – {played['time']}")
+        # Once the middle game is as fast as that one there is no range.
+        if quickest < played["seconds"]:
+            self.assertEqual(head["speed"]["times"], f"{played['times']} – {speedup_timeline.times(base / quickest)}")
+            self.assertEqual(head["speed"]["time"], f"{speedup_timeline.clock(quickest)} – {played['time']}")
+        else:
+            self.assertEqual((head["speed"]["times"], head["speed"]["time"]), (played["times"], played["time"]))
         # Its games a second, one machine on every core, and a day of them.
         every = stops["all_cores"]
         self.assertEqual(head["throughput"]["rate"], every["rate"])
@@ -745,13 +755,152 @@ class Ledger(unittest.TestCase):
     def test_every_core_follows_the_games_per_minute_record(self):
         # The stop that plays on every core is the record of
         # data/performance/games_per_minute.json, so a new record there
-        # moves the home page with no second edit.
+        # moves the page with no second edit, and past it the best full
+        # hour of the self-play benchmark where this clone holds the hours.
         runs = json.loads((ROOT / BENCHMARK).read_text(encoding="utf-8"))["runs"]
         record = max(run["games_per_minute"] for run in runs)
+        hour = speedup_timeline.self_play_hours.best(speedup_timeline.benchmark_hours(ROOT), "Apple M5 Max")
+        if hour:
+            record = max(record, hour["games_an_hour"] / 60)
         shown = {stop["key"]: stop for stop in speedup_timeline.timeline(ROOT)["stops"]}
         base = shown["hand"]["seconds"]
         self.assertAlmostEqual(shown["all_cores"]["seconds"], 60 / record, places=3)
         self.assertEqual(shown["all_cores"]["times"], speedup_timeline.times(base * record / 60))
+
+
+class TheHour(unittest.TestCase):
+    """The self-play stops' newest reading is the benchmark hour that
+    finished the most games (operator 2026-12-22: "make the charts more
+    powerful and accurate"): readings taken by hand had stood for twelve days
+    while the same machine came to play six times as many games."""
+
+    HELD = {"p": [60.0, 900.0, 2400.0], "cpu_a_game": 6.0, "turns": 200, "workers": 16, "cores": 9.5, "minutes": 60.0,
+            "build": "60eb43fec", "machine": "Apple M5 Max", "machine_cores": 10, "full": True}
+    HOURS = [
+        {**HELD, "taken": "2026-12-02T04:00:00Z", "games": 3000, "games_an_hour": 3000.0, "p": [10.0, 12.0, 15.0], "cpu_a_game": 11.5},
+        {**HELD, "taken": "2026-12-03T04:00:00Z", "games": 5000, "games_an_hour": 5000.0, "p": [6.0, 8.0, 10.0], "cpu_a_game": 7.8},
+        {**HELD, "taken": "2026-12-04T04:00:00Z", "games": 6000, "games_an_hour": 6000.0, "p": [4.0, 5.0, 7.0], "cpu_a_game": 4.9},
+        # Slower, held back, and another machine's: none is the record.
+        {**HELD, "taken": "2026-12-05T04:00:00Z", "games": 5500, "games_an_hour": 5500.0, "p": [5.0, 6.0, 8.0], "cpu_a_game": 5.9},
+        {**HELD, "taken": "2026-12-05T10:00:00Z", "games": 40, "games_an_hour": 40.0, "full": False},
+        {**HELD, "taken": "2026-12-05T10:00:00Z", "games": 20000, "games_an_hour": 20000.0, "p": [1.0, 2.0, 3.0], "machine": "AMD Threadripper 9985WX"},
+    ]
+
+    def setUp(self):
+        self.ledger = json.loads(json.dumps(Worked.LEDGER))
+        for index, hour in ((3, "game"), (4, "machine")):
+            self.ledger["stops"][index].update(hour=hour, chip="Apple M5 Max")
+        self.ledger["stops"][4]["amortized"] = True
+        self.hours = self.HOURS
+        real = speedup_timeline.self_play_hours.self_play
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": self.hours}
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+
+    def shown(self, what):
+        with tempfile.TemporaryDirectory() as scratch:
+            return what(tree(scratch, self.ledger, Worked.RUNS))
+
+    def test_both_stops_read_the_one_hour_that_finished_the_most_games(self):
+        stops = {stop["key"]: stop for stop in self.shown(speedup_timeline.timeline)["stops"]}
+        # One game on one core is that hour's middle game, and every core is
+        # the time from one of its games to the next.
+        self.assertEqual((stops["self_play"]["time"], stops["self_play"]["times"], stops["self_play"]["taken"]), ("5 s", "3,600x", "12-04"))
+        self.assertEqual((stops["all_cores"]["seconds"], stops["all_cores"]["times"], stops["all_cores"]["taken"]), (0.6, "30,000x", "12-04"))
+        for key in ("self_play", "all_cores"):
+            self.assertIn("The self-play benchmark hour of 2026-12-04 04:00 UTC", stops[key]["from"])
+            self.assertIn("60eb43fec", stops[key]["from"])
+        # The tables have it too, and the run is held against the same
+        # hour's one core: 10 cores × 18,000 s ÷ 5 s = 36,000x.
+        worked = self.shown(speedup_timeline.worked)
+        self.assertEqual((worked["answer"]["one"], worked["answer"]["all"], worked["answer"]["theory"], worked["answer"]["reaches"]), ("3,600x", "30,000x", "36,000x", "83%"))
+        self.assertEqual(worked["machine"], {"cores": 10, "chip": "Apple M5 Max"})
+
+    def test_the_run_says_how_many_games_it_played_at_once(self):
+        # It leaves some cores to the rest of the machine, and the page said
+        # it was on every one of them.
+        self.assertEqual(self.shown(speedup_timeline.worked)["answer"]["workers"], 16)
+        # A run of a game a core is on every core, and is not counted out.
+        self.hours = []
+        self.assertNotIn("workers", self.shown(speedup_timeline.worked)["answer"])
+
+    def test_a_game_timed_next_to_another_keeps_up_with_it(self):
+        # Of 2026-11-24, the quicker of the two stood at five times the other.
+        deity = self.ledger["stops"][2]
+        deity["beside"] = {"of": "self_play", "ratio": 0.8, "taken": "2026-11-30", "from": "Timed on one build."}
+        row = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}["deity_sim"]
+        self.assertEqual((row["time"], row["times"], row["was"], row["taken"], row["worked"], row["sum"]),
+                         ("4 s", "4,500x", "600x on Nov 22", "2026-12-04", True, "18,000 s ÷ 4 s"))
+        self.assertIn("0.8 times a self-play game's 5 s, its newest reading. Timed on one build.", row["from"])
+        # One timed since is what it is.
+        deity["readings"].append({"taken": "2026-12-09", "seconds": 3, "from": "twelve games on one core"})
+        row = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}["deity_sim"]
+        self.assertEqual((row["time"], row["taken"], row.get("worked")), ("3 s", "2026-12-09", None))
+
+    def test_a_goal_that_was_met_says_the_day_it_first_was(self):
+        stops = {stop["key"]: stop for stop in self.shown(speedup_timeline.timeline)["stops"]}
+        # Not the day of the record: the first full hour under the goal.
+        self.assertEqual(stops["self_play"]["goal"], "goal 10 s, 1,800x: met Dec 3")
+        self.assertRegex(stops["all_cores"]["goal"], r": met Dec 3$")
+        rows = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}
+        self.assertEqual(rows["self_play"]["goal"], "10 s, 1,800x: met Dec 3")
+        met = {row["key"]: row.get("met") for row in self.shown(speedup_timeline.history)["rows"]}
+        self.assertEqual((met["self_play"], met["all_cores"]), ("2026-12-03", "2026-12-03"))
+        # The page words it on the chart's goal line.
+        self.assertIn('(DAY_ONLY.test(String(row.met)) ? ", met " + day(row.met) : "")', PAGE)
+        self.hours = self.HOURS[:1]
+        stops = {stop["key"]: stop for stop in self.shown(speedup_timeline.timeline)["stops"]}
+        self.assertEqual(stops["self_play"]["goal"], "goal 10 s, 1,800x")
+
+    def test_an_hour_that_is_no_record_changes_nothing(self):
+        self.hours = []
+        without = self.shown(speedup_timeline.timeline)
+        for hours in (
+            # Held back, another machine's, older than the reading by hand,
+            # or slower than it.
+            self.HOURS[4:],
+            [{**self.HOURS[2], "taken": "2026-11-20T04:00:00Z"}],
+            [{**self.HOURS[2], "p": [50.0, 70.0, 90.0], "games_an_hour": 300.0}],
+        ):
+            self.hours = hours
+            self.assertEqual(self.shown(speedup_timeline.timeline), without)
+
+    def test_the_committed_stops_name_the_machine_they_are_of(self):
+        stops = {stop["key"]: stop for stop in LEDGER["stops"]}
+        self.assertEqual({key: stop["hour"] for key, stop in stops.items() if "hour" in stop}, {"self_play": "game", "all_cores": "machine"})
+        listed = json.loads((ROOT / speedup_timeline.PROCESSORS).read_text(encoding="utf-8"))
+        ours = next(row for row in listed["processors"] if row["key"] == listed["measured"])
+        for key in ("self_play", "all_cores"):
+            self.assertEqual(stops[key]["chip"], ours["chip"])
+
+    def test_the_hours_are_read_once(self):
+        asked = []
+        speedup_timeline.self_play_hours.self_play = lambda source: asked.append(source) or {"hours": self.HOURS}
+        with tempfile.TemporaryDirectory() as scratch:
+            source = tree(scratch, self.ledger, Worked.RUNS)
+            for build in (speedup_timeline.worked, speedup_timeline.timeline, speedup_timeline.history):
+                build(source)
+            self.assertEqual(asked, [source])
+
+
+class Pace(unittest.TestCase):
+    def test_the_hours_pace_is_from_their_first_week_to_their_last(self):
+        # A slow first hour and a fast last one are two accidents: the
+        # middle of each week is 40 s and 10 s.
+        days = [("2026-12-01", 400.0), ("2026-12-02", 40.0), ("2026-12-03", 38.0), ("2026-12-10", 20.0), ("2026-12-20", 10.0), ("2026-12-21", 11.0), ("2026-12-22", 1.0)]
+        points = [{"taken": taken, "seconds": seconds} for taken, seconds in days]
+        kept = speedup_timeline.weekly(points)
+        self.assertEqual((kept["times"], kept["readings"]), ("4x", 7))
+        self.assertEqual(speedup_timeline.pace(points)["times"], "400x")
+        # Under a fortnight there are not two weeks to compare.
+        self.assertEqual(speedup_timeline.weekly(points[:4]), speedup_timeline.pace(points[:4]))
+        self.assertEqual(speedup_timeline.weekly(points[:1]), speedup_timeline.pace(points[:1]))
+        self.assertEqual(speedup_timeline.weekly([]), speedup_timeline.pace([]))
+
+    def test_hours_that_stand_still_say_since_when(self):
+        points = [{"taken": f"2026-12-{day:02d}", "seconds": 40.0 if day < 8 else 10.0 + day % 3} for day in range(1, 31) for _ in range(2)]
+        self.assertEqual(speedup_timeline.weekly(points)["still"], "2026-12-10")
+        # Under three weeks of it are no word of a rest.
+        self.assertNotIn("still", speedup_timeline.weekly(points[:40]))
 
 
 class Following(unittest.TestCase):
@@ -824,17 +973,17 @@ class Following(unittest.TestCase):
         stops = {stop["key"]: stop for stop in shown["stops"]}
         self.assertEqual([stop["key"] for stop in shown["stops"]], ["hand", "self_play", "all_cores"])
         self.assertEqual((stops["self_play"]["time"], stops["self_play"]["times"]), ("20 s", "900x"))
-        self.assertEqual(stops["self_play"]["was"], "450x on 11-22")
+        self.assertEqual(stops["self_play"]["was"], "450x on Nov 22")
         self.assertEqual(stops["self_play"]["goal"], "goal 10 s, 1,800x")
         self.assertEqual(stops["self_play"]["taken"], "12-01")
         self.assertEqual((stops["all_cores"]["time"], stops["all_cores"]["times"]), ("2 s", "9,000x"))
-        self.assertEqual(stops["all_cores"]["was"], "5,400x on 11-22")
+        self.assertEqual(stops["all_cores"]["was"], "5,400x on Nov 22")
         self.assertEqual(stops["all_cores"]["goal"], "goal 1 s, 18,000x")
         self.assertIn("30 games a minute", stops["all_cores"]["from"])
         # A stop with one reading has not moved, and one with no goal has none.
         self.assertNotIn("was", stops["hand"])
         self.assertNotIn("goal", stops["hand"])
-        self.assertEqual((shown["speedup"], shown["fastest"], shown["was"]), ("9,000x", "all_cores", "5,400x on 11-22"))
+        self.assertEqual((shown["speedup"], shown["fastest"], shown["was"]), ("9,000x", "all_cores", "5,400x on Nov 22"))
         self.assertEqual(shown["goals"], [{"key": "million", "times": "1,000,000x", "multiplier": 1000000, "time": "18 ms", "at": 1.0, "side": "above"}])
         # The line runs by tenfolds from 1x at one end to the goal at the other.
         self.assertEqual([tick["times"] for tick in shown["ticks"]],
@@ -1022,7 +1171,7 @@ class Worked(unittest.TestCase):
             {"key": "self_play", "cores": 1, "goal_seconds": 10,
              "alone": [
                  {"taken": "2026-11-20", "turns": 100, "seconds": 50, "from": "an older game alone"},
-                 {"taken": "2026-11-22", "turns": 200, "seconds": 40, "from": "one game with the machine to itself"},
+                 {"taken": "2026-12-01", "turns": 200, "seconds": 40, "from": "one game with the machine to itself"},
              ],
              "readings": [
                  {"taken": "2026-11-22", "seconds": 90, "from": "twelve games on one core"},
@@ -1061,7 +1210,7 @@ class Worked(unittest.TestCase):
         # The newest reading is the one shown, with its goal and where the
         # stop started, and the day in full for the page to word.
         self.assertEqual((self_play["time"], self_play["an_hour"], self_play["times"], self_play["sum"]), ("60 s", "60", "300x", "18,000 s ÷ 60 s"))
-        self.assertEqual((self_play["goal"], self_play["was"], self_play["taken"]), ("10 s, 1,800x", "200x on 11-22", "2026-12-01"))
+        self.assertEqual((self_play["goal"], self_play["was"], self_play["taken"]), ("10 s, 1,800x", "200x on Nov 22", "2026-12-01"))
         self.assertEqual(self_play["from"], "twelve games on one core")
         self.assertNotIn("goal", control)
         self.assertNotIn("was", control)
@@ -1097,7 +1246,14 @@ class Worked(unittest.TestCase):
         # itself, 200 turns in 40 s, playing the run's 160-turn games: 32 s.
         self.assertEqual((alone["one_game"], alone["an_hour"], alone["times"], alone["reaches"]), ("32 s", "1,125", "5,625x", "43%"))
         self.assertEqual(alone["sum"], "10 cores × (200 turns ÷ 40 s) × 18,000 s ÷ 160 turns a game")
-        self.assertEqual((alone["from"], alone["taken"]), ("one game with the machine to itself", "2026-11-22"))
+        self.assertEqual((alone["from"], alone["taken"]), ("one game with the machine to itself", "2026-12-01"))
+        # One older than the one-core reading is of a slower build, whose
+        # speed is no ceiling for this one's run: it is left out.
+        older = json.loads(json.dumps(self.LEDGER))
+        older["stops"][3]["alone"][-1]["taken"] = "2026-11-30"
+        without = self.shown(older)
+        self.assertEqual([row.get("basis") for row in without["throughput"] if row["key"] == "self_play"], ["one_core"])
+        self.assertEqual((without["answer"]["theory_basis"], without["answer"]["reaches"]), ("one_core", "80%"))
         # A game no run has played on every core has its theory and no share.
         self.assertEqual((deity["times"], deity["sum"]), ("6,000x", "10 cores × 18,000 s ÷ 30 s"))
         self.assertNotIn("reaches", deity)
@@ -1300,8 +1456,8 @@ class Processors(unittest.TestCase):
                 self.assertEqual(every["a_minute"], speedup_timeline.rate(every["games_a_minute"]))
                 self.assertAlmostEqual(row["multiplier"], every["games_a_minute"] * base / 60, delta=0.001 * row["multiplier"])
                 for cell in [every] + row["games"]:
-                    self.assertEqual("sum" in cell, cell["kind"] == "theory", row["key"])
-                    if cell["kind"] == "theory":
+                    self.assertEqual("sum" in cell, cell["kind"] in ("theory", "worked"), row["key"])
+                    if "sum" in cell:
                         worked_out += 1
                         figure = cell.get("games_a_minute") or cell["seconds"]
                         self.assertAlmostEqual(done_again(cell["sum"]), figure, delta=0.002 * figure, msg=cell["sum"])
@@ -1457,6 +1613,22 @@ class Rented(unittest.TestCase):
         self.assertEqual((whole["rows"][0]["machines"], scaled["rows"][0]["machines"]), ("67", "84"))
         self.assertEqual(scaled["rows"][0]["machines_sum"], "997,600 ÷ 12,000 = 83.1, in whole machines")
 
+    def test_measured_scaling_uses_active_workers_when_fewer_than_machine_cores(self):
+        # 8 games/min on 8 workers inside a 10-core machine (one core = 60 s):
+        # per-worker scaling is 100%, not 80% for two intentionally idle cores.
+        cloud = json.loads(json.dumps(self.CLOUD))
+        cloud[0]["scaling"] = "measured"
+        gpm = {"runs": [{"taken": "2026-11-22", "games_per_minute": 8.0, "workers": 8, "machine": {"cores": 10, "chip": "Test Chip"}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "data/performance").mkdir(parents=True)
+            (root / speedup_timeline.LEDGER).write_text(json.dumps(self.ledger(cloud=cloud)), encoding="utf-8")
+            (root / "data/performance/games_per_minute.json").write_text(json.dumps(gpm), encoding="utf-8")
+            (root / speedup_timeline.PROCESSORS).write_text(json.dumps(Processors.LISTED), encoding="utf-8")
+            scaled = speedup_timeline.worked(root)["cloud"]
+        self.assertEqual((scaled["scaling"], scaled["scaling_sum"]), ("100%", "8 games a minute ÷ (8 workers × 60 s ÷ 60 s)"))
+        self.assertAlmostEqual(done_again(scaled["scaling_sum"]), 1.0)
+
     def test_a_goal_already_reached_rents_nothing_and_an_estimate_may_have_no_spot_price(self):
         ledger = self.ledger(goals=[{"key": "near", "times": 2000}], cloud=[self.CLOUD[1]])
         cloud = self.both(ledger)[0]["cloud"]
@@ -1553,6 +1725,10 @@ class History(unittest.TestCase):
         self.assertNotIn("steady", pace)
         self.assertNotIn("slower", pace)
 
+    def test_a_pace_is_said_to_the_figures_it_bears(self):
+        self.assertEqual([speedup_timeline._fold(factor) for factor in (1.03, 1.664, 1.996, 2.84, 6.81, 9.96, 11.42, 1234.5)],
+                         ["1.03x", "1.66x", "2x", "2.8x", "6.8x", "10x", "11x", "1,234x"])
+
     def test_a_short_span_has_no_halving_time_and_one_reading_no_pace(self):
         pace = speedup_timeline.pace([{"taken": "2026-11-22", "seconds": 57.1}, {"taken": "2026-11-24", "seconds": 34.5}])
         self.assertEqual((pace["days"], pace["over"], pace["times"]), (2, "2 days", "1.66x"))
@@ -1645,7 +1821,7 @@ class History(unittest.TestCase):
         self.assertIn("400 games", stop["from"])
         self.assertIn("A tenth took under 7 min and a tenth over 11.5 min", stop["from"])
         # It moved from the reading written down, and both pages say so.
-        self.assertEqual(stop["was"], "24x on 11-22")
+        self.assertEqual(stop["was"], "24x on Nov 22")
         self.assertEqual(next(row for row in tables["games"] if row["key"] == "control")["times"], "36x")
         # Its chart is the record's days, and its pace is first week to last.
         row = next(row for row in charts["rows"] if row["key"] == "control")
@@ -1654,6 +1830,10 @@ class History(unittest.TestCase):
                          [("2026-08-01", 2000, 5), ("2026-08-02", 1800, 8), ("2026-12-05", 480, 60)])
         pace = row["lines"][0]["pace"]
         self.assertEqual((pace["times"], pace["days"], pace["readings"]), ("4x", 120, 3))
+        self.assertNotIn("still", pace)
+        # Where the record says the games have got no faster, so does the chart.
+        _, _, rested = self.patched({**self.RECORD, "still": {"game": {"since": "2026-11-11", "low": 700, "high": 800}, "turn": None}}, ledger)
+        self.assertEqual(next(row for row in rested["rows"] if row["key"] == "control")["lines"][0]["pace"]["still"], "2026-11-11")
         self.assertEqual(row["now"], {"time": "8.3 min"})
         # A clone without the record shows the reading written down.
         for record in (None, {}, {"week": {"to": "2026-12-05", "games": 0, "p": [0, 0, 0]}}):
@@ -1678,9 +1858,12 @@ class History(unittest.TestCase):
         ledger = json.loads(json.dumps(Worked.LEDGER))
         ledger["stops"][3]["tournament"] = True
         hours = [
-            {"taken": "2026-11-24T18:00:00Z", "games": 90, "games_an_hour": 90.0, "cpu_a_game": 50.0},
-            {"taken": "2026-11-25T00:00:00Z", "games": 120, "games_an_hour": 120.0, "cpu_a_game": 40.0},
-            {"taken": "2026-11-25T06:00:00Z", "games": 0, "games_an_hour": 0, "cpu_a_game": None},
+            {"taken": "2026-11-24T18:00:00Z", "games": 90, "games_an_hour": 90.0, "cpu_a_game": 50.0, "full": True},
+            {"taken": "2026-11-25T00:00:00Z", "games": 120, "games_an_hour": 120.0, "cpu_a_game": 40.0, "full": True},
+            {"taken": "2026-11-25T06:00:00Z", "games": 0, "games_an_hour": 0, "cpu_a_game": None, "full": False},
+            # Held back beside the live game: what a game cost is a reading,
+            # how many the machine played is not.
+            {"taken": "2026-11-25T12:00:00Z", "games": 6, "games_an_hour": 6.0, "cpu_a_game": 40.0, "full": False},
         ]
         real = speedup_timeline.self_play_hours.self_play
         try:
@@ -1697,11 +1880,14 @@ class History(unittest.TestCase):
         # its own moment. An hour that finished no game is no point.
         own = {line["kind"]: line for line in rows["self_play"]["lines"]}
         self.assertEqual([(point["taken"], point["at"], point["seconds"], point["games"]) for point in own["hours"]["points"]],
-                         [("2026-11-24", "2026-11-24T18:00:00Z", 50.0, 90), ("2026-11-25", "2026-11-25T00:00:00Z", 40.0, 120)])
+                         [("2026-11-24", "2026-11-24T18:00:00Z", 50.0, 90), ("2026-11-25", "2026-11-25T00:00:00Z", 40.0, 120),
+                          ("2026-11-25", "2026-11-25T12:00:00Z", 40.0, 6)])
         self.assertEqual(own["hours"]["pace"]["times"], "1.25x")
-        # On every core: the time from one finished game to the next.
+        # On every core: the time from one finished game to the next, of the
+        # hours that had the machine, with how many did not.
         run = {line["kind"]: line for line in rows["all_cores"]["lines"]}
         self.assertEqual([(point["seconds"], point["time"]) for point in run["production"]["points"]], [(40.0, "40 s"), (30.0, "30 s")])
+        self.assertEqual(run["production"]["held"], 2)
         # The other stops have neither line, and nor has a clone without the hours.
         for key in ("control", "deity_sim"):
             self.assertEqual([line["kind"] for line in rows[key]["lines"]], ["readings"])
@@ -1729,6 +1915,36 @@ class History(unittest.TestCase):
         self.assertEqual(tournament, ["self_play"])
         with tempfile.TemporaryDirectory() as scratch:
             self.assertIsNone(speedup_timeline.history(pathlib.Path(scratch)))
+
+    def test_the_charts_say_a_pace_that_is_over_is_over(self):
+        def line(kind: str, points: list[tuple[str, float]], **more) -> dict:
+            made = [{"taken": taken, "seconds": seconds, "time": speedup_timeline.clock(seconds)} for taken, seconds in points]
+            return {"kind": kind, "points": made, "pace": {**speedup_timeline.pace(made), **more}}
+
+        once = line("readings", [("2026-11-24", 549), ("2026-11-24", 331.9)])
+        once["points"][0]["worked"] = True
+        old, new = [("2026-10-15", 600), ("2026-11-22", 90)], [("2026-11-22", 57), ("2026-12-22", 5)]
+        rows = [
+            {"key": "control", "now": {"time": "13.5 min"}, "lines": [line("days", [("2026-08-01", 2400), ("2026-12-22", 800)], still="2026-11-11")]},
+            {"key": "firaxis_self_play", "now": {"time": "5.5 min"}, "lines": [once]},
+            {"key": "self_play", "now": {"time": "5 s"}, "lines": [line("readings", new), line("tournament", old)]},
+        ]
+        dev = pages_draw_test.browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "page.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"history": {"rows": rows}}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            pages_draw_test.opened(dev, page.as_uri(), 1280)
+            said, moves = json.loads(dev.evaluate("""JSON.stringify([[...document.querySelectorAll(".perf-trend-pace")].map((p) => p.innerText.trim()),
+                [...document.querySelectorAll(".perf-trend-plot path")].map((path) => (path.getAttribute("d").match(/L/g) || []).length)])"""))
+        self.assertEqual(said, [
+            "3x faster in 20 weeks, no faster since Nov 11.",
+            "Timed once, on Nov 24. Ring: the estimate before it.",
+            "Benchmark: 11x faster in 4 weeks, halving every 9 days.",
+            # It ended a month before the chart does.
+            "Tournament batch, median: 6.7x faster in 5 weeks to Nov 22.",
+        ])
+        # An estimate and the timing that replaced it are not joined.
+        self.assertEqual(moves[1:], [0, 1, 1])
 
 
 class Gap(unittest.TestCase):
@@ -1841,7 +2057,7 @@ class Gap(unittest.TestCase):
         asked = LEDGER["gap"]
         self.assertEqual((asked["slow"], asked["fast"]), ("firaxis_self_play", "self_play"))
         stops = {stop["key"]: stop for stop in LEDGER["stops"]}
-        slow, fast = stops[asked["slow"]]["readings"][-1], stops[asked["fast"]]["readings"][-1]
+        slow, fast = (speedup_timeline.readings(ROOT, stops[asked[key]])[-1] for key in ("slow", "fast"))
         # The slower game's parts are its whole time, and its turns are said.
         self.assertAlmostEqual(sum(slow["parts"].values()), slow["seconds"], places=1)
         self.assertEqual(set(slow["parts"]), {"setup", "play", "ending"})
@@ -2189,7 +2405,7 @@ class Page(unittest.TestCase):
         # page's first part, over the computer control chart and the tables
         # that work its figures out.
         parts = re.findall(r'<section class="res-section" id="([\w-]+)"', PAGE)
-        self.assertEqual(parts[:3], ["perf-line", "perf-control", "perf-speedup"])
+        self.assertEqual(parts[:4], ["perf-line", "perf-control", "perf-history", "perf-speedup"])
         record = PAGE.index('<div class="res-record" id="perf-record" hidden>')
         self.assertLess(record, PAGE.index('<section class="res-section" id="perf-line"'))
         # The tables' link to the line is to this page's own part.

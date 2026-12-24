@@ -16,9 +16,19 @@ dependencies = [
 name = "civvis"
 version = "0.6.0"
 dependencies = [
+ "civvis-foundation",
  "libm",
  "memchr",
  "mimalloc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "civvis-foundation"
+version = "0.6.0"
+dependencies = [
+ "libm",
  "serde",
  "serde_json",
 ]

@@ -50,6 +50,10 @@ fn science_empire(plaza: bool, head: Item) -> (Game, u32, u32) {
     game.players[0]
         .civics
         .insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    game.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     for cid in [capital, second] {
         let center = game.cities[&cid].pos;
         let owned: Vec<Pos> = game.cities[&cid].owned_tiles.to_vec();
@@ -95,7 +99,6 @@ fn plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 0,
-        rush: false,
     }
 }
 
@@ -105,7 +108,6 @@ fn scientist(waits: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_builders_cover_the_worked_backlog();
     ai.enable_backlog_builder_takes_the_queue();
-    ai.enable_plaza_serves_the_scientist_2();
     ai.enable_plaza_serves_the_scientist_3();
     ai.plaza_waits_for_the_backlog_builder = waits;
     ai

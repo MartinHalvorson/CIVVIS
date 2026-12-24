@@ -15,7 +15,7 @@
 //! - 16 fell with the centre held and a comparable local force.
 //! - The Anvil forms only around the single `plan.threatened_city`. Its
 //!   spared posts lay 4+ tiles from the city on 357 of 446.
-//! - #5198 (`centre-keeps-its-garrison`) kept the centre but forbade its
+//! - #5198 (since removed) kept the centre but forbade its
 //!   melee every blow. Its paired 60-seed read was neutral (whole-game
 //!   cities lost 1.42 -> 1.80, z +1.2), and on posed boards enemy kills fell
 //!   65 -> 50.
@@ -42,7 +42,7 @@
 //!    it. Cavalry fills in after them.
 //!    A post's expected cost is the sum, over the enemy melee that reach
 //!    it, of the fitted host's chance to strike
-//!    (`battle_solver::host_enemy::strike_probability`, #5197: by its class,
+//!    (`fight_model::host_enemy::strike_probability`, #5197: by its class,
 //!    owner, health, home ground, the strength edge over the post's holder,
 //!    and whether it strikes without moving, which alone multiplies the odds
 //!    about six-fold) times the expected blow. A soldier is not posted where
@@ -66,18 +66,14 @@
 //! - A marching soldier strikes only a kill it survives.
 //!
 //! **Who wins where.**
-//! - A posted unit's step returns before `centre-keeps-its-garrison`, the
-//!   siege step (and the Anvil within it), the attack scan and the Engage
-//!   march. So the hold decides each posted unit once.
+//! - A posted unit's step returns before the siege step (and the Anvil within
+//!   it), the attack scan and the Engage march. So the hold decides each posted unit once.
 //! - The Anvil stands down at a held city (`anvil_defense_city` returns
-//!   `None`), and its add-ons (`anvil-spares-the-one-blow`,
-//!   `anvil-garrisons-its-melee`) with it.
+//!   `None`), and its add-on (`anvil-spares-the-one-blow`) with it.
 //! - The battle planner and the kill prepass run first. Their units are not
-//!   posted, and `centre-keeps-its-garrison`'s prepass veto on a centre's
-//!   melee still applies there. The hold's own step then grants the centre
-//!   the blows described above.
-//! - Unposted soldiers keep their ordinary step, including
-//!   `centre-keeps-its-garrison`'s fill.
+//!   posted. The hold's own step then grants the centre the blows described
+//!   above.
+//! - Unposted soldiers keep their ordinary step.
 //!
 //! One journal line a city a turn names the posts. Off, nothing changes: the
 //! plan is cleared and every reading returns before it looks at the board.
@@ -105,7 +101,7 @@
 //!    [`CAPTURE_TURNS`] enemy turns meeting its health and walls.
 //!    Otherwise melee and the extra shooters stand ready within two tiles on
 //!    the tile with the lowest death chance before our next turn
-//!    (`priced_risk::death_chance`, each visible enemy that can strike the
+//!    (`dice::death_chance`, each visible enemy that can strike the
 //!    tile landing at the fitted host's odds). The centre rule is version
 //!    one's.
 //! 3. **Outclassed:** when the strongest visible enemy within
@@ -128,8 +124,8 @@
 //!    even when it has no land defence plan. This includes cities founded
 //!    later in the same turn. No other soldiers are drawn into the defence.
 
-use super::battle_solver::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
-use super::centre_keeps_its_garrison::CENTRE_THREAT_REACH;
+use super::city_centre::CENTRE_THREAT_REACH;
+use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
 use super::*;
 use crate::game::expected_damage;
@@ -141,7 +137,7 @@ pub(crate) const HOLD_RADIUS: i32 = 3;
 /// Visible enemy soldiers this close to a held city shape its ring.
 pub(crate) const HOLD_ENEMY_RADIUS: i32 = 6;
 /// Version two: the ring is not posted where the post's death chance before
-/// our next turn (`priced_risk::death_chance`) reaches this.
+/// our next turn (`dice::death_chance`) reaches this.
 pub(crate) const RING_DEATH_LIMIT: f64 = 0.5;
 /// Version two: the same limit when the defenders are outclassed.
 pub(crate) const OUTCLASSED_RING_DEATH_LIMIT: f64 = 0.15;
@@ -153,6 +149,16 @@ pub(crate) const OUTCLASSED_RADIUS: i32 = 4;
 /// Version two: a city is about to fall when the visible capturers' blows
 /// that can land on it over this many enemy turns meet its health and walls.
 pub(crate) const CAPTURE_TURNS: f64 = 2.0;
+/// Version two: minimum hit points for a melee blocker stepped onto a ring-1
+/// capture-approach tile ahead of an imminent wall breach.
+pub(crate) const BREACH_BLOCKER_MIN_HP: i32 = 50;
+/// Version two: damaged outer wall HP ceiling below which walls forecast to
+/// drop within two enemy turns trigger preemptive breach ring-blocking.
+const BREACH_WALL_HP_CEILING: i32 = 55;
+/// Version two: static thin-wall HP and ratio thresholds aligned with
+/// `battle_planner::wall_breach_imminent`.
+const BREACH_STATIC_WALL_HP: i32 = 40;
+const BREACH_STATIC_WALL_RATIO_DEN: i32 = 3;
 
 /// What a post is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -270,11 +276,20 @@ fn river_defence_against(g: &Game, threat: &Threat, tile: Pos) -> f64 {
     }
 }
 
+/// Whether `at` borders at least one water tile and can therefore be attacked
+/// directly by naval melee ships or besieged from the sea.
+fn city_is_coastal(g: &Game, at: Pos) -> bool {
+    g.nbrs(at)
+        .into_iter()
+        .any(|tile| g.map.get(tile).is_some_and(|t| g.rules.is_water(t)))
+}
+
 /// A visible enemy soldier near a held city, and its reach next turn.
 struct Threat {
     uid: u32,
     pos: Pos,
     melee: bool,
+    sea: bool,
     strength: f64,
     reach: BTreeSet<Pos>,
     /// What the fitted host's strike decision reads about the unit.
@@ -300,12 +315,15 @@ impl AdvancedAi {
     /// Either version of the family plays (version two carries version
     /// one's reads).
     pub(super) fn defend_hold_on(&self) -> bool {
-        self.defend_force_holds_the_city || self.defend_force_holds_the_city_2
+        self.defend_force_holds_the_city_2
     }
 
     /// Visible enemy soldiers at war within [`HOLD_ENEMY_RADIUS`] of `at`.
     /// `all_reach` (version two) reads every one's reach, not only melee's.
+    /// Coastal cities also track naval threats so garrisoning and city-fall
+    /// checks see warships that can bombard or capture over water.
     fn hold_threats(&self, g: &Game, pid: usize, at: Pos, all_reach: bool) -> Vec<Threat> {
+        let coastal = city_is_coastal(g, at);
         let mut out = Vec::new();
         for tile in g.wdisk(at, HOLD_ENEMY_RADIUS) {
             for id in g.unit_ids_at(tile) {
@@ -313,10 +331,12 @@ impl AdvancedAi {
                     continue;
                 };
                 let spec = &g.rules.units[enemy.kind];
+                let sea = spec.domain.as_deref() == Some("sea");
                 if enemy.owner == pid
                     || enemy.hp <= 0
                     || spec.class != "military"
-                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    || spec.domain.as_deref() == Some("air")
+                    || (sea && !coastal)
                     || !g.is_at_war(pid, enemy.owner)
                     || !self.battlefront_unit_visible(g, pid, *id)
                 {
@@ -327,6 +347,7 @@ impl AdvancedAi {
                     uid: *id,
                     pos: enemy.pos,
                     melee,
+                    sea,
                     strength: g.unit_strength(enemy, false),
                     hp: enemy.hp,
                     class: match spec.promotion_class.as_str() {
@@ -336,7 +357,7 @@ impl AdvancedAi {
                         _ => HostClass::Melee,
                     },
                     owner: {
-                        // As the solver reads it (`battle_solver/extract.rs`).
+                        // The Free Cities count as a city-state.
                         let player = &g.players[enemy.owner];
                         if player.is_minor || player.is_free_city {
                             Owner::CityState
@@ -388,7 +409,7 @@ impl AdvancedAi {
         let base_defence = defence_at_tile(g, unit, tile, false);
         threats
             .iter()
-            .filter(|threat| threat.melee)
+            .filter(|threat| threat.melee && !threat.sea)
             .filter_map(|threat| {
                 let still = g.wdist(threat.pos, tile) <= 1;
                 if !still
@@ -769,6 +790,7 @@ impl AdvancedAi {
             let melee_reach = |tile: Pos| {
                 threats.iter().any(|threat| {
                     threat.melee
+                        && !threat.sea
                         && (g.wdist(threat.pos, tile) <= 1
                             || threat
                                 .reach
@@ -828,24 +850,8 @@ impl AdvancedAi {
                     posts.push((uid, post(now, role)));
                 }
                 None => {
-                    // Out of reach of every tile near the city this turn:
-                    // march on the nearest open one.
-                    if g.wdist(here, at) > 2 {
-                        let goal = g
-                            .wdisk(at, 2)
-                            .into_iter()
-                            .filter(|tile| *tile != at && open_for(g, pid, uid, *tile))
-                            .min_by_key(|tile| (g.wdist(*tile, here), *tile));
-                        if let Some(goal) = goal {
-                            let _ = g.apply(
-                                pid,
-                                &Action::MoveTo {
-                                    unit: uid,
-                                    to: goal,
-                                },
-                            );
-                        }
-                    }
+                    // Out of reach of every tile near the city this turn.
+                    self.hold_march(g, pid, uid, at);
                     let now = g.units.get(&uid).map(|unit| unit.pos).unwrap_or(here);
                     posts.push((uid, post(now, HoldRole::March)));
                 }
@@ -1012,6 +1018,27 @@ impl AdvancedAi {
             self.base.fortify_or_stop(g, pid, uid);
         }
         Some(false)
+    }
+
+    /// Walk a soldier that cannot reach the city this turn towards it, as far
+    /// as this turn's movement goes, until it stands within two tiles.
+    ///
+    /// ⚠ `Action::MoveTo` takes only a tile the unit can finish on this turn
+    /// (`Game::path_to`). Until 2026-12-22 the march asked it for a tile beside
+    /// the city, was refused, and the hold then fortified the soldier where it
+    /// stood, every turn. In 40 live games replayed to turn 75, 24 had such
+    /// soldiers: 1,109 soldier-turns.
+    fn hold_march(&self, g: &mut Game, pid: usize, uid: u32, at: Pos) {
+        // No unit has this many moves; the bound only stops a loop.
+        for _ in 0..8 {
+            let walking = g
+                .units
+                .get(&uid)
+                .is_some_and(|unit| unit.moves_left > 0.0 && g.wdist(unit.pos, at) > 2);
+            if !walking || !self.base.step_toward_range(g, pid, uid, at, 2) {
+                return;
+            }
+        }
     }
 
     /// One blow from the post, if the doctrine allows one; `Some(true)` when
@@ -1223,6 +1250,13 @@ impl AdvancedAi {
 /// Whether `threat` can land a blow on `tile` next turn, and whether without
 /// moving.
 fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
+    if threat.sea
+        && threat.melee
+        && g.city_at(tile).is_none()
+        && g.map.get(tile).is_some_and(|t| !g.rules.is_water(t))
+    {
+        return None;
+    }
     let still = g.wdist(threat.pos, tile) <= threat.range;
     (still
         || threat
@@ -1234,7 +1268,7 @@ fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
 
 /// Version two: the chance `uid` standing on `tile` is dead before our next
 /// turn, each visible enemy that can strike it landing its blow at the fitted
-/// host's odds (`priced_risk::death_chance`), incorporating `tile`'s terrain
+/// host's odds (`dice::death_chance`), incorporating `tile`'s terrain
 /// defence, fortification loss on moving, and river-crossing defence against
 /// melee threats.
 fn post_death_chance(g: &Game, uid: u32, tile: Pos, threats: &[Threat]) -> f64 {
@@ -1277,7 +1311,7 @@ fn post_death_chance_at_hp(
             Some((threat.attack as f32, defence as f32, p))
         })
         .collect();
-    super::priced_risk::death_chance(hp, 0.0, &blows)
+    super::fight_model::dice::death_chance(hp, 0.0, &blows)
 }
 
 impl AdvancedAi {
@@ -1294,22 +1328,43 @@ impl AdvancedAi {
             })
     }
 
-    /// Version two: a visible land soldier of a civilization that can take
-    /// the city (a major or a city-state at war with us) within `radius`.
+    /// Version two: a visible land soldier — or, for a coastal city, a
+    /// warship that can reach or bombard the City Center — of a civilization
+    /// that can take the city (a major or a city-state at war with us) within
+    /// `radius`.
     fn capturer_within(&self, g: &Game, pid: usize, at: Pos, radius: i32) -> bool {
+        let coastal = city_is_coastal(g, at);
         g.wdisk(at, radius).into_iter().any(|tile| {
             g.unit_ids_at(tile).iter().any(|id| {
                 g.units.get(id).is_some_and(|enemy| {
                     let spec = &g.rules.units[enemy.kind];
                     let player = &g.players[enemy.owner];
-                    enemy.owner != pid
-                        && enemy.hp > 0
-                        && spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                        && !player.is_barbarian
-                        && !player.is_free_city
-                        && g.is_at_war(pid, enemy.owner)
-                        && self.battlefront_unit_visible(g, pid, *id)
+                    if enemy.owner == pid
+                        || enemy.hp <= 0
+                        || spec.class != "military"
+                        || spec.domain.as_deref() == Some("air")
+                        || player.is_barbarian
+                        || player.is_free_city
+                        || !g.is_at_war(pid, enemy.owner)
+                        || !self.battlefront_unit_visible(g, pid, *id)
+                    {
+                        return false;
+                    }
+                    if spec.domain.as_deref() != Some("sea") {
+                        return true;
+                    }
+                    if !coastal {
+                        return false;
+                    }
+                    let naval_melee_threat = spec.is_melee_capable()
+                        && (g.wdist(tile, at) <= 1
+                            || g.threat_reach_arc(*id).iter().any(|p| {
+                                g.wdist(*p, at) == 1
+                                    && g.map.get(*p).is_some_and(|t| g.rules.is_water(t))
+                            }));
+                    let naval_bombard_threat =
+                        spec.has_ranged_attack() && g.attack_reach(*id).binary_search(&at).is_ok();
+                    naval_melee_threat || naval_bombard_threat
                 })
             })
         })
@@ -1379,12 +1434,18 @@ impl AdvancedAi {
         }
         let none = BTreeSet::new();
         for (cid, at) in self.held_cities_v2(g, pid) {
+            let threats = self.hold_threats(g, pid, at, true);
+            let sea_only = !threats.is_empty() && threats.iter().all(|threat| threat.sea);
             let members = self.hold_force_members(cid);
             for uid in g.player_unit_ids(pid) {
-                let near = members.contains(&uid)
-                    || g.units
-                        .get(&uid)
-                        .is_some_and(|unit| g.wdist(unit.pos, at) <= HOLD_RADIUS);
+                let unit_dist = g.units.get(&uid).map(|unit| g.wdist(unit.pos, at));
+                let near = if sea_only {
+                    unit_dist.is_some_and(|dist| {
+                        dist <= 2 || (is_shooter(g, uid) && dist <= HOLD_RADIUS)
+                    })
+                } else {
+                    members.contains(&uid) || unit_dist.is_some_and(|dist| dist <= HOLD_RADIUS)
+                };
                 if near
                     && self.hold_candidate(g, pid, uid, &none)
                     && !Self::guards_a_civilian(g, pid, uid)
@@ -1398,7 +1459,7 @@ impl AdvancedAi {
     /// The hold draws its posts on a planning board, and not every order on
     /// it reaches the real one: `ai::player::take_turn` executes a frame's
     /// orders only until a result goes stale and plans the next frame from
-    /// there, and `unit-preservation` replays only the orders it judges safe.
+    /// there.
     /// A soldier whose move was not carried over stands where it started, not
     /// on its post. Keep only the posts whose soldier stands on `real` where
     /// it stood on `planned`, so the plan names no post the turn did not take.
@@ -1407,6 +1468,38 @@ impl AdvancedAi {
     /// 10,000-game batch's genome): version two posted a warrior on its Ring
     /// tile on the view, the frame's execution stopped before its move, and
     /// the plan still listed the post with the warrior a tile away.
+    pub(crate) fn snapshot_planned_post_positions(&self, planned: &Game) -> Vec<(u32, Pos)> {
+        if self.defend_hold_plan.posts.is_empty() {
+            return Vec::new();
+        }
+        self.defend_hold_plan
+            .posts
+            .keys()
+            .filter_map(|&uid| planned.units.get(&uid).map(|u| (uid, u.pos)))
+            .collect()
+    }
+
+    pub(crate) fn drop_unheld_posts_from_snapshot(
+        &mut self,
+        planned_positions: &[(u32, Pos)],
+        real: &Game,
+    ) {
+        if self.defend_hold_plan.posts.is_empty() {
+            return;
+        }
+        self.defend_hold_plan.posts.retain(|uid, _| {
+            let planned_pos = planned_positions
+                .iter()
+                .find(|&&(id, _)| id == *uid)
+                .map(|&(_, pos)| pos);
+            match (planned_pos, real.units.get(uid)) {
+                (Some(planned), Some(real)) => planned == real.pos,
+                _ => false,
+            }
+        });
+    }
+
+    #[cfg(test)]
     pub(crate) fn drop_unheld_posts(&mut self, planned: &Game, real: &Game) {
         self.defend_hold_plan.posts.retain(|uid, _| {
             match (planned.units.get(uid), real.units.get(uid)) {
@@ -1453,6 +1546,105 @@ impl AdvancedAi {
             .map(|threat| expected_damage(threat.attack, defence))
             .sum();
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
+    }
+
+    /// Version two: whether a walled city's outer defense is breach-imminent
+    /// (able to fall within 1–2 enemy turns to visible besiegers, or already
+    /// thin/breached with city HP threatened) while an approaching land melee
+    /// capturer can reach ring 1 to walk in. Never triggers on unwalled cities
+    /// or healthy full walls that cannot collapse in one turn.
+    fn wall_breach_imminent_v2(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        at: Pos,
+        threats: &[Threat],
+    ) -> bool {
+        let city = &g.cities[&cid];
+        let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
+        if max_wall_hp <= 0 {
+            return false;
+        }
+        let melee_taker_ready = threats.iter().any(|threat| {
+            threat.capturer
+                && threat.melee
+                && !threat.sea
+                && (g.wdist(threat.pos, at) <= 2
+                    || threat.reach.iter().any(|p| g.wdist(*p, at) == 1))
+        });
+        if !melee_taker_ready {
+            return false;
+        }
+        if city.wall_hp <= 0 {
+            return city.hp <= 170;
+        }
+        let wall_thin = city.wall_hp <= BREACH_STATIC_WALL_HP
+            || city.wall_hp.saturating_mul(BREACH_STATIC_WALL_RATIO_DEN) <= max_wall_hp;
+        if (city.wall_hp <= 25 && city.hp <= 170) || (wall_thin && city.hp <= 150) {
+            return true;
+        }
+        let support_near = |owner: usize, kind: &str| {
+            g.city_allows_siege_support(cid, kind)
+                && g.units.values().any(|u| {
+                    u.owner == owner
+                        && u.hp > 0
+                        && u.kind == kind
+                        && g.wdist(u.pos, at) <= 2
+                        && self.battlefront_unit_visible(g, pid, u.id)
+                })
+        };
+        let mut wall_dmg_per_turn = 0.0;
+        let mut tower_city_dmg_per_turn = 0.0;
+        for threat in threats {
+            if !threat.capturer || threat_strikes(g, threat, at).is_none() {
+                continue;
+            }
+            let Some(unit) = g.units.get(&threat.uid) else {
+                continue;
+            };
+            let spec = &g.rules.units[unit.kind];
+            if spec.has_ranged_attack() {
+                if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
+                    let dmg = expected_damage(att, def);
+                    let mult = if spec.siege { 1.0 } else { 0.5 };
+                    wall_dmg_per_turn += dmg * mult;
+                }
+            } else if threat.melee {
+                if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
+                    let dmg = expected_damage(att, def);
+                    let melee_support_class =
+                        matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry");
+                    let ram = melee_support_class && support_near(unit.owner, "battering_ram");
+                    let tower = melee_support_class && support_near(unit.owner, "siege_tower");
+                    let basil = g.byzantium_uses_basil_kit(unit.owner)
+                        && spec.cavalry
+                        && g.players[unit.owner]
+                            .religion
+                            .as_deref()
+                            .is_some_and(|rel| g.city_religion(city) == Some(rel));
+                    let akkad = melee_support_class
+                        && g.players.iter().any(|p| {
+                            p.alive
+                                && p.is_minor
+                                && p.civ == "Akkad"
+                                && g.suzerain_of(p.id) == Some(unit.owner)
+                        });
+                    let mult = if ram || basil || akkad { 1.0 } else { 0.15 };
+                    wall_dmg_per_turn += dmg * mult;
+                    if tower {
+                        tower_city_dmg_per_turn += dmg;
+                    }
+                }
+            }
+        }
+        let one_turn_wall_drop = wall_dmg_per_turn >= f64::from(city.wall_hp);
+        let two_turn_wall_drop = city.wall_hp < max_wall_hp
+            && (city.wall_hp <= BREACH_WALL_HP_CEILING
+                || city.wall_hp.saturating_mul(5) <= max_wall_hp.saturating_mul(3))
+            && CAPTURE_TURNS * wall_dmg_per_turn >= f64::from(city.wall_hp);
+        let tower_breach = CAPTURE_TURNS * tower_city_dmg_per_turn >= f64::from(city.hp.max(0));
+        one_turn_wall_drop || two_turn_wall_drop || tower_breach
     }
 
     /// Whether the visible capturers can take our city `cid` within
@@ -1505,6 +1697,7 @@ impl AdvancedAi {
 
         // Whether blocking matters, and whether we are outclassed.
         let soon = Self::capture_soon(g, cid, at, &threats);
+        let breach_imminent = !soon && self.wall_breach_imminent_v2(g, pid, cid, at, &threats);
         let ring_tiles: Vec<Pos> = g.nbrs(at).into_iter().collect();
         let quiet = !threats.iter().any(|threat| {
             threat.capturer
@@ -1558,6 +1751,7 @@ impl AdvancedAi {
                         .filter(|threat| {
                             threat.capturer
                                 && threat.melee
+                                && !threat.sea
                                 && (g.wdist(threat.pos, tile) <= 1 || threat.reach.contains(&tile))
                         })
                         .map(|threat| g.wdist(threat.pos, tile))
@@ -1652,10 +1846,180 @@ impl AdvancedAi {
                     posts.push((pick, post(tile, HoldRole::Ring)));
                 }
             }
+        } else if breach_imminent {
+            // Outer walls are about to collapse with a melee capturer ready to
+            // walk in: step one healthy, survivable melee blocker onto the best
+            // ring-1 capture approach tile without committing to a full-ring
+            // suicide screen or pulling shooters out of firing range.
+            let melee_capturers: Vec<&Threat> = threats
+                .iter()
+                .filter(|threat| threat.capturer && threat.melee && !threat.sea)
+                .collect();
+            let approach_tiles: Vec<Pos> = ring_tiles
+                .iter()
+                .copied()
+                .filter(|tile| {
+                    g.map
+                        .get(*tile)
+                        .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                        && !g
+                            .unit_ids_at(*tile)
+                            .iter()
+                            .any(|id| g.units[id].owner != pid)
+                        && melee_capturers.iter().any(|threat| {
+                            g.wdist(*tile, threat.pos) < g.wdist(at, threat.pos)
+                                && (g.wdist(threat.pos, *tile) <= 1 || threat.reach.contains(tile))
+                        })
+                })
+                .collect();
+            threatened = approach_tiles.len();
+            // Keep a healthy melee blocker already holding an approach tile
+            // (preserving its fortification) rather than letting Step 3 pull it
+            // off the breach line.
+            for &tile in &approach_tiles {
+                if let Some(holder) = g.unit_ids_at(tile).iter().copied().find(|id| {
+                    let unit = &g.units[id];
+                    unit.owner == pid && g.rules.units[unit.kind].class == "military"
+                }) {
+                    if !candidates.contains(&holder) || posted.contains(&holder) {
+                        blocked += 1;
+                    } else if ring_rank(g, holder).is_some()
+                        && g.units[&holder].hp >= BREACH_BLOCKER_MIN_HP
+                        && post_death_chance(g, holder, tile, &threats) < limit
+                    {
+                        blocked += 1;
+                        posted.insert(holder);
+                        posts.push((holder, post(tile, HoldRole::Ring)));
+                        break;
+                    }
+                }
+            }
+            if blocked == 0 {
+                #[derive(Clone, Copy)]
+                struct BreachBlockerPick {
+                    direct_entry_blocked: usize,
+                    tile_def_tenths: i64,
+                    blocked_count: usize,
+                    rank: std::cmp::Reverse<u8>,
+                    eff_def: i64,
+                    death_bps: std::cmp::Reverse<i64>,
+                    step_dist: std::cmp::Reverse<i32>,
+                    tile_key: std::cmp::Reverse<Pos>,
+                    uid_key: std::cmp::Reverse<u32>,
+                    uid: u32,
+                    tile: Pos,
+                }
+                impl BreachBlockerPick {
+                    fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
+                        self.direct_entry_blocked
+                            .cmp(&other.direct_entry_blocked)
+                            .then_with(|| self.tile_def_tenths.cmp(&other.tile_def_tenths))
+                            .then_with(|| self.blocked_count.cmp(&other.blocked_count))
+                            .then_with(|| self.rank.cmp(&other.rank))
+                            .then_with(|| self.eff_def.cmp(&other.eff_def))
+                            .then_with(|| self.death_bps.cmp(&other.death_bps))
+                            .then_with(|| self.step_dist.cmp(&other.step_dist))
+                            .then_with(|| self.tile_key.cmp(&other.tile_key))
+                            .then_with(|| self.uid_key.cmp(&other.uid_key))
+                    }
+                }
+                let mut best_blocker: Option<BreachBlockerPick> = None;
+                for &tile in &approach_tiles {
+                    let direct_entry_blocked = melee_capturers
+                        .iter()
+                        .filter(|threat| {
+                            g.wdist(at, threat.pos) == 2 && g.wdist(tile, threat.pos) == 1
+                        })
+                        .count();
+                    let blocked_count = melee_capturers
+                        .iter()
+                        .filter(|threat| g.wdist(tile, threat.pos) < g.wdist(at, threat.pos))
+                        .count();
+                    let mut tile_def = g.tile_defense_bonus(tile);
+                    if let Some(facing) = melee_capturers
+                        .iter()
+                        .min_by_key(|threat| (g.wdist(tile, threat.pos), threat.pos))
+                    {
+                        if g.wdist(tile, facing.pos) == 1 && g.map.has_river_edge(tile, facing.pos)
+                        {
+                            tile_def += super::napoleon_maxims::RIVER_CROSSING_DEFENCE;
+                        }
+                    }
+                    let tile_def_tenths = (tile_def * 10.0).round() as i64;
+                    for &uid in &candidates {
+                        if posted.contains(&uid) {
+                            continue;
+                        }
+                        let Some(rank) = ring_rank(g, uid) else {
+                            continue;
+                        };
+                        let unit = &g.units[&uid];
+                        if unit.hp < BREACH_BLOCKER_MIN_HP
+                            || !open_for(g, pid, uid, tile)
+                            || !can_reach(g, uid, tile)
+                        {
+                            continue;
+                        }
+                        let death = post_death_chance(g, uid, tile, &threats);
+                        if death >= limit {
+                            continue;
+                        }
+                        let eff_def = (crate::game::effective_strength(
+                            defence_at_tile(g, unit, tile, false),
+                            unit.hp,
+                        ) * 100.0)
+                            .round() as i64;
+                        let death_bps = (death * 10_000.0).round() as i64;
+                        let cand = BreachBlockerPick {
+                            direct_entry_blocked,
+                            tile_def_tenths,
+                            blocked_count,
+                            rank: std::cmp::Reverse(rank),
+                            eff_def,
+                            death_bps: std::cmp::Reverse(death_bps),
+                            step_dist: std::cmp::Reverse(g.wdist(unit.pos, tile)),
+                            tile_key: std::cmp::Reverse(tile),
+                            uid_key: std::cmp::Reverse(uid),
+                            uid,
+                            tile,
+                        };
+                        if best_blocker
+                            .as_ref()
+                            .is_none_or(|old| cand.score_cmp(old).is_gt())
+                        {
+                            best_blocker = Some(cand);
+                        }
+                    }
+                }
+                if let Some(BreachBlockerPick {
+                    uid: pick, tile, ..
+                }) = best_blocker
+                {
+                    let arrived = g.units[&pick].pos == tile
+                        || (g
+                            .apply(
+                                pid,
+                                &Action::MoveTo {
+                                    unit: pick,
+                                    to: tile,
+                                },
+                            )
+                            .is_ok()
+                            && g.units.get(&pick).is_some_and(|unit| unit.pos == tile));
+                    if arrived {
+                        blocked += 1;
+                        posted.insert(pick);
+                        posts.push((pick, post(tile, HoldRole::Ring)));
+                    }
+                }
+            }
         }
 
         // 3. Everyone else stands ready within two tiles, where the enemy
-        //    cannot strike next turn if such a tile is in reach.
+        //    cannot strike next turn if such a tile is in reach. Under a
+        //    sea-only threat, only shooters deploy to fire at the ships;
+        //    land melee units outside the centre stay free for land fronts.
+        let sea_only = !threats.is_empty() && threats.iter().all(|threat| threat.sea);
         let rest: Vec<u32> = candidates
             .iter()
             .copied()
@@ -1663,17 +2027,50 @@ impl AdvancedAi {
             .collect();
         for uid in rest {
             let shooter = is_shooter(g, uid);
+            if sea_only && !shooter {
+                continue;
+            }
             let role = if shooter {
                 HoldRole::Shooter
             } else {
                 HoldRole::March
             };
             let here = g.units[&uid].pos;
+            let moves_left = g.units[&uid].moves_left;
+            let can_attack = g.units[&uid].attacks_left > 0 && moves_left > 0.0;
             let reach: BTreeSet<Pos> = g.reachable(uid).into_iter().collect();
             let range = if shooter {
                 g.unit_attack_range(uid).max(1)
             } else {
                 1
+            };
+            let in_enemy_zoc = |tile: Pos| {
+                threats
+                    .iter()
+                    .any(|threat| threat.melee && !threat.sea && g.wdist(threat.pos, tile) <= 1)
+            };
+            let here_in_zoc = shooter && in_enemy_zoc(here);
+            // A shooter can still fire this turn after arriving on `tile` only
+            // when it keeps movement (staying put, or a single step that does
+            // not spend all remaining moves or cross enemy ZOC into enemy ZOC)
+            // and has a visible enemy in range and line of sight from `tile`.
+            let fires_this_turn = |tile: Pos| -> bool {
+                if !shooter || !can_attack {
+                    return false;
+                }
+                let keeps_moves = if tile == here {
+                    true
+                } else if g.wdist(here, tile) == 1 {
+                    moves_left - g.step_cost_for(uid, here, tile) > 1e-9
+                        && !(here_in_zoc && in_enemy_zoc(tile))
+                } else {
+                    moves_left > f64::from(g.wdist(here, tile)) + 1e-9 && !here_in_zoc
+                };
+                keeps_moves
+                    && threats.iter().any(|threat| {
+                        g.wdist(tile, threat.pos) <= range
+                            && g.unit_has_line_of_sight_from(uid, tile, threat.pos)
+                    })
             };
             let covers = |tile: Pos| {
                 !shooter
@@ -1691,17 +2088,37 @@ impl AdvancedAi {
                         tile,
                         post_death_chance(g, uid, tile, &threats),
                         (g.tile_defense_bonus(tile) * 10.0).round() as i64,
+                        fires_this_turn(tile),
                     )
                 })
-                .min_by(|(a, da, defa), (b, db, defb)| {
-                    da.total_cmp(db)
-                        .then((!covers(*a)).cmp(&!covers(*b)))
-                        .then(defb.cmp(defa))
-                        .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
-                        .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
-                        .then(a.cmp(b))
+                .min_by(|(a, da, defa, fa), (b, db, defb, fb)| {
+                    if shooter {
+                        let safe_a = *da < 0.05;
+                        let safe_b = *db < 0.05;
+                        (!safe_a)
+                            .cmp(&(!safe_b))
+                            .then_with(|| {
+                                if safe_a && safe_b {
+                                    (!*fa).cmp(&(!*fb)).then(da.total_cmp(db))
+                                } else {
+                                    da.total_cmp(db).then((!*fa).cmp(&(!*fb)))
+                                }
+                            })
+                            .then((!covers(*a)).cmp(&!covers(*b)))
+                            .then(defb.cmp(defa))
+                            .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
+                            .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
+                            .then(a.cmp(b))
+                    } else {
+                        da.total_cmp(db)
+                            .then((!covers(*a)).cmp(&!covers(*b)))
+                            .then(defb.cmp(defa))
+                            .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
+                            .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
+                            .then(a.cmp(b))
+                    }
                 })
-                .map(|(tile, _, _)| tile);
+                .map(|(tile, _, _, _)| tile);
             match best {
                 Some(tile) => {
                     if tile != here {
@@ -1717,22 +2134,7 @@ impl AdvancedAi {
                     posts.push((uid, post(now, role)));
                 }
                 None => {
-                    if g.wdist(here, at) > 2 {
-                        let goal = g
-                            .wdisk(at, 2)
-                            .into_iter()
-                            .filter(|tile| *tile != at && open_for(g, pid, uid, *tile))
-                            .min_by_key(|tile| (g.wdist(*tile, here), *tile));
-                        if let Some(goal) = goal {
-                            let _ = g.apply(
-                                pid,
-                                &Action::MoveTo {
-                                    unit: uid,
-                                    to: goal,
-                                },
-                            );
-                        }
-                    }
+                    self.hold_march(g, pid, uid, at);
                     let now = g.units.get(&uid).map(|unit| unit.pos).unwrap_or(here);
                     posts.push((uid, post(now, HoldRole::March)));
                 }
@@ -1763,7 +2165,13 @@ impl AdvancedAi {
                 blocked,
                 threatened;
                 "defend-force-holds-the-city-2: {}; {}{}; ring [{}]; ready [{}]; marching [{}]",
-                if soon { "the city can fall within two enemy turns" } else { "no fall within two enemy turns, so no ring posts" },
+                if soon {
+                    "the city can fall within two enemy turns"
+                } else if breach_imminent && threatened > 0 {
+                    "wall breach imminent, blocking the approach"
+                } else {
+                    "no fall within two enemy turns, so no ring posts"
+                },
                 match (outclassed, full_ring) {
                     (_, true) => "a full ring, so no post is refused for its odds, ",
                     (true, false) => "outclassed, ",
@@ -1887,3 +2295,91 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod coastal_hold_tests {
+    use super::*;
+    use crate::name;
+
+    fn coastal_war_board() -> (Game, Pos, u32) {
+        let centre = crate::hex::offset_to_axial(8, 8);
+        let mut g = Game::new_full(2, 36, 22, 77_401, 1_000, 0, false);
+        for unit in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(unit);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let cid = g.found_city_for(0, centre, None);
+        g.found_city_for(1, crate::hex::offset_to_axial(28, 8), None);
+        for pid in 0..2 {
+            g.players[pid].met.insert(1 - pid);
+            g.players[pid].explored.extend(g.map.tiles.keys().copied());
+        }
+        g.at_war.clear();
+        g.at_war.insert((0, 1));
+        g.turn = 100;
+        g.current = 0;
+        (g, centre, cid)
+    }
+
+    fn spawn_ready(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
+        let uid = g.spawn_test_unit(kind, pid, pos);
+        let moves = g.unit_max_moves(uid);
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.moves_left = moves;
+        unit.attacks_left = 1;
+        uid
+    }
+
+    #[test]
+    fn coastal_city_garrisons_centre_under_naval_siege_without_pulling_land_melee() {
+        let (mut g, centre, cid) = coastal_war_board();
+        let water_near = crate::hex::offset_to_axial(9, 8);
+        let water_out = crate::hex::offset_to_axial(10, 8);
+        for pos in [water_near, water_out] {
+            g.map.tiles.get_mut(&pos).unwrap().terrain = name!("coast");
+        }
+        let archer = spawn_ready(&mut g, "archer", 0, crate::hex::offset_to_axial(7, 8));
+        let distant_melee = spawn_ready(&mut g, "swordsman", 0, crate::hex::offset_to_axial(5, 8));
+        spawn_ready(&mut g, "caravel", 1, water_out);
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_defend_force_holds_the_city_2();
+        ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+
+        assert!(
+            ai.defend_hold_plan.cities.contains(&cid),
+            "approaching naval capturer should hold the coastal city"
+        );
+        assert_eq!(g.units[&archer].pos, centre);
+        assert_eq!(ai.defend_hold_plan.posts[&archer].role, HoldRole::Centre);
+        assert!(
+            !ai.defend_hold_plan.posts.contains_key(&distant_melee),
+            "sea-only threat must not pull distant land melee off land fronts"
+        );
+
+        // Moving the Caravel adjacent to the coastal centre triggers capture_soon.
+        let mut g2 = g.clone();
+        spawn_ready(&mut g2, "caravel", 1, water_near);
+        assert!(ai.city_capture_soon(&g2, 0, cid));
+    }
+
+    #[test]
+    fn inland_city_ignores_enemy_ships() {
+        let (mut g, _centre, _cid) = coastal_war_board();
+        let sea_tile = crate::hex::offset_to_axial(10, 8);
+        g.map.tiles.get_mut(&sea_tile).unwrap().terrain = name!("coast");
+        spawn_ready(&mut g, "caravel", 1, sea_tile);
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_defend_force_holds_the_city_2();
+        assert!(ai.held_cities_v2(&g, 0).is_empty());
+    }
+}

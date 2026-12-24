@@ -5,7 +5,7 @@ fn capital_and_cheaper_city_state() -> (Game, AdvancedAi, usize, u32) {
     let majors: Vec<_> = g
         .players
         .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_major())
         .map(|p| p.id)
         .collect();
     for pid in majors {
@@ -374,7 +374,6 @@ fn domination_retargets_untouched_distant_city_to_the_armys_front() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert!(g.wdist(g.units[&soldier].pos, g.cities[&prior].pos) >= 17);
     assert!(g.wdist(g.units[&soldier].pos, g.cities[&nearer].pos) <= 3);

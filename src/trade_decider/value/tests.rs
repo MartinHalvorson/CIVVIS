@@ -45,6 +45,18 @@ fn furs() -> Item {
 }
 
 #[test]
+fn a_city_below_zero_amenities_has_a_mood_and_a_failed_read_has_none() {
+    let weights = canada().weights;
+    let mut city = board(CANADA_T32).cities[0].clone();
+    city.amenities = -1.0;
+    city.amenities_needed = 6.0;
+    let mood = CityMood::from_city(&city, &weights).expect("the host reported this city");
+    assert_eq!(mood.score, -7);
+    city.amenities_needed = -1.0;
+    assert_eq!(CityMood::from_city(&city, &weights), None);
+}
+
+#[test]
 fn the_happiness_table_is_the_one_the_host_applies_on_real_boards() {
     let mut seen = 0;
     for json in [OTTOMAN_T32, CANADA_T32] {

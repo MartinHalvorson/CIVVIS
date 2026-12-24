@@ -37,7 +37,6 @@ fn foggy_march() -> (Game, AdvancedAi, u32, u32) {
     let mut ai = AdvancedAi::new();
     ai.enable_live_formationless_settler_shadow();
     ai.enable_live_settler_capture_lessons();
-    ai.enable_hostile_memory_3();
     ai.bind_settler_guard(&game, settler, guard);
     ai.hostile_last_seen.insert(
         HOSTILE,

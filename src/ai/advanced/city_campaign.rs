@@ -24,7 +24,7 @@
 //! 1. **Science.** `military_power` sums the strength of the units a rival
 //!    HAS; it says nothing about the units their next fifty turns of research
 //!    field, and nothing about ours. Tech count is public (the score
-//!    breakdown), and `damage` is `30·e^((att−def)/25)`: ten points of
+//!    breakdown), and `damage` is `29.5·1.04^(att−def)`: ten points of
 //!    strength — one unit tier, six to eight techs — is a 1.5× blow each
 //!    way. A neighbour ahead in science is a neighbour whose walls and
 //!    garrison get stronger while we march; one behind is the weaker enemy
@@ -37,7 +37,7 @@
 //!    loyalty pressure but never refuses a city that flips back in eight
 //!    turns; `should_defer_city_capture` refuses only the capital-first case.
 //!
-//! ## The gene `city-campaign`
+//! ## The gene `city-campaign-3`
 //!
 //! [`AdvancedAi::plan_city_campaign`] appraises every met major with a city
 //! within [`CAMPAIGN_REACH`] of ours on public facts alone — military power
@@ -103,7 +103,7 @@
 //! rows in `genes.rs`, byte-identical when off, and priced apart so the
 //! screen says which half pays.
 
-use super::{AdvancedAi, ForceGroup, ForcePosture, GrandStrategy, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{effective_strength, Action, City, Game};
 use crate::think;
 use crate::Pos;
@@ -219,8 +219,6 @@ pub(crate) const CAMPAIGN_V3_CLOCK: u32 = 20;
 pub(crate) const CAMPAIGN_REPEAT_COOLDOWN: u32 = 15;
 /// Defenders this close to a city are the city's.
 pub(crate) const CAMPAIGN_DEFENDER_RADIUS: i32 = 6;
-/// A unit this close to the objective city is in its siege ring.
-pub(crate) const CAMPAIGN_RING: i32 = 2;
 /// A body with no army to average has this strength: a Warrior's.
 const DEFAULT_BODY_STRENGTH: f64 = 20.0;
 /// `war-bill-prices-the-tier-gap`: a unit tier ahead on the field multiplies
@@ -334,18 +332,7 @@ impl AdvancedAi {
     /// treatment toggles make the versions exclusive, but spelling the family
     /// predicate here keeps every consumer of the plan on the same contract.
     pub(super) fn city_campaign_active(&self) -> bool {
-        // `early-conquest-opening` hands its DECLARED campaign to this module
-        // by writing the plan directly, so the plan readers below — which are
-        // what `assess` consults — must accept it. The predicate widens only
-        // while that opening owns the plan, not whenever its flag is on: a
-        // bare flag here would send `maintain_city_campaign` below into
-        // `plan_city_campaign`, and the gene would ship city-campaign v1's
-        // planner with it. Exactly the shipped predicate with the gene off.
-        // See `advanced/early_conquest.rs`.
-        self.city_campaign
-            || self.city_campaign_2
-            || self.city_campaign_3
-            || self.conquest_owns_the_campaign()
+        self.city_campaign_2 || self.city_campaign_3
     }
 
     /// Version two's staged-only plan at peace. Version three keeps it and
@@ -435,7 +422,7 @@ impl AdvancedAi {
         rival: usize,
     ) -> Option<NeighbourAppraisal> {
         let player = g.players.get(rival)?;
-        if rival == pid || !player.alive || player.is_minor || player.is_barbarian {
+        if rival == pid || !player.alive || !player.is_major() {
             return None;
         }
         if !g.has_met(pid, rival) && !g.is_at_war(pid, rival) {
@@ -491,20 +478,50 @@ impl AdvancedAi {
         } else {
             appraisal.tech_strength_edge()
         };
-        let defenders: f64 = g
+        // Fog-honest (`battlefront_observation`, off only on the frozen
+        // anchor): the defenders this seat sees at turn start, plus the ones
+        // it remembers out of sight, and an unseen city's last sighting, as
+        // `campaign_city_value` reads them. The live board holds nothing else.
+        let honest = self.battlefront_observation;
+        let visible = honest.then(|| self.battlefront_visibility(g, pid));
+        let seen = |pos: Pos| visible.as_ref().is_none_or(|visible| g.sees(visible, pos));
+        let in_sight = |uid: u32, pos: Pos| seen(pos) && self.battlefront_unit_visible(g, pid, uid);
+        let land_military = |kind: &str| {
+            let spec = &g.rules.units[kind];
+            spec.class == "military" && spec.domain.as_deref() != Some("air")
+        };
+        let near = |pos: Pos| g.wdist(pos, city.pos) <= CAMPAIGN_DEFENDER_RADIUS;
+        let seen_defenders: f64 = g
             .units
             .values()
-            .filter(|unit| {
-                unit.owner == city.owner && g.wdist(unit.pos, city.pos) <= CAMPAIGN_DEFENDER_RADIUS
-            })
-            .filter(|unit| {
-                let spec = &g.rules.units[unit.kind];
-                spec.class == "military" && spec.domain.as_deref() != Some("air")
-            })
+            .filter(|unit| unit.owner == city.owner && near(unit.pos))
+            .filter(|unit| !honest || in_sight(unit.id, unit.pos))
+            .filter(|unit| land_military(unit.kind.as_str()))
             .map(|unit| (effective_strength(g.unit_strength(unit, true), unit.hp) - edge).max(0.0))
             .sum();
-        let walls = city.wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
-        let at_city = (g.city_strength(city_id) - edge).max(0.0) + walls;
+        let remembered_defenders: f64 = if honest {
+            self.belief
+                .units
+                .iter()
+                .filter(|(_, sighting)| sighting.owner == city.owner && near(sighting.pos))
+                .filter(|(uid, _)| {
+                    !g.units
+                        .get(uid)
+                        .is_some_and(|unit| in_sight(unit.id, unit.pos))
+                })
+                .filter(|(_, sighting)| {
+                    g.rules.units.contains_key(sighting.kind.as_str())
+                        && land_military(sighting.kind.as_str())
+                })
+                .map(|(_, sighting)| (sighting.strength - edge).max(0.0))
+                .sum()
+        } else {
+            0.0
+        };
+        let defenders = seen_defenders + remembered_defenders;
+        let (city_strength, wall_hp) = self.city_defence_as_seen(g, pid, city_id);
+        let walls = wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
+        let at_city = (city_strength - edge).max(0.0) + walls;
         let strength = if once {
             (defenders * factor + at_city) * CAMPAIGN_SUPERIORITY
         } else {
@@ -862,10 +879,9 @@ impl AdvancedAi {
         rival != pid
             && g.players
                 .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.alive && player.is_major())
             && g.is_at_war(pid, rival)
             && self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            && !self.launcher_keeps_the_war(g, pid, rival)
             && !self.launcher_war_opens(g, pid, rival)
     }
 
@@ -883,7 +899,20 @@ impl AdvancedAi {
         if !self.war_in_hand_rival(g, pid, rival) {
             return None;
         }
+        // Do not plan an offensive siege while in Recovery defending our own
+        // cities or while heavily outgunned by the opponent empire-wide: mark
+        // the war no-go so our defenders stay home and peace stays open.
+        if self
+            .plan
+            .as_ref()
+            .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery)
+        {
+            return None;
+        }
         let appraisal = self.appraise_neighbour(g, pid, rival)?;
+        if appraisal.power_ratio < 0.75 {
+            return None;
+        }
         let army = self.campaign_field_army(g, pid);
         if !army
             .iter()
@@ -1007,13 +1036,6 @@ impl AdvancedAi {
     /// plan never launched (and hold off the next for the cooldown), and
     /// draw or refresh one while at peace.
     pub(crate) fn maintain_city_campaign(&mut self, g: &mut Game, pid: usize) {
-        // `early-conquest-opening`: while the opening's own war is under way
-        // it owns the plan outright — it has already written this turn's
-        // objective and does its own bookkeeping. Exactly `false` with that
-        // gene off. See `advanced/early_conquest.rs`.
-        if self.conquest_owns_the_campaign() {
-            return;
-        }
         if !self.city_campaign_active() {
             self.campaign = None;
             return;
@@ -1106,13 +1128,7 @@ impl AdvancedAi {
             self.campaign_retry_after = self.campaign_retry_after.max(cooldown);
             previous = None;
         }
-        let major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let major_war = g.at_war_with_a_major(pid);
         if self.city_campaign_3 && major_war {
             // `city-campaign-3`: the war in hand. Versions one and two stop
             // here; this one plans inside the war it is already paying for.
@@ -1248,13 +1264,15 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
+        if !g.victory_conditions.diplomatic {
+            return false;
+        }
         if self.diplomatic_contender_to_eliminate(g, pid) == Some(target) {
             return true;
         }
         g.players.get(target).is_some_and(|rival| {
             rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && rival.dvp >= super::one_war::ELIMINATION_CONTENDER_DVP
         }) && g.military_power(pid)
             >= super::one_war::ELIMINATION_POWER_RATIO * self.steady_rival_power(g, target).max(1.0)
@@ -1285,15 +1303,7 @@ impl AdvancedAi {
         // falls. Do not sue for peace before the army can see its next
         // objective: the ordinary war desk already handles a stalled front,
         // a rout, or a secured capital.
-        if self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && (self.one_war_front() == Some(campaign.target)
-                // Nor while the capital it took bleeds Loyalty: peace hands
-                // it back. See `holds_bleeding_capital_of`.
-                || self.holds_bleeding_capital_of(g, pid, campaign.target)
-                // Nor while the rest of the rival is in the fog. See
-                // `unseen_prey`.
-                || self.unseen_prey(g, pid, campaign.target))
-        {
+        if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return;
         }
         // Nor with a Diplomatic Victory contender we outgun: only its
@@ -1325,6 +1335,7 @@ impl AdvancedAi {
             &Action::ProposeDeal {
                 player: campaign.target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,
@@ -1337,100 +1348,15 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // campaign-pillage
     // ------------------------------------------------------------------
-
-    /// Whether the unit can still leave its tile this turn.
-    fn can_still_march(g: &Game, uid: u32) -> bool {
-        let here = g.units[&uid].pos;
-        g.approach_reach(uid).keys().any(|pos| *pos != here)
-    }
-
-    /// The gene: after the attack scan has declined and before the march, a
-    /// soldier at war on a tile it may pillage spends movement it was not
-    /// going to use — because it cannot move on, because its force is
-    /// holding, mustering or recovering, or because it stands in the siege
-    /// ring with its blow declined. `None` whenever the march could still
-    /// carry it.
-    pub(crate) fn campaign_pillage_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        plan: &StrategicPlan,
-        group: Option<&ForceGroup>,
-    ) -> Option<bool> {
-        if !self.campaign_pillage {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-            || !g.can_unit_pillage(pid, unit)
-        {
-            return None;
-        }
-        let here = unit.pos;
-        let waiting = group.is_some_and(|orders| {
-            matches!(
-                orders.posture,
-                ForcePosture::Hold | ForcePosture::Muster | ForcePosture::Recover
-            )
-        });
-        let in_the_ring = plan
-            .target_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| {
-                g.is_at_war(pid, city.owner)
-                    && g.wdist(here, city.pos) <= CAMPAIGN_RING
-                    && g.units[&uid].attacks_left > 0
-            });
-        if !waiting && !in_the_ring && Self::can_still_march(g, uid) {
-            return None;
-        }
-        let pillaged = g.apply(pid, &Action::Pillage { unit: uid }).is_ok();
-        if pillaged {
-            Self::campaign_count(g, pid, "campaign:pillaged", 1);
-        }
-        if pillaged && self.journal().wants(crate::reasoning::Level::Detail) {
-            let why = if waiting {
-                "the force is waiting here"
-            } else if in_the_ring {
-                "it stands in the siege ring with no blow to land"
-            } else {
-                "it could not have moved on this turn"
-            };
-            think!(self.journal(), Military, Detail,
-                   "{} pillages the tile it stands on", crate::reasoning::plain(&g.units[&uid].kind);
-                   "{why}, and the movement was going unused"; here);
-        }
-        Some(pillaged)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
-    use super::super::GrandStrategy;
+
     use super::*;
     use crate::game::Game;
     use crate::name;
-
-    #[test]
-    fn city_campaign_versions_are_native_opt_ins_and_select_one_version() {
-        opt_in_off_in_both_controllers("city-campaign", |ai| ai.city_campaign);
-        opt_in_off_in_both_controllers("city-campaign-2", |ai| ai.city_campaign_2);
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign();
-        assert!(ai.city_campaign);
-        assert!(!ai.city_campaign_2);
-        ai.enable_city_campaign_2();
-        assert!(!ai.city_campaign);
-        assert!(ai.city_campaign_2);
-    }
-
-    #[test]
-    fn campaign_pillage_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("campaign-pillage", |ai| ai.campaign_pillage);
-    }
 
     /// A weaker neighbour is one we out-muscle and do not trail in science;
     /// an out-muscled one is weaker whatever it researches.
@@ -1543,85 +1469,6 @@ mod tests {
         }
     }
 
-    /// Three empires: ours with six Warriors and a second city, a weak
-    /// neighbour with one Warrior, a strong one with six and eight techs of
-    /// lead. The plan names the weak neighbour's capital, asks the spare,
-    /// and the gene off draws nothing.
-    #[test]
-    fn the_plan_names_the_weaker_neighbour_and_asks_the_spare() {
-        let mut game = flat_board(80_301, &[(6, 10), (16, 10), (28, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 5), None);
-        let army = warriors(&mut game, 0, home, 6);
-        let weak = game.cities[&game.player_city_ids(1)[0]].pos;
-        warriors(&mut game, 1, weak, 1);
-        let strong = game.cities[&game.player_city_ids(2)[0]].pos;
-        warriors(&mut game, 2, strong, 6);
-        give_techs(&mut game, 2, 8);
-
-        let mut ai = AdvancedAi::new();
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign, None, "off, nothing is planned");
-
-        ai.enable_city_campaign();
-        let weak_reading = ai.appraise_neighbour(&game, 0, 1).unwrap();
-        assert!(weak_reading.weak_enough(), "{weak_reading:?}");
-        let strong_reading = ai.appraise_neighbour(&game, 0, 2).unwrap();
-        assert!(!strong_reading.weak_enough(), "{strong_reading:?}");
-        assert_eq!(strong_reading.tech_lead, -8);
-
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai
-            .campaign
-            .clone()
-            .expect("a plan against the weak neighbour");
-        assert_eq!(plan.target, 1);
-        assert_eq!(plan.cities, vec![game.player_city_ids(1)[0]]);
-        assert_eq!(plan.planned, 60);
-        assert_eq!(plan.declared, None);
-        // The bill: one Warrior (20) plus the city's own strength, times the
-        // spare, in bodies of our own average plus one.
-        let average = AdvancedAi::campaign_strength_of(&game, &army) / army.len() as f64;
-        let hostile = 20.0 + game.city_strength(game.player_city_ids(1)[0]);
-        assert!(
-            (plan.requirement - hostile * CAMPAIGN_SUPERIORITY).abs() < 1e-9,
-            "{plan:?}"
-        );
-        assert_eq!(
-            plan.bodies,
-            ((plan.requirement / average).ceil() as usize).max(CAMPAIGN_MIN_BODIES)
-                + CAMPAIGN_SPARE_BODIES
-        );
-        assert!(ai.city_campaign_stands(&game, 0));
-        assert_eq!(ai.campaign_target(&game, 0), Some(1));
-        assert_eq!(
-            ai.campaign_objective_city(&game, 0, Some(1)),
-            Some(game.player_city_ids(1)[0])
-        );
-        assert_eq!(ai.campaign_objective_city(&game, 0, Some(2)), None);
-
-        // The same plan a turn later keeps its age; thirty turns on with no
-        // war it is dropped.
-        game.turn = 61;
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign.as_ref().map(|plan| plan.planned), Some(60));
-        assert_eq!(game.players[0].counters.get("campaign:planned"), Some(&1));
-        game.turn = 60 + game.standard_duration(CAMPAIGN_PATIENCE);
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign, None, "a plan never launched expires");
-        assert!(
-            ai.campaign_retry_after > game.turn,
-            "and holds off the next"
-        );
-        game.turn += 1;
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign, None, "no plan inside the cooldown");
-        game.turn = ai.campaign_retry_after;
-        ai.maintain_city_campaign(&mut game, 0);
-        assert!(ai.campaign.is_some(), "and a fresh one after it");
-        assert_eq!(game.players[0].counters.get("campaign:planned"), Some(&2));
-    }
-
     /// Units of `kind` for `pid` on the free tiles two out from `around`.
     fn units_of(game: &mut Game, kind: &str, pid: usize, around: Pos, count: usize) {
         let ring: Vec<Pos> = game
@@ -1711,6 +1558,8 @@ mod tests {
         units_of(&mut game, "crossbowman", 1, (30, 10), 1);
         give_techs(&mut game, 1, 10);
         let target = game.player_city_ids(1)[0];
+        // A Scout in sight of the target: the bill reads what the seat sees.
+        game.spawn_test_unit("scout", 0, (16, 10));
         let mut ai = AdvancedAi::new();
         let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
         assert!(appraisal.tech_lead < 0, "{appraisal:?}");
@@ -1855,301 +1704,6 @@ mod tests {
         });
     }
 
-    /// Version two refuses a merely empire-wide or nearby army: it needs the
-    /// whole spare-included bill on the existing target's staging ring, then
-    /// names exactly one city even when the neighbour has another nearby city
-    /// to take.
-    #[test]
-    fn v2_requires_a_staged_complete_bill_and_stops_at_one_city() {
-        let mut game = flat_board(80_305, &[(6, 10), (16, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 5), None);
-        warriors(&mut game, 0, home, 6);
-        let first = game.player_city_ids(1)[0];
-        let first_pos = game.cities[&first].pos;
-        warriors(&mut game, 1, first_pos, 1);
-        // This city is close enough to be an ordinary v1 sequel and to prove
-        // that the one-city result is deliberate rather than accidental.
-        let second = game.found_city_for(1, (17, 14), None);
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign_2();
-        assert!(!ai.city_campaign);
-        assert!(ai.city_campaign_2);
-        ai.plan = Some(StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(first),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: 60,
-            rush: false,
-        });
-        assert!(
-            ai.plan_city_campaign_2(&game, 0).is_none(),
-            "the global army is not a force on the target's staging ring"
-        );
-
-        let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
-        let army = ai.campaign_field_army(&game, 0);
-        let average = AdvancedAi::campaign_strength_of(&game, &army) / army.len() as f64;
-        let bill = ai.campaign_city_requirement(&game, 0, first, &appraisal, average);
-        let ring: Vec<Pos> = game
-            .wring(first_pos, 4)
-            .into_iter()
-            .filter(|pos| {
-                game.wdist(*pos, home) < game.wdist(first_pos, home)
-                    && game.map.tiles[pos].owner_city.is_none()
-                    && game.unit_ids_at(*pos).is_empty()
-            })
-            .collect();
-        assert!(
-            ring.len() >= bill.bodies,
-            "{} staging tiles for {} bodies",
-            ring.len(),
-            bill.bodies
-        );
-        for pos in ring.iter().take(bill.bodies) {
-            let uid = game.spawn_test_unit("warrior", 0, *pos);
-            fresh(&mut game, uid);
-        }
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("the staged complete bill plans");
-        assert_eq!(plan.target, 1);
-        assert_eq!(
-            plan.cities,
-            vec![first],
-            "v2 has no automatic sequel to nearby city {second}: {plan:?}"
-        );
-        let staged = ai.campaign_v2_staged_force(&game, 0, plan.target, first_pos);
-        assert!(
-            AdvancedAi::campaign_strength_of(&game, &staged) + 1e-9 >= plan.requirement
-                && staged.len() >= plan.bodies,
-            "the selected objective carries its complete bill on the ring: {plan:?}"
-        );
-    }
-
-    /// A city the capture cannot hold — the rival's population beside it
-    /// and none of ours — is not planned; the same city beside a big city
-    /// of ours is.
-    #[test]
-    fn a_city_that_would_flip_back_is_not_planned() {
-        let mut game = flat_board(80_302, &[(6, 10), (14, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 4), None);
-        let army = warriors(&mut game, 0, home, 6);
-        let rival_capital = game.player_city_ids(1)[0];
-        // A second rival city three tiles on, populous: its pressure on the
-        // capital outweighs ours at eight tiles.
-        let second = game.found_city_for(1, (17, 10), None);
-        game.cities.get_mut(&second).unwrap().pop = 8;
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign();
-        let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
-        assert!(appraisal.weak_enough());
-        let average = AdvancedAi::campaign_strength_of(&game, &army) / army.len() as f64;
-        let bill = ai.campaign_city_requirement(&game, 0, rival_capital, &appraisal, average);
-        assert!(!bill.holdable, "{bill:?}");
-        // The populous second city holds itself — a captured city's own
-        // citizens are domestic pressure — so the plan names it and leaves
-        // the capital that would flip back.
-        let second_bill = ai.campaign_city_requirement(&game, 0, second, &appraisal, average);
-        assert!(second_bill.holdable, "{second_bill:?}");
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("the city that holds is planned");
-        assert_eq!(plan.target, 1);
-        assert!(plan.cities.contains(&second), "{plan:?}");
-        assert!(
-            !plan.cities.contains(&rival_capital),
-            "a capital that flips back is not planned: {plan:?}"
-        );
-
-        // Our capital grown to twelve and a populous city of ours four tiles
-        // from theirs: the capture holds, and the capital joins the plan.
-        game.cities
-            .get_mut(&game.player_city_ids(0)[0])
-            .unwrap()
-            .pop = 12;
-        let near = game.found_city_for(0, (10, 10), None);
-        game.cities.get_mut(&near).unwrap().pop = 10;
-        let bill = ai.campaign_city_requirement(&game, 0, rival_capital, &appraisal, average);
-        assert!(bill.holdable, "{bill:?}");
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("a holdable capital is planned");
-        assert_eq!(plan.target, 1);
-        assert!(plan.cities.contains(&rival_capital), "{plan:?}");
-        assert!(plan.cities.contains(&second), "{plan:?}");
-        assert!(plan.cities.len() <= CAMPAIGN_MAX_CITIES);
-    }
-
-    /// Launch waits for the bill on the staging ring: strength, bodies and a
-    /// capturer.
-    #[test]
-    fn the_launch_waits_for_the_bill_on_the_staging_ring() {
-        let mut game = flat_board(80_303, &[(6, 10), (16, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 5), None);
-        warriors(&mut game, 0, home, 6);
-        let objective = game.player_city_ids(1)[0];
-        let weak = game.cities[&objective].pos;
-        warriors(&mut game, 1, weak, 1);
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign();
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("planned");
-        let strategic = StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(objective),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: 60,
-            rush: false,
-        };
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 1, &strategic),
-            Some(false),
-            "nothing staged"
-        );
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 2, &strategic),
-            None,
-            "no plan names player 2"
-        );
-        // Stage the bill on the ring, four tiles out on our side.
-        let ring: Vec<Pos> = game
-            .wring(weak, 4)
-            .into_iter()
-            .filter(|pos| {
-                game.wdist(*pos, home) < game.wdist(weak, home)
-                    && game.map.tiles[pos].owner_city.is_none()
-                    && game.unit_ids_at(*pos).is_empty()
-            })
-            .collect();
-        assert!(
-            ring.len() >= plan.bodies,
-            "{} ring tiles for {} bodies",
-            ring.len(),
-            plan.bodies
-        );
-        for pos in ring.iter().take(plan.bodies - 1) {
-            let uid = game.spawn_test_unit("warrior", 0, *pos);
-            fresh(&mut game, uid);
-        }
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 1, &strategic),
-            Some(false),
-            "one body short of the bill"
-        );
-        let uid = game.spawn_test_unit("warrior", 0, ring[plan.bodies - 1]);
-        fresh(&mut game, uid);
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 1, &strategic),
-            Some(true)
-        );
-    }
-
-    /// A warrior at war on an enemy Farm: with a holding force it pillages;
-    /// advancing with a march still in it, it does not. Half a move cannot
-    /// pay for a pillage, even when the unit is stuck.
-    #[test]
-    fn leftover_movement_pillages_and_a_march_does_not() {
-        let mut game = flat_board(80_304, &[(6, 10), (16, 10)]);
-        game.at_war.insert((0, 1));
-        let rival_city = game.player_city_ids(1)[0];
-        let rival = game.cities[&rival_city].pos;
-        let farms: Vec<Pos> = game
-            .wring(rival, 1)
-            .into_iter()
-            .filter(|pos| {
-                game.map.tiles[pos].owner_city == Some(rival_city)
-                    && game.city_at(*pos).is_none()
-                    && game.map.tiles[pos].district.is_none()
-            })
-            .collect();
-        assert!(farms.len() >= 3, "{farms:?}");
-        for farm in &farms {
-            game.map.tiles.get_mut(farm).unwrap().improvement = Some(name!("farm"));
-            assert!(game.pillageable_at(0, *farm));
-        }
-        game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
-        let strategic = StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: None,
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: 60,
-            rush: false,
-        };
-        let group = |posture: ForcePosture, unit: u32, at: Pos| ForceGroup {
-            id: unit,
-            domain: super::super::ForceDomain::Land,
-            units: vec![unit],
-            anchor: at,
-            objective: rival,
-            focus_target: None,
-            posture,
-            readiness: 1.0,
-            local_strength_ratio: 1.0,
-        };
-
-        let warrior = game.spawn_test_unit("warrior", 0, farms[0]);
-        fresh(&mut game, warrior);
-        game.units.get_mut(&warrior).unwrap().moves_left = 3.0;
-        let mut stock = AdvancedAi::new();
-        let hold = group(ForcePosture::Hold, warrior, farms[0]);
-        assert_eq!(
-            stock.campaign_pillage_step(&mut game, 0, warrior, &strategic, Some(&hold)),
-            None,
-            "off, nothing"
-        );
-        assert!(!game.map.tiles[&farms[0]].pillaged);
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_campaign_pillage();
-        let advance = group(ForcePosture::Advance, warrior, farms[0]);
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, warrior, &strategic, Some(&advance)),
-            None,
-            "an advancing unit with a march in it keeps marching"
-        );
-        assert!(!game.map.tiles[&farms[0]].pillaged);
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, warrior, &strategic, Some(&hold)),
-            Some(true),
-            "a holding force pillages where it stands"
-        );
-        assert!(game.map.tiles[&farms[0]].pillaged);
-        assert_eq!(game.units[&warrior].moves_left, 0.0);
-        assert_eq!(game.players[0].counters.get("campaign:pillaged"), Some(&1));
-
-        // Half a move cannot pay for the raid or disappear into a refusal.
-        let stuck = game.spawn_test_unit("warrior", 0, farms[1]);
-        fresh(&mut game, stuck);
-        game.units.get_mut(&stuck).unwrap().moves_left = 0.5;
-        assert!(!AdvancedAi::can_still_march(&game, stuck));
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, stuck, &strategic, None),
-            None
-        );
-        assert!(!game.map.tiles[&farms[1]].pillaged);
-
-        // In the siege ring with its blow declined, it pillages too.
-        let besieging = game.spawn_test_unit("warrior", 0, farms[2]);
-        fresh(&mut game, besieging);
-        game.units.get_mut(&besieging).unwrap().moves_left = 3.0;
-        let siege = StrategicPlan {
-            target_city: Some(rival_city),
-            ..strategic.clone()
-        };
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, besieging, &siege, None),
-            Some(true)
-        );
-        assert!(game.map.tiles[&farms[2]].pillaged);
-    }
-
     // ------------------------------------------------------------------
     // city-campaign-3: the war in hand
     // ------------------------------------------------------------------
@@ -2169,20 +1723,6 @@ mod tests {
         give_techs(&mut game, 2, 8);
         game.at_war.insert((0, 1));
         game
-    }
-
-    #[test]
-    fn city_campaign_3_is_a_native_opt_in_and_one_version_plays() {
-        opt_in_off_in_both_controllers("city-campaign-3", |ai| ai.city_campaign_3);
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign_2();
-        ai.enable_city_campaign_3();
-        assert!(ai.city_campaign_3 && !ai.city_campaign_2 && !ai.city_campaign);
-        ai.enable_city_campaign_2();
-        assert!(ai.city_campaign_2 && !ai.city_campaign_3);
-        ai.enable_city_campaign_3();
-        ai.enable_city_campaign();
-        assert!(ai.city_campaign && !ai.city_campaign_3);
     }
 
     /// The defect: version two — the one the live seat plays — returns at the
@@ -2229,6 +1769,34 @@ mod tests {
         assert_eq!(v3.campaign, v2.campaign);
     }
 
+    /// The bill reads only the defence the seat has seen: a garrison out of
+    /// sight does not count until a Scout looks, as on the live board. The
+    /// frozen anchor (no `battlefront_observation`) still reads everything.
+    #[test]
+    fn the_bill_counts_only_the_defence_the_seat_has_seen() {
+        let mut game = flat_board(80_332, &[(6, 10), (16, 10)]);
+        let theirs = game.player_city_ids(1)[0];
+        let their_pos = game.cities[&theirs].pos;
+        warriors(&mut game, 1, their_pos, 8);
+        let (honest, anchor) = (AdvancedAi::new(), AdvancedAi::legacy());
+        let bill = |ai: &AdvancedAi, game: &Game| {
+            let appraisal = ai.appraise_neighbour(game, 0, 1).unwrap();
+            ai.campaign_city_requirement(game, 0, theirs, &appraisal, 20.0)
+                .strength
+        };
+        let (blind, anchor_blind) = (bill(&honest, &game), bill(&anchor, &game));
+        let scout = game.spawn_test_unit("scout", 0, (their_pos.0 - 2, their_pos.1));
+        let (seen, anchor_seen) = (bill(&honest, &game), bill(&anchor, &game));
+        assert!(blind < seen, "{blind} vs {seen}");
+        assert_eq!(anchor_blind, anchor_seen);
+        // The Scout leaves; the seat that recorded the garrison remembers it.
+        let mut remembering = AdvancedAi::new();
+        remembering.belief.observe(&game, 0);
+        game.units.get_mut(&scout).unwrap().pos = (4, 10);
+        let remembered = bill(&remembering, &game);
+        assert!(blind < remembered, "{blind} vs {remembered}");
+    }
+
     /// A war against an empire whose cities the field army cannot carry is a
     /// no-go: no plan, and no Siege row walks our units into its walls.
     #[test]
@@ -2242,6 +1810,8 @@ mod tests {
         warriors(&mut game, 1, their_pos, 8);
         give_techs(&mut game, 1, 8);
         game.at_war.insert((0, 1));
+        // A Scout in sight of their city and its garrison.
+        game.spawn_test_unit("scout", 0, (their_pos.0 - 2, their_pos.1));
 
         let mut v2 = AdvancedAi::new();
         v2.enable_city_campaign_2();
@@ -2340,6 +1910,101 @@ mod tests {
         assert_eq!(fresh.taken, 0);
         assert_eq!(fresh.cities, vec![next]);
         assert!(!ai.campaign_withholds_the_siege(&game, 0, next));
+    }
+
+    /// A Domination seat does not sue for white peace just because its
+    /// one-city campaign foothold fell; non-Domination seats still do,
+    /// including when a rival holds high DVP in a lobby with Diplomatic
+    /// Victory disabled.
+    #[test]
+    fn domination_keeps_the_war_after_a_foothold_and_ignores_phantom_dvp() {
+        // Domination seat: taking the planned border city keeps the war going.
+        let mut game = war_in_hand_board(80_335);
+        let theirs = game.player_city_ids(1)[0];
+        let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+        dom.enable_city_campaign_2();
+        dom.campaign = Some(CampaignPlan {
+            target: 1,
+            cities: vec![],
+            requirement: 60.0,
+            bodies: 3,
+            planned: 55,
+            declared: Some(58),
+            taken: 1,
+        });
+        game.cities.get_mut(&theirs).unwrap().owner = 0;
+        dom.city_campaign_diplomacy(&mut game, 0);
+        assert!(
+            !dom.peace_offers.contains(&1),
+            "a Domination seat keeps advancing after taking a foothold"
+        );
+
+        // Non-Domination seat: a rival with 16 DVP blocks peace when
+        // Diplomatic Victory is enabled, but not when it is disabled.
+        let mut game = war_in_hand_board(80_335);
+        let theirs = game.player_city_ids(1)[0];
+        game.cities.get_mut(&theirs).unwrap().owner = 0;
+        game.players[1].dvp = super::super::one_war::ELIMINATION_CONTENDER_DVP + 2;
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+        sci.enable_city_campaign_3();
+        sci.campaign = Some(CampaignPlan {
+            target: 1,
+            cities: vec![],
+            requirement: 60.0,
+            bodies: 3,
+            planned: 55,
+            declared: Some(58),
+            taken: 1,
+        });
+        assert!(game.victory_conditions.diplomatic);
+        sci.city_campaign_diplomacy(&mut game, 0);
+        assert!(
+            !sci.peace_offers.contains(&1),
+            "live Diplomatic contender stays at war"
+        );
+
+        game.victory_conditions.diplomatic = false;
+        sci.city_campaign_diplomacy(&mut game, 0);
+        assert!(
+            sci.peace_offers.contains(&1),
+            "with Diplomatic Victory off, passive DVP does not block peace"
+        );
+    }
+
+    /// `city-campaign-3`: do not plan an offensive war-in-hand siege while
+    /// the empire is in Recovery defending its own cities or heavily
+    /// outgunned empire-wide (`power_ratio < 0.75`).
+    #[test]
+    fn war_in_hand_does_not_plan_while_in_recovery_or_outgunned() {
+        let mut game = war_in_hand_board(80_336);
+        let theirs = game.player_city_ids(1)[0];
+        let mut ai = AdvancedAi::new();
+        ai.enable_city_campaign_3();
+        assert!(
+            ai.war_in_hand_pick(&game, 0, 1).is_some(),
+            "baseline: ready to plan"
+        );
+
+        // In Recovery: no offensive plan, and Siege is withheld as no-go.
+        ai.plan = Some(StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: Some(theirs),
+            threatened_city: Some(game.player_city_ids(0)[0]),
+            desired_cities: 4,
+            assessed_turn: game.turn,
+        });
+        assert_eq!(ai.war_in_hand_pick(&game, 0, 1), None);
+        ai.maintain_city_campaign(&mut game, 0);
+        assert_eq!(ai.campaign, None);
+        assert!(ai.campaign_withholds_the_siege(&game, 0, theirs));
+
+        // Out of Recovery, but outgunned empire-wide (< 0.75x): still no-go.
+        ai.plan = None;
+        let ours = game.military_power(0);
+        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(0, ours);
+        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, ours * 2.0);
+        assert_eq!(ai.war_in_hand_pick(&game, 0, 1), None);
     }
 }
 

@@ -19,9 +19,6 @@
 //! hunter is not left exposed to half its health in blows, and a spreader of
 //! a competing faith the empire is deliberately sheltering is spared
 //! (`preserve_competing_faith`).
-//!
-//! `every-lane-fights-the-conversion` runs the same hunt for a seat on any
-//! lane; see `advanced/every_lane_fights_the_conversion.rs`.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -37,6 +34,15 @@ const HUNTER_MIN_HP: i32 = 30;
 const HUNTER_DANGER_SHARE: f64 = 0.5;
 
 impl AdvancedAi {
+    /// Whether the heretic hunt runs for this seat: a Domination seat under
+    /// `air-surge-2`, and every seat under either faith-war gene.
+    pub(in crate::ai::advanced) fn heretic_hunt_runs(&self, g: &Game) -> bool {
+        self.faith_war_at_match_point_2
+            || self.world_religion_condemns_the_faith_2
+            || (self.air_surge_2
+                && self.active_victory_target(g) == Some(VictoryTarget::Domination))
+    }
+
     /// Plan and apply this frame's condemnations. Returns the hunters, which
     /// the ordinary unit loop must leave alone.
     pub(crate) fn plan_heretic_hunt(
@@ -51,8 +57,6 @@ impl AdvancedAi {
         // it diverted a Bombard at t148 and an Artillery at t156 even though
         // the only rival capital was still standing. The ordinary local
         // condemnation pass is independent and still applies.
-        // `every-lane-fights-the-conversion`: the hunt runs on every lane.
-        // See `advanced/every_lane_fights_the_conversion.rs`.
         if !g.victory_conditions.religious || !self.heretic_hunt_runs(g) {
             return hunters;
         }
@@ -160,7 +164,7 @@ impl AdvancedAi {
                        , if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
                            "a faithless Domination seat has no other counter"
                        } else {
-                           "every-lane-fights-the-conversion: a war with its owner is the one thing that lets our soldiers remove it"
+                           "a war with its owner is the one thing that lets our soldiers remove it"
                        }; at);
                 break;
             }

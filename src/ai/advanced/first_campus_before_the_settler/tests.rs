@@ -70,7 +70,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     quote(&mut g, cid, &campus, 5.0, 56.0);
     quote(&mut g, cid, &settler(), 8.0, 85.0);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_campus_claims_the_free_slot_2();
     ai.enable_early_settler_floor();
     ai.enable_first_campus_before_the_settler();
     let plan = StrategicPlan {
@@ -80,7 +79,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
     assert!(ai
@@ -136,7 +134,6 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
         "off",
         "science target",
         "war",
-        "rush",
         "threat",
         "recent attack",
         "one city",
@@ -156,7 +153,6 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
             "war" => {
                 g.at_war.insert((0, 1));
             }
-            "rush" => plan.rush = true,
             "threat" => plan.threatened_city = Some(cid),
             "recent attack" => g.cities.get_mut(&cid).unwrap().last_attacked = g.turn - 1,
             "one city" => {
@@ -194,9 +190,7 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
                 quote(&mut g, other, &there, 6.0, 56.0);
                 assert!(ai.free_slot_campus_item(&g, 0, other, &plan).is_some());
                 let site = |item: &Item| match item {
-                    Item::District { district, pos } => {
-                        g.district_site_yields(*district, *pos).total()
-                    }
+                    Item::District { district, pos } => g.district_yields(*district, *pos).total(),
                     _ => unreachable!(),
                 };
                 assert!(site(&there) > site(&campus), "fixture: a better site");
@@ -219,7 +213,7 @@ fn the_floor_trains_its_next_settler_elsewhere_and_leaves_the_campus() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
     // A fresh replan: nothing paid into the Campus yet.
     g.cities.get_mut(&cid).unwrap().production = 0.0;
-    assert!(AdvancedAi::early_settler_may_displace(&g, 0, cid));
+    assert!(AdvancedAi::queue_head_may_give_way(&g, 0, cid));
     assert!(ai.first_campus_holds_the_settler(&g, 0, cid, &plan));
     assert!(ai.science_campus_holds_repeat_settler(&g, 0, cid, &plan));
 

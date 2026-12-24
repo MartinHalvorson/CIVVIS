@@ -65,7 +65,6 @@ fn fixture() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, cid, item, ai, plan)
 }
@@ -73,7 +72,7 @@ fn fixture() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
 #[test]
 fn live_scientist_activation_district_survives_the_economic_governor() {
     let (mut g, cid, item, mut ai, plan) = fixture();
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(
         g.cities[&cid].queue.first(),
         Some(&item),
@@ -85,7 +84,7 @@ fn live_scientist_activation_district_survives_the_economic_governor() {
 fn ordinary_holy_site_is_still_reviewed_without_a_live_person() {
     let (mut g, cid, item, mut ai, plan) = fixture();
     g.players[0].live_great_person_activation_needs.clear();
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
@@ -93,7 +92,7 @@ fn ordinary_holy_site_is_still_reviewed_without_a_live_person() {
 fn an_unrelated_person_does_not_reserve_the_holy_site() {
     let (mut g, cid, item, mut ai, plan) = fixture();
     g.players[0].live_great_person_activation_needs[0].required_district = Some("campus".into());
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 

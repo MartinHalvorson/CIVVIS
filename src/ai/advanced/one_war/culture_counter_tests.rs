@@ -23,7 +23,10 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
     g.at_war.clear();
     g.current = 0;
     g.turn = 170;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // both seats hold the war reserve, so the armies decide the ratio.
+    g.players[0].gold = 300.0;
+    g.players[1].gold = 300.0;
     for y in 0..armies {
         g.spawn_test_unit("musketman", 0, (1, 2 + y as i32));
     }
@@ -32,9 +35,7 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
     observed.entry(0).or_default().domestic_tourists = Some(100);
     observed.entry(1).or_default().foreign_tourists = Some(85);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
         target_player: Some(1),
@@ -42,7 +43,6 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.urgent_victory_threat(&g, 1));
     assert_eq!(
@@ -118,103 +118,6 @@ fn an_unlocated_culture_rival_is_declared_on_under_the_gene() {
         ai.advanced_diplomacy(&mut g, 0, &plan);
         assert_eq!(g.is_at_war(0, 1), gene, "gene {gene}");
     }
-}
-
-/// See `strike_when_staged`: a denouncement opening becomes the surprise war
-/// for a staged Domination army at twice the target's power, only with the
-/// gene, only when staged, and only over the ratio.
-#[test]
-fn a_staged_army_strikes_instead_of_denouncing_under_the_gene() {
-    let (g, mut ai, _) = fixture(4);
-    let denounce = crate::game::Action::Denounce { player: 1 };
-    assert!(g.military_power(0) >= 2.0 * g.military_power(1));
-    assert_eq!(
-        ai.strike_when_staged(&g, 0, 1, &denounce, true),
-        None,
-        "off"
-    );
-    ai.enable_domination_strikes_when_staged();
-    assert_eq!(
-        ai.strike_when_staged(&g, 0, 1, &denounce, true),
-        Some(crate::game::Action::DeclareWar { player: 1 })
-    );
-    assert_eq!(
-        ai.strike_when_staged(&g, 0, 1, &denounce, false),
-        None,
-        "not staged"
-    );
-    let (weak, _, _) = fixture(1);
-    assert_eq!(
-        ai.strike_when_staged(&weak, 0, 1, &denounce, true),
-        None,
-        "under the ratio"
-    );
-}
-
-/// See `counter_war_has_the_emperor_edge`: under the gene the culture counter
-/// opens without a staged siege only at 2.5 times the rival's steady power.
-/// Emperor G188 (the Mapuche) and G192 (Greece) declared at 1.6 times and
-/// were routed; at 2.6 times the counter still opens.
-#[test]
-fn the_culture_counter_needs_the_emperor_edge_under_the_gene() {
-    for (ratio, over_the_bar) in [(1.6, false), (2.6, true)] {
-        for gene in [false, true] {
-            let (mut g, mut ai, plan) = fixture(4);
-            let power = Arc::make_mut(&mut g.observed_military_power);
-            power.insert(1, 1000.0);
-            power.insert(0, 1000.0 * ratio);
-            ai.enable_culture_counter_declares();
-            if gene {
-                ai.enable_counter_war_needs_the_emperor_edge();
-            }
-            let opens = !gene || over_the_bar;
-            assert_eq!(
-                ai.counter_war_has_the_emperor_edge(&g, 0, 1),
-                opens,
-                "ratio {ratio} gene {gene}"
-            );
-            assert_eq!(
-                ai.culture_counter_due(&g, 0, 1),
-                opens,
-                "ratio {ratio} gene {gene}"
-            );
-            ai.advanced_diplomacy(&mut g, 0, &plan);
-            assert_eq!(g.is_at_war(0, 1), opens, "ratio {ratio} gene {gene}");
-        }
-    }
-}
-
-/// See `culture_embargo_target`: under `counter-war-needs-the-emperor-edge`
-/// a culture rival with no located city is never declared on, even at four
-/// times its power (Emperor G191, India at turn 160).
-#[test]
-fn an_unlocated_culture_rival_is_not_embargoed_under_the_emperor_edge() {
-    let (mut g, mut ai, plan) = fixture(4);
-    for city in g.player_city_ids(1) {
-        g.cities.remove(&city);
-    }
-    ai.enable_culture_counter_declares();
-    assert_eq!(
-        ai.culture_embargo_target(&g, 0),
-        Some(1),
-        "fixture: the embargo"
-    );
-    ai.enable_counter_war_needs_the_emperor_edge();
-    assert!(
-        ai.counter_war_has_the_emperor_edge(&g, 0, 1),
-        "over the bar"
-    );
-    assert_eq!(ai.culture_embargo_target(&g, 0), None);
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(!g.is_at_war(0, 1));
-}
-
-#[test]
-fn counter_war_needs_the_emperor_edge_is_a_native_opt_in_off_in_both_controllers() {
-    super::super::test_support::opt_in_off_in_both_controllers(
-        "counter-war-needs-the-emperor-edge",
-        |ai| ai.counter_war_needs_the_emperor_edge,
-    );
 }
 
 /// See `declaration_has_production_parity`: under

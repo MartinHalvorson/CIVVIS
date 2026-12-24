@@ -344,11 +344,27 @@ do
 		end,
 	}, { __index = _G })
 	setfenv(export, env)
+	env.cfg = { Hotseat = false }
 	check("ordinary turns skip the payment read", export(), nil)
 	env.turn = 94
 	env.theirLuxuries = {}
 	check("no luxury to buy skips the payment read", export(), nil)
 	check("skipped reads leave the deal untouched", state.possibleArgs, nil)
+	-- A Hot Seat proposal can be made outside the market turns.
+	env.cfg.Hotseat, env.turn, env.frame = true, 93, 0
+	local partner = "ai"
+	env.CivvisTrade = { seatKind = function(id) assert(id == 3); return partner end }
+	check("AI on an ordinary Hot Seat turn needs no proposal read", export(), nil)
+	for _, kind in ipairs({ "civvis", "person" }) do
+		partner, env.frame = kind, 1
+		check("a replan needs no proposal read", export(), nil)
+		env.frame = 0
+		local offers = assert(export(), "expected the Hot Seat offer column")
+		check("Hot Seat proposal reads our side", table.concat(state.possibleArgs, ":"), "7:3")
+		check("Hot Seat reads our actual limit", offers.RESOURCE_NITER, 3)
+		check("Hot Seat does not add the other side's items", offers.RESOURCE_JADE, nil)
+	end
+	env.cfg.Hotseat, env.turn, env.frame = false, 94, 0
 	env.theirLuxuries = { "RESOURCE_JADE" }
 	local limits = assert(export())
 	check("payment reads our side", table.concat(state.possibleArgs, ":"), "7:3")

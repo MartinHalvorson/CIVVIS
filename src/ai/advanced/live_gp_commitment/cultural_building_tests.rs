@@ -44,8 +44,6 @@ fn fixture(kind: &str) -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     ai.enable_trader_fills_the_idle_route();
     ai.enable_backlog_builder_takes_the_queue();
     ai.enable_granary_claims_the_bound_queue();
-    ai.enable_capital_monument_after_the_second_city();
-    ai.enable_culture_seat_theater_first();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Culture,
         target_player: None,
@@ -53,7 +51,6 @@ fn fixture(kind: &str) -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, cid, item, ai, plan)
 }
@@ -94,14 +91,6 @@ fn a_required_artifact_does_not_reserve_an_empty_museum() {
         Some("artifact".into());
     ai.claim_producer_zone(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&building("workshop")));
-}
-
-#[test]
-fn the_musicians_missing_museum_rung_survives_the_claims_and_governor() {
-    let (mut g, cid, item, mut ai, plan) = fixture("musician");
-    ai.run_idle_queue_claims(&mut g, 0, &plan);
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }
 
 fn prepare_another_music_city(g: &mut Game, except: u32) {
@@ -148,16 +137,6 @@ fn an_artists_own_museum_need_survives_a_prepared_music_path() {
 }
 
 #[test]
-fn the_artists_zero_investment_museum_survives_the_claims_and_governor() {
-    let (mut g, cid, item, mut ai, plan) = fixture("artist");
-    ai.preempt_margin = 1.25;
-    ai.run_idle_queue_claims(&mut g, 0, &plan);
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-    assert_eq!(g.item_invested_production(cid, &item), 0.0);
-}
-
-#[test]
 fn the_queue_is_released_when_the_host_clears_the_persons_need() {
     let (mut g, cid, item, ai, plan) = fixture("artist");
     ai.claim_producer_zone(&mut g, 0, &plan);
@@ -199,19 +178,24 @@ fn sciences_existing_insolvency_preemption_still_replaces_the_museum() {
     assert!(!AdvancedAi::live_gp_cultural_building_commitment(
         &g, 0, cid, &item
     ));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
 #[test]
-fn an_artist_does_not_yield_its_museum_to_a_late_capital_monument() {
-    let (mut g, cid, item, ai, plan) = fixture("artist");
-    assert!(g.cities[&cid].is_capital);
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .retain(|b| *b != "monument");
-    ai.claim_capital_monument(&mut g, 0, &plan);
+fn the_artists_zero_investment_museum_survives_the_claims_and_governor() {
+    let (mut g, cid, item, mut ai, plan) = fixture("artist");
+    ai.preempt_margin = 1.25;
+    ai.run_idle_queue_claims(&mut g, 0, &plan);
+    ai.advanced_production(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
+    assert_eq!(g.item_invested_production(cid, &item), 0.0);
+}
+
+#[test]
+fn the_musicians_missing_museum_rung_survives_the_claims_and_governor() {
+    let (mut g, cid, item, mut ai, plan) = fixture("musician");
+    ai.run_idle_queue_claims(&mut g, 0, &plan);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }

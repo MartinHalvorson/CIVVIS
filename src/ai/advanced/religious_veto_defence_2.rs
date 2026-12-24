@@ -33,12 +33,10 @@
 //!    to every victory lane.
 //! 3. **Cross-lane counterweight defense**: opens `counterweight_lane` and
 //!    `counterweight_faithless` to Science, Culture, Diplomacy, and Adaptive
-//!    seats once a rival faith engages our veto (`stake >= 0.5`), and opens
-//!    `counterweight_builds_its_source` at match point (`stake >= 0.75`).
+//!    seats once a rival faith engages our veto (`stake >= 0.5`).
 //!
 //! Off: exact no-op.
 
-use super::religious_defence::RELIGIOUS_VETO_SPEND_STAKE;
 use super::*;
 
 /// Maximum distance from any of our cities within which an idle Inquisitor
@@ -63,21 +61,6 @@ impl AdvancedAi {
             && g.victory_conditions.religious
             && self.active_victory_target(g) != Some(VictoryTarget::Religion)
             && self.religious_veto_engaged(g, pid).is_some()
-    }
-
-    /// Whether `religious-veto-defence-2` opens `counterweight_builds_its_source`
-    /// on non-Religion lanes at match point (`stake >= RELIGIOUS_VETO_SPEND_STAKE`).
-    pub(crate) fn religious_veto_v2_builds_counterweight_source(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> bool {
-        self.religious_veto_defence_2
-            && g.victory_conditions.religious
-            && self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            && self
-                .religious_veto_engaged(g, pid)
-                .is_some_and(|stakes| stakes.stake >= RELIGIOUS_VETO_SPEND_STAKE)
     }
 
     /// Active home patrol and interception for an idle Inquisitor under

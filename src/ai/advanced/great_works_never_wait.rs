@@ -33,10 +33,9 @@
 //!   Music once Radio allows it) puts it at the head of its queue over a
 //!   deferrable head, within [`SLOT_BUILDING_MAX_STANDARD`] standard turns.
 //!   A threatened or freshly attacked city keeps its queue, and so does a
-//!   military unit at war (`culture_theater_may_defer`). The claim runs
-//!   while `threatened-war-holds-the-claims` holds the economy's claims: on
-//!   the live seat the person waits through the Recovery plan (140731Z t140
-//!   and 161648Z-cont2 t124 were both held). The governor's rescoring leaves
+//!   military unit at war (`culture_theater_may_defer`). The claim runs on a
+//!   Recovery plan too: on the live seat the person waits through it (140731Z
+//!   t140 and 161648Z-cont2 t124). The governor's rescoring leaves
 //!   the claimed building alone
 //!   ([`AdvancedAi::great_work_slot_building_holds`]).
 //!
@@ -175,13 +174,7 @@ impl AdvancedAi {
         if !self.great_works_seat_active(g) || Self::starved_slot_buildings(g, pid).is_empty() {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let mut best: Option<(f64, u32, Item, Option<Item>)> = None;
         for cid in g.player_city_ids(pid) {
             let Some((building, turns)) = self.great_work_slot_building_item(g, pid, cid, plan)
@@ -195,7 +188,6 @@ impl AdvancedAi {
             if let Some(item) = &head {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.culture_monument_holds(g, pid, cid, plan, item)
                     || self.dig_archaeologist_holds(g, pid, cid, plan, item)

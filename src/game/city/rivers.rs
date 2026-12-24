@@ -106,61 +106,6 @@ impl Game {
         }
     }
 
-    /// River segments meet at the vertices of their shared hex edges. The
-    /// generated map stores only edge masks, so recovering this connected
-    /// component is the save-compatible equivalent of Civ VI's named river
-    /// identity for one-Dam-per-river placement.
-    #[allow(dead_code)]
-    pub(in crate::game) fn river_component(&self, origin: (Pos, Pos)) -> BTreeSet<(Pos, Pos)> {
-        if !self.map.has_river_edge(origin.0, origin.1) {
-            return BTreeSet::new();
-        }
-        let mut component = BTreeSet::from([origin]);
-        let mut frontier = VecDeque::from([origin]);
-        while let Some((a, b)) = frontier.pop_front() {
-            let b_neighbors = self.nbrs(b);
-            for common in self
-                .nbrs(a)
-                .into_iter()
-                .filter(|position| *position != b && b_neighbors.contains(position))
-            {
-                for next in [
-                    Self::canonical_river_edge(a, common),
-                    Self::canonical_river_edge(b, common),
-                ] {
-                    if self.map.has_river_edge(next.0, next.1) && component.insert(next) {
-                        frontier.push_back(next);
-                    }
-                }
-            }
-        }
-        component
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::game) fn river_component_has_dam(
-        &self,
-        component: &BTreeSet<(Pos, Pos)>,
-    ) -> bool {
-        let dam = crate::name!("dam");
-        let tile_is_dam = |position: Pos| {
-            self.map.get(position).is_some_and(|tile| {
-                tile.district
-                    .is_some_and(|district| self.district_is_family(district, dam))
-                    || tile
-                        .district_foundation
-                        .as_ref()
-                        .is_some_and(|foundation| self.district_is_family(foundation.district, dam))
-            })
-        };
-        // A tile has a river edge in `component` if and only if it is one of
-        // the two endpoints of an active river edge in `component`. Checking
-        // those endpoints directly avoids scanning every tile on the map.
-        component
-            .iter()
-            .any(|&(a, b)| self.map.has_river_edge(a, b) && (tile_is_dam(a) || tile_is_dam(b)))
-    }
-
     /// A Dam needs two edges belonging to the same river, and that river is
     /// reserved as soon as another Dam foundation is placed anywhere on it.
     pub(in crate::game) fn dam_has_available_river(&self, position: Pos) -> bool {

@@ -10,9 +10,12 @@ to `beta/home_rankings.tournament_series` itself rather than restated.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import gzip
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -74,26 +77,29 @@ ROWS = [
 class LedgerFetchTests(unittest.TestCase):
     """The default read fetches the ledger branch, never its run logs."""
 
-    def test_the_branch_comes_without_its_logs_before_the_fetch(self):
+    def test_a_filtered_refresh_reads_its_own_ref_without_another_fetch(self):
         import civvis_collab
 
-        order = []
+        args = live_status.argparse.Namespace(ledger=None, ref=None, repo=Path("."), fetch_timeout=7)
+        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", return_value=True) as fetch, \
+                unittest.mock.patch.object(live_status, "resolve", return_value="a" * 40) as resolve, \
+                unittest.mock.patch.object(live_status, "show", return_value=b"{}\n"), \
+                unittest.mock.patch.object(live_status, "_git", side_effect=AssertionError("second fetch")):
+            _, source = live_status.load(args)
+        fetch.assert_called_once_with(args.repo, timeout=7)
+        resolve.assert_called_once_with(args.repo, "refs/remotes/origin/ledger")
+        self.assertEqual(source["ref"], "a" * 40)
 
-        def without_logs(repo, **kwargs):
-            order.append(("without logs", kwargs.get("timeout")))
-            return True
-
-        def git(repo, *args, timeout=120.0):
-            order.append(args[0])
-            return live_status.subprocess.CompletedProcess(args, 1, b"", b"no network in a test")
+    def test_failed_filtered_fetch_uses_raw_results_without_downloading_logs(self):
+        import civvis_collab
 
         args = live_status.argparse.Namespace(ledger=None, ref=None, repo=Path("."), fetch_timeout=7)
-        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", without_logs), \
-                unittest.mock.patch.object(live_status, "_git", git), \
-                unittest.mock.patch.object(live_status.urllib.request, "urlopen", side_effect=OSError("no network")):
-            with self.assertRaises(SystemExit):
-                live_status.load(args)
-        self.assertEqual(order[:2], [("without logs", 7), "fetch"])
+        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", return_value=False), \
+                unittest.mock.patch.object(live_status, "_git", side_effect=AssertionError("unfiltered fetch")), \
+                unittest.mock.patch.object(live_status.urllib.request, "urlopen") as raw:
+            raw.return_value.__enter__.return_value.read.return_value = b"{}\n"
+            _, source = live_status.load(args)
+        self.assertEqual(source["source"], live_status.RAW_URL)
 
 
 class CountingIsTheSites(unittest.TestCase):
@@ -372,6 +378,10 @@ class GeneBacklog(unittest.TestCase):
         said = buffer.getvalue()
         import lane_force  # noqa: PLC0415 - the lane files' reader, beside this test
 
+        import silent_genes  # noqa: PLC0415 - what the section's warning is made of
+
+        for parent, children in silent_genes.silent(silent_genes.armed_tags(live_status.REPO)).items():
+            self.assertIn(f"armed and can never act, because {parent} is off: {', '.join(children)} ", said)
         listed = len(lane_force.read("science"))
         self.assertIn(f"  deploy/lane-force-on/science.txt: {listed} tags for a seat assigned the science lane, "
                       "on top of the force-on list; ", said)
@@ -466,6 +476,193 @@ class FromALedgerTree(unittest.TestCase):
             self.assertIn("stock    Diplomatic off", live_status.text(state))
             self.assertIn("| modded | off | 0 / 1 |", live_status.markdown(state))
 
+    def test_the_report_names_the_ai_each_game_was_played_against(self):
+        """By level and by registry name, from the seat's readback; a game
+        whose opponent was not read is counted as such, never as stock."""
+        from civ6_control import rival_mods
+        rhai = rival_mods.REGISTRY["rhai-5"].mod_id
+        seats = {ROWS[1]["tag"]: [], ROWS[2]["tag"]: [rhai.upper()], ROWS[3]["tag"]: ["some-other-id"]}
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            for tag, mods in seats.items():
+                (folder / tag).mkdir()
+                # The mods the launcher asked for are never evidence of what was played.
+                (folder / tag / "summary.json").write_text(json.dumps(
+                    {"rival_mods": ["real-strategy"], "seat": {"kind": "seat", "rival_mods": mods}}))
+            read = lambda at: live_status.game_summaries(folder, None, folder, at)  # noqa: E731
+            state = live_status.status(ROWS, since=None, genes_section=None, read_opponents=read)
+            state["source"] = "test"
+        rows = {row["opponent"]: row for row in state["opponents"]["rows"]}
+        self.assertEqual(set(rows), {"stock", "rhai-5", "some-other-id", "not read"})
+        self.assertEqual(list(rows)[-1], "not read")
+        self.assertEqual(sum(row["games"] for row in rows.values()), state["counting"]["games"])
+        self.assertEqual(sum(row["wins"] for row in rows.values()), sum(lv["wins"] for lv in state["levels"]))
+        self.assertIn("Record by the AI the seat played", live_status.text(state))
+        self.assertIn("| rival AI |", live_status.markdown(state))
+        # Without a reader the section is absent, not empty.
+        self.assertNotIn("opponents", live_status.status(ROWS, since=None, genes_section=None))
+
+    def test_a_silent_host_opens_the_report_with_its_reason(self):
+        rows = [{"utc": "2026-12-17T01:42:09Z"}, {"utc": "2026-12-16T23:00:00Z"}, {}]
+        at = lambda day, hour: dt.datetime(2026, 12, day, hour, tzinfo=dt.timezone.utc)  # noqa: E731
+        self.assertIsNone(live_status.quiet_line(rows, at(17, 4)))
+        self.assertIsNone(live_status.quiet_line([], at(17, 4)))
+        said = live_status.quiet_line(rows, at(19, 13), "its screen is locked; unlock it")
+        self.assertEqual(said, "⛔ NO LIVE GAME HAS ENDED FOR 59.3 h (the last at 2026-12-17T01:42Z): "
+                               "its screen is locked; unlock it")
+
+    def test_a_silent_ladder_names_the_test_game_that_was_filed_since(self):
+        """2026-12-24: seven quiet hours read as a stopped computer. It was
+        playing Single Player test games, which add no row to the results."""
+        rows = [{"utc": "2026-12-24T03:17:11Z", "tag": "civvis-20261224T030320Z"}]
+        at = lambda hour, minute=0: dt.datetime(2026, 12, 24, hour, minute, tzinfo=dt.timezone.utc)  # noqa: E731
+        quiet = "⛔ NO LIVE GAME HAS ENDED FOR 6.7 h (the last at 2026-12-24T03:17Z)"
+        said = lambda *filed: live_status.quiet_line(rows, at(10), None, filed or None)  # noqa: E731
+        self.assertEqual(said(at(8, 45), "solo-20261224T083032Z"),
+                         f"{quiet}; solo-20261224T083032Z was filed 2026-12-24T08:45Z and is not counted here, "
+                         "so a computer may be busy with test games")
+        # An older entry, the last counted game itself, or no entry says nothing more.
+        self.assertEqual(said(at(3), "solo-20261224T025000Z"), quiet)
+        self.assertEqual(said(at(3, 20), "civvis-20261224T030320Z"), quiet)
+        self.assertEqual(said(), quiet)
+
+    def test_the_newest_filed_run_is_read_from_the_ledger_commit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            git = lambda *args: subprocess.run(  # noqa: E731
+                ["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                check=True, capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": "2026-12-24T08:45:21Z"})
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "ledger: solo-20261224T083032Z")
+            self.assertEqual(live_status.newest_filed(repo, "HEAD"),
+                             (dt.datetime(2026, 12, 24, 8, 45, 21, tzinfo=dt.timezone.utc), "solo-20261224T083032Z"))
+            git("commit", "-q", "--allow-empty", "-m", "Compact the ledger")
+            self.assertIsNone(live_status.newest_filed(repo, "HEAD"))
+            self.assertIsNone(live_status.newest_filed(repo, "no-such-ref"))
+            self.assertIsNone(live_status.newest_filed(repo, None))
+
+    def test_an_idle_live_screen_is_the_first_thing_said(self):
+        """The screen compared nothing for a day and only a supervisor's log
+        said so. Said before the win rates, with the reason the game recorded."""
+        def state(*summaries):
+            tags = [f"civvis-20261201T0{n}0000Z" for n in range(len(summaries))]
+            made = [dict(ROWS[1], tag=tag, game=tag, utc=f"2026-12-01T0{n}:30:00Z") for n, tag in enumerate(tags)]
+            by_key = {row["tag"]: summary for row, summary in zip(made, summaries)}
+            found = live_status.status(made, since=None, genes_section=None,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        reason = "it is on this host's force list"
+        found = state({"screen_gene": "a-rule", "screen_arm": "on"},
+                      {"screen_arms": {"a-rule": "off", "b-rule": "on"}, "screen_gene": "a-rule", "screen_arm": "off"},
+                      {"screen_idle": {"c-rule": reason}}, {})
+        self.assertEqual(found["live_screen"], {
+            "games": 4, "undealt": 2, "idle": {"c-rule": reason},
+            "rules": {"a-rule": {"on": 1, "off": 1}, "b-rule": {"on": 1, "off": 0}}})
+        said = live_status.text(found)
+        self.assertLess(said.index("LIVE SCREEN SLOT IDLE: 2 of the newest 4 games"), said.index("Win rate by level"))
+        self.assertIn(f"LIVE SCREEN SLOT IDLE: c-rule is dealt to no game: {reason}", said)
+        self.assertNotIn("IDLE", live_status.text(state({"screen_gene": "a-rule", "screen_arm": "on"})))
+        self.assertNotIn("live_screen", live_status.status(ROWS, since=None, genes_section=None))
+
+    def test_games_that_did_not_play_main_are_called_out(self):
+        """2026-12-23: for a day the only computer playing ran private builds,
+        and a merged fix was taken as tested. Said before the win rates."""
+        on = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+        commits = {"a" * 40: on, "b" * 40: on - dt.timedelta(hours=live_status.STALE_BUILD_HOURS + 1)}
+
+        def state(*builds, known=commits):
+            tags = [f"civvis-20261201T0{n}0000Z" for n in range(len(builds))]
+            made = [dict(ROWS[1], tag=tag, game=tag, utc=f"2026-12-01T0{n}:30:00Z") for n, tag in enumerate(tags)]
+            by_key = {tag: {"decider_revisions": [build] if build else None} for tag, build in zip(tags, builds)}
+            found = live_status.status(made, since=None, genes_section=None, commits=known,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        found = state("a" * 40, "b" * 40, "c" * 40, "c" * 40, None)
+        self.assertEqual(found["live_builds"], {
+            "games": 4, "not_on_main": 2, "private": {"cccccccccc": 2}, "stale": 1})
+        said = live_status.text(found)
+        self.assertLess(said.index("LIVE GAMES NOT PLAYED BY MAIN: 2 of the newest 4 games"),
+                        said.index("Win rate by level"))
+        self.assertIn("cccccccccc x2", said)
+        self.assertIn("LIVE GAMES PLAYED BY AN OLD BUILD: 1 of the newest 4 games", said)
+        self.assertNotIn("LIVE GAMES", live_status.text(state("a" * 40)))
+        # A clone without `main` cannot tell, and says nothing.
+        self.assertIsNone(state("c" * 40, known={})["live_builds"])
+        self.assertNotIn("LIVE GAMES", live_status.text(state("c" * 40, known={})))
+
+    def test_a_run_of_games_against_one_ai_is_called_out(self):
+        """2026-12-20: the win rate by day fell at every level because the
+        opponent had changed. Said only when an older game had another one."""
+        def game(n, mods):
+            row = dict(ROWS[1], tag=f"g{n:03}", utc=f"2026-12-{1 + n // 24:02}T{n % 24:02}:00:00Z")
+            return {"key": row["tag"], "row": row, "runs": [row]}, {"seat": {"rival_mods": mods}}
+        need = live_status.ONE_OPPONENT_RUN
+        for older, newest, noted in ((1, need, True), (1, need - 1, False), (0, need, False)):
+            made = [game(n, []) for n in range(older)] + [game(n, ["m"]) for n in range(older, older + newest)]
+            found = live_status.opponents([g for g, _ in made], {g["key"]: summary for g, summary in made})
+            self.assertEqual((found["latest"], found["latest_run"]), ("m", newest))
+            self.assertEqual(live_status.one_opponent_note(found) is not None, noted)
+        # The newest game's opponent was not read: nothing can be said of the run.
+        found = live_status.opponents([g for g, _ in made], {})
+        self.assertIsNone(live_status.one_opponent_note(found))
+
+    def test_the_focus_level_is_split_by_the_ai_across_the_table(self):
+        """2026-12-24: 12/52 at Deity with 23 eliminations was 3/37 against
+        `rhai-5`, which made every elimination, and 9/15 against the rest."""
+        def state(*played):
+            made, by_key = [], {}
+            for n, (mods, outcome) in enumerate(played):
+                row = dict(ROWS[1], tag=f"g{n}", game=f"g{n}", utc=f"2026-12-01T0{n}:30:00Z",
+                           difficulty="DIFFICULTY_DEITY", outcome=outcome)
+                row.pop("victory", None)
+                if outcome == "rival_victory":
+                    row["victory"] = "VICTORY_TECHNOLOGY"
+                made.append(row)
+                by_key[row["tag"]] = {"seat": {"rival_mods": mods}}
+            found = live_status.status(made, since=None, genes_section=None, any_setup=True,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        mixed = state((["rhai-5"], "defeat"), (["rhai-5"], "defeat"), (["rhai-5"], "rival_victory"),
+                      ([], "win"), ([], "win"))
+        rows = live_status.level_by_opponent(mixed["opponents"], 8)
+        self.assertEqual([(row["opponent"], row["wins"], row["games"], row["losses"]) for row in rows],
+                         [("rhai-5", 0, 3, [["eliminated", 2], ["rival Science", 1]]), ("stock", 2, 2, [])])
+        self.assertEqual(sum(row["games"] for row in rows), mixed["focus"]["record"]["games"])
+        for said in (live_status.text(mixed), live_status.markdown(mixed)):
+            self.assertIn("eliminated 2, rival Science 1", said)
+            self.assertIn("no losses", said)
+        # One opponent only: the level's own line already says it.
+        alone = state((["rhai-5"], "defeat"), (["rhai-5"], "win"))
+        self.assertEqual(live_status.level_by_opponent(alone["opponents"], 8), [])
+        self.assertNotIn("across the table", live_status.text(alone) + live_status.markdown(alone))
+        self.assertEqual(live_status.level_by_opponent(None, 8), [])
+
+    def test_summaries_a_filtered_clone_lacks_are_fetched_in_one_request(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as root:
+            host, clone = Path(root) / "host", Path(root) / "clone"
+            host.mkdir()
+            git = ["git", "-C", str(host), "-c", "user.name=t", "-c", "user.email=noreply@anthropic.com"]
+            subprocess.run(git[:3] + ["init", "-q"], check=True)
+            for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+                subprocess.run(git[:3] + ["config", key, "true"], check=True)
+            write_runs(host / "runs", summary_files())
+            subprocess.run(git + ["add", "-A"], check=True)
+            subprocess.run(git + ["commit", "-q", "-m", "ledger"], check=True)
+            subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", host.as_uri(), str(clone)],
+                           check=True)
+            at = [game for game in live_status.games(SUMMARY_ROWS) if live_status.level(game["row"]["difficulty"]) == 8]
+            # No ledger remote: nothing to ask, and nothing read.
+            self.assertEqual(live_status.game_summaries(clone, "HEAD", None, at, limit=3)["source"]["read"], 0)
+            subprocess.run(["git", "-C", str(clone), "config", "remote.origin-ledger.url", host.as_uri()], check=True)
+            paths = [f"runs/{game['runs'][-1]['tag']}/summary.json" for game in at]
+            self.assertGreater(live_status.top_up(clone, "HEAD", paths), 0)
+            self.assertEqual(live_status.top_up(clone, "HEAD", paths), 0)
+            self.assertEqual(live_status.game_summaries(clone, "HEAD", None, at, limit=3)["source"]["read"], 3)
+
     def test_stock_races_separate_the_full_victory_rules_without_changing_the_diplomatic_split(self):
         enabled = dict(conquest=True, culture=True, diplomatic=True, religious=True,
                        score=True, technology=True)
@@ -518,6 +715,13 @@ class FromALedgerTree(unittest.TestCase):
         self.assertEqual([row["lane"] for row in both_off["by_lane"]], ["culture", "science"])
         self.assertIn("off [diplomatic, religious]  0/2", live_status.text(state))
         self.assertIn("| diplomatic, religious | 0 / 2 |", live_status.markdown(state))
+
+    def test_a_game_against_our_own_mod_names_the_build(self):
+        from civ6_control import rival_mods
+        for mod_id, name in ((rival_mods.OWN_MOD_ID, rival_mods.OWN_NAME),
+                             (rival_mods.TRIAL_MOD_ID, rival_mods.TRIAL_NAME)):
+            seat = {"rival_mods": [mod_id]}
+            self.assertEqual(live_status.opponent_name({"seat": seat}), name)
 
     def test_opponent_is_the_counted_segments_own_readback(self):
         with tempfile.TemporaryDirectory() as root:

@@ -19,9 +19,12 @@ use super::*;
 
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
-        self.player_gov_spec(pid)
+        let mut effects = self
+            .player_gov_spec(pid)
             .map(|s| s.effects)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.add_government_legacies(pid, &mut effects);
+        effects
     }
 
     pub fn has_policy(&self, pid: usize, name: &str) -> bool {
@@ -49,22 +52,28 @@ impl Game {
     }
 
     #[inline]
-    fn note_policy_effect_read(&self, effect: &str) {
-        if !self.query_memo.policy_reads_on.get() {
-            return;
-        }
-        // `insert` would build the `String` before discovering it is already
-        // there, and a sweep asks the same few dozen keys once per city.
+    fn note_policy_effect_read_indexed(&self, slot: usize, name: Name) {
         let mut seen = self.query_memo.policy_reads.borrow_mut();
-        if !seen.effects.contains(effect) {
-            seen.effects.insert(effect.to_string());
+        if slot < 256 {
+            let word = &mut seen.effect_slot_bits[slot >> 6];
+            let bit = 1u64 << (slot & 63);
+            if (*word & bit) != 0 {
+                return;
+            }
+            *word |= bit;
+            seen.effects.push(name);
+        } else if !seen.effects.contains_name(name) {
+            seen.effects.push(name);
         }
     }
 
     #[inline]
-    fn note_policy_card_read(&self, card: Name) {
+    pub(super) fn note_policy_card_read(&self, card: Name) {
         if self.query_memo.policy_reads_on.get() {
-            self.query_memo.policy_reads.borrow_mut().cards.insert(card);
+            let mut seen = self.query_memo.policy_reads.borrow_mut();
+            if !seen.cards.contains(&card) {
+                seen.cards.push(card);
+            }
         }
     }
 
@@ -109,6 +118,345 @@ impl Game {
             policies: Some(&player.policies),
             technologies: Some(&player.techs),
             civics: Some(&player.civics),
+            unit_embarked: None,
+            unit_wounded: None,
+            unit_kind: None,
+            unit_class: None,
+            unit_tag: None,
+            unit_promotion_class: None,
+            unit_domain: None,
+        }
+    }
+
+    fn unit_modifier_tag<'a>(
+        unit: &'a Unit,
+        spec: Option<&'a crate::rules::UnitSpec>,
+    ) -> Option<&'a str> {
+        match unit.kind.as_str() {
+            "settler" => Some("class_settler"),
+            "builder" => Some("class_builder"),
+            "trader" => Some("class_trader"),
+            "spy" => Some("class_spy"),
+            "rock_band" => Some("class_rock_band"),
+            "giant_death_robot" => Some("class_giant_death_robot"),
+            _ => spec.and_then(|s| {
+                if s.class == "religious" {
+                    return Some("class_religious_all");
+                }
+                if s.class == "support" {
+                    return Some("class_support");
+                }
+                match s.promotion_class.as_str() {
+                    "recon" => Some("class_recon"),
+                    "melee" => Some("class_melee"),
+                    "ranged" => Some("class_ranged"),
+                    "anti_cavalry" => Some("class_anti_cavalry"),
+                    "light_cavalry" => Some("class_light_cavalry"),
+                    "heavy_cavalry" => Some("class_heavy_cavalry"),
+                    "siege" => Some("class_siege"),
+                    "naval_melee" => Some("class_naval_melee"),
+                    "naval_ranged" => Some("class_naval_ranged"),
+                    "naval_raider" => Some("class_naval_raider"),
+                    "naval_carrier" => Some("class_naval_carrier"),
+                    "air_fighter" => Some("class_aircombat"),
+                    "air_bomber" => Some("class_aircombat"),
+                    "religious_apostle" => Some("class_religious_all"),
+                    "warrior_monk" => Some("class_warrior_monk"),
+                    _ => None,
+                }
+            }),
+        }
+    }
+
+    pub(super) fn unit_modifier_context<'a>(&'a self, unit: &'a Unit) -> ModifierContext<'a> {
+        let spec = self.rules.units.get(unit.kind);
+        ModifierContext {
+            unit_embarked: Some(self.is_embarked(unit)),
+            unit_wounded: Some(unit.hp < 100),
+            unit_kind: Some(unit.kind.as_str()),
+            unit_class: spec.map(|s| s.class.as_str()),
+            unit_tag: Self::unit_modifier_tag(unit, spec),
+            unit_promotion_class: spec
+                .map(|s| s.promotion_class.as_str())
+                .filter(|s| !s.is_empty()),
+            unit_domain: spec.and_then(|s| s.domain.as_deref()),
+            ..self.modifier_context(unit.owner)
+        }
+    }
+
+    /// Sum a contextual `ModifierCollection::Player` modifier attached to a
+    /// civilization (e.g. France's Castles-gated Flying Squadron Spy slot).
+    pub(super) fn civ_contextual_modifier_effect(&self, pid: usize, effect: &str) -> f64 {
+        if !self.uses_civ6_content(pid) {
+            return 0.0;
+        }
+        let Some(civ) = self
+            .players
+            .get(pid)
+            .and_then(|player| self.rules.civs.get(player.civ.as_str()))
+        else {
+            return 0.0;
+        };
+        if civ.contextual_modifiers.is_empty() {
+            return 0.0;
+        }
+        let context = self.modifier_context(pid);
+        civ.contextual_modifiers
+            .iter()
+            .filter_map(|modifier| self.rules.modifiers.get(modifier))
+            .filter(|modifier| modifier.collection == ModifierCollection::Player)
+            .filter(|modifier| modifier.requirements.matches(&context))
+            .filter_map(|modifier| modifier.effects.get(effect))
+            .sum()
+    }
+
+    /// Whether `pid` carries any runtime or civilization-level contextual
+    /// modifier that can alter a unit's `effect` value.
+    #[inline]
+    pub(super) fn player_has_unit_effect_modifiers(&self, pid: usize, effect: &str) -> bool {
+        let Some(player) = self.players.get(pid) else {
+            return false;
+        };
+        if !player.attached_modifiers.is_empty() {
+            return true;
+        }
+        if !self.uses_civ6_content(pid) {
+            return false;
+        }
+        self.rules.civs.get(player.civ.as_str()).is_some_and(|civ| {
+            civ.contextual_modifiers.iter().any(|name| {
+                self.rules.modifiers.get(name).is_some_and(|spec| {
+                    spec.collection == ModifierCollection::PlayerUnits
+                        && spec.effects.contains_key(effect)
+                })
+            })
+        })
+    }
+
+    /// Whether `pid` carries any runtime or civilization-level contextual
+    /// modifier that can alter a unit's sight range.
+    #[inline]
+    pub(super) fn player_has_unit_sight_modifiers(&self, pid: usize) -> bool {
+        self.player_has_unit_effect_modifiers(pid, "sight")
+    }
+
+    /// Sum a numeric `ModifierCollection::PlayerUnits` effect evaluated against
+    /// one unit's live state (embarked, wounded, tag, promotion class, domain)
+    /// across both civilization contextual modifiers and runtime attachments.
+    pub(super) fn unit_modifier_effect(&self, unit: &Unit, effect: &str) -> f64 {
+        let Some(player) = self.players.get(unit.owner) else {
+            return 0.0;
+        };
+        let civ_mods = if self.uses_civ6_content(unit.owner) {
+            self.rules
+                .civs
+                .get(player.civ.as_str())
+                .map_or(&[][..], |civ| civ.contextual_modifiers.as_slice())
+        } else {
+            &[][..]
+        };
+        if civ_mods.is_empty() && player.attached_modifiers.is_empty() {
+            return 0.0;
+        }
+        let context = self.unit_modifier_context(unit);
+        civ_mods
+            .iter()
+            .chain(player.attached_modifiers.iter())
+            .filter_map(|modifier| self.rules.modifiers.get(modifier))
+            .filter(|modifier| modifier.collection == ModifierCollection::PlayerUnits)
+            .filter(|modifier| modifier.requirements.matches(&context))
+            .filter_map(|modifier| modifier.effects.get(effect))
+            .sum()
+    }
+
+    #[inline]
+    pub(super) fn unit_conditional_sight(&self, unit: &Unit) -> i32 {
+        if !self.player_has_unit_sight_modifiers(unit.owner) {
+            return 0;
+        }
+        self.unit_modifier_effect(unit, "sight") as i32
+    }
+
+    #[inline]
+    pub(super) fn unit_ignores_shores_from_modifiers(&self, unit: &Unit) -> bool {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_shores") {
+            return false;
+        }
+        self.unit_modifier_effect(unit, "ignore_shores") > 0.0
+    }
+
+    #[inline]
+    pub(super) fn unit_ignores_terrain_from_modifiers(&self, unit: &Unit) -> bool {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_terrain_cost") {
+            return false;
+        }
+        self.unit_modifier_effect(unit, "ignore_terrain_cost") > 0.0
+    }
+
+    #[inline]
+    pub(super) fn unit_hills_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "hills_move_cost") {
+            return 0.0;
+        }
+        self.unit_modifier_effect(unit, "hills_move_cost")
+    }
+
+    #[inline]
+    pub(super) fn unit_woods_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "woods_move_cost") {
+            return 0.0;
+        }
+        self.unit_modifier_effect(unit, "woods_move_cost")
+    }
+
+    /// Whether a wonder spec carries a `GRANT_PROMOTION` contextual modifier
+    /// naming `promotion` (e.g. Mont St. Michel granting `martyr`).
+    pub(crate) fn wonder_grants_promotion(
+        &self,
+        spec: &crate::rules::WonderSpec,
+        promotion: &str,
+    ) -> bool {
+        if spec.contextual_modifiers.is_empty() {
+            return false;
+        }
+        let key = crate::rules::grant_promotion_effect_key(promotion);
+        spec.contextual_modifiers.iter().any(|name| {
+            self.rules.modifiers.get(name).is_some_and(|bundle| {
+                bundle.collection == ModifierCollection::PlayerUnits
+                    && bundle.effects.get(&key).copied().unwrap_or(0.0) > 0.0
+            })
+        })
+    }
+
+    /// Whether any active `GRANT_PROMOTION` contextual modifier (from a
+    /// researched technology, completed wonder, civilization trait, or runtime
+    /// player attachment) grants `promotion` to `unit`.
+    ///
+    /// Matches Civ VI's `EFFECT_GRANT_PROMOTION`: when `promotion` belongs to
+    /// a promotion class in `data/promotions.json` (such as `martyr` on
+    /// `religious_apostle`), units outside that promotion class do not receive
+    /// it even when the modifier carries no explicit `RequirementSetId`.
+    pub(super) fn unit_modifier_grants_promotion(&self, unit: &Unit, promotion: &str) -> bool {
+        let Some(player) = self.players.get(unit.owner) else {
+            return false;
+        };
+        if let Some(promo_spec) = self.rules.promotions.get(promotion) {
+            if !promo_spec.class.is_empty() {
+                let unit_class = self
+                    .rules
+                    .units
+                    .get(unit.kind)
+                    .map_or("", |spec| spec.promotion_class.as_str());
+                if unit_class != promo_spec.class {
+                    return false;
+                }
+            }
+        }
+        let key = crate::rules::grant_promotion_effect_key(promotion);
+        let context = self.unit_modifier_context(unit);
+        let bundle_matches = |name: &str| {
+            self.rules.modifiers.get(name).is_some_and(|spec| {
+                spec.collection == ModifierCollection::PlayerUnits
+                    && spec.effects.get(&key).copied().unwrap_or(0.0) > 0.0
+                    && spec.requirements.matches(&context)
+            })
+        };
+        if player
+            .attached_modifiers
+            .iter()
+            .any(|name| bundle_matches(name))
+        {
+            return true;
+        }
+        if player.techs.iter().any(|tech| {
+            self.rules.techs.get_interned(*tech).is_some_and(|spec| {
+                spec.contextual_modifiers
+                    .iter()
+                    .any(|name| bundle_matches(name))
+            })
+        }) {
+            return true;
+        }
+        if self.uses_civ6_content(unit.owner)
+            && self.rules.civs.get(player.civ.as_str()).is_some_and(|civ| {
+                civ.contextual_modifiers
+                    .iter()
+                    .any(|name| bundle_matches(name))
+            })
+        {
+            return true;
+        }
+        if self.cities.player_has_any_wonder(unit.owner) {
+            let mut granted = false;
+            self.cities.with_ids_for_owner(unit.owner, |cids| {
+                for &cid in cids {
+                    if let Some(city) = self.cities.get(&cid) {
+                        for &wonder in city.wonders.keys() {
+                            if self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
+                                spec.contextual_modifiers
+                                    .iter()
+                                    .any(|name| bundle_matches(name))
+                            }) {
+                                granted = true;
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+            if granted {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Apply any `GRANT_PROMOTION` contextual modifiers on a newly completed
+    /// wonder (such as Mont St. Michel's `mont_st_michel_grant_martyr`) to
+    /// matching units already on the map.
+    pub(super) fn apply_wonder_granted_promotions(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::WonderSpec,
+    ) {
+        if spec.contextual_modifiers.is_empty() {
+            return;
+        }
+        const PREFIX: &str = "grant_promotion:";
+        let mut promotions: Vec<String> = Vec::new();
+        for name in &spec.contextual_modifiers {
+            if let Some(bundle) = self.rules.modifiers.get(name) {
+                if bundle.collection == ModifierCollection::PlayerUnits {
+                    for (key, value) in &bundle.effects {
+                        if *value > 0.0 {
+                            if let Some(promo) = key.strip_prefix(PREFIX) {
+                                if !promotions.iter().any(|existing| existing == promo) {
+                                    promotions.push(promo.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if promotions.is_empty() {
+            return;
+        }
+        let unit_ids = self.player_unit_ids(pid);
+        for uid in unit_ids {
+            let to_grant: Vec<Name> = {
+                let unit = &self.units[&uid];
+                promotions
+                    .iter()
+                    .filter(|promo| self.unit_modifier_grants_promotion(unit, promo))
+                    .map(|promo| Name::new(promo))
+                    .collect()
+            };
+            if !to_grant.is_empty() {
+                if let Some(unit) = self.units.get_mut(&uid) {
+                    unit.promotions.extend(to_grant);
+                }
+            }
         }
     }
 
@@ -148,14 +496,33 @@ impl Game {
             .players
             .get_mut(pid)
             .ok_or_else(|| format!("unknown player {pid}"))?;
-        Ok(player.attached_modifiers.insert(modifier.to_string()))
+        let inserted = player.attached_modifiers.insert(modifier.to_string());
+        if inserted {
+            self.vision.borrow_mut().clear_unit_union(pid);
+            if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
+                if let Some(stamp) = slot.1.get_mut(pid) {
+                    *stamp = 0;
+                }
+            }
+        }
+        Ok(inserted)
     }
 
     /// Remove one named runtime attachment from one player.
     pub fn detach_modifier_from_player(&mut self, pid: usize, modifier: &str) -> bool {
-        self.players
+        let removed = self
+            .players
             .get_mut(pid)
-            .is_some_and(|player| player.attached_modifiers.remove(modifier))
+            .is_some_and(|player| player.attached_modifiers.remove(modifier));
+        if removed {
+            self.vision.borrow_mut().clear_unit_union(pid);
+            if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
+                if let Some(stamp) = slot.1.get_mut(pid) {
+                    *stamp = 0;
+                }
+            }
+        }
+        removed
     }
 
     /// Sum a numeric primitive across all currently slotted policy cards and
@@ -179,24 +546,30 @@ impl Game {
             };
             return self.player_policy_effect_sum(pid, named);
         }
+        self.policy_effect_slow(pid, effect, no_attachments, tracing)
+    }
+
+    #[inline(never)]
+    fn policy_effect_slow(
+        &self,
+        pid: usize,
+        effect: impl crate::effect_map::EffectKey,
+        no_attachments: bool,
+        tracing: bool,
+    ) -> f64 {
         // A runtime attachment can carry any key at all, and the table it
         // comes from is swapped in after the ruleset is indexed, so the
         // index only settles this for a seat carrying no attachments.
         // The index names the effect as well as ruling it out, so each card
         // below is asked by interned name rather than by text.
-        let named = self
-            .rules
-            .effect_index
-            .policies
-            .get_key_value(effect)
-            .map(|(name, ())| *name);
-        let granted = named.is_some();
-        if granted && tracing {
-            // A key no card in the ruleset grants cannot be a card's key, so
-            // a trace loses nothing by recording only the ones that are.
-            self.note_policy_effect_read(effect.text());
-        }
-        if !granted && no_attachments {
+        let indexed = self.rules.effect_index.policies.get_index_key(effect);
+        if let Some((slot, named)) = indexed {
+            if tracing {
+                // A key no card in the ruleset grants cannot be a card's key, so
+                // a trace loses nothing by recording only the ones that are.
+                self.note_policy_effect_read_indexed(slot, named);
+            }
+        } else if no_attachments {
             return 0.0;
         }
         // The generic empire/city path collects player-wide and city-wide
@@ -211,10 +584,10 @@ impl Game {
                 &[ModifierCollection::Player, ModifierCollection::PlayerCities],
             )
         };
-        if player.is_some_and(|p| p.anarchy_turns > 0) {
+        if self.players.get(pid).is_some_and(|p| p.anarchy_turns > 0) {
             return attached; // the cards come out; external modifiers remain
         }
-        if let Some(named) = named {
+        if let Some((_, named)) = indexed {
             return attached + self.player_policy_effect_sum(pid, named);
         }
         attached
@@ -366,18 +739,32 @@ impl Game {
             if player.policies.is_empty() || player.anarchy_turns > 0 {
                 return 0.0;
             }
+            let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
+                return 0.0;
+            };
+            if !self.player_policy_may_have_effect(pid, named) {
+                return 0.0;
+            }
+            return 0.0 + self.policy_effect_for_unit_cards(player, Some(named), effect, unit);
         }
-        let named = self
-            .rules
-            .effect_index
-            .policies
-            .get_key_value(effect)
-            .map(|(name, ())| *name);
-        let granted = named.is_some();
-        if tracing {
-            self.note_policy_effect_read(effect);
-        }
-        if !granted && no_attachments {
+        self.policy_effect_for_unit_slow(pid, effect, unit, no_attachments, tracing)
+    }
+
+    #[inline(never)]
+    fn policy_effect_for_unit_slow(
+        &self,
+        pid: usize,
+        effect: &str,
+        unit: &str,
+        no_attachments: bool,
+        tracing: bool,
+    ) -> f64 {
+        let indexed = self.rules.effect_index.policies.get_index_key(effect);
+        if let Some((slot, named)) = indexed {
+            if tracing {
+                self.note_policy_effect_read_indexed(slot, named);
+            }
+        } else if no_attachments {
             return 0.0;
         }
         let attached = if no_attachments {
@@ -393,28 +780,43 @@ impl Game {
         if player.anarchy_turns > 0 || player.policies.is_empty() {
             return attached;
         }
+        let named = indexed.map(|(_, named)| named);
+        if let Some(named) = named {
+            if !self.player_policy_may_have_effect(pid, named) {
+                return attached;
+            }
+        }
+        attached + self.policy_effect_for_unit_cards(player, named, effect, unit)
+    }
+
+    fn policy_effect_for_unit_cards(
+        &self,
+        player: &Player,
+        named: Option<Name>,
+        effect: &str,
+        unit: &str,
+    ) -> f64 {
         let era = self.unit_era(unit);
         let class = self
             .rules
             .units
             .get(unit)
             .map_or("", |unit| unit.promotion_class.as_str());
-        attached
-            + player
-                .policies
-                .iter()
-                .filter_map(|name| self.rules.policies.get_interned(*name))
-                .filter(|spec| spec.unit_eras.is_empty() || spec.unit_eras.contains(&era))
-                .filter(|spec| {
-                    !spec
-                        .unit_era_gaps
-                        .get(class)
-                        .is_some_and(|eras| eras.contains(&era))
-                })
-                .filter_map(|spec| match named {
-                    Some(named) => spec.effects.get_name(named),
-                    None => spec.effects.get(effect).copied(),
-                })
-                .sum::<f64>()
+        player
+            .policies
+            .iter()
+            .filter_map(|name| self.rules.policies.get_interned(*name))
+            .filter(|spec| spec.unit_eras.is_empty() || spec.unit_eras.contains(&era))
+            .filter(|spec| {
+                !spec
+                    .unit_era_gaps
+                    .get(class)
+                    .is_some_and(|eras| eras.contains(&era))
+            })
+            .filter_map(|spec| match named {
+                Some(named) => spec.effects.get_name(named),
+                None => spec.effects.get(effect).copied(),
+            })
+            .sum::<f64>()
     }
 }

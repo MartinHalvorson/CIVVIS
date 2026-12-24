@@ -41,6 +41,11 @@
 //! or Archaeological Museum, Broadcast Center); never in the plan's threatened
 //! city or one attacked in the last four turns. Every other seat, and Sweden
 //! with the gene off, is unchanged.
+//!
+//! Sweden aiming at the Diplomatic Victory leaves this claim to
+//! `plaza-serves-the-scientist-3`, whose Diplomatic tiers end in the Foreign
+//! Ministry. The Ministry and the Bibliotheque exclude each other, and two
+//! claims for one slot would swap the queue's head every frame.
 
 use super::{AdvancedAi, StrategicPlan};
 use crate::ai::BasicAi;
@@ -69,10 +74,6 @@ impl BasicAi {
     /// the gene, else [`BasicAi::plaza_building_item_for`].
     pub(crate) fn plaza_tier_item(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !self.kristina_builds_here(g, pid) {
-            // `score-seat-expands-hard`: the Hall, then the Chapel.
-            if self.plaza_hall_first {
-                return Self::plaza_hall_first_item(g, pid, cid);
-            }
             return Self::plaza_building_item_for(g, pid, cid, self.plaza_serves_science);
         }
         if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) {
@@ -81,12 +82,6 @@ impl BasicAi {
         SWEDEN_PLAZA_TIERS
             .into_iter()
             .find_map(|building| Self::civ_building(g, pid, cid, building))
-    }
-
-    /// Whether an open Prophet race holds the first Plaza back. Never on
-    /// Sweden's seat under the gene.
-    pub(crate) fn plaza_waits_for_the_prophet(&self, g: &Game, pid: usize) -> bool {
-        !self.kristina_builds_here(g, pid) && self.plaza_prophet_race_open(g, pid)
     }
 
     /// Whether `pid`'s original capital has no site for a Government Plaza
@@ -99,28 +94,6 @@ impl BasicAi {
                 city.is_capital && city.original_owner == pid
             })
             .is_none_or(|capital| Self::plaza_site_item(g, pid, capital).is_none())
-    }
-
-    /// The empire's first Plaza for `cid`: [`BasicAi::plaza_item`], and on
-    /// Sweden's seat under the gene any original city of ours when the capital
-    /// has no site for one.
-    pub(crate) fn plaza_item_for_seat(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if let Some(item) = Self::plaza_item(g, pid, cid) {
-            return Some(item);
-        }
-        if !self.kristina_builds_here(g, pid) {
-            return None;
-        }
-        let city = &g.cities[&cid];
-        if city.owner != pid
-            || city.is_capital
-            || city.original_owner != pid
-            || !Self::plaza_absent(g, pid)
-            || !Self::capital_cannot_hold_the_plaza(g, pid)
-        {
-            return None;
-        }
-        Self::plaza_site_item(g, pid, cid)
     }
 }
 
@@ -163,7 +136,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if self.base.minor || self.base.barb || !self.base.kristina_builds_here(g, pid) {
+        if self.base.minor
+            || self.base.barb
+            || !self.base.kristina_builds_here(g, pid)
+            || self.plaza_serves_the_diplomat_on()
+        {
             return;
         }
         let city_ids = g.player_city_ids(pid);

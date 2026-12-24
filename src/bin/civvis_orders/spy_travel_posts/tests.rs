@@ -8,6 +8,85 @@ use civvis::{
 const DEPARTING: i64 = 12517418;
 const SEAT: usize = 4;
 
+fn travel(id: i64) -> Order {
+    Order {
+        kind: "unit",
+        subject: Some(id),
+        verb: Some("SPY_TRAVEL_NEW_CITY".into()),
+        pos: Some((41, 23)),
+    }
+}
+
+fn after_promotion() -> StateSnapshot {
+    let mut state = StateSnapshot {
+        turn: 150,
+        frame: 1,
+        units: vec![StateUnit {
+            id: DEPARTING,
+            kind: "UNIT_SPY".into(),
+            moves: 0.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    state.seat.moves_at_turn_start = true;
+    state
+}
+
+#[test]
+fn travel_waits_for_the_turn_after_promotion() {
+    let mut state = after_promotion();
+    for frame in [1, 2] {
+        state.frame = frame;
+        let mut orders = vec![travel(DEPARTING)];
+        assert_eq!(hold_spent_departures(&mut orders, &state), 1);
+        assert!(orders.is_empty());
+    }
+    state.turn += 1;
+    state.units[0].moves = 1.0;
+    for frame in [0, 1] {
+        state.frame = frame;
+        let mut orders = vec![travel(DEPARTING)];
+        assert_eq!(hold_spent_departures(&mut orders, &state), 0);
+        assert_eq!(orders[0].pos, Some((41, 23)));
+    }
+}
+
+#[test]
+fn only_travel_with_a_trusted_zero_on_a_replan_is_held() {
+    let mut state = after_promotion();
+    state.seat.moves_at_turn_start = false;
+    let mut orders = vec![travel(DEPARTING)];
+    assert_eq!(hold_spent_departures(&mut orders, &state), 0);
+    state.seat.moves_at_turn_start = true;
+    state.frame = 0;
+    assert_eq!(hold_spent_departures(&mut orders, &state), 0);
+    state.frame = 1;
+    state.units[0].moves = -1.0; // No observation.
+    assert_eq!(hold_spent_departures(&mut orders, &state), 0);
+    state.units[0].moves = 0.0;
+    state.units[0].kind = "UNIT_TRADER".into();
+    assert_eq!(hold_spent_departures(&mut orders, &state), 0);
+    state.units[0].kind = "UNIT_SPY".into();
+    orders.push(Order {
+        verb: Some("SPY_DISRUPT_ROCKETRY".into()),
+        ..travel(DEPARTING)
+    });
+    orders.push(travel(DEPARTING + 1));
+    orders.push(Order {
+        verb: Some("PROMOTE:PROMOTION_SPY_CON_ARTIST".into()),
+        ..travel(DEPARTING)
+    });
+    assert_eq!(hold_spent_departures(&mut orders, &state), 1);
+    assert_eq!(orders.len(), 3);
+    assert_eq!(orders[0].verb.as_deref(), Some("SPY_DISRUPT_ROCKETRY"));
+    assert_eq!(orders[1].subject, Some(DEPARTING + 1));
+    assert_eq!(
+        orders[2].verb.as_deref(),
+        Some("PROMOTE:PROMOTION_SPY_CON_ARTIST")
+    );
+}
+
 fn ledger(lines: &str) -> SpyLossLedger {
     // Parallel tests can observe the very same wall-clock timestamp.
     use std::sync::atomic::{AtomicUsize, Ordering};
