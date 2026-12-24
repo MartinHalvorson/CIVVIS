@@ -191,7 +191,7 @@ fn religion(game: &mut Game, pid: usize) {
                 && tile.wonder.is_none()
                 && tile.improvement.is_none()
         });
-        if has_free_tile && !game.cities[&cid].districts.contains_key("holy_site") {
+        if has_free_tile && !game.cities[&cid].districts.contains_key(crate::name!("holy_site")) {
             crate::game::install_test_district(game, cid, "holy_site");
         }
         let city = game.cities.get_mut(&cid).unwrap();
@@ -290,7 +290,7 @@ fn patronage(game: &mut Game, pid: usize) {
         .filter(|player| player.is_minor && !player.is_barbarian)
         .map(|player| player.id)
         .collect();
-    for player in &mut game.players {
+    for player in game.players.iter_mut() {
         player.envoys.clear();
     }
     for (minor, name) in minors.into_iter().zip(["Lahore", "Ngazargamu"]) {
