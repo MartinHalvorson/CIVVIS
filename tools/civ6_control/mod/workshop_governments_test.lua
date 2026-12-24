@@ -64,7 +64,10 @@ local function decide(lane, currentName, unlockedNames, options)
     local currentIndex = currentName and assert(govs[currentName], currentName).Index or -1
     local requested, requests = nil, 0
     local culture = {
-        GetCurrentGovernment = function() return currentIndex end,
+        GetCurrentGovernment = function()
+            if options.unknown then return nil end
+            return options.index or currentIndex
+        end,
         IsInAnarchy = function() return options.inAnarchy == true end,
         CanChangeGovernmentAtAll = function() return options.canChange ~= false end,
         GovernmentChangeMade = function() return options.changeMade == true end,
@@ -89,6 +92,7 @@ local function decide(lane, currentName, unlockedNames, options)
             local row = assert(govs[hash], "unknown government hash " .. tostring(hash))
             requests = requests + 1
             requested = row.GovernmentType
+            if options.noAnswer then return nil end
             if options.reject then return false end
             if options.sync then currentIndex = row.Index end
             return true
@@ -97,7 +101,16 @@ local function decide(lane, currentName, unlockedNames, options)
     if options.missing then culture[options.missing] = nil end
     local info = {Governments = options.missing ~= "Governments" and govs or nil}
     local player = {GetCulture = constant(options.missing ~= "culture" and culture or nil)}
+    local game = {}
+    if options.missing ~= "IsAllowStrategicCommands" then
+        game.IsAllowStrategicCommands = function(id)
+            assert(id == 1, "check the rival's permission, not the human's")
+            if options.permissionError then error("unavailable") end
+            return options.allowed ~= false
+        end
+    end
     local env = setmetatable({
+        Game = game,
         GameInfo = info,
         Players = {[1] = player},
         eligible = constant(options.eligible ~= false),
@@ -122,7 +135,7 @@ local function expectSwitch(lane, cur, unlocked, want, options)
     assert(got == want, string.format("lane=%s cur=%s: got %s, want %s", tostring(lane), tostring(cur), tostring(got), tostring(want)))
     if want == nil then
         assert(pending == false and picked == nil, "no switch must return pending=false")
-    elseif options and options.reject then
+    elseif options and (options.reject or options.noAnswer) then
         assert(pending == false and picked == nil, "rejected switch must not report pending")
     elseif options and options.sync then
         assert(pending == false and picked == want, "synchronous switch must clear pending")
@@ -197,6 +210,14 @@ expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {changeMade = true})
 expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {civicDone = false})
 expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {cost = 60})
 expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {eligible = false})
+expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {allowed = false})
+expectSwitch("moonshot", nil, allT1, nil, {allowed = false})
+expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {permissionError = true})
+-- GovernmentScreen.lua:2250-2255 uses -1 for no government. A failed read
+-- or an unknown government cannot open the special initial change window.
+expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {unknown = true, civicDone = false})
+expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {index = -2})
+expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {index = 1000})
 -- No active government (e.g. emerging from Anarchy): legal even without civicDone / cost == 0,
 -- still obeying the 0-anarchy guard!
 expectSwitch("moonshot", nil, allT1, "GOVERNMENT_CLASSICAL_REPUBLIC", {civicDone = false, cost = 60})
@@ -205,6 +226,7 @@ expectSwitch("moonshot", nil, allT1, "GOVERNMENT_AUTOCRACY",
 -- Async vs sync vs rejected return values.
 expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, "GOVERNMENT_CLASSICAL_REPUBLIC", {sync = true})
 expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, "GOVERNMENT_CLASSICAL_REPUBLIC", {reject = true})
+expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, "GOVERNMENT_CLASSICAL_REPUBLIC", {noAnswer = true})
 -- Unknown lane falls back to score.
 expectSwitch(nil, "GOVERNMENT_CHIEFDOM", allT1, "GOVERNMENT_CLASSICAL_REPUBLIC")
 
@@ -217,6 +239,7 @@ expectSwitch("siege", "GOVERNMENT_MONARCHY", merge(allT1, allT2, allT3), "GOVERN
 
 -- 7. Missing APIs degrade cleanly without error.
 for _, missing in ipairs({"culture", "Governments", "GetCurrentGovernment", "IsGovernmentUnlocked",
+    "IsAllowStrategicCommands", "GovernmentChangeMade", "GetCostToUnlockPolicies", "IsInAnarchy",
     "CanChangeGovernmentAtAll", "CivicCompletedThisTurn", "GetAnarchyTurns", "RequestChangeGovernment"}) do
     expectSwitch("moonshot", "GOVERNMENT_CHIEFDOM", allT1, nil, {missing = missing})
 end
