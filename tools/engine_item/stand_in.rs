@@ -7,7 +7,11 @@ use std::io::Write;
 
 fn say(line: &str) {
     let path = std::env::var_os("CIVVIS_STAND_IN_LOG").expect("CIVVIS_STAND_IN_LOG");
-    let mut log = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("the log opens");
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("the log opens");
     writeln!(log, "{line}").expect("the log takes a line");
 }
 
@@ -28,7 +32,10 @@ mod core {
 
     #[no_mangle]
     pub extern "system" fn DllDestroyGameContext(context: *mut c_void) {
-        say(&format!("core: context {} given back", context as usize - 0x1000));
+        say(&format!(
+            "core: context {} given back",
+            context as usize - 0x1000
+        ));
     }
 
     #[no_mangle]
@@ -37,7 +44,11 @@ mod core {
     }
 
     #[no_mangle]
-    pub extern "system" fn DllMain(_module: *mut c_void, reason: u32, _leaving: *mut c_void) -> i32 {
+    pub extern "system" fn DllMain(
+        _module: *mut c_void,
+        reason: u32,
+        _leaving: *mut c_void,
+    ) -> i32 {
         if reason == 0 {
             say("core: let go");
         }
@@ -63,7 +74,10 @@ mod game {
     pub fn play() {
         let mut arguments = std::env::args_os().skip(1);
         let library = arguments.next().expect("the library");
-        let seconds: u64 = arguments.next().and_then(|text| text.to_str()?.parse().ok()).expect("seconds");
+        let seconds: u64 = arguments
+            .next()
+            .and_then(|text| text.to_str()?.parse().ok())
+            .expect("seconds");
         let name: Vec<u16> = library.encode_wide().chain([0]).collect();
         for game in 1..=2 {
             let module = unsafe { LoadLibraryW(name.as_ptr()) };
@@ -81,7 +95,11 @@ mod game {
                 unsafe { std::mem::transmute(find(b"EXP_GetTelemetrySessionHash\0")) };
             let context = create();
             // A game core that kept what it knew from the game before would make its second.
-            say(&format!("game {game}: context {:#x}, session {:#x}", context as usize, session()));
+            say(&format!(
+                "game {game}: context {:#x}, session {:#x}",
+                context as usize,
+                session()
+            ));
             std::thread::sleep(Duration::from_secs(seconds));
             destroy(context);
             unsafe { FreeLibrary(module) };

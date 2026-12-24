@@ -23,14 +23,28 @@ const ARGUMENTS: &str = "single-player --from-game";
 /// `<item>/Binaries/Win64/<this library>` -> the item's program.
 fn program(library: &Path) -> Option<PathBuf> {
     let item = library.parent()?.parent()?.parent()?;
-    Some(PROGRAM.iter().fold(item.to_path_buf(), |path, part| path.join(part)))
+    Some(
+        PROGRAM
+            .iter()
+            .fold(item.to_path_buf(), |path, part| path.join(part)),
+    )
 }
 
 /// `<game>/Base/Binaries/<Win64Steam, Win64EOS, ...>/<the game>` -> the game's own library.
 fn original(game: &Path) -> Option<PathBuf> {
     let root = game.parent()?.parent()?.parent()?.parent()?;
-    let library = ["DLC", "Expansion2", "Binaries", "Win64", "GameCore_XP2_FinalRelease.dll"];
-    Some(library.iter().fold(root.to_path_buf(), |path, part| path.join(part)))
+    let library = [
+        "DLC",
+        "Expansion2",
+        "Binaries",
+        "Win64",
+        "GameCore_XP2_FinalRelease.dll",
+    ];
+    Some(
+        library
+            .iter()
+            .fold(root.to_path_buf(), |path, part| path.join(part)),
+    )
 }
 
 fn command_line(program: &Path) -> String {
@@ -76,9 +90,16 @@ mod windows {
         fn FreeLibrary(module: Handle) -> i32;
         fn GetProcAddress(module: Handle, name: *const c_char) -> *mut c_void;
         fn CreateProcessW(
-            name: *const u16, line: *mut u16, process: *const c_void, thread: *const c_void,
-            inherit: i32, flags: u32, environment: *const c_void, folder: *const u16,
-            startup: *const StartupInfo, made: *mut ProcessInfo,
+            name: *const u16,
+            line: *mut u16,
+            process: *const c_void,
+            thread: *const c_void,
+            inherit: i32,
+            flags: u32,
+            environment: *const c_void,
+            folder: *const u16,
+            startup: *const StartupInfo,
+            made: *mut ProcessInfo,
         ) -> i32;
         fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
         fn CloseHandle(handle: Handle) -> i32;
@@ -109,10 +130,16 @@ mod windows {
     /// `%LOCALAPPDATA%\CIVVIS\engine-item.log`: what happened, for a player who asks why
     /// the engine did not come. A line that cannot be written is not worth a game.
     fn say(line: &str) {
-        let Some(root) = std::env::var_os("LOCALAPPDATA") else { return };
+        let Some(root) = std::env::var_os("LOCALAPPDATA") else {
+            return;
+        };
         let folder = Path::new(&root).join("CIVVIS");
         let _ = std::fs::create_dir_all(&folder);
-        if let Ok(mut log) = OpenOptions::new().create(true).append(true).open(folder.join("engine-item.log")) {
+        if let Ok(mut log) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(folder.join("engine-item.log"))
+        {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             let _ = writeln!(log, "{} {line}", now.map_or(0, |at| at.as_secs()));
         }
@@ -123,14 +150,21 @@ mod windows {
         if !ORIGINAL.load(Ordering::Acquire).is_null() {
             return;
         }
-        let Some(library) = original(&path_of(null_mut())) else { return };
+        let Some(library) = original(&path_of(null_mut())) else {
+            return;
+        };
         // Its neighbours are beside the game, where the search for them always looks.
         let module = unsafe { LoadLibraryExW(wide(library.as_os_str()).as_ptr(), null_mut(), 0) };
         if module.is_null() {
-            say(&format!("cannot load {}: error {}", library.display(), unsafe { GetLastError() }));
+            say(&format!(
+                "cannot load {}: error {}",
+                library.display(),
+                unsafe { GetLastError() }
+            ));
             return;
         }
-        let find = |name: &'static [u8]| unsafe { GetProcAddress(module, name.as_ptr().cast()) } as usize;
+        let find =
+            |name: &'static [u8]| unsafe { GetProcAddress(module, name.as_ptr().cast()) } as usize;
         CREATE.store(find(b"DllCreateGameContext\0"), Ordering::Release);
         DESTROY.store(find(b"DllDestroyGameContext\0"), Ordering::Release);
         SESSION.store(find(b"EXP_GetTelemetrySessionHash\0"), Ordering::Release);
@@ -150,8 +184,13 @@ mod windows {
             RUNNING.store(null_mut(), Ordering::Release);
             unsafe { CloseHandle(before) };
         }
-        let Some(program) = program(&path_of(THIS.load(Ordering::Acquire))) else { return };
-        let folder = program.parent().map(|folder| wide(folder.as_os_str())).unwrap_or_else(|| vec![0]);
+        let Some(program) = program(&path_of(THIS.load(Ordering::Acquire))) else {
+            return;
+        };
+        let folder = program
+            .parent()
+            .map(|folder| wide(folder.as_os_str()))
+            .unwrap_or_else(|| vec![0]);
         let mut line = wide(OsStr::new(&command_line(&program)));
         let mut startup: StartupInfo = unsafe { std::mem::zeroed() };
         startup.size = std::mem::size_of::<StartupInfo>() as u32;
@@ -159,17 +198,33 @@ mod windows {
         // Nothing of the game's is inherited, and no console window opens over it.
         let started = unsafe {
             CreateProcessW(
-                wide(program.as_os_str()).as_ptr(), line.as_mut_ptr(), null(), null(), 0,
-                CREATE_NO_WINDOW, null(), folder.as_ptr(), &startup, &mut made,
+                wide(program.as_os_str()).as_ptr(),
+                line.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                CREATE_NO_WINDOW,
+                null(),
+                folder.as_ptr(),
+                &startup,
+                &mut made,
             )
         };
         if started == 0 {
-            say(&format!("cannot start {}: error {}", program.display(), unsafe { GetLastError() }));
+            say(&format!(
+                "cannot start {}: error {}",
+                program.display(),
+                unsafe { GetLastError() }
+            ));
             return;
         }
         unsafe { CloseHandle(made.thread) };
         RUNNING.store(made.process, Ordering::Release);
-        say(&format!("started {} as process {}", program.display(), made.process_id));
+        say(&format!(
+            "started {} as process {}",
+            program.display(),
+            made.process_id
+        ));
     }
 
     #[no_mangle]
@@ -231,22 +286,34 @@ mod tests {
     #[test]
     fn the_program_is_found_from_the_library() {
         let library = Path::new("/mods/3859997201/Binaries/Win64/CivvisGameCore_FinalRelease.dll");
-        assert_eq!(program(library).unwrap(), Path::new("/mods/3859997201/App/civvis-hotseat/civvis-hotseat.exe"));
+        assert_eq!(
+            program(library).unwrap(),
+            Path::new("/mods/3859997201/App/civvis-hotseat/civvis-hotseat.exe")
+        );
         assert_eq!(program(Path::new("x.dll")), None);
     }
 
     #[test]
     fn the_original_is_found_from_the_game() {
         for build in ["Win64Steam", "Win64EOS"] {
-            let game = Path::new("/games/Civ VI/Base/Binaries").join(build).join("CivilizationVI.exe");
-            assert_eq!(original(&game).unwrap(),
-                Path::new("/games/Civ VI/DLC/Expansion2/Binaries/Win64/GameCore_XP2_FinalRelease.dll"));
+            let game = Path::new("/games/Civ VI/Base/Binaries")
+                .join(build)
+                .join("CivilizationVI.exe");
+            assert_eq!(
+                original(&game).unwrap(),
+                Path::new(
+                    "/games/Civ VI/DLC/Expansion2/Binaries/Win64/GameCore_XP2_FinalRelease.dll"
+                )
+            );
         }
         assert_eq!(original(Path::new("CivilizationVI.exe")), None);
     }
 
     #[test]
     fn a_folder_with_spaces_stays_one_word() {
-        assert_eq!(command_line(Path::new("/a b/c.exe")), "\"/a b/c.exe\" single-player --from-game");
+        assert_eq!(
+            command_line(Path::new("/a b/c.exe")),
+            "\"/a b/c.exe\" single-player --from-game"
+        );
     }
 }
