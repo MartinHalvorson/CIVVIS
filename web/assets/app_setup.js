@@ -4485,7 +4485,7 @@ function collectFlatOnscreenTiles(halfW, topY, botY) {
 // page is laid out then and not painted yet. Ground that a panel has just left
 // is drawn there and then, so nobody sees that it was missing.
 const FLAT_COVER_TILE = 3.3;          // hex sides: paper fades into a tile from past its neighbour
-const FLAT_COVER_CITY = [5, 2];       // across, for the longest nameplate, and up and down
+const FLAT_COVER_CITY = [5, 2];       // across: the longest nameplate; then up and down
 const FLAT_COVER_GLOW = 8;            // pixels: a nameplate's glow is as wide at any zoom
 const flatCover = {
   watch: null,
