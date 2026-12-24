@@ -141,6 +141,24 @@ class WholeGames(unittest.TestCase):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
 
+    def test_rules_that_disagree_about_a_city_show(self) -> None:
+        some, right = play.games, "        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end\n"
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            script = workshop.build_item(Path(stage) / "content") / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count(right), 1)
+            for wants, unless, fault in (
+                    # One rule for the even turns, another for the odd ones.
+                    ('Game.GetCurrentGameTurn() % 2 == 0 and "BUILDING_GRANARY" or "BUILDING_MONUMENT"', "current ~= row.Hash and ",
+                     "a city goes back to what it was just taken off: BUILDING_"),
+                    ('"BUILDING_GRANARY"', "", "an order for what the city builds already: BUILDING_GRANARY")):
+                script.write_text(text.replace(right, f"""        local row = GameInfo.Buildings[{wants}]
+        if not taken[city:GetID()] and {unless}canMake(queue, row) then order = buildOrder(row, "BUILDING") end
+""" + right), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, fault):
+                    play.play(script.parent)
+
     def test_the_mod_plays_where_it_should_and_nowhere_else(self) -> None:
         every = play.games
 

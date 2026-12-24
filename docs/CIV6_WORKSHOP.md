@@ -245,8 +245,9 @@ are saved and loaded again on the way. A script error, a name a ruleset lacks,
 an order its rules refuse or a rival that forgets its opening stops the release.
 So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
 rival that belongs to the original AI: in an online game, in a game set to Firaxis
-and in every second slot of a mixed one.
-The pace is invented, so it says nothing about strength.
+and in every second slot of a mixed one. In every other game a city needs as long as
+its work costs. There, two rules that disagree show as a city sent back to what it was
+just taken off. The pace is invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build
