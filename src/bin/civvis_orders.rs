@@ -774,119 +774,62 @@ fn adopt_emergency_wall_production(
     adopted
 }
 
-/// Turns between two peace asks to one target, unless the war is quiet
-/// ([`QUIET_PEACE_RETRY_TURNS`]).
+/// Turns between two peace asks to a city-state, and to anyone at a hotseat
+/// table: there `CivvisControlAgent.lua` holds asks to its own five turns
+/// (`PeaceRetryTurns`).
 ///
-/// `CivvisControlAgent.lua` rejects another offer inside its own floor
-/// (`PeaceQuietRetryTurns`, two turns, on a seat this process decides for). Keep
-/// the pacing at the persistent outbound boundary: the planner can still decide to seek peace on
-/// every turn, but the bridge emits only the first request and the next legal
-/// retry. It also survives a fresh mirror or fresh AI, because the cooldown
-/// belongs to neither reconstructed object.
+/// Keep the pacing at the persistent outbound boundary: the planner can still
+/// decide to seek peace on every turn, but the bridge emits only the first
+/// request and the next legal retry. It also survives a fresh mirror or fresh
+/// AI, because the cooldown belongs to neither reconstructed object.
 const HOST_PEACE_RETRY_TURNS: u32 = 5;
 
-/// Turns between two peace asks to one major while the war is quiet.
+/// Turns between two peace asks to a major, the mod's own floor
+/// (`PeaceQuietRetryTurns`).
 ///
-/// Live 2026-12-20 to 22 (88 six-player games, 266 wars with majors): 78 wars
-/// that had been quiet ended in peace, 77 of them within two turns of an ask of
-/// ours. In a quiet spell 61 of 373 asks were accepted, against 55 of 638 with
-/// a city of ours under attack, and the seat asked on 4.2 of 24 quiet war turns
-/// a game. Those same wars cost 2.45 cities a game.
-const QUIET_PEACE_RETRY_TURNS: u32 = 2;
-/// A war is quiet once no city of ours was hit or lost for this many turns...
-const QUIET_PEACE_SPELL_TURNS: u32 = 4;
-/// ...and it is this old. The host makes no peace in a war's first turns.
-const QUIET_PEACE_WAR_TURNS: u32 = 8;
-/// City damage a frame may gain without counting as a hit.
-const QUIET_PEACE_DAMAGE_SLACK: f64 = 2.0;
+/// Live 2026-12-20 to 24 (133 six-player games), asks of a major from the
+/// tenth turn of the war on: 42 of 514 were accepted with a city of ours hit
+/// in the last four turns and 29 of 345 without; 7 of 91 went through one to
+/// three turns after a refusal and 55 of 646 four to six turns after. So
+/// neither a siege nor an ask just refused makes the next one worse. An ask the
+/// game cannot sign yet never goes out (`forget_unasked`), so a young war needs
+/// no rule of its own.
+const MAJOR_PEACE_RETRY_TURNS: u32 = 2;
 
 #[derive(Default)]
 struct HostPeaceRetries {
     last_request: std::collections::BTreeMap<i64, u32>,
-    /// First turn each open war with a major was seen.
-    war_since: std::collections::BTreeMap<i64, u32>,
-    /// City and Wall damage of our cities on the last frame, by plot.
-    city_damage: std::collections::BTreeMap<(i32, i32), f64>,
-    /// The last turn a city of ours was hit or lost, or the turn the watch
-    /// began: before that nothing is known, so nothing is quiet.
-    unquiet_on: Option<u32>,
-    /// The last turn observed.
-    observed_on: Option<u32>,
+    /// The majors at war with us on the last frame, none at a hotseat table.
+    majors: std::collections::BTreeSet<i64>,
 }
 
 impl HostPeaceRetries {
     fn observe(&mut self, state: &civvis::mirror::StateSnapshot) {
+        let at_war: std::collections::BTreeSet<i64> = state
+            .rivals
+            .iter()
+            .filter(|rival| rival.at_war)
+            .map(|rival| rival.player as i64)
+            .collect();
         self.last_request.retain(|target, asked| {
             *asked <= state.turn
-                && (state
-                    .rivals
-                    .iter()
-                    .any(|rival| rival.at_war && rival.player as i64 == *target)
+                && (at_war.contains(target)
                     || state
                         .minors
                         .iter()
                         .any(|minor| minor.at_war && minor.player as i64 == *target))
         });
-        self.observe_quiet(state);
-    }
-
-    fn observe_quiet(&mut self, state: &civvis::mirror::StateSnapshot) {
-        // A reloaded save starts the watch again.
-        if self.observed_on.is_some_and(|last| state.turn < last) {
-            self.war_since.clear();
-            self.city_damage.clear();
-            self.unquiet_on = None;
-        }
-        self.observed_on = Some(state.turn);
-        let fighting = |player: i64| {
-            state
-                .rivals
-                .iter()
-                .any(|rival| rival.at_war && rival.player as i64 == player)
+        // `deals` is on a hotseat board alone.
+        self.majors = if state.deals.is_some() {
+            Default::default()
+        } else {
+            at_war
         };
-        self.war_since.retain(|player, _| fighting(*player));
-        for rival in state.rivals.iter().filter(|rival| rival.at_war) {
-            self.war_since
-                .entry(rival.player as i64)
-                .or_insert(state.turn);
-        }
-        let damage: std::collections::BTreeMap<(i32, i32), f64> = state
-            .cities
-            .iter()
-            .map(|city| {
-                (
-                    (city.x, city.y),
-                    city.damage.max(0.0) + city.wall_damage.max(0.0),
-                )
-            })
-            .collect();
-        let hit = self
-            .city_damage
-            .iter()
-            .any(|(plot, before)| match damage.get(plot) {
-                Some(now) => *now > before + QUIET_PEACE_DAMAGE_SLACK,
-                None => true,
-            });
-        if hit || self.unquiet_on.is_none() {
-            self.unquiet_on = Some(state.turn);
-        }
-        self.city_damage = damage;
-    }
-
-    /// Whether the war with this major is quiet: old enough for a peace, and
-    /// no city of ours hit or lost lately.
-    fn quiet(&self, target: i64, turn: u32) -> bool {
-        self.war_since
-            .get(&target)
-            .is_some_and(|since| turn.saturating_sub(*since) >= QUIET_PEACE_WAR_TURNS)
-            && self
-                .unquiet_on
-                .is_some_and(|hit| turn.saturating_sub(hit) >= QUIET_PEACE_SPELL_TURNS)
     }
 
     fn permits(&self, target: i64, turn: u32) -> bool {
-        let window = if self.quiet(target, turn) {
-            QUIET_PEACE_RETRY_TURNS
+        let window = if self.majors.contains(&target) {
+            MAJOR_PEACE_RETRY_TURNS
         } else {
             HOST_PEACE_RETRY_TURNS
         };
@@ -918,8 +861,8 @@ impl HostPeaceRetries {
 }
 
 #[cfg(test)]
-#[path = "civvis_orders/quiet_peace_tests.rs"]
-mod quiet_peace_tests;
+#[path = "civvis_orders/peace_wait_tests.rs"]
+mod peace_wait_tests;
 
 /// The minimum delegation Civilization VI requires for any suzerainty, before a
 /// rival's standing raises that floor.
@@ -6956,8 +6899,8 @@ fn decide(
 
     // Record a host peace retry only after the air-assault observation barrier
     // and the other outbound filters have settled. A planned offer deferred
-    // before a sortie was never submitted, so it cannot start Firaxis's
-    // five-turn retry clock or reserve Envoys for a peace that did not happen.
+    // before a sortie was never submitted, so it cannot start the retry clock
+    // or reserve Envoys for a peace that did not happen.
     let (host_legal, deferred_peace_retries) =
         defer_host_peace_retries(orders, state, host_peace_retries);
     orders = host_legal;
@@ -6965,16 +6908,6 @@ fn decide(
         peace_priority::prioritize(state, &mut orders, |a, b| mirror_state.game.wdist(a, b))
     {
         note_bits.push(format!("peace_first={rival}"));
-    }
-    let quiet_asks: Vec<String> = orders
-        .iter()
-        .filter(|order| order.kind == "peace")
-        .filter_map(|order| order.subject)
-        .filter(|target| host_peace_retries.quiet(*target, state.turn))
-        .map(|target| target.to_string())
-        .collect();
-    if !quiet_asks.is_empty() {
-        note_bits.push(format!("quiet_peace_ask=[{}]", quiet_asks.join(",")));
     }
     // The AI chooses whether/where to buy; the host quotes a tradeable work.
     // Keep higher-priority resource, passage and amenity purchases first.
