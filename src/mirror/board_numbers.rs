@@ -89,7 +89,7 @@ pub const BOARD_NUMBERS: &[(&str, &str, &str)] = &[
     (
         "board_amenities_without_luxuries",
         "amenities",
-        "per-city Amenities of every source but luxuries",
+        "per-city Amenities before luxuries, war weariness and bankruptcy",
     ),
     (
         "board_amenities_needed",
@@ -205,12 +205,19 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
             Some(held.amenities),
             game.city_amenities(city) as f64,
         );
-        // Which city a luxury serves hangs on ties the logs do not settle, so
-        // every other source is compared by itself.
+        // The board does not know the luxuries we have by deals, which of two
+        // equally needy cities one serves, how weary the empire is or how long
+        // it has been bankrupt. The host counts the last two as what they take.
+        // Every other source is compared by itself.
+        let taken: f64 = [held.amenities_war_weariness, held.amenities_bankruptcy]
+            .into_iter()
+            .filter(|part| *part > 0.0)
+            .sum();
         put(
             "board_amenities_without_luxuries",
             key(),
-            (held.amenities_luxuries >= 0.0).then_some(held.amenities - held.amenities_luxuries),
+            (held.amenities_luxuries >= 0.0)
+                .then_some(held.amenities - held.amenities_luxuries + taken),
             game.city_local_amenities(city) as f64,
         );
         put(
