@@ -240,5 +240,5 @@ fn a_district_costs_half_as_much_faith_as_gold() {
     assert_eq!(game.players[0].faith, 0.0);
     assert!(game.cities[&city]
         .districts
-        .contains_key(&crate::name!("campus")));
+        .contains_key(crate::name!("campus")));
 }
