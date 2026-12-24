@@ -23,6 +23,8 @@ fn setup(seats: usize) -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
     }
     g.difficulty = "deity".into();
     g.current = 0;
+    // The seat we mirror takes no AI difficulty bonus.
+    g.human_seats.insert(0);
     g.map_script = MapScript::Pangaea;
     g.game_speed = GameSpeed::Online;
     g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();

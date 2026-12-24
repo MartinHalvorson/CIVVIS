@@ -24,6 +24,7 @@ impl BoundSites {
                     | "REMOVE_FEATURE"
                     | "HARVEST_RESOURCE"
                     | "PLANT_FOREST"
+                    | "CLEAR_CONTAMINATION"
                     | "EXCAVATE"
                     | "DESIGNATE_PARK"
                     | "TOURISM_BOMB"

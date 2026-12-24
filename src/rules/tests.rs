@@ -441,9 +441,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-23: no rung hands out free Eurekas and Inspirations at a new
     // era: both expansions delete them (`Expansion1_Leaders.xml:136-137`).
     // Prince had none, so its games do not move.
+    // 2026-12-23: a Lighthouse gives a coastal city 3 Housing in all, and six
+    // civilizations' notes name the comforts `game/leader_comforts.rs` pays.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:48c054d96349197a"
+        "fnv1a64:3f0418612838ac86"
     );
 }
 

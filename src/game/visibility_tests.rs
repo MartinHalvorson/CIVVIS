@@ -667,6 +667,43 @@ fn a_civilization_is_met_only_when_something_of_theirs_is_seen() {
     );
 }
 
+/// Land introduces its owner. Live, our own move brought an unmet empire's
+/// land into sight 96 times with none of its units there, and each was met by
+/// the next frame. Only seat 0 looks here, so nobody is met from the far side.
+#[test]
+fn an_unmet_empires_land_in_sight_introduces_it() {
+    let (mut game, center) = controlled_game(63_101);
+    let city = along(&game, center, 6);
+    game.found_city_for(1, city, None);
+    let scout = game.spawn_unit("scout", 0, center);
+    game.refresh_player_visibility(0);
+    assert!(!game.has_met(0, 1), "its border is five tiles away");
+
+    // A step while the turn is still being played, then the look after it.
+    let mut stepping = game.clone();
+    let near = along(&game, center, 3);
+    assert!(!game.unit_visible_tiles(scout).contains(&city));
+    stepping.units.get_mut(&scout).unwrap().pos = near;
+    let sight = stepping.unit_visible_tiles(scout);
+    assert!(!sight.contains(&city) && sight.contains(&along(&game, center, 5)));
+    let mut walked = stepping.clone();
+    stepping.reveal(0, near, 2);
+    assert!(
+        stepping.has_met(0, 1),
+        "the border came into sight mid-move"
+    );
+    walked.refresh_player_visibility(0);
+    assert!(walked.has_met(0, 1), "the border is in sight");
+
+    // A border that grows into ground already looked at is not missed.
+    let grown = along(&game, center, 2);
+    let id = game.player_city_ids(1)[0];
+    game.cities.get_mut(&id).unwrap().owned_tiles.push(grown);
+    game.map.tiles.get_mut(&grown).unwrap().owner_city = Some(id);
+    game.refresh_player_visibility(0);
+    assert!(game.has_met(0, 1), "the new tile is in the scout's sight");
+}
+
 /// Diplomacy needs somebody to conduct it with. Every act on the panel is
 /// withheld until contact; only belligerents pulled into an existing war
 /// by a team or defensive pact are introduced by that war itself.

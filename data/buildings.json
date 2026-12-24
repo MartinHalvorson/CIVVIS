@@ -729,7 +729,7 @@
     "trade_route_capacity": 1,
     "effects": {
       "coast_tile_food": 1,
-      "coastal_city_housing": 1,
+      "coastal_city_housing": 2,
       "naval_unit_xp_pct": 25
     }
   },

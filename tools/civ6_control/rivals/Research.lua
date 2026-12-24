@@ -115,10 +115,33 @@ end
 -- player uncovers them. Only the interface knows what this rival can see, so
 -- the report's context answers (ExposedMembers.CivvisRivalsBeyond), and without
 -- its answer nothing is ordered.
-local function pastMars(id)
+local function pastMars(id, techs)
     local found, shown = {}, ExposedMembers and ExposedMembers.CivvisRivalsBeyond
-    for _, index in ipairs(shown and shown(id) or {}) do found[index] = GameInfo.Technologies[index] end
-    return found
+    if not shown then return found end
+    local path, visible = shown(id)
+    for _, index in ipairs(path or {}) do found[index] = GameInfo.Technologies[index] end
+    if not techs or not visible then return found end
+
+    -- Only the space race uses this fallback. In recorded Gathering Storm
+    -- trees the paths into the Future Era began at Nanotechnology, Robotics
+    -- or Nuclear Fusion. Try their branches first while the target is hidden.
+    local preferred, ready = {}, false
+    for index, info in pairs(found) do
+        if info.EraType == "ERA_FUTURE" then return found end
+        local name = info.TechnologyType
+        if name ~= "TECH_STEALTH_TECHNOLOGY" and name ~= "TECH_TELECOMMUNICATIONS" then
+            preferred[index] = info
+            ready = ready or techs:CanResearch(index)
+        end
+    end
+    if ready then return preferred end
+
+    -- A visible Future Era technology can itself uncover the next step.
+    local open = {}
+    for _, index in ipairs(visible) do
+        if techs:CanResearch(index) then open[index] = GameInfo.Technologies[index] end
+    end
+    return next(open) and open or found
 end
 
 -- Gathering Storm's Seasteads grants +1 Diplomatic Victory Point
@@ -176,7 +199,7 @@ local activeLane, activeFounding
 
 local function nextGoal(id, techs)
     local lane = activeLane or "moonshot"
-    if lane == "holy" and activeFounding then
+    if activeFounding then
         local astrology = GameInfo.Technologies.TECH_ASTROLOGY
         if astrology and not techs:HasTech(astrology.Index) then
             return {[astrology.Index] = astrology}, 0
@@ -187,14 +210,19 @@ local function nextGoal(id, techs)
             if not techs:HasTech(index) then return stage, expensiveTech end
         end
     end
-    if lane == "moonshot" then return pastMars(id), expensiveTech end
+    if lane == "moonshot" then return pastMars(id, techs), expensiveTech end
     if lane == "swing" then return pastSeasteads(id, techs), expensiveTech end
     return {}, expensiveTech
 end
 
-local function researchOrder(id, techs)
-    local needed, floor = nextGoal(id, techs)
+local function researchOrder(id, techs, lastPoint)
     local now = techs:GetResearchingTech()
+    local point = lastPoint and GameInfo.Technologies.TECH_SEASTEADS
+    if point and not techs:HasTech(point.Index) then
+        if now == point.Index then return nil end
+        if techs:CanResearch(point.Index) then return point.Index end
+    end
+    local needed, floor = nextGoal(id, techs)
     local current = now and now >= 0 and GameInfo.Technologies[now]
     if current and (needed[now] or current.Cost < floor) then return nil end
     local best
@@ -205,21 +233,31 @@ local function researchOrder(id, techs)
     return best and (current or best.Cost >= floor) and best.Index or nil
 end
 
-local function techLane(choice, enabled)
+-- The way to the first launch is everyone's, for the Research Lab lies on it and
+-- pays for the rest: with goals of their own from the start, the religious,
+-- cultural and diplomatic rivals of our Deity tests had neither a Research Lab nor
+-- Rocketry by turn 110. Past Rocketry the lane decides. A rival that lives by war
+-- keeps its own choice, which brings it Universities thirty turns before the war
+-- list does. Rivals that a player picked for one kind of victory follow its list.
+local function techLane(choice, enabled, mode, techs)
     local lane = choice and choice.lane
+    local rocketry = GameInfo.Technologies.TECH_ROCKETRY
+    if lane and enabled and enabled.moonshot and not techGoals[mode]
+        and rocketry and not techs:HasTech(rocketry.Index) then return "moonshot" end
     if not lane then return enabled and enabled.moonshot and "moonshot" or "score" end
     if lane ~= "score" and enabled and not enabled[lane] then return "score" end
     return techGoals[lane] and lane or "score"
 end
 
-local function directResearch(player, choice, enabled)
+local function directResearch(player, choice, enabled, mode)
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
     local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
     if shuffled and tonumber(shuffled) ~= 0 then return end
     local techs = player and player.GetTechs and player:GetTechs()
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
-    activeLane, activeFounding = techLane(choice, enabled), choice and choice.job == "FOUND"
-    local order = researchOrder(player:GetID(), techs)
+    if choice and choice.lane == "siege" and enabled and enabled.moonshot and not techGoals[mode] then return end
+    activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
+    local order = researchOrder(player:GetID(), techs, choice and choice.lastPoint)
     if order then techs:SetResearchingTech(order) end
 end

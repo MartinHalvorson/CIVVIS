@@ -320,7 +320,7 @@ fn with_no_prey_the_kept_apostle_never_spends_the_charge() {
 }
 
 #[test]
-fn a_debater_hunts_with_prey_and_spreads_without() {
+fn a_debater_fights_what_stands_beside_it_and_walks_after_nothing() {
     let (mut g, _, _, _) = field();
     let debater = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
     g.units
@@ -330,7 +330,15 @@ fn a_debater_hunts_with_prey_and_spreads_without() {
         .insert(crate::name!("debater"));
     let ai = army();
     assert_eq!(ai.army_apostle_step(&mut g, 0, debater), None);
-    spawn(&mut g, "apostle", 1, (19, 8), 100, 3);
+    let far = spawn(&mut g, "missionary", 1, (19, 8), 100, 3);
+    assert_eq!(
+        ai.army_apostle_step(&mut g, 0, debater),
+        None,
+        "a walk away"
+    );
+    g.remove_unit(far);
+    let beside = g.nbrs((16, 8))[0];
+    spawn(&mut g, "missionary", 1, beside, 100, 3);
     assert_eq!(ai.army_apostle_step(&mut g, 0, debater), Some(true));
 }
 
@@ -343,15 +351,20 @@ fn a_plain_apostle_with_charges_is_not_held() {
 }
 
 #[test]
-fn any_apostle_hunts_a_raider_on_home_ground() {
+fn any_apostle_strikes_a_raider_beside_it_on_home_ground() {
     let (mut g, _, _, _) = field();
     let guard = spawn(&mut g, "apostle", 0, (9, 8), 100, 3);
-    let raider = spawn(&mut g, "missionary", 1, (11, 8), 100, 3);
-    let before = g.wdist(g.units[&guard].pos, g.units[&raider].pos);
+    let far = spawn(&mut g, "missionary", 1, (11, 8), 100, 3);
+    assert_eq!(
+        army().army_apostle_step(&mut g, 0, guard),
+        None,
+        "charges to spend: it does not walk after the raider"
+    );
+    g.remove_unit(far);
+    let beside = g.nbrs((9, 8))[0];
+    let raider = spawn(&mut g, "missionary", 1, beside, 100, 3);
     assert_eq!(army().army_apostle_step(&mut g, 0, guard), Some(true));
-    let closed = g.wdist(g.units[&guard].pos, g.units[&raider].pos) < before;
-    let struck = g.units.get(&raider).is_none_or(|unit| unit.hp < 100);
-    assert!(closed || struck);
+    assert!(g.units.get(&raider).is_none_or(|unit| unit.hp < 100));
     assert_eq!(g.units[&guard].charges, 3);
     assert_eq!(
         spender().army_apostle_step(&mut g, 0, guard),

@@ -141,6 +141,8 @@ mod native_settler_detour;
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
+#[path = "civvis_orders/peace_priority.rs"]
+mod peace_priority;
 #[path = "civvis_orders/preview_audit.rs"]
 mod preview_audit;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -518,6 +520,10 @@ fn civ6_live_build_name(item: &civvis::game::Item, game: &civvis::game::Game) ->
         // the wonder spellings in `civ6_building_type` while `Item::Wonder`
         // still formatted its own, and #983's map export was rejected wholesale
         // for a related reason. **One table, one formatter.**
+        // The City Center is no `tile.district` on this board: the plot says it.
+        Item::Repair { repair, pos } if repair == "district" && game.city_at(*pos).is_some() => {
+            Some("DISTRICT_CITY_CENTER".to_string())
+        }
         Item::Repair { repair, pos } if repair == "district" => game
             .map
             .get(*pos)
@@ -7071,6 +7077,11 @@ fn decide(
     let (host_legal, deferred_peace_retries) =
         defer_host_peace_retries(orders, state, host_peace_retries);
     orders = host_legal;
+    if let Some(rival) =
+        peace_priority::prioritize(state, &mut orders, |a, b| mirror_state.game.wdist(a, b))
+    {
+        note_bits.push(format!("peace_first={rival}"));
+    }
     let quiet_asks: Vec<String> = orders
         .iter()
         .filter(|order| order.kind == "peace")
@@ -8237,6 +8248,12 @@ fn translate(
             kind: "unit",
             subject: Some(*civ6),
             verb: Some("REPAIR".to_string()),
+            pos: None,
+        }),
+        Action::ClearContamination { unit } => civ6_of.get(unit).map(|civ6| Order {
+            kind: "unit",
+            subject: Some(*civ6),
+            verb: Some("CLEAR_CONTAMINATION".to_string()),
             pos: None,
         }),
         // Civ VI `UnitOperations.xml:78` (`UNITOPERATION_FORTIFY`) refuses to
@@ -10575,8 +10592,13 @@ fn verify_unit_order(
         // it lifts the artifact and clears the site — so it rests on the
         // charge, the unit, an `improved` event, or the native pending-artifact
         // witness identifying the extracting Archaeologist and its artifact.
-        "IMPROVE" | "DESIGNATE_PARK" | "EXCAVATE" | "REMOVE_FEATURE" | "HARVEST_RESOURCE"
-        | "PLANT_FOREST" => {
+        "IMPROVE"
+        | "DESIGNATE_PARK"
+        | "EXCAVATE"
+        | "REMOVE_FEATURE"
+        | "HARVEST_RESOURCE"
+        | "PLANT_FOREST"
+        | "CLEAR_CONTAMINATION" => {
             let charges_spent = match (
                 was.and_then(|u| u.build_charges),
                 now.and_then(|u| u.build_charges),

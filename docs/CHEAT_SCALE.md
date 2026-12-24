@@ -438,7 +438,8 @@ fresh maps are the stricter test.
   Culture 30 times in 93. The war pace of 1500 also opens too many wars on a
   Deity seat before turn 60 (1.35 a game, live 0.88); 500 leaves the rivals' win
   turns where they are, but then only 22% of seats are eliminated.
-- **The Statue of Liberty, and Diplomatic win rates.** A faithful chair never
+- **The Statue of Liberty, and Diplomatic win rates,** unless you add
+  `--rival-statue 70:90-138` (next section). Without it a faithful chair never
   builds the Statue (`rivals_leave_the_statue`, fitted to the Firaxis AI). Live
   RHAI finished it in 21 of 37 Immortal and Deity games.
 - **How rivals answer our diplomacy.** The chairs play our strategy, not RHAI's.
@@ -458,6 +459,59 @@ the day, so check the turns again after a publication moves many of them.
 Neither switch changes a game that does not name it: 6 games on a build of the
 base commit gave the same 36 rows. The standing tournament passes neither, and
 its Prince games never granted era boosts.
+
+#### `--rival-statue`: rivals that also build the Statue of Liberty
+
+**Add this to test anything about the Statue or a Diplomatic victory**
+(2026-12-23).
+
+```
+  --rival-statue 70:90-138
+```
+
+In 70% of games the chairs may build the Statue from a turn drawn evenly from 90
+to 138. In the rest they leave it to our seat, as they do without the flag. The
+turn is the same for every chair of a game. From then on each chair decides for
+itself, and the first of them finishes about 9 turns later (quartiles 7 and 13).
+The setting is `PCT:FROM-TO`, works with `--rivals firaxis-faithful` or
+`oldguard` under `--handicap rivals`, and leaves the chairs' answers to Aid
+Requests alone.
+
+A chair that is free from the start finishes far too early (median t101 in 20
+games), because it plays our own Statue rules. The drawn turn is what sets the
+date.
+
+Share of games in which a rival has finished it. A game stops counting when it
+ends, when our seat is eliminated or when our seat finishes the Statue first.
+Six players, Immortal and Deity, games that reach turn 100:
+
+| By turn | Live RHAI v5 (42 games) | `70:90-138` (160 maps) | `85:90-138` (160 maps) |
+| --- | ---: | ---: | ---: |
+| 110 | 10% | 15% | 17% |
+| 120 | 24% | 30% | 35% |
+| 130 | 46% | 44% | 53% |
+| 140 | 64% | 66% | 79% |
+| 150 | 70% | 76% | 90% |
+
+**The 70 has not been checked on games it was not fitted to.** `85:90-138` was
+fitted first, to 22 live games of 12-20, and tested on the 20 others (12-16, 12-21
+and 12-22). It was inside their 95% range at turns 120, 130 and 140 and outside at
+150: 90% against a live 50%, whose range ends at 84%. The share was then refitted
+to all 42 games. The draw is one number per seed, so a lower share is a subset of
+the same games, and both columns come from one set of 160. The live column is good to about 17 points either way at turn 130.
+Compare it with new live games before you lean on the share.
+
+- **Fitted at Immortal and Deity only.** Live RHAI is later at lower levels: the
+  median finish is t134 at Emperor (9 of 14 games), t157 at King (9 of 12) and
+  t177 at Prince (8 of 11). The same setting there builds it too early.
+- **Not for the stock AI.** No rival built it in 73 live Deity games against the
+  Firaxis AI. Leave the flag off with `oldguard` unless you mean RHAI.
+- **Fitted on the RHAI-lanes field above.** The first chair has both the Harbor
+  and Civil Engineering at a median turn 84, before most draws, so the draw sets
+  the date. In a field with weaker chairs, print `statue_built_turn` on the
+  `rival` rows and check the dates again.
+- **A Statue that lands on the turn that ends the game** leaves
+  `statue_built_turn` empty. Read `statue_of_liberty` (`ours` or `rival`) as well.
 
 #### A second check for the size of Deity rival economies
 

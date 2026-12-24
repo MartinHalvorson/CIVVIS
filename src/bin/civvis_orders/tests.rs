@@ -5702,6 +5702,62 @@ fn pillaged_district_repair_reuses_the_firaxis_district_type() {
 }
 
 #[test]
+fn a_ruined_city_center_is_repaired_by_its_own_type() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 112,
+        width: 16,
+        height: 16,
+        chunk: 1,
+        plots: (0..16)
+            .flat_map(|x| (0..16).map(move |y| grass(x, y)))
+            .collect(),
+    }]);
+    let state = StateSnapshot {
+        turn: 112,
+        cities: vec![StateCity {
+            id: 77,
+            name: "Ostia".to_string(),
+            x: 6,
+            y: 6,
+            pop: 4,
+            capital: true,
+            districts: vec![StateDistrict {
+                kind: "DISTRICT_CITY_CENTER".to_string(),
+                x: 6,
+                y: 6,
+                pillaged: true,
+                complete: true,
+                ..StateDistrict::default()
+            }],
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 6, 1, 250, 0);
+    let city = mirror.game.player_city_ids(0)[0];
+    let pos = civvis::hex::offset_to_axial(6, 6);
+    assert!(mirror.game.cities[&city].center_pillaged);
+
+    let order = translate(
+        &Action::Produce {
+            city,
+            item: civvis::game::Item::Repair {
+                repair: civvis::name!("district"),
+                pos,
+            },
+        },
+        &mirror,
+        &state,
+    )
+    .expect("the repair of a ruined City Center must reach Firaxis");
+
+    assert_eq!(order.kind, "produce");
+    assert_eq!(order.subject, Some(77));
+    assert_eq!(order.verb.as_deref(), Some("DISTRICT_CITY_CENTER"));
+    assert_eq!(order.pos, None);
+}
+
+#[test]
 fn link_and_unlink_orders_preserve_both_firaxis_unit_ids() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 92,
@@ -10454,6 +10510,7 @@ fn grass(x: i32, y: i32) -> Plot {
         vis: false,
         flooded: None,
         submerged: None,
+        fo: None,
     }
 }
 

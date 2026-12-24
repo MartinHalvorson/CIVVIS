@@ -69,7 +69,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const count = (n) => Number(n).toLocaleString("en-US");
+    const count = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const figure = (x) => (x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo);
     const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
       continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
@@ -131,7 +131,8 @@
       const who = r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
-      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at;
+      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
+        + bounded(x, "never beaten there", "no win there yet");
       return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
         + bounded(x, floored(x) ? "Lv 4 Prince won none there" : "never beaten there", "no win there yet");
     };
@@ -201,10 +202,11 @@
       const column = columnOf(state.sort), gaps = column.lead ? Object.keys(column.lead.gaps).map((id) => behind(strategy(id), state.sort)).filter(Boolean) : [];
       if (!gaps.length || !state.fair) return "";
       const clear = gaps.filter((g) => g.clear).map((g) => g.name), open = gaps.filter((g) => !g.clear).map((g) => g.name);
-      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the CIVVIS strategies, but ");
-      if (!open.length) return first + (clear.length > 2 ? "every other CIVVIS strategy" : listOf(clear)) + ".";
+      const group = state.cheat ? "no-cheat CIVVIS" : "CIVVIS";
+      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the " + group + " strategies, but ");
+      if (!open.length) return first + (clear.length > 2 ? "every other " + group + " strategy" : listOf(clear)) + ".";
       if (!clear.length) return first + (open.length > 2 ? "all " + (NUMBER[open.length] || open.length) + " others are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
-      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " CIVVIS strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {

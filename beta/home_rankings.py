@@ -335,6 +335,7 @@ def civ_ranking(
     tables: dict[str, str | None] | None = None,
     aims: dict[str, str | None] | None = None,
     by_cohort: dict | None = None,
+    limit: int | None = TOP_CIVS,
 ) -> dict | None:
     """Wins and losses per civ over the recorded games, best win rate first.
 
@@ -432,10 +433,11 @@ def civ_ranking(
             own = owns[civ]
             expected = sum(n * held[among][1] / held[among][0] for among, (n, _) in own.items())
             ranked[-1]["par"] = round(expected / sum(n for n, _ in own.values()), 4)
-    ranked.sort(key=lambda row: (-row["wins"] / (row["wins"] + row["losses"]), -row["wins"], row["name"]))
+    ranked.sort(key=lambda row: (row["wins"] + row["losses"] < 10, -row["wins"] / (row["wins"] + row["losses"]), -row["wins"], row["name"]))
     if by_cohort is not None:
         by_cohort.update({civ_name(civ, names): own for civ, own in owns.items()})
     winners = [row for row in ranked if row["wins"]]
+    listed = winners if limit is None else winners[:limit]
     return {
         "level": civ6_level,
         "since": since,
@@ -446,7 +448,7 @@ def civ_ranking(
         "played": len(ranked),
         "winners": len(winners),
         "through": through or None,
-        "rows": winners[:TOP_CIVS],
+        "rows": listed,
         **({"spread": research_page.spread({civ_name(civ, names): own for civ, own in owns.items()}, held)} if tables is not None else {}),
     }
 
@@ -577,7 +579,7 @@ def civs(source: pathlib.Path, by_cohort: dict | None = None) -> dict | None:
         import research_page  # it reads this module
 
         tables, aims = (research_page.summaries(source, candidate_tags, read) for read in (research_page.rate_table, research_page.aimed))
-        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables, aims=aims, by_cohort=by_cohort)
+        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables, aims=aims, by_cohort=by_cohort, limit=None)
     except Exception as error:  # noqa: BLE001 - see above
         print(f"home_rankings: the ledger's results could not be ranked ({error!r}); no civ table", file=sys.stderr)
         return None

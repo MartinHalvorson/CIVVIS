@@ -548,7 +548,9 @@ function civ6UnitIconSprite(type, color) {
   const cacheKey = `${index}|${color}`, cached = lruCanvasGet(CIV6_UNIT_ICON_CACHE, cacheKey);
   if (cached) return cached;
   const sprite = document.createElement("canvas"); sprite.width = sprite.height = CIV6_UNIT_ICON_CELL;
-  const g = sprite.getContext("2d");
+  // Kept in memory: a flag's picture is painted there (`unitFlagMakingContext`), and
+  // each would otherwise wait 5 ms for this to come back from the graphics processor.
+  const g = sprite.getContext("2d", {willReadFrequently:true});
   const sx = (index % CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL, sy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
   g.drawImage(CIV6_UNIT_ICON_ATLAS, sx, sy, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL, 0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
   g.globalCompositeOperation = "source-in"; g.fillStyle = color; g.fillRect(0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
@@ -7403,6 +7405,22 @@ async function boot() {
 // A turn request includes the rivals' moves. Keep the human controls from
 // submitting another action against the old turn while that request runs.
 let turnAdvancePending = false;
+// The answer to an order in a played game: the whole state, but for the tiles this
+// page already holds. It names the list it has by the number the engine gave it
+// under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
+// The desktop build gives no number and sends every tile, as it always did.
+async function orderAnswer(url, order, timeoutMs) {
+  const answer = await fetchJSON(url, { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+  try { return adoptTiles(answer); }
+  catch (e) {
+    // The tiles that came belong to another list than the one held here.
+    tileStore = null;
+    answer.map = adoptTiles(await fetchJSON("/state")).map;
+    return answer;
+  }
+}
 async function send(action) {
   if (SPEC || turnAdvancePending || window.civvisSeatHandsOff) return;
   const advancing = action.type === "end_turn";
@@ -7414,9 +7432,7 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
-    render(await fetchJSON("/action", { method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action}) }));
+    render(await orderAnswer("/action", {action}));
     // A unit that has spent itself hands the turn to the closest unvisited one,
     // so an action pass works through nearby groups before returning to a unit
     // the player already considered. Anything else — a half-move, a city order
@@ -7462,10 +7478,10 @@ function updateSpecPauseButtons() {
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
   collapsed.hidden = !SPEC;
-  // The result card's Pause here is this same pause, and it reads Unpause
+  // The result card's Pause is this same pause, and it reads Unpause
   // while it holds (operator 2026-12-23).
   const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Unpause" : "Pause here";
+  if (held) held.textContent = specPaused ? "Unpause" : "Pause";
   held?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
@@ -7986,6 +8002,7 @@ function adoptTiles(st) {
       throw new Error("tile patch for a world this page is not holding");
     const prev = tileStore.tiles, added = map.tiles_added, changed = new Array(patch.length);
     if (added && map.tiles_known !== prev.length) throw new Error("tile patch for a map this page is not holding");
+    if (map.tiles_onto !== undefined && map.tiles_onto !== tileStore.delivered) throw new Error("tile patch for a list this page is not holding");
     const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
     Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
@@ -8003,7 +8020,8 @@ function adoptTiles(st) {
   }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
-               sequence:stateFrameSequence(st), tiles: map.tiles};
+               sequence:stateFrameSequence(st), tiles: map.tiles,
+               delivered: map.tiles_delivered};
   return st;
 }
 // Operator-requested simulation requirement: every published boundary is owed
@@ -8144,22 +8162,28 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // after it. One picture does when the turn is light, and where another moving
 // picture would cost a third of a turn: on a canvas, without a graphics
 // processor. The other pages that watch a world draw on what `render` leaves.
+// A turn too heavy for two pictures takes three: what stands beside the map (its
+// minimap, the side panel, the victory tracker) has one of its own, and the
+// standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
-let mapFirst = false, panelsOwed = null, turnCost = 0;
+const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
     (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
 }
 function completeTurn() {
-  const st = panelsOwed, began = performance.now();
-  panelsOwed = null;
+  const st = panelsOwed, began = performance.now(), sides = sidesOwed && st === state;
+  if (!sides) panelsOwed = null;
+  sidesOwed = false;
   try {
     // A world let go of in between has nothing to complete.
-    if (st === state) paintTurnPanels(st);
-  } catch (e) { tileStore = null; }
+    if (sides) paintTurnSides(); else if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; panelsOwed = null; }
   // `animTick`, next in this same picture, moves the globe whatever its clock says.
   lastIdleDraw = -Infinity;
   turnCost += performance.now() - began;
+  if (panelsOwed) return; // the standings are still to come
   turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
   specFetch(); // acknowledge this complete frame, then ask for the next turn
 }
@@ -9280,11 +9304,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <strong class="winner-title">No side wins</strong>
         <span class="winner-verdict">Turn limit reached</span>
         <span class="winner-meta">Turn ${reportedTurn(st)} · Both sides survive</span>
-        ${SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>` : ``}
-        ${SPEC ? `` : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
-          title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>`}
-        ${finaleCountdownChoiceMarkup()}
+        ${SPEC ? watchedResultHold() : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+          title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
+        ${finaleCountdownChoiceMarkup()}`}
       </div>`;
+      updateSpecPauseButtons();
       recordSimulationResult(st, signature, []);
       armFinaleCountdown(signature);
     }
@@ -9326,16 +9350,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
             onclick="playOnPastVictory('last_civ_standing', false)"
             title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>`
         : ``;
-      // Pause here is the simulation's own pause, asked for where the count
-      // is: a paused result stays up, and its count starts again on Unpause.
-      // The order is the operator's (2026-12-23): "new game on the left, then
-      // unpause, then one more turn, then charts".
+      // Pause stands with the count, over the table: watchedResultHold(), app_standings.js. Under it
+      // (operator 2026-12-23): "charts, then one more turn can remain at the bottom below the table".
       const winnerActions = SPEC
-        ? `<button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
-            title="Start a new game now.">New Game</button>
-          <button class="winner-again winner-playon" id="finale-pause" onclick="toggleSpecPause()"
-            title="Keep this result on screen. The next game waits until you unpause.">Pause here</button>
-          ${oneMoreTurn}${gameStatsButton(st)}`
+        ? `${gameStatsButton(st)}${oneMoreTurn}`
         : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9347,10 +9365,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is the count, then two lines (player and civ, star, how; turn and time), then the
-      // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
-      const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
-        ${watchedResultHeadline(st, winnerIds, verdict)}`
+      // A watched result is two lines (turn and time; player and civ, star, how), then the count with its
+      // Pause, then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
+      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
@@ -9359,10 +9376,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ${headline}
         ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
-        <span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">
-          ${winnerActions}
-        </span>
-        ${finaleCountdownChoiceMarkup()}
+        ${winnerActions && `<span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">${winnerActions}</span>`}
+        ${SPEC ? "" : finaleCountdownChoiceMarkup()}
       </div>`;
       settleResultActions();
       updateSpecPauseButtons();
@@ -9397,8 +9412,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
-  // A watched turn may take two pictures: this one has its map, and the next,
-  // which is the complete one, has the rest (`specFrame`).
+  // A watched turn may take two pictures or three: this one has its map, and the
+  // last, which is the complete one, the rest (`specFrame`).
   if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
@@ -9439,14 +9454,28 @@ function finishTurnPicture(st, newWorld) {
 }
 function paintTurnMapFirst(st) {
   renderOwesMapPaint = false;
-  draw(); drawMini();
+  sidesOwed = turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
+  draw(); if (!sidesOwed) drawMini();
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
   panelsOwed = st;
 }
+// The second of three pictures: what stands beside the map, but the standings.
+function paintTurnSides() {
+  drawMini(); lastMiniDraw = performance.now();
+  drawSoloHud(); drawSide(false);
+  if (!window.CIVVIS_PHONE_STAGE || !phonePanelsAway()) {
+    const bounds = mapFocusIsKept() ? mapFocusBounds() : null, world = mapFocusWorldIn(bounds);
+    drawVictoryTracker();
+    reframeIfMapFocusBoundsChanged(bounds, world);
+  }
+  sidesDrawn = true;
+}
 // The turn's complete picture: its panels beside the map it already has.
 function paintTurnPanels(st) {
-  drawSoloHud(); drawSide(false); drawPlayerHud();
+  if (!sidesDrawn) { drawSoloHud(); drawSide(false); }
+  trackerIsDrawn = sidesDrawn;
+  try { drawPlayerHud(); } finally { trackerIsDrawn = false; }
   drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   finishTurnPicture(st, false);
@@ -11333,12 +11362,12 @@ function traceYieldPlate(signs, dx, dy) {
   cx.closePath();
 }
 
-function drawYieldPlate(signs, dx, dy) {
+function drawYieldPlate(signs, dx, dy, shadow = 1) {
   let r = 0;
   for (let i = 0; i < signs.length; i++) if (signs[i].r > r) r = signs[i].r;
   const lean = typeof leanEffects === "function" && leanEffects();
   cx.save(); cx.beginPath(); traceYieldPlate(signs, dx, dy);
-  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3); cx.shadowOffsetY = Math.max(.35, r * .12); }
+  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3) * shadow; cx.shadowOffsetY = Math.max(.35, r * .12) * shadow; }
   cx.fillStyle = YIELD_PLATE_FILL; cx.fill();
   if (!lean) { cx.shadowBlur = 0; cx.shadowOffsetY = 0; }
   cx.restore();
@@ -11426,43 +11455,49 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked, scale = cam.scale) {
-  if (scale < .5) return;
-  const full = tileYieldFull(t);
-  // At the far edge of the useful strategic range the pips yield just enough
-  // physical room to keep their silhouettes distinct rather than merging into
-  // a coloured barcode. Close in, ordinary yields remain small map signs;
-  // only the five-plus summary is intentionally a larger numbered badge.
-  const r = 4.4 * Math.pow(UI_K(), .24);
-  const rows = yieldPipLayout(full, r);
-  if (!rows.length) return;
-
+// Where a tile's signs go about its middle, each kind's cluster of them by its
+// own, and the room they take together; null where there are none.
+function tileYieldPlan(yields, r) {
+  const rows = yieldPipLayout(yields, r);
+  if (!rows.length) return null;
   // The first semantic row is Food/Production/Gold. Draw in reverse so the
   // optional science/culture/faith row sits immediately above that foundation.
   const visualRows = rows.slice().reverse();
   const rowGap = 2.7 * r / 4.4;
-  const totalHeight = visualRows.reduce((height, row, index) => height + row.height +
+  const height = visualRows.reduce((total, row, index) => total + row.height +
     (index ? rowGap : 0), 0);
-  const centerY = strategicYieldCenterY(y);
-  const widestRow = Math.max(...visualRows.map(row => row.width));
-  let top = centerY - totalHeight / 2;
-  cx.save();
-  if (worked) drawWorkedYieldRing(x, centerY, widestRow, totalHeight, r);
+  const middle = strategicYieldCenterY(0);
+  const clusters = [];
+  let top = middle - height / 2;
   for (const row of visualRows) {
-    let px = x - row.width / 2;
-    const cy = top + row.height / 2;
-    for (let index = 0; index < row.clusters.length; index++) {
-      const cluster = row.clusters[index];
-      const clusterX = px + cluster.width / 2;
-      drawYieldPlate(cluster.signs, clusterX, cy);
-      for (const sign of cluster.signs) {
-        drawYieldPip(sign.kind, clusterX + sign.x, cy + sign.y,
-          sign.r, sign.portion, sign.label);
-      }
-      px += cluster.width + (index + 1 < row.clusters.length ? row.gap : 0);
+    let px = -row.width / 2;
+    for (const cluster of row.clusters) {
+      clusters.push({kind:cluster.kind, signs:cluster.signs, x:px + cluster.width / 2, y:top + row.height / 2});
+      px += cluster.width + row.gap;
     }
     top += row.height + rowGap;
   }
+  return {clusters, middle, height, width:Math.max(...visualRows.map(row => row.width))};
+}
+// At the far edge of the useful strategic range the pips yield just enough
+// physical room to keep their silhouettes distinct rather than merging into
+// a coloured barcode. Close in, ordinary yields remain small map signs;
+// only the five-plus summary is intentionally a larger numbered badge.
+function tileYieldRadius() { return 4.4 * Math.pow(UI_K(), .24); }
+// A kind's plate and the signs on it. `shadow`: see `tileYieldSheet` (app_setup.js).
+function drawYieldCluster(signs, x, y, shadow = 1) {
+  drawYieldPlate(signs, x, y, shadow);
+  for (const sign of signs)
+    drawYieldPip(sign.kind, x + sign.x, y + sign.y, sign.r, sign.portion, sign.label);
+}
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
+  const r = tileYieldRadius(), plan = tileYieldPlan(tileYieldFull(t), r);
+  if (!plan) return;
+  cx.save();
+  if (worked) drawWorkedYieldRing(x, y + plan.middle, plan.width, plan.height, r);
+  for (const cluster of plan.clusters)
+    drawYieldCluster(cluster.signs, x + cluster.x, y + cluster.y);
   cx.restore();
 }
 
@@ -13884,6 +13919,7 @@ function cityPlateAt(sx, sy) {
     sy >= box.y && sy <= box.y + box.height) || null;
 }
 function drawCityNameplate(c, x, y, S) {
+  const began = performance.now();
   cx.save();
   cx.textAlign = "center"; cx.textBaseline = "middle";
   // Major-city plates carry both jersey colours, a larger type scale and a
@@ -13918,8 +13954,10 @@ function drawCityNameplate(c, x, y, S) {
   const strokeColor = minorPlate ? bannerColor : pcol2(c.owner);
   const nameInk = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
-  if (!(typeof stampCityNameplateShell === "function" && !plateBlur &&
-        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage))) {
+  const shell = typeof stampCityNameplateShell === "function" && !plateBlur &&
+        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage);
+  if (shell === null) { cx.restore(); return; }   // not made yet: it comes a picture or two later
+  if (!shell) {
     // The colour key: painted once and stamped, the fill's under it and the outline's over it (app_setup.js).
     const glow = plateBlur && typeof cityPlateGlow === "function" ? cityPlateGlow(tw, bannerHeight, bannerColor, toPage) : null;
     if (glow) stampCityPlateGlow(cx, glow, 0, bx, by, tw);
@@ -14025,11 +14063,12 @@ function drawCityNameplate(c, x, y, S) {
       drawWorldWonderIcon(it.wonder, mx, my + mr * .18, mr / 29);
     } else {
       cx.fillStyle = it.district ? districtColor(it.district) : "#f0ead8";
-      cx.font = `${minorPlate ? 10 : 12}px 'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif`;
+      cx.font = `${minorPlate ? 10 : 12}px ${CITY_SIGN_FONT}`;
       cx.fillText(prodGlyph(it), mx, my + 0.5);
     }
   }
   cx.restore();
+  if (typeof cityPlateDrawn === "function") cityPlateDrawn(began);
 }
 
 // How wide a town of this size sprawls. Anything that has to stand clear of a
@@ -14768,7 +14807,7 @@ function civ6UnitFlagPlate(style, color) {
   const sx = CIV6_FLAG_PLATE_STYLES.indexOf(style) * cell;
   const plate = document.createElement("canvas");
   plate.width = plate.height = cell;
-  const g = plate.getContext("2d");
+  const g = plate.getContext("2d", {willReadFrequently:true});   // as `civ6UnitIconSprite`'s
   g.drawImage(CIV6_FLAG_PLATE_ATLAS, sx, 0, cell, cell, 0, 0, cell, cell);
   g.globalCompositeOperation = "multiply";
   g.fillStyle = color;
@@ -16031,14 +16070,21 @@ function planetGpuMapResources(gpu) {
 }
 // What is kept of a globe beside its textures: the canvases it is painted on
 // and what was painted.
+//
+// `readOut`: Safari, and every browser on an iPhone, copies a canvas out of another
+// process to hand any part of it to WebGL, all of it each time, and the page waits.
+// There a patch of ground is read out by itself, and the marks' canvas, a mark in
+// size, is kept in memory. Chrome is slower with either ("Safari copies the whole
+// canvas" in docs/VIEWER_SMOOTHNESS.md).
 function planetGpuMapHolds(made) {
+  const readOut = !made.soft && /^Apple/.test(globalThis.navigator?.vendor || "");
   const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
   const [faceCanvas, patchCanvas, markCanvas] = [0, 0, 0].map(() => document.createElement("canvas"));
   return {
-    ...made,
+    ...made, readOut,
     faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
     patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
-    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
+    markCanvas, markContext:markCanvas.getContext("2d", readOut ? {willReadFrequently: true} : bakeOpts),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
     trueArea:null, trueInradius:null, inradiusMax:0, bake:null, marks_:null, instances:null,
     overlayKeys:null,
@@ -16220,8 +16266,11 @@ function planetGpuMapFaceSize(radius) {
 // A changed coast or a newly known tile can affect all its neighbours.
 // Two changes are much more common: a new border only changes the edges
 // of the old and new owners, and a road only connects to other roads.
+// The margin round the tile that changed hands takes in those edges, so a page
+// that paints its ground on the processor paints no more. With full effects the
+// neighbours stay: their thinnest lines came out fainter in a patch that small.
 function planetGpuMapDirtyCells(map, bake, frame) {
-  const tiles = state.map.tiles;
+  const tiles = state.map.tiles, exact = Boolean(map.soft) || typeof leanEffects === "function" && leanEffects();
   const dirty = new Set();
   const touch = (tileKey, tile, old) => {
     const index = map.cellIndex.get(tileKey);
@@ -16234,7 +16283,7 @@ function planetGpuMapDirtyCells(map, bake, frame) {
     for (const neighbour of map.cells[index].nbrs) {
       if (!all) {
         const across = TMAP.get(neighbour);
-        const sharesBorder = border && across?.owner != null &&
+        const sharesBorder = border && !exact && across?.owner != null &&
           (across.owner === tile.owner || across.owner === old.owner);
         if (!sharesBorder && !(road && hasRoad(across))) continue;
       }
@@ -16305,21 +16354,13 @@ function planetGpuMapDirtyRects(geometry, dirty, size, k) {
     const entry = geometry.byIndex.get(index);
     if (!entry) continue;
     const box = entry.box;
-    let x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
-    let y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
-    let x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
-    let y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
+    const x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
+    const y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
+    const x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
+    const y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
     if (x1 <= x0 || y1 <= y0) continue;
-    for (let i = 0; i < rects.length;) {
-      const r = rects[i];
-      if (r.x1 < x0 || x1 < r.x0 || r.y1 < y0 || y1 < r.y0) { i++; continue; }
-      x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
-      x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
-      rects.splice(i, 1);
-      i = 0;
-    }
-    if (rects.length >= 8 || (x1 - x0) * (y1 - y0) > size * size * .35) return [null];
-    rects.push({x0, y0, x1, y1});
+    const r = planetGpuMapJoinRect(rects, {x0, y0, x1, y1});
+    if (rects.length > 8 || (r.x1 - r.x0) * (r.y1 - r.y0) > size * size * .35) return [null];
   }
   return rects;
 }
@@ -16366,9 +16407,13 @@ function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
     }
   } finally { cx = canvasContext; }
   for (const {face, rect, x, y, width, height, at} of patches) {
+    const target = at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, [left, top] = at || [rect.x0, rect.y0];
+    if (map.readOut) {
+      gl.texSubImage2D(target, 0, left, top, gl.RGBA, gl.UNSIGNED_BYTE, g.getImageData(x, y, width, height));
+      continue;
+    }
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-    gl.texSubImage2D(at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, at ? at[0] : rect.x0, at ? at[1] : rect.y0,
-                     width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.texSubImage2D(target, 0, left, top, width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   }
   gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
@@ -16582,7 +16627,9 @@ function planetGpuMapMarks(gl, map, frame) {
   // Zoomed in, a landmark is large and few are on the stage: a size that fits.
   const discCentre = frame.radius * map.inradiusMax / PLANET_STRATEGIC_INRADIUS;
   const texels = 2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR;
-  let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
+  // The ground's squares are on, or on their way: the marks they will want.
+  const close = map.closeOn || Boolean(map.closeAhead);
+  let slot = close ? Math.min(288, 16 * Math.ceil(texels / 16))
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
@@ -16614,18 +16661,21 @@ function planetGpuMapMarks(gl, map, frame) {
   const looks = wanted => new Set(wanted.map(item => item.markKey)).size;
   const fit = count => {
     const side = Math.ceil(Math.sqrt(count * 1.3 + 16));
-    for (let size = slot; size >= 16; size = map.closeOn ? size - 16 : size / 2)
+    for (let size = slot; size >= 16; size = close ? size - 16 : size / 2)
       if (side * size <= map.maxTexture) return {size, atlas:side * size, capacity:side * side};
     return null;
   };
   const lay = () => {
     const wanted = keys.wanted, plan = fit(keys.looks ??= looks(wanted));
-    if (plan && (plan.size < slot || map.closeOn && plan.atlas > 2048)) {
-      // A crowded map zoomed in asks for more than one texture holds, or for a
-      // large one. Only part of it is on the stage then: keep those marks, and a
-      // margin round them, at the size asked, instead of every mark on the globe.
+    if (plan && (plan.size < slot || close || marks?.stage && marks.signature === signature && marks.asked === slot)) {
+      // Zoomed in, only part of the globe is on the stage: paint those marks, and
+      // a margin round them, not every mark a turn changes. The sheet has room
+      // for them all while it is not a large one. A crowded map asks for more
+      // than one texture holds, or for a large one, and gets a sheet for those.
+      // A sheet begun like that stays so until another takes its place.
       const around = planetGpuMapStage(frame);
       const near = wanted.filter(item => item.center && planetGpuMapOnStage(around, item.center));
+      if (plan.size === slot && plan.atlas <= 2048) return {wanted:near, plan, stage:around};
       const nearPlan = fit(looks(near));
       if (nearPlan && (nearPlan.size - plan.size || plan.atlas - nearPlan.atlas) > 0) return {wanted:near, plan:nearPlan, stage:around};
     }
@@ -16637,15 +16687,26 @@ function planetGpuMapMarks(gl, map, frame) {
   if (ahead?.about === about && signature !== marks?.signature && planetGpuMapSettling(map)) ({signature, scale, asked:slot} = ahead);
   let {wanted, plan, stage} = lay();
   if (!plan) return "too many marks for one atlas";
-  // Another size or another detail: a sheet of its own, a few rows a frame,
-  // while the marks there are still serve (none yet, if none were shown).
-  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : map.ahead || planetGpuMapSettling(map)) {
+  // Another size, another detail or more looks than there is room for: a sheet of
+  // its own, a few rows a frame, while the marks there are still serve (none yet,
+  // if none were shown).
+  const same = () => marks?.signature === signature && marks.asked === slot;
+  const small = () => marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity;
+  const moving = planetGpuMapSettling(map);
+  let waits = false;
+  if (marks ? marks.about === about && (!same() || small()) : map.ahead || moving) {
     if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
-    else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
+    else {
+      ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay());
+      waits = small();
+    }
   } else planetGpuMapDropMarksAhead(gl, map);
-  if (!marks || marks.signature !== signature || marks.asked !== slot ||
-      marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity) {
+  if (waits || moving && same() && !small()) {
+    const now = planetGpuMapMarkFits(marks, wanted, moving ? PLANET_GPU_MAP_MARKS_MOVING : Infinity);
+    waits = now.length < wanted.length; wanted = now;
+    if (waits) gpuNeedsSettledPaint = true;
+  } else if (!same() || small()) {
     marks = map.marks_ = {signature, scale, about, asked:slot, slot:plan.size, atlas:plan.atlas,
                           capacity:plan.capacity,
                           context:map.markContext, slotOf:new Map(), keyOf:new Map(),
@@ -16690,7 +16751,7 @@ function planetGpuMapMarks(gl, map, frame) {
     gl.generateMipmap(gl.TEXTURE_2D);
     marks.fresh = false;
   }
-  marks.state = state;
+  marks.state = waits ? null : state;
   marks.visible = frame.visible;
   PLANET_GPU_MAP_STATS.markPaints += painted;
   const spent = performance.now() - started;
@@ -16808,8 +16869,9 @@ function planetGpuMapDeclines(camera) {
 }
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
+// Yields go over the tiles that show some by themselves (`tileYieldSheet`).
 function planetGpuMapOverlayWalksCells() {
-  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
+  return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -16983,40 +17045,66 @@ function planetGpuMapProbe(gpu, centerPx) {
   });
 }
 
+// A cell of such a frame: what planetCells gives for one, but its corners are
+// worked out when something asks for them. Yields over the whole map want the
+// middle and the inradius of 1,700 cells, and the corners of a handful.
+class PlanetNearCell {
+  constructor(tile, cell, center, view) {
+    this.tile = tile; this.cell = cell; this.center = center; this.view = view;
+    this.corners = null; this.inradius = undefined;
+  }
+  get points() {
+    const {camera, scale, centerX, centerY, radius} = this.view;
+    return this.corners ||= planetCellCornerPoints(this.cell, camera, scale, centerX, centerY, radius);
+  }
+  // As `planetCellInradius` asks for it.
+  _calc() {
+    const {camera, scale, centerX, centerY, radius} = this.view;
+    return planetCellInradiusFromCache(this.cell, this.center, camera, scale, centerX, centerY, radius);
+  }
+}
+// Places a globe's cells for one frame. `place(cell)` is where its middle is, null
+// off the stage (unless `anywhere`), undefined where it has turned away.
+function planetNearPlacer(camera, scale, centerX, centerY) {
+  const basis = planetViewBasis(camera), radius = camera.radius * scale;
+  const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
+  const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
+  return (cell, anywhere = false) => {
+    const at = cell.center, x = at[0], y = at[1], z = at[2];
+    const toward = x * ox + y * oy + z * oz;
+    if (toward <= -.03) return undefined;
+    const sx = centerX + (x * rx + y * ry + z * rz) * radius;
+    const sy = centerY - (x * ux + y * uy + z * uz) * radius;
+    if (!anywhere) {
+      const groundY = planetGroundScreenY(sy, centerY);
+      if (sx < -slack || sx > MAPW + slack || groundY < -slack || groundY > MAPH + slack) return null;
+    }
+    return {x:sx, y:sy, z:toward};
+  };
+}
 // The cells of a frame whose ink the Canvas draws itself: those on the stage,
 // and every cell of a natural wonder, which is placed by all of them whether
-// they are on the stage or not.
+// they are on the stage or not. The nearest is last.
+let planetNearDepths = new Float64Array(0);
 function planetGpuMapNearCells(map, camera, scale, centerX, centerY) {
   if (camera.chart) return planetCells(camera, scale, centerX, centerY);
-  // planetCells projects every corner of every cell facing the viewer before
-  // it can ask whether the cell is on the stage. Zoomed in, nearly none are:
-  // place each centre first, which is three products, and project the rest of
-  // a cell only when its centre lands within a cell and a half of the frame.
-  const basis = planetViewBasis(camera);
-  const radius = camera.radius * scale;
-  const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
-  const reach = slack * 1.5;
-  const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
-  const cells = [];
+  const place = planetNearPlacer(camera, scale, centerX, centerY);
+  const found = [], view = {camera, scale, centerX, centerY, radius:camera.radius * scale};
   const wonders = planetGpuMapWonderKeys(map);
   for (let index = 0; index < map.cells.length; index++) {
-    const [x, y, z] = map.cells[index].center;
-    if (x * ox + y * oy + z * oz <= -.03) continue;
-    const tileKey = map.cellKeys[index];
-    const wonder = wonders.has(tileKey);
-    if (!wonder) {
-      const sx = centerX + (x * rx + y * ry + z * rz) * radius;
-      if (sx < -reach || sx > MAPW + reach) continue;
-      const sy = centerY - (x * ux + y * uy + z * uz) * radius;
-      if (sy < -reach || sy > MAPH + reach) continue;
-    }
-    const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, -.03,
-                                          wonder ? null : slack);
-    if (entry) cells.push(entry);
+    const cell = map.cells[index];
+    let center = place(cell);
+    if (center === null && wonders.has(map.cellKeys[index])) center = place(cell, true);
+    const tile = center && TMAP.get(map.cellKeys[index]);
+    if (tile) found.push(new PlanetNearCell(tile, cell, center, view));
   }
-  cells.sort((a, b) => a.center.z - b.center.z);
-  return cells;
+  // Sorted as numbers, each a depth with its place in `found` below it: a third of
+  // what it takes to ask a function which of two cells is nearer.
+  if (planetNearDepths.length < found.length) planetNearDepths = new Float64Array(found.length * 2);
+  const depths = planetNearDepths.subarray(0, found.length), places = 2 ** 20;
+  for (let i = 0; i < found.length; i++) depths[i] = Math.round((found[i].center.z + 1) * 2 ** 31) * places + i;
+  depths.sort();
+  return Array.from(depths, depth => found[depth % places]);
 }
 
 // The cells the 2D ink above the GPU ground iterates over: natural wonders
@@ -17060,10 +17148,22 @@ function planetGpuMapOverlayKeys(map, radius, visible, spectator) {
   return keys;
 }
 
+// The tiles behind those names, looked up once for as long as the names hold.
+function planetGpuMapOverlayStanding(map, keys) {
+  const held = map.overlayStanding;
+  if (held?.keys === keys) return held.standing;
+  const wonders = planetGpuMapWonderKeys(map), standing = [];
+  for (const tileKey of keys) {
+    const tile = TMAP.get(tileKey), cell = PLANET.cells.get(tileKey);
+    if (tile && cell) standing.push({tileKey, tile, cell, wonder:wonders.has(tileKey)});
+  }
+  map.overlayStanding = {keys, standing};
+  return standing;
+}
+
 function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator) {
-  const base = planetGpuMapOverlayKeys(PLANET_GPU.map, radius, visible, spectator);
-  let keys = base;
-  const addKey = k => { if (base.has(k)) return; if (keys === base) keys = new Set(base); keys.add(k); };
+  const map = PLANET_GPU.map, base = planetGpuMapOverlayKeys(map, radius, visible, spectator);
+  const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
     for (const pos of sel.reachable || []) addKey(key(pos));
@@ -17072,11 +17172,29 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   }
   for (const b of anim.blasts) { if (Array.isArray(b.pos)) addKey(key(b.pos)); if (Array.isArray(b.from)) addKey(key(b.from)); }
   for (const k of mapSearchMatches()) addKey(k);
-  const out = [], behind = planetEdge(camera, scale, centerX, centerY);
-  for (const tileKey of keys) {
-    const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
-    if (entry) out.push(entry);
+  const out = [];
+  if (camera.chart) {
+    const behind = planetEdge(camera, scale, centerX, centerY);
+    for (const tileKey of asked.size ? new Set([...base, ...asked]) : base) {
+      const tile = TMAP.get(tileKey);
+      const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
+      if (entry) out.push(entry);
+    }
+  } else {
+    const place = planetNearPlacer(camera, scale, centerX, centerY);
+    const view = {camera, scale, centerX, centerY, radius:camera.radius * scale};
+    const add = (tile, cell, anywhere) => {
+      const center = place(cell, anywhere);
+      if (center) out.push(new PlanetNearCell(tile, cell, center, view));
+    };
+    // The line round what is in sight is wanted on the stage. A wonder is placed by
+    // all of its cells, and a missile's start or a match may be asked for off it.
+    for (const {tileKey, tile, cell, wonder} of planetGpuMapOverlayStanding(map, base))
+      if (!asked.has(tileKey)) add(tile, cell, wonder);
+    for (const tileKey of asked) {
+      const tile = TMAP.get(tileKey), cell = PLANET.cells.get(tileKey);
+      if (tile && cell) add(tile, cell, true);
+    }
   }
   out.sort((a, b) => a.center.z - b.center.z);
   return out;
@@ -17641,17 +17759,18 @@ function planetHitCells() {
 }
 function planetCellInradius(cell) {
   if (cell.inradius !== undefined) return cell.inradius;
-  if (!cell.points && typeof cell._calc === "function") return cell.inradius = cell._calc();
+  if (typeof cell._calc === "function") return cell.inradius = cell._calc();
   const {points, center} = cell;
-  let inradius = Infinity;
+  let least = Infinity;   // squared: one root a cell, as `planetCellInradiusFromCache`
   for (let index = 0; index < points.length; index++) {
     const a = points[index], b = points[(index + 1) % points.length];
     const ex = b.x - a.x, ey = b.y - a.y;
-    const length = Math.hypot(ex, ey);
-    if (length < 1e-6) continue;
-    inradius = Math.min(inradius,
-      Math.abs((a.x - center.x) * ey - (a.y - center.y) * ex) / length);
+    const length = ex * ex + ey * ey;
+    if (length < 1e-12) continue;
+    const across = (a.x - center.x) * ey - (a.y - center.y) * ex;
+    least = Math.min(least, across * across / length);
   }
+  const inradius = Math.sqrt(least);
   return cell.inradius = Number.isFinite(inradius) ? inradius : 0;
 }
 
@@ -17866,9 +17985,9 @@ function drawPlanetFrontiers(cells, baked = false) {
 function drawPlanetNaturalWonderPerimeters(cells) {
   const byWeight = new Map();
   for (const entry of cells) {
-    const {tile, cell, points} = entry;
+    const {tile, cell} = entry;
     if (!cell || !isNaturalWonder(tile.feature)) continue;
-    const inradius = planetCellInradius(entry);
+    const points = entry.points, inradius = planetCellInradius(entry);
     const weight = Math.max(.35, Math.min(1.25,
       Math.round(4 * inradius / PLANET_LANE_TILE) / 4));
     let segments = byWeight.get(weight);
@@ -17900,32 +18019,51 @@ function drawPlanetNaturalWonderPerimeters(cells) {
   cx.restore();
 }
 
+// The sides of a cell along which the line round what is in sight runs, or null.
+// The line is drawn on every frame and moves when what is in sight does, which
+// comes as a new set: until then each cell's answer holds.
+const PLANET_SIGHT = {visible:null, size:0, sides:new Map()};
+function planetSightSides(tile, cell, visible) {
+  const held = PLANET_SIGHT;
+  if (held.visible !== visible || held.size !== visible.size) {
+    held.visible = visible; held.size = visible.size; held.sides = new Map();
+  }
+  let sides = held.sides.get(cell);
+  if (sides !== undefined) return sides;
+  sides = [];
+  if (visible.has(key(tile.pos))) cell.nbrs.forEach((across, side) => {
+    if (!across || !visible.has(across)) sides.push(side);
+  });
+  if (!sides.length) sides = null;
+  held.sides.set(cell, sides);
+  return sides;
+}
 // Exact sight is a moving shape, distinct from both explored ground and the
 // tiles retained for the rest of this player turn. Trace only seams whose
 // near side is visible now. Iterating every boundary seam naturally preserves
 // remote islands of sight from scouts, suzerain cities, and shared vision.
 function drawPlanetVisibilityPerimeter(cells, visible) {
   const segments = [];
-  for (const {tile, cell, points} of cells) {
-    if (!cell || !visible.has(key(tile.pos))) continue;
-    for (let side = 0; side < points.length; side++) {
-      const across = cell.nbrs[side];
-      if (across && visible.has(across)) continue;
+  for (const entry of cells) {
+    const sides = entry.cell && planetSightSides(entry.tile, entry.cell, visible);
+    if (!sides) continue;
+    const points = entry.points;
+    for (const side of sides) {
       const a = points[side], b = points[(side + 1) % points.length];
       segments.push([a.x, a.y, b.x, b.y]);
     }
   }
   if (!segments.length) return;
+  const lanes = [["#050a0f", 3.0, .68], ["#d5f4ff", 1.15, .94]];
+  if (typeof planetGpuOverlayQueueEdges === "function" &&
+      planetGpuOverlayQueueEdges(new Map([[1, segments]]), lanes)) return;
   cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [width, color] of [
-    [3.0, "rgba(5,10,15,.68)"],
-    [1.15, "rgba(213,244,255,.94)"],
-  ]) {
+  for (const [color, width, alpha] of lanes) {
     cx.beginPath();
     for (const [ax, ay, bx, by] of segments) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
     }
-    cx.strokeStyle = color; cx.lineWidth = width; cx.stroke();
+    cx.strokeStyle = color; cx.globalAlpha = alpha; cx.lineWidth = width; cx.stroke();
   }
   cx.restore();
 }
@@ -22983,8 +23121,9 @@ function planetStrategicWeight(entry) {
   return Math.max(.125, Math.round(planetStrategicScale(entry) * 8) / 8);
 }
 
+const TILE_OUT_OF_SIGHT = .52;
 function planetStrategicAlpha(entry, visible, spectator) {
-  return spectator || visible.has(key(entry.tile.pos)) ? 1 : .52;
+  return spectator || visible.has(key(entry.tile.pos)) ? 1 : TILE_OUT_OF_SIGHT;
 }
 
 // A strategic glyph belongs to its ground even at the limb. Clipping it to the
@@ -23334,11 +23473,12 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
 
 function buildPlanetNaturalWonderPlacements(cells) {
   const placements = new Map();
-  const byPosition = new Map(cells.map(entry => [key(entry.tile.pos), entry]));
+  const wonders = cells.filter(entry => isNaturalWonder(entry.tile.feature));
+  const byPosition = new Map(wonders.map(entry => [key(entry.tile.pos), entry]));
   const visited = new Set();
-  for (const entry of cells) {
+  for (const entry of wonders) {
     const entryKey = key(entry.tile.pos);
-    if (!isNaturalWonder(entry.tile.feature) || visited.has(entryKey)) continue;
+    if (visited.has(entryKey)) continue;
     const entries = [], stack = [entry];
     visited.add(entryKey);
     while (stack.length) {
@@ -25111,6 +25251,7 @@ function drawPlanetClaims(cellByKey, onSheet, now) {
     cx.globalAlpha = (1 - e) * (claim.big ? 0.42 : 0.28);
     cx.fillStyle = color;
     planetPath(cx, cell.points); cx.fill();
+    if (typeof planetGpuOverlayInkedTile === "function") planetGpuOverlayInkedTile(cell.points);
     cx.globalAlpha = (1 - e) * (claim.big ? 1 : 0.8);
     cx.strokeStyle = color; cx.lineWidth = claim.big ? 3.4 : 2.2;
     cx.stroke();
@@ -25322,14 +25463,15 @@ function drawPlanetMap() {
     !mapSearchMatches().size && !unitIntelLayers().length;
   // The GPU globe has already drawn every cell's ground; the ink above it
   // iterates only the cells that carry some, and finds the rest by key.
+  const few = earthInFrame && gpuInk && !planetGpuMapOverlayWalksCells();
   const cells = !earthInFrame ? []
-    : gpuInk && !planetGpuMapOverlayWalksCells()
+    : few
       ? planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator)
     : gpuMap ? planetGpuMapNearCells(PLANET_GPU.map, camera, scale, centerX, centerY)
     : planetCells(camera, scale, centerX, centerY, undefined,
                   inkOnly ? planetInkTiles() : state.map.tiles,
                   planetIsHuge() && !gpuSurface);
-  PLANET_HIT_FRAME = {cells, camera, scale, centerX, centerY, inkOnly};
+  PLANET_HIT_FRAME = {cells, few, camera, scale, centerX, centerY, inkOnly};
   // Over the GPU globe these are not every cell either, and a pointer is
   // answered without building them at all (`planetHitCellAt`).
   if (gpuMap) { PLANET_HIT_FRAME.inkOnly = true; PLANET_HIT_FRAME.onDemand = true; }
@@ -25355,7 +25497,7 @@ function drawPlanetMap() {
   // yields therefore use the same authored vocabulary as the flat board.
   const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;
   const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
-    planetGpuOverlayBegin(PLANET_GPU, spectator);
+    planetGpuOverlayBegin(PLANET_GPU);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     if (gpuInk) drawPlanetNaturalWonders(cells, turnVisible, spectator);
     else drawPlanetStrategicTerrain(cells, turnVisible, spectator);
@@ -25368,8 +25510,12 @@ function drawPlanetMap() {
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
   }
+  // What stands on one of these goes over it, so on this canvas too; the unit's
+  // own tile is inside the line round them (`drawPlanetReachOverlay`).
+  const selectedAt = gpuOverlay && highlighted.size && sel.pos ? key(sel.pos) : null;
   if (highlighted.size) for (const cell of cells) {
-    const color = highlighted.get(key(cell.tile.pos));
+    const tileKey = key(cell.tile.pos), color = highlighted.get(tileKey);
+    if (gpuOverlay && (color || tileKey === selectedAt)) planetGpuOverlayInkedTile(cell.points);
     if (!color) continue;
     planetPath(cx, cell.points);
     if (color === "#74d7ff") {
@@ -25421,6 +25567,7 @@ function drawPlanetMap() {
         (inkOnly || gpuMap) && !camera.solid && typeof planetCellInradiusFromCache === "function"
           ? (cell, center) => planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) : null)
     : new Map();
+  const marked = gpuOverlay ? planetGpuOverlayState.ink.length : 0;
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
@@ -25442,6 +25589,8 @@ function drawPlanetMap() {
     const bannerColor = cityBannerColor(city.owner);
     const cityOutline = cityState ? "#10151d" : pcol2(city.owner);
     const isCapital = Boolean(city.is_capital);
+    const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
+    if (onMark) planetGpuOverlayPause(true);
     if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
@@ -25451,6 +25600,10 @@ function drawPlanetMap() {
         cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
         cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();
       }
+    }
+    if (onMark) {
+      planetGpuOverlayPause(false);
+      planetGpuOverlayInked(cell.center.x - r - 4, cell.center.y - r - 4, r * 2 + 8, r * 2 + 8);
     }
     // Up close there is room for the whole plate, sat above the hex so the unit
     // garrisoned in the city cannot cover it. Further out a name is all that
@@ -28827,12 +28980,10 @@ function drawPlayerHud() {
     if (phonePanelsAway()) return;
   }
   const hud = document.getElementById("playerhud");
-  const victoryHud = document.getElementById("victoryhud");
   const fitted = Boolean(mapPaintHold?.fits);
-  const trackFocus = !fitted && !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
-    !(planetMap() && pangaeaOverviewAutoFrame);
+  const trackFocus = !fitted && mapFocusIsKept();
   const priorBounds = trackFocus ? mapFocusBounds() : null;
-  const priorFocus = priorBounds ? screenToWorld((priorBounds.left + priorBounds.right) / 2, (priorBounds.top + priorBounds.bottom) / 2) : null;
+  const priorFocus = mapFocusWorldIn(priorBounds);
   // State updates are frequent in spectator mode. Preserve the standings' exact
   // reading position so the next simulation frame cannot snap them back.
   const mapArea = document.getElementById("maparea");
@@ -28843,14 +28994,7 @@ function drawPlayerHud() {
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   syncPlayerHudShedColumns();
-  const overview = playerHudOverview();
-  if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
-    victoryHudHtml = overview;
-    patchHudMarkup(victoryHud, overview);
-  }
-  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
-  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
-  syncVictoryLeaderCapacity(victoryHud);
+  if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
   const highlightActing = highlightActingPlayerInHud();
   // The omniscient standings describe the world, not whichever seat happens
@@ -29242,6 +29386,20 @@ function drawPlayerHud() {
   // destroyed moves the map area's top edge as surely as dragging it does.
   if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+}
+
+// The victory tracker, which a turn in three pictures draws ahead of the
+// standings (`paintTurnSides`).
+function drawVictoryTracker() {
+  const victoryHud = document.getElementById("victoryhud");
+  const overview = playerHudOverview();
+  if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
+    victoryHudHtml = overview;
+    patchHudMarkup(victoryHud, overview);
+  }
+  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
+  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
+  syncVictoryLeaderCapacity(victoryHud);
 }
 
 // A table longer than any stock world builds only the seats near what is
@@ -31924,9 +32082,7 @@ async function resumeCityQueues() {
         (offered.length === 1 ? offered[0] : null);
       if (!order) continue;
       try {
-        render(await fetchJSON("/action", {method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({action: order})}));
+        render(await orderAnswer("/action", {action: order}));
       } catch (error) { held.unshift(next); }
       break;
     }
@@ -32402,6 +32558,8 @@ function drawUbar() {
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")
       h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
+    if (a.type === "clear_contamination")
+      h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid @ ${a.target.join(",")}</button>`;
     if (a.type === "air_rebase")
@@ -35274,303 +35432,7 @@ function districtLensHasBonus(yields) {
 function districtLensLabel(yields, includeZero = false) {
   return yieldStr(yields, true) || (includeZero ? "+0" : "");
 }
-function districtLensNaturalWonder(feature) {
-  return Boolean(ruleSpec("features", feature)?.natural_wonder);
-}
-function districtLensNeighbors(tile) {
-  if (!tile || !state) return [];
-  if (planetMap()) {
-    const cell = PLANET?.cells?.get(key(tile.pos));
-    return cell ? cell.nbrs.map(neighbor => TMAP.get(neighbor)).filter(Boolean) : [];
-  }
-  return DIRS.map(direction =>
-    TMAP.get(key(worldCanonPos([tile.pos[0] + direction[0], tile.pos[1] + direction[1]]))))
-    .filter(Boolean);
-}
-function districtLensNeighborIndex(tile, position) {
-  if (!tile || !position) return -1;
-  const wanted = key(position);
-  if (planetMap()) return PLANET?.cells?.get(key(tile.pos))?.nbrs?.indexOf(wanted) ?? -1;
-  return DIRS.findIndex(direction =>
-    key(worldCanonPos([tile.pos[0] + direction[0], tile.pos[1] + direction[1]])) === wanted);
-}
-function districtLensWorldDistance(a, b) {
-  if (!a || !b || !state) return Infinity;
-  if (planetMap()) {
-    const from = PLANET?.cells?.get(key(a));
-    const target = key(b);
-    if (from) {
-      const seen = new Set([key(a)]), queue = [{at:key(a), distance:0}];
-      while (queue.length) {
-        const next = queue.shift();
-        if (next.at === target) return next.distance;
-        if (next.distance >= 3) continue;
-        for (const neighbor of PLANET.cells.get(next.at)?.nbrs || []) {
-          if (seen.has(neighbor)) continue;
-          seen.add(neighbor); queue.push({at:neighbor, distance:next.distance + 1});
-        }
-      }
-      return Infinity;
-    }
-  }
-  const columns = worldWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
-  const bColumn = offsetColumn(b);
-  return Math.min(...columns.map(column =>
-    hexDist(a, [bColumn + column - Math.floor(b[1] / 2), b[1]])));
-}
-// The one observed seat's technologies. Above the world there is no observed
-// seat — `state.me` follows the acting major there, so the omniscient lens
-// reads null and skips tech gates entirely rather than flickering through a
-// different empire's laboratory every simulated turn.
-function districtLensKnownTechs() {
-  return districtLensOmniscient() ? null : new Set(state?.me?.techs || []);
-}
-function districtLensPlacementIsVisible(tile, spec, neighbors, cityCenters, city, owner) {
-  if (!tile || !spec || tile.flooded || tile.submerged || tile.district || tile.planned_district ||
-      tile.wonder || cityCenters.has(key(tile.pos)) || tile.improvement === "national_park" ||
-      tile.terrain === "mountain" || tileImpassable(tile) || districtLensNaturalWonder(tile.feature))
-    return false;
-  const knownTechs = districtLensKnownTechs();
-  const civ = state?.players?.[owner]?.civ;
-  const vietnamSpecialty = civ === "Vietnam" && spec.specialty !== false && !spec.water;
-  const removalTech = {forest:"mining", jungle:"bronze_working", marsh:"irrigation"}[tile.feature];
-  if (vietnamSpecialty && !["forest", "jungle", "marsh"].includes(tile.feature)) return false;
-  if (!vietnamSpecialty && removalTech && knownTechs && !knownTechs.has(removalTech)) return false;
-  const resource = ruleSpec("resources", tile.resource);
-  if (resource && !["bonus", "artifact"].includes(resource.class)) return false;
-  const resourceImprovement = ruleSpec("improvements", resource?.improvement);
-  if (resourceImprovement?.tech && knownTechs && !knownTechs.has(resourceImprovement.tech)) return false;
-
-  const water = isWater(tile);
-  const placement = spec.placement || (spec.water ? "water" : "land");
-  const adjacentCity = neighbors.some(neighbor => cityCenters.has(key(neighbor.pos)));
-  const adjacentOwnCity = !!city && neighbors.some(neighbor => key(neighbor.pos) === key(city.pos));
-  const adjacentLand = neighbors.some(neighbor => !isWater(neighbor));
-  let valid;
-  switch (placement) {
-    case "coast":
-    case "water_park":
-      valid = water && ["coast", "lake"].includes(tile.terrain) &&
-        tile.feature !== "reef" && adjacentLand;
-      break;
-    case "flat_land": valid = !water && !tile.hills; break;
-    case "hills": valid = !water && !!tile.hills; break;
-    case "hills_adjacent_city": valid = !water && !!tile.hills && adjacentOwnCity; break;
-    case "not_adjacent_city": valid = !water && !adjacentCity; break;
-    case "forest": valid = !water && ["forest", "jungle"].includes(tile.feature); break;
-    case "vietnam_feature": valid = !water && ["forest", "jungle", "marsh"].includes(tile.feature); break;
-    case "aqueduct": {
-      const cityEdge = districtLensNeighborIndex(tile, city?.pos);
-      const riverSource = (tile.river_edges || []).some((present, edge) => present && edge !== cityEdge);
-      const waterSource = riverSource || neighbors.some(neighbor =>
-        neighbor.terrain === "mountain" || neighbor.feature === "oasis" || neighbor.terrain === "lake");
-      valid = !water && adjacentOwnCity && waterSource;
-      break;
-    }
-    case "dam":
-      valid = !water && ["floodplains", "grassland_floodplains", "plains_floodplains"]
-        .includes(tile.feature) && !!tile.river;
-      break;
-    case "canal": {
-      const connections = neighbors
-        .filter(neighbor => (city && key(neighbor.pos) === key(city.pos)) || isWater(neighbor))
-        .map(neighbor => districtLensNeighborIndex(tile, neighbor.pos))
-        .filter(index => index >= 0);
-      valid = !water && !tile.hills && connections.some(left => connections.some(right => {
-        const difference = Math.abs(left - right);
-        return Math.min(difference, 6 - difference) >= 2;
-      }));
-      break;
-    }
-    case "land":
-    case "": valid = !water && !spec.water; break;
-    default: valid = water === !!spec.water;
-  }
-  return valid && !(civ === "Gaul" && spec.specialty !== false && adjacentOwnCity);
-}
-function districtLensSourceCount(source, tile, neighbors, district, cityCenters, owner, includePlans = false) {
-  switch (source) {
-    case "self": return 1;
-    case "river": return tile.river ? 1 : 0;
-    case "mountain": return neighbors.filter(neighbor => neighbor.terrain === "mountain").length;
-    case "forest":
-    case "woods": return neighbors.filter(neighbor => neighbor.feature === "forest").length;
-    case "rainforest":
-    case "jungle": return neighbors.filter(neighbor => neighbor.feature === "jungle").length;
-    case "natural_wonder": return neighbors.filter(neighbor =>
-      districtLensNaturalWonder(neighbor.feature)).length;
-    case "reef": return neighbors.filter(neighbor =>
-      ["reef", "great_barrier_reef"].includes(neighbor.feature)).length;
-    case "great_barrier_reef": return neighbors.filter(neighbor =>
-      neighbor.feature === "great_barrier_reef").length;
-    case "geothermal_fissure": return neighbors.filter(neighbor =>
-      neighbor.feature === "geothermal_fissure").length;
-    case "pamukkale": return neighbors.filter(neighbor => neighbor.feature === "pamukkale").length;
-    case "district": {
-      const gaul = state?.players?.[owner]?.civ === "Gaul" &&
-        RULES?.districts?.[district]?.specialty !== false;
-      return gaul ? 0 : neighbors.filter(neighbor =>
-        !!neighbor.district || cityCenters.has(key(neighbor.pos)) ||
-        (includePlans && !!neighbor.planned_district)).length;
-    }
-    case "city_center": return neighbors.filter(neighbor => cityCenters.has(key(neighbor.pos))).length;
-    case "wonder": return neighbors.filter(neighbor => !!neighbor.wonder).length;
-    case "coast_resource":
-    case "sea_resource": return neighbors.filter(neighbor => isWater(neighbor) && !!neighbor.resource).length;
-    case "strategic_resource": return neighbors.filter(neighbor =>
-      ruleSpec("resources", neighbor.resource)?.class === "strategic").length;
-    case "luxury_resource": return neighbors.filter(neighbor =>
-      ruleSpec("resources", neighbor.resource)?.class === "luxury").length;
-    case "resource": return neighbors.filter(neighbor => !!neighbor.resource).length;
-    case "mine":
-    case "quarry":
-    case "lumber_mill":
-    case "plantation":
-    case "farm": return neighbors.filter(neighbor => neighbor.improvement === source).length;
-    default:
-      return RULES?.districts?.[source]
-        ? neighbors.filter(neighbor =>
-          (neighbor.district && districtLensIsFamily(neighbor.district, source)) ||
-          (includePlans && neighbor.planned_district?.district &&
-            districtLensIsFamily(neighbor.planned_district.district, source))).length
-        : 0;
-  }
-}
-function districtLensPolicyPercent(district, owner) {
-  // Policies are private. The focused player's cards are the one set the
-  // observation legitimately carries, so only use them for that player's
-  // prospective and existing districts; foreign sites stay at their visible
-  // map-derived amount. The omniscient view has no focused player — `me`
-  // follows the acting major — so every empire stays at the map-derived
-  // figure there rather than one empire's total flickering by turn.
-  if (districtLensOmniscient() || owner !== districtLensViewer()) return 0;
-  const family = districtLensFamily(district);
-  const effect = `${family}_adjacency_pct`;
-  let percent = 0;
-  for (const policy of state?.me?.policies || [])
-    percent += Number(RULES?.policies?.[policy]?.effects?.[effect]) || 0;
-  return percent;
-}
-function districtLensYields(district, tile, neighbors, cityCenters, owner, includePlans = false) {
-  const spec = RULES?.districts?.[district];
-  const yields = districtLensBlankYields();
-  if (!spec) return yields;
-  for (const [source, bonus] of Object.entries(spec.adjacency || {})) {
-    const count = districtLensSourceCount(
-      source, tile, neighbors, district, cityCenters, owner, includePlans);
-    for (const kind of DISTRICT_LENS_YIELDS)
-      yields[kind] += Math.trunc(count * (Number(bonus?.[kind]) || 0));
-  }
-  if (state?.players?.[owner]?.civ === "Gaul" && spec.specialty !== false) {
-    const kind = {
-      campus:"science", holy_site:"faith", commercial_hub:"gold", harbor:"gold",
-      theater_square:"culture", industrial_zone:"production",
-    }[districtLensFamily(district)];
-    if (kind) yields[kind] += Math.trunc(
-      neighbors.filter(neighbor => neighbor.improvement === "mine").length * .5);
-  }
-  const percent = districtLensPolicyPercent(district, owner);
-  if (percent) for (const kind of DISTRICT_LENS_YIELDS)
-    yields[kind] += yields[kind] * percent / 100;
-  return yields;
-}
-function districtLensCityVisibleDistricts(city, visible) {
-  return (state?.map?.tiles || []).filter(tile =>
-    visible.has(key(tile.pos)) && tile.owner_city === city.id &&
-    (tile.district || tile.planned_district?.district));
-}
-function districtLensCityCanBuild(district, city, visible) {
-  const spec = RULES?.districts?.[district];
-  if (!spec || !city) return false;
-  const tiles = districtLensCityVisibleDistricts(city, visible);
-  const familyCount = family => tiles.filter(tile =>
-    districtLensIsFamily(tile.district || tile.planned_district?.district, family)).length;
-  const ownTiles = (state?.map?.tiles || []).filter(tile =>
-    visible.has(key(tile.pos)) && tile.owner === city.owner &&
-    (tile.district || tile.planned_district?.district));
-  const perCity = spec.max_per_city === null ? Infinity
-    : (Number.isFinite(spec.max_per_city) ? spec.max_per_city : 1);
-  if (familyCount(district) >= perCity) return false;
-  if (Number.isFinite(spec.max_per_empire) && ownTiles.filter(tile =>
-    districtLensIsFamily(tile.district || tile.planned_district?.district, district)).length >= spec.max_per_empire)
-    return false;
-  if ((spec.excludes || []).some(excluded => familyCount(excluded) > 0)) return false;
-  if (spec.specialty !== false) {
-    const capacity = 1 + Math.floor((Math.max(1, Number(city.pop) || 1) - 1) / 3);
-    if (tiles.filter(tile => RULES?.districts?.[tile.district || tile.planned_district?.district]?.specialty !== false)
-      .length >= capacity) return false;
-  }
-  return true;
-}
-function districtLensData() {
-  const district = districtLensDistrict();
-  if (!district || !state || !RULES?.districts?.[district])
-    return {values:new Map(), high:1};
-  const planet = planetMap() ? PLANET : null;
-  if (districtLensCache.state === state && districtLensCache.rules === RULES &&
-      districtLensCache.district === district && districtLensCache.planet === planet)
-    return districtLensCache.data;
-
-  const omniscient = districtLensOmniscient();
-  const visible = state._sightFromTiles || Array.isArray(state.visible) ? tileSight().visible : new Set();
-  const cityCenters = new Set((state.cities || [])
-    .filter(city => Array.isArray(city.pos) && visible.has(key(city.pos)))
-    .map(city => key(city.pos)));
-  const viewer = districtLensViewer();
-  // Whose prospective sites this lens forecasts: the observed seat's cities,
-  // or every empire's at once above the world — the omniscient spectator is
-  // entitled to all information, and tying candidates to the acting player
-  // made the lens flash a different empire's plots every simulated turn.
-  const planCities = new Map((state.cities || [])
-    .filter(city => (omniscient
-      ? city.owner !== null && city.owner !== undefined
-      : city.owner === viewer) && Array.isArray(city.pos) && visible.has(key(city.pos)))
-    .map(city => [city.id, city]));
-  const cityBuildable = new Map();
-  const values = new Map();
-  let high = 0;
-  for (const tile of state.map.tiles || []) {
-    const tileKey = key(tile.pos);
-    // Remembered tiles are deliberately excluded, including from the neighbor
-    // sets below. A value can therefore change when a different civilization
-    // looks at the same ground, but it can never disclose fogged information.
-    if (!visible.has(tileKey)) continue;
-    const owner = tile.owner;
-    const neighbors = districtLensNeighbors(tile).filter(neighbor => visible.has(key(neighbor.pos)));
-    if (tile.district) {
-      // Any member of the selected family lights up — a rival's seowon under
-      // the campus lens — and is priced by its own rules, not the lens's.
-      if (!districtLensIsFamily(tile.district, district)) continue;
-      const yields = districtLensYields(tile.district, tile, neighbors, cityCenters, owner);
-      // Existing districts in another empire are the one exception to the
-      // no-foreign-planning rule for a seated viewer: show only when visible
-      // surroundings give it a bonus. The omniscient spectator instead sees
-      // every standing member of the family, +0 included.
-      if (!omniscient && !districtLensHasBonus(yields)) continue;
-      values.set(tileKey, {kind:"existing", yields});
-      high = Math.max(high, Math.abs(districtLensTotal(yields)));
-      continue;
-    }
-    const city = planCities.get(tile.owner_city);
-    if (!city || owner !== city.owner || districtLensWorldDistance(tile.pos, city.pos) > 3) continue;
-    // Each empire plans with the district its civilization actually builds:
-    // the campus family lens prices a seowon on Korean ground.
-    const variant = omniscient
-      ? districtLensCivVariant(district, state.players?.[city.owner]?.civ)
-      : district;
-    if (!RULES.districts[variant]) continue;
-    if (!cityBuildable.has(city.id))
-      cityBuildable.set(city.id, districtLensCityCanBuild(variant, city, visible));
-    if (!cityBuildable.get(city.id) || !districtLensPlacementIsVisible(
-      tile, RULES.districts[variant], neighbors, cityCenters, city, city.owner)) continue;
-    const yields = districtLensYields(variant, tile, neighbors, cityCenters, city.owner, true);
-    values.set(tileKey, {kind:"candidate", yields});
-    high = Math.max(high, Math.abs(districtLensTotal(yields)));
-  }
-  const data = {values, high:Math.max(1, high)};
-  districtLensCache = {state, rules:RULES, district, planet, data};
-  return data;
-}
+// What each tile is worth to a district, `districtLensData`: app_setup.js.
 // Whether anything in this district's family ever pays adjacency. Aerodromes,
 // Encampments, Spaceports and friends legitimately have none — exactly as in
 // Civilization VI — so their lenses show legal sites and say so, rather than
@@ -36619,6 +36481,15 @@ function mapFocusPoint() {
   const bounds = mapFocusBounds();
   return {x:(bounds.left + bounds.right) / 2, y:(bounds.top + bounds.bottom) / 2};
 }
+// Whether the ground in the middle of the open map stays there while the panels
+// round it change size, and which ground that is.
+function mapFocusIsKept() {
+  return !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
+    !(planetMap() && pangaeaOverviewAutoFrame);
+}
+function mapFocusWorldIn(bounds) {
+  return bounds ? screenToWorld((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2) : null;
+}
 function reframeIfMapFocusBoundsChanged(before, world) {
   if (!before || !world) return;
   const after = mapFocusBounds();
@@ -36792,7 +36663,10 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
     cameraZoom = null; draw(); drawMini();
   }
 }
+// Whether the last step moved the camera only because the world turns by itself.
+let worldTurnsAlone = false;
 function advanceUserCameraMotion(now = performance.now()) {
+  worldTurnsAlone = false;
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
   const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));
   cameraMotionLast = now;
@@ -36898,7 +36772,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     // The world's own turn, under everything else here: it is what the camera
     // does when nobody is doing anything with it, and a throw still landing
     // rides on top of it rather than being replaced by it.
-    if (advanceWorldSpin(spinDt)) active = true;
+    if (advanceWorldSpin(spinDt)) active = worldTurnsAlone = true;
     // A globe glides as a turn about a fixed axis rather than as a drift in
     // columns and rows, so it coasts over a pole the same way the drag did.
     const spin = cameraInertia.spin, skyPan = cameraInertia.skyPan;
@@ -36909,7 +36783,7 @@ function advanceUserCameraMotion(now = performance.now()) {
       (skyPan ? Math.hypot(skyPan.vx, skyPan.vy) * planetEarthRadius() : 0) +
       (skyTurn ? Math.hypot(skyTurn.vlongitude, skyTurn.vlatitude) * 80 : 0);
     if (speed > .002) {
-      cameraHandAt = now;
+      cameraHandAt = now; worldTurnsAlone = false;
       const basis = spin && planetBasisNow();
       if (basis) applyPlanetBasis(planetSpin(basis, spin.axis, spin.rate * dt));
       if (skyPan) {
@@ -36948,7 +36822,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     }
     // Not inside the speed test above: a chart let go while it is stretched has
     // no throw left in it at all, and that is precisely when it must spring.
-    if (settleCameraBounce(dt)) active = true;
+    if (settleCameraBounce(dt)) { active = true; worldTurnsAlone = false; }
   }
   return active;
 }
@@ -38392,11 +38266,7 @@ async function resumeTravel(unitId) {
     // No step at all means no route — that one is a dead end, not a delay.
     if (!next || !Array.isArray(next.step)) { unitOrders.delete(unitId); return false; }
     const before = unit.pos;
-    render(await fetchJSON("/action", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: {type: "move_to", unit: unitId, to: next.step}}),
-    }));
+    render(await orderAnswer("/action", {action: {type: "move_to", unit: unitId, to: next.step}}));
     const after = state.units.find(candidate => candidate.id === unitId);
     if (!after) { unitOrders.delete(unitId); return false; }
     if (key(after.pos) === key(before)) break; // too little movement for that step
@@ -39517,18 +39387,14 @@ function retryableAutoplayFetch(error) {
 // machine compiling several CIVVIS branches without being stuck.
 async function autoplayBatch(turns, strategy) {
   const requestId = `${VIEWER_ID}-autoplay-${++autoplayRequestSequence}`;
-  const body = JSON.stringify({
+  const order = {
     turns, strategy, request_id: requestId,
     seed: (state || {}).seed,
     server_instance: (state || {}).server_instance,
-  });
+  };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const next = await fetchJSON("/autoplay", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body,
-      }, AUTOPLAY_BATCH_TIMEOUT_MS);
+      const next = await orderAnswer("/autoplay", order, AUTOPLAY_BATCH_TIMEOUT_MS);
       if (attempt) setAutoplayNote("");
       return next;
     } catch (error) {
@@ -39927,9 +39793,11 @@ function animTick(now) {
   recordPerformanceFrame(now);
   if (!state) return;
   if (cameraZoom || touchGesture || dragState?.controlled) cameraHandAt = now;
-  const userCameraMoving = advanceUserCameraMotion(now);
+  // A world that turns by itself moves the camera too, and is no hand on it: the
+  // corner chart follows that at its own slower rate (`paintMiniWithCamera`).
+  const viewMoving = advanceUserCameraMotion(now), userCameraMoving = viewMoving && !worldTurnsAlone;
   const followCameraMoving = advanceCameraFollow(now);
-  const cameraMoving = userCameraMoving || followCameraMoving;
+  const cameraMoving = viewMoving || followCameraMoving;
   // The camera has stopped, so the chart gets the frame it was still owed.
   if (!cameraMoving && miniBehindCamera) {
     if (!dragState?.controlled || now - dragState.lastT > HAND_ON_CAMERA_MS) {

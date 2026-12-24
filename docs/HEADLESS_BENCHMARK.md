@@ -147,9 +147,10 @@ A run is one line of `runs`:
 - Both have the `machine`, the `build`, what the header says was `played`,
   and the `conditions`.
 
-The Performance page shows each game's record among the runs: the latency run
-whose fastest game took the fewest seconds, and the throughput run with the
-most games a second (`performance_page.headless`). For the standard game's
+The Performance page shows each game's newest latency run of all twelve seeds,
+so that its bars are of one build and of today's, and each game's record among
+the every-core runs, the one with the most games a second
+(`performance_page.headless`). For the standard game's
 every-core figure it reads the games-per-minute ledger too, and the best full
 self-play benchmark hour of the same machine
 ([`docs/SELF_PLAY_HOUR.md`](SELF_PLAY_HOUR.md)). Its first two tiles are the
@@ -161,7 +162,49 @@ A new record is a new run. Nothing is edited.
 
 ## The record
 
-The first runs, 2026-12-10, on an M5 Max (MacBook Pro, 18 cores, 128 GB,
+**Fastest latency: 0.24 s.** One 2P Pangaea duel, a seat at a time, won by
+religion on turn 78 (2026-12-23).
+
+**Highest throughput** is on the
+[Performance page](https://civvis.ai/charts/civvis-performance/#perf-headless),
+which reads it off the self-play benchmark hour every six hours. The two
+smaller games have not been run on every core since 2026-12-10.
+
+### Latency again, 2026-12-23
+
+On an M4 Max (MacBook Pro, 16 cores, 128 GB, mains power), build
+`6171766223`, main of that day, run once and recorded whole. The fastest of
+twelve games and the middle one, with the middle one of 2026-12-10:
+
+| Game | A seat at a time, one thread | Every seat at once |
+| --- | --- | --- |
+| 6P Continents | 2.14 s, middle 2.84 s (was 28.11 s) | 1.20 s, middle 1.44 s (was 8.84 s) |
+| 4P Tennis Ball | 1.28 s, middle 1.84 s (was 14.20 s) | 0.95 s, middle 1.20 s (was 7.47 s) |
+| 2P Pangaea duel | 0.24 s, middle 0.86 s (was 5.30 s) | 0.72 s, middle 0.86 s (was 3.06 s) |
+
+- **The standard game is 9.9 times as fast, and its turn 7.7 times.** A turn
+  went from 123.5 ms to 16.0 ms. The rest is a shorter game: the same twelve
+  seeds end after 178 turns where they took 217.
+- **It was not the machine.** The chip is the older of the two.
+- **Planning at once is worth less than it was.** It was three times faster
+  for the standard game and is twice now, on six threads. It uses 5.8 s of
+  processor time a game against 2.9 s on one thread, where the two were
+  level before. For the duel there is nothing left in it.
+- **Launching costs half what it did.** 0.05 s for a duel, from 0.11 s fifty
+  minutes before: the program reads its own file through the processor's
+  SHA-256 instructions to name its build. It is a quarter of the fastest
+  duel.
+- **The fastest game says little.** Fifty minutes before, build `e3b38c4999`
+  (also in the ledger) had the luckier standard game, 1.86 s, and the slower
+  middle one, 3.21 s. The seeds are the same and the games are not, as a
+  change to the AI plays them another way.
+- **The machine was not quiet.** A live Civilization VI game and other
+  sessions' work had 1.0 to 1.4 cores between them, and 1.9 to 4.2 fifty
+  minutes before.
+
+### The first runs, 2026-12-10
+
+These were on an M5 Max (MacBook Pro, 18 cores, 128 GB,
 mains power), build `0d32f97250`, main of that day.
 
 **Fastest latency: 0.74 s.** One 2P Pangaea duel with both seats planning at

@@ -665,7 +665,9 @@ impl Game {
                 true
             }
             Item::Repair { repair, pos } => {
-                if repair == "district" {
+                if repair == "district" && *pos == self.cities[&cid].pos {
+                    self.cities.get_mut(&cid).unwrap().center_pillaged = false;
+                } else if repair == "district" {
                     self.map.tiles.get_mut(pos).unwrap().pillaged = false;
                     if let Some(mut state) = self.defending_district_state(cid, *pos) {
                         state.hp = 100;

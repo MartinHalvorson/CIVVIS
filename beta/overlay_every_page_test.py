@@ -44,7 +44,7 @@ def node(script: str):
     return json.loads(run.stdout)
 
 
-INK = "\n".join(function("app_setup.js", name) for name in ("planetGpuOverlayActive", "planetGpuOverlayPause", "planetGpuOverlayInked", "planetGpuOverlayOnInk"))
+INK = "\n".join(function("app_setup.js", name) for name in ("planetGpuOverlayActive", "planetGpuOverlayPause", "planetGpuOverlayInked", "planetGpuOverlayInkedTile", "planetGpuOverlayOnInk"))
 STATE = "const planetGpuOverlayState = {active: ON, paused: false, ink: []};\n" + INK
 
 
@@ -143,7 +143,7 @@ const CITY_TEXT_SPRITE_FONT = "f", CITY_TEXT_HAND_MS = 9, CITY_TEXT_CUT_MS = 9, 
 let gpuNeedsSettledPaint = false, viewChanging = false;
 const context = () => { const g = {boxes: [], measureText: s => ({width: s.length * 7}), setTransform() {}, strokeText() {}, fillText() {}, getTransform: () => ({a: 1.25, b: 0}), drawImage(_, ...box) { g.boxes.push(box); }}; return g; };
 const document = {createElement: () => ({getContext: context})}, cx = context(), other = context();
-""" + function("app_setup.js", "drawCityStrokedText") + """
+""" + function("app_setup.js", "cityInkWaits") + function("app_setup.js", "drawCityStrokedText") + """
 for (const baseline of ["alphabetic", "middle"]) drawCityStrokedText(cx, "Rome", 200, 90, 800, 12.5, "#fff", "#000", 3.5, baseline);
 drawCityStrokedText(other, "Rome", 500, 90, 800, 12.5, "#fff", "#000", 3.5); drawCityStrokedText(cx, "", 1, 1, 800, 12, "#fff", "#000", 3);
 console.log(JSON.stringify({boxes: cx.boxes, ink: planetGpuOverlayState.ink}));""")
@@ -172,6 +172,81 @@ console.log(JSON.stringify([...planetGpuOverlayState.ink.slice(0, 4), reach]));"
             # And it does not send half the map to the page.
             self.assertLess(right - left, reach[2] - reach[0] + 20)
             self.assertLess(bottom - top, reach[3] - reach[1] + 20)
+
+
+SIGHT = cut("app.js", "const PLANET_SIGHT =", "// Exact sight is a moving shape")
+HEXES = """
+const key = p => p.join(), hex = (x, y, r = 10) => ({center: {x, y, z: 1}, points: Array.from({length: 6}, (_, i) => ({x: x + r * Math.sin(i * Math.PI / 3), y: y - r * Math.cos(i * Math.PI / 3)}))});
+"""
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class APlayersGlobe(unittest.TestCase):
+    """Somebody's own globe, or a side's that is watched: what lies under the units there is drawn under them still."""
+
+    def sight(self, on: str) -> dict:
+        # Two tiles in sight, side by side, and a third that is not.
+        return node(STATE.replace("ON", on) + HEXES + SIGHT + function("app.js", "drawPlanetVisibilityPerimeter") + """
+const said = [], queued = [], cx = {save() {}, restore() {}, beginPath() { said.push([]); }, moveTo(x, y) { said.at(-1).push([x, y]); }, lineTo(x, y) { said.at(-1).at(-1).push(x, y); }, stroke() { said.push([cx.strokeStyle, cx.lineWidth, cx.globalAlpha, cx.lineCap]); }};
+const planetGpuOverlayQueueEdges = (byWeight, lanes) => planetGpuOverlayActive() && !!queued.push([...byWeight], lanes);
+const at = (q, x, nbrs) => ({tile: {pos: [q, 0]}, cell: {nbrs}, ...hex(x, 50)});
+drawPlanetVisibilityPerimeter([at(0, 50, ["1,0", "a", "b", "c", "d", null]), at(1, 67, ["2,0", "e", "f", "0,0", "g", "h"]), at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new Set(["0,0", "1,0"]));
+drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new Set(["0,0", "1,0"])); console.log(JSON.stringify({said, queued}));""")
+
+    def test_the_line_round_what_is_in_sight_goes_to_the_overlay(self):
+        there, page = self.sight("true"), self.sight("false")
+        self.assertEqual([there["said"], page["queued"]], [[], []])
+        [[weight, segments]], lanes = there["queued"]
+        # Every side but the two that they share, at the page's own weight; and the page draws the same.
+        self.assertEqual([weight, len(segments)], [1, 10])
+        self.assertEqual([page["said"][0], page["said"][2]], [segments, segments])
+        self.assertEqual([page["said"][1], page["said"][3]], [["#050a0f", 3, .68, "round"], ["#d5f4ff", 1.15, .94, "round"]])
+        self.assertEqual(lanes, [["#050a0f", 3, .68], ["#d5f4ff", 1.15, .94]])
+
+    def marks(self, selected: str, on: str = "true") -> dict:
+        body = cut("app.js", "  const highlighted = new Map();\n  if (sel) {", "  // How far round the world a thing standing on it can be")
+        return node(STATE.replace("ON", on) + HEXES + "const gpuOverlay = ON, REACH_WASH = 'wash', REACH_TILE_EDGE = 'edge', state = {legal_actions: [{unit: 1, type: 'attack', target: [3, 0]}, {unit: 2, type: 'attack', target: [4, 0]}]};".replace("ON", on) +
+                    "let painted = 0; const cx = {fill() {}, stroke() { painted++; }}, planetPath = () => {};"
+                    "const cells = [0, 1, 2, 3, 4].map(q => ({tile: {pos: [q, 0]}, ...hex(100 * q, 50)})), sel = " + selected + ";" + body +
+                    "const s = planetGpuOverlayState.ink; console.log(JSON.stringify({painted, tiles: s.filter((_, i) => i % 4 === 0).map((left, i) => Math.round((left + s[i * 4 + 2]) / 200)), size: s.slice(0, 4)}));")
+
+    def test_the_tiles_a_selected_unit_may_go_to_or_strike_say_where_they_are(self):
+        out = self.marks("{id: 1, pos: [0, 0], reachable: [[1, 0], [2, 0]]}")
+        # And its own, which the line round them takes in; not another unit's target.
+        self.assertEqual([out["painted"], out["tiles"]], [3, [0, 1, 2, 3]])
+        for got, want in zip(out["size"], (-10.66, 38, 10.66, 62), strict=True):
+            self.assertAlmostEqual(got, want, places=2)
+
+    def test_with_nowhere_to_go_or_no_overlay_nothing_is_said(self):
+        self.assertEqual(self.marks("null")["tiles"], [])
+        self.assertEqual(self.marks("{id: 5, pos: [0, 0], reachable: []}")["tiles"], [])
+        self.assertEqual(self.marks("{id: 5, pos: [0, 0]}")["tiles"], [])
+        out = self.marks("{id: 1, pos: [0, 0], reachable: [[1, 0]]}", on="false")
+        self.assertEqual([out["painted"], out["tiles"]], [2, []])
+
+    def badges(self, marks: str, on: str = "true") -> dict:
+        body = cut("app.js", "    const onMark = marked > 0", "    // Up close there is room for the whole plate")
+        return node(STATE.replace("ON", on) + "const gpuOverlay = ON;".replace("ON", on) + marks + cut("app.js", "  const marked = gpuOverlay", "  for (const city of state.cities) {") + """
+const paged = [], cx = {}, bannerColor = 0, cityOutline = 0, isCapital = false, r = 8, city = {}, pcol2 = () => 0, drawCityIconGlow = () => {}, drawCityIcon = () => {};
+for (const [x, cityState] of [[100, false], [300, false], [500, true]]) { const cell = {center: {x, y: 50}}, drawPlanetCityStamp = () => { paged.push(!planetGpuOverlayActive()); return true; };
+""" + body + """
+planetGpuOverlayInked(x + 190, 40, 20, 20); }   // its name, which runs over the next city
+console.log(JSON.stringify({paged, ink: planetGpuOverlayState.ink.length / 4, first: planetGpuOverlayState.ink.slice(4, 8), active: planetGpuOverlayActive()}));""")
+
+    def test_a_city_on_such_a_tile_is_painted_over_it_and_says_so_too(self):
+        out = self.badges("planetGpuOverlayInked(90, 40, 20, 20);")
+        # A name is no such tile: those cities stay where they were. So two marks of the first city's, and a name each.
+        self.assertEqual([out["paged"], out["ink"], out["active"]], [[True, False, False], 5, True])
+        self.assertEqual(out["first"], [88, 38, 112, 62])
+        out = self.badges("")
+        self.assertEqual([out["paged"], out["ink"], out["active"]], [[False, False, False], 3, True])
+        self.assertEqual(self.badges("", on="false")["paged"], [True, True, True])
+
+    def test_new_land_says_where_it_is_while_it_glows(self):
+        out = node(STATE.replace("ON", "true") + HEXES + function("app.js", "drawPlanetClaims") + """
+const planetEffectsShown = () => true, pcol = () => 0, planetPath = () => {}, cx = {save() {}, restore() {}, fill() {}, stroke() {}}, anim = {claims: [{t0: 0, pos: [0, 0]}, {t0: -5000, pos: [1, 0]}]};
+drawPlanetClaims(new Map([["0,0", hex(100, 50)], ["1,0", hex(300, 50)]]), null, 100); console.log(JSON.stringify(planetGpuOverlayState.ink));""")
+        self.assertEqual([round(v) for v in out], [89, 38, 111, 62])
 
 
 if __name__ == "__main__":
