@@ -1,0 +1,74 @@
+name: exp-both
+# An experiment, not for merge: the two programs `paired-cost` races, built on
+# one runner. At the same time in two folders, or the second on top of the
+# first with incremental compilation, against one build alone (twice).
+on:
+  pull_request:
+    paths: [.github/workflows/exp-both.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build each arm
+        env:
+          # Three merges in a row: vision in the engine, then a strategy of 1,400 lines.
+          A: 7020abb297
+          B: 69556e89f0
+          C: 201d6a32da
+        run: |
+          grep -m1 "model name" /proc/cpuinfo; free -m | sed -n 2,3p
+          T="$RUNNER_TEMP"; mkdir -p "$T/bin"; cp -r tools "$T/tools"
+          for s in "$A" "$B" "$C"; do
+            full=$(git ls-remote origin 2>/dev/null | grep "^$s" | head -1 | cut -f1 || true)
+            [ -n "$full" ] || full=$(curl -fsS -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$s" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+            git fetch -q --no-tags --depth=1 --filter=blob:none origin "$full"; git tag -f "arm-$s" "$full"
+          done
+          cp -r . "$T/second"
+          to() { git -C "$1" checkout -q -f "arm-$2"; python3 "$T/tools/speed_program.py" "$1"; }
+          build() { (cd "$1" && cargo build --profile ci --bin civvis --locked > "$T/$2.log" 2>&1) || { tail -20 "$T/$2.log"; exit 1; }; cp "$1/target/ci/civvis" "$T/bin/$2"; }
+          to . "$C"; cargo fetch --locked
+          arm() {  # name, then what to run
+            name="$1"; shift; f="$T/peak.json"; rm -f "$f"; python3 "$T/tools/ci_peak_memory.py" watch "$f" & w=$!
+            start=$(date +%s); cpu0=$(awk '/^cpu /{print $2+$3+$4}' /proc/stat); "$@"
+            took=$(( $(date +%s) - start )); cpu=$(( ($(awk '/^cpu /{print $2+$3+$4}' /proc/stat) - cpu0) / 100 )); kill $w || true
+            echo "ARM $name: $took s, $cpu s of processor; $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1)"
+          }
+          both() { build . clean-B & p=$!; build "$T/second" clean-C; wait $p; }
+          export CARGO_INCREMENTAL=0
+          arm "C alone" build . alone-C
+          rm -rf target; to . "$B"; to "$T/second" "$C"
+          arm "B and C at once" both
+          rm -rf target "$T/second/target"; to . "$A"; export CARGO_INCREMENTAL=1
+          arm "A, incremental, from nothing" build . incr-A
+          to . "$B"; arm "B on top of A" build . incr-B
+          to . "$C"; arm "C on top of B" build . incr-C
+          du -sh target | sed 's/^/ARM folder: /'
+          rm -rf target; export CARGO_INCREMENTAL=0; to . "$C"
+          arm "C alone again" build . alone-C2
+      - name: Race them
+        run: |
+          T="$RUNNER_TEMP"; ls -l "$T/bin"; cd "$T"
+          race() {
+            echo "RACE $1 against $2"
+            python3 "$GITHUB_WORKSPACE/tools/speed_ab.py" --baseline "$T/bin/$1" --candidate "$T/bin/$2" --seeds 900001 --games 5 --interleaves 2 \
+              --players 6 --width 74 --height 46 --city-states 9 --turns 120 --speed online --map continents --shape flat --noise-floor 1.0 2>&1 | grep -vE "^\s*$" | head -30 || true
+          }
+          race alone-C alone-C2
+          race alone-C incr-C
+          race clean-B clean-C
+          race incr-B incr-C
