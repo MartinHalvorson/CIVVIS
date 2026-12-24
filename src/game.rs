@@ -1400,6 +1400,8 @@ pub(crate) struct SeatGift {
     /// on the Pressure one spread adds.
     pub ships: u32,
     pub sight: u32,
+    pub sight_land: u32,
+    pub sight_sea: u32,
     pub holy_moves: f64,
     pub theology: f64,
     pub spread: f64,
@@ -1472,6 +1474,8 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "noking" => gift.no_god_king = value > 0.0,
                 "ships" => gift.ships = value as u32,
                 "sight" => gift.sight = value as u32,
+                "sightland" => gift.sight_land = value as u32,
+                "sightsea" => gift.sight_sea = value as u32,
                 "holymoves" => gift.holy_moves = value,
                 "theology" => gift.theology = value,
                 "spread" => gift.spread = value,
@@ -14490,6 +14494,42 @@ impl Game {
                     if !self.players[pid].techs.contains(&tech) {
                         self.grant_free_technology(pid, tech);
                     }
+                }
+            }
+            // Rival cities on our capital's landmass (`true`) or off it.
+            for (from, ours) in [(gift.sight_land, true), (gift.sight_sea, false)] {
+                if from == 0 || self.turn < from || (self.turn - from) % 10 != 0 {
+                    continue;
+                }
+                let Some(home) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos)
+                else {
+                    continue;
+                };
+                let mut ground: std::collections::BTreeSet<Pos> = [home].into();
+                let mut queue = vec![home];
+                while let Some(at) = queue.pop() {
+                    for next in self.nbrs(at) {
+                        let walk = self.map.get(next).is_some_and(|tile| {
+                            self.rules.is_passable(tile) && !self.rules.is_water(tile)
+                        });
+                        if walk && ground.insert(next) {
+                            queue.push(next);
+                        }
+                    }
+                }
+                let seats: Vec<Pos> = self
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && !self.players[city.owner].is_minor
+                            && !self.players[city.owner].is_barbarian
+                            && ground.contains(&city.pos) == ours
+                    })
+                    .map(|city| city.pos)
+                    .collect();
+                for pos in seats {
+                    self.reveal(pid, pos, 2);
                 }
             }
             if gift.sight > 0 && self.turn >= gift.sight && (self.turn - gift.sight) % 10 == 0 {
