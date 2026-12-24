@@ -36150,7 +36150,7 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
     setRot(cam.rot + deltaRot); setTilt(tilt);
-    draw(); drawMini(); return;
+    repaintMap(); return;
   }
   cameraFlight = {x:cam.x, y:cam.y, scale:cam.scale,
                   rot:cam.rot + deltaRot, tilt};
