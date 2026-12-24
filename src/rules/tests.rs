@@ -1627,8 +1627,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             "{id} has invalid slot {}",
             spec.slot
         );
+        // A card a government leaves behind acts through `legacy_effects`.
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.legacy_effects.is_some(),
             "policy {id} has no runtime effect"
         );
         for replaced in &spec.replaces {
