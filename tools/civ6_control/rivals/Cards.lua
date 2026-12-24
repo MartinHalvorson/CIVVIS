@@ -297,8 +297,14 @@ local function chooseCards(id, job)
         and culture.IsPolicyBanned) then return end
     -- GovernmentScreen.lua:842-852,1383-1401. Check the acting player's
     -- edit window as well as the cost. An empty slot can open it between civics.
+    -- One of the screen's checks is left out on purpose: `PolicyChangeMade`. The
+    -- game's own AI has often changed its cards already when this is asked (472 of
+    -- 743 windows in six recorded games). This takes the place of that choice in
+    -- the same free window, once a turn, and the rival still ends it with one full set.
+    -- Not in the turn of a new government: those cards are for its slots, which show
+    -- only the turn after (28 of 31 requests that met other slots left a gap, 3 of 312 others).
     local ok, allowed = pcall(Game and Game.IsAllowStrategicCommands, id)
-    if not ok or allowed ~= true or read(culture, "PolicyChangeMade") ~= false
+    if not ok or allowed ~= true or read(culture, "GovernmentChangeMade") ~= false
         or read(culture, "GetCostToUnlockPolicies") ~= 0 then return end
     if read(culture, "CivicCompletedThisTurn") ~= true then
         local open = read(culture, "GetNumPolicySlotsOpen")
