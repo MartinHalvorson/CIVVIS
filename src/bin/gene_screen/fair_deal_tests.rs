@@ -85,7 +85,7 @@ fn a_gene_is_priced_more_closely_once_the_deal_is_allowed_for() {
         (fairly.0 - as_played.0).abs() < 2.0 * as_played.1 && fairly.0 / fairly.1 > 5.0,
         "the planted gene still reads: {fairly:?} against {as_played:?}"
     );
-    for (game, seats) in fair.values.chunks_exact(SEATS).enumerate() {
+    for (game, seats) in fair.values.as_chunks::<SEATS>().0.iter().enumerate() {
         let sum: f64 = seats.iter().sum();
         assert!(
             (sum - 1.0).abs() < 1e-9,
