@@ -60,7 +60,7 @@ local info = {
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3},
-        {UnitType = "UNIT_BATTERING_RAM", Combat = 0}, {UnitType = "UNIT_ANTIAIR_GUN", Combat = 0, AntiAirCombat = 90},
+        {UnitType = "UNIT_BATTERING_RAM", Combat = 0, Cost = 65}, {UnitType = "UNIT_SIEGE_TOWER", Combat = 0, Cost = 100}, {UnitType = "UNIT_ANTIAIR_GUN", Combat = 0, AntiAirCombat = 90},
         {UnitType = "UNIT_CATAPULT", Combat = 25, Bombard = 35, PromotionClass = "PROMOTION_CLASS_SIEGE"},
         {UnitType = "UNIT_BOMBARD", Combat = 45, Bombard = 55, PromotionClass = "PROMOTION_CLASS_SIEGE"},
         {UnitType = "UNIT_BOMBER", Combat = 85, Bombard = 110, PromotionClass = "PROMOTION_CLASS_AIR_BOMBER"}}),
@@ -670,38 +670,44 @@ gets({can = {"DISTRICT_THEATER", "BUILDING_WORKSHOP"}, tiles = {1, 2}}, {lane = 
 gets({can = {LIBRARY, "BUILDING_AMPHITHEATER"}}, {lane = "score"}, LIBRARY)
 
 
--- A rival that means to conquer trains two siege units once it has four soldiers, for
--- without one Civ VI's own attack on a walled city never strikes.
-local RAM, CATAPULT, BOMBARD, FLAK = "UNIT_BATTERING_RAM", "UNIT_CATAPULT", "UNIT_BOMBARD", "UNIT_ANTIAIR_GUN"
+-- A rival that means to conquer trains a ram and two guns once it has four soldiers, for
+-- without them Civ VI's own attack on a walled city hardly ever strikes.
+local RAM, TOWER, CATAPULT, BOMBARD, FLAK = "UNIT_BATTERING_RAM", "UNIT_SIEGE_TOWER", "UNIT_CATAPULT", "UNIT_BOMBARD", "UNIT_ANTIAIR_GUN"
 local function campaign(more)
     more = more or {}
     more.lane, more.job, more.army, more.war = more.lane or "siege", more.job or "SIEGE", more.army or 4, more.war or 2
     return more
 end
 local ready = {LIBRARY, RAM, CATAPULT, FLAK, "UNIT_BOMBER"}
-gets({can = ready}, campaign(), CATAPULT)
-gets({can = {LIBRARY, RAM, CATAPULT, BOMBARD}}, campaign(), BOMBARD)
-gets({can = {LIBRARY, RAM, FLAK, "UNIT_BOMBER"}}, campaign(), RAM)
+gets({can = ready}, campaign(), RAM)
+gets({can = {LIBRARY, RAM, TOWER, CATAPULT}}, campaign(), TOWER)
+gets({can = {LIBRARY, CATAPULT, BOMBARD}}, campaign(), BOMBARD)
 gets({can = {LIBRARY, FLAK, "UNIT_BOMBER"}}, campaign(), LIBRARY)
+gets({can = ready}, campaign({guns = {RAM}}), CATAPULT)
+gets({can = ready}, campaign({guns = {TOWER}}), CATAPULT)
+gets({can = ready}, campaign({guns = {RAM, RAM, CATAPULT}}), CATAPULT)
+gets({can = ready}, campaign({guns = {RAM, CATAPULT, BOMBARD}}), LIBRARY)
+gets({can = ready}, campaign({guns = {CATAPULT, CATAPULT}}), RAM)
+gets({can = {LIBRARY, CATAPULT}}, campaign({guns = {CATAPULT, CATAPULT}}), LIBRARY)
+gets({can = ready}, campaign({guns = {FLAK, FLAK, "UNIT_BOMBER"}}), RAM)
 gets({can = ready}, campaign({army = 3}), LIBRARY)
 gets({can = ready}, campaign({army = 3, guns = {CATAPULT}}), LIBRARY)
-gets({can = ready}, campaign({guns = {CATAPULT}}), CATAPULT)
-gets({can = ready}, campaign({guns = {CATAPULT, RAM}}), LIBRARY)
-gets({can = ready}, campaign({guns = {FLAK, FLAK, "UNIT_BOMBER"}}), CATAPULT)
 gets({can = ready}, campaign({lane = "moonshot", job = "INDUSTRY"}), LIBRARY)
 gets({can = ready}, campaign({support = "GUARD"}), nil)
--- A gun that takes more than twelve turns is too dear, a ram may still do.
-gets({can = ready, price = 120, pace = 10}, campaign(), CATAPULT)
+-- What takes more than twelve turns is too dear.
+gets({can = ready, price = 120, pace = 10}, campaign(), RAM)
 gets({can = ready, price = 121, pace = 10}, campaign(), LIBRARY)
-gets({can = ready, price = 200, pace = 10, done = {[RAM] = 100}}, campaign(), RAM)
+gets({can = ready, price = 200, pace = 10, done = {[CATAPULT] = 100}}, campaign(), CATAPULT)
 -- Soldiers in training wait only where every city has one. Schools do not wait.
-gets({now = "UNIT_WARRIOR", can = ready}, campaign({count = 4}), CATAPULT)
+gets({now = "UNIT_WARRIOR", can = ready}, campaign({count = 4}), RAM)
 gets({now = "UNIT_WARRIOR", can = ready}, campaign({count = 5}), nil)
 gets({now = UNIVERSITY, can = ready}, campaign(), nil)
-gets({now = WALLS, can = {RAM, CATAPULT}}, campaign(), CATAPULT)
+gets({now = WALLS, can = {RAM, CATAPULT}}, campaign(), RAM)
 -- One order a turn, in the city that is done first, and what is under way counts.
 crews = direct({{can = ready, pace = 8}, {can = ready, pace = 12}, {can = ready, pace = 9}}, campaign())
-assert(crews[1] == LIBRARY and crews[2] == CATAPULT and crews[3] == LIBRARY, "the fastest city")
+assert(crews[1] == LIBRARY and crews[2] == RAM and crews[3] == LIBRARY, "the fastest city")
 crews = direct({{now = RAM}, {now = CATAPULT}, {can = ready}}, campaign())
-assert(not crews[1] and not crews[2] and crews[3] == LIBRARY, "two under way are enough")
+assert(not crews[1] and not crews[2] and crews[3] == CATAPULT, "the second gun")
+crews = direct({{now = RAM}, {now = CATAPULT}, {can = ready}}, campaign({guns = {CATAPULT}}))
+assert(crews[3] == LIBRARY, "all there or under way")
 print("ok: city orders")
