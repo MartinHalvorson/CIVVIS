@@ -41,7 +41,7 @@ fn a_citizen(g: &Game, pid: usize) -> [f64; 3] {
 #[test]
 fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
     assert_eq!(live_yields(7, 29.0), None, "nothing measured that early");
-    assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48]));
+    assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48, 0.97]));
     let between = live_yields(7, 90.0).unwrap();
     assert!((between[0] - (3.54 + 3.89) / 2.0).abs() < 1e-9);
     assert_eq!(live_yields(7, 400.0), live_yields(7, 225.0));
@@ -107,4 +107,44 @@ fn it_waits_for_the_first_mark_and_survives_a_save() {
     let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
     assert_eq!(restored.ai_yield_curve, g.ai_yield_curve);
     assert_eq!(restored.handicap_yield_pct(1), g.handicap_yield_pct(1));
+}
+
+#[test]
+fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
+    let mut g = field(true);
+    for pid in 0..3 {
+        // A Holy City each: 8 Tourism whatever the city makes.
+        g.players[pid].holy_city = g.player_city_ids(pid).first().copied();
+    }
+    let before = [0, 1, 2].map(|pid| g.tourism_per_turn(pid));
+    assert!(before.iter().all(|&made| made > 0.0), "{before:?}");
+    for _ in 0..40 {
+        g.follow_live_yields();
+    }
+    let factor = g.ai_yield_curve.unwrap().tourism;
+    let citizens: f64 = [1, 2]
+        .iter()
+        .flat_map(|&pid| g.player_city_ids(pid).to_vec())
+        .map(|cid| f64::from(g.cities[&cid].pop))
+        .sum();
+    let made = g.tourism_per_turn(1) + g.tourism_per_turn(2);
+    let live = live_yields(7, 100.0).unwrap()[3] * citizens;
+    assert!(
+        (made - live).abs() < 0.02 * live || factor == BOUNDS.0 || factor == BOUNDS.1,
+        "{made} against {live} at factor {factor}"
+    );
+    assert_ne!(factor, 1.0);
+    assert_eq!(
+        g.tourism_per_turn(0),
+        before[0],
+        "our own seat is not a rival"
+    );
+    assert_eq!(g.live_tourism_factor(0), 1.0);
+}
+
+#[test]
+fn a_save_from_before_the_tourism_factor_reads_one() {
+    let old: RivalYieldCurve =
+        serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();
+    assert_eq!(old.tourism, 1.0);
 }
