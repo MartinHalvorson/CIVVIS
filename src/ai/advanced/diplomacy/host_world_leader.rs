@@ -92,7 +92,9 @@ const RHAI_FIVE_AGAINST_VOTES: [u32; 10] = [1, 1, 1, 1, 2, 2, 3, 4, 4, 6];
 /// And on its ballots for itself.
 const RHAI_FIVE_SELF_VOTES: [u32; 10] = [1, 1, 2, 3, 4, 5, 5, 6, 8, 11];
 
-/// SplitMix64's finalizer over the game, the session and a salt.
+/// SplitMix64's finalizer over the game, the session and a salt. `seed` is the
+/// game's own: the seed in a seat's view holds only the turn and the seat, so
+/// until 2026-12-24 these draws came out the same in every game.
 fn session_draw(seed: u64, convened: u32, salt: u64) -> u64 {
     let mut draw = seed
         .wrapping_add(u64::from(convened))
@@ -105,9 +107,8 @@ fn session_draw(seed: u64, convened: u32, salt: u64) -> u64 {
 
 /// `(choice, votes)` an RHAI v5 rival casts on World Leader, drawn for this
 /// chair and session alone.
-fn rhai_five_ballot(g: &Game, pid: usize) -> (String, u32) {
-    let convened = g.congress.as_ref().map_or(g.turn, |s| s.convened);
-    let draw = session_draw(g.seed, convened, 0x5648 + ((pid as u64) << 32));
+fn rhai_five_ballot(g: &Game, pid: usize, seed: u64, convened: u32) -> (String, u32) {
+    let draw = session_draw(seed, convened, 0x5648 + ((pid as u64) << 32));
     let tenth = (draw >> 32) as usize % 10;
     let leader = g
         .players
@@ -151,22 +152,22 @@ impl AdvancedAi {
     /// `(choice, votes)` the live field would cast on World Leader, or `None`
     /// when this seat is not a calibrated rival chair.
     pub(super) fn host_world_leader_ballot(&self, g: &Game, pid: usize) -> Option<(String, u32)> {
-        if !self.rival_votes_host_world_leader {
-            return None;
-        }
+        let seed = self.rival_leader_vote_seed?;
+        let convened = g.congress.as_ref().map_or(g.turn, |s| s.convened);
         let leader = g
             .players
             .iter()
             .filter(|player| player.id != pid && player.alive && player.is_major())
             .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
             .filter(|player| {
-                let convened = g.congress.as_ref().map_or(g.turn, |s| s.convened);
                 g.contests_the_leader(pid, 1)
-                    || field_turns_on_the_leader(g.seed, convened, player.dvp)
+                    || field_turns_on_the_leader(seed, convened, player.dvp)
             });
         let contesting = g.contests_the_leader(pid, 1);
         let (choice, wanted) = match leader {
-            _ if self.rival_votes_as_rhai_five && !contesting => rhai_five_ballot(g, pid),
+            _ if self.rival_votes_as_rhai_five && !contesting => {
+                rhai_five_ballot(g, pid, seed, convened)
+            }
             Some(leader) if contesting => (format!("B:{}", leader.id), contesting_votes(g)),
             Some(leader) => (format!("B:{}", leader.id), HOST_WORLD_LEADER_VETO_VOTES),
             None => (format!("A:{pid}"), HOST_WORLD_LEADER_SELF_VOTES),
@@ -218,6 +219,8 @@ mod tests {
     use super::*;
     use crate::game::{CongressResolution, CongressSession};
 
+    const SEED: u64 = 95_310;
+
     fn session(dvp: [i64; 3]) -> Game {
         let mut game = Game::new_full(3, 32, 20, 95_310, 250, 0, false);
         game.turn = 150;
@@ -246,8 +249,15 @@ mod tests {
     fn chair() -> AdvancedAi {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         ai.enable_tournament_ballots();
-        ai.set_rival_votes_host_world_leader();
+        ai.set_rival_votes_host_world_leader(SEED);
         ai
+    }
+
+    /// The first game, from [`SEED`], whose field does or does not turn.
+    fn seed_where(turns: bool, turn: u32, points: i64) -> u64 {
+        (SEED..)
+            .find(|seed| field_turns_on_the_leader(*seed, turn, points) == turns)
+            .unwrap()
     }
 
     fn ballot(game: &Game, pid: usize) -> (String, u32) {
@@ -265,10 +275,9 @@ mod tests {
         );
 
         let mut game = session([15, 4, 3]);
-        game.seed = (0..)
-            .find(|seed| field_turns_on_the_leader(*seed, game.turn, 15))
-            .unwrap();
-        chair().vote_in_congress(&mut game, 1, GrandStrategy::Science);
+        let mut turned = chair();
+        turned.set_rival_votes_host_world_leader(seed_where(true, game.turn, 15));
+        turned.vote_in_congress(&mut game, 1, GrandStrategy::Science);
         assert_eq!(
             ballot(&game, 1),
             ("B:0".to_string(), HOST_WORLD_LEADER_VETO_VOTES),
@@ -316,12 +325,11 @@ mod tests {
 
         // Every chair reads the same draw, and a session it does not turn on
         // is one it votes for itself in.
-        let mut game = session([17, 4, 3]);
-        game.seed = (0..)
-            .find(|seed| !field_turns_on_the_leader(*seed, game.turn, 17))
-            .unwrap();
+        let game = session([17, 4, 3]);
+        let mut spared = chair();
+        spared.set_rival_votes_host_world_leader(seed_where(false, game.turn, 17));
         for pid in [1, 2] {
-            let (choice, votes) = chair().host_world_leader_ballot(&game, pid).unwrap();
+            let (choice, votes) = spared.host_world_leader_ballot(&game, pid).unwrap();
             assert_eq!(choice, format!("A:{pid}"));
             assert_eq!(votes, HOST_WORLD_LEADER_SELF_VOTES);
         }
@@ -332,10 +340,11 @@ mod tests {
         let mut rhai = chair();
         rhai.set_rival_votes_as_rhai_five();
         for points in [8, 18] {
-            let mut game = session([points, 4, 3]);
+            let game = session([points, 4, 3]);
             let (mut against, mut votes, mut both) = (0, 0, 0);
             for seed in 0..2_000 {
-                game.seed = seed;
+                rhai.set_rival_votes_host_world_leader(seed);
+                // A seat votes on its view of the game, which hides the seed.
                 let ballots = [1, 2].map(|pid| rhai.host_world_leader_ballot(&game, pid).unwrap());
                 let turned = ballots.iter().filter(|(choice, _)| choice == "B:0").count();
                 against += turned;
@@ -360,7 +369,7 @@ mod tests {
         let mut game = session([18, 4, 3]);
         game.ai_contests_diplomacy = true;
         for seed in 0..40 {
-            game.seed = seed;
+            rhai.set_rival_votes_host_world_leader(seed);
             assert_eq!(rhai.host_world_leader_ballot(&game, 1).unwrap().0, "B:0");
         }
     }

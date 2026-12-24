@@ -1300,7 +1300,7 @@ fn rival_seat_on(
     // ...and votes on World Leader the way the live field does: `A` on
     // itself until a rival nears twenty points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
-    ai.set_rival_votes_host_world_leader();
+    ai.set_rival_votes_host_world_leader(seed);
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
