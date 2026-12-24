@@ -1,4 +1,4 @@
-"""Nine jobs check out the tree without the evidence archives, and none needs them.
+"""Ten jobs check out the tree without the evidence archives, and none needs them.
 
 `docs/eval` and `docs/gene_screens` are the record of finished experiments.
 On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
@@ -9,19 +9,21 @@ compiles Rust, checks the Lua or reads the history opens none of it.
 `repository-ratchets` and `collaboration-policy` read the notes of `docs/eval`
 and a few of the self-play reports (`eval_manifest.py`, `genes.py check`), so
 they leave out the archives and the reports and bring back the ones they read
-(`tools/checkout_reports.py`). `published-build` makes the site's pages from
-the archives and takes the whole tree.
+(`tools/checkout_reports.py`). The site's pages are made from the archives. Of
+the two jobs that may test them (`published-build` and `cargo-test`), the one
+that does brings the rest of the tree when it knows, all but the compressed
+archives of `docs/eval` (`.github/actions/site-checks`).
 
 The risk of a job whose tree is not the repository's is a file that is there
 for everybody and missing on the runner. So this holds, on anybody's machine:
 
-* the nine leave out the same two directories, and nothing else;
+* the ten leave out the same two directories, and nothing else;
 * every archive file the Rust sources name is one they keep, or one that is
   only cited and never opened;
 * no script those jobs run reads the archives.
 
 A job that comes to need them drops the `sparse-checkout` lines and its name
-here. A Rust test that reads one more file adds it to `KEPT` and to the nine.
+here. A Rust test that reads one more file adds it to `KEPT` and to the ten.
 """
 
 from pathlib import Path
@@ -44,7 +46,7 @@ CITED = ("docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-dipl
 
 LEAN = {
     "tests.yml": ("cargo-test", "rust-unit-tests-second", "rust-target-tests",
-                  "rust-warnings", "control-mod"),
+                  "rust-warnings", "control-mod", "published-build"),
     "speed.yml": ("paired-cost", "paired-cost-baseline"),
     "quality.yml": ("rust-quality",),
     "overwrite-guard.yml": ("overwrite-guard",),
@@ -70,7 +72,7 @@ def sparse_patterns(job: str):
 
 
 class LeanCheckoutTests(unittest.TestCase):
-    def test_the_nine_leave_out_the_archives_and_nothing_else(self):
+    def test_the_ten_leave_out_the_archives_and_nothing_else(self):
         for workflow, name, job in lean_jobs():
             with self.subTest(workflow=workflow, job=name):
                 self.assertEqual(sparse_patterns(job), PATTERNS)
@@ -83,6 +85,14 @@ class LeanCheckoutTests(unittest.TestCase):
                 if name not in names:
                     with self.subTest(workflow=workflow, job=name):
                         self.assertNotEqual(sparse_patterns(job), PATTERNS)
+
+    def test_the_sites_checks_bring_all_but_the_archives_before_anything_reads(self):
+        checks = (ROOT / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
+        steps = re.sub(r"(?m)^ *#.*\n", "", checks).split("  steps:\n", 1)[1].split("    - name: ")[1:]
+        archives = [pattern for pattern in checkout_reports.LEFT_OUT if pattern.startswith(f"/{checkout_reports.ARCHIVES}/")]
+        self.assertEqual(len(archives), 2)
+        self.assertEqual(steps[0], "Bring the reports the pages are made from\n      shell: bash\n      run: git sparse-checkout set --no-cone '/*' "
+                         + " ".join(f"'!{pattern}'" for pattern in archives) + "\n")
 
     def test_the_two_that_read_some_reports_bring_them_before_anything_reads(self):
         for workflow, name in READS_SOME:
