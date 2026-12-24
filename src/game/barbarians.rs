@@ -241,6 +241,13 @@ impl Game {
         if cands.is_empty() {
             return;
         }
+        if self.turn > 1 && barb_trial("plot") {
+            let drawn = tiles[self.rng.below(tile_count)].pos;
+            if !cands.contains(&drawn) {
+                return;
+            }
+            cands = vec![drawn];
+        }
         // One draw over every open plot, then the first plot from there a camp
         // can stand on. Filtering before the draw would change which index
         // every camp rolls, and so move the camps of every seeded world.

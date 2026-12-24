@@ -1464,6 +1464,15 @@ pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yie
     out
 }
 
+/// Temporary: whether this run tries one change to the barbarians.
+pub(crate) fn barb_trial(part: &str) -> bool {
+    static TRIAL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TRIAL
+        .get_or_init(|| std::env::var("CIVVIS_BARB_TRIAL").unwrap_or_default())
+        .split('+')
+        .any(|name| name == part)
+}
+
 pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
     static GIFT: std::sync::OnceLock<Option<SeatGift>> = std::sync::OnceLock::new();
     GIFT.get_or_init(|| {
@@ -14565,6 +14574,24 @@ impl Game {
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
     /// Experiment only: `builders` free Builders in the capital every 30 turns.
+    /// Temporary: camps on the map, on land we know, and in sight now.
+    fn camp_census(&self, pid: usize, seen: &TileBits) -> [usize; 5] {
+        let mut out = [self.barb_camps.len(), 0, 0, 0, 0];
+        for tile in self.map.tiles.values() {
+            if self.rules.is_water(tile) || !self.players[pid].explored.contains(&tile.pos) {
+                continue;
+            }
+            let camp = usize::from(self.barb_camps.contains_key(&tile.pos));
+            out[1] += 1;
+            out[2] += camp;
+            if self.sees(seen, tile.pos) {
+                out[3] += 1;
+                out[4] += camp;
+            }
+        }
+        out
+    }
+
     /// Temporary: what stands near our cities each turn, and what we make.
     fn print_barbarian_watch(&self, pid: usize) {
         let homes: Vec<Pos> = self
@@ -14659,11 +14686,12 @@ impl Game {
             *making.entry(kind).or_default() += 1;
         }
         eprintln!(
-            "BARBWATCH {{\"t\":{},\"c\":{},\"n3\":{near3},\"n5\":{near5},\"sc\":{scouts},\"mil\":{soldiers},\"set\":{settlers},\"bld\":{builders},\"hurt\":{hurt},\"pil\":{spoiled},\"mk\":{:?},\"camps\":{:?},\"b\":\"{}\"}}",
+            "BARBWATCH {{\"t\":{},\"c\":{},\"n3\":{near3},\"n5\":{near5},\"sc\":{scouts},\"mil\":{soldiers},\"set\":{settlers},\"bld\":{builders},\"hurt\":{hurt},\"pil\":{spoiled},\"mk\":{:?},\"camps\":{:?},\"cc\":{:?},\"b\":\"{}\"}}",
             self.turn,
             homes.len(),
             making,
             camps.iter().map(|(gap, alert)| [*gap, i32::from(*alert)]).collect::<Vec<_>>(),
+            self.camp_census(pid, &seen),
             bodies
                 .iter()
                 .map(|(id, kind, gap, hp, role, seen, home)| {

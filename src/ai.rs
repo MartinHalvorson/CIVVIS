@@ -3632,7 +3632,12 @@ impl BasicAi {
         } else {
             0.0
         };
-        self.w.attack_floor + role + target_adjustment - strength_drive - bargain
+        let boldness = if self.barb && crate::game::barb_trial("bold") {
+            20.0
+        } else {
+            0.0
+        };
+        self.w.attack_floor + role + target_adjustment - strength_drive - bargain - boldness
     }
 
     /// Non-generic actions that define a unit's strategic job. Fast raiders

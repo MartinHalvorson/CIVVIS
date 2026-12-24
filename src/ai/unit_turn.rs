@@ -1335,6 +1335,11 @@ impl BasicAi {
             UnitDoctrine::Support | UnitDoctrine::Carrier => (2, 0.65, 1.40),
             UnitDoctrine::AirDefense | UnitDoctrine::AirStrike => (attack_range.max(1), 1.0, 1.0),
         };
+        let threat_caution = if self.barb && crate::game::barb_trial("bold") {
+            0.2 * threat_caution
+        } else {
+            threat_caution
+        };
         let movement_risk =
             (!self.legacy_movement).then(|| self.movement_risk_frame(g, pid, uid, target));
         let score = |g: &Game, tile: Pos| -> f64 {
