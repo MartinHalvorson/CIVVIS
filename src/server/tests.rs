@@ -3860,7 +3860,8 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     // A seat somebody is playing is named after the player this game
     // registered for them, and it is preferred over any agent handle: a
     // person is never one of the entrants on the leaderboard.
-    assert!(player_hud.contains("p.player_username || p.ai_username || p.ai_name || \"AI player\""));
+    // The whole name, level and maker first (operator, 2026-12-24).
+    assert!(player_hud.contains("const playerName = seatPlayerName(p);"));
     // Civilization has absorbed the old Empire action. Watch as remains a
     // distinct, wider perspective control with breathing room before the
     // player identity it changes.
