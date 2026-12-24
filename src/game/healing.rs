@@ -396,7 +396,6 @@ impl Game {
                         _ => 0,
                     }
                 };
-<<<<<<< HEAD
                 // `MELEE_SHIP_HEAL_NEUTRAL`: Norway's melee ships, 10.
                 let knarr = if location == HealingLocation::NeutralTerritory
                     && spec.promotion_class == "naval_melee"
@@ -406,10 +405,12 @@ impl Game {
                 } else {
                     0
                 };
-                promoted + knarr + emergency_heal + support_heal + holy_site_heal
-=======
-                promoted + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
->>>>>>> fab8871c96dfd292119facfbd70e4064777141e6
+                promoted
+                    + knarr
+                    + emergency_heal
+                    + support_heal
+                    + holy_site_heal
+                    + unit.water_of_life()
             }
         } else {
             location.rate() + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
