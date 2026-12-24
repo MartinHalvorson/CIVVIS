@@ -704,17 +704,17 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
-def _field_marks(row: dict[str, Any]) -> dict[str, float]:
-    """What the field did to the measured seat, for `field_check`. A file from
-    a build that did not record wars or contacts has no reading of them."""
+def _field_marks(row: dict[str, Any], recorded: set[str]) -> dict[str, float]:
+    """What the field did to the measured seat, for `field_check`. A game with
+    no war on us, or no rival met, leaves the list out of its row, so a list is
+    missing only when no row of the file carries it (`recorded`)."""
     marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
-    wars = row.get("war_starts")
-    if wars is not None:
+    if "war_starts" in recorded:
+        wars = row.get("war_starts") or []
         marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))
         marks["war_by_45"] = 1.0 if any(turn <= 45 for turn in wars) else 0.0
-    contacts = row.get("rival_contacts")
-    if contacts is not None:
-        marks["met_100"] = float(sum(1 for contact in contacts if contact["turn"] <= 100))
+    if "rival_contacts" in recorded:
+        marks["met_100"] = float(sum(1 for c in row.get("rival_contacts") or [] if c["turn"] <= 100))
     return marks
 
 
@@ -760,6 +760,8 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     if header is None:
         raise ValueError(f"missing header record in {path}")
     turn_limit = int(header.get("turns", 250))
+    recorded = {key for rows in grouped.values() for row in rows if row.get("kind") == "game"
+                for key in ("war_starts", "rival_contacts") if key in row}
     records: list[GameRecord] = []
     for (seed, arm) in sorted(grouped):
         rows = grouped[(seed, arm)]
@@ -828,7 +830,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                     rival_win_turn=rival_win_turn,
                     death_turn=death,
                     metrics=metric_values,
-                    field=_field_marks(m),
+                    field=_field_marks(m, recorded),
                 )
             )
     return header, records

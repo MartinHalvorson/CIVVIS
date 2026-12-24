@@ -338,8 +338,9 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
         rows = []
         for seed in range(games):
             measured, rival = _make_game_rows(seed, alive=seed % 3 != 0)
-            if wars is not None:
+            if wars is not None and wars[seed % len(wars)]:  # the screen leaves an empty list out
                 measured["war_starts"] = wars[seed % len(wars)]
+            if wars is not None:
                 measured["rival_contacts"] = [{"turn": turn, "rival": turn} for turn in contacts]
             rows += [measured, rival]
         with tempfile.TemporaryDirectory() as tmp:
@@ -356,6 +357,12 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
         self.assertEqual([c["mark"] for c in found.values() if c["off"]], [])
         self.assertAlmostEqual(found["wars_100"]["field"], 2.0)  # turns 110 and 115 are past the mark
         self.assertAlmostEqual(found["met_100"]["field"], 4.0)
+
+    def test_a_game_without_a_war_counts_as_none(self):
+        found = self.checked([[40, 70, 90], []], [20, 50, 70, 90])
+        self.assertAlmostEqual(found["wars_100"]["field"], 1.5)
+        self.assertAlmostEqual(found["war_by_45"]["field"], 0.5)
+        self.assertEqual(found["wars_100"]["games"], 60)
 
     def test_the_wars_of_2026_12_24_are_called_off(self):
         """Contact as live, wars three weeks of turns early: 88% at war by t45."""
