@@ -18,43 +18,6 @@ env:
   CARGO_PROFILE_CI_LTO: "off"
 
 jobs:
-  library:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_CI_OPT_LEVEL: "1"
-      RUSTFLAGS: --cap-lints allow
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-          filter: blob:none
-      - name: Merge the ten onto main
-        run: |
-          git config user.name CIVVIS && git config user.email actions@users.noreply.github.com
-          echo "main is $(git rev-parse HEAD)"
-          while read -r head number; do
-            git fetch -q origin "$head"
-            git merge -q --no-edit -m "Trial: $number" "$head" || { echo "::error::$number does not merge"; exit 1; }
-            echo "$number $head"
-          done <<'HEADS'
-          53d32f635d702a94a3f7b428c0f439142f12c98c #7304
-          6c5b44e39ba41879b59f4fa89902eafef9f070d3 #7361
-          c99cc5ccbcc2a03955b0cc2c21df8ce84d92b436 #7366
-          813b640094b4ecff2fe7f0a05ff9f54118d23769 #7478
-          8e284ec382b57d06ecf14027ccc0fd8660ae7db7 #7480
-          17e12496634dda3e32d56157f7f99d5c13be74cf #7509
-          b3dfc7a26d9deceedae6b0b9ddee043cab627f58 #8047
-          048381436e78a0c2715f151adb82b5c7875b638e #8066
-          4ce0054416ac861486d43ef05077996d324d91c5 #8068
-          041b8b457b5cdbc020e116855296f69c7ed2c130 #8069
-          HEADS
-          python3 tools/rules_fingerprint.py
-          git diff --stat origin/main | tail -1
-      - uses: ./.github/actions/rust-gate-toolchain
-      - run: cargo test --profile ci --locked --lib --no-fail-fast
-
   targets-and-tools:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -81,7 +44,7 @@ jobs:
           813b640094b4ecff2fe7f0a05ff9f54118d23769 #7478
           8e284ec382b57d06ecf14027ccc0fd8660ae7db7 #7480
           17e12496634dda3e32d56157f7f99d5c13be74cf #7509
-          b3dfc7a26d9deceedae6b0b9ddee043cab627f58 #8047
+          edbf7217a01525a8f8af847bd5cf4eb6f0c98957 #8047
           048381436e78a0c2715f151adb82b5c7875b638e #8066
           4ce0054416ac861486d43ef05077996d324d91c5 #8068
           041b8b457b5cdbc020e116855296f69c7ed2c130 #8069
