@@ -948,6 +948,8 @@ class LikeWithLike(InChrome):
         self.assertFalse(drawn(None)["shown"])
 
     def test_our_mod_beside_the_game_s_own_ai_says_how_its_newest_build_did(self):
+        import ai_mods
+
         def drawn(own, width=1280):
             page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-fix-")) / "index.html"
             self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
@@ -965,27 +967,31 @@ class LikeWithLike(InChrome):
                   line: middle(line), dot: middle(dot), from: (bar.left - wide.left - 5) / (wide.width - 10), to: (bar.right - wide.left - 5) / (wide.width - 10),
                   inside: dot.left >= wide.left - 0.5 && dot.right <= wide.right + 0.5, cut: Math.max(value.scrollWidth - value.clientWidth, name.scrollWidth - name.clientWidth), share: wide.width / row.getBoundingClientRect().width }; }),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
-        own = {"to": "2026-12-23", "builds": [{"build": "Version 4", "games": 20, "won": 10}, {"build": "Development build", "games": 20, "won": 16}, {"build": "Version 6", "games": 6, "won": 6}]}
+        # Draw the first four real series even after a later build arrives.
+        own = {"to": "2026-12-24", "builds": ai_mods.SIDE_BY_SIDE["builds"][:4]}
         for width in (1280, 390, 320):
             seen = drawn(own, width)
-            self.assertEqual(seen["says"], "Yes, so far: version 6 won all 6 games the two shared, where version 4 won 10 of 20.")
+            self.assertEqual(seen["says"], "Version 7 won all 6 games in its autoplay test on Deity.")
             self.assertLessEqual(seen["wide"], 0, width)
-            for row, share in zip(seen["rows"], (0.5, 0.8, 1)):
+            for row, share in zip(seen["rows"], (0.5, 0.8, 1, 1), strict=True):
                 self.assertAlmostEqual(row["line"], 0.5, delta=0.01)
                 self.assertAlmostEqual(row["dot"], share, delta=0.01)
                 self.assertTrue(row["inside"], (width, row["name"]))
                 self.assertLessEqual(row["cut"], 0, (width, row["name"]))
                 self.assertGreater(row["share"], 0.3, width)
-        self.assertEqual(seen["over"], "To Dec 23.")
+        self.assertEqual(seen["over"], "To Dec 24.")
         self.assertEqual([(row["name"], row["value"], row["look"]) for row in seen["rows"]], [
-            (["Version 4", "10 of 20 won"], "50%", ""), (["Development build", "16 of 20 won"], "80%", "is-better"), (["Version 6", "all 6 won"], "100%", "is-better")])
+            (["Version 4", "10 of 20 won"], "50%", ""), (["Development build", "16 of 20 won"], "80%", "is-better"),
+            (["Version 6", "all 6 won"], "100%", "is-better"), (["Version 7", "all 6 won"], "100%", "is-better")])
         self.assertEqual(seen["rows"][1]["tip"], "80% (95% range 58\u201392%): Development build of CIVVIS AI fix won 16 of 20 games; Civilization VI\u2019s own AI won 4.")
         self.assertAlmostEqual(seen["rows"][1]["from"], 0.584, delta=0.01)
         self.assertAlmostEqual(seen["rows"][1]["to"], 0.919, delta=0.01)
-        # The newest build answers, whatever those before it did.
-        self.assertEqual(drawn({**own, "builds": own["builds"][1:] + [{"build": "Version 7", "games": 20, "won": 12}]})["says"],
-                         "Not clear yet: version 7 won 12 of 20 games the two shared, where the development build won 16 of 20.")
-        self.assertEqual(drawn({**own, "builds": [{"build": "Version 7", "games": 20, "won": 3}]})["says"], "No: version 7 won 3 of 20 games the two shared.")
+        self.assertAlmostEqual(seen["rows"][3]["from"], 0.61, delta=0.01)
+        # Describe the newest series on its own, regardless of the result.
+        self.assertEqual(drawn({**own, "builds": own["builds"] + [{"build": "Version 8", "games": 20, "won": 12}]})["says"],
+                         "Version 8 won 12 of 20 games in its autoplay test on Deity.")
+        self.assertEqual(drawn({**own, "builds": [{"build": "Development build", "games": 20, "won": 3}]})["says"],
+                         "The development build won 3 of 20 games in its autoplay test on Deity.")
         self.assertFalse(drawn(None)["shown"])
 
     def test_the_culture_race_says_how_far_both_sides_are_and_what_follows(self):
