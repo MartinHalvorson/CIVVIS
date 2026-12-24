@@ -57,7 +57,7 @@ GROUPS = [
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
-     ["perf-path-steps", "perf-spans-plot", "perf-batches"]),
+     ["perf-rival-turns", "perf-path-steps", "perf-spans-plot", "perf-batches"]),
 ]
 
 
@@ -2535,6 +2535,45 @@ class GameTimes(InChrome):
                 said = self.dev.evaluate("location.href.endsWith('steps.html') && document.querySelector('.perf-step-count') && document.getElementById('rnd-path-says').textContent")
             time.sleep(0.05)
         self.assertEqual(said, "One-hex moves are 72% of a game\u2019s steps. Taking each unit\u2019s walk as one step would save 30% of them all.")
+
+    def test_what_each_ai_mod_adds_to_a_turn_is_drawn(self):
+        def drawn(name: str, rivals: list) -> list:
+            import performance_page
+            page = self.stage / name
+            page.write_text(performance_page.fill(PAGE, {**self.times(True), "turn": {"rivals": rivals, "rival_turns": 150}}), encoding="utf-8")
+            self.dev.call("Page.navigate", {"url": page.as_uri()})
+            deadline = time.time() + 20
+            while time.time() < deadline:
+                with contextlib.suppress(Exception):  # the page may be between two documents
+                    said = self.dev.evaluate(f"""!location.href.endsWith({json.dumps(name)}) || document.readyState !== 'complete' ? '' : JSON.stringify([
+                        document.getElementById('rnd-perf-rivals').offsetHeight > 0, document.getElementById('rnd-rivals-says').textContent,
+                        [...document.querySelectorAll('#perf-rival-turns .perf-step-name')].map((n) => n.textContent), [...document.querySelectorAll('#perf-rival-turns .perf-step-count')].map((n) => n.textContent),
+                        [...document.querySelectorAll('#perf-rival-turns .perf-step-track')].map((n) => [...n.children].map((i) => i.offsetWidth)), document.getElementById('rnd-rivals-note').textContent,
+                        [...document.querySelectorAll('.rnd-index a, .rnd-toc a')].some((a) => a.hash === '#rnd-perf-rivals')])""")
+                    if said:
+                        return json.loads(said)
+                time.sleep(0.05)
+            self.fail(f"the page never drew ({self.dev.console[-5:]})")
+
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        rival = lambda name, games, *parts: {"name": name, "games": games, "levels": [4, 8], "a_turn": list(parts)}
+        # A phone too: the bars had 8px of 320 beside the names and figures.
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        shown, says, names, counts, bars, note, listed = drawn("rivals.html", [rival("", 49, 2.0, 0.5, 0.3), rival("Quick", 40, 2.1, 0.6, 0.31), rival("Slow", 45, 3.2, 1.0, 0.32)])
+        self.assertTrue(shown and listed)
+        self.assertEqual(says, "A turn against Slow takes 4.5\u00a0s, 61% longer than against Civilization VI’s own AI. CIVVIS decides in 0.30 to 0.32\u00a0s whoever it plays.")
+        # The slowest first, and the mod-less AI beside them to measure from.
+        self.assertEqual((names, counts), (["Slow", "Quick", "Civilization VI’s own AI"], ["4.5\u00a0s+61%", "3.0\u00a0s+8%", "2.8\u00a0sno mod"]))
+        self.assertEqual([len(bar) for bar in bars], [3, 3, 3])
+        self.assertGreater(sum(bars[0]), 1.5 * sum(bars[2]))
+        self.assertGreater(sum(bars[0]), 200)
+        self.assertIn("over turns 1 to 150", note)
+        self.assertIn("each of Lv 4 to 8, the levels counting alike: 45 against Slow, 40 against Quick, 49 against Civilization VI’s own AI.", note)
+        # Mods no slower than it say so, and with none there is no chart.
+        self.assertTrue(drawn("alike.html", [rival("", 49, 2.0, 0.5, 0.3), rival("Quick", 40, 2.05, 0.5, 0.3)])[1]
+                        .startswith("No mod makes a turn much longer than Civilization VI’s own AI does: 2.8\u00a0s. CIVVIS decides in 0.30\u00a0s"))
+        self.assertFalse(drawn("alone.html", [rival("", 49, 2.0, 0.5, 0.3)])[0])
 
     def test_the_chart_runs_on_from_the_last_batch(self):
         # 305 is what a scrollbar that takes room leaves of 320.

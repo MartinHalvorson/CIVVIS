@@ -1099,9 +1099,16 @@
   .rnd-perf .perf-step-track { display: flex; gap: 2px; height: 14px; }
   .rnd-perf .perf-step-track i { display: block; flex: none; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--series); }
   .rnd-perf .perf-step-track i.is-second { background: var(--series-2); }
+  .rnd-perf .perf-step-track i.is-third, .rnd-perf .perf-keys i.is-third { background: var(--series-3); }
   .rnd-perf .perf-step-track i:not(:last-child) { border-radius: 0; }
   .rnd-perf .perf-step-count { color: var(--text); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .rnd-perf .perf-step-count small { margin-left: 6px; color: var(--faint); }
+  /* On a phone the names and figures leave a bar no room (8px of 320): it
+     takes a line of its own, and the figure the place beside the name. */
+  @media (max-width: 480px) {
+    .rnd-perf .perf-steps { grid-template-columns: minmax(0, 1fr) max-content; grid-auto-flow: row dense; gap: 4px 12px; }
+    .rnd-perf .perf-step-track { grid-column: 1 / -1; margin-bottom: 6px; }
+  }
   /* The key of the batch chart: the line and its two bands, as they are drawn. */
   .rnd-perf .res-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
   .rnd-perf .res-legend li { display: inline-flex; align-items: center; gap: 6px; }
@@ -2081,6 +2088,25 @@
            `beta/performance_page.py` fills. Keep the three in this order:
            the games' control in the second drives the third's wash, which
            it calls "counted above". -->
+
+      <!-- What each AI mod adds to a turn, a bar a rival in the three parts
+           CIVVIS Performance's "Where a turn goes" has, which says it of the
+           slowest alone. An agent added it (2026-12-24), when a turn against
+           RHAI v5 was found to take half as long again as one against
+           Civilization VI's own AI. -->
+      <section class="res-section" id="rnd-perf-rivals" data-index="How much time does each AI mod add?" aria-labelledby="rnd-perf-rivals-title" hidden>
+        <h3 class="res-kind-title" id="rnd-perf-rivals-title">How much time does each AI mod add?</h3>
+        <p class="rank-sub"><b class="perf-says" id="rnd-rivals-says"></b> Seconds a turn, playing Civilization VI by computer control. A gap of 10% or so could be chance.</p>
+        <ul class="perf-keys" id="rnd-rivals-keys"></ul>
+        <div class="perf-steps" id="perf-rival-turns"></div>
+        <details class="fine">
+          <summary>How it is counted</summary>
+          <div class="rank-note">
+            <p id="rnd-rivals-note"></p>
+            <p><a href="../civvis-performance/#perf-turn">Where a turn goes</a>, stretch by stretch of the game · <a href="https://civvis.ai/github/blob/main/docs/CONTROL_GAME_TIME.md" target="_blank" rel="noreferrer">How it is measured</a></p>
+          </div>
+        </details>
+      </section>
 
       <!-- Where the steps are: the newest reading's steps of one game by
            kind, from "The path through one game" (operator 2026-11-24: "we
@@ -6841,6 +6867,49 @@
     // A fixed tooltip would stay where it is while its chart scrolls away.
     window.addEventListener("scroll", hideTip, { passive: true });
 
+    // ---- What each AI mod adds to a turn (`performance_page.turn_split`
+    // `rivals`): the mean seconds of its three parts, the slowest rival
+    // first, Civilization VI's own AI among them to measure from. Games of
+    // one level against one rival are 0.7 s a turn apart (74 of them,
+    // 2026-12-24), so two rivals' means over 49 games are 0.28 s apart, a
+    // tenth of a turn, by chance alone one time in twenty.
+    const faced = (data.turn && Array.isArray(data.turn.rivals) ? data.turn.rivals : []).filter((r) => r && Array.isArray(r.a_turn) && r.a_turn.length === 3)
+      .map((r) => ({ ...r, whole: r.a_turn.reduce((sum, s) => sum + s, 0) })).sort((a, b) => b.whole - a.whole);
+    const plain = faced.find((r) => !r.name), slowest = faced.find((r) => r.name);
+    if (plain && slowest) {
+      const PARTS = [["Civilization VI plays the other seats", ""], ["Civilization VI carries out CIVVIS’s orders", "is-second"], ["CIVVIS decides", "is-third"]];
+      const secs = (s, places = 1) => s.toFixed(places) + "\u00a0s", own = "Civilization VI’s own AI", most = faced[0].whole;
+      const more = (r) => Math.round(100 * (r.whole / plain.whole - 1)), signed = (n) => (n < 0 ? "−" : "+") + Math.abs(n) + "%";
+      const deciding = faced.map((r) => r.a_turn[2]), quick = secs(Math.min(...deciding), 2), slow = secs(Math.max(...deciding), 2);
+      document.getElementById("rnd-rivals-says").textContent = (more(slowest) < 5 ? "No mod makes a turn much longer than " + own + " does: " + secs(plain.whole) + "."
+        : "A turn against " + slowest.name + " takes " + secs(slowest.whole) + ", " + more(slowest) + "% longer than against " + own + ".")
+        + " CIVVIS decides in " + (quick === slow ? quick : quick.replace("\u00a0s", "") + " to " + slow) + " whoever it plays.";
+      for (const [name, cls] of PARTS) {
+        const item = el("li");
+        item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
+        document.getElementById("rnd-rivals-keys").append(item);
+      }
+      for (const r of faced) {
+        const name = r.name || own, track = el("div", "perf-step-track"), count = el("div", "perf-step-count", secs(r.whole));
+        count.append(el("small", "", r.name ? signed(more(r)) : "no mod"));
+        r.a_turn.forEach((s, i) => {
+          const piece = el("i", PARTS[i][1]);
+          piece.style.width = "calc(" + (100 * s / most).toFixed(2) + "% - 2px)";
+          track.append(piece);
+        });
+        const rows = r.a_turn.map((s, i) => ({ colour: "var(--series" + ["", "-2", "-3"][i] + ")", tall: true, value: secs(s, 2), name: PARTS[i][0] }));
+        for (const cell of [track, count]) {
+          cell.addEventListener("pointermove", (event) => showTip(event, name + ", " + fmt(r.games) + " games", rows));
+          cell.addEventListener("pointerleave", hideTip);
+        }
+        document.getElementById("perf-rival-turns").append(el("div", "perf-step-name", name), track, count);
+      }
+      document.getElementById("rnd-rivals-note").textContent = "The mean over games of each game’s own mean, off their recordings, over turns 1 to " + fmt(data.turn.rival_turns)
+        + ": a later turn takes longer, and one rival’s games run on further than another’s. The newest ten games at most at each of Lv " + plain.levels[0] + " to " + plain.levels[1]
+        + ", the levels counting alike: " + faced.map((r) => fmt(r.games) + " against " + (r.name || own)).join(", ") + ". The launch and the ending are left out.";
+      document.getElementById("rnd-perf-rivals").hidden = false;
+    }
+
     // ---- Where the steps are (operator 2026-11-24: "we should try to
     // reduce the path of civvis through civ 6 down to the computatoinal
     // irreducability and should have a chart tracking the size/num of
@@ -7275,7 +7344,7 @@
       ["Each victory’s race", "civ-statue civ-space civ-faith civ-culture res-each res-table"],
       ["Who beats us, and how?", "civ-clock civ-beat civ-attacks civ-leaders civ-raids civ-mods civ-fix"],
       ["Is self-play like the game?", "civ-carried elo-levels"],
-      ["How long is a game?", "ins-speed rnd-perf-steps rnd-perf-spans perf-batches"],
+      ["How long is a game?", "ins-speed rnd-perf-rivals rnd-perf-steps rnd-perf-spans perf-batches"],
     ].map(([name, ids]) => [name, ids.split(" ")]);
     const known = new Set(ASKED.flatMap(([, ids]) => ids)), links = [];
     ASKED.push(["More", [...document.querySelectorAll("#random-moved section.res-section[id]")].map((sec) => sec.id).filter((id) => !known.has(id))]);
