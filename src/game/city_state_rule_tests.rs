@@ -32,7 +32,7 @@ fn city_state_starting_defenses_follow_difficulty() {
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];

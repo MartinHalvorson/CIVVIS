@@ -1660,7 +1660,7 @@ fn first_major_to_meet_a_city_state_receives_its_automatic_envoy() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture seats one city-state");
     let free_before = game.players[1].envoys_free;

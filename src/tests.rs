@@ -918,7 +918,7 @@ fn every_requested_city_state_is_seated_once() {
         let minors: Vec<&str> = g
             .players
             .iter()
-            .filter(|p| p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_city_state())
             .map(|p| p.civ.as_str())
             .collect();
         assert_eq!(minors.len(), 12, "seed {seed} seated {minors:?}");
@@ -940,7 +940,7 @@ fn city_states_stay_single() {
     let minors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     assert!(!minors.is_empty());
@@ -1918,7 +1918,7 @@ fn trade_routes_and_envoys() {
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .expect("city-state")
         .id;
     match g.players[minor].civ.as_str() {
@@ -2392,7 +2392,7 @@ fn loyalty_governors_congress() {
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .map(|p| p.id)
         .unwrap();
     g.players[0].envoys = vec![(minor, 3)];

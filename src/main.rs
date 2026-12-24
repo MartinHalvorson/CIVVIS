@@ -715,7 +715,7 @@ fn standings(g: &Game) {
     let minors: Vec<&str> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.civ.as_str())
         .collect();
     if !minors.is_empty() {
@@ -1227,11 +1227,7 @@ fn soak_command(args: Vec<String>) {
         match result {
             Ok((g, census, simultaneous)) => {
                 let majors: Vec<_> = g.players.iter().filter(|p| !p.is_minor).collect();
-                let minors: Vec<_> = g
-                    .players
-                    .iter()
-                    .filter(|p| p.is_minor && !p.is_barbarian)
-                    .collect();
+                let minors: Vec<_> = g.players.iter().filter(|p| p.is_city_state()).collect();
                 // A soak line describes a terminal result. Tactics
                 // draws carry no winner but are finished battles.
                 let w = g.winner.map(|winner| &g.players[winner]);
