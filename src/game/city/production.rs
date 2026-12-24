@@ -1580,9 +1580,7 @@ impl Game {
         // the quote read above in a live game.
         if let Item::Project { project } = item {
             if *project == ProductionNames::get().repair_outer_defenses {
-                let city = &self.cities[&cid];
-                return f64::from(self.broken_wall(city))
-                    / crate::game::turn::WALL_MENDED_PER_PRODUCTION;
+                return self.wall_repair_production(&self.cities[&cid]);
             }
         }
         if let Item::Building { building } = item {

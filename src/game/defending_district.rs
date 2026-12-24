@@ -98,6 +98,11 @@ impl Game {
             .max(0)
     }
 
+    /// The Production Repair Outer Defenses takes in `city` as it stands.
+    pub(crate) fn wall_repair_production(&self, city: &City) -> f64 {
+        f64::from(self.broken_wall(city)) / super::turn::WALL_MENDED_PER_PRODUCTION
+    }
+
     /// Whether `city` may work on Repair Outer Defenses: a wall is broken,
     /// nothing that carries one was hit in the last three turns, and no
     /// defending district is pillaged. The live menu never offered it beside
