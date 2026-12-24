@@ -4944,6 +4944,30 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Canada's Tundra (2026-12-23)
+
+`TRAIT_LEADER_LAST_BEST_WEST` opens flat Tundra to Farms, and Tundra Hills with
+Civil Engineering. On Tundra and Snow, hills included, Farms and Camps pay 2 more
+Food and Mines and Lumber Mills 2 more Production. The engine had none of it, so
+the live seat did not know it could farm the ground Canada starts on.
+
+| | `civvis-t12-20261222T111250Z` | `civvis-t12-20261222T180605Z` |
+|---|---|---|
+| Turns played | 143 | 180 |
+| Farms on Tundra | 0 | 0 |
+| Bare flat Tundra owned at the end | 18 | 19 |
+
+The host pays a Mine on Snow Hills 4 Production before any upgrade (1 for the
+hill, 1 for the Mine, 2 for the trait), and a Camp on Tundra Deer 4 Food.
+
+Of 120 logged boards replayed, 64 give a Builder another order. The board
+already corrects each standing improvement to what the host pays, so forecasts
+stay put except in 8 city-turns, where a storm the engine rolled and the host did
+not pillages a Mine or a Lumber Mill. Such a city now loses the trait's 2 as well.
+
+Not modelled: Tundra and Snow plots at half price, and twice the strategic
+resources from them. The live seat reads both from the host.
+
 ## Ludwig's Wonders and Choral Music (2026-12-23)
 
 **Swan King.** `LUDWIG_WONDER_ADJACENCY` pays 2 Culture from a Wonder for each
