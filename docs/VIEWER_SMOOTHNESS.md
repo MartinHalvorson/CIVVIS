@@ -4297,21 +4297,23 @@ world it does not show a few ticks a second, on purpose, and the watcher in that
 for the frames of a slow computer. With the page at 60 pictures a second, 7 of its 11 worlds wrote the
 mark within 32 to 35 s, and the front page opened after it was lean: no antialiasing, a chart that
 follows once a second. A page in a box is not measured now, and neither is Doctor Strange itself, where
-lean effects changed nothing: at full, half and quarter speed the pictures a second, the thread's time
-and the memory were the same with every page lean and with every page full. The mark has a new name
+lean effects changed nothing: at full, half and quarter speed the pictures a second and the thread's time
+were the same with every page lean as with every page full, and the memory (read at full and quarter
+speed) was no lower. The mark has a new name
 (`civvis-lean-measured`), so the ones already written count for nothing; a computer that is slow is
 measured once more, in 9 s.
 
 **A page at 36 to 50 pictures a second stayed as it was.** It took half of the frames being late to go
-lean, so at a quarter of the speed the front page held 36-50 for as long as it was watched, while at
-1/4.5 it went lean after 8 s and held 43-51: the slower computer had the smoother page. A stretch with
+lean, so at a quarter of the speed the front page held 36-50 in 12 of 13 stretches, for as long as it was
+watched, while at 1/4.5 it went lean after 8 s and then held 44-60: the slower computer had the smoother
+page. A stretch with
 a fifth of its frames late now counts for half of one with half of them late.
 
 | speed | late frames, full page | went lean before | goes lean now |
 | --- | --- | --- | --- |
 | 1, 1/2 | 0-2% | no | no |
 | 1/3, 1/3.5 | 1-34%, few stretches running | no | no |
-| 1/4 (two runs) | 20-55% | no | after 14 and 29 s |
+| 1/4 (two runs) | 2-46%, most over 20% | no | after 14 and 29 s |
 | 1/4.5, 1/6 | 53-92% | after 8 s | after 8 s |
 
 What it is worth there, the two pages at the same moment at a quarter of the speed: 46.8 / 54.8 pictures
