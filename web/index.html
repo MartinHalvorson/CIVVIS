@@ -5287,8 +5287,13 @@
     min-width: 0; min-height: 0; display: grid; place-content: center;
     margin: 0; padding: 0 3px; border: 0; border-radius: 0; box-shadow: none;
     color: inherit; background: none; font: inherit; text-align: center;
-    cursor: pointer; transform: none; transition: background .12s ease;
+    cursor: pointer; transform: none; transition: none;
   }
+  /* The fade is the pointer's. Without one over the standings a cell only
+     changes ground because the lead of its column does, and in play some
+     column's lead does nearly every turn: with ten turns a second something
+     here was fading in every picture, each one styled and painted again. */
+  #playerhud:hover .ribbon-stat { transition: background .12s ease; }
   #playerhud .ribbon-stat:hover, #playerhud .ribbon-stat:focus-visible {
     background: #ffffff0a; transform: none;
   }

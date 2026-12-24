@@ -178,6 +178,18 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         self.assertIn("html.lean-fx #buildmark { contain: layout style; }", index)
         self.assertIn("html.lean-fx .world-transition-mark::after { animation: none; }", index)
 
+    def test_a_cell_of_the_standings_fades_only_while_a_pointer_is_over_them(self):
+        # Some column's lead changes nearly every turn, and a cell that faded for it
+        # had the standings styled and painted in every picture of a running game.
+        index = text(WEB / "index.html")
+        at = index.index("\n  #playerhud .ribbon-stat {\n")
+        self.assertIn("transition: none;", index[at:index.index("\n  }\n", at)])
+        fades = re.findall(r"^\s*([^\n{]*\.ribbon-stat[^\n{]*)\{[^}]*transition: (?!none)", index, re.MULTILINE)
+        self.assertEqual([rule.strip() for rule in fades], ["#playerhud:hover .ribbon-stat"])
+        # It comes after the rule it overrules only by a pseudo-class, and a lean page
+        # has no fade even then: `html.lean-fx` weighs one element more.
+        self.assertLess(at, index.index("#playerhud:hover .ribbon-stat {"))
+
     def test_display_settings_says_which_it_is(self):
         index = text(WEB / "index.html")
         slow = index.index('id="performance-slow-value"')
