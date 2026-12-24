@@ -225,7 +225,7 @@ impl Game {
                 continue;
             }
             let position = unit.pos;
-            let hp = unit.hp - Self::FALLOUT_UNIT_DAMAGE;
+            let hp = unit.hp - self.fallout_damage(unit);
             if hp <= 0 {
                 let kind = pretty(&self.units[&uid].kind);
                 self.remove_unit(uid);
@@ -294,7 +294,14 @@ impl Game {
                                     0.0
                                 }
                             };
-                        let moves = self.unit_max_moves_for(u) + territory_bonus;
+                        let holy_gift = crate::game::seat_gift()
+                            .filter(|gift| {
+                                gift.holy_moves > 0.0
+                                    && self.is_handicap_exempt(pid)
+                                    && matches!(u.kind.as_str(), "missionary" | "apostle")
+                            })
+                            .map_or(0.0, |gift| gift.holy_moves);
+                        let moves = self.unit_max_moves_for(u) + territory_bonus + holy_gift;
                         let attacks = if u.promotions.is_empty() {
                             1
                         } else {
@@ -506,6 +513,7 @@ impl Game {
         self.process_influence(pid);
         self.check_city_state_quests(pid);
         self.irradiate_units(pid);
+        self.gift_builders(pid);
         let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
         if has_units {
             self.reset_player_units_for_turn(pid);
@@ -968,6 +976,7 @@ impl Game {
                     max > 0
                         && city.wall_hp < max
                         && self.turn.saturating_sub(city.last_attacked) >= 3
+                        && !self.fallout_at(city.pos)
                 };
                 if can_repair {
                     let max = self.city_max_wall_hp(&self.cities[&cid]);

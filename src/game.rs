@@ -589,6 +589,9 @@ pub use fires::{Fire, FireKind};
 /// Black swans: events nothing in the world saw coming, struck by hand, and
 /// what of them goes on turn after turn. See `game/black_swan.rs`.
 mod black_swan;
+/// What a nuclear detonation does to one tile of ground. See
+/// `game/nuclear_blast.rs`.
+mod nuclear_blast;
 pub use black_swan::{BlackSwan, BlackSwanKind};
 /// Embarkation: embarked units and their strength. See
 /// `game/embarkation.rs`.
@@ -1370,6 +1373,130 @@ fn cube_round(q: f64, r: f64, s: f64) -> Pos {
         rr = -rq - rs;
     }
     (rq as i32, rr as i32)
+}
+
+/// EXPERIMENT ONLY, never merged: free advantages for the measured seat
+/// (`handicap_exempt`), read once from `CIVVIS_SEAT_GIFT`: a comma list such as
+/// `production@60-120=15,amenities=1` (yields in percent, `@from-to` in turns).
+#[derive(Default)]
+pub(crate) struct SeatGift {
+    pub yields: Vec<(u32, u32, Yields)>,
+    pub strength: f64,
+    pub era_score: i64,
+    pub housing: f64,
+    pub amenities: i64,
+    pub trade: i64,
+    pub settlers: usize,
+    pub builders: usize,
+    pub space: f64,
+    /// Factors on what the seat's own AI thinks a yield is worth, and on its
+    /// citizens' weights, by turn window.
+    pub price: Vec<(u32, u32, Yields)>,
+    pub citizen: Vec<(u32, u32, Yields)>,
+    pub no_god_king: bool,
+    pub growth_envoys: bool,
+    /// Religion: turns at which ships and sight of every rival come free,
+    /// extra moves and theological strength for religious units, and a factor
+    /// on the Pressure one spread adds.
+    pub ships: u32,
+    pub sight: u32,
+    pub holy_moves: f64,
+    pub theology: f64,
+    pub spread: f64,
+}
+
+/// The product of every window of `list` that holds `turn`.
+pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yields> {
+    let mut out: Option<Yields> = None;
+    for (_, _, y) in list.iter().filter(|(from, to, _)| (*from..*to).contains(&turn)) {
+        let o = out.get_or_insert(Yields {
+            food: 1.0,
+            production: 1.0,
+            gold: 1.0,
+            science: 1.0,
+            culture: 1.0,
+            faith: 1.0,
+        });
+        o.food *= y.food;
+        o.production *= y.production;
+        o.gold *= y.gold;
+        o.science *= y.science;
+        o.culture *= y.culture;
+        o.faith *= y.faith;
+    }
+    out
+}
+
+pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
+    static GIFT: std::sync::OnceLock<Option<SeatGift>> = std::sync::OnceLock::new();
+    GIFT.get_or_init(|| {
+        let text = std::env::var("CIVVIS_SEAT_GIFT").ok()?;
+        let mut gift = SeatGift::default();
+        for part in text.split(',').filter(|part| !part.is_empty()) {
+            let (key, value) = part.split_once('=').expect("gift needs a value");
+            let value: f64 = value.parse().expect("gift needs a number");
+            let (key, window) = key.split_once('@').unwrap_or((key, "0-999"));
+            let (from, to) = window.split_once('-').expect("window is from-to");
+            let (from, to) = (from.parse().expect("turn"), to.parse().expect("turn"));
+            let mut yields = Yields::default();
+            if let Some((list, name)) = key
+                .strip_prefix("price_")
+                .map(|name| (0, name))
+                .or_else(|| key.strip_prefix("citizen_").map(|name| (1, name)))
+            {
+                let mut factor = Yields {
+                    food: 1.0,
+                    production: 1.0,
+                    gold: 1.0,
+                    science: 1.0,
+                    culture: 1.0,
+                    faith: 1.0,
+                };
+                match name {
+                    "science" => factor.science = value,
+                    "production" => factor.production = value,
+                    "food" => factor.food = value,
+                    "culture" => factor.culture = value,
+                    "gold" => factor.gold = value,
+                    "faith" => factor.faith = value,
+                    _ => panic!("unknown price {name}"),
+                }
+                if list == 0 {
+                    gift.price.push((from, to, factor));
+                } else {
+                    gift.citizen.push((from, to, factor));
+                }
+                continue;
+            }
+            match key {
+                "noking" => gift.no_god_king = value > 0.0,
+                "ships" => gift.ships = value as u32,
+                "sight" => gift.sight = value as u32,
+                "holymoves" => gift.holy_moves = value,
+                "theology" => gift.theology = value,
+                "spread" => gift.spread = value,
+                "envoys" => gift.growth_envoys = value > 0.0,
+                "housing" => gift.housing = value,
+                "amenities" => gift.amenities = value as i64,
+                "trade" => gift.trade = value as i64,
+                "settlers" => gift.settlers = value as usize,
+                "builders" => gift.builders = value as usize,
+                "space" => gift.space = value,
+                "strength" => gift.strength = value,
+                "era" => gift.era_score = value as i64,
+                "science" => yields.science = value,
+                "production" => yields.production = value,
+                "food" => yields.food = value,
+                "culture" => yields.culture = value,
+                "gold" => yields.gold = value,
+                "faith" => yields.faith = value,
+                _ => panic!("unknown gift {key}"),
+            }
+            gift.yields.push((from, to, yields));
+        }
+        Some(gift)
+    })
+    .as_ref()
 }
 
 impl Game {
@@ -11885,6 +12012,11 @@ pub struct Game {
     /// board. See `player_view/concert_halls.rs`.
     #[serde(skip)]
     concert_halls: BTreeMap<Pos, f64>,
+    /// On a seat's decision view, the seat and the Luxuries it enjoys that
+    /// the view's own tiles do not show: its client city-states'. `None` on
+    /// the committed board. See `player_view/client_luxuries.rs`.
+    #[serde(skip)]
+    client_luxuries: Option<(usize, Arc<BTreeSet<Name>>)>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -12640,6 +12772,7 @@ impl From<GameSer> for Game {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            client_luxuries: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -13501,6 +13634,7 @@ impl Game {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            client_luxuries: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,
@@ -13767,6 +13901,12 @@ impl Game {
                 for _ in 0..count {
                     g.spawn_unit(&kind, i, *pos);
                 }
+            }
+            for _ in 0..seat_gift()
+                .filter(|_| g.is_handicap_exempt(i))
+                .map_or(0, |gift| gift.settlers)
+            {
+                g.spawn_unit("settler", i, *pos);
             }
             g.reveal(i, *pos, 3);
         }
@@ -14257,6 +14397,53 @@ impl Game {
     /// (`Game::handicap_exempt`). Read by every handicap the rung applies to
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
+    /// Experiment only: `builders` free Builders in the capital every 30 turns.
+    pub(crate) fn gift_builders(&mut self, pid: usize) {
+        if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
+            if gift.ships > 0 && self.turn == gift.ships {
+                for tech in [
+                    crate::name!("sailing"),
+                    crate::name!("shipbuilding"),
+                    crate::name!("celestial_navigation"),
+                    crate::name!("cartography"),
+                ] {
+                    if !self.players[pid].techs.contains(&tech) {
+                        self.grant_free_technology(pid, tech);
+                    }
+                }
+            }
+            if gift.sight > 0 && self.turn >= gift.sight && (self.turn - gift.sight) % 10 == 0 {
+                let seats: Vec<Pos> = self
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && !self.players[city.owner].is_minor
+                            && !self.players[city.owner].is_barbarian
+                    })
+                    .map(|city| city.pos)
+                    .collect();
+                for pos in seats {
+                    self.reveal(pid, pos, 2);
+                }
+            }
+        }
+        let Some(count) = seat_gift().map(|gift| gift.builders).filter(|count| {
+            *count > 0
+                && self.turn % 30 == 0
+                && (30..=150).contains(&self.turn)
+                && self.is_handicap_exempt(pid)
+                && self.players[pid].alive
+        }) else {
+            return;
+        };
+        if let Some(pos) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos) {
+            for _ in 0..count {
+                self.spawn_unit("builder", pid, pos);
+            }
+        }
+    }
+
     pub fn is_handicap_exempt(&self, pid: usize) -> bool {
         self.handicap_exempt.contains(&pid)
     }
@@ -14485,6 +14672,22 @@ impl Game {
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
+        if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
+            let mut sum = Yields::default();
+            for (_, _, y) in gift
+                .yields
+                .iter()
+                .filter(|(from, to, _)| (*from..*to).contains(&self.turn))
+            {
+                sum.food += y.food;
+                sum.production += y.production;
+                sum.gold += y.gold;
+                sum.science += y.science;
+                sum.culture += y.culture;
+                sum.faith += y.faith;
+            }
+            return sum;
+        }
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
         if !self.seat_cheat_levels.is_empty() && self.seat_cheat_level(pid).is_some() {
@@ -16817,6 +17020,16 @@ impl Game {
     /// Colonization, Feudal Contract, Limes).
     pub fn item_prod_mult(&self, pid: usize, cid: u32, item: Option<&Item>) -> f64 {
         let mut bonus: f64 = 0.0;
+        if let Some(gift) = seat_gift().filter(|g| g.space > 0.0 && self.is_handicap_exempt(pid)) {
+            let space = match item {
+                Some(Item::Project { project }) => Self::is_space_race_project(project.as_str()),
+                Some(Item::District { district, .. }) => district.as_str() == "spaceport",
+                _ => false,
+            };
+            if space {
+                bonus += gift.space / 100.0;
+            }
+        }
         let city = &self.cities[&cid];
         let player = &self.players[pid];
         let has_economic = !city.products.is_empty() || self.game_mode("monopolies");
@@ -19173,7 +19386,11 @@ impl Game {
         }
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
+            let gift = seat_gift()
+                .filter(|_| self.is_handicap_exempt(pid))
+                .map_or(0, |gift| gift.era_score);
             let player = &mut self.players[pid];
+            player.era_score += gift;
             let normal = if player.normal_age_threshold > 0 {
                 player.normal_age_threshold
             } else {

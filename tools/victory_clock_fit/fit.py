@@ -102,6 +102,9 @@ FEWEST_TOGETHER = 8
 # borrowed fit never saw a mirrored game: nothing is fitted to the games it is judged on, so
 # fewer of them will do than a fit of their own asks for, and the interval does the judging.
 FEWEST_BORROWED = 15
+# A lent table is read through a line of its own on a road once this many of the table's
+# mirrored games were won on that road.
+FEWEST_WON_FOR_A_LINE = 5
 
 
 def won_by(corpus, games, regime):
@@ -1045,14 +1048,67 @@ def readers_without(record):
             "together_elsewhere": 1, "together_elsewhere_where_priced": 1, "every_table": False}
 
 
+def through(turns, line):
+    """A clock at the fitted speed read through a lent table's line for its road
+    (`through_line` in learned_clock.rs)."""
+    bias, slope = line
+    return np.maximum(np.exp(np.clip(bias + slope * np.log(turns + C.LOG_OFFSET), -8.0, 12.0)) - C.LOG_OFFSET, 0.0)
+
+
+def lines_of(host, lent, games, weight):
+    """The line each road's lent clock is read through at one mirrored table, made on `games`
+    of it: log(turns left + 3) = bias + slope * log(lent clock + 3) at the fitted speed, fitted
+    as every clock is (`fitting.fit_linear`: the seat that won by the road observed, every
+    other seat's reading censored at the road's weight). The engine's own agents and the
+    game's rivals do not finish a road at the same pace from the same board, and the line is
+    the table's own games saying by how much. `weight` is the censored weight of each regime
+    the lent fit has a clock for: a road it has none for, or one fewer than
+    `FEWEST_WON_FOR_A_LINE` of the games were won on, has no line."""
+    s = host.sample
+    live = s["alive"] & (s["turn"] < s["end"]) & games[s["game"]]
+    stretch = host.stretch(np.arange(len(live)))
+    left = (s["end"] - s["turn"]) / stretch
+    out = {}
+    for road in sorted({C.REGIME_ROAD[regime] for regime in weight}, key=C.ROADS.index):
+        r = C.ROAD[road]
+        if (host.victory[games] == r).sum() < FEWEST_WON_FOR_A_LINE:
+            continue
+        rows = live & np.isfinite(lent[:, r])
+        won = s["won"][rows] & (host.victory[s["game"][rows]] == r)
+        censored = min(weight[regime] for regime in weight if C.REGIME_ROAD[regime] == road)
+        slope, bias, _ = fitting.fit_linear(np.log(lent[rows, r] / stretch[rows] + C.LOG_OFFSET)[:, None],
+                                            np.log(left[rows] + C.LOG_OFFSET), won,
+                                            np.where(won, 1.0, censored), ridge=1e-6)
+        out[road] = [emit.rounded(float(bias)), emit.rounded(float(slope[0]))]
+    return out
+
+
+def lined(host, lent, lines, rows=None):
+    """`lent` with each road that has a line read through it, on `rows` (every row if none)."""
+    out = lent.copy()
+    stretch = host.stretch(np.arange(len(lent)))
+    for road, line in lines.items():
+        r = C.ROAD[road]
+        at = np.isfinite(lent[:, r]) if rows is None else rows & np.isfinite(lent[:, r])
+        out[at, r] = through(lent[at, r] / stretch[at], line) * stretch[at]
+    return out
+
+
 def borrowed(host, mine, record, log):
     """The mirrored tables read by the fit of the engine's own games (`FEWEST_BORROWED`): the
-    rule, every table it was asked of and what the borrowed clocks did there."""
+    rule, every table it was asked of and what the borrowed clocks did there, as lent and
+    through the table's own lines (`lines_of`). The lines are judged on games they were not
+    made on: each game is read through lines made on the table's other games. A table is lent
+    through its lines where they read closer than the forecaster beyond chance on both
+    clocks and no further than the table as lent on either; as lent where that reads closer
+    beyond chance; and is left to the forecaster otherwise."""
     lent = clocks(host, record["models"])
+    weight = {regime: record["censored_weight"][regime] for regime in record["models"]}
     own = {tuple(shape) for shape in record["mirror"]["tables"]["published"]}
     offered = {tuple(shape) for shape in record["tables"]["published"]}
     at = [(game["players"], int(game["pace"]), C.LEVELS.index(game["difficulty"])) for game in host.games]
-    out = {"fewest_games": FEWEST_BORROWED, "tables": [], "held_out": {}}
+    out = {"fewest_games": FEWEST_BORROWED, "fewest_won_for_a_line": FEWEST_WON_FOR_A_LINE, "tables": [],
+           "held_out": {}, "won": {}, "lines": {}, "through_lines": {}}
     for shape in sorted(set(at)):
         games = mine & np.array([table == shape for table in at])
         if shape in own or shape not in offered or games.sum() < FEWEST_BORROWED:
@@ -1061,10 +1117,31 @@ def borrowed(host, mine, record, log):
         held = scored(host, lent, games, f"mirrored games at {name}, by the fit of the engine's own games", log)
         held["same_readings"] = score.same_readings(host, host.published, lent, games[host.sample["game"]])
         closer = min(held["interval"][key]["gain"][0] for key in ("winner_mean", "soonest_mean")) > 0
-        out["held_out"][",".join(str(part) for part in shape)] = held
-        if closer:
+        key = ",".join(str(part) for part in shape)
+        out["held_out"][key] = held
+        out["won"][key] = {road: int((host.victory[games] == C.ROAD[road]).sum()) for road in C.ROADS
+                           if (host.victory[games] == C.ROAD[road]).any()}
+        moved, any_line = lent.copy(), False
+        for index in np.flatnonzero(games):
+            others = games.copy()
+            others[index] = False
+            apart = lines_of(host, lent, others, weight)
+            any_line = any_line or bool(apart)
+            rows = host.sample["game"] == index
+            moved[rows] = lined(host, lent, apart, rows)[rows]
+        through_lines = False
+        if any_line:
+            read = scored(host, moved, games, f"mirrored games at {name}, each through lines made without it", log)
+            read["same_readings"] = score.same_readings(host, host.published, moved, games[host.sample["game"]])
+            out["through_lines"][key] = read
+            through_lines = (min(read["interval"][clock]["gain"][0] for clock in ("winner_mean", "soonest_mean")) > 0
+                             and read["after"]["winner_mean"] <= held["after"]["winner_mean"]
+                             and read["after"]["phases"]["all"]["mean"] <= held["after"]["phases"]["all"]["mean"])
+        if through_lines:
+            out["lines"][key] = lines_of(host, lent, games, weight)
+        if through_lines or closer:
             out["tables"].append(list(shape))
-        log(f"  {name}: {'borrowed' if closer else 'left to the forecaster'}")
+        log(f"  {name}: {'borrowed through its lines ' + str(out['lines'][key]) if through_lines else 'borrowed' if closer else 'left to the forecaster'}")
     return out
 
 
