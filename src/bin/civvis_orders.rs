@@ -66,6 +66,8 @@ mod luxury_market;
 mod spent_traders;
 #[path = "civvis_orders/trader_origin_coverage.rs"]
 mod trader_origin_coverage;
+#[path = "civvis_orders/unseen_fights.rs"]
+mod unseen_fights;
 #[path = "civvis_orders/walk_steps.rs"]
 mod walk_steps;
 
@@ -9394,7 +9396,7 @@ fn ledger_evidence_and_states(
                 }
                 states.push(state);
             }
-        } else if EVIDENCE_KINDS.contains(&kind) {
+        } else if EVIDENCE_KINDS.contains(&kind) || unseen_fights::first_sign(&evidence, &event) {
             evidence.push(event);
         }
     }
@@ -10644,6 +10646,13 @@ fn verify_unit_order(
                 // Another friendly unit killed the target on this plot during
                 // the same turn; this follow-up strike was superseded by
                 // overkill rather than refused or misattributed.
+                Verdict::Unverifiable
+            } else if refusal.is_none()
+                && target_damage_observed
+                && unseen_fights::could_have_landed(evidence, turn, id, verb, order.pos)
+            {
+                // The target was hurt, and the host reports no fight a
+                // computer player has out of the person's sight.
                 Verdict::Unverifiable
             } else {
                 // The host's own reason when it gave one; see
@@ -11901,6 +11910,9 @@ mod army_upgrade_materials_tests;
 #[cfg(test)]
 #[path = "civvis_orders/repair_postconditions_tests.rs"]
 mod repair_postconditions_tests;
+#[cfg(test)]
+#[path = "civvis_orders/unseen_fights_tests.rs"]
+mod unseen_fights_tests;
 #[cfg(test)]
 #[path = "civvis_orders/verification_turns_tests.rs"]
 mod verification_turns_tests;
