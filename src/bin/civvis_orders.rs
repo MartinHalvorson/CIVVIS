@@ -156,6 +156,8 @@ mod peace_priority;
 /// The war and the peace that the planner's report asks for.
 #[path = "civvis_orders/paid_diplomacy.rs"]
 mod paid_diplomacy;
+#[path = "civvis_orders/planned_actions.rs"]
+mod planned_actions;
 #[path = "civvis_orders/planned_war_and_peace.rs"]
 mod planned_war_and_peace;
 /// The one-turn leases a reply renews for the mod's combat policies.
@@ -5744,7 +5746,6 @@ fn decide(
             });
         }
     }
-    let mut skipped = untranslated::Tally::default();
     let mut note_bits: Vec<String> = Vec::new();
     note_bits.push_count("builder_operations_held", builder_operations_held);
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
@@ -5768,140 +5769,27 @@ fn decide(
     if air_assault_resumed {
         note_bits.push("air_assault_continuation=1".into());
     }
-    // ⚠ Which rule is refusing the army its attacks. 45 of 87 declined attacks
-    // on a replay of run `civvis-20260803T005930Z` were the forward model
-    // rejecting the action outright rather than judging it bad, 27 of them a
-    // Field Cannon, and `do_ranged` alone refuses for seven distinct reasons.
-    // Naming them is the difference between "the army does not attack" and a
-    // fixable rule.
-    {
-        let census = civvis::ai::AdvancedAi::illegal_attack_census();
-        if !census.is_empty() {
-            let named: Vec<String> = census
-                .iter()
-                .take(6)
-                .map(|(why, count)| format!("{why}={count}"))
-                .collect();
-            note_bits.push(format!("illegal_attacks [{}]", named.join("; ")));
-        }
-    }
-    let mut policy_changed = false;
-    if !arm.withheld.is_empty() {
-        // ⚠ A control arm that does not say so in its own run log is a control
-        // arm nobody can trust afterwards. Wall-clock is not provenance.
-        note_bits.push(format!("withheld=[{}]", arm.withheld.join(",")));
-    }
-    if !pre_traders.is_empty() {
-        note_bits.push(format!(
-            "traders capacity={} active={} [{}]",
-            mirror_state.game.trade_capacity(0),
-            mirror_state.game.active_routes(0),
-            pre_traders.join("; ")
-        ));
-    }
-    note_bits.push_count(
-        "war_unit_finishing_roll_rejections",
-        war_finishers.roll_rejections,
-    );
-    note_bits.push_count(
-        "war_unit_finishing_survival_rejections",
-        war_finishers.survival_rejections,
-    );
-    if war_finishers.targets > 0 {
-        note_bits.push(format!(
-            "war_unit_finishing_volleys={} attacks={} reserves={}",
-            war_finishers.targets,
-            war_finishers.actions.len(),
-            war_finishers.reserves,
-        ));
-    }
-
-    // See `walk_steps`: a one-order walk crosses with the steps it took.
-    let mut walk_reader = walk_steps::Reader::default();
-    let mut bound_work = builder_work_sites::BoundSites::default();
-    let paid_contact_hull = native_contact_hull::paid_scout(ai, mirror_state, state);
-    let mut scout_queue_held = false;
-    for (index, (seat, action)) in
-        (ai_actions_begin..).zip(planned_game.log.since(ai_actions_begin))
-    {
-        if *seat != 0 {
-            continue;
-        }
-        if matches!(
-            action,
-            Action::SlotPolicy { .. } | Action::UnslotPolicy { .. }
-        ) {
-            policy_changed = true;
-            continue;
-        }
-        if let Action::MoveTo { unit, .. } | Action::Move { unit, .. } = action {
-            let unit = *unit;
-            let steps = walk_reader.steps_before(
-                planned_game.chronicle.unit_move_trails.iter(),
-                planned_game.turn,
-                action,
-            );
-            // Each step is the order a hand-stepped walk would have sent; the
-            // fold below sends the host the last hex, as before.
-            orders.extend(steps.into_iter().filter_map(|to| {
-                translate(&Action::Move { unit, to }, mirror_state, state)
-                    .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
-            }));
-        }
-        let order = translate(action, mirror_state, state);
-        match order {
-            Some(mut value) => {
-                if let Some(site) = planned_game.log.work_site(index) {
-                    bound_work.bind(&mut value, site);
-                }
-                // Remember what WE asked each city for, so next turn's override can
-                // tell our own plan from the ladder's. Keyed on the Civilization VI
-                // city id, which `translate` has already resolved.
-                if value.kind == "produce" {
-                    if let Some((city, head)) = paid_contact_hull.filter(|(city, _)| {
-                        Some(city.id) == value.subject
-                            && value.verb.as_deref().is_some_and(|next| {
-                                native_contact_hull::routine_work_can_wait(city, next)
-                            })
-                            && matches!(action, Action::Produce { item, .. }
-                                if civvis::ai::AdvancedAi::routine_contact_hull_displacement(&mirror_state.game, item))
-                    }) {
-                        ours.insert(city.id, head.to_string());
-                        scout_queue_held = true;
-                        continue;
-                    }
-                    if let (Some(civ6), Some(name)) = (value.subject, value.verb.clone()) {
-                        ours.insert(civ6, name);
-                    }
-                }
-                orders.push(value)
-            }
-            None => skipped.record(mirror_state, action),
-        }
-    }
-    let fortify_gated = filter_live_fortify_orders(
-        &mut orders,
+    board_note::append_plan_note(
         mirror_state,
+        arm.withheld,
+        &pre_traders,
+        &war_finishers,
+        &mut note_bits,
+    );
+
+    let planned_actions::Crossed {
+        bound_work,
+        skipped,
+    } = planned_actions::append(
+        ai,
+        mirror_state,
+        state,
         &planned_game,
         ai_actions_begin,
-        state,
+        ours,
+        &mut orders,
+        &mut note_bits,
     );
-    skipped.add("fortify_spent_or_swapped", fortify_gated);
-    if policy_changed {
-        let deferred = policy_deck_cards_not_currently_legal(&planned_game, &mirror_state.game, 0);
-        if deferred.is_empty() {
-            orders.push(policy_deck_order(&planned_game, 0));
-        } else {
-            note_bits.push(format!(
-                "policy_deck_deferred_future_unlocks={}",
-                deferred.join(",")
-            ));
-        }
-    }
-
-    if scout_queue_held {
-        note_bits.push("native_paid_contact_hull_kept=1".to_string());
-    }
 
     let production_hints =
         append_next_production_hints(ai, &planned_game, mirror_state, state, &mut orders, ours);
