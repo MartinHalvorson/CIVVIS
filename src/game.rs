@@ -7974,12 +7974,22 @@ pub struct DiplomaticIncident {
     pub requestable_at: u32,
 }
 
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct DiplomaticDeal {
     pub id: u32,
     pub from: usize,
     pub to: usize,
     pub give_gold: f64,
+    /// Recurring Gold per turn paid by `from` to `to` for the shipped
+    /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
+    /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
+    /// scaled by game speed (`STANDARD_DEAL_TURNS`).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub give_gpt: f64,
     pub request_gold: f64,
     pub open_borders: bool,
     pub friendship: bool,
@@ -10200,6 +10210,8 @@ pub enum Action {
         player: usize,
         #[serde(default)]
         give_gold: f64,
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        give_gpt: f64,
         #[serde(default)]
         request_gold: f64,
         #[serde(default)]

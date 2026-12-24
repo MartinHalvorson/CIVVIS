@@ -62,6 +62,7 @@ fn propose_peace_from_the_founder(g: &mut Game) {
         &Action::ProposeDeal {
             player: 0,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: 0.0,
             open_borders: false,
             friendship: false,

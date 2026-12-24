@@ -78,6 +78,34 @@ class Figures(unittest.TestCase):
         # The short game played fifteen of the turns from 26 to 50, over half.
         self.assertEqual([(row["from"], row["to"], row["games"]) for row in read["stretches"]], [(1, 25, few + 1), (26, 50, few + 1)])
 
+    def test_each_rival_is_read_on_the_newest_games_of_every_level(self):
+        turns, most, least = turn_split.RIVAL_TURNS, turn_split.RIVAL_GAMES, turn_split.RIVAL_LEAST
+        def games(mod: str, level: int, count: int, **more) -> list[dict]:
+            return [{"mod": mod, "level": level, "day": f"2026-12-{day:02d}", "tags": [f"{mod}-{level}-{day}"], "clocked": True, "turns": turns + 20, **more}
+                    for day in range(1, count + 1)]
+        # Most games against the game's own AI were at the top level, which is
+        # slower; the levels count alike.
+        held = games("", 8, most + 9) + games("", 4, least) + games("rhai-5", 8, least) + games("rhai-5", 4, least) + games("rhai-5", 5, least) + games("ai-plus", 8, least)
+        odd = [{**games("", 4, 1)[0], "tags": ["a", "b"]}, *games("rhai", 8, 1, turns=turns - 1), *games("rhai", 4, 1, clocked=False), {**games("rhai", 4, 1)[0], "level": None}]
+        faced = turn_split.faced(sorted(held + odd, key=lambda game: game["day"]))
+        self.assertEqual({mod: {level: len(of) for level, of in levels.items()} for mod, levels in faced.items()},
+                         {"": {8: most, 4: least}, "rhai-5": {8: least, 4: least, 5: least}, "ai-plus": {8: least}})
+        self.assertEqual(faced[""][8][0], (f"-8-{most + 9}", f"2026-12-{most + 9}"))
+        others = {("", 8): 3.0, ("", 4): 1.0, ("rhai-5", 8): 5.0, ("rhai-5", 4): 3.0, ("rhai-5", 5): 90.0, ("ai-plus", 8): 2.0}
+        # The turns past the last one read are slower, and not read.
+        read = {tag: {turn: (others[mod, level] if turn <= turns else 99.0, 1.0, 0.5) for turn in range(2, turns + 21)}
+                for mod, levels in faced.items() for level, of in levels.items() for tag, _ in of}
+        said = turn_split.by_rival(faced, read)
+        # A rival of one level cannot be read beside the rest, and only the
+        # levels they share count.
+        self.assertEqual([(row["mod"], row["games"], row["levels"], row["a_turn"]) for row in said],
+                         [("", most + least, [4, 8], [2.0, 1.0, 0.5]), ("rhai-5", 2 * least, [4, 8], [4.0, 1.0, 0.5])])
+        # A game whose recording lost its beginning does not count, and a level
+        # one rival lacks the games of is read for none.
+        read.update({tag: {turn: (1.0, 1.0, 0.5) for turn in range(100, turns)} for tag, _ in faced["rhai-5"][4]})
+        self.assertEqual([(row["mod"], row["levels"]) for row in turn_split.by_rival(faced, read)], [("", [8]), ("rhai-5", [8])])
+        self.assertEqual(turn_split.by_rival({}, {}), [])
+
     def test_the_committed_reading_is_whole(self):
         read = json.loads((ROOT / turn_split.OUT).read_text(encoding="utf-8"))
         self.assertEqual(tuple(read["parts"]), turn_split.PARTS)
@@ -89,6 +117,9 @@ class Figures(unittest.TestCase):
         for seconds in written:
             self.assertIn(f"| {seconds} |", table)
         self.assertIn(f"on {read['games']} games", table.replace("\n", " "))
+        for row in read["rivals"]:
+            self.assertIn(" | ".join(["", str(row["games"]), *(f"{seconds:.2f}" for seconds in row["a_turn"]), ""]).strip(), table)
+        self.assertIn("", [row["mod"] for row in read["rivals"]])
 
 
 if __name__ == "__main__":
