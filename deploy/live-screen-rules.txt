@@ -24,6 +24,11 @@ tribute-and-friendship-land = diplomacy
 # unsent asks repeated one). Only the real game answers an ask.
 luxury-asks-pay-in-strategics-2 = trade deals
 
+# The Gold gift to a cold rival grants our Open Borders too, and a sale to a
+# Neutral rival waits for it. Friendships rose by themselves from 0.2 to 1.6 a
+# game in December, so only games of the same days can judge it (#8688).
+friend-gift-grants-borders = diplomacy, trade deals
+
 # A city mends its broken wall before it builds anything else. 49 of 262 cities
 # lost at Deity were a quarter of the wall short with a cheap repair on offer.
 breached-wall-mends-first = city production

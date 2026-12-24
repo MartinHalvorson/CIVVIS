@@ -10,6 +10,9 @@ of `decide` moved to a module. Both builds decide the same recorded turns from
 scratch with the live genes, and each pair of replies is compared byte for
 byte: the orders, the note and the thoughts. Nothing is written to the runs.
 
+Build OLD from the commit right before the change. Built from an older `main`,
+it differs by whatever `main` changed since.
+
 A turn that never reaches the changed code says nothing about it. `--reach`
 counts the replies that hold a text, a name from the note for example, and it
 fails when none does. `--with` turns on a gene the live list leaves off.

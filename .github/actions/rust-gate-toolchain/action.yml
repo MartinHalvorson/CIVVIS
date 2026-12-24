@@ -38,3 +38,4 @@ runs:
         key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
         restore-keys: |
           cargo-ci-deps-${{ runner.os }}-
+    - uses: ./.github/actions/rustc-on-every-core

@@ -180,6 +180,14 @@ pub(super) fn explain_settler(
         let mut foreign = 0;
         let mut wonder = 0;
         let mut ok = 0;
+        let beside_a_city = |pos: civvis::Pos| {
+            if w.min_city_dist == 4.0 {
+                return g.within_city_range(pos);
+            }
+            g.cities
+                .values()
+                .any(|city| f64::from(g.wdist(city.pos, pos)) < w.min_city_dist)
+        };
         for (pos, tile) in g.map.tiles.iter() {
             if g.rules.is_water(tile) {
                 water += 1;
@@ -187,11 +195,7 @@ pub(super) fn explain_settler(
                 impassable += 1;
             } else if g.tile_is_natural_wonder(tile) {
                 wonder += 1;
-            } else if g
-                .cities
-                .values()
-                .any(|city| (g.wdist(city.pos, *pos) as f64) < w.min_city_dist)
-            {
+            } else if beside_a_city(*pos) {
                 too_close += 1;
             } else if tile
                 .owner_city
