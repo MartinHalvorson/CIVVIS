@@ -1149,7 +1149,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
             id: "holy_war",
             declaration_multiplier: 0.5,
             capture_multiplier: 0.5,
-            raze_multiplier: 0.5,
+            // `RazeWarmongerPercent` 50 against the Formal War's 300.
+            raze_multiplier: 1.0 / 6.0,
         },
         "joint_war" | "joint" => CasusBelliProfile {
             id: "joint_war",
@@ -1160,8 +1161,9 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
         "reconquest_war" | "reconquest" => CasusBelliProfile {
             id: "reconquest_war",
             declaration_multiplier: 0.0,
-            capture_multiplier: 1.0,
-            raze_multiplier: 1.0,
+            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too.
+            capture_multiplier: 0.0,
+            raze_multiplier: 0.0,
         },
         "protectorate_war" | "protectorate" => CasusBelliProfile {
             id: "protectorate_war",
@@ -7974,7 +7976,7 @@ pub struct DiplomaticDeal {
     /// Recurring Gold per turn paid by `from` to `to` for the shipped
     /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
     /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
-    /// scaled by game speed (`STANDARD_DEAL_TURNS`).
+    /// the same at every game speed (`STANDARD_DEAL_TURNS`).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub give_gpt: f64,
     pub request_gold: f64,

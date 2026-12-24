@@ -5272,6 +5272,55 @@ board, the next turn's yields are exact this often:
 | Culture | 10% | 77% |
 | Gold | 27% | 77% |
 
+## Who may declare which war, and how long agreements last (2026-12-24)
+
+Read from 130 to 200 live games, all at Online speed, where
+`DIPLOMACY_DENOUNCE_TIME_LIMIT` and its like (30) come to 20.
+
+**Either side's denouncement opens the war.** The host lists the wars it allows
+against each rival. With no denouncement standing it allowed none of the ten that
+need one, on 26,868 rival-turns.
+
+| The Formal War is allowed | Live | CIVVIS before |
+|---|---|---|
+| to the side that was denounced, from the same turn | 5,708 of 5,708 | never |
+| to the side that denounced, 1 to 4 turns later | 0 of 8 | no |
+| to the side that denounced, 5 turns later or more | 13 of 13 | yes |
+
+The other wars add their own conditions to the same rule. The Protectorate and
+Golden Age War have `DenouncementTurnsRequired` 0 and do not wait: the first was
+allowed 1 to 4 turns after our denouncement, 4 times of 8. The Civilopedia says 5
+turns for the Protectorate War; the row and the game say 0. Nobody denounces back:
+`DiplomaticStateActions` offers `DIPLOACTION_DENOUNCE` to Friendly, Neutral and
+Unfriendly leaders only.
+
+**Colonial War** compares the later of the technology and the civic era. That fits
+2,340 of 2,341 readings with Nationalism and a denouncement; technologies alone
+allow it 23 times too often.
+
+**Reconquest and Holy War.** `DIPLOACTION_DECLARE_RECONQUEST_WAR` has 0 for
+capturing and razing too, and `DIPLOACTION_DECLARE_HOLY_WAR` has
+`RazeWarmongerPercent` 50 against the Formal War's 300. CIVVIS charged the Formal
+War's 100 and 300, and 150.
+
+**How long things last.**
+
+| | Live, Online | CIVVIS before |
+|---|---|---|
+| Declared Friendship | stands at age 20, gone at 21: 558 of 558 that ran out | gone at 20 |
+| Alliance | 20 readings, 47 of 47 | 19 |
+| Denouncement by a rival who moves after us | stands at age 21, 160 times; at 22, never | gone at 20 |
+| Open Borders in a deal | 30 turns, 80 of 80 | 20 |
+| A luxury sold | back after 30 turns 68 times, after 20 twice | 20 |
+
+So the limit is the last age at which an agreement still stands
+(`DiplomacyActionView.lua:1511` shows 0 turns left on it), and a denouncement ends
+on the denouncer's own turn (`iPlayerOrderAdjustment`, line 1489). A deal has no
+limit from the tables: `DiplomacyDealView.lua` writes 30 turns into the item, at
+every game speed. Luxuries that came back at other ages had other causes, such as a
+new copy; there is no second peak. Gold per turn is written by the same screen
+(`ms_DefaultMultiTurnGoldDuration = 30`) and was not measured by itself.
+
 ## War Weariness: who tires, and which cities pay (2026-12-24)
 
 The shipped data names the parameters and not how they combine. The engine added

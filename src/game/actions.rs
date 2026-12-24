@@ -6754,11 +6754,16 @@ impl Game {
         }
     }
 
-    pub(super) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
+    /// A denouncement ends on the denouncer's own turn, so whoever moves before
+    /// them sees it for one turn more (`iPlayerOrderAdjustment`,
+    /// `DiplomacyActionView.lua:1489-1500`).
+    pub(crate) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
         self.players
             .get(denouncer)
             .and_then(|player| player.denounced_until.get(&target))
-            .is_some_and(|until| *until > self.turn)
+            .is_some_and(|until| {
+                *until > self.turn || (*until == self.turn && denouncer > self.current)
+            })
     }
 
     pub(super) fn valid_promise_kind(kind: &str) -> bool {
@@ -8631,7 +8636,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
+                ends: self.turn + self.diplomatic_deal_turns(),
             });
         }
         *self.players[from]

@@ -2734,11 +2734,11 @@ fn low_treasury_routed_seat_offers_and_prices_peace_gpt_tribute() {
     legacy.peace_routed.insert(1);
     assert_eq!(legacy.peace_tribute_offer(&g, 0, 1), (0.0, 0.0));
 
-    // On Online speed (20-turn deals), 20 Gold treasury + 5 GPT combines 5 lump + 1 GPT (= 25 Gold).
+    // Deals run 30 turns at every speed, so an Online game offers the same.
     let mut online = g.clone();
     online.game_speed = crate::setup::GameSpeed::Online;
-    assert_eq!(online.diplomatic_deal_turns(), 20);
-    assert_eq!(routed.peace_tribute_offer(&online, 0, 1), (5.0, 1.0));
+    assert_eq!(online.diplomatic_deal_turns(), 30);
+    assert_eq!(routed.peace_tribute_offer(&online, 0, 1), (0.0, 1.0));
 
     // End-to-end diplomacy: seat 0 (losing a founded city -> giant_peace rout)
     // proposes GPT peace from a 20 Gold treasury, and seat 1 (stronger

@@ -133,21 +133,15 @@ impl Game {
         (self.turn < earliest).then_some(earliest)
     }
 
-    pub(in crate::game) fn player_tech_era(&self, pid: usize) -> usize {
-        if let Some(era) = self
-            .observed_public_empire_stats
+    /// The era a Colonial War compares: the later of a player's technology and
+    /// civic eras. Comparing technologies alone misses readings on which a live
+    /// host allowed the war (docs/FIDELITY.md, "Who may declare which war").
+    /// A rival's comes from the public statistics, where its trees are hidden.
+    pub(in crate::game) fn colonial_war_era(&self, pid: usize) -> usize {
+        self.observed_public_empire_stats
             .get(&pid)
             .and_then(|stats| stats.tech_era)
-        {
-            return era;
-        }
-        self.players[pid]
-            .techs
-            .iter()
-            .filter_map(|name| self.rules.techs.get(name).map(|spec| spec.era))
-            .max()
-            .unwrap_or(self.start_era)
-            .max(self.start_era)
+            .unwrap_or_else(|| self.player_era(pid))
     }
 
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
@@ -205,6 +199,11 @@ impl Game {
         })
     }
 
+    /// May `pid` declare a Formal War on `other` now?
+    pub(crate) fn formal_war_open(&self, pid: usize, other: usize) -> bool {
+        self.casus_belli_available(pid, other, "formal_war")
+    }
+
     pub(in crate::game) fn casus_belli_available(
         &self,
         pid: usize,
@@ -233,7 +232,11 @@ impl Game {
                 return allowed;
             }
         }
-        let waited = self.denounced_long_enough(pid, other);
+        // Whoever has been denounced may answer with any of these at once; the
+        // side that denounced waits `DenouncementTurnsRequired`, which is 5 in
+        // every row but the Protectorate and Golden Age War's.
+        let denounced = self.denounced_active(pid, other) || self.denounced_active(other, pid);
+        let waited = self.denounced_active(other, pid) || self.denounced_long_enough(pid, other);
         match profile.id {
             "formal_war" => waited,
             "holy_war" => {
@@ -264,7 +267,7 @@ impl Game {
                 self.players[pid]
                     .civics
                     .contains(&crate::name!("defensive_tactics"))
-                    && waited
+                    && denounced
                     && self.players.iter().any(|city_state| {
                         city_state.alive
                             && city_state.is_minor
@@ -297,7 +300,7 @@ impl Game {
                     .civics
                     .contains(&crate::name!("nationalism"))
                     && waited
-                    && self.player_tech_era(pid) >= self.player_tech_era(other).saturating_add(2)
+                    && self.colonial_war_era(pid) >= self.colonial_war_era(other).saturating_add(2)
             }
             "territorial_war" => {
                 self.players[pid]
@@ -306,9 +309,7 @@ impl Game {
                     && waited
                     && self.territorial_war_available(pid, other)
             }
-            "golden_age_war" => {
-                self.dedication_active(pid, "to_arms") && self.denounced_active(pid, other)
-            }
+            "golden_age_war" => self.dedication_active(pid, "to_arms") && denounced,
             "retribution_war" => {
                 self.players[pid]
                     .civics
@@ -629,24 +630,33 @@ impl Game {
         {
             return Err("cannot denounce that player".into());
         }
-        if self.players[pid]
-            .denounced_until
-            .get(&other)
-            .is_some_and(|until| *until > self.turn)
-        {
-            return Err("player is already denounced".into());
+        // `DiplomaticStateActions` offers `DIPLOACTION_DENOUNCE` to Friendly,
+        // Neutral and Unfriendly leaders only, so nobody denounces back.
+        if self.denounced_active(pid, other) || self.denounced_active(other, pid) {
+            return Err("one of the two has already denounced the other".into());
         }
-        let until = self.turn + self.standard_duration(30);
+        let until = self.agreement_end();
         self.players[pid].denounced_until.insert(other, until);
         self.players[pid].denounced_since.insert(other, self.turn);
         self.add_grievances(other, pid, 25.0);
         Ok(())
     }
 
-    /// Shipped multi-turn deal duration (`STANDARD_DEAL_TURNS` = 30 on
-    /// Standard speed, scaled by game speed; `DiplomacyDealView.lua:84`).
+    /// How long Gold per turn, a luxury and Open Borders run in a deal: 30
+    /// turns at every game speed. `DiplomacyDealView.lua` writes the number
+    /// into the item (`ms_DefaultMultiTurnGoldDuration = 30`, line 84;
+    /// `pDealItem:SetDuration(30)`, line 1340) and nothing scales it. On Online
+    /// a luxury that was sold comes back 30 turns later, not 20.
     pub(crate) fn diplomatic_deal_turns(&self) -> u32 {
-        self.standard_duration(STANDARD_DEAL_TURNS).max(1)
+        STANDARD_DEAL_TURNS
+    }
+
+    /// First turn on which a denouncement, a Declared Friendship or an Alliance
+    /// signed now no longer stands. `DIPLOMACY_DENOUNCE_TIME_LIMIT` and its
+    /// like (30, scaled) are the last age at which it still does: a friendship
+    /// shows 0 turns left on that turn (`DiplomacyActionView.lua:1511`).
+    pub(in crate::game) fn agreement_end(&self) -> u32 {
+        self.turn + self.standard_duration(30) + 1
     }
 
     /// Net positive Gold per turn `pid` can commit to a new recurring deal
@@ -915,13 +925,13 @@ impl Game {
             self.conclude_peace(deal.from, deal.to, peace_terms);
         }
         if deal.open_borders {
-            let until = self.turn + self.standard_duration(30);
+            let until = self.turn + self.diplomatic_deal_turns();
             self.players[deal.from]
                 .open_borders_until
                 .insert(deal.to, until);
         }
         if deal.friendship || deal.alliance.is_some() {
-            let until = self.turn + self.standard_duration(30);
+            let until = self.agreement_end();
             self.players[deal.from].friends_until.insert(deal.to, until);
             self.players[deal.to].friends_until.insert(deal.from, until);
         }
@@ -951,7 +961,7 @@ impl Game {
                 } else {
                     1
                 },
-                ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
+                ends: self.agreement_end(),
             };
             self.players[deal.from]
                 .alliances
