@@ -10,6 +10,7 @@ Usage::
 
     python3 tools/civ6_agent_errors.py              # the last 40 games
     python3 tools/civ6_agent_errors.py --runs 200
+    python3 tools/civ6_agent_errors.py --ledger     # every computer's games, once pulled
 
 Experiments are left out as civ6_events.py leaves them out; ``--experiments``
 reads them too, and so does naming a ``--root``.
@@ -23,7 +24,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from civ6_events import RUN_ROOT, add_game_choice, left_out_note, recent_games
+from civ6_events import add_game_choice, chosen_games, left_out_note, open_log
 
 
 @dataclass
@@ -38,7 +39,7 @@ class Site:
 def read_game(path: Path, run: str, sites: dict[str, Site]) -> int:
     """Fold one game's reports into ``sites``; return how many it held."""
     held = 0
-    with path.open(errors="replace") as handle:
+    with open_log(path) as handle:
         for line in handle:
             if "agent_error" not in line:
                 continue
@@ -71,7 +72,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_game_choice(parser, runs=40)
     args = parser.parse_args()
-    logs, left_out = recent_games(args.root or RUN_ROOT, args.runs, args.experiments or args.root is not None, smallest=0)
+    logs, left_out = chosen_games(args, smallest=0)
     read, reporting, sites = census(logs)
     print(f"{read} games read, {reporting} reported errors, {len(sites)} distinct messages{left_out_note(left_out)}")
     for site in sites:
