@@ -395,6 +395,7 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
                 from,
                 to,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 // An alliance proposal bundles the friendship, as the
                 // alliance desk's does; the other pending deal is a
@@ -485,6 +486,7 @@ fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
         from: 2,
         to: 0,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: true,
