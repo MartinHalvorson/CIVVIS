@@ -738,6 +738,8 @@ mod modifier_tests;
 
 #[cfg(test)]
 mod age_tests;
+#[cfg(test)]
+mod speed_scaling_tests;
 
 #[cfg(test)]
 mod golden_dedication_tests;
@@ -1052,9 +1054,10 @@ const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str); 3] = [
 const GOD_OF_WAR_HOLY_SITE_RANGE: i32 = 8;
 
 const STANDARD_DEAL_TURNS: u32 = 30;
-/// The one-off token costs published for individual diplomatic missions.
-const DELEGATION_GOLD: f64 = 10.0;
-const EMBASSY_GOLD: f64 = 25.0;
+/// `DiplomaticActions.Cost` of `DIPLOACTION_DIPLOMATIC_DELEGATION` and
+/// `_RESIDENT_EMBASSY`, at Standard speed ([`Game::diplomatic_mission_gold`]).
+const DELEGATION_GOLD: f64 = 25.0;
+const EMBASSY_GOLD: f64 = 50.0;
 /// Civ VI's published grievance caps and one-off values. City occupation and
 /// razing begin from a population-scaled share of the capture cap; the
 /// casus-belli profile below applies the published proportional modifiers.
@@ -1136,7 +1139,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
             id: "holy_war",
             declaration_multiplier: 0.5,
             capture_multiplier: 0.5,
-            raze_multiplier: 0.5,
+            // `RazeWarmongerPercent` 50 against the Formal War's 300.
+            raze_multiplier: 1.0 / 6.0,
         },
         "joint_war" | "joint" => CasusBelliProfile {
             id: "joint_war",
@@ -1147,8 +1151,9 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
         "reconquest_war" | "reconquest" => CasusBelliProfile {
             id: "reconquest_war",
             declaration_multiplier: 0.0,
-            capture_multiplier: 1.0,
-            raze_multiplier: 1.0,
+            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too.
+            capture_multiplier: 0.0,
+            raze_multiplier: 0.0,
         },
         "protectorate_war" | "protectorate" => CasusBelliProfile {
             id: "protectorate_war",
@@ -1603,20 +1608,15 @@ impl Game {
         self.game_speed.scale_turns(turns)
     }
 
-    /// Turns a Governor whose Standard-speed clock is `establish_turns` spends
-    /// settling in.
+    /// Turns a Governor spends settling in: `establish_turns`, at any speed.
     ///
-    /// Governor travel has its own clock. Online keeps the five turns of
-    /// `GOVERNOR_BASE_TURNS_TO_ESTABLISH`, and Victor (`TransitionStrength`
-    /// 150) still takes three: in `civvis-t11-20261212T012206Z` the host's
-    /// `GetTurnsToEstablish()` reads 3 from t117 through t120, and
-    /// `IsEstablished()` first turns true at t120. The speed's general
-    /// two-thirds would seat him at t119.
+    /// Online keeps the five turns of `GOVERNOR_BASE_TURNS_TO_ESTABLISH`, and
+    /// Victor (`TransitionStrength` 150) still takes three: in
+    /// `civvis-t11-20261212T012206Z` the host's `GetTurnsToEstablish()` reads 3
+    /// from t117 through t120, and `IsEstablished()` first turns true at t120.
+    /// No table and nothing in the game's library scales it for the others.
     pub fn governor_establishment_turns(&self, establish_turns: u32) -> u32 {
-        match (self.game_speed, establish_turns) {
-            (GameSpeed::Online, 3) => 3,
-            (_, turns) => self.standard_duration(turns),
-        }
+        establish_turns
     }
 
     /// Distance along the world's own shape: wrapped hex distance on the
@@ -2905,6 +2905,8 @@ pub struct QueryCache {
     /// Each trade route's straight walk (`Game::route_walk`), by its two
     /// ends, and the tile grid's epoch every kept walk was taken at.
     route_walks: std::cell::RefCell<(u64, RouteWalks)>,
+    /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
+    trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
     /// owner's, or every unit), and the units' version it was taken at. See
     /// `Game::units_fold_kept`.
@@ -7943,7 +7945,7 @@ pub struct DiplomaticDeal {
     /// Recurring Gold per turn paid by `from` to `to` for the shipped
     /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
     /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
-    /// scaled by game speed (`STANDARD_DEAL_TURNS`).
+    /// the same at every game speed (`STANDARD_DEAL_TURNS`).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub give_gpt: f64,
     pub request_gold: f64,
@@ -8104,6 +8106,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -14118,6 +14124,7 @@ impl Game {
         }
         g.open_in_start_era();
         g.open_age_thresholds();
+        g.pay_start_era();
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
         // the start era has dealt the techs the choice is made from.
@@ -17431,19 +17438,7 @@ impl Game {
                 if race_project {
                     bonus += self.station_production_bonus(pid);
                 }
-                // Online already prices the project at its speed-scaled cost.
-                // A Spaceport alone grants no production multiplier. Retain
-                // the older late-game production estimate at other speeds.
-                let space_race = if self.game_speed == GameSpeed::Online {
-                    race_project
-                } else {
-                    let spaceport =
-                        self.rules.projects[project].district == Some(crate::name!("spaceport"));
-                    if spaceport {
-                        bonus += 1.0;
-                    }
-                    spaceport
-                };
+                // A Spaceport alone grants no Production, at any speed.
                 bonus += self.gov_effects(pid).project_production_pct / 100.0;
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
@@ -17491,7 +17486,7 @@ impl Game {
                         .unwrap_or(0) as f64
                         / 100.0;
                 }
-                if space_race {
+                if race_project {
                     if !player.governor_roster.is_empty() {
                         bonus += self.governor_effect(
                             pid,
@@ -17764,12 +17759,6 @@ impl Game {
             || spec
                 .effects
                 .get("requires_river_city")
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            || spec
-                .effects
-                .get("requires_fresh_water_city")
                 .copied()
                 .unwrap_or(0.0)
                 > 0.0
@@ -19358,38 +19347,23 @@ impl Game {
         let _ = building;
     }
 
-    /// Date a new warning can announce. The Online host halves both
-    /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
-    /// The first playable turn is 1 even though a fresh world stores 0 in
-    /// world_era_since. Keep the existing scaling for the other speeds.
+    /// Date a new warning can announce. Both Eras_XP1 bounds scale as costs do,
+    /// and the warning counts 9 through 0 for the full ten turns at any speed:
+    /// measured on the Online host, and the game's library reads them the same
+    /// way for every speed. The first playable turn is 1 even though a fresh
+    /// world stores 0 in world_era_since.
     fn era_warning_end(&self) -> Option<u32> {
-        let speed = self.game_speed;
-        let online = speed == GameSpeed::Online;
-        let (start, minimum, maximum, warning) = if online {
-            (
-                self.world_era_since.max(1),
-                ERA_MINIMUM_TURNS * speed.cost_percent() / 100,
-                ERA_MAXIMUM_TURNS * speed.cost_percent() / 100,
-                NEXT_ERA_COUNTDOWN_TURNS,
-            )
-        } else {
-            (
-                self.world_era_since,
-                speed.scale_turns(ERA_MINIMUM_TURNS),
-                speed.scale_turns(ERA_MAXIMUM_TURNS),
-                speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS),
-            )
-        };
-        let earliest = start.saturating_add(minimum);
-        let latest = start.saturating_add(maximum);
-        let end = self.turn.saturating_add(warning);
+        let start = self.world_era_since.max(1);
+        let earliest = start.saturating_add(self.game_speed.scale_whole(ERA_MINIMUM_TURNS));
+        let latest = start.saturating_add(self.game_speed.scale_whole(ERA_MAXIMUM_TURNS));
+        let end = self.turn.saturating_add(NEXT_ERA_COUNTDOWN_TURNS);
         if end >= latest {
             return Some(latest);
         }
-        if online && end < earliest {
+        if end < earliest {
             return None;
         }
-        (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
+        (self.era_from_progress() > self.world_era).then_some(end)
     }
 
     /// On a world-era transition, each civilization receives dynamic Normal

@@ -1064,7 +1064,12 @@ impl Game {
     /// the drowned tile itself, and a building whose District stood there and
     /// has no other of its kind left in the city. Called once the District is
     /// off the city's books.
-    fn drop_drowned_work(&mut self, city_id: u32, position: Pos, foundation: Option<Name>) {
+    pub(super) fn drop_drowned_work(
+        &mut self,
+        city_id: u32,
+        position: Pos,
+        foundation: Option<Name>,
+    ) {
         let city = &self.cities[&city_id];
         let mut drowned: Vec<Item> = city
             .queue

@@ -1584,10 +1584,10 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
             pos: spaceport_position,
         },
     ));
+    // `Districts.OnePerCity`: a city has one Spaceport.
     assert!(game
         .district_sites(city, crate::name!("spaceport"))
-        .into_iter()
-        .any(|position| position != spaceport_position));
+        .is_empty());
 
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(
@@ -3583,9 +3583,9 @@ fn dark_to_golden_threshold_creates_a_three_dedication_heroic_age() {
         .techs
         .insert(crate::name!("horseback_riding"));
     // Half the majors reaching Classical starts the ten-turn warning.
-    game.turn = 40;
+    game.turn = 41;
     game.process_eras();
-    game.turn = 50;
+    game.turn = 51;
     game.process_eras();
     assert_eq!(game.players[0].age, "heroic");
     assert_eq!(game.players[0].dedication_choices, 3);

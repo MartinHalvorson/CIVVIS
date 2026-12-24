@@ -30,7 +30,6 @@ const B_REQ_VOIDSINGERS: u8 = 1 << 2;
 const B_REQ_SOCIETY_MASK: u8 = B_REQ_HERMETIC | B_REQ_OWLS | B_REQ_VOIDSINGERS;
 const B_PROTECT_COASTAL_LOWLANDS: u8 = 1 << 3;
 const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
-const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
 
 const BX_BUILDABLE: u8 = 1 << 0;
 const BX_COMPLEX_REQS: u8 = 1 << 1;
@@ -622,14 +621,6 @@ impl ProductionRuleTables {
                     > 0.0
                 {
                     flags |= B_REQUIRES_RIVER_CITY;
-                }
-                if spec
-                    .effects
-                    .get_name(names.requires_fresh_water_city)
-                    .unwrap_or(0.0)
-                    > 0.0
-                {
-                    flags |= B_REQUIRES_FRESH_WATER_CITY;
                 }
             }
             building_flags[id] = flags;
@@ -1283,7 +1274,6 @@ struct ProductionNames {
     urban_defenses: Name,
     protect_coastal_lowlands: Name,
     requires_river_city: Name,
-    requires_fresh_water_city: Name,
     requires_hermetic_order: Name,
     requires_owls_of_minerva: Name,
     requires_voidsingers: Name,
@@ -1332,7 +1322,6 @@ impl ProductionNames {
             urban_defenses: crate::name!("urban_defenses"),
             protect_coastal_lowlands: crate::name!("protect_coastal_lowlands"),
             requires_river_city: crate::name!("requires_river_city"),
-            requires_fresh_water_city: crate::name!("requires_fresh_water_city"),
             requires_hermetic_order: crate::name!("requires_hermetic_order"),
             requires_owls_of_minerva: crate::name!("requires_owls_of_minerva"),
             requires_voidsingers: crate::name!("requires_voidsingers"),
@@ -3077,34 +3066,6 @@ impl Game {
         if (flags & B_REQUIRES_RIVER_CITY) != 0 && !self.map.tiles[&city.pos].has_river() {
             return false;
         }
-        if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-            let fresh = self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                let tiles = self.map.tiles.values().as_slice();
-                if tiles[index].has_river() {
-                    return true;
-                }
-                let lake = crate::name!("lake");
-                let oasis = crate::name!("oasis");
-                match self.map.cached_neighbor_indices() {
-                    Some(adj) => adj[index].as_slice().iter().any(|&nb| {
-                        let tile = &tiles[nb as usize];
-                        tile.terrain == lake || tile.feature == Some(oasis)
-                    }),
-                    None => self
-                        .map
-                        .neighbor_indices(index)
-                        .as_slice()
-                        .iter()
-                        .any(|&nb| {
-                            let tile = &tiles[nb as usize];
-                            tile.terrain == lake || tile.feature == Some(oasis)
-                        }),
-                }
-            });
-            if !fresh {
-                return false;
-            }
-        }
         true
     }
 
@@ -3239,11 +3200,7 @@ impl Game {
             }
         }
         if ((meta.extra_flags & (BX_OUTER_DEFENSE | BX_WONDER | BX_COASTAL)) != 0
-            || (flags
-                & (B_PROTECT_COASTAL_LOWLANDS
-                    | B_REQUIRES_RIVER_CITY
-                    | B_REQUIRES_FRESH_WATER_CITY))
-                != 0
+            || (flags & (B_PROTECT_COASTAL_LOWLANDS | B_REQUIRES_RIVER_CITY)) != 0
             || !self.active_congress_effects.is_empty())
             && !self.can_produce_building_special_checks(pid, cid, city, item, meta)
         {
@@ -5798,7 +5755,6 @@ impl Game {
         let mut max_wall_hp: Option<i32> = None;
         let mut has_urban_defenses: Option<bool> = None;
         let mut has_coastal_lowlands: Option<bool> = None;
-        let mut has_fresh_water: Option<bool> = None;
         {
             if let Some(t) = tables {
                 let mut process_building_meta = |meta: &ProducibleBuildingMeta| {
@@ -5927,31 +5883,6 @@ impl Game {
                     }
                     if (flags & B_REQUIRES_RIVER_CITY) != 0 && !city_has_river {
                         return;
-                    }
-                    if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-                        let fresh = *has_fresh_water.get_or_insert_with(|| {
-                            city_has_river
-                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
-                                    let nbrs;
-                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
-                                        Some(adj) => adj[index].as_slice(),
-                                        None => {
-                                            nbrs = self.map.neighbor_indices(index);
-                                            nbrs.as_slice()
-                                        }
-                                    };
-                                    slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                                })
-                        });
-                        if !fresh {
-                            return;
-                        }
                     }
                     if has_host_gate && !host_allows(&it) {
                         return;
@@ -6098,53 +6029,19 @@ impl Game {
                     if spec.coastal && !is_coastal() {
                         return;
                     }
-                    let (needs_river, needs_fresh) = match bflags {
-                        Some(flags) => (
-                            (flags & B_REQUIRES_RIVER_CITY) != 0,
-                            (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
-                        ),
-                        None => (
+                    let needs_river = match bflags {
+                        Some(flags) => (flags & B_REQUIRES_RIVER_CITY) != 0,
+                        None => {
                             !spec.effects.is_empty()
                                 && spec
                                     .effects
                                     .get_name(names.requires_river_city)
                                     .unwrap_or(0.0)
-                                    > 0.0,
-                            !spec.effects.is_empty()
-                                && spec
-                                    .effects
-                                    .get_name(names.requires_fresh_water_city)
-                                    .unwrap_or(0.0)
-                                    > 0.0,
-                        ),
+                                    > 0.0
+                        }
                     };
                     if needs_river && !city_has_river {
                         return;
-                    }
-                    if needs_fresh {
-                        let fresh = *has_fresh_water.get_or_insert_with(|| {
-                            city_has_river
-                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
-                                    let nbrs;
-                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
-                                        Some(adj) => adj[index].as_slice(),
-                                        None => {
-                                            nbrs = self.map.neighbor_indices(index);
-                                            nbrs.as_slice()
-                                        }
-                                    };
-                                    slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                                })
-                        });
-                        if !fresh {
-                            return;
-                        }
                     }
                     if has_host_gate && !host_allows(&it) {
                         return;
