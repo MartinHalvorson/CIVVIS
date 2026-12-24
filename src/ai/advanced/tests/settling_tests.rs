@@ -238,7 +238,9 @@ fn a_threatened_settler_on_the_shore_retreats_inland_but_holds_inside_a_city() {
     live.settler_targets.insert(settler, target);
     live.settler_retreats.remove(&settler);
     let mut retreats = 0;
-    for _ in 0..SETTLER_RETREAT_LIMIT {
+    for turn in 0..SETTLER_RETREAT_LIMIT {
+        // A new turn to the journal too, which notes a thing once in each.
+        journal.begin_turn(game.turn + turn, 0);
         game.relocate(settler, shore);
         game.units.get_mut(&settler).unwrap().moves_left = 2.0;
         let before = journal.since(0).thoughts.len();
