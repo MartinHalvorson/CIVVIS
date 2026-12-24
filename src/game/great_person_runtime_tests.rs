@@ -469,7 +469,11 @@ fn named_engineers_apply_exact_charges_wonder_gates_and_workshop_culture() {
         wonder: crate::name!("eiffel_tower"),
         pos: wonder_site,
     }];
-    assert_eq!(game.current_great_person("engineer").unwrap().1.era, 4);
+    // The last Renaissance Engineer; Eiffel is the next era's.
+    assert_eq!(
+        game.current_great_person("engineer").unwrap().0,
+        "mimar_sinan"
+    );
     skip_to_great_person(&mut game, "gustave_eiffel");
     assert_eq!(recruit_current_engineer(&mut game), "gustave_eiffel");
     assert_eq!(game.cities[&city].production, 960.0);
@@ -1188,7 +1192,10 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "great_work_art",
         "great_work_music",
         "great_work_writing",
+        "happiness_yield_pct",
+        "industrial_zone_culture_bomb",
         "industrial_zone_tourism",
+        "land_flanking_bonus_pct",
         "land_unit_formation",
         "land_unit_promotion_level",
         "libraries_science",
@@ -1196,10 +1203,13 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "military_unit_production_pct",
         "modern_atomic_tech_boosts",
         "modern_tech_boosts",
+        "naval_combat_strength",
         "naval_flanking_bonus_pct",
+        "naval_ocean_access",
         "naval_promotion",
         "naval_raider_production_pct",
         "naval_ranged_production_pct",
+        "naval_sight",
         "naval_unit_formation",
         "naval_unit_promotion_level",
         "oil_per_turn",
@@ -1220,6 +1230,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "universities_science",
         "war_weariness_reduction_pct",
         "wonder_production",
+        "wonder_purchase",
         "workshops_culture",
     ];
     let rules = crate::rules::Rules::shipped();
@@ -1507,7 +1518,7 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
 /// (all four Classical Scientists start with a letter below hers except Zhang
 /// Heng), and Andrei Rublev opens the Artist queue ahead of Donatello. #8788
 /// moved three more: Artemisia ahead of Gaius Duilius, Bi Sheng of Imhotep and
-/// Colaeus of Crassus. This test exists so the next roster change reports the
+/// Colaeus of Crassus. #9409 put Boudica ahead of Hannibal. This test exists so the next roster change reports the
 /// same thing rather than discovering it in a recorded game.
 #[test]
 fn the_opening_offer_of_every_class_is_pinned() {
@@ -1516,7 +1527,7 @@ fn the_opening_offer_of_every_class_is_pinned() {
         ("admiral", "artemisia"),
         ("artist", "andrey_rublev"),
         ("engineer", "bi_sheng"),
-        ("general", "hannibal_barca"),
+        ("general", "boudica"),
         ("merchant", "colaeus"),
         ("musician", "antonio_vivaldi"),
         ("prophet", "confucius"),

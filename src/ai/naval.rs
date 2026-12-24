@@ -493,6 +493,7 @@ impl BasicAi {
             || g.tree_effect(pid, "ocean_navigation") > 0.0
             || (g.has_ability(pid, "knarr")
                 && g.players[pid].techs.contains(&crate::name!("shipbuilding")))
+            || g.erikson_opened_the_ocean(pid)
     }
 
     /// The navigable, known-water component reached from `starts`. Unknown

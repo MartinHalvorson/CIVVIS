@@ -962,6 +962,26 @@ pub struct GreatPersonGifts {
     pub buildings: Vec<Name>,
     /// What stays for good with the city, or the district, they retire in.
     pub keeps: CityKeepsakes,
+    /// Where they must stand to act, when their owner may have no such place.
+    pub errand: Option<GreatPersonErrand>,
+}
+
+/// A place a Great Person acts in that an empire may lack for a long time.
+/// They are recruited all the same, and wait until it is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GreatPersonErrand {
+    /// The owner's own `district`, which keeps the gift.
+    OwnDistrict,
+    /// `ActionRequiresAdjacentBarbarianUnit`: those Barbarians change sides.
+    AdjacentBarbarians,
+    /// `ActionRequiresEnemyTerritory`: a `unit` on each open district there.
+    EnemyDistricts,
+    /// `ActionRequiresCityStateTerritory`: its Suzerain, and no Envoys left of
+    /// anybody else's.
+    BecomeSuzerain,
+    /// `ActionRequiresSuzerainTerritory`: the city-state joins the empire.
+    AbsorbCityState,
 }
 
 /// What Great People who retired in one city left there for good.
@@ -991,10 +1011,14 @@ pub struct CityKeepsakes {
     pub toys: i16,
     /// Its Holy Site's Faith adjacency is paid in Science too.
     pub holy_site_science: i16,
+    /// Aircraft its Aerodrome bases beyond the usual.
+    pub air_slots: i16,
+    /// Its districts pay their adjacency in Tourism too.
+    pub adjacency_tourism: i16,
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 14] {
+    fn fields(&self) -> [i16; 16] {
         [
             self.housing,
             self.amenities,
@@ -1010,6 +1034,8 @@ impl CityKeepsakes {
             self.cosmetics,
             self.toys,
             self.holy_site_science,
+            self.air_slots,
+            self.adjacency_tourism,
         ]
     }
 
@@ -1045,6 +1071,8 @@ impl CityKeepsakes {
         self.cosmetics += other.cosmetics;
         self.toys += other.toys;
         self.holy_site_science += other.holy_site_science;
+        self.air_slots += other.air_slots;
+        self.adjacency_tourism += other.adjacency_tourism;
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.

@@ -1988,6 +1988,14 @@ impl Game {
         terms
     }
 
+    /// Leif Erikson, `EFFECT_ADJUST_UNIT_VALID_TERRAIN`: his nation's ships,
+    /// and not its embarked units, sail Ocean without the technology.
+    #[inline]
+    pub(crate) fn erikson_opened_the_ocean(&self, pid: usize) -> bool {
+        self.players[pid].counters.has_seafarer_rules()
+            && self.great_person_bonus(pid, "great_person:naval_ocean_access") > 0.0
+    }
+
     /// A unit's traversal class costs a ruleset effect sum over every tech
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
@@ -2028,7 +2036,8 @@ impl Game {
                 && match (bits, tables.shipbuilding_bit) {
                     (Some((tb, _)), (mask, true)) => (tb & mask) != 0,
                     _ => owner_player.techs.contains(&names.shipbuilding),
-                });
+                })
+            || (sea && self.erikson_opened_the_ocean(unit.owner));
         // The observed host blocks a Builder on bare peaks after either
         // unlock. Foreign Trade opens Qhapaq Nan long before Ski Resorts.
         // A finished passage is checked separately on the tile.

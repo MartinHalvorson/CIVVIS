@@ -198,5 +198,17 @@
   "alvar_aalto": {"name":"Alvar Aalto","kind":"engineer","era":5,"cost":660,"gifts":{"keeps":{"appeal":1}}},
   "jane_drew": {"name":"Jane Drew","kind":"engineer","era":6,"cost":960,"gifts":{"keeps":{"housing":4,"amenities":3}}},
   "charles_correa": {"name":"Charles Correa","kind":"engineer","era":7,"cost":1320,"gifts":{"keeps":{"appeal":2}}},
-  "joseph_paxton": {"name":"Joseph Paxton","kind":"engineer","era":7,"cost":1320,"gifts":{"district":"entertainment_complex","keeps":{"entertainment_amenities":1,"entertainment_reach":3}}}
+  "joseph_paxton": {"name":"Joseph Paxton","kind":"engineer","era":7,"cost":1320,"gifts":{"district":"entertainment_complex","keeps":{"entertainment_amenities":1,"entertainment_reach":3}}},
+  "ibn_khaldun": {"name":"Ibn Khaldun","kind":"scientist","era":3,"cost":240,"effects":{"happiness_yield_pct":2},"gifts":{"district":"campus","keeps":{"housing":2,"amenities":1}}},
+  "mimar_sinan": {"name":"Mimar Sinan","kind":"engineer","era":3,"cost":240,"effects":{"industrial_zone_culture_bomb":1},"gifts":{}},
+  "shah_jahan": {"name":"Shah Jahan","kind":"engineer","era":5,"cost":660,"effects":{"wonder_purchase":1}},
+  "kenzo_tange": {"name":"Kenzo Tange","kind":"engineer","era":7,"cost":1320,"gifts":{"keeps":{"adjacency_tourism":1}}},
+  "boudica": {"name":"Boudica","kind":"general","era":1,"cost":60,"gifts":{"errand":"adjacent_barbarians"}},
+  "marina_raskova": {"name":"Marina Raskova","kind":"general","era":5,"cost":660,"gifts":{"errand":"own_district","district":"aerodrome","keeps":{"air_slots":1}}},
+  "tupac_amaru": {"name":"Tupac Amaru","kind":"general","era":5,"cost":660,"gifts":{"errand":"enemy_districts","unit":"musketman"}},
+  "georgy_zhukov": {"name":"Georgy Zhukov","kind":"general","era":6,"cost":960,"effects":{"land_flanking_bonus_pct":50}},
+  "leif_erikson": {"name":"Leif Erikson","kind":"admiral","era":2,"cost":120,"effects":{"naval_ocean_access":1,"naval_sight":1}},
+  "rajendra_chola": {"name":"Rajendra Chola","kind":"admiral","era":2,"cost":120,"effects":{"naval_combat_strength":3}},
+  "matthew_perry": {"name":"Matthew Perry","kind":"admiral","era":5,"cost":660,"gifts":{"errand":"become_suzerain"}},
+  "stamford_raffles": {"name":"Stamford Raffles","kind":"merchant","era":5,"cost":660,"gifts":{"errand":"absorb_city_state","keeps":{"loyalty":10}}}
 }

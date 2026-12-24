@@ -11,7 +11,7 @@ use super::*;
 use crate::rules::{CityKeepsakes, GreatPersonGifts, GreatPersonSpec};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 impl Game {
     /// A lasting bonus Great People left this empire, or 0.
@@ -64,7 +64,8 @@ impl Game {
                 self.hurry_production(pid, city, effect("space_race_production"));
             }
         }
-        if let Some(gifts) = spec.gifts.as_deref() {
+        // One who had to go somewhere has left there what they give.
+        if let Some(gifts) = spec.gifts.as_deref().filter(|gifts| gifts.errand.is_none()) {
             self.grant_named_gifts(pid, &spec.kind, gifts);
         }
     }
@@ -83,8 +84,7 @@ impl Game {
         }
         if !gifts.keeps.is_empty() {
             if let Some(city) = self.city_for_keepsakes(pid, gifts) {
-                let city = self.cities.get_mut(&city).unwrap();
-                city.keepsakes.add(&gifts.keeps);
+                self.leave_keepsakes(city, gifts);
             }
         }
         let unit = gifts
@@ -100,6 +100,11 @@ impl Game {
                 self.earn_next_promotion(placed);
             }
         }
+    }
+
+    pub(super) fn leave_keepsakes(&mut self, city: u32, gifts: &GreatPersonGifts) {
+        let city = self.cities.get_mut(&city).unwrap();
+        city.keepsakes.add(&gifts.keeps);
     }
 
     /// `Experience` -1: exactly enough for the next promotion.
@@ -155,7 +160,7 @@ impl Game {
     /// Where a person whose gift stays in one city retires: the city shortest
     /// of it, then the largest. For a bonus on regional buildings that is the
     /// district with the most of the empire's cities in reach.
-    fn city_for_keepsakes(&self, pid: usize, gifts: &GreatPersonGifts) -> Option<u32> {
+    pub(super) fn city_for_keepsakes(&self, pid: usize, gifts: &GreatPersonGifts) -> Option<u32> {
         let keeps = &gifts.keeps;
         let cities = self.player_city_ids(pid);
         let need = |id: u32| -> i64 {
@@ -184,6 +189,9 @@ impl Game {
             }
             if keeps.holy_site_science != 0 {
                 return self.holy_site_faith_adjacency(city).round() as i64;
+            }
+            if keeps.adjacency_tourism != 0 {
+                return self.city_adjacency_tourism(city).round() as i64;
             }
             if keeps.loyalty != 0 {
                 return -(city.loyalty.round() as i64);
