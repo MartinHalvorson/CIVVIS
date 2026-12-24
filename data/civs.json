@@ -1265,7 +1265,7 @@
     "leader": "Pachacuti",
     "ability": "terrace_farms",
     "agenda": "qhapaq_nan",
-    "note": "Terrace Farms: the Terrace Farm and the Qhapaq Nan are modelled; working Mountain tiles is not modelled yet",
+    "note": "Terrace Farms: the Terrace Farm, the Qhapaq Nan and working Mountain tiles are modelled",
     "traits": [
       "expansionist"
     ]
