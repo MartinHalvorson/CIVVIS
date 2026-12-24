@@ -558,7 +558,8 @@ function tetraNetSyncSwapControl(button) {
   button.closest(".minimap-frame")?.classList.add("minimap-can-swap");
   button.hidden = false;
   button.disabled = false;
-  button.textContent = open ? "Fold map" : "Unfold map";
+  const label = open ? "Fold map" : "Unfold map";
+  if (button.textContent !== label) button.textContent = label;
   button.title = open ? "Return to the regular map view" : "Unfold the tetrahedron around your civilization";
   button.setAttribute("aria-label", button.title);
   button.setAttribute("aria-pressed", String(open));
