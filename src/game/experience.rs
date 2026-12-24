@@ -65,7 +65,10 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return;
         };
-        if self.players[opponent.owner].is_barbarian && unit.level >= 2 {
+        if self.players[opponent.owner].is_barbarian
+            && unit.level >= 2
+            && !self.learns_from_barbarians(unit.owner)
+        {
             // Once a unit has its first promotion, combat with Barbarians and
             // Free Cities grants exactly 1 XP regardless of other modifiers.
             self.gain_xp(uid, 1);

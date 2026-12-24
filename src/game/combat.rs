@@ -1911,6 +1911,7 @@ impl Game {
     fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
+                + self.caesar_strength_against_barbarians(owner)
         } else if self.players[owner]
             .alliances
             .iter()
