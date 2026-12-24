@@ -42,11 +42,12 @@ the standard paired-cost gate and its absolute timing ledger unchanged.
 
 A Builder's next job is the first of the best run among its twelve best jobs,
 and the search for that run asked the map for the distance between two jobs at
-every step, up to 1,452 times for at most 144 distances. They are laid out
+every step, up to 1,452 times for at most 66 distances. They are laid out
 beforehand now (`best_run`, `ai/advanced/production_first/crews.rs`):
-**-0.83%** of instructions over 100 turns of `civvis site-bench` (-0.58% to
--1.01% on seven seeds) and nothing beyond the spread on flat maps, where a
-distance is a subtraction. Every game the same.
+**-0.85%** of instructions over 100 turns of `civvis site-bench` (-0.65% to
+-1.20% on seven seeds) and nothing beyond the spread on flat maps, where a
+distance is a subtraction. Every game the same. The table has a fixed size on
+the stack: as a vector of vectors, filled both ways, it saved 0.51%.
 
 ⚠ Built beside it and dropped: ending the Builder's walk search once every job
 had its price. The search is 1.7% of a browser's samples and the change saved

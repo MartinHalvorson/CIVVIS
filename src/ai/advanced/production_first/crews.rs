@@ -123,7 +123,7 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
 /// it, one that has already added `gain` in `turns` and ends on the last of
 /// `done`. `walks` holds the turns from each job to each other.
 fn best_run(
-    walks: &[Vec<f64>],
+    walks: &[[f64; SHORTLIST]; SHORTLIST],
     open: &[(f64, Job)],
     done: &mut Vec<usize>,
     turns: f64,
@@ -237,18 +237,16 @@ impl AdvancedAi {
         });
         open.truncate(SHORTLIST);
         let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
-        let turns_between = |a: Pos, b: Pos| (f64::from(g.wdist(a, b)) * HEX_TURNS).ceil();
-        let walks: Vec<Vec<f64>> = if more == 0 {
-            Vec::new()
-        } else {
-            open.iter()
-                .map(|(_, from)| {
-                    open.iter()
-                        .map(|(_, to)| turns_between(from.at, to.at))
-                        .collect()
-                })
-                .collect()
-        };
+        let mut walks = [[0.0; SHORTLIST]; SHORTLIST];
+        if more > 0 {
+            for (a, (_, from)) in open.iter().enumerate() {
+                for (b, (_, to)) in open[..a].iter().enumerate() {
+                    let turns = (f64::from(g.wdist(from.at, to.at)) * HEX_TURNS).ceil();
+                    walks[a][b] = turns;
+                    walks[b][a] = turns;
+                }
+            }
+        }
         (0..open.len())
             .map(|first| {
                 let (turns, job) = open[first];
