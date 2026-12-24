@@ -3218,11 +3218,26 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
     );
     at_war.at_war.insert((0, 1));
     at_war.at_war.insert((1, 0));
+    for unit in at_war.units.keys().copied().collect::<Vec<_>>() {
+        at_war.remove_unit(unit);
+    }
+    let home = at_war.cities[&war_city].pos;
+    let mut behind = at_war.clone();
+    at_war.spawn_test_unit("warrior", 0, home);
+    let beside = at_war.nbrs(home)[0];
+    at_war.spawn_test_unit("warrior", 1, beside);
     assert!(
         !ai.prioritize_live_great_person_activation(&mut at_war, 0),
-        "wonder-rushing Great Engineers must not start a brand-new wonder during a major war"
+        "no brand-new wonder in a city with an enemy at its gates"
     );
     assert!(at_war.cities[&war_city].queue.is_empty());
+
+    // The same war with no enemy near the city: the Engineer is put to use.
+    assert!(ai.prioritize_live_great_person_activation(&mut behind, 0));
+    assert!(matches!(
+        behind.cities[&war_city].queue.first(),
+        Some(Item::Wonder { .. })
+    ));
 }
 
 #[test]

@@ -361,19 +361,22 @@ impl BasicAi {
                     .blocked_wonders
                     .get(&cid)
                     .is_some_and(|wonders| !wonders.is_empty());
-                let at_major_war = g.players.iter().any(|other| {
-                    other.id != pid
-                        && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
-                        && g.is_at_war(pid, other.id)
-                });
                 let city = &g.cities[&cid];
+                // The war is asked of this city, not of the empire. "At war
+                // with any major" held a live seat's Imhotep for 71 turns and
+                // its Eiffel for 43, two charges each, while ten or more of
+                // its fifteen cities had no enemy soldier within nine tiles
+                // (`civvis-20261222T123730Z`, t106-t177).
+                let war_at_the_gates = AdvancedAi::no_city_limit_war_at_the_gates(
+                    g,
+                    &AdvancedAi::no_city_limit_war_soldiers(g, pid),
+                    city.pos,
+                );
                 let recently_attacked =
                     city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
                 if !wonder_queued
                     && !host_refused_a_wonder_here
-                    && !at_major_war
+                    && !war_at_the_gates
                     && !recently_attacked
                 {
                     if let Some(wonder) = Self::cheapest_available_wonder(g, pid, cid) {
