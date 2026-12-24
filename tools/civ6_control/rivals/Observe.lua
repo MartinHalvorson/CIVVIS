@@ -186,6 +186,7 @@ local function cities(s, player, teamFaiths)
             if info and read(district, "IsComplete", true) then
                 local field = districtFields[info.DistrictType]
                 if field and not read(district, "IsPillaged", false) then s[field] = s[field] + 1 end
+                if field == "campuses" then s.campusStarted = false end
                 if info.CityCenter and DefenseTypes then
                     if read(district, "GetDamage", 0, DefenseTypes.DISTRICT_GARRISON) > 0 then
                         s.attacked = true
@@ -195,6 +196,8 @@ local function cities(s, player, teamFaiths)
                         s.wallDamage = true
                     end
                 end
+            elseif info and districtFields[info.DistrictType] == "campuses" and s.campusStarted == nil then
+                s.campusStarted = true
             end
         end
     end

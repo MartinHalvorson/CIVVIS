@@ -104,7 +104,9 @@ local function newPlayer(id, seat)
     me.GetEra = function() return math.min(7, math.floor(turn / 15)) end
     me.GetFavor = constant(30)
     me.GetInfluence = constant({GetTokensToGive = constant(0)})
-    me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
+    -- Its only trade route stands empty for half of the time.
+    me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1),
+        GetNumOutgoingRoutes = function() return turn % 30 < 15 and 1 or 0 end})
     me.GetReligion = constant({GetFaithYield = constant(5),
         GetReligionTypeCreated = function() return seat and me.religion or not seat and now.faith or -1 end,
         GetReligionInMajorityOfCities = function() return now.faith end})

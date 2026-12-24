@@ -235,9 +235,11 @@ local function response(s, lane, job, guardUntil, screen)
     if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
     if s.cities == 0 then return nil end
     -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
-    -- counts toward the target. Leave a paid first Campus and a Prophet race
-    -- alone. Civ VI still evaluates sites and decides where to send the unit.
-    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
+    -- counts toward the target. Leave a first Campus that is being built and a
+    -- Prophet race alone. Civ VI still evaluates sites and decides where to send
+    -- the unit. Before that Campus is placed there is nothing to wait for: a rival
+    -- has two cities long before it can write.
+    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campusStarted)
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
     local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
     local another = ready and wantsCity(s, lane) and s.walkers <= 1

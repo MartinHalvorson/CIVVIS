@@ -309,7 +309,22 @@ moon:addCity()
 assert(moon:active(1,"EXPAND"))
 moon:addCity()
 moon:next()
-assert(not moon:active(1,"EXPAND") and moon:active(1,"CAMPUS"))
+assert(moon:active(1,"EXPAND") and moon:active(1,"CAMPUS"), "a Campus nobody has placed holds no Settler back")
+moon.p.districts={{GetType=constant(3),GetDamage=constant(0)},{GetType=constant(1),IsComplete=constant(false)}}
+moon:next()
+assert(not moon:active(1,"EXPAND") and moon:active(1,"CAMPUS"), "the first Campus is finished first")
+moon.p.districts[2].IsComplete=constant(true)
+moon:next()
+assert(moon:active(1,"EXPAND"), "it stands")
+moon.p.districts[2].IsPillaged=constant(true)
+moon:next()
+assert(moon:active(1,"EXPAND"), "a pillaged Campus is not a first one")
+moon.p.districts[3]={GetType=constant(1),IsComplete=constant(false)}
+moon:next()
+assert(moon:active(1,"EXPAND"), "nor is a second one")
+moon.p.districts={moon.p.districts[3],moon.p.districts[2]}
+moon:next()
+assert(moon:active(1,"EXPAND"), "in any order")
 moon:addCity(123)
 moon.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
 moon:next()
