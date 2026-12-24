@@ -56,10 +56,20 @@ def build(bundle: Path, out: Path) -> Path:
         if beside.name != LIBRARY.name:  # the linker's own notes
             beside.unlink()
     shutil.copytree(bundle, (item / PROGRAM).parent)
+    only_one_mod(item)
     missing = [name for name in listed(item) if not (item / name).is_file()]
     if missing:
         raise SystemExit(f"the item lists what it does not have: {', '.join(missing)}")
     return item
+
+
+def only_one_mod(item: Path) -> None:
+    """Civ VI takes a `.modinfo` at any depth of a mod's folder for a mod of its own, and
+    loads it. The program carries the Hot Seat one, which Single Player does not use: with
+    it Civ VI crashed as the game started (five of five on a Mac, 2026-12-24; none of eleven without)."""
+    for inner in item.rglob("*"):
+        if inner.suffix.lower() == ".modinfo" and inner.parent != item:
+            inner.unlink()
 
 
 def listed(item: Path) -> list[str]:

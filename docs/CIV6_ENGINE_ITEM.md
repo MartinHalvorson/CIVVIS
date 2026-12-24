@@ -39,11 +39,22 @@ its logs anew one second after it starts, launchd runs `civvis-hotseat single-pl
 --from-game`, and that ends with the game. macOS says so in a notice and lists it under Login
 Items. A CIVVIS window opened meanwhile says that CIVVIS is already playing, and can stop it.
 
+Measured on 2026-12-24 with the packaged app: the engine ran two seconds after Civ VI was
+started, played all five rivals from turn 1, and was gone one second after the game. When the
+log folder changed without a game, it ended at once.
+
 ## A separate item
 
 The library is asked for before every Gathering Storm game. If something is wrong with it,
 no game starts, so it does not go into CIVVIS AI fix, which works without it on both
 systems. It needs CIVVIS AI fix from version 9 on.
+
+## One mod in the folder
+
+Civ VI takes a `.modinfo` at any depth of a mod's folder for a mod of its own, and loads it.
+The program carries the Hot Seat mod. With that file inside, Civ VI crashed as the game
+started, five times of five on a Mac (2026-12-24); without it, eleven starts of eleven ran,
+three of them with the whole item in place. `tools/engine_item.py` leaves it out.
 
 ## What is checked, and what is not
 

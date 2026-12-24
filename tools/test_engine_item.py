@@ -51,6 +51,18 @@ class Item(unittest.TestCase):
         self.assertIn(re.search(r'<Mod id="([^"]+)"', rivals)[1], self.mod)
         self.assertEqual(engine_item.listed(PARTS), [engine_item.LIBRARY.as_posix(), "CivvisEngine.sql"])
 
+    def test_the_game_finds_no_second_mod_in_the_program(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            item = Path(folder)
+            inside = item / "App/civvis-hotseat/_internal/civ6_control/mod"
+            inside.mkdir(parents=True)
+            for path in (item / "CivvisEngine.modinfo", inside / "CivvisControl.modinfo", inside / "Two.ModInfo",
+                         inside / "CivvisSolo.lua"):
+                path.touch()
+            engine_item.only_one_mod(item)
+            self.assertEqual(sorted(path.name for path in item.rglob("*") if path.is_file()),
+                             ["CivvisEngine.modinfo", "CivvisSolo.lua"])
+
     def test_the_library_starts_the_program_as_it_understands_it(self) -> None:
         source = (PARTS / "gamecore.rs").read_text(encoding="utf-8")
         parts = re.search(r"const PROGRAM: \[&str; 3\] = \[(.+)\];", source)[1]
