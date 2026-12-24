@@ -1,0 +1,3 @@
+docs/FIDELITY.md
+src/game.rs
+src/rules/tests.rs
