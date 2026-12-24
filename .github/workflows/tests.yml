@@ -98,6 +98,21 @@ jobs:
     # has, and all four join the queue with the run. A change that needs no
     # Rust starts three jobs that stop after their checkout.
     #
+    # ★ SINCE 2026-12-24 A PUSH TO `main` ASKS TOO. Until then every merge ran
+    # the whole Rust suite again, a page's wording and a chart's records
+    # included. Of the 324 merges of the seven days before that changed no
+    # file of the Rust gate, 308 had finished their run: not one was the first
+    # to find a Rust failure (two were red, both on a tree a merge before them
+    # had broken), and each held four runners for 25 minutes between them.
+    # That was a tenth of the account's runner time while its forty runners
+    # were all taken for two hours in five. The tree Rust sees is the one the
+    # push before it had, so that push's run is the answer.
+    #
+    # A push is asked a stricter question than a pull request: a file that any
+    # Rust source names runs the suite there whatever folder it is in
+    # (`tools/ci_scope.py --named-in-rust`). So `main` goes on looking where
+    # the pull request's list of folders could have a hole.
+    #
     # Not on a push: nothing reads the notice there, and a job with nothing to
     # do still waits for a runner.
     if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0
@@ -207,15 +222,15 @@ jobs:
       # This is a *step* decision, not a job-level `if`: `ship` needs the
       # required `cargo-test` status to conclude SUCCESS. A skipped job is not
       # a verdict it can safely auto-merge on.
-      - name: Decide whether this pull request needs Rust validation
+      - name: Decide whether this change needs Rust validation
         id: scope
-        if: github.event_name == 'pull_request'
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
+          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
       # The `ci` profile inherits `release`, so tests run at the same
       # optimisation level; it only drops the single-codegen-unit and LTO
       # settings that exist to buy the production spectator about four percent
@@ -268,7 +283,7 @@ jobs:
       # to learn what one run could have said. A failing run now takes as long
       # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') && steps.scope.outputs.rust_gate == 'true'
       # The build below is one compiler process that held 10.3 GB of this
       # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
       # with the crate. The watch reads `/proc` every two seconds to the end
@@ -276,7 +291,7 @@ jobs:
       # when that comes close to what the runner has. Neither can fail the
       # job: `tools/ci_peak_memory.py` has the story.
       - name: Watch how much memory the build uses
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       # ★ ONE SHARE OF TWO: THIS JOB BUILDS EVERY SECOND TEST, AND
       # `rust-unit-tests-second` THE OTHERS. The harness with every test in it was
@@ -300,10 +315,10 @@ jobs:
       # jobs at once at the peak, of the 40 it may; a second job to every
       # run puts 3% of those hours at 38 or more, a third 7%.
       - name: Run the library's unit tests
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast
       - name: Say how much memory the build used
-        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
+        if: always() && (steps.scope.outputs.rust_gate == 'true')
         run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
       # On `main` only, where no pull request waits for it: the same binary
       # again (this job's share; `rust-unit-tests-second` does the same with the
@@ -320,7 +335,7 @@ jobs:
       # a sample: half a dozen sets of times a day, and a test that has come
       # to need its neighbours found within a few hours and not in one push.
       - name: Run them again a process to each, for each test's time
-        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') && steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
       # The other jobs' verdicts become this job's. Named here are the jobs
@@ -342,7 +357,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 tools/ci_gate.py \
-            --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
+            --rust-gate "${{ steps.scope.outputs.rust_gate == 'true' }}" \
             --needs repository-ratchets \
             --pull-request-only scope \
             --rust-lane rust-target-tests \
@@ -378,28 +393,28 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
-      - name: Decide whether this pull request needs Rust validation
+      - name: Decide whether this change needs Rust validation
         id: scope
-        if: github.event_name == 'pull_request'
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
+          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
       - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') && steps.scope.outputs.rust_gate == 'true'
       - name: Watch how much memory the build uses
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       - name: Run the other share of the library's unit tests
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: python3 tools/harness_share.py 2/2 -- cargo test --profile ci --locked --lib --no-fail-fast
       - name: Say how much memory the build used
-        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
+        if: always() && (steps.scope.outputs.rust_gate == 'true')
         run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
       - name: Run them again a process to each, for each test's time
-        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')
+        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') && steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
   # The repository's ratchets: seven checks that read the tree and compile
@@ -559,17 +574,17 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
-      - name: Decide whether this pull request needs Rust validation
+      - name: Decide whether this change needs Rust validation
         id: scope
-        if: github.event_name == 'pull_request'
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
+          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
       - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
       # ★ ONE BUILD OF THE LIBRARY FOR THE THREE STEPS BELOW. The developer
       # tools' tests had a job of their own, `rust-tool-tests`, which compiled
       # the library a second time on a second runner because the tools are
@@ -600,22 +615,22 @@ jobs:
       # the feature on `--bins` would be the fifteen developer tools as well;
       # the same test fails when the crate gains a binary this does not name.
       - name: Run the binaries' own tests and the integration tests
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --features developer-tools --bin civvis --bin civvis_orders --test '*' --no-fail-fast
       # Every extracted workspace member crate (unit tests, integration tests,
       # and doc-tests) runs here so no test moved out of the root `civvis`
       # library can silently drop out of the gate. Discovered via `--workspace
       # --exclude civvis`, so future extracted crates join automatically.
       - name: Run workspace member crates' tests
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: cargo test --workspace --exclude civvis --profile ci --locked --no-fail-fast
       - name: Validate Rust documentation examples
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: cargo test --doc --profile ci --locked --no-fail-fast --features developer-tools
       # Run whatever the steps above said, as it was when this was a job of
       # its own: a failing integration test does not hide a failing tool.
       - name: Tournament settings, provenance, and isolated live-action regressions
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true') }}
+        if: ${{ !cancelled() && steps.scope.outputs.rust_gate == 'true' }}
         run: cargo test --profile ci --locked --no-fail-fast --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
 
   rust-warnings:
@@ -635,15 +650,15 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
-      - name: Decide whether this pull request needs Rust validation
+      - name: Decide whether this change needs Rust validation
         id: scope
-        if: github.event_name == 'pull_request'
         uses: ./.github/actions/rust-gate-scope
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
+          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
       # ⚠⚠ THE COMPILER HAD BEEN REPORTING REAL DEFECTS TO NOBODY. `cargo test`
       # does not fail on warnings, so they accumulated on `main` unread — and
       # two of them were not style. `settle_site_is_loyalty_doomed` and
@@ -668,7 +683,7 @@ jobs:
       # the feature and not without it, because it calls what the feature
       # adds, stops here and nowhere else.
       - name: The crate compiles without warnings
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        if: steps.scope.outputs.rust_gate == 'true'
         run: |
           set -o pipefail
           compiled=0
