@@ -43,7 +43,7 @@ use super::AdvancedAi;
 use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;
-use crate::Pos;
+use crate::{think, Pos};
 
 /// Every question about a chokepoint is asked inside this many tiles of it.
 /// Six is two Settler turns of walking and rather more than the three rings a
@@ -71,9 +71,21 @@ const CLAIM_RIVAL_RANGE: i32 = 12;
 /// scale (a first Government Plaza is 420, the Conquest Encampment 170).
 const ENCAMPMENT_SEAL_VALUE: f64 = 180.0;
 
-/// Extra steps a gate must cost before a soldier is spent standing on it —
-/// higher than [`MIN_DETOUR`], because a body is worth more than a tiebreak.
-const GATE_MIN_DETOUR: f64 = 5.0;
+/// Wartime frontier gate value when an explored city of a major rival we are
+/// actively at war with lies within [`CLAIM_RIVAL_RANGE`] of a strong pass
+/// (`>= WAR_PASS_MIN_DETOUR`) and this city already carries walls. Priced on
+/// `production_value`'s `(7 + turns)` scale (~1,200 raw => ~90-110 final score)
+/// so a walled frontier city seals an active invasion corridor ahead of
+/// routine fillers/projects while still yielding to walls, emergency
+/// defenders, and core survival priorities.
+const WAR_ENCAMPMENT_SEAL_VALUE: f64 = 1_200.0;
+
+/// Minimum detour steps for a frontier pass to earn the elevated wartime seal
+/// bonus (filters out shallow 3-step bends while firing on real passes).
+const WAR_PASS_MIN_DETOUR: f64 = 4.0;
+/// Stronger detour bar before a multi-city capital spends a scarce district
+/// slot on an Encampment ahead of its core Campus/Industrial Zone.
+const CAPITAL_WAR_PASS_MIN_DETOUR: f64 = 8.0;
 
 #[derive(Clone, Copy)]
 struct CachedNarrows {
@@ -658,6 +670,233 @@ impl AdvancedAi {
     // encampment-seals-the-pass
     // ------------------------------------------------------------------
 
+    /// Whether any explored foreign city or barbarian camp lies close enough
+    /// to `city_pos` that an owned plot of that city (up to ring 5) could
+    /// satisfy [`Self::a_rival_can_use`]. Cheap early exit for interior cities.
+    fn city_has_rival_near_pass(g: &Game, pid: usize, city_pos: Pos) -> bool {
+        let max_city_dist = CLAIM_RIVAL_RANGE + 5;
+        let explored = &g.players[pid].explored;
+        g.cities.values().any(|city| {
+            city.owner != pid
+                && explored.contains(&city.pos)
+                && g.wdist(city.pos, city_pos) <= max_city_dist
+        }) || g
+            .barb_camps
+            .keys()
+            .any(|camp| explored.contains(camp) && g.wdist(*camp, city_pos) <= max_city_dist)
+    }
+
+    /// `Game::producible_items` keeps only two fresh sites per district ranked
+    /// by raw yield total; for zero-yield districts like Encampment that means
+    /// the two lowest `(q, r)` plots, silently dropping frontier pass tiles
+    /// before `district_production_value` can score them. When
+    /// `encampment-seals-the-pass` is armed and an Encampment-family district
+    /// is already offered, admit every legal owned frontier pass site
+    /// (`narrows_land_sea_at >= MIN_DETOUR` and within rival range) so it can
+    /// compete in the production menu.
+    pub(super) fn encampment_pass_expand_menu(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        items: &mut Vec<crate::game::Item>,
+    ) {
+        if !self.encampment_seals_the_pass {
+            return;
+        }
+        let Some(district) = items.iter().find_map(|item| match item {
+            crate::game::Item::District { district, .. }
+                if g.district_family(*district) == crate::name!("encampment") =>
+            {
+                Some(*district)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return;
+        };
+        if !Self::city_has_rival_near_pass(g, pid, city.pos) {
+            return;
+        }
+        let sites = g.district_sites(cid, district);
+        if sites.len() <= 2 {
+            return;
+        }
+        for pos in sites {
+            let item = crate::game::Item::District { district, pos };
+            if items.contains(&item)
+                || !Self::a_rival_can_use(g, pid, pos)
+                || self.narrows_land_sea_at(g, pid, pos).0 < MIN_DETOUR
+                || !g.can_produce(pid, cid, &item)
+            {
+                continue;
+            }
+            items.push(item);
+        }
+    }
+
+    /// Whether an explored city belonging to a major civilization we are
+    /// actively at war with lies within [`CLAIM_RIVAL_RANGE`] of `pos`.
+    fn a_war_major_can_use(g: &Game, pid: usize, pos: Pos) -> bool {
+        let explored = &g.players[pid].explored;
+        g.cities.values().any(|city| {
+            city.owner != pid
+                && !g.players[city.owner].is_minor
+                && !g.players[city.owner].is_barbarian
+                && g.is_at_war(pid, city.owner)
+                && explored.contains(&city.pos)
+                && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+        })
+    }
+
+    /// Idle-queue claim for `encampment-seals-the-pass`: during delegated turns
+    /// (before `advanced_production` takes over after specialization), a walled
+    /// frontier city at war with a major rival whose explored city lies within
+    /// [`CLAIM_RIVAL_RANGE`] of an owned legal Encampment pass tile
+    /// (`narrows_land_sea_at >= MIN_DETOUR`, read via `district_sites` so
+    /// `producible_items`'s 2-tile `(q, r)` cap never hides it) seals the pass
+    /// once core claims have run and its queue is still idle. Defensive wall
+    /// and emergency-unit writers still run after and retain precedence.
+    pub(super) fn claim_encampment_seals_the_pass(&mut self, g: &mut Game, pid: usize) {
+        if !self.encampment_seals_the_pass || !Self::at_war_with_a_major(g, pid) {
+            return;
+        }
+        let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
+        let Some(spec) = g.rules.districts.get(district) else {
+            return;
+        };
+        let unlocked = spec
+            .tech
+            .as_ref()
+            .is_none_or(|t| g.players[pid].techs.contains(t))
+            && spec
+                .civic
+                .as_ref()
+                .is_none_or(|c| g.players[pid].civics.contains(c));
+        if !unlocked {
+            return;
+        }
+        let city_ids = g.player_city_ids(pid);
+        let city_count = city_ids.len();
+        let military = self.counts(g, pid).military;
+        if military < city_count.max(2) {
+            return;
+        }
+        let wall_upgrades = [
+            crate::name!("walls"),
+            crate::name!("medieval_walls"),
+            crate::name!("renaissance_walls"),
+        ];
+        for cid in city_ids {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            if !city.queue.is_empty()
+                || city.hp < super::CITY_MAX_HP
+                || city.wall_hp <= 0
+                || city.wall_hp < g.city_max_wall_hp(city)
+                || !Self::city_has_rival_near_pass(g, pid, city.pos)
+            {
+                continue;
+            }
+            if wall_upgrades
+                .iter()
+                .any(|&building| g.can_produce(pid, cid, &crate::game::Item::Building { building }))
+            {
+                continue;
+            }
+            let city_pos = city.pos;
+            let enemy_at_doorstep = g.units.values().any(|enemy| {
+                let spec = &g.rules.units[enemy.kind];
+                enemy.owner != pid
+                    && enemy.hp > 0
+                    && g.is_at_war(pid, enemy.owner)
+                    && spec.class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+                    && g.wdist(enemy.pos, city_pos) <= 3
+            });
+            if enemy_at_doorstep {
+                continue;
+            }
+            let capital_missing_core = city.is_capital
+                && city_count >= 2
+                && !city.districts.keys().any(|&d| {
+                    matches!(g.district_family(d).as_str(), "campus" | "industrial_zone")
+                });
+            let min_pass = if capital_missing_core {
+                CAPITAL_WAR_PASS_MIN_DETOUR
+            } else {
+                WAR_PASS_MIN_DETOUR
+            };
+            let sites = g.district_sites(cid, district);
+            let best_pass = sites
+                .into_iter()
+                .filter_map(|pos| {
+                    if !Self::a_war_major_can_use(g, pid, pos) {
+                        return None;
+                    }
+                    let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                    if pass < min_pass {
+                        return None;
+                    }
+                    let item = crate::game::Item::District { district, pos };
+                    if !g.can_produce(pid, cid, &item) {
+                        return None;
+                    }
+                    let rival_dist = g
+                        .cities
+                        .values()
+                        .filter(|other| {
+                            other.owner != pid
+                                && !g.players[other.owner].is_minor
+                                && !g.players[other.owner].is_barbarian
+                                && g.is_at_war(pid, other.owner)
+                                && g.players[pid].explored.contains(&other.pos)
+                        })
+                        .map(|other| g.wdist(other.pos, pos))
+                        .min()
+                        .unwrap_or(i32::MAX);
+                    Some((
+                        pass,
+                        std::cmp::Reverse(rival_dist),
+                        std::cmp::Reverse(pos),
+                        pos,
+                        item,
+                    ))
+                })
+                .max_by(|a, b| {
+                    a.0.total_cmp(&b.0)
+                        .then_with(|| a.1.cmp(&b.1))
+                        .then_with(|| a.2.cmp(&b.2))
+                });
+            let Some((pass, _, _, pos, item)) = best_pass else {
+                continue;
+            };
+            let prod = g.city_yields(cid).production.max(1.0);
+            let turns = g.item_remaining_cost_for_city(pid, cid, &item) / prod;
+            if turns > 12.0 {
+                continue;
+            }
+            if g.apply(
+                pid,
+                &crate::game::Action::Produce {
+                    city: cid,
+                    item: item.clone(),
+                },
+            )
+            .is_ok()
+            {
+                let city_name = g.cities[&cid].name.clone();
+                think!(self.journal(), Military, Decision,
+                    "{} seals the frontier pass at {:?} with {}", city_name, pos, district;
+                    "encampment-seals-the-pass: {:.1}-step chokepoint detour on an active major war front ({:.1} turns)",
+                    pass, turns; pos);
+            }
+        }
+    }
+
     /// What an Encampment on this plot is worth as a permanent wall. Zero
     /// with the gene off and for every other district family.
     pub(super) fn encampment_seal_bonus(
@@ -671,10 +910,21 @@ impl AdvancedAi {
             return 0.0;
         }
         let pass = self.narrows_land_sea_at(g, pid, pos).0;
-        if pass < GATE_MIN_DETOUR || !Self::a_rival_can_use(g, pid, pos) {
+        if pass < MIN_DETOUR || !Self::a_rival_can_use(g, pid, pos) {
             return 0.0;
         }
-        ENCAMPMENT_SEAL_VALUE * (pass / CUT_DETOUR).min(1.0)
+        let scale = (pass / CUT_DETOUR).min(1.0);
+        let city_walled = g
+            .map
+            .get(pos)
+            .and_then(|tile| tile.owner_city)
+            .and_then(|cid| g.cities.get(&cid))
+            .is_some_and(|city| city.wall_hp > 0 || g.city_max_wall_hp(city) > 0);
+        if pass >= WAR_PASS_MIN_DETOUR && city_walled && Self::a_war_major_can_use(g, pid, pos) {
+            WAR_ENCAMPMENT_SEAL_VALUE * scale
+        } else {
+            ENCAMPMENT_SEAL_VALUE * scale
+        }
     }
 
     // ------------------------------------------------------------------
@@ -685,6 +935,72 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
+    use super::super::{AdvancedAi, GrandStrategy, StrategicPlan};
+    use super::*;
+    use crate::game::{Game, Item};
+    use crate::hex;
+
+    fn at(col: i32, row: i32) -> Pos {
+        hex::offset_to_axial(col, row)
+    }
+
+    /// Flat grassland map split vertically by a mountain wall at `wall_col`,
+    /// with a single one-tile pass at `(wall_col, gap_row)`.
+    fn mountain_pass_fixture() -> (Game, u32, Pos) {
+        let mut g = Game::new_full(2, 28, 18, 717_001, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.map.clear_rivers();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let wall_col = 15;
+        let gap_row = 10;
+        let pass = at(wall_col, gap_row);
+        for row in 0..g.map.height {
+            let pos = at(wall_col, row);
+            if pos != pass {
+                if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                    tile.terrain = crate::name!("mountain");
+                }
+            }
+        }
+        // Found our city west of the wall so many lower-(q,r) owned tiles sit
+        // behind the city while the frontier mountain pass sits east at higher
+        // coordinates, ensuring `producible_items`'s top-2 (q,r) shortlist
+        // drops the pass tile.
+        let home = at(13, 10);
+        let cid = g.found_city_for(0, home, None);
+        // Rival city east of the pass within CLAIM_RIVAL_RANGE.
+        let rival = at(19, 10);
+        g.found_city_for(1, rival, None);
+
+        g.players[0].techs.insert(crate::name!("bronze_working"));
+        g.players[0].explored.extend(g.map.tiles.keys().copied());
+
+        // Own the full ring-2 disk around home (including the mountain pass).
+        let owned: Vec<Pos> = g
+            .wdisk(home, 2)
+            .into_iter()
+            .filter(|pos| g.map.get(*pos).is_some())
+            .collect();
+        for &pos in &owned {
+            if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                tile.owner_city = Some(cid);
+            }
+        }
+        {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 4;
+            city.owned_tiles = owned;
+        }
+        (g, cid, pass)
+    }
 
     #[test]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
@@ -693,11 +1009,176 @@ mod tests {
         });
     }
 
-    // ------------------------------------------------------------------
-    // reading the map
-    // ------------------------------------------------------------------
+    #[test]
+    fn owned_frontier_pass_survives_encampment_menu_pruning_and_triggers_seal_bonus() {
+        let (g, cid, pass) = mountain_pass_fixture();
+        let pass_item = Item::District {
+            district: crate::name!("encampment"),
+            pos: pass,
+        };
+        assert!(
+            g.can_produce(0, cid, &pass_item),
+            "the owned frontier mountain pass must be a legal Encampment site"
+        );
+        let base_menu = g.producible_items(0, cid);
+        let base_encampments: Vec<Pos> = base_menu
+            .iter()
+            .filter_map(|item| match item {
+                Item::District { district, pos } if *district == "encampment" => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            base_encampments.len(),
+            2,
+            "producible_items shortlists only 2 fresh Encampment tiles"
+        );
+        assert!(
+            !base_encampments.contains(&pass),
+            "fixture must reproduce producible_items dropping higher-(q,r) pass {pass:?}: offered {base_encampments:?}"
+        );
 
-    // ------------------------------------------------------------------
-    // the genes
-    // ------------------------------------------------------------------
+        let control = AdvancedAi::new();
+        let mut control_menu = base_menu.clone();
+        control.encampment_pass_expand_menu(&g, 0, cid, &mut control_menu);
+        assert_eq!(
+            control_menu, base_menu,
+            "with encampment-seals-the-pass off, menu expansion is a strict no-op"
+        );
+
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        assert!(
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= MIN_DETOUR,
+            "frontier gap must read as a land pass >= MIN_DETOUR"
+        );
+        assert!(
+            treated.encampment_seal_bonus(&g, 0, "encampment", pass) > 0.0,
+            "frontier pass must earn a positive encampment_seal_bonus"
+        );
+
+        let mut treated_menu = base_menu;
+        treated.encampment_pass_expand_menu(&g, 0, cid, &mut treated_menu);
+        assert!(
+            treated_menu.contains(&pass_item),
+            "owned frontier pass tile must survive Encampment candidate pruning"
+        );
+        assert!(
+            treated_menu.iter().all(|item| g.can_produce(0, cid, item)),
+            "every expanded candidate must be strictly legal"
+        );
+
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 2,
+            assessed_turn: g.turn,
+        };
+        let counts = treated.counts(&g, 0);
+        let pass_score = treated.production_value(&g, 0, cid, &pass_item, &plan, &counts);
+        for &other_pos in &base_encampments {
+            let other_item = Item::District {
+                district: crate::name!("encampment"),
+                pos: other_pos,
+            };
+            let other_score = treated.production_value(&g, 0, cid, &other_item, &plan, &counts);
+            assert!(
+                pass_score > other_score,
+                "pass Encampment at {pass:?} ({pass_score:.1}) must outscore non-pass tile {other_pos:?} ({other_score:.1})"
+            );
+        }
+    }
+
+    #[test]
+    fn resite_bulldozing_districts_keeps_pass_sealing_encampment_on_the_pass() {
+        let (mut g, cid, pass) = mountain_pass_fixture();
+        g.map.tiles.get_mut(&pass).unwrap().improvement = Some(crate::name!("farm"));
+        let mut ai = AdvancedAi::new();
+        ai.enable_encampment_seals_the_pass();
+        ai.enable_districts_price_the_improvement();
+        ai.snapshot_bulldoze_sites(&g, 0);
+        let pass_item = Item::District {
+            district: crate::name!("encampment"),
+            pos: pass,
+        };
+        g.apply(
+            0,
+            &crate::game::Action::Produce {
+                city: cid,
+                item: pass_item.clone(),
+            },
+        )
+        .expect("place Encampment on pass");
+        ai.resite_bulldozing_districts(&mut g, 0);
+        assert_eq!(
+            g.cities[&cid].queue.first(),
+            Some(&pass_item),
+            "districts-price-the-improvement must not move a pass-sealing Encampment off its frontier gate"
+        );
+    }
+
+    #[test]
+    fn wartime_idle_frontier_city_claims_pass_sealing_encampment_when_walled() {
+        let (mut g, cid, pass) = mountain_pass_fixture();
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("walls"));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("water_mill"));
+        // Standing army meets the readiness floor (n_cities + 2 = 3).
+        let home = g.cities[&cid].pos;
+        for pos in [home, at(12, 10), at(12, 9)] {
+            g.spawn_unit("archer", 0, pos);
+        }
+
+        let mut control = AdvancedAi::new();
+        control.claim_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&cid].queue.is_empty(),
+            "control with gene off must leave the idle queue untouched"
+        );
+
+        // If an enemy military unit is already within 3 hexes (immediate
+        // siege doorstep), yield the queue to emergency defenders instead of
+        // starting a multi-turn district.
+        let raider = g.spawn_unit("swordsman", 1, at(16, 10));
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&cid].queue.is_empty(),
+            "must not preempt emergency units when hostile soldiers are within 3 hexes"
+        );
+        g.remove_unit(raider);
+
+        // If a wall upgrade (medieval_walls) is buildable, let walls upgrade first.
+        g.players[0].techs.insert(crate::name!("castles"));
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&cid].queue.is_empty(),
+            "must not preempt an available wall-tier upgrade"
+        );
+        g.players[0].techs.remove(&crate::name!("castles"));
+
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert_eq!(
+            g.cities[&cid].queue.first(),
+            Some(&Item::District {
+                district: crate::name!("encampment"),
+                pos: pass,
+            }),
+            "walled frontier city at major war with standing army and clear doorstep must seal the owned mountain pass"
+        );
+    }
 }
