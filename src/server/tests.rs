@@ -4549,10 +4549,10 @@ fn a_page_is_sent_all_but_what_no_page_reads() {
     let mut reader = |session: &Session| {
         let (mut sent, marked) =
             crate::obs::with_whole_map_as_text(None, Vec::new(), false, || session.state());
-        let units = marked.and_then(|mut marked| marked.take_units());
-        assert_eq!(sent["units"], Value::Null, "the units are not built twice");
-        let units = units.expect("the units came as text");
-        sent["units"] = serde_json::from_slice(&units).expect("the text is JSON");
+        for (key, text) in marked.expect("the page's frame").take_parts() {
+            assert_eq!(sent[key], Value::Null, "{key} is not built twice");
+            sent[key] = serde_json::from_slice(&text).expect("the text is JSON");
+        }
         // Asked for afterwards: what a page is spared, nobody else is.
         let mut whole = session.state();
         for list in ["units", "cities"] {

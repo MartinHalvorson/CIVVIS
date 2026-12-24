@@ -59,6 +59,14 @@ fn a_copy_reaches_four_cities_and_the_worst_city_sets_the_floor() {
         state.cities = cities.into_iter().map(city).collect();
         assert_eq!(luxury_copies_wanted(&state), copies);
     }
+    // War Weariness below zero counts; a read that failed (-1 and -1) does not.
+    let weary = |amenities, amenities_needed| StateCity {
+        amenities,
+        amenities_needed,
+        ..StateCity::default()
+    };
+    state.cities = vec![weary(-2.0, 3.0), weary(-1.0, -1.0)];
+    assert_eq!(luxury_copies_wanted(&state), 5);
 }
 
 #[test]

@@ -875,13 +875,14 @@ impl Game {
         } else {
             &mut overflow_em
         };
+        let emissions = self.emissions_factor();
         for (i, &resource) in resources.iter().enumerate() {
             accumulated[i] = (self.strategic_stockpile(pid, resource)
                 + self.strategic_resource_rate(pid, resource.as_str()))
             .min(capacity);
             plant_emissions[i] = self
                 .fuel_resource_profile(resource.as_str())
-                .map_or(0.0, |(_, power, co2, _)| power * co2);
+                .map_or(0.0, |(_, power, co2, _)| power * co2 * emissions);
         }
         let unit_co2_mult =
             (1.0 - self.tree_effect(pid, "unit_co2_reduction_pct") / 100.0).max(0.0);
