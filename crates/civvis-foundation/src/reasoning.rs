@@ -573,7 +573,12 @@ mod tests {
         let journal = Journal::recording();
         journal.begin_turn(1, 0);
         for order in 0..(TURN_BUDGET * 3) {
-            think!(journal, Military, Detail, "order {order} of a very busy turn");
+            think!(
+                journal,
+                Military,
+                Detail,
+                "order {order} of a very busy turn"
+            );
         }
         assert_eq!(journal.len(), TURN_BUDGET);
         assert_eq!(journal.since(0).truncated_turns, 1);
@@ -591,7 +596,11 @@ mod tests {
             think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it already follows us");
         }
         assert_eq!(journal.len(), 1);
-        assert_eq!(journal.since(0).truncated_turns, 0, "repeats spend no budget");
+        assert_eq!(
+            journal.since(0).truncated_turns,
+            0,
+            "repeats spend no budget"
+        );
         // Another reason, another place and another depth are other thoughts.
         think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it is ours");
         think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it is ours"; (1, 2));

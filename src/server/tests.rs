@@ -4513,7 +4513,9 @@ fn a_reasoning_cursor_is_answered_with_only_the_new_thoughts() {
     assert_eq!(asked["seed"], session.state()["seed"]);
     assert_eq!(asked["view_player"], session.state()["view_player"]);
     assert!(super::panes::concerns_a_world("GET", "/reasoning"));
-    session.set_view_player(Some(0)).expect("a seat to watch as");
+    session
+        .set_view_player(Some(0))
+        .expect("a seat to watch as");
     let own = crate::routes::reasoning(&session, "/reasoning?think=0");
     assert_eq!(own["view_player"], json!(0));
     let seats = own["ai_reasoning"]["thoughts"].as_array().unwrap();
