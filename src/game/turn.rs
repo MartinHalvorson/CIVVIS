@@ -985,16 +985,10 @@ impl Game {
         {
             let produced = base_produced * production_multiplier;
             if repair_project {
-                let can_repair = {
-                    let city = &self.cities[&cid];
-                    let max = self.city_max_wall_hp(city);
-                    max > 0
-                        && city.wall_hp < max
-                        && self.turn.saturating_sub(city.last_attacked) >= 3
-                        && !self.fallout_at(city.pos)
-                };
-                if can_repair {
-                    let max = self.city_max_wall_hp(&self.cities[&cid]);
+                if self.wall_repair_on_offer(&self.cities[&cid]) {
+                    let whole = self.city_max_wall_hp(&self.cities[&cid]);
+                    let broken = self.broken_wall(&self.cities[&cid]);
+                    let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
                     // Ten points of wall to a point of Production
@@ -1003,12 +997,17 @@ impl Game {
                     // one of 62 logged repair turns begun on another item and
                     // not hit again fits (2026-12-18..24).
                     let mendable = (city.production * WALL_MENDED_PER_PRODUCTION).floor() as i32;
-                    let repaired = mendable.min(max - city.wall_hp);
-                    city.wall_hp += repaired;
-                    city.production -= repaired as f64 / WALL_MENDED_PER_PRODUCTION;
-                    if city.wall_hp == max {
+                    let mended = mendable.min(broken);
+                    let mend = |wall_hp: i32| wall_hp + mended.min((whole - wall_hp).max(0));
+                    city.wall_hp = mend(city.wall_hp);
+                    city.production -= f64::from(mended) / WALL_MENDED_PER_PRODUCTION;
+                    if mended == broken {
                         city.queue.remove(0);
                         mutated_yield_inputs = true;
+                    }
+                    for mut fort in forts {
+                        fort.wall_hp = mend(fort.wall_hp);
+                        self.set_defending_district_state(cid, fort);
                     }
                 }
             } else if !district_project_stalled && queue_non_empty {
