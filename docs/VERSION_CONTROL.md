@@ -363,7 +363,9 @@ hold:
   required check has failed on that head or is missing from it;
 - that run tested a `main` at most 50 commits behind the current one. The
   run says which: its `scope` job pins a notice titled `tested-main` to
-  itself, naming the commit the run's checkouts are merged with;
+  itself, naming the commit the run's checkouts are merged with. While that
+  job still waits for a runner, `main` as it stood two minutes before the run
+  began is taken in its place;
 - none of those commits touches a file the task changes.
 
 `ship` then marks the pull request ready as it stands, and waits for the two
