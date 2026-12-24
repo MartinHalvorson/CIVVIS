@@ -2150,7 +2150,6 @@ flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
 tiles around the plant. The logs cannot settle it yet: the bridge has exported
 fallout only since 2026-12-23, and the yields it exported before do not change on
 contaminated ground. "Destroyed" is read as the plant's own district.
-||||||| be4c8058a
 
 ## Closed: Tribal Villages and the wonder buffer
 
