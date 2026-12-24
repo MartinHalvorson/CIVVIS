@@ -367,5 +367,9 @@ fn a_globes_tile_is_given_every_enemy_the_whole_table_names() {
         }
         struck += usize::from(!expected.is_empty());
     }
-    assert!(struck > 0 && struck < all.len(), "{struck} of {}", all.len());
+    assert!(
+        struck > 0 && struck < all.len(),
+        "{struck} of {}",
+        all.len()
+    );
 }
