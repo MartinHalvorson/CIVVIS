@@ -245,7 +245,7 @@ impl AdvancedAi {
             if !claimed
                 .iter()
                 .chain(accepted.iter().map(|(seat, _)| seat))
-                .all(|taken| g.wdist_capped(*taken, site, SETTLEMENT_SPACING) >= SETTLEMENT_SPACING)
+                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING)
             {
                 continue;
             }

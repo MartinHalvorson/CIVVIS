@@ -70,6 +70,13 @@ impl Game {
         }
     }
 
+    /// Whether [`Self::host_competition`] can answer `pid` for any kind.
+    pub(crate) fn any_host_competition(&self, pid: usize) -> bool {
+        let native = self.competition.as_ref();
+        native.is_some_and(|running| running.ends > self.turn)
+            || (pid == 0 && self.host_competitions.iter().any(|c| c.ends > self.turn))
+    }
+
     /// The current host competition of this mirrored seat, if it is still
     /// active. Host player ids do not match generated CIVVIS seats, so the
     /// mirror intentionally supplies opportunities for seat zero only.

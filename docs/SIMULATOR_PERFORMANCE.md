@@ -38,6 +38,31 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: three AI steps leave out work that cannot change their answer
+
+- **No competition, no build list.** Each turn the AI read everything each city
+  could build, to find the project of a World Congress competition. A project
+  counts only while its competition runs, and early on none does. It asks that
+  first now (`Game::any_host_competition`).
+- **The way to a technology is marked, not sorted.** What a goal still costs is
+  a sum over every technology before it. They were gathered as text, sorted and
+  thinned; now each is marked by its place in the rules' own table, which is in
+  the same order, so the sum adds up the same numbers in the same order
+  (`tech_work_many`, `src/ai/advanced/victory_portfolio.rs`).
+- **A Settler's warning is read before its distance.** Most plots carry no
+  warning, and each was measured first
+  (`src/ai/advanced/lens_reads_beside_the_site.rs`).
+
+Each was counted alone, in one build with a switch for each, over seeds 7, 8
+and 9 of `civvis site-bench` for 100 turns (least of three counts a seed, every
+game and document the same): **-0.82%**, **-0.73%** and **-0.26%** of
+instructions.
+
+Counted the same way and left out: scouts and the nearest enemy measuring only
+as far as the best answer so far (0.0% each). A shorter question to a globe
+does not make a cheaper one, because the long ones are what fill the table of
+distances that answers all the others.
+
 ## 2026-12-24: a globe gets the short cuts flat maps had
 
 civvis.ai plays on a globe and the tournament on a flat cylinder. Many of the

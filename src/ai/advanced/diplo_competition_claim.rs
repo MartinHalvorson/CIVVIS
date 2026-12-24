@@ -169,11 +169,13 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64, f64)> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        if !self.diplo_competition_claim_on(g) {
+        // A project below counts only for a running competition, so with none
+        // there is no build list to read.
+        if !g.any_host_competition(pid) || !self.diplo_competition_claim_on(g) {
             return None;
         }
+        // One memo for the whole sweep; see `Game::query_memo`.
+        let _memo = g.query_memo();
         let city = g.cities.get(&cid)?;
         if city.owner != pid
             || plan.threatened_city == Some(cid)

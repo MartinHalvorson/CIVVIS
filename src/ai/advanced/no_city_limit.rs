@@ -453,14 +453,14 @@ impl AdvancedAi {
             if claimed
                 .iter()
                 .chain(seats.iter().map(|(seat, _)| seat))
-                .any(|taken| g.wdist_capped(*taken, site, SETTLEMENT_SPACING) < SETTLEMENT_SPACING)
+                .any(|taken| g.wdist(*taken, site) < SETTLEMENT_SPACING)
             {
                 continue;
             }
-            if rival_cities.iter().any(|city| {
-                g.wdist_capped(*city, site, HOLDABLE_LAND_RIVAL_CITY_TILES)
-                    < HOLDABLE_LAND_RIVAL_CITY_TILES
-            }) || self.exhaustion_site_unpriceable(g, pid, site).is_some()
+            if rival_cities
+                .iter()
+                .any(|city| g.wdist(*city, site) < HOLDABLE_LAND_RIVAL_CITY_TILES)
+                || self.exhaustion_site_unpriceable(g, pid, site).is_some()
                 || Self::inside_rival_sphere(g, pid, site)
                 || self.holdable_land_loyalty_refuses(g, pid, site)
             {

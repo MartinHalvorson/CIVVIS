@@ -3266,9 +3266,7 @@ impl AdvancedAi {
                                             }
                                             None => tiles[next_idx_u].pos,
                                         };
-                                        if flat_dist.dist_capped(g, start, next_pos, radius)
-                                            > radius
-                                        {
+                                        if flat_dist.dist(g, start, next_pos) > radius {
                                             scratch.rejected[next_idx_u] = gen;
                                             continue;
                                         }

@@ -377,8 +377,7 @@ impl BasicAi {
             storm.ends > g.turn.saturating_add(1)
                 && g.rules.disasters.get(&storm.kind).is_some_and(|spec| {
                     let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
-                    let radius = spec.radius(storm.severity);
-                    g.wdist_capped(next, position, radius) <= radius
+                    g.wdist(next, position) <= spec.radius(storm.severity)
                 })
         };
         if burning || g.storms.iter().any(|storm| reaching(&storm)) {
@@ -433,7 +432,7 @@ impl MovementRiskFrame {
         } else {
             return 0.0;
         };
-        let distance = g.wdist_capped(position, self.target, range + 1);
+        let distance = g.wdist(position, self.target);
         if distance == 0 || distance > range + 1 {
             return 0.0;
         }

@@ -2266,11 +2266,6 @@ impl BasicAi {
                 .is_none_or(|visible| g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid))
         };
         let mut best: Option<(i32, Pos)> = None;
-        // Exact out to the best target so far, which is as far as a target
-        // that could replace it stands.
-        let steps_to = |at: Pos, best: Option<(i32, Pos)>| {
-            g.wdist_capped(pos, at, best.map_or(i32::MAX, |(steps, _)| steps))
-        };
         // The camp's reported target is the raider's assignment. Prefer it
         // before the generic nearest-enemy scan, while still allowing a
         // civilian or escort encountered on the way to become the immediate
@@ -2302,7 +2297,7 @@ impl BasicAi {
             if !is_enemy(c.owner) || !known(c.pos) {
                 continue;
             }
-            let d = steps_to(c.pos, best);
+            let d = g.wdist(pos, c.pos);
             if best.is_some_and(|b| (d, c.pos) >= b) {
                 continue;
             }
@@ -2319,7 +2314,7 @@ impl BasicAi {
             if !is_enemy(u.owner) || !seen(u) {
                 continue;
             }
-            let d = steps_to(u.pos, best);
+            let d = g.wdist(pos, u.pos);
             if best.is_some_and(|b| (d, u.pos) >= b) {
                 continue;
             }
@@ -2345,7 +2340,7 @@ impl BasicAi {
                     // ring a raider does.
                     let camp_radius = HOME_THREAT_RADIUS;
                     for &cpos in g.barb_camps.keys().filter(|camp| known(**camp)) {
-                        let d = steps_to(cpos, best);
+                        let d = g.wdist(pos, cpos);
                         if best.is_some_and(|b| (d, cpos) >= b) {
                             continue;
                         }
@@ -2901,22 +2896,22 @@ impl BasicAi {
                 // rings and sorting wrapped coordinates to intersect with it.
                 let mut open_frontier = Vec::with_capacity(frontier.len());
                 let mut min_dist = i32::MAX;
-                // As far as a candidate may stand, given the nearest so far.
-                // It only comes in, so nothing past it is measured further.
-                let mut max_dist = i32::MAX;
-                let beyond_first = if self.explore_commit { lookahead } else { 0 };
                 for &pos in frontier.keys() {
                     if open(&pos) {
-                        let dist = explore_dist.dist_capped(g, origin, pos, max_dist);
+                        let dist = explore_dist.dist(g, origin, pos);
                         if dist >= 1 {
                             min_dist = min_dist.min(dist);
-                            max_dist = min_dist.saturating_add(beyond_first);
                             open_frontier.push((dist, pos));
                         }
                     }
                 }
                 if min_dist < i32::MAX {
                     first_candidate_ring = Some(min_dist);
+                    let max_dist = if self.explore_commit || island_home.is_some() {
+                        min_dist + lookahead
+                    } else {
+                        min_dist
+                    };
                     candidates.extend(
                         open_frontier
                             .into_iter()
