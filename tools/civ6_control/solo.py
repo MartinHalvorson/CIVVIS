@@ -86,7 +86,7 @@ def payload() -> dict[str, str]:
         name = install.SOLO_AGENT.format(seat=seat)
         files[f"{name}.lua"] = (
             workshop.loader(seat, SETTINGS) + live
-            + "if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() then\n"
+            + f"if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() and CivvisSoloSeated({seat}) then\n"
             + adapter + f'include("{BODY}");\nend\n')
         files[f"{name}.xml"] = context
     return files

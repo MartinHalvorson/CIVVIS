@@ -400,7 +400,8 @@ class RivalsBuild(unittest.TestCase):
         for seat in solo.SEATS:
             # The agent is not even read unless the app is alive as the game loads.
             text = engine[f"{install.SOLO_AGENT.format(seat=seat)}.lua"]
-            self.assertLess(text.index("CivvisSoloLive() then"), text.index(f'include("{solo.BODY}")'))
+            self.assertLess(text.index(f"CivvisSoloLive() and CivvisSoloSeated({seat}) then"),
+                            text.index(f'include("{solo.BODY}")'))
             self.assertEqual(text.count("include("), 1)
         trial = rivals.trial_files()
         self.assertFalse([name for name in trial if "Solo" in name])

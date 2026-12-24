@@ -529,4 +529,18 @@ end
 local set = { age = 1, lineup = "mixed" }
 g = game(0, set); fire(g.hooks.loaded); set.age, g.now = 60, 100
 g.open(0); g.close(0); assert(g.slot[1] == 1 and g.X.CivvisAiFixOnly == nil, "the program stopped")
+-- An agent copy is loaded for a full player's seat only, and for any seat of a game
+-- that cannot say.
+local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }
+local asked = setmetatable({ CivilizationLevelTypes = { CIVILIZATION_LEVEL_FULL_CIV = 1 },
+	PlayerConfigurations = setmetatable({}, { __index = function(_, seat)
+		return seats[seat] and { IsParticipant = function() return seats[seat][1] end,
+			GetCivilizationLevelTypeID = function() return seats[seat][2] end } or nil end }) },
+	{ __index = _G })
+run("CivvisSoloLive.lua", asked)
+for seat, there in pairs({ [1] = true, [6] = false, [7] = false, [8] = false }) do
+	assert(asked.CivvisSoloSeated(seat) == there, seat)
+end
+asked.PlayerConfigurations = nil
+assert(asked.CivvisSoloSeated(6) == true)
 print("solo_seat_test: ok")

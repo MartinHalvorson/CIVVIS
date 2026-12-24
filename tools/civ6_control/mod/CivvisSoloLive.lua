@@ -29,3 +29,14 @@ function CivvisSoloLive()
 	end);
 	return beat.ok;
 end
+-- Whether the game has a full player at this seat, as StagingRoom.lua:1071-1072 asks it.
+-- A standard game has six of the twelve seats, and an agent copy for one of the others
+-- would only listen. A game that cannot say yet gets the copy: it does nothing by itself.
+function CivvisSoloSeated(seat)
+	local told, there = pcall(function()
+		local config = PlayerConfigurations[seat];
+		return config ~= nil and config:IsParticipant()
+			and config:GetCivilizationLevelTypeID() == CivilizationLevelTypes.CIVILIZATION_LEVEL_FULL_CIV;
+	end);
+	return not told or there;
+end
