@@ -525,7 +525,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         }
         out
     };
-    let mut units = Listed::new(for_the_page);
+    let mut units = Listed::with_capacity(for_the_page, g.units.len(), 320);
     let mut list_unit = |u: &Unit| {
         units.push_onto(u, |fields| {
             unit_extras(g, pid, u, omniscient, interactive, fields)
@@ -617,7 +617,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         Live(&'a City),
         Remembered(&'a RememberedCity),
     }
-    let mut cities = Listed::new(for_the_page);
+    let mut cities = Listed::with_capacity(for_the_page, g.cities.len(), 768);
     let list_city = |city: KnownCity<'_>| match city {
         KnownCity::Remembered(city) => {
             let mut memory = city.clone();
@@ -659,7 +659,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     }
     let unit_move_trails = if for_the_page && omniscient {
         // A spectator reads every trail as the engine keeps it.
-        let mut text = Vec::new();
+        let mut text =
+            Vec::with_capacity(g.chronicle.unit_move_trails.len().saturating_mul(96) + 2);
         listed::write_value(&mut text, &*g.chronicle.unit_move_trails);
         hand_over("unit_move_trails", text);
         Value::Null
@@ -2374,7 +2375,12 @@ fn tile_doc_in_sight<'a>(
         city_name: city.map(|city| city.name.as_str()),
     };
     let live = TileLiveness::Live { on_map: true };
-    tile_doc(ctx, tile, owner, live, planned.get(&tile.pos).copied())
+    let planned_here = if planned.is_empty() {
+        None
+    } else {
+        planned.get(&tile.pos).copied()
+    };
+    tile_doc(ctx, tile, owner, live, planned_here)
 }
 
 fn tile_doc<'a>(
@@ -2630,8 +2636,9 @@ pub(crate) struct TileText {
 
 impl TileText {
     fn new(whole: bool, tiles: usize) -> Self {
-        // A tile of the site's opening world is about 700 bytes.
-        let room = if whole { tiles * 768 + 2 } else { 0 };
+        // A tile of the site's opening world is about 700 bytes; a delta frame
+        // typically updates a handful of tiles.
+        let room = if whole { tiles * 768 + 2 } else { 4096 };
         let mut text = Vec::with_capacity(room);
         text.push(b'[');
         Self { whole, text }
@@ -3083,19 +3090,39 @@ fn live_city(
         out.put("worked_tiles", &citizens.worked_tiles);
         out.put("specialists", &citizens.specialists);
         // Each district's specialist slots, where it stands, and how many
-        // the seat has filled by hand.
-        let slots = g.city_specialist_slots(city.id).into_iter();
-        let slots = slots.map(|(family, tile, slots)| {
-            json!({
-                "placed": seat.specialist_locks.get(&city.id)
-                    .and_then(|held| held.get(&family)).copied().unwrap_or(0),
-                "family": family, "pos": tile, "slots": slots,
+        // the seat has filled by hand. Fields are declared in alphabetical
+        // order so JSON output matches the serde_json::Map layout byte-for-byte.
+        #[derive(Serialize)]
+        struct SpecialistSlotObs {
+            family: String,
+            placed: usize,
+            pos: Pos,
+            slots: usize,
+        }
+        let city_locks = seat.specialist_locks.get(&city.id);
+        let slots: Vec<SpecialistSlotObs> = g
+            .city_specialist_slots(city.id)
+            .into_iter()
+            .map(|(family, tile, slots)| {
+                let placed = city_locks
+                    .and_then(|held| held.get(&family))
+                    .copied()
+                    .unwrap_or(0);
+                SpecialistSlotObs {
+                    family,
+                    placed,
+                    pos: tile,
+                    slots,
+                }
             })
-        });
-        out.put("specialist_slots", slots.collect::<Vec<_>>());
+            .collect();
+        out.put("specialist_slots", &slots);
         // Tiles the seat has placed a citizen on by hand.
-        let locked = seat.citizen_locks.get(&city.id);
-        out.put("locked", locked.unwrap_or(&BTreeSet::new()));
+        if let Some(locked) = seat.citizen_locks.get(&city.id) {
+            out.put("locked", locked);
+        } else {
+            out.put("locked", &[] as &[Pos]);
+        }
     });
     // Nearly always empty, so it is left out rather than sent as an empty
     // array per city per frame.
