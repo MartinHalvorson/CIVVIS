@@ -149,15 +149,15 @@ mod native_plot_swap;
 mod native_settler_detour;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
+#[path = "civvis_orders/paid_diplomacy.rs"]
+mod paid_diplomacy;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 #[path = "civvis_orders/peace_priority.rs"]
 mod peace_priority;
-/// The war and the peace that the planner's report asks for.
-#[path = "civvis_orders/paid_diplomacy.rs"]
-mod paid_diplomacy;
 #[path = "civvis_orders/planned_actions.rs"]
 mod planned_actions;
+/// The war and the peace that the planner's report asks for.
 #[path = "civvis_orders/planned_war_and_peace.rs"]
 mod planned_war_and_peace;
 /// The one-turn leases a reply renews for the mod's combat policies.
