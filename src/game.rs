@@ -1471,6 +1471,8 @@ pub(crate) struct SeatGift {
     pub favor: f64,
     /// Pingala holds the first titles: 1 Researcher first, 2 Connoisseur first.
     pub pingala: f64,
+    /// A Religion or Culture seat claims its Government Plaza too.
+    pub plaza: f64,
 }
 
 /// The product of every window of `list` that holds `turn`.
@@ -1554,6 +1556,7 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "greatpeople" => gift.great_people = value,
                 "favor" => gift.favor = value,
                 "pingala" => gift.pingala = value,
+                "plaza" => gift.plaza = value,
                 "tourism" => gift.tourism = value,
                 "envoys" => gift.growth_envoys = value > 0.0,
                 "housing" => gift.housing = value,

@@ -130,6 +130,17 @@ impl AdvancedAi {
         }
     }
 
+    /// Probe only: a Religion or Culture seat claims its Plaza as well.
+    fn probe_plaza(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        let gift = crate::game::seat_gift().filter(|_| g.is_handicap_exempt(pid))?;
+        (gift.plaza > 0.0
+            && matches!(
+                self.victory_target,
+                Some(VictoryTarget::Religion | VictoryTarget::Culture)
+            ))
+        .then_some("probe")
+    }
+
     /// The lane's second tier building and what it is for, for the journal.
     fn plaza_second_tier(&self) -> &'static str {
         if self.plaza_serves_the_diplomat_on() {
@@ -164,7 +175,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some(lane) = self.plaza_lane() else {
+        let Some(lane) = self.plaza_lane().or_else(|| self.probe_plaza(g, pid)) else {
             return;
         };
         if !BasicAi::plaza_absent(g, pid) || self.base.plaza_prophet_race_open(g, pid) {
@@ -175,12 +186,14 @@ impl AdvancedAi {
             let city = &g.cities[cid];
             city.is_capital && city.original_owner == pid
         });
-        let campus_first = capital.is_some_and(|cid| {
-            !g.city_has_district_family(&g.cities[&cid], crate::name!("campus"))
-                || self.capital_builds_its_campus(g, cid)
-        });
+        let campus_first = lane != "probe"
+            && capital.is_some_and(|cid| {
+                !g.city_has_district_family(&g.cities[&cid], crate::name!("campus"))
+                    || self.capital_builds_its_campus(g, cid)
+            });
         let at_capital = capital
             .filter(|cid| !campus_first && self.plaza_may_claim(g, plan, *cid))
+            .filter(|cid| !Self::plaza_city_owes_its_first_campus(g, *cid))
             .and_then(|cid| BasicAi::plaza_site_item(g, pid, cid).map(|item| (cid, item)));
         let claim = at_capital.or_else(|| {
             city_ids
@@ -237,9 +250,13 @@ impl AdvancedAi {
     /// its place; see the module.
     fn plaza_city_owes_its_first_campus(g: &Game, cid: u32) -> bool {
         let city = &g.cities[&cid];
-        !g.city_has_district_family(city, crate::name!("campus"))
-            && matches!(city.queue.first(), Some(Item::District { district, .. })
-                if g.district_family(*district) == "campus")
+        let mut first = vec!["campus"];
+        if crate::game::seat_gift().is_some_and(|gift| gift.plaza > 0.0) {
+            first.extend(["holy_site", "theater_square"]);
+        }
+        matches!(city.queue.first(), Some(Item::District { district, .. })
+            if first.iter().any(|family| g.district_family(*district) == *family
+                && !g.city_has_district_family(city, crate::name::Name::new(family))))
     }
 
     /// See the module: the Plaza city's next tier building, from the lane's
@@ -251,7 +268,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some(lane) = self.plaza_lane() else {
+        let Some(lane) = self.plaza_lane().or_else(|| self.probe_plaza(g, pid)) else {
             return;
         };
         let diplomat = self.plaza_serves_the_diplomat_on();
