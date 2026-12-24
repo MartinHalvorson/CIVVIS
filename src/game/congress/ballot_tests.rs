@@ -124,6 +124,7 @@ fn a_ballot_names_the_voter_and_the_civilizations_it_has_met() {
         game.player_decision_view(0).congress.unwrap().resolutions[0].choices,
         seen(&game, 0)
     );
+    game.current = 2;
     let offered: BTreeSet<Name> = game
         .legal_actions(2)
         .into_iter()
