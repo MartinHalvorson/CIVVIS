@@ -113,7 +113,7 @@ fn a_finished_wonder_moves_the_border_by_two_tiles() {
     let site = g.nbrs((10, 12))[0];
     g.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("desert");
     let pyramids = crate::name!("pyramids");
-    assert!(g.wonder_sites(ours, pyramids).contains(&site));
+    assert!(g.wonder_sites(ours, "pyramids").contains(&site));
     let before = g.cities[&ours].owned_tiles.len();
     assert!(g.complete_item(
         0,
