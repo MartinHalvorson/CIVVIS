@@ -3470,6 +3470,34 @@ def operator_victory_lane(requested: str, path: Path | None = None,
     return lane
 
 
+#: The victory each lane wins, for the lanes that name one.
+LANE_VICTORIES = {
+    "science": "VICTORY_TECHNOLOGY", "culture": "VICTORY_CULTURE",
+    "religious": "VICTORY_RELIGIOUS", "diplomatic": "VICTORY_DIPLOMATIC",
+    "domination": "VICTORY_CONQUEST", "score": "VICTORY_SCORE",
+}
+
+
+def open_victory_lane(lane: str, victories_off, warn=None) -> str:
+    """`lane` while its victory is on in this game, else Science, and `civvis`
+    (no assigned lane) where Science is off too.
+
+    The lane and the switches come from two policy keys, and nothing compared
+    them: 10 of the 36 six-player Deity games against RHAI on the ledger from
+    2026-12-20 to 12-24 were assigned a Religious (8) or Diplomatic (2) victory
+    that was off, and won none. The planner drops a target that cannot be won
+    (`AdvancedAi::active_victory_target`) and opens on Science, but the seat
+    still plays the closed lane's own list (`deploy/lane-force-on/<lane>.txt`)
+    and never Science's.
+    """
+    if LANE_VICTORIES.get(lane) not in set(victories_off or ()):
+        return lane
+    instead = "civvis" if LANE_VICTORIES["science"] in victories_off else "science"
+    warn = warn or (lambda message: print(message, file=sys.stderr, flush=True))
+    warn(f"the {lane} victory is off in this game; playing {instead} instead")
+    return instead
+
+
 # Civilization VI's score clock is also this harness's usual finish horizon.
 # By default a game plays to its speed's own limit (`game_turn_limit`), so the
 # horizon moves with the speed. A live Science/Domination operator may
@@ -4202,6 +4230,11 @@ def _main(resources: ExitStack) -> int:
     # Diplomatic off in four of them. Every `-contN` reload is handed the same
     # list (`play_command`; see `civ6_play.requested_victories_off`).
     args.victories_off = victories_off_policy()
+    # A lane whose victory is off is not played. A saved game's switches are its
+    # own and not the policy's, so a diagnostic replay keeps the lane it names.
+    lane_dealt = args.victory
+    if not args.load_save:
+        args.victory = open_victory_lane(args.victory, args.victories_off)
     # Re-read per game as well: the deal channel is a policy-file key.
     args.deal_sessions = deal_sessions_mode(args.deal_sessions)
     args.deal_ask_on_tick = deal_ask_on_tick_mode(args.deal_ask_on_tick)
@@ -4695,6 +4728,8 @@ def _main(resources: ExitStack) -> int:
             record["reason"] = f"attempt {why}"
         record["utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         record["victory_target"] = args.victory
+        if lane_dealt != args.victory:
+            record["victory_dealt"] = lane_dealt
         record["difficulty_asked"] = args.difficulty
         if difficulty_slot is not None:
             record["difficulty_block"] = difficulty_slot

@@ -1441,6 +1441,63 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
             self.assertIn("--victories-off=VICTORY_RELIGIOUS", command)
 
 
+class AClosedVictoryIsNotPlayedFor(_Harness, unittest.TestCase):
+    """The lane and the victory switches are two policy keys. 10 of 36 Deity
+    games of 2026-12-20..24 were assigned a victory that was off, and played
+    that lane's own rules for it."""
+
+    def lane(self, lane, off):
+        said = []
+        return climb.open_victory_lane(lane, off, warn=said.append), said
+
+    def test_a_closed_lane_becomes_science(self):
+        for lane in ("religious", "diplomatic"):
+            got, said = self.lane(lane, ["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"])
+            self.assertEqual(got, "science")
+            self.assertIn(f"the {lane} victory is off", said[0])
+
+    def test_an_open_lane_is_left_alone(self):
+        for lane in climb.VICTORY_LANES:
+            self.assertEqual(self.lane(lane, []), (lane, []))
+        self.assertEqual(self.lane("religious", ["VICTORY_DIPLOMATIC"]), ("religious", []))
+        self.assertEqual(self.lane("civvis", list(climb.VICTORY_TYPES)), ("civvis", []))
+
+    def test_with_science_off_too_no_lane_is_assigned(self):
+        off = [v for v in climb.VICTORY_TYPES if v not in ("VICTORY_CONQUEST", "VICTORY_SCORE")]
+        for lane in ("science", "culture", "religious", "diplomatic"):
+            self.assertEqual(self.lane(lane, off)[0], "civvis")
+        self.assertEqual(self.lane("domination", off), ("domination", []))
+
+    def test_every_lane_but_civvis_names_a_victory(self):
+        self.assertEqual(set(climb.LANE_VICTORIES), set(climb.VICTORY_LANES) - {"civvis"})
+        self.assertEqual(set(climb.LANE_VICTORIES.values()), set(climb.VICTORY_TYPES))
+
+    def played(self, off, argv_extra=()):
+        commands = []
+
+        class RecordingPlayer(FakeProc):
+            def __init__(self, argv, *args, **kwargs):
+                commands.append(list(argv))
+                super().__init__(argv, *args, **kwargs)
+
+        with mock.patch.object(climb, "victories_off_policy", return_value=off), \
+             mock.patch.object(climb.subprocess, "Popen", RecordingPlayer):
+            _, rows = self.climb_with([{"last_turn": 190}], attempts=1,
+                                      argv_extra=["--victory", "religious", *argv_extra])
+        play, = [c for c in commands if any(str(w).endswith("civ6_play.py") for w in c)]
+        return play[play.index("--civvis-victory") + 1], rows[0]
+
+    def test_the_game_and_its_row_carry_the_lane_played(self):
+        lane, row = self.played(["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"])
+        self.assertEqual((lane, row["victory_target"], row["victory_dealt"]),
+                         ("science", "science", "religious"))
+
+    def test_an_open_religious_game_is_played_as_dealt(self):
+        lane, row = self.played(["VICTORY_DIPLOMATIC"])
+        self.assertEqual((lane, row["victory_target"]), ("religious", "religious"))
+        self.assertNotIn("victory_dealt", row)
+
+
 class FrozenBuildTests(_Harness, unittest.TestCase):
     """A batch is a comparison, so every row in it has to be the same program.
 
