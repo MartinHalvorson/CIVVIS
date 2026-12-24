@@ -593,6 +593,29 @@ class NativeLists(unittest.TestCase):
             for table in ("Strategy_Priorities", "AiListTypes"):
                 self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
 
+    def test_no_plans_for_a_seat_the_engine_plays(self):
+        """`CivvisSolo.sql`: what a player may have is the sum of its lists, a playbook's included."""
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.executescript("""
+                INSERT INTO AiLists VALUES ('BaseOperationsLimits','AiOperationTypes','TRAIT_LEADER_MAJOR_CIV'),
+                    ('PerWarOperationsLimits','PerWarOperationTypes','TRAIT_LEADER_MAJOR_CIV');
+                INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('PerWarOperationsLimits','CITY_ASSAULT',1);""")
+            db.executescript(priorities.sql())
+            db.executescript(rivals.files()["CivvisSolo.sql"])
+            seat = db.execute("""
+                SELECT System, ListType FROM StrategyConditions JOIN Strategies USING(StrategyType)
+                JOIN Strategy_Priorities USING(StrategyType) JOIN AiListTypes USING(ListType) JOIN AiLists USING(ListType)
+                WHERE StringValue = 'CivvisSoloPlays' AND ConditionFunction = 'Call Lua Function'""").fetchall()
+            self.assertEqual({system for system, _ in seat}, {"AiOperationTypes", "PerWarOperationTypes"})
+            left = db.execute("""
+                SELECT System, Item, sum(Value) FROM AiLists JOIN AiFavoredItems USING(ListType)
+                WHERE System LIKE '%OperationTypes' GROUP BY System, Item""").fetchall()
+            self.assertEqual({(system, item) for system, item, _ in left},
+                             {("AiOperationTypes", "CITY_ASSAULT"), ("AiOperationTypes", "OP_SETTLE"),
+                              ("PerWarOperationTypes", "CITY_ASSAULT")})
+            self.assertTrue(all(value < 0 for *_, value in left), left)
+
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))
         available = set()

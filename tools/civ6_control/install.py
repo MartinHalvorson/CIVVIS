@@ -1077,11 +1077,14 @@ def solo_seat_config(config: dict, seat: int, settings: dict) -> dict:
 def solo_modinfo(text: str, seats: list[int]) -> str:
     """The modinfo with one agent context per rival seat and the turn scripts."""
     names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
-    listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + "".join(
+    listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + (
+        f"\t\t<File>{SOLO_TURNS}.sql</File>\n") + "".join(
         f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n" for name in names)
     contexts = "".join(f"\t\t\t<File>{name}.xml</File>\n" for name in names)
     actions = (f'\t\t<ImportFiles id="CivvisSoloNotifications">\n\t\t\t<File>{SOLO_NOTIFICATIONS}.lua</File>\n'
-               f'\t\t</ImportFiles>\n\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
+               f'\t\t</ImportFiles>\n\t\t<UpdateDatabase id="CivvisSoloRest">\n\t\t\t<Properties>\n'
+               f'\t\t\t\t<LoadOrder>950</LoadOrder>\n\t\t\t</Properties>\n\t\t\t<File>{SOLO_TURNS}.sql</File>\n'
+               f'\t\t</UpdateDatabase>\n\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
                f'\t\t</AddGameplayScripts>\n\t\t<AddUserInterfaces id="CivvisSoloSeats">\n'
                f'\t\t\t<Properties>\n\t\t\t\t<Context>InGame</Context>\n\t\t\t</Properties>\n'
                f'{contexts}\t\t</AddUserInterfaces>\n')
@@ -1114,6 +1117,7 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
     (target / f"{SOLO_MARK}.xml").write_text(context)
     _write_script(target / f"{SOLO_NOTIFICATIONS}.lua",
                   installed_lua((MOD_SOURCE / f"{SOLO_NOTIFICATIONS}.lua").read_text()))
+    shutil.copy2(MOD_SOURCE / f"{SOLO_TURNS}.sql", target / f"{SOLO_TURNS}.sql")
     modinfo = target / "CivvisControl.modinfo"
     modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
 

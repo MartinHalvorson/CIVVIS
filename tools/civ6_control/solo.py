@@ -79,6 +79,7 @@ def payload() -> dict[str, str]:
     live, adapter = _source(f"{install.SOLO_LIVE}.lua"), _source(f"{install.SOLO_SEAT}.lua")
     files = {f"{install.SOLO_NOTIFICATIONS}.lua": _source(f"{install.SOLO_NOTIFICATIONS}.lua"),
              f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
+             f"{install.SOLO_TURNS}.sql": (install.MOD_SOURCE / f"{install.SOLO_TURNS}.sql").read_text(encoding="utf-8"),
              f"{install.SOLO_MARK}.lua": (workshop.loader(None, SETTINGS) + live
                                           + _source(f"{install.SOLO_MARK}.lua")),
              f"{install.SOLO_MARK}.xml": context,
@@ -99,6 +100,8 @@ def actions() -> str:
     contexts = "".join(f"      <File>{name}.xml</File>\n" for name in names)
     return (f'    <ImportFiles id="CivvisSoloBody">\n      <File>{BODY}.lua</File>\n'
             f'      <File>{install.SOLO_NOTIFICATIONS}.lua</File>\n    </ImportFiles>\n'
+            f'    <UpdateDatabase id="CivvisSoloRest">\n      <Properties><LoadOrder>950</LoadOrder></Properties>\n'
+            f'      <File>{install.SOLO_TURNS}.sql</File>\n    </UpdateDatabase>\n'
             f'    <AddGameplayScripts id="CivvisSoloTurns">\n      <File>{install.SOLO_TURNS}.lua</File>\n'
             f'    </AddGameplayScripts>\n    <AddUserInterfaces id="CivvisSoloSeats">\n'
             f'      <Properties><Context>InGame</Context></Properties>\n{contexts}    </AddUserInterfaces>\n')

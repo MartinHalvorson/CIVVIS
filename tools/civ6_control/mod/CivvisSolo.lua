@@ -43,6 +43,8 @@ local function following(pid)
 	end
 	return nil;
 end
+-- Civ VI's own AI asks this of every player (CivvisSolo.sql).
+GameEvents.CivvisSoloPlays.Add(function(pid) return ours(pid); end);
 -- The person whose Single Player game this is, for the moment after a close.
 local person = nil;
 X.CivvisSoloAfter = following;

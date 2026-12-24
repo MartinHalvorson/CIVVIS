@@ -25,7 +25,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
@@ -163,7 +163,7 @@ local function game(refuse, set, X0)
 			if g.localPlayer == g.active then g.over = true end
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
-			OnCombatOccurred = event(hooks.fought) },
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
@@ -223,6 +223,9 @@ assert(g.slot[1] == 3 and g.told == 1, "seat 1 is marked as the person's turn en
 g.open(1)
 assert(type(g.X.CivvisSoloOpen) == "table" and g.X.CivvisSoloOpen.seat == 1, "its turn is ours")
 assert(g.slot[2] == 1, "Firaxis' seat 2 is left alone")
+-- Civ VI's own AI makes no plans for that seat, and keeps those of every other.
+assert(#g.hooks.plays == 1 and g.hooks.plays[1](1) == true and g.hooks.plays[1](2) == false and g.hooks.plays[1](0) == false,
+	"only the engine's seats are let off")
 do
 	local h = game(); h.toFirst(); assert(h.cleared == nil)
 	h.close(1); h.open(2); h.close(2); h.open(3); assert(h.cleared == 1, "what the scripts threw away is cleared once a rival")
