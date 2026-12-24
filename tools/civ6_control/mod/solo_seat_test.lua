@@ -185,6 +185,7 @@ local function game(refuse, set, X0)
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		-- A leader's screen is up while the person hears one out.
 		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
+			if path:find("Container$") then return g.blank == true or not path:find("Conversation") end
 			if path:find("EndGame") then return not g.ending end
 			if g.unheard then return true end
 			for key in pairs(g.sessions) do if key:find("0") then return false end end
@@ -559,6 +560,17 @@ two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0
 g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0)
 two.UI.RequestAction("end"); frames(g, 6)
 assert(table.concat(g.acts, ",") == "2>1 befriends" and #g.talks == 0)
+-- The person may take as long as they like over a leader's screen, but one with nothing
+-- left on it to press is closed.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); g.sessions["3>0"] = 61
+for _ = 1, 60 do g.frame(0.5) end
+assert(#g.closed == 0 and g.over ~= true, "they are reading")
+g.blank = true
+for _ = 1, 8 do g.frame(0.5) end
+assert(#g.closed == 0, "their answer may still be on its way")
+for _ = 1, 8 do g.frame(0.5) end
+assert(g.closed[1] == 61 and g.over == true)
 -- With nobody in the seat its screen closes by itself.
 g = game(); g.toFirst(); g.frame(0.01); g.sessions["1>0"] = 40
 g.agent.UI.RequestAction("end")

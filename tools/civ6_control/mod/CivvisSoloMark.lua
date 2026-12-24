@@ -108,8 +108,19 @@ end
 -- could see (single-20261224T123958Z t18, for good). An End Turn is enough to bring it
 -- up, and the open session keeps that from ending the turn. Still not there after
 -- `LATE` seconds, it is closed.
+--
+-- So is a leader's screen with nothing on it to press: Civ VI takes its trade screen away
+-- with the person's answer, ignores Escape until the next statement comes, and once none
+-- came (single-20261224T165033Z t58).
 local LATE = 5;
 local unseen, woken = 0, 0;
+local function blank()
+	for _, part in ipairs({ "ConversationContainer", "OverviewContainer", "VoiceoverTextContainer" }) do
+		local box = ContextPtr:LookUpControl("/InGame/DiplomacyActionView/" .. part);
+		if box == nil or not box:IsHidden() then return false; end
+	end
+	return not shows("DiplomacyDealView");
+end
 local function waitForPerson(open, dt)
 	local session = talking();
 	if session == nil then talked, unseen, woken = 0, 0, 0; return false; end
@@ -118,7 +129,7 @@ local function waitForPerson(open, dt)
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
 		talked = 0;
 		DiplomacyManager.CloseSession(session);
-	elseif shows("DiplomacyActionView") or shows("DiplomacyDealView") then
+	elseif (shows("DiplomacyActionView") or shows("DiplomacyDealView")) and not blank() then
 		unseen, woken = 0, 0;
 	else
 		unseen, woken = unseen + dt, woken + dt;
