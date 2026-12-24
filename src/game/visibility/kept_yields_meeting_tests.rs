@@ -12,7 +12,7 @@ fn an_unseen_warrior_beside_an_unmet_capital() -> (Game, u32, usize) {
         let Some(minor) = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .map(|player| player.id)
         else {
             continue;

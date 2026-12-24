@@ -993,7 +993,7 @@ fn blitz_frames_follow_major_city_state_barbarian_turn_order() {
             let player = &session.game.players[*pid];
             if player.is_major() {
                 "major"
-            } else if player.is_minor && !player.is_barbarian {
+            } else if player.is_city_state() {
                 "city-state"
             } else {
                 "barbarian"
@@ -14057,7 +14057,7 @@ fn spectator_chronicle_reports_world_milestones_once() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     game.players[0].envoys.push((city_state, 3));
@@ -15216,9 +15216,9 @@ fn a_player_can_hand_their_seat_to_a_named_strategy() {
 
 /// A table nobody is playing is a contest between our strongest Civ AI
 /// Agents (operator, 2026-11-13: "lets have our top 4 (or however many)
-/// player strategies compete. each gets a civ"). Every major is dealt a
-/// different one off the top of the published ranking, says which in the
-/// observation, and sits down at its rating.
+/// player strategies compete. each gets a civ"), and the last seat goes to one
+/// of the strategies below them (`strategies::table`). Every major is dealt a
+/// different one, says which in the observation, and sits down at its rating.
 #[test]
 fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
     let mut params = current();
@@ -15234,9 +15234,8 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         .filter(|p| p["is_minor"] != json!(true) && p["is_barbarian"] != json!(true))
         .collect();
     assert_eq!(majors.len(), 4);
-    let top: std::collections::BTreeSet<&str> = crate::strategies::ranked()
+    let top: std::collections::BTreeSet<&str> = crate::strategies::table(4, session.game.seed)
         .iter()
-        .take(4)
         .map(|row| row.id)
         .collect();
     let mut seated = std::collections::BTreeSet::new();
@@ -15255,7 +15254,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         let published = crate::strategies::published()
             .ratings
             .get(row.id)
-            .expect("the top of the ranking is rated");
+            .expect("every agent at the table is rated");
         let elo = published.elo.round() as i64;
         assert_eq!(player["ai_elo"], json!(elo));
         // The seat sits down at that rating: its prior with the difficulty
@@ -15278,7 +15277,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
             "{agent} holds two civilizations at a four-seat table"
         );
     }
-    assert_eq!(seated, top, "the table is the top of the ranking");
+    assert_eq!(seated, top, "the table is the one the seed deals");
     assert!(
         (shares - 1.0).abs() < 0.02,
         "one table, one winner: start odds summed to {shares}"
@@ -15308,7 +15307,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
             session.seated_strategy_name(seat)
         );
     }
-    // And it is dealt, not fixed: across worlds every agent draws seat 0.
+    // And it is dealt, not fixed: across worlds seat 0 changes hands.
     let mut first_seat = std::collections::BTreeSet::new();
     for seed in 1..40 {
         let mut other = params.clone();
@@ -15320,9 +15319,8 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
                 .to_string(),
         );
     }
-    assert_eq!(
-        first_seat.len(),
-        4,
+    assert!(
+        first_seat.len() >= 4,
         "seat 0 went to the same agents: {first_seat:?}"
     );
 

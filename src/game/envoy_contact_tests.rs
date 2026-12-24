@@ -5,7 +5,7 @@ fn host_envoy_fixture(allowed: bool, war: bool) -> (Game, usize) {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.record_contact(0, minor);
@@ -79,7 +79,7 @@ fn envoys_require_contact_in_both_enumeration_and_apply() {
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);

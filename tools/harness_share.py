@@ -9,7 +9,8 @@ name, or the files your branch changed.
     python3 tools/harness_share.py --undo
     python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast
 
-The last form is the gate's: its unit-test jobs run one share each. The
+The last form is the gate's: on a pull request its unit-test jobs run one
+share each. The
 others are for your own machine, while you work.
 
 ON YOUR OWN MACHINE: THE TESTS OF THE FILES YOU NAME. `cargo test` builds
@@ -154,6 +155,11 @@ of neighbours save nothing over every second (348, 365 and 376 s against
 352), quarters of neighbours save a fifth to a third of a job, and the
 engine's own tests alone still compile the AI (7.1 GB). The number is the `N`
 the workflow's jobs give this tool.
+
+`main` HAS NO SHARES. Nobody waits for its run, and its jobs are most of the
+queue when runners are short, so what counts there is what a run costs: every
+test in one build took 713 and 720 s on the runner where the two shares took
+517 s each (#9388, 2026-12-24), at 10.2 GB of its 15.6.
 
 HOW. Every `#[test]` of the library stands alone on its line
 (`tools/test_harness_share.py` holds the tree to that). The tests are

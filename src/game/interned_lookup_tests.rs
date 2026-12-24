@@ -68,7 +68,7 @@ fn roster_walks_agree_with_the_text_lookup_for_every_governor_and_city() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let mut cities: Vec<u32> = game.cities.values().map(|city| city.id).collect();

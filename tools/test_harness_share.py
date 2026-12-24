@@ -1108,40 +1108,6 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
                             for line in self.seen()), self.seen())
 
-    def test_a_changed_workspace_crate_or_data_it_reads_runs_its_tests(self):
-        self.git("checkout", "-q", "main")
-        (self.tmp / "crates" / "civvis-rules" / "src").mkdir(parents=True)
-        (self.tmp / "data").mkdir(exist_ok=True)
-        (self.tmp / "crates" / "civvis-rules" / "Cargo.toml").write_text(
-            '[package]\nname = "civvis-rules"\nversion = "0.6.0"\n', encoding="utf-8"
-        )
-        (self.tmp / "crates" / "civvis-rules" / "src" / "rules.rs").write_bytes(
-            b'const UNITS: &str = include_str!("../../../data/units.json");\n#[test]\nfn units() {}\n'
-        )
-        (self.tmp / "data" / "units.json").write_bytes(b'{"warrior": {}}\n')
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "main has workspace crate")
-        self.git("checkout", "-q", "-B", "work")
-
-        self.assert_nothing_to_build("no file of the library differs")
-        # Editing a data file read by the workspace crate triggers `cargo test -p civvis-rules`.
-        self.edit("data/units.json")
-        done = self.changed()
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("changed: workspace crate civvis-rules (data/units.json)", done.stdout)
-        self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
-                            for line in self.seen()), self.seen())
-
-        # Editing the workspace crate directly also triggers it.
-        (self.tmp / "seen.txt").unlink()
-        self.git("checkout", "-q", "--", "data/units.json")
-        self.edit("crates/civvis-rules/src/rules.rs")
-        done = self.changed()
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("changed: workspace crate civvis-rules (crates/civvis-rules/src/rules.rs)", done.stdout)
-        self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
-                            for line in self.seen()), self.seen())
-
     def test_a_file_changed_while_the_build_ran_keeps_the_change(self):
         self.edit("src/game/city.rs")
         done = self.changed(STAND_IN_EDIT="src/ai/mod.rs")
@@ -1259,7 +1225,22 @@ class TheGate(unittest.TestCase):
         for name, text in self.jobs.items():
             for line in text.split("\n"):
                 if "cargo test" in line and "--lib" in line and "harness_share.py" not in line:
-                    self.fail(f"{name} builds the library's whole harness: {line.strip()}")
+                    self.assertEqual((name, line.strip()), ("cargo-test", f"run: {self.COMMAND}"))
+                    (step,) = [step for step in text.split("\n      - ") if line in step.split("\n")]
+                    self.assertEqual(re.findall(r"(?m)^        if: (.*)$", step), [
+                        "github.event_name != 'pull_request' && steps.scope.outputs.rust_gate == 'true'"])
+
+    def test_main_builds_every_test_in_one_job(self):
+        """Nobody waits for `main`'s run and its jobs wait for runners, and
+        one build costs a third less runner time than two (#9388). A push has
+        every test once: the whole in `cargo-test`, and no job with a share."""
+        gate = self.jobs["cargo-test"]
+        self.assertEqual(gate.count(f"\n        run: {self.COMMAND}\n"), 1)
+        for name in self.shares:
+            (step,) = [step for step in self.jobs[name].split("\n      - ")
+                       if "run: python3 tools/harness_share.py " in step]
+            asked = step if name == "cargo-test" else self.jobs[name].split("    steps:\n", 1)[0]
+            self.assertRegex(asked, r"(?m)^ +if: github\.event_name == 'pull_request' && ", name)
 
     def test_every_share_is_built_with_the_same_settings(self):
         wanted = ("      CARGO_INCREMENTAL: 0\n",
@@ -1284,8 +1265,9 @@ class TheGate(unittest.TestCase):
                 continue
             self.assertIn(f"--rust-lane {name} ", gate)
             text = self.jobs[name]
-            # The share is built whenever the change needs Rust, on the
-            # condition `cargo-test` builds its own on and no other.
+            # The share is built whenever a pull request needs Rust, on the
+            # condition `cargo-test` builds its own on and no other. (The
+            # whole of this job is a pull request's.)
             conditions = []
             for body in (gate, text):
                 (step,) = [step for step in body.split("\n      - ")
@@ -1293,24 +1275,29 @@ class TheGate(unittest.TestCase):
                 conditions.append(re.findall(r"(?m)^        if: (.*)$", step))
             self.assertEqual(conditions[1], [
                 "steps.scope.outputs.rust_gate == 'true'"])
-            self.assertEqual(conditions[0], conditions[1])
+            self.assertEqual(conditions[0], [f"github.event_name == 'pull_request' && {conditions[1][0]}"])
             self.assertNotIn("continue-on-error", text)
             self.assertNotIn("|| true", text)
 
-    def test_each_measures_its_build_and_samples_its_tests_one_to_a_process(self):
+    def test_each_measures_its_build_and_mains_samples_its_tests_one_to_a_process(self):
+        again = "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"
         for name in self.shares:
             text = self.jobs[name]
+            mains = (f"run: {self.COMMAND}\n",) if name == "cargo-test" else ()
             order = [text.index(step) for step in (
                 "tools/ci_peak_memory.py watch ",
                 "python3 tools/harness_share.py ",
+                *mains,
                 "tools/ci_peak_memory.py report ",
-                "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast",
+                *((again,) if mains else ()),
             )]
             self.assertEqual(order, sorted(order), name)
-            self.assertIn("uses: taiki-e/install-action@nextest\n"
-                          "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
-                          "&& steps.scope.outputs.rust_gate == 'true'",
-                          text, name)
+            # The sample is of `main`, which has the one job.
+            self.assertEqual("nextest" in text, bool(mains), name)
+        self.assertIn("uses: taiki-e/install-action@nextest\n"
+                      "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
+                      "&& steps.scope.outputs.rust_gate == 'true'",
+                      self.jobs["cargo-test"])
 
 
 if __name__ == "__main__":

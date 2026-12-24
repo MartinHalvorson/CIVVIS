@@ -287,6 +287,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import _common
+import evidence_floor
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -896,8 +897,7 @@ def player_epoch(profile: dict) -> tuple | None:
     """Legacy files retain their historical arithmetic; new contracts do not pool with it."""
     if not profile.get("player_contract"):
         return None
-    return (profile["player_contract"], profile.get("target_mix", ""),
-            profile.get("native_competitions", False))
+    return evidence_floor.contract_of(profile)
 
 
 def current_player_evidence(history: list[dict]) -> list[dict]:
@@ -1766,9 +1766,7 @@ def latest_reporting_batches(entered: list[Path], recorded: list[Path]) -> list[
 def reporting_contract(path: Path) -> tuple:
     """The player/visibility contract a reporting batch played under — the
     same three legs `load_reporting_batches` refuses to mix."""
-    profile = load_source(path).get("profile", {})
-    return (profile.get("player_contract", ""), profile.get("target_mix", ""),
-            profile.get("native_competitions", False))
+    return evidence_floor.contract_of(load_source(path).get("profile", {}))
 
 
 def same_reporting_epoch(entered: list[Path], recorded: list[Path]) -> list[Path]:
@@ -2075,7 +2073,6 @@ def floor_decides(args: argparse.Namespace) -> bool:
     read 3 reports where this tree reads 200,000 games, and it undid all six
     flips #8451 had made twelve minutes before. One rule decides, this tree's.
     """
-    import evidence_floor
     note = getattr(args, "retained_selection_note", None) or ""
     if not args.preserve_deployment_defaults or not note.startswith(evidence_floor.NOTE_HEAD):
         return False
@@ -2090,7 +2087,6 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
     """`proposed` held to what the newest reports resolve, and the note the
     ledger keeps about it. The rule is `tools/evidence_floor.py`."""
     import checkout_reports
-    import evidence_floor
     shown = ledger["reporting_batches"]
     newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
     absent = checkout_reports.left_out(ROOT)
@@ -3171,8 +3167,7 @@ def load_reporting_batches(ledger: dict) -> list[dict]:
     for meta in ledger.get("reporting_batches", []):
         data = load_source(ROOT / meta["path"])
         profile = data.get("profile", {})
-        contracts.add((profile.get("player_contract", ""), profile.get("target_mix", ""),
-                       profile.get("native_competitions", False)))
+        contracts.add(evidence_floor.contract_of(profile))
         name = Path(meta["path"]).name
         batches.append({
             "meta": meta,

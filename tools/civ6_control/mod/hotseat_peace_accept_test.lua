@@ -8,6 +8,9 @@
 -- `no_peace_response`; each proposal sat pending at the other seat, which
 -- could neither price it nor answer it at war.
 --
+-- And our own offer to a seat is sent in such a session, or it is not there
+-- when that seat plays (`CivvisTrade.peaceBySession`).
+--
 -- And an AI's pending peace is offered back on its own terms
 -- (`CivvisHotseatAiPeace`): rhai5-match-20261217T100113Z's Scotland offered
 -- TouristTrap peace from turn 38 while the seat's own ask sat pending beside
@@ -115,7 +118,8 @@ diplomacy = {
 		return self.since[other] == nil or turn - self.since[other] >= 10
 	end,
 }
-local player = { GetDiplomacy = function() return diplomacy end }
+local player = { GetDiplomacy = function() return diplomacy end,
+	GetTreasury = function() return treasury end }
 
 -- The deal manager. `pending[a][b]` = HasPendingDeal(a, b); working deals are
 -- item lists by direction and pair; `possible[from]` lists what `from` can
@@ -874,6 +878,119 @@ tick(player, 2, turn)
 check("accept off: nothing accepted", logged("send:ACCEPTED"), 0)
 check("offered back instead", logged("send:PROPOSED:2>4"), 1)
 CivvisControlConfig.HotseatAiPeaceAccepts = nil
+
+-- ★ OUR OWN OFFER TO A SEAT GOES OUT IN A SESSION (rhai5-ffa-20261224T133025Z:
+-- seats 0 and 1 asked each other seven times from turn 131, each offer sent
+-- with no session, and none was pending when the other seat played).
+local function fresh()
+	for i = #log, 1, -1 do log[i] = nil end
+	for i = #events, 1, -1 do events[i] = nil end
+	pending, working, trade.sessions = {}, {}, {}
+	turn = turn + 6
+end
+CivvisControlConfig.DealSessions = false -- as every hotseat installs it
+fresh()
+why, ok = order("peace", 1)
+check("a peace offer to a CIVVIS seat is submitted", why, "peace_submitted")
+check("as a success", ok, true)
+check("in one MAKE_DEAL session", logged("session:2>1:MAKE_DEAL"), 1)
+check("PROPOSED once", logged("send:PROPOSED:2>1"), 1)
+check("from inside the session", at("session:2>1") < at("send:PROPOSED"), true)
+check("which is closed after it", at("send:PROPOSED") < at("close:55"), true)
+check("it is pending at the other seat", (pending[2] or {})[1], true)
+sent = items("outgoing", 2, 1)
+check("it is our peace", sent[1] and sent[1].sub, DealAgreementTypes.MAKE_PEACE)
+check("locked", sent[1] and sent[1].locked, true)
+check("with the sweetener", sent[2] and sent[2].kind, DealItemTypes.GOLD)
+check("written down as a peace", field(last("deal_answer"), "verb"), "PEACE")
+check("and as sent", field(last("deal_answer"), "sent"), "true")
+check("no session is left", trade.sessions[1], nil)
+check("no deal of ours to follow", trade.seat.mine[1], nil)
+check("the same turn's next order finds it pending", order("peace", 1), "peace_cooldown")
+
+-- To the person and to the other CIVVIS seat alike; an AI's goes direct.
+fresh()
+check("a peace offer to the person", order("peace", 0), "peace_submitted")
+check("goes in a session too", logged("session:2>0:MAKE_DEAL"), 1)
+fresh()
+check("a peace offer to an AI", order("peace", 4), "peace_submitted")
+check("opens no session", logged("session:"), 0)
+check("and is sent", logged("send:PROPOSED:2>4"), 1)
+
+-- One session at a time: the second offer of a frame waits, with no retry
+-- wait of its own.
+fresh()
+openStatement = false
+check("the first offer opens its session", order("peace", 1), "peace_submitted")
+check("nothing is sent before it opens", logged("send:"), 0)
+why, ok = order("peace", 3)
+check("the second waits", why, "deal_session_open")
+check("as not done", ok, false)
+check("written down as not asked", field(last("deal_session"), "phase"), "unasked")
+check("of that seat", field(last("deal_session"), "target"), "3")
+CivvisOnDiplomacyStatement(2, 1, { SessionID = 56, StatementType = "MAKE_DEAL" })
+check("the first goes out when its session opens", logged("send:PROPOSED:2>1"), 1)
+openStatement = true
+check("then the second goes out the same turn", order("peace", 3), "peace_submitted")
+check("in its own session", logged("send:PROPOSED:2>3"), 1)
+
+-- A session that never opened is closed on a later turn, and the offer goes
+-- out again.
+fresh()
+openStatement = false
+order("peace", 1)
+openStatement = true
+turn = turn + 6
+check("after a session that never opened the offer goes out", order("peace", 1), "peace_submitted")
+check("once", logged("send:PROPOSED:2>1"), 1)
+
+-- A send that throws is no ask: the next turn asks again.
+local realSend = DealManager.SendWorkingDeal
+local function boom() error("send") end
+fresh()
+DealManager.SendWorkingDeal = boom
+why, ok = order("peace", 1)
+check("a send that throws is not done", ok, false)
+check("and says why", why, "send_threw")
+local unasked = 0
+for _, line in ipairs(events) do if line:find('"phase":"unasked"', 1, true) then unasked = unasked + 1 end end
+check("written down once as not asked", unasked, 1)
+DealManager.SendWorkingDeal = realSend
+turn = turn + 1
+check("the next turn asks again", order("peace", 1), "peace_submitted")
+fresh()
+openStatement = false
+order("peace", 1)
+DealManager.SendWorkingDeal = boom
+CivvisOnDiplomacyStatement(2, 1, { SessionID = 57, StatementType = "MAKE_DEAL" })
+DealManager.SendWorkingDeal = realSend
+openStatement = true
+turn = turn + 1
+check("also when the session opened later", order("peace", 1), "peace_submitted")
+
+-- What goes out is what the other seat's arm takes: our offer, read back.
+fresh()
+order("peace", 1)
+local offered = items("outgoing", 2, 1)
+-- The engine's `Validate` puts peace on both sides of the deal.
+local mirrored = { { kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, id = 1 } }
+for i, item in ipairs(offered) do
+	mirrored[i + 1] = { kind = item.kind, from = item.from == 2 and 1 or 2, sub = item.sub,
+		amount = item.amount, duration = item.duration, id = i + 1 }
+end
+fresh()
+pending = { [1] = { [2] = true } }
+working = { outgoing = { [1] = { [2] = mirrored } } }
+check("the seat it is sent to takes it", order("peace", 1), "peace_accepted")
+
+-- Switched off: sent with no session, as before.
+CivvisControlConfig.HotseatPeaceInSession = false
+fresh()
+check("switched off: still submitted", order("peace", 1), "peace_submitted")
+check("with no session", logged("session:"), 0)
+check("sent directly", logged("send:PROPOSED:2>1"), 1)
+CivvisControlConfig.HotseatPeaceInSession = nil
+CivvisControlConfig.DealSessions = nil
 
 print = realPrint
 if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end

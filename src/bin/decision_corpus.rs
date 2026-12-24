@@ -359,9 +359,7 @@ fn build_deity_world(
         if pid == 0 {
             let mut ai = AdvancedAi::new();
             ai.enable_live_bridge();
-            if let Some(target) = target_for(seed, 0, &seat0_targets) {
-                ai.retarget(target);
-            }
+            target_for(seed, 0, &seat0_targets).give(&mut ai);
             if let Some(ref r) = ranker {
                 ai.set_city_site_ranker(Some(Arc::clone(r)));
             }
