@@ -171,14 +171,21 @@ LEVEL_TO_DIFFICULTY: dict[int, str] = {
 }
 
 LEVEL_NOTES: dict[int, str] = {
-    4: "Lv 4 Prince",
-    5: "Lv 5 King",
-    6: "Lv 6 Emperor",
-    7: "Lv 7 Immortal",
-    8: "Lv 8 Deity",
-    9: "Lv 9",
-    10: "Lv 10",
+    4: "Lv 4 (Prince)",
+    5: "Lv 5 (King)",
+    6: "Lv 6 (Emperor)",
+    7: "Lv 7 (Immortal)",
+    8: "Lv 8 (Deity)",
+    9: "Lv 9 (Deity+1)",
+    10: "Lv 10 (Deity+2)",
 }
+
+
+def player_name(row: dict[str, Any], level: int) -> str:
+    """A level's or a mod's row by the name every player goes by (`player`,
+    `beta/elo_page.py`): "Lv 8 (Deity) Firaxis"."""
+    return str(row.get("player") or f"{LEVEL_NOTES.get(level, f'Lv {level}')} {row.get('name') or 'Firaxis'}")
+
 
 #: Priority multipliers encoding scoreboard coverage goals on top of exact
 #: expected margin reduction (Elo):
@@ -389,8 +396,8 @@ def ensure_lv9_10_rows(rows: list[dict[str, Any]], columns: list[str]) -> list[d
             augmented.append({
                 "kind": "level",
                 "level": level,
-                "name": "Firaxis AI",
-                "note": LEVEL_NOTES[level],
+                "name": "Firaxis",
+                "note": "",
                 "cheat": cheat,
                 "elo": {col: None for col in columns},
                 "self": {col: None for col in columns},
@@ -681,7 +688,7 @@ def score_scoreboard(
                 )
                 eig_bits, margin_drop = information_metrics(v_own, v_floor, fisher)
                 target_id = f"{opponent_mod or 'firaxis'}-lv{level}"
-                target_name = f"{row.get('name', 'Firaxis AI')} {row.get('note', LEVEL_NOTES.get(level, f'Lv {level}'))}".strip()
+                target_name = player_name(row, level)
                 rec_agent = agent["id"]
                 rec_victory = AGENT_TO_VICTORY[rec_agent]
                 diff_level = level
@@ -983,7 +990,7 @@ def plan_hotseat_batch(
                 "cheat": cheat,
                 "firaxis_cheat_level": level - 4,
                 "target_id": f"firaxis-lv{level}",
-                "target_name": f"{row.get('name', 'Firaxis AI')} {row.get('note', LEVEL_NOTES.get(level, f'Lv {level}'))}".strip(),
+                "target_name": player_name(row, level),
                 "est_elo": est_elo,
                 "raw_elo": raw_elo,
                 "v_own": v_own,
@@ -1119,14 +1126,14 @@ def format_hotseat_batch(steps: list[HotseatBatchStep]) -> str:
         f"Hot Seat Lv 9/10 Unrated Cell Planner — {len(steps)} game(s), "
         f"~{total_min / 60.0:.2f}h ({total_min:.0f} min), "
         f"total EIG={total_eig:.3f} bits, total Δmargin={total_drop:.1f} Elo",
-        f"{'#':>2}  {'column':<29}  {'target':<18}  {'cheat':<6}  {'status':<8}  "
+        f"{'#':>2}  {'column':<29}  {'target':<34}  {'cheat':<6}  {'status':<8}  "
         f"{'agent':<15}  {'min':>4}  {'FI/hr(e-6)':>10}  {'EIG/hr':>6}  {'dElo/hr':>7}",
-        "-" * 124,
+        "-" * 140,
     ]
     for step in steps:
         agent_name = AGENT_DISPLAY_NAMES.get(step.recommended_agent, step.recommended_agent)
         lines.append(
-            f"{step.step:>2}  {step.column:<29}  {step.target_name[:18]:<18}  "
+            f"{step.step:>2}  {step.column:<29}  {step.target_name[:34]:<34}  "
             f"{cheat_stars(step.cheat_level):<6}  {step.status_before:<8}  "
             f"{agent_name[:15]:<15}  {step.est_minutes:>4.0f}  "
             f"{step.fisher_info_per_hour * 1e6:>10.2f}  {step.eig_bits_per_hour:>6.3f}  "
@@ -1148,16 +1155,16 @@ def format_report(cells: list[ScheduledCell], *, top: int = 15) -> str:
     shown = cells[: max(1, top)]
     lines = [
         f"Scoreboard Uncertainty Scheduler — top {len(shown)} of {len(cells)} playable cells",
-        f"{'#':>2}  {'prio':>6}  {'status':<8}  {'column':<29}  {'target':<32}  {'cheat':<6}  "
+        f"{'#':>2}  {'prio':>6}  {'status':<8}  {'column':<29}  {'target':<34}  {'cheat':<6}  "
         f"{'record':>7}  {'margin':>6}  {'agent':<15}  {'EIG b':>6}  {'dElo':>5}",
-        "-" * 144,
+        "-" * 146,
     ]
     for rank, cell in enumerate(shown, 1):
         record = "0/0" if cell.games == 0 else f"{cell.wins}/{cell.games}"
         agent_name = AGENT_DISPLAY_NAMES.get(cell.recommended_agent, cell.recommended_agent)
         lines.append(
             f"{rank:>2}  {cell.priority:>6.2f}  {cell.status:<8}  {cell.column:<29}  "
-            f"{cell.target_name[:32]:<32}  {cheat_stars(cell.cheat_level):<6}  "
+            f"{cell.target_name[:34]:<34}  {cheat_stars(cell.cheat_level):<6}  "
             f"{record:>7}  ±{cell.margin:>5.0f}  {agent_name[:15]:<15}  "
             f"{cell.eig_bits:>6.3f}  {cell.expected_margin_drop:>5.1f}"
         )

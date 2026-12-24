@@ -101,6 +101,31 @@ against Prince `Diff`, and classifies each gene as `AGREE`, `INVERSION`
 (`strong` when `|composite_z| >= 1.5` or a primary metric reaches `|signed_z| >= 1.96`
 opposite Prince; `leaning` for `0.75 <= |composite_z| < 1.5`), or `unresolved`.
 
+## Multi-Block Independent Confirmation & Butterfly-Bias Detection
+
+In shared-baseline screens (`--mode paired` and `--mode bundle`), deterministic
+chaos can cause a single shared baseline to draw a lucky or unlucky trajectory
+that biases every diverging arm in the same direction (butterfly regression to
+the mean). `tools/deity_gene_screen.py` guards against this in two ways:
+
+1. **Multi-block independent confirmation (`--confirm-blocks K --block-stride S`):**
+   runs `K` disjoint seed blocks (`start_seed + b * block_stride`), each with
+   its own independent baseline and candidate arm(s), validates zero seed
+   overlap across blocks, and reports per-block `composite_z`, cross-block sign
+   consistency (`confirmed-helps`, `confirmed-hurts`, `consistent-weak`,
+   `sign-flip`, `partial-inert`, `inert`), per-block baseline summaries, and
+   pooled paired metrics over all `K * N` maps.
+2. **Shared-baseline butterfly-bias diagnostic (`butterfly_bias`):** evaluated
+   automatically on shared-baseline runs in `arm - baseline` coordinates (so
+   mixed drops and additions are oriented consistently against the shared
+   baseline). Flags when:
+   - `>= 80%` of active arms (with at least 3 active arms) shift in the same
+     direction relative to the shared baseline in any block or pooled;
+   - any arm flips `composite_z` sign between confirmation blocks, or flips a
+     primary metric that reached `|signed_z| >= 1.5` in one block; or
+   - independent block baselines drift apart by `|Welch z| >= 2.5` on a primary
+     metric.
+
 ## Usage
 
 ```sh
@@ -128,6 +153,20 @@ python3 tools/deity_gene_screen.py run \
   --with siege-train,first-builder-reserve \
   --without napoleon-establishments-before-the-army \
   --games 48 --jobs 4
+
+# 2-block independent confirmation paired screen on Deity (no Diplo/Religion)
+python3 tools/deity_gene_screen.py run \
+  --profile deity-no-diplo-religion --mode paired \
+  --genes fog-yields-to-a-stranded-settler,commercial-hub-in-the-strategic-queue \
+  --games 48 --confirm-blocks 2 --block-stride 100000 --start-seed 95500000 \
+  --jobs 4 --nice 10 --work-dir /tmp/deity_nodip --resume
+
+# 2-block bundle A/B test (--with / --without) on rhai-5-live
+python3 tools/deity_gene_screen.py run \
+  --profile rhai-5-live --mode bundle \
+  --without fog-yields-to-a-stranded-settler,score-seat-takes-what-pays,campaign-weighs-the-tourism-leader \
+  --games 64 --confirm-blocks 2 --block-stride 100000 --start-seed 95200000 \
+  --jobs 4 --nice 10
 
 # Re-analyze saved JSONLs without re-running simulations
 python3 tools/deity_gene_screen.py analyze --manifest /tmp/deity_rhai_screen/manifest.json
@@ -351,3 +390,48 @@ All deltas below are oriented **ON minus OFF** (`negative` = gene hurts when ON;
 
 1. **Guard against shared-baseline butterfly regression to the mean by confirming on a second independent seed block.** On `rhai-5-live` Block 1 (`94200000..94200063`), `live` happened to draw an extreme `+2.5σ` lucky trajectory (`1.38` cities lost, `70.3%` alive t100 vs `1.84` and `60.9%` on Block 2 `94300000..94300063`). Because deterministic chaos partially decorrelates diverging trajectories (`r ≈ 0.5–0.85`), **all eight** disjoint octant drops (`G0..G7`) regressed by `+0.19..+0.55` cities lost against Block 1 `live` (e.g., `drop_G5` read `lost100 +0.30 z=+3.00` on Block 1 and `-0.05 z=-0.34` on Block 2). Always validate final bundles across at least two independent seed blocks (128 `rhai-5-live` pairs / 96 `deity-no-diplo-religion` pairs).
 2. **Test default-ON demotions on the resolved live genome, not bare `DEPLOYMENT_GENOME` alone.** `early-settler-floor` was the only Stage-B $H_{32}$ hit that replicated cleanly on bare `DEPLOYMENT_GENOME` (`comp_z = -2.33` across 128 `rhai-5-live` pairs), yet on the pruned live genome (which carries the live wall/defense rules) it **flipped sign** and added `+5.3` t100 Prod (`z=+2.65`) and `+4.5t` Turn margin (`z=+2.31`) on `deity-no-diplo-religion` plus `+4.2` t100 Prod (`z=+2.01`) on `rhai-5-live`. Removing `no-city-limit` while keeping `early-settler-floor` restores a bounded 6-city opening floor protected by the live defense stack.
+
+---
+
+## Dated Snapshot — 2026-12-24 UTC (2-Block Independent Confirmation of `deployment_cross` Collisions & Top Negative Live Tags)
+
+**A dated snapshot, not a live status; do not update by hand.**
+
+- **Date (UTC):** 2026-12-24 16:36–19:03 UTC
+- **Binary:** commit `f4909b77ffa3` (from `3f1ccdb389`) · 830 screenable genes sha `2df3170d98ed` · binary sha `c4d22809aa66` · pre-PR `live` (`DEPLOYMENT_GENOME ∪ deploy/live-force-on.txt`, `435` forced tags / `166` default-OFF) resolved active set `624` tags; shipped pruned `live` (`432` forced tags / `163` default-OFF) resolved active set `621` tags
+- **Constraints honored:**
+  - Zero operator-requested genes touched (`good-land-lifts-the-city-target` retained per `tools/genome_audit.py`).
+  - Zero overlap with open PR `#8587` (`science-campus-and-library-pass-the-claims` untouched).
+- **Stage 1 ($H_{16}$ orthogonal foldover pre-screen of 15 active candidates against resolved `live`):**
+  - `deity-no-diplo-religion` (`48` paired maps, seeds `95100000..95100047`): strongest negative hit `capital-campus-before-the-plaza` (`comp_z=-1.61`, Win `-10.4pp z=-1.94`, Turn margin `-12.8t z=-1.87`, Score `-0.030x z=-1.82`), strongest positive inversion `campus-building-claims-the-queue` (`comp_z=+0.66`, Win `+10.4pp z=+1.94`, Turn margin `+14.3t z=+2.13`).
+  - `rhai-5-live` (`64` paired maps, seeds `95400000..95400063`): strongest positive inversions `declaration-needs-a-capture` (`comp_z=+1.56`, Score `+0.030x z=+3.40`, t100 Prod `+13.4 z=+3.16`), `granary-claims-the-bound-queue` (`Alive t100 +10.9pp z=+1.99`).
+- **Stage 2 (Exact 2-block independent baseline confirmation via `--confirm-blocks 2 --block-stride 100000`):**
+  - `deity-no-diplo-religion`: **96 exact paired maps per arm** (`2 × 48`, Block 0 `95500000..95500047` + Block 1 `95600000..95600047`) — Pooled `live` baseline: win `2.1%` (2/96; B0 `0.0%`, B1 `4.2%`), alive t100 `100.0%`, cities lost t100 `0.10` (B0 `0.15`, B1 `0.06`), score ratio `0.494x`, turn margin `-67.9t`, captures `0.03`, t100 prod `120.5` (B0 `120.4`, B1 `120.6`).
+  - `rhai-5-live`: **128 exact paired maps per arm** (`2 × 64`, Block 0 `95200000..95200063` + Block 1 `95300000..95300063`) — Pooled `live` baseline: win `0.0%` (0/128), alive t80 `81.2%` (B0 `75.0%`, B1 `87.5%`), alive t100 `53.9%` (B0 `56.2%`, B1 `51.6%`), cities lost t100 `2.68` (B0 `2.45`, B1 `2.91`), score ratio `0.122x` (B0 `0.127x`, B1 `0.116x`), turn margin `-17.3t`, t100 prod `37.2` (B0 `44.3`, B1 `30.1`), K/D `2.61x`.
+  - **Field check (`rhai-5-live`, 128 baseline games):** wars by t100 `2.45` (live `1.97`), at war by t45 `0.40` (live `0.42`), friends to t90 `0.06` (live `0.05`), alive t100 `0.54` (live `0.67`), rivals met by t100 `4.27` (live `3.72`, flagged off — note for future `rhai-5-live` contact refit).
+  - **Butterfly-bias detector live validation:** flagged **Block 0 skew on BOTH profiles** — on `deity-no-diplo-religion` Block 0, `4/5 (80%)` active arms shifted better-than-baseline (catching `capital-campus-before-the-plaza`'s flip from `B0 -0.90` to `B1 +0.12` and `commercial-hub-in-the-strategic-queue`'s flip from `B0 -0.16` to `B1 +0.50`); on `rhai-5-live` Block 0 (`t100 prod 44.3` vs B1 `30.1`), `5/6 (83%)` active arms shifted worse-than-baseline (catching `first-campus-before-the-settler`'s flip from `B0 +1.43` to `B1 -0.03`).
+
+### Individual 2-Block Paired Verdicts (ON minus OFF unless noted)
+
+| Candidate Tag (Class / Prince Diff) | `deity-no-diplo-religion` (2×48 = 96p) | `rhai-5-live` (2×64 = 128p) | Decision |
+|---|---|---|---|
+| `fog-yields-to-a-stranded-settler` (`[FORCED WORSE]` overrides default-ON `-2`, `-0.18%` vs `+0.29%`) | `36/96` chg: **Comp z `-0.47` (`B0 -0.15 / B1 -0.37`, consistent 2/2)**: Win `-1.0pp`, TM `-0.6t`, Score `-0.002x`, t100 Prod `-0.3 (z=-1.05)`, K/D `-0.31x` | `7/128` chg: Comp z `-0.02` (`B0 +0.01 / B1 -1.00`): Alive t80/t100 `+0.0pp`, Cities lost `+0.02 (z=+1.00)`, t100 Prod `-0.5 (z=-1.00)`, **K/D `-0.03x (z=-1.58, P=0.6%)`** | **PRUNED** (Pareto-positive drop; activates default-ON `-2` Loyalty guard) |
+| `score-seat-takes-what-pays` (`[FORCED WORSE]` co-active with default-ON `-2`, `-0.10%` vs `+0.31%`) | Provably `0/96` chg (100% shadowed by default-ON `-2` in `score_takes_what_pays.rs:235`, read nowhere else) | Provably `0/128` chg (100% shadowed deadwood; verified in 3-tag bundle) | **PRUNED** (eliminates `[FORCED WORSE]` deadwood collision with zero risk) |
+| `campaign-weighs-the-tourism-leader` (#1 worst forced-OFF `#828`, `-0.66%`, `P=0.1%`, `-17,-9,-11`) | `0/96` chg (`B0 +0.00 / B1 +0.00`, inert) | `0/128` chg (`B0 +0.00 / B1 +0.00`, inert) | **PRUNED** (0/224 Deity regression; removes `-0.66%` P=0.1% Conquest target drag) |
+| `conversion-majority-alarm-2` (`[FORCED WORSE]` clobbers default-ON v1, `-0.38%` vs `+0.66%`) | Provably `0/96` chg (`enabled.religious == false` in `advanced.rs:13042`) | `3/128` chg (v1 − v2): Comp z `-0.37` (`B0 -0.02 / B1 -1.00`, consistent negative for v1): Cities lost `+0.01`, TM `-0.1t`, Prod `-0.1` | **KEPT** (replacing v2 with v1 leaned negative across both `rhai-5-live` blocks) |
+| `duel-war-learns-the-castle-3` (`[FORCED WORSE]` co-active with v1, `+0.10%` vs `+0.15%`) | Live-duel-only (`observed_city_max_wall_hp` / `MIRRORED_SEAT`; verified `0/48` chg on `deity-duel-domination`) | Live-duel-only | **KEPT** (live-bridge duel wall rule backed by 21 live duels) |
+| `commercial-hub-in-the-strategic-queue` (#3 worst forced-OFF `#824`, `-0.55%`, `P=0.3%`) | `21/96` chg: **Comp z `+0.48`** (`B0 -0.16 / B1 +0.50`): Win `+1.0pp`, TM `+0.9t`, Score `+0.006x (z=+1.06)`, K/D `+0.32x` | `27/128` chg: **Comp z `+0.53` (`B0 +0.27 / B1 +0.43`, consistent 2/2)**: Alive t100 `+0.8pp`, Cities lost `-0.04 (z=-1.29)`, TM `+0.2t (P=97.9%)`, Prod `+0.4` | **KEPT** (Prince-vs-Deity inversion: helps both Deity profiles) |
+| `capital-campus-before-the-plaza` (G2 campus-queue, `-0.08%`) | `26/96` chg: Comp z `-0.21` (`B0 -0.90 / B1 +0.12`, **sign-flip**): Win `+0.0pp`, TM `-0.2t`, Score `-0.013x`, Prod `-0.5` | `33/128` chg: **Comp z `+0.83` (`B0 +1.17 / B1 +0.21`, confirmed-helps 2/2)**: Alive t80 `+0.8pp`, Cities lost `-0.10`, Score `+0.005x`, Prod `+2.4` | **KEPT** (confirmed helpful on `rhai-5-live`; B0 `nodip` dip flipped on B1) |
+| `first-campus-before-the-settler` (G3 campus-queue, `-0.04%`) | `8/96` chg: **Comp z `-0.86` (`B0 -0.76 / B1 -0.22`, confirmed-hurts 2/2)**: Win `-2.1pp`, TM `-2.0t`, **Score `-0.005x (z=-1.81, P=1.8%)`** | `26/128` chg: **Comp z `+0.82`** (`B0 +1.43 / B1 -0.03`): **Alive t80 `+1.6pp` (positive in BOTH blocks)**, Alive t100 `+0.8pp`, Cities lost `-0.06`, TM `+0.6t` | **KEPT** (hurts `nodip` but lifts `rhai-5-live` t80 survival in both blocks) |
+| `capture-holds-the-ring` (#4 worst forced-OFF `#818`, `-0.48%`, `P=0.9%`) | `0/96` chg (`B0 +0.00 / B1 +0.00`, inert) | `1/128` chg: Comp z `+0.00` (Cities lost `-0.02`, TM `+0.1t`, Prod `+0.5`) | **KEPT** (helped the 1 RHAI game it triggered; live capture-retake fix) |
+| `policy-deck-hysteresis-2` (`deployment_cross`, `+0.05%` vs `-0.00%`) | Stage 1 $H_{16}$ flat (`v1-v2 comp_z=+0.07`) | `2/128` chg (`v1-v2`): Comp z `+0.97` (`B0 +0.97 / B1 +0.00`, partial-inert: Cities lost `-0.01`, TM `-0.1t`, Alive `+0.0pp`) | **KEPT** (only 2/128 changed at t120; late-game bankruptcy guard) |
+| `merchant-confederation-earns-its-slot-2` (`deployment_cross`, `+0.13%` vs `-0.13%`) | `1/96` chg: Comp z `+1.00` (`B0 +1.00 / B1 +0.00`, `+0.000x`) | `2/128` chg: Comp z `-1.00` (`B0 +0.00 / B1 -1.00`, `-0.000x`) | **KEPT** (virtually inert `3/224` with opposing signs) |
+| `tribute-buys-the-friendship-2` (`deployment_cross`, `+0.09%` vs `-0.18%`) | Live-bridge-only (`src/bin/civvis_orders.rs` only; zero sim callers) | Live-bridge-only | **KEPT** (backed by 83 live Deity games) |
+| `score-seat-fills-its-district-slots` (#2 worst forced-OFF `#826`, `-0.61%`, `P=0.1%`) | Inert on `science,culture,domination,civvis` (`VictoryTarget::Score` / 2P duel only) | Stage 1 $H_{16}$ `+0.64` (requires Score/Duel 2-block screen before acting) | **KEPT** (follow-up on Score/Duel lane) |
+| `campus-building-claims-the-queue`, `granary-claims-the-bound-queue`, `declaration-needs-a-capture`, `friendship-spares-the-converter` | Stage 1 $H_{16}$: `campus-building-claims-the-queue` `#1/15` (`Win +10.4pp z=+1.94`, `TM +14.3t z=+2.13`) | Stage 1 $H_{16}$: `declaration-needs-a-capture` `#1/15` (`comp_z=+1.56`), `granary-claims-the-bound-queue` (`Alive t100 +10.9pp z=+1.99`), `friendship-spares-the-converter` (`comp_z=+0.81`) | **KEPT** (positive Deity signals) |
+
+### Shipped 3-Tag Prune Bundle Confirmation (`prune-3-tags` − Pre-PR `live`, 2 Independent Blocks)
+
+| Bundle (`--without fog-yields-to-a-stranded-settler,score-seat-takes-what-pays,campaign-weighs-the-tourism-leader`) | `deity-no-diplo-religion` (2×48 = 96p) | `rhai-5-live` (2×64 = 128p) |
+|---|---|---|
+| **Shipped 3-tag live cut** (`deploy/live-force-on.txt` `435 → 432`; resolved `live` `624 → 621`; `[FORCED WORSE]` `4 → 2`) | **Comp z `+0.47` (`B0 +0.15 / B1 +0.37`, consistent 2/2, butterfly check clean; `36/96` chg):** Win `+1.0pp` (`2.1%→3.1%`, `z=+1.00`), Turn margin `+0.6t`, Score `+0.002x` (`+0.003x` B0, `+0.002x` B1), t100 Prod `+0.3` (`z=+1.05`; `+0.4` B0, `+0.2` B1), K/D `+0.31x` (`z=+1.15`), Alive t100 `100.0%` (`+0.0pp`) | **Comp z `+0.02` (`B0 -0.01 / B1 +1.00`; `7/128` chg):** Alive t80 `+0.0pp` (`81.2%`), Alive t100 `+0.0pp` (`53.9%`), Cities lost t100 `-0.02` (`2.68→2.66`, `z=-1.00`), t100 Prod `+0.5` (`37.2→37.7`, `z=+1.00`), **K/D `+0.03x [+0.00, +0.07]` (`z=+1.58`, `P=99.5%`)**, Turn margin `+0.0t` |

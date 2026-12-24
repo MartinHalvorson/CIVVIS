@@ -1,0 +1,188 @@
+//! People who wait for the place they act in, and what they do there.
+use super::super::gifts::tests::{offer_in, retire};
+use super::*;
+
+fn waiting(game: &Game, id: &str) -> bool {
+    game.players[0]
+        .counters
+        .contains_key(&format!("{WAITING}{id}"))
+}
+
+/// The troops a new game starts with would stand in the way.
+fn clear_units(game: &mut Game) {
+    let units: Vec<u32> = game.units.values().map(|unit| unit.id).collect();
+    for unit in units {
+        game.remove_unit(unit);
+    }
+}
+
+fn plain_land(game: &mut Game, at: Pos) {
+    let tile = game.map.tiles.get_mut(&at).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.feature = None;
+    tile.hills = false;
+    tile.resource = None;
+}
+
+#[test]
+fn boudica_waits_for_barbarians_beside_the_army() {
+    let game = Game::new_full(1, 24, 16, 95_018, 250, 0, true);
+    let (mut game, city) = offer_in(game, "boudica", &[]);
+    clear_units(&mut game);
+    assert_eq!(game.great_person_blocker(0, "general"), None);
+    retire(&mut game, "boudica");
+    assert!(waiting(&game, "boudica"));
+    assert!(game
+        .current_great_person("general")
+        .is_none_or(|(id, _)| id != "boudica"));
+
+    let barbarian = game.barb_pid.unwrap();
+    let home = game.cities[&city].pos;
+    let camp = game.wring(home, 3)[0];
+    for at in game.wdisk(camp, 2) {
+        plain_land(&mut game, at);
+    }
+    let near: Vec<u32> = game.nbrs(camp)[..2]
+        .iter()
+        .map(|at| game.spawn_unit("warrior", barbarian, *at))
+        .collect();
+    let far = game.wring(camp, 2)[0];
+    let far = game.spawn_unit("warrior", barbarian, far);
+    game.process_great_people(0);
+    assert!(waiting(&game, "boudica"), "nobody of ours is there");
+
+    game.spawn_unit("warrior", 0, camp);
+    game.process_great_people(0);
+    assert!(!waiting(&game, "boudica"));
+    assert!(near.iter().all(|unit| game.units[unit].owner == 0));
+    assert_eq!(game.units[&far].owner, barbarian);
+
+    // She has retired: the next one stays a Barbarian.
+    let later = game.spawn_unit("warrior", barbarian, game.nbrs(camp)[2]);
+    game.process_great_people(0);
+    assert_eq!(game.units[&later].owner, barbarian);
+}
+
+#[test]
+fn marina_raskova_waits_for_an_aerodrome() {
+    let game = Game::new_full(1, 24, 16, 95_018, 250, 0, false);
+    let (mut game, city) = offer_in(game, "marina_raskova", &[]);
+    retire(&mut game, "marina_raskova");
+    assert!(waiting(&game, "marina_raskova"));
+    let aerodrome = install_test_district(&mut game, city, "aerodrome");
+    let before = game.air_capacity_at(0, aerodrome);
+    game.process_great_people(0);
+    assert!(!waiting(&game, "marina_raskova"));
+    assert_eq!(game.air_capacity_at(0, aerodrome), before + 1);
+    game.process_great_people(0);
+    assert_eq!(game.air_capacity_at(0, aerodrome), before + 1);
+}
+
+#[test]
+fn tupac_amaru_raises_the_open_districts_of_an_enemy_city() {
+    let game = Game::new_full(2, 32, 20, 95_019, 250, 0, false);
+    let (mut game, _) = offer_in(game, "tupac_amaru", &[]);
+    let settler = game
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let theirs = game.found_city_for(1, game.units[&settler].pos, None);
+    clear_units(&mut game);
+    let sites: BTreeMap<&str, Pos> = ["campus", "theater_square", "commercial_hub", "encampment"]
+        .into_iter()
+        .map(|district| {
+            let at = install_test_district(&mut game, theirs, district);
+            plain_land(&mut game, at);
+            (district, at)
+        })
+        .collect();
+    let guard = game.spawn_unit("warrior", 1, sites["commercial_hub"]);
+    retire(&mut game, "tupac_amaru");
+    let ground = game.cities[&theirs]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|at| *at != game.cities[&theirs].pos && !sites.values().any(|site| site == at))
+        .unwrap();
+    plain_land(&mut game, ground);
+    game.spawn_unit("warrior", 0, ground);
+    game.process_great_people(0);
+    assert!(waiting(&game, "tupac_amaru"), "at peace");
+
+    game.at_war.insert(pair(0, 1));
+    game.process_great_people(0);
+    assert!(!waiting(&game, "tupac_amaru"));
+    let raised: BTreeSet<Pos> = game
+        .units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == "musketman")
+        .map(|unit| unit.pos)
+        .collect();
+    assert_eq!(raised, [sites["campus"], sites["theater_square"]].into());
+    assert_eq!(game.units[&guard].owner, 1);
+}
+
+/// A game with two city-states seat 0 has met.
+fn among_city_states(id: &str) -> (Game, Vec<usize>) {
+    let game = Game::new_full(2, 32, 20, 95_020, 250, 2, false);
+    let (mut game, _) = offer_in(game, id, &[]);
+    let minors: Vec<usize> = game
+        .players
+        .iter()
+        .filter(|player| player.is_city_state())
+        .map(|player| player.id)
+        .collect();
+    for &minor in &minors {
+        if game.player_city_ids(minor).is_empty() {
+            let settler = game
+                .player_unit_ids(minor)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            let at = game.units[&settler].pos;
+            game.found_city_for(minor, at, None);
+        }
+        let at = game.cities[&game.player_city_ids(minor)[0]].pos;
+        game.players[0].explored.insert(at);
+    }
+    assert_eq!(minors.len(), 2);
+    (game, minors)
+}
+
+#[test]
+fn matthew_perry_takes_the_city_state_a_rival_holds() {
+    let (mut game, minors) = among_city_states("matthew_perry");
+    game.players[1].envoys.push((minors[1], 6));
+    game.players[0].envoys.push((minors[1], 2));
+    assert_eq!(game.suzerain_of(minors[1]), Some(1));
+    retire(&mut game, "matthew_perry");
+    assert!(!waiting(&game, "matthew_perry"));
+    assert_eq!(game.suzerain_of(minors[1]), Some(0));
+    assert_eq!(game.envoys_at(0, minors[1]), 7);
+    assert_eq!(game.envoys_at(1, minors[1]), 0);
+    assert_eq!(game.envoys_at(0, minors[0]), 0);
+
+    // Nobody anywhere: three Envoys make a Suzerain.
+    let (mut game, minors) = among_city_states("matthew_perry");
+    retire(&mut game, "matthew_perry");
+    assert_eq!(game.envoys_at(0, minors[0]), 3);
+    assert_eq!(game.suzerain_of(minors[0]), Some(0));
+}
+
+#[test]
+fn stamford_raffles_waits_for_a_city_state_and_brings_it_home() {
+    let (mut game, minors) = among_city_states("stamford_raffles");
+    retire(&mut game, "stamford_raffles");
+    assert!(waiting(&game, "stamford_raffles"));
+    let city = game.player_city_ids(minors[0])[0];
+    game.players[0].envoys.push((minors[0], 3));
+    game.process_great_people(0);
+    assert!(!waiting(&game, "stamford_raffles"));
+    assert_eq!(game.cities[&city].owner, 0);
+    assert_eq!(game.cities[&city].loyalty, 100.0);
+    assert_eq!(game.cities[&city].keepsakes.loyalty, 10);
+    assert_eq!(game.cities[&city].captured_from, None);
+    assert!(!game.players[minors[0]].alive, "it was its only city");
+    assert!(game.players[minors[1]].alive);
+}

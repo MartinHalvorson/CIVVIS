@@ -2276,6 +2276,19 @@ pub struct AdvancedAi {
     /// Optional counterfactual target pin `(settler_uid, target_pos)` used by
     /// `decision_corpus` rollouts; `None` in ordinary play.
     forced_settler_target: Option<(u32, Pos)>,
+    /// Optional schema-validated fog-honest war go/no-go & target-choice ranker
+    /// (`ai/decision_ranker.rs`). `None` by default so production play is unchanged.
+    war_decision_ranker: Option<Arc<crate::ai::decision_ranker::WarDecisionRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `war_decision_ranker` is attached.
+    war_decision_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Cached per-turn war ranker decision `(turn, chosen_override)` so multi-frame
+    /// observed-player turns stay consistent and never double-count one turn.
+    war_ranker_turn_decision:
+        std::cell::Cell<Option<(u32, Option<crate::ai::decision_ranker::WarDecisionOverride>)>>,
+    /// Optional single-turn counterfactual war intervention `(turn, override)`
+    /// used by `decision_corpus` rollouts; `None` in ordinary play.
+    forced_war_decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -4799,6 +4812,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
+    duel_guards_its_faith: bool,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -9814,6 +9829,8 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
+/// In a duel the computer defends its cities against conversion.
+mod duel_guards_its_faith;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -10785,6 +10802,8 @@ mod threatened_city_purchase;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
+/// Optional runtime and counterfactual hook for `WarDecisionRanker`.
+mod war_decision_ranker_hook;
 
 /// `first-capital-before-the-walls`: a Domination seat's early conquest on
 /// the nearest walkable rival capital before its walls pass Ancient. One
@@ -11141,6 +11160,34 @@ impl AdvancedAi {
         if let Some((uid, pos)) = target {
             self.settler_targets.insert(uid, pos);
         }
+    }
+
+    /// Attach or clear an optional schema-validated fog-honest war go/no-go &
+    /// target-choice ranker (`ai::decision_ranker::WarDecisionRanker`). Resets
+    /// the decision/override diagnostic counters.
+    pub fn set_war_decision_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::WarDecisionRanker>>,
+    ) {
+        self.war_decision_ranker = ranker;
+        self.war_decision_ranker_stats.set((0, 0));
+        self.war_ranker_turn_decision.set(None);
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::WarDecisionRanker`] is attached.
+    pub fn war_decision_ranker_stats(&self) -> (u64, u64) {
+        self.war_decision_ranker_stats.get()
+    }
+
+    /// Force a single-turn war decision (`(turn, StayAtPeace | Declare(target))`)
+    /// for matched counterfactual rollouts (`decision_corpus`). `None` restores
+    /// ordinary diplomacy.
+    pub fn set_forced_war_decision(
+        &mut self,
+        decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
+    ) {
+        self.forced_war_decision = decision;
     }
 
     /// The durable objective/threat/retreat state for one individual unit.
@@ -11524,6 +11571,7 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            duel_guards_its_faith: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -17119,12 +17167,9 @@ impl AdvancedAi {
                     .max()?;
                 let (target, price, _) = g.unit_gold_upgrade_offer(pid, uid)?;
                 let to = &g.rules.units[target];
-                let formation = match unit.formation {
-                    0 => 1.0,
-                    1 => 2.0,
-                    _ => 3.0,
-                };
-                let upkeep = (to.maintenance - from.maintenance).max(0.0) * formation;
+                let upkeep = (Game::formation_upkeep(to, unit.formation)
+                    - Game::formation_upkeep(from, unit.formation))
+                .max(0.0);
                 let gain = to.strength.max(to.ranged_attack_strength())
                     - from.strength.max(from.ranged_attack_strength());
                 (gain > 0.0
@@ -23720,6 +23765,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
+        self.reads_the_duel(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =
@@ -24245,7 +24291,11 @@ impl AdvancedAi {
             &observed_frontier_queues,
         );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
-        self.advanced_diplomacy(g, pid, &plan);
+        if self.war_decision_ranker.is_some() || self.forced_war_decision.is_some() {
+            self.advanced_diplomacy_with_war_ranker(g, pid, &plan);
+        } else {
+            self.advanced_diplomacy(g, pid, &plan);
+        }
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);
