@@ -1282,6 +1282,8 @@ class FreshnessTests(unittest.TestCase):
             report = collab.refresh_repository(clone)
 
             self.assertIn("dirty main management worktree", report["main_update_error"])
+            # Named apart from every other failed update: `start` goes past this one only.
+            self.assertEqual(report["main_dirty"], {"path": str(clone.resolve()), "files": 1})
             self.assertEqual(self.git(clone, "rev-parse", "HEAD"), local_head)
             self.assertEqual(
                 Path(clone, "tracked.txt").read_text(encoding="utf-8"),
@@ -5096,6 +5098,48 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
                                 f"MANAGED_SERVICES names {function}, which does "
                                 f"not exist")
 
+    DISABLED = ('\tdisabled services = {\n\t\t"com.civvis.memguard" => disabled\n'
+                '\t\t"\ncom.example.pasted\n" => enabled\n'
+                '\t\t"com.civvis.spectator" => enabled\n\t\t"com.civvis.ladder-watchdog" => true\n\t}\n')
+
+    def test_a_service_switched_off_in_launchd_is_left_alone(self):
+        """2026-12-24: `start` rewrote two disabled services' plists to name a
+        scratch clone, then failed because launchd would not load them."""
+        called = []
+        fakes = [mock.patch.object(collab, function, side_effect=lambda _repo, f=function: called.append(f))
+                 for _name, function, _absent in collab.MANAGED_SERVICES]
+        answer = subprocess.CompletedProcess((), 0, stdout=self.DISABLED, stderr="")
+        with contextlib.ExitStack() as stack:
+            for fake in fakes:
+                stack.enter_context(fake)
+            stack.enter_context(mock.patch.object(collab.sys, "platform", "darwin"))
+            stack.enter_context(mock.patch.object(collab.os, "getuid", return_value=501, create=True))
+            stack.enter_context(mock.patch.object(collab, "run", return_value=answer))
+            stack.enter_context(mock.patch.object(collab, "repo_root", return_value=Path("/repo")))
+            stack.enter_context(mock.patch.object(collab, "freshness_service_label", return_value="com.civvis.freshness.x"))
+            self.assertEqual(collab.disabled_services(), {"com.civvis.memguard", "com.civvis.ladder-watchdog"})
+            results = collab.install_managed_services(Path("/repo"))
+        self.assertEqual(set(called), {function for _n, function, _a in collab.MANAGED_SERVICES}
+                         - {"install_memory_guard", "install_ladder_supervisor"})
+        off = {name for name, why, paths in results if "switched off" in why and not paths}
+        self.assertEqual(off, {"memory guard", "ladder service"})
+
+    def test_launchd_not_answering_switches_nothing_off(self):
+        refused = subprocess.CompletedProcess((), 1, stdout=self.DISABLED, stderr="")
+        with mock.patch.object(collab.sys, "platform", "darwin"), \
+                mock.patch.object(collab.os, "getuid", return_value=501, create=True), \
+                mock.patch.object(collab, "run", return_value=refused):
+            self.assertEqual(collab.disabled_services(), frozenset())
+        with mock.patch.object(collab.sys, "platform", "linux"):
+            self.assertEqual(collab.disabled_services(), frozenset())
+
+    def test_every_managed_service_has_a_label_to_look_up(self):
+        with mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                mock.patch.object(collab, "freshness_service_label", return_value="com.civvis.freshness.x"):
+            for _name, function, _absent in collab.MANAGED_SERVICES:
+                with self.subTest(function=function):
+                    self.assertTrue(collab.managed_service_label(function, Path("/repo")).startswith("com.civvis."))
+
     def test_start_repairs_the_services_and_not_one_of_them(self):
         """`start` used to call `install_freshness_service` directly, which is
         precisely the shape that could not grow."""
@@ -6128,8 +6172,9 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "configure_clone"), \
                 mock.patch.object(collab, "impersonal_identity", return_value=False), \
                 mock.patch.object(collab, "install_push_guard"), \
-                mock.patch.object(collab, "install_managed_services"), \
-                mock.patch.object(collab, "refresh_repository", return_value={}), \
+                mock.patch.object(collab, "install_managed_services",
+                                  side_effect=lambda _root: order.append("services")), \
+                mock.patch.object(collab, "refresh_repository", return_value=self.refreshed), \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
                 mock.patch.object(collab, "site_behind_pace", return_value=[]), \
@@ -6139,11 +6184,38 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
                                 "--parent", str(self.base), *argv])
-        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(code, self.exit_code, out.getvalue())
         return order, out.getvalue().splitlines()
 
     shared = "disk:     shared"
     site: list = []
+    refreshed: dict = {}
+    exit_code = 0
+
+    def test_a_dirty_main_is_reported_and_the_task_starts_from_origin_main(self):
+        """2026-12-14 to 12-24: twelve uncommitted files in one computer's main
+        checkout refused every task started there."""
+        self.refreshed = {"main_update_error": "refusing to force-update dirty main management worktree: /m",
+                          "main_dirty": {"path": "/m", "files": 12}}
+        order, lines = self.start("--path", "src/game.rs")
+        self.assertIn("worktree add --no-checkout", order)
+        self.assertTrue(lines[0].startswith("note: 12 uncommitted file(s) in the main checkout, /m,"), lines[0])
+        self.assertIn("--rescue", lines[0])
+        # Services run out of the main checkout, so a stale one installs none.
+        self.assertNotIn("services", order)
+        # Nothing is done to those files, or to the checkout that holds them.
+        self.assertFalse([step for step in order if step.split()[0] in {"reset", "stash", "checkout", "clean"}], order)
+
+    def test_a_clean_main_still_repairs_the_services(self):
+        order, _ = self.start("--path", "src/game.rs")
+        self.assertIn("services", order)
+
+    def test_any_other_failed_update_of_main_still_stops_it(self):
+        self.refreshed = {"main_update_error": "cannot determine whether local main precedes origin/main"}
+        self.exit_code = collab.StartSyncError.exit_code
+        with contextlib.redirect_stderr(io.StringIO()):
+            order, _ = self.start("--path", "src/game.rs")
+        self.assertFalse([step for step in order if step.startswith("worktree")], order)
 
     def test_start_ends_with_what_is_wrong_on_main_and_then_on_the_site(self):
         self.site = ["note: civvis.ai is not publishing"]
