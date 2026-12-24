@@ -11,7 +11,10 @@ need. The desktop Hot Seat controller is separate.
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 installs entirely through Steam. Gathering Storm single-player on macOS
 has been tested in the game. Local Hot Seat is experimental. Internet,
-LAN and Play by Cloud games are outside this beta.
+LAN and Play by Cloud games are outside this beta: opponents there keep the
+original AI. Civ VI still counts the mod as part of a game you host and asks
+everyone who joins to download it, so turn it off under **Additional Content →
+Mods** before hosting one, and on again before you continue a CIVVIS save.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI and open **Single Player → Create Game**.
@@ -29,6 +32,8 @@ religion opening instead. Play Now also uses the default mix.
 Version 8 gives rivals new ways to handle a shortage of gold or
 production. They can also protect their religion and contest a
 diplomatic victory. Existing games keep their opening strategies.
+Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
+without strategies even when **Choose AI** was set to the default.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -233,11 +238,14 @@ unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
-25 seconds it plays OUT through some 850 whole games outside Civ VI. It covers
+25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
 every civilization in the three rulesets, with and without the civilization
 packs, and each of the eight game modes alone and together. Half of the games
 are saved and loaded again on the way. A script error, a name a ruleset lacks,
 an order its rules refuse or a rival that forgets its opening stops the release.
+So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
+rival that belongs to the original AI: in an online game, in a game set to Firaxis
+and in every second slot of a mixed one.
 The pace is invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
