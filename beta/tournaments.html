@@ -1497,7 +1497,7 @@
       if (!players.length) return null;
       const table = el("table", "tour-bench");
       const head = el("tr");
-      ["Player", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
+      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
       const thead = el("thead");
       thead.append(head);
       const tbody = el("tbody");

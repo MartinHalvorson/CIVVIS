@@ -22,7 +22,6 @@ mod diplomacy;
 /// Legal actions: every action a seat may take, and the deal and payment
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
-pub(crate) use legal::PurchaseRuleTables;
 
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
@@ -413,7 +412,7 @@ impl Game {
     /// can fire, as in the two hits on a Frigate in the turn 83 port test.
     /// Keep the block when either slot is overfull, even if the shooter
     /// itself is alone in its slot. Based aircraft have their own capacity.
-    pub(crate) fn shooter_stacked_in_city(&self, uid: u32) -> bool {
+    pub fn shooter_stacked_in_city(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
@@ -2197,6 +2196,29 @@ impl Game {
         }
         u.moves_left >= self.unit_max_moves(uid)
             || u.moves_left >= self.unit_step_cost(uid, u.pos, target)
+    }
+
+    /// Whether `unit` may enter `target`'s political borders to execute a
+    /// melee strike.
+    ///
+    /// Civ VI (`Base/Assets/UI/Civ6Common.lua:152-163`) resolves melee combat
+    /// through `UNITOPERATION_MOVE_TO` with `UnitOperationMoveModifiers.ATTACK`,
+    /// so a military unit cannot melee-attack a hostile third party (such as a
+    /// Barbarian ship) standing inside closed neutral borders without Open
+    /// Borders or a border-ignoring capability. At war with the plot's owner,
+    /// `unit_has_territory_access` returns `true`.
+    pub(crate) fn melee_target_territory_open(&self, unit: &Unit, target: Pos) -> bool {
+        let Some(tile) = self.map.get(target) else {
+            return false;
+        };
+        match tile.owner_city.and_then(|cid| self.cities.owner_of(cid)) {
+            Some(owner) => owner == unit.owner || self.unit_has_territory_access(unit, owner),
+            None => {
+                !(self.closed_borders_bind(unit.owner)
+                    && self.closed_borders.contains(&target)
+                    && !self.unit_ignores_closed_borders(unit))
+            }
+        }
     }
 
     pub(super) fn consume_unit_attack(&mut self, uid: u32) {
@@ -4379,6 +4401,8 @@ impl Game {
                             && !tile.pillaged
                         {
                             capacity += self.rules.districts[district].air_slots;
+                            // Marina Raskova.
+                            capacity += i32::from(city.keepsakes.air_slots);
                             capacity += city
                                 .buildings
                                 .iter()
@@ -5029,6 +5053,18 @@ impl Game {
         Some(cost)
     }
 
+    /// Whether `pid` may buy land soldiers with Faith. In Gathering Storm that
+    /// is the Grand Master's Chapel's alone: `GOV_FAITH_PURCHASE_*` hang on
+    /// `BUILDING_GOV_FAITH`, and `Expansion2_RemoveData.xml` deletes the
+    /// `THEOCRACY_FAITH_PURCHASE_*` rows Theocracy had in the base game. What
+    /// Theocracy keeps is 15% off every Faith purchase.
+    pub(crate) fn faith_buys_land_soldiers(&self, pid: usize) -> bool {
+        let source = crate::name!("faith_purchase_land_units");
+        self.cities
+            .values()
+            .any(|city| city.owner == pid && self.city_building_effect(city, source) > 0.0)
+    }
+
     pub(super) fn unit_purchase_cost_for_formation_uncached(
         &self,
         pid: usize,
@@ -5120,19 +5156,7 @@ impl Game {
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
-                    && (player.government.as_deref() == Some("theocracy")
-                        || self
-                            .cities
-                            .values()
-                            .filter(|city| city.owner == pid)
-                            .map(|city| {
-                                self.city_building_effect(
-                                    city,
-                                    crate::name!("faith_purchase_land_units"),
-                                )
-                            })
-                            .sum::<f64>()
-                            > 0.0);
+                    && self.faith_buys_land_soldiers(pid);
                 // Gitarja's Exalted Goddess of the Three Worlds: naval units
                 // can be purchased with Faith (`Indonesia_Khmer_GameplayData.xml`,
                 // `TRAIT_LEADER_EXALTED_GODDESS`; the live host quotes them).
@@ -5433,19 +5457,7 @@ impl Game {
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
-                    && (self.players[pid].government.as_deref() == Some("theocracy")
-                        || self
-                            .cities
-                            .values()
-                            .filter(|city| city.owner == pid)
-                            .map(|city| {
-                                self.city_building_effect(
-                                    city,
-                                    crate::name!("faith_purchase_land_units"),
-                                )
-                            })
-                            .sum::<f64>()
-                            > 0.0);
+                    && self.faith_buys_land_soldiers(pid);
                 // See `unit_purchase_cost_for_formation_uncached`.
                 let exalted_goddess = Self::exalted_goddess_naval(&self.players[pid], spec);
                 if !monumentality && !faith_land_combat && !exalted_goddess {
@@ -8999,6 +9011,9 @@ impl Game {
 
 #[cfg(test)]
 mod air_domain_tests;
+
+#[cfg(test)]
+mod faith_soldiers_tests;
 
 #[cfg(test)]
 #[path = "air_pillage_refusal_tests.rs"]

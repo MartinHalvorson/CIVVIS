@@ -10,7 +10,6 @@ mod native_settlement_loyalty;
 mod player_view;
 pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
-pub(crate) use player_view::TerrainFlagsTable;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -498,12 +497,8 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
-pub(crate) use actions::{BuildingDistrictLookup, PurchaseRuleTables};
 mod city;
-pub(crate) use city::{
-    BuildingYieldTable, CachedDistrictAdj, CitizenRuleTables, ProductionRuleTables,
-    WorkedYieldTables, CITY_WORK_RANGE,
-};
+pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -556,19 +551,18 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
-/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
-mod fuel_shortage;
-/// What an Envoy costs in Influence. See `game/influence.rs`.
-mod influence;
-/// One step of a board cache key's fold. See `game/key_mix.rs`.
-mod key_mix;
-pub(crate) use city_states::CachedCityStateTypes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
+mod fuel_shortage;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
 mod great_commanders;
+/// What an Envoy costs in Influence. See `game/influence.rs`.
+mod influence;
+/// One step of a board cache key's fold. See `game/key_mix.rs`.
+mod key_mix;
 pub use great_commanders::{GreatCommander, Leads};
 /// What Australia and Brazil get out of Appeal, and Pedro's Great Person
 /// refund. See `game/leader_appeal.rs`.
@@ -629,7 +623,6 @@ pub use black_swan::{BlackSwan, BlackSwanKind};
 /// Embarkation: embarked units and their strength. See
 /// `game/embarkation.rs`.
 mod embarkation;
-pub(crate) use embarkation::EmbarkUnitTables;
 /// Eras: historic moments, era score, dedications and golden ages. See
 /// `game/eras.rs`.
 mod eras;
@@ -664,7 +657,6 @@ mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
-pub(crate) use policy_cards::PolicyCatalog;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
@@ -673,7 +665,6 @@ pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod religion;
-pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
@@ -690,14 +681,12 @@ mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
-pub(crate) use tourism::TourismRuleTables;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
-pub(crate) use turn::TurnUnitLandMilitary;
 /// What a unique unit fights with beside its numbers. See
 /// `game/unit_abilities.rs`.
 mod unit_abilities;
@@ -707,7 +696,6 @@ mod unit_upgrades;
 /// Units: creating, removing and transferring units, and placing them off a
 /// move. See `game/units.rs`.
 mod units;
-pub(crate) use units::ImpFortificationTable;
 /// Victory: which victories are open, the races, the winner, and how a
 /// game ends. See `game/victory.rs`.
 mod victory;
@@ -727,7 +715,6 @@ mod war_weariness;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
-pub(crate) use zone_of_control::ZocTables;
 
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
@@ -4099,6 +4086,8 @@ pub struct TraversalClass {
 pub struct RoutingCache {
     stamp: u64,
     zones: Vec<(TraversalClass, std::sync::Arc<Vec<u32>>)>,
+    /// Geographical land areas for city spacing, independent of unit movement.
+    founding_areas: Option<(u64, Arc<city::founding_range::LandAreas>)>,
     paths: Vec<PlannedRoute>,
     /// Reverse distance fields shared by units with the same traversal and
     /// border access. A large goal set (unexplored tiles, landing sites, or a
@@ -4153,6 +4142,7 @@ impl Clone for RoutingCache {
         Self {
             stamp: self.stamp,
             zones: self.zones.clone(),
+            founding_areas: self.founding_areas.clone(),
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,
@@ -8117,6 +8107,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -9172,6 +9166,9 @@ const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
 const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+/// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
+/// they move, look around or fight.
+const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9212,6 +9209,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
+                        RULE_HOT_GP_SEAFARER
+                    }
                     _ => 0,
                 }
             } else {
@@ -9350,6 +9350,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
+    }
+
+    /// True if a Great Person may have changed this seat's ships.
+    #[inline]
+    pub(crate) fn has_seafarer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
     }
 
     /// True if any `great_work:*` rule counter may exist.
@@ -11809,6 +11815,10 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// The host's own seats play RHAI v5, by the mod id the game reported at
+    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
+    /// reconstruction. Not carried in a save: the run's seat event has it.
+    pub rivals_play_rhai_5: bool,
     /// Exact foreign Spaceport parents carried by the native plot export.
     /// A nearby reconstructed city is not evidence that it hosts this pad.
     /// No row for inferred or unknown parents, or for the model board.
@@ -13039,6 +13049,7 @@ impl From<GameSer> for Game {
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
@@ -13895,6 +13906,7 @@ impl Game {
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 observed_appeal: Arc::new(BTreeMap::new()),
@@ -17200,9 +17212,11 @@ impl Game {
                             / 100.0;
                     }
                 }
+                if spec.class == "military" {
+                    bonus += f64::from(city.keepsakes.military_unit_production_pct) / 100.0;
+                }
                 if spec.class == "military" && !player.counters.is_empty() {
                     let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
-                    bonus += of("great_person:military_unit_production_pct");
                     match spec.promotion_class.as_str() {
                         "naval_ranged" => {
                             bonus += of("great_person:naval_ranged_production_pct");

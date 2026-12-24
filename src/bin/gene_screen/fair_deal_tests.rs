@@ -1,4 +1,5 @@
 use super::fair_deal::{allow_for_the_deal, LEAST_GAMES};
+use super::starting_land::FACTS;
 use super::*;
 
 const SEATS: usize = 6;
@@ -15,12 +16,19 @@ fn draw(game: usize, seat: usize, salt: u64) -> f64 {
 /// Six seats a game. `lane` is how much a seat assigned Diplomacy outweighs
 /// the others, `gene` how much a seat with the gene does.
 fn games(count: usize, lane: f64, gene: f64) -> Vec<Row> {
+    games_on(count, lane, gene, 0.0)
+}
+
+/// [`games`] where the best start outweighs the worst by 1 + `soil`.
+fn games_on(count: usize, lane: f64, gene: f64, soil: f64) -> Vec<Row> {
     let mut rows = Vec::new();
     for game in 0..count {
         let weights: Vec<(bool, bool, f64)> = (0..SEATS)
             .map(|seat| {
                 let (racer, on) = (draw(game, seat, 1) < 0.25, draw(game, seat, 2) < 0.5);
-                let weight = if racer { lane } else { 1.0 } * if on { gene } else { 1.0 };
+                let weight = if racer { lane } else { 1.0 }
+                    * if on { gene } else { 1.0 }
+                    * (1.0 + soil * draw(game, seat, 5));
                 (racer, on, weight)
             })
             .collect();
@@ -40,6 +48,9 @@ fn games(count: usize, lane: f64, gene: f64) -> Vec<Row> {
                 "cities": 8, "alive": true, "secs": 50.0,
                 "player_target": if racer { "diplomatic" } else { "culture" },
                 "civ": if draw(game, seat, 4) < 0.5 { "Cree" } else { "Mali" },
+                "starting_land": (5..5 + FACTS as u64)
+                    .map(|fact| draw(game, seat, fact))
+                    .collect::<Vec<_>>(),
             });
             rows.push(serde_json::from_value(text).expect("a row the screen can read"));
         }
@@ -124,4 +135,25 @@ fn a_file_that_cannot_support_it_is_read_as_played() {
     let (wins, groups) = outcome(&level);
     let fair = allow_for_the_deal(&level, &groups, &wins);
     assert!(fair.explained.unwrap_or(0.0) < 0.01, "nothing to find here");
+}
+
+#[test]
+fn the_land_a_seat_started_on_is_allowed_for() {
+    let mut rows = games_on(3_000, 1.0, 1.5, 8.0);
+    let read = |rows: &[Row]| {
+        let rows: Vec<&Row> = rows.iter().collect();
+        let (wins, groups) = outcome(&rows);
+        let fair = allow_for_the_deal(&rows, &groups, &wins);
+        let (as_played, fairly) = (contrast(&rows, &wins), contrast(&rows, &fair.values));
+        (fair.explained.unwrap_or(0.0), as_played, fairly)
+    };
+    let (explained, as_played, fairly) = read(&rows);
+    // Knowing the weights exactly would explain about 3.4% of this file.
+    assert!((0.025..0.045).contains(&explained), "explained {explained}");
+    assert!(
+        fairly.1 < as_played.1 * (1.0 - explained / 4.0) && fairly.0 / fairly.1 > 5.0,
+        "the planted gene reads more closely: {fairly:?} against {as_played:?}"
+    );
+    rows[7].starting_land.clear();
+    assert!(read(&rows).0 < 0.01, "one seat's land was not written down");
 }

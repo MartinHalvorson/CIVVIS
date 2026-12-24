@@ -1835,6 +1835,40 @@ class DownloadCleanupTests(unittest.TestCase):
             subprocess.run(["git", "--git-dir", str(common), "fsck", "--strict"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def test_a_refresh_switches_gits_own_maintenance_off(self):
+        """Several at once filled a disk; `maintain` is the one that compacts."""
+        def config(repo, *args):
+            return subprocess.run(["git", "-C", str(repo), "config", "--local", *args],
+                                  capture_output=True, text=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "repo"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            self.commit_a_pack(repo, 0)
+            # No remote, so the fetch fails: the settings are made all the same.
+            self.assertIn("fetch_error", collab.refresh_repository(repo))
+            self.assertEqual(config(repo, "--get", "maintenance.auto"), "false")
+            self.assertEqual(config(repo, "--get", "gc.auto"), "0")
+            # A worktree's commit reads the clone's settings.
+            tree = repo.parent / "tree"
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(tree)], check=True)
+            (tree / "file").write_text("changed\n", encoding="utf-8")
+            traced = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "commit", "-q", "-a", "-m", "one"], check=True, capture_output=True, text=True,
+                env={**os.environ, "GIT_TRACE": "1"}).stderr
+            self.assertIn("commit", traced)
+            self.assertNotRegex(traced, r"maintenance run|gc --auto")
+
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            config(repo, "gc.auto", "500")
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            self.assertEqual(config(repo, "--get", "gc.auto"), "500", "a chosen value stays")
+
+    def test_a_config_nobody_can_write_stops_nothing(self):
+        with mock.patch.object(collab, "run", side_effect=collab.CommandError("No space left on device")):
+            self.assertEqual(collab.switch_off_automatic_maintenance(Path("nowhere")), [])
+
     def test_an_aborted_index_leaves_no_lock_and_is_tried_again(self):
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
@@ -2054,7 +2088,7 @@ class RulesPinCollisionTests(unittest.TestCase):
     """Two changes to the rules data both move one pinned line. That is not
     two writers on the same work, and it is not reported as a collision."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
 
     def ranges(self, patch: str, path: str = FILE):
         rows = [{"filename": path, "patch": patch}]
@@ -2151,7 +2185,7 @@ class RulesPinCollisionTests(unittest.TestCase):
             advisories = []
             errors = collab.validate_pr(
                 pr("agent/render-win-02/codex-47/re-pin-20261213T000000Z-abcd",
-                   body(paths="`src/rules/tests.rs`"), draft=False),
+                   body(paths=f"`{self.FILE}`"), draft=False),
                 files=[self.FILE], commit_subjects=["Re-pin"], ranges=ours,
                 other_ranges={41: others}, advisories=advisories,
             )
@@ -2166,7 +2200,7 @@ class RulesPinCollisionTests(unittest.TestCase):
         plain = {self.FILE: collab.patch_base_ranges(rules_pin_patch("Mine."))}
         errors, _ = refusals(plain, plain)
         self.assertEqual(len(errors), 1)
-        self.assertIn("edits collide with PR #41 on the same lines of src/rules/tests.rs", errors[0])
+        self.assertIn(f"edits collide with PR #41 on the same lines of {self.FILE}", errors[0])
 
 
 class HunkTests(unittest.TestCase):
@@ -5254,12 +5288,29 @@ class MergeAuthorTests(unittest.TestCase):
         self.assertEqual(write.call_args.args[2], {
             "merge_method": "squash", "sha": "h",
             "commit_title": "Title (#7)", "commit_message": "Body"})
-        # And auto-merge is armed with them, before the command is run.
-        source = Path(collab.__file__).read_text()
-        arming = source.index('arm += ["--subject", worded[0], "--body", worded[1]]')
-        self.assertLess(source.index("worded = squash_message(pr)"), arming)
-        self.assertLess(arming, source.index("armed = run(", arming))
-        self.assertLess(source.index("armed = run(", arming) - arming, 400)
+
+    def test_auto_merge_is_armed_with_the_message_and_the_address(self):
+        address = "123+some-bot@users.noreply.github.com"
+        words = ["--subject", "Title (#7)", "--body", "What changed"]
+        for codes, armed, sent in (
+                # An account that will not take the address may still merge.
+                ([0], True, [True]), ([1, 0], True, [True, False]),
+                ([1, 1], False, [True, False])):
+            with self.subTest(codes=codes), \
+                 patch.object(collab, "merge_author_email", return_value=address), \
+                 patch.object(collab, "run", side_effect=[
+                     subprocess.CompletedProcess([], code) for code in codes]) as run:
+                shipment = collab.Shipment(
+                    Path("/repo"), "branch", collab.build_parser().parse_args(["ship"]))
+                shipment.pr = {"number": 7, "title": "Title", "body": "What changed"}
+                shipment.arm_auto_merge()
+                self.assertIs(shipment.auto_merge_armed, armed)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertEqual([address in command for command in commands], sent)
+                for command in commands:
+                    at = command.index("--subject")
+                    self.assertEqual(command[at:at + 4], words)
+                    self.assertIn("--auto", command)
 
     def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
         collab._MERGE_AUTHOR_EMAIL = ""
@@ -7827,11 +7878,11 @@ class RulesPinSettlementTests(unittest.TestCase):
     `ship` settles it: both entries kept, the value computed from the merged
     data. The repositories here are real ones, merged by Git."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
     TABLE = (
         "pub const DATA_FILES: [(&str, &str); 2] = [\n"
-        '    ("units", include_str!("../data/units.json")),\n'
-        '    ("terrains", include_str!("../data/terrains.json")),\n'
+        '    ("units", include_str!("../../../data/units.json")),\n'
+        '    ("terrains", include_str!("../../../data/terrains.json")),\n'
         "];\n"
     )
     HEAD_OF_FILE = "#[test]\nfn an_older_test() {\n    check(1);\n}\n\n"
@@ -7873,9 +7924,9 @@ class RulesPinSettlementTests(unittest.TestCase):
         self.git(root.parent, "init", "--initial-branch=main", str(root))
         self.git(root, "config", "user.email", "merge@example.invalid")
         self.git(root, "config", "user.name", "Merge Test")
-        (root / "src" / "rules").mkdir(parents=True)
+        (root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)
         (root / "data").mkdir()
-        (root / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
+        (root / "crates" / "civvis-rules" / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
         (root / "data" / "units.json").write_text('{"warrior": {"cost": 40}}\n', encoding="utf-8")
         (root / "data" / "terrains.json").write_text('{"grass": {"food": 2}}\n', encoding="utf-8")
         self.seed = self.pinned_file(root)

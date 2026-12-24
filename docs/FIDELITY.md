@@ -35,6 +35,38 @@ against 16%. Those seats won 9.8% of their games, against 16.8%.
 `DistrictSpec::is_land_specialty` now holds the rule for the site list, the
 production menu and the Settler's scan.
 
+## A point of Production mends ten points of wall
+
+Repair Outer Defenses mended one point of wall for one of Production, so a city
+making 7 needed fourteen turns for the 100 points of Ancient Walls. The game
+mends ten (`COMBAT_HEAL_CITY_OUTER_DEFENSES` = 10), and the city needs two.
+
+| live city (T12 Deity) | Production | wall missing, turn by turn |
+|---|---:|---|
+| 2026-12-23, turns 145-148 | 6.9 | 144, 75, 6, 0 |
+| 2026-12-22, turns 106-109 | 3 | 100, 70, 40, 10 |
+| 2026-12-20, turns 130-131 | 5 | 75, 25 |
+
+In 91 Deity games from 2026-12-18 to 12-24, 62 turns ended on a repair that had
+displaced another item, in a city not hit again and still making something. All
+62 fit: 52 whole walls that ten a point could pay for, and 8 part repairs of 9.9
+to 11.2 a point (the log rounds Production down). The other two are a city that
+made 0 and mended nothing.
+
+The price in the production menu is something else. It read the missing wall over
+20, rounded down, on 150 of 151 offers: a tenth of the wall, halved by Online
+speed. The mending is not halved, so a repair quoted at 7 took 14 Production. A
+live game keeps the host's quote; the engine's own price is the whole tenth.
+
+One repair mends the City Center's wall and the walls of the city's Encampment
+together. With the City Center's whole and the Encampment's broken, the menu
+offered it 100 times and priced the Encampment's gap each time; with both broken
+it priced the larger gap, 21 times of 21. It was never offered while the
+Encampment stood pillaged (0 of 149 readings). CIVVIS looked at the City Center
+alone, so the live seat was refused all 100, and had a second project, Repair
+Encampment, that Civilization VI does not have. That one is no longer offered: a
+pillaged Encampment is repaired as a district, and its garrison heals by itself.
+
 ## An unmet empire's land introduces it
 
 CIVVIS met an empire only when a unit or a City Center of its came into sight.
@@ -446,6 +478,19 @@ need no such chain are Future-era and worth one point each. That leaves the
 congress, at ±2 from the Modern era, as very nearly the whole of a 20-point
 victory — which is why the lane completes about twice in a hundred games.
 
+## What a Research Alliance needs (2026-12-24)
+
+**Civil Service on both sides, like every other Alliance.** The engine asked for
+Scientific Theory on both sides as well. The shipped game does not: in
+`DiplomaticActions`, all five `DIPLOACTION_ALLIANCE_*` rows have `CIVIC_CIVIL_SERVICE`
+as `InitiatorPrereqCivic` and `TargetPrereqCivic`, and no row has an
+`InitiatorPrereqTech` or `TargetPrereqTech` (Gathering Storm, read from the game's
+own database). The gate looks like the Research Agreement of the base game, which
+the expansions replaced; no such action is in the table.
+
+`research_agreements` is gone from `data/tree_effects.json`, and with it the wait
+for Scientific Theory in `research-alliance-first`.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
@@ -497,7 +542,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
 | `StartingBuildings` (1 gated row) | city-states get Ancient Walls from Immortal | **was the gap; now `starting_buildings`** |
 | `TypeProperties` (24 rows) | `DARK_AGE_CITIES_LOST_PLAYER`, `DARK_AGE_CITIES_LOST_AI`, `FREE_CITY_INFLUENCE` | **not carried** |
-| `{LOW,HIGH}_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 / −3 Martial Law Loyalty | **not carried** |
+| `{LOW,HIGH}_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 / −3 Martial Law Loyalty | `human_garrison_loyalty` 7/7 below Warlord; −3 from Emperor up ✅ logged |
 | `STANDARD_DIPLOMACY_RANDOM` | `DifficultyOffset` −1/rung | **not carried** |
 | `AiLists`, `TreeData` (2 rows) | one AI list from Warlord, one behaviour-tree node from Immortal | **not carried**, and both are DLL-side AI plumbing |
 | `Difficulties` | eight rows, `DifficultyType` and a name — **nothing else** | the ladder's shape ✅ |
@@ -543,7 +588,7 @@ does not carry.
 
 ### What the ladder does not carry
 
-Three shipped difficulty rules have no counterpart in CIVVIS, all of them
+Three shipped difficulty values have no counterpart in CIVVIS, all of them
 Rise & Fall Loyalty:
 
 | rule | Settler → Deity |
@@ -551,18 +596,34 @@ Rise & Fall Loyalty:
 | `TypeProperties.FREE_CITY_INFLUENCE` | 1, 2, 2.5, 3, 3.5, 4, 4.5, 5 |
 | `TypeProperties.DARK_AGE_CITIES_LOST_PLAYER` | 5, 10, 15, 20, 25, 30, 35, 40 |
 | `TypeProperties.DARK_AGE_CITIES_LOST_AI` | 30, 30, 25, 20, 15, 15, 10, 10 |
-| `LOW_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 Martial Law Loyalty, human, below Warlord |
-| `HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW` | −3 Martial Law Loyalty, human, Emperor and up |
 
-CIVVIS has the machinery all five would attach to — `free_city_pressure`
-decides which empire a Free City joins, `garrison_loyalty` is a real Loyalty
-term — so these are wiring, not mechanisms. `FREE_CITY_INFLUENCE` is the one
-worth pricing first: it is monotone across the whole ladder rather than a
+The two Martial Law rows were on this list until 2026-12-24. A military unit in
+a city its owner occupies is worth `IDENTITY_PER_TURN_FROM_MARTIAL_LAW`, 8
+Loyalty a turn; a person gets 7 more below Warlord and 3 less from Emperor up
+(`human_garrison_loyalty`, read by `extra_martial_law`). The live log shows the
+second. CIVVIS's own seat is the person there, and between two readings of one
+turn in which a military unit entered or left a captured city, the city's
+Loyalty a turn changed by:
+
+| the game's difficulty | games with a captured city | 8 | 10 | 5 | 7 |
+|---|---|---|---|---|---|
+| Prince, King | 29 | 53 | 20 | 2 | 2 |
+| Emperor, Immortal, Deity | 37 | 1 | 0 | 19 | 5 |
+
+10 and 7 are the same two amounts with a garrison policy's 2 on top. Most other
+changes are of 0, because a city its old owner has ceded is no longer occupied.
+No logged game below Prince holds a captured city, so +7 follows the row alone,
+and Warlord is read as the row says it, outside the gate (see below).
+
+CIVVIS has the machinery the other three would attach to — `free_city_pressure`
+decides which empire a Free City joins — so these are wiring, not mechanisms.
+`FREE_CITY_INFLUENCE` is the one worth pricing first: it is monotone across the
+whole ladder rather than a
 three-band split, and a Deity Free City pulls five times as hard on a
 neighbour's Loyalty as a Settler one. None are invented here; the numbers above
 are the shipped cells and the work is to attach them.
 
-A sixth, `STANDARD_DIPLOMACY_RANDOM`'s `DifficultyOffset` of −1 per rung, is AI
+A fourth, `STANDARD_DIPLOMACY_RANDOM`'s `DifficultyOffset` of −1 per rung, is AI
 diplomacy jitter and is listed for completeness rather than as a target.
 
 ### ⚠ One ambiguity the database cannot settle: Warlord
@@ -657,8 +718,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
-(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **202 of Gathering Storm's 212 individuals**
+(190 before #9409, 188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -669,9 +730,9 @@ content, it read as an empire that had chosen Faith. Measured over eight
 being converted that way, seven of eight classes running dry, writers by median
 turn 106; at 65 the same measurement reported 5.4%.
 
-Four classes are now **complete**: every Writer (29), Artist (23), Musician
-(18) and Prophet (16) the shipped game has. Those four are complete because
-their whole shipped effect is the Great Works they create, and CIVVIS already
+Every class is now **complete** but Gran Colombia's own. Every Writer (29),
+Artist (23), Musician (18) and Prophet (16) was there first, because their
+whole shipped effect is the Great Works they create, and CIVVIS already
 creates Great Works — the per-individual work count comes from the `GreatWorks`
 table, which is why Dimitrie Cantemir and Scott Joplin carry three works where
 every other Musician carries two.
@@ -869,7 +930,7 @@ Eleven people already here gave a stand-in and now give what they ship:
 | Melitta Bentz | a Trade Route | and 25% more Tourism over Trade Routes |
 | Joan of Arc | a promotion | a Relic |
 | John Monash | an Army | a promotion |
-| Dwight Eisenhower | an Army | 5% Production toward military units |
+| Dwight Eisenhower | an Army | 5% Production toward military units, in the cities the empire has at that moment |
 | Douglas MacArthur | 1 Oil a turn | and a Tank |
 | Ahmad Shah Massoud | an Army | a Modern AT |
 | Chester Nimitz | an Armada | a Submarine, 1 Oil a turn, 20% toward naval raiders |
@@ -929,22 +990,38 @@ person, which the game's text says costs points that "apply as a discount" for
 everyone else. **Not modelled:** passing; a simulated player who does not want a
 person leaves the offer standing.
 
-### The 31 remaining individuals
+### The 10 remaining individuals
 
-Grouped by the one thing each would need.
+All ten are the **`comandante_general` class**, Gran Colombia's unique Great
+General: Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago
+Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel
+Piar, Jose Felix Ribas and Rafael Urdaneta. They need the class itself, which
+nobody recruits: Gran Colombia is given one at each new era.
 
-| engine surface still needed | n | individuals |
-|---|---:|---|
-| **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel Piar, Jose Felix Ribas, Rafael Urdaneta |
-| Something one city keeps: Loyalty a turn, Appeal, Housing and Amenities, regional range, a district slot | 8 | Aethelflaed, Jose de San Martin, Sudirman (gen); Alvar Aalto, Charles Correa, Jane Drew, Joseph Paxton (eng); Ibn Khaldun (sci) |
-| A named unit ability or aura (flanking, naval combat, ocean travel, capture) | 4 | Georgy Zhukov, Boudica (gen); Rajendra Chola, Leif Erikson (adm) |
-| A Corporation product granted to a city | 2 | John Spilsbury, Helena Rubinstein (mer) |
-| Suzerainty over, or absorption of, a city-state | 2 | Matthew Perry (adm), Stamford Raffles (mer) |
-| Units on enemy districts | 1 | Tupac Amaru (gen) |
-| Tourism from adjacency | 1 | Kenzo Tange (eng) |
-| A culture bomb trigger | 1 | Mimar Sinan (eng) |
-| Aerodrome air slots | 1 | Marina Raskova (gen) |
-| Buying out the wonder under construction | 1 | Shah Jahan (eng) |
+The other twelve joined on 2026-12-24, each with its whole shipped action. What
+the table's database says, and what we do:
+
+| individual | what the action does |
+|---|---|
+| Ibn Khaldun (sci) | 2 Housing and 1 Amenity for good in a city with a Campus; +2% of the five yields other than Food while a city is happy, +4% in ecstasy, in the cities the empire has at that moment (`RunOnce`). The host's own band was 10% before he was used and 12% after (`civvis-20261223T060358Z`, turn 83), and stayed at 10% and 20% in Phanom Rung, founded on turn 88 |
+| Shah Jahan (eng) | buys what a Wonder still needs at 2 Gold a point, as far as the treasury goes |
+| Mimar Sinan (eng) | every Industrial Zone finished later claims the tiles around it |
+| Kenzo Tange (eng) | one city's districts pay their adjacency in Tourism too, Gold and Faith at half |
+| Georgy Zhukov (gen) | half again the flanking bonus for land units |
+| Leif Erikson, Rajendra Chola (adm) | ships sail Ocean and see one tile farther; ships fight with 3 more |
+| Boudica (gen) | the Barbarians beside her change sides |
+| Marina Raskova (gen) | one more aircraft at an Aerodrome |
+| Tupac Amaru (gen) | a Musketman, or the owner's own version, on every undefended district of an enemy city |
+| Matthew Perry (adm) | Suzerain of a city-state, and nobody else has an Envoy left there |
+| Stamford Raffles (mer) | a city-state whose Suzerain the owner is joins the empire, with 10 Loyalty a turn |
+
+The last five act in a place the owner may not have. In the game they are
+recruited all the same and stand on the map until somebody sends them there, so
+here they are recruited and **wait**: each of the owner's turns asks again
+(`game/great_people/errands.rs`). Refusing the recruitment instead, which is
+what the other conditions do, would hold up a whole class: no second Classical
+General for anybody while Boudica had no Barbarian. Since a person here has no
+unit, the two who go with the army act beside any of its land troops.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
@@ -975,7 +1052,8 @@ Adding 82 rows moves exactly two first draws:
 Every other class kept its opening pick: `bhasa` (writer), `confucius`
 (prophet), `hannibal_barca` (general), `antonio_vivaldi` (musician). #8788
 moved three more: `artemisia` ahead of `gaius_duilius`, `bi_sheng` of `imhotep`
-and `colaeus` of `marcus_licinius_crassus`. No ordering keeps all draws stable — a longer queue is the point of
+and `colaeus` of `marcus_licinius_crassus`. #9409 put `boudica` ahead of
+`hannibal_barca`. No ordering keeps all draws stable — a longer queue is the point of
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
@@ -2151,6 +2229,21 @@ tiles around the plant. The logs cannot settle it yet: the bridge has exported
 fallout only since 2026-12-23, and the yields it exported before do not change on
 contaminated ground. "Destroyed" is read as the plant's own district.
 
+## Closed: who buys soldiers with Faith (2026-12-24)
+
+The base game's Theocracy buys land combat units with Faith. Gathering Storm's
+does not: `Expansion2_RemoveData.xml:354-365` deletes `THEOCRACY_FAITH_PURCHASE`
+and its ten `THEOCRACY_FAITH_PURCHASE_*` unit rows. `Expansion1_Governments.xml`
+puts back only the first, as 15% off every Faith purchase. The unit rows hang on
+the Grand Master's Chapel instead (`GOV_FAITH_PURCHASE_*` on
+`BUILDING_GOV_FAITH`), which works under any government.
+
+CIVVIS let Theocracy do it as well. The logs of 2026-12-23 and 24 hold 36,447
+city purchase menus read in Theocracy, from 26 games, and not one prices a
+soldier in Faith. No other government's menu does without the Chapel. With it,
+`civvis-20261025T112746Z` (Monarchy) was quoted Knights, Crossbowmen,
+Trebuchets and more in Faith from turn 146, the turn its Chapel stood.
+
 ## Closed: Tribal Villages and the wonder buffer
 
 Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
@@ -2553,6 +2646,26 @@ about 2 Food and costs the map its legibility.
 
 The grant is still free ground only: a ring plot a neighbouring city already
 holds stays with that neighbour, exactly as for a full civilization.
+
+### Founding across a channel (2026-12-24)
+
+`CITY_MIN_RANGE` is 3: no city within three tiles of another. That third ring
+opens when water separates the two sites. The stock T11 game 125326Z shows it:
+from turn 107 the cities at (42, 31) and (45, 31) both stand, three tiles apart
+with water between them. The engine refused such a site, so its Settlers left
+islands beside their own coast to rivals.
+
+- "Separated" is a question about land alone. Two plots share a landmass when a
+  chain of non-water plots joins them, Mountains included, whichever continent
+  names they carry and whether or not a Settler could walk it.
+- Two rings are always closed, across water too.
+- An unseen plot counts as land that may join the two shores. A seat never takes
+  fog as proof of an island.
+- `src/game/city/founding_range.rs` holds the rule. The founding check, the site
+  scans and the idle-Settler fallback read it there.
+
+One game shows that such a pair can stand. It does not show how the shipped game
+itself decides that two shores are separate.
 
 ## Closed: what every city-state runs
 
@@ -6562,8 +6675,9 @@ What is left is in the reading, or known:
   includes a share of the treasury that we only estimate.
 - **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
   prices its Gold from 32.5. We charge the 32.5.
-- **Amenities match on 55% of city-turns, and 95.3% without luxuries.** The live board does
-  not know the luxuries we have by deals or from Great Merchants: 2,092 of the 8,991
-  kinds held on a turn are not on our land. Which of several equally needy cities a
+- **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
+  bankruptcy.** The live board does not know the last two, nor the luxuries we have by
+  deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
+  land. Which of several equally needy cities a
   luxury serves is not settled either: no order of ties that we tried matches more than
   73% of cities. The live game's own totals correct both before the AI plans.

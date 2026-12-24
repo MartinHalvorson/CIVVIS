@@ -803,11 +803,19 @@ class SeatPickerTest(unittest.TestCase):
         handles = {k: handle for k, (handle, _) in window.AGENTS.items()}
         choices = window.seat_choices(lanes, handles, {"holy": 1559.4, "jack": 1153.3})
         self.assertEqual([key for key, _ in choices][:2], ["holy", "jack"])
-        self.assertEqual(choices[0][1], "HolyRoller · religion · Elo 1559")
-        self.assertEqual(choices[-1], (window.FIRAXIS, "Civ VI's own AI"))
+        self.assertEqual(choices[0][1], "Lv 4 (Prince) CIVVIS HolyRoller · religion · Elo 1559")
+        self.assertEqual(choices[-1], (window.FIRAXIS, "Firaxis, at the game's level"))
+        self.assertEqual(sorted(window.FIRAXIS_CROWDED_LABELS.values()), ["Lv 4 (Prince) Firaxis", "Lv 8 (Deity) Firaxis"])
         self.assertEqual(len(choices), len(window.AGENTS) + 1)
+        # A computer rival of a Single Player game keeps the bonuses of the
+        # difficulty chosen in Civ VI, whoever plays it.
+        self.assertEqual(window.seat_text(choices[0][1], window.SINGLE_SETUP),
+                         "CIVVIS HolyRoller · religion · Elo 1559, at the game's level")
+        for setup in [key for key, *_ in window.SETUPS if key != window.SINGLE_SETUP]:
+            self.assertEqual(window.seat_text(choices[0][1], setup), choices[0][1])
+        self.assertEqual(window.seat_text(choices[-1][1], window.SINGLE_SETUP), choices[-1][1])
         unrated = window.seat_choices(lanes, handles, {})
-        self.assertEqual(unrated[0][1], "HolyRoller · religion", "no rating, no number")
+        self.assertEqual(unrated[0][1], "Lv 4 (Prince) CIVVIS HolyRoller · religion", "no rating, no number")
         published = window.published_ratings(window.PUBLISHED_ELO)
         self.assertLessEqual(set(window.AGENTS), set(published), "the roster is rated")
 
