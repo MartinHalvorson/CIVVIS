@@ -47,13 +47,7 @@ impl AdvancedAi {
         }
         let mut lagging = false;
         for rival in &g.players {
-            if rival.id == pid
-                || !rival.alive
-                || rival.is_minor
-                || rival.is_barbarian
-                || rival.is_free_city
-                || g.same_team(pid, rival.id)
-            {
+            if rival.id == pid || !rival.alive || !rival.is_major() || g.same_team(pid, rival.id) {
                 continue;
             }
             if g.is_at_war(pid, rival.id) {

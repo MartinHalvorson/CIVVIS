@@ -1400,6 +1400,19 @@ def main() -> int:
         assert immediate["seed"] == 8 and immediate["turn"] == 1, immediate
         assert calls.count("/next-game") == 2, calls
 
+        # A page left open looks for a newer build as a world ends, once in
+        # ten minutes and not at every world's end: the front page's end every
+        # 15 seconds, and each look was a run of the site's Worker.
+        looks = ("performance.getEntriesByType('resource')"
+                 ".filter((entry) => entry.name.includes('build.json?fresh=')).length")
+        assert dev.evaluate(looks) == 0, "it looked for a newer build at the end of a world"
+        for at, looked in ((599_000, 0), (601_000, 1), (616_000, 1), (1_202_000, 2)):
+            dev.evaluate(f"window.fakeNow = {at}")
+            dev.evaluate("fetch('/state?have=1').then(r => r.json())")
+            assert dev.evaluate(looks) == looked, (at, dev.evaluate(looks))
+        dev.evaluate("window.fakeNow = 3100; window.workerCalls.length = 0")
+        dev.evaluate("window.workerCalls.push('/next-game', '/next-game')")
+
         # A result left on Pause is held however long it is left, and the
         # count starts over at its full length when the world resumes.
         post_pace = "fetch('/pace', {method:'POST', body:JSON.stringify(%s)}).then(r => r.json())"
@@ -1492,9 +1505,11 @@ def main() -> int:
         # A paired desktop refresh replaces the static bundle while the old
         # module finishes its current game. At the next finale it must load the
         # new module instead of asking the old worker to deal another world.
+        # (The page last looked at 1,202,000 ms, so its next look is due.)
         build.write_text('{"commit":"fresh"}\n', encoding="utf-8")
+        dev.evaluate("window.fakeNow = 2_000_000")
         dev.evaluate("fetch('/state?have=1').then(r => r.json())")
-        dev.evaluate("window.fakeNow = 3200")
+        dev.evaluate("window.fakeNow = 2_003_200")
         try:
             dev.evaluate("fetch('/state?have=2').then(r => r.json())")
         except Exception:

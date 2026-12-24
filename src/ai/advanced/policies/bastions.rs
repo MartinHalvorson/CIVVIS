@@ -88,9 +88,7 @@ impl AdvancedAi {
                 let enemy = &g.players[u.owner];
                 u.owner != pid
                     && enemy.alive
-                    && !enemy.is_minor
-                    && !enemy.is_free_city
-                    && !enemy.is_barbarian
+                    && enemy.is_major()
                     && g.is_at_war(pid, u.owner)
                     && g.wdist_capped(city.pos, u.pos, 3) <= 3
                     && g.sees(vision, u.pos)

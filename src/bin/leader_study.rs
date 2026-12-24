@@ -192,7 +192,7 @@ struct Trace {
 fn majors(g: &Game) -> Vec<usize> {
     g.players
         .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_major())
         .map(|p| p.id)
         .collect()
 }

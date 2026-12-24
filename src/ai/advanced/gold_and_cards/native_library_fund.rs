@@ -100,12 +100,7 @@ impl AdvancedAi {
         }
         let mut rival_lead: f64 = 0.0;
         for rival in &g.players {
-            if rival.id == pid
-                || !rival.alive
-                || rival.is_minor
-                || rival.is_barbarian
-                || rival.is_free_city
-            {
+            if rival.id == pid || !rival.alive || !rival.is_major() {
                 continue;
             }
             if g.is_at_war(pid, rival.id) {

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -212,6 +213,30 @@ class WriteJsonAtomicTest(unittest.TestCase):
                 _common.write_json_atomic(path, {"kept": False})
             self.assertIn("true", path.read_text(encoding="utf-8"))
             self.assertEqual(list(path.parent.iterdir()), [path])
+
+
+class Sha256FileTest(unittest.TestCase):
+    def test_a_file_longer_than_one_piece_is_hashed_whole(self) -> None:
+        payload = b"abc" * (1024 * 1024)
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "binary"
+            path.write_bytes(payload)
+            self.assertEqual(_common.sha256_file(path), hashlib.sha256(payload).hexdigest())
+
+
+class PullRequestFilesTest(unittest.TestCase):
+    def test_the_list_is_read_whole_and_no_list_is_not_an_empty_one(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            listing = Path(scratch) / "changed"
+            listing.write_bytes(b"docs/a.md\0tools/b c.py\0")
+            self.assertEqual(_common.pull_request_files(str(listing)), {"docs/a.md", "tools/b c.py"})
+            with mock.patch.dict("os.environ", {"CIVVIS_CHANGED_FILES": str(listing)}):
+                self.assertEqual(_common.pull_request_files(), {"docs/a.md", "tools/b c.py"})
+            listing.write_bytes(b"")
+            self.assertEqual(_common.pull_request_files(str(listing)), set())
+            self.assertIsNone(_common.pull_request_files(str(Path(scratch) / "absent")))
+        with mock.patch.dict("os.environ", {"CIVVIS_CHANGED_FILES": ""}):
+            self.assertIsNone(_common.pull_request_files())
 
 
 class StripRustCommentsTest(unittest.TestCase):
