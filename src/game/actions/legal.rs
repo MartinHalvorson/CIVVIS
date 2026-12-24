@@ -976,7 +976,7 @@ impl Game {
                 return acts;
             }
             for (governor, state) in &p.governor_roster {
-                if state.city != Some(city) {
+                if state.city != Some(city) && self.turn >= state.disabled_until {
                     acts.push(Action::ReassignGovernor {
                         governor: Name::new(governor),
                         city,
@@ -989,6 +989,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for &city in &cities {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -3473,6 +3474,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for city in self.player_city_ids(pid) {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()

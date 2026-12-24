@@ -45,11 +45,11 @@ into ground already in sight is the exception: 7 of 8 waited, for up to five
 turns. Since 2026-12-23 `Game::record_contacts_in_sight_bounded` counts any
 owned tile in sight, and does not model that exception.
 
-## Online Congress calendar
+## Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its
 30-turn regular interval on Standard becomes 20 turns on Online in
-`GameSpeed_Durations`. The Online simulation opens the vote on Medieval entry.
+`GameSpeed_Durations`. The simulation opens the vote on Medieval entry.
 Each player has one full round to submit a ballot. The result takes effect
 on the next turn and remains in force through the next regular vote.
 
@@ -64,8 +64,33 @@ effects observable on both days retained both laws.
 An Online city capture can queue a Special Session for the next round.
 A session that actually opens can delay the regular vote. A stale request
 has no effect on the calendar. Saving preserves the next regular opening.
-The interval between special sessions and voting windows on other game
-speeds are unchanged.
+The interval between special sessions is unchanged.
+
+Until 2026-12-24 only Online kept this calendar. The other speeds waited for a
+turn divisible by the interval, which could be a whole interval after Medieval
+entry, and held the vote open for five turns, which no shipped row asks for.
+Every speed now keeps the one above. 🟡 Every recorded game is Online, so at the
+other speeds it rests on `Congress::Manager::DoTurn`, which counts turns since
+the last session and does not read the speed.
+
+## Closed: what a game speed does to a price, a drought and a Governor
+
+| Rule | The game | CIVVIS had |
+|---|---|---|
+| Production cost of a building, wonder or project | cut to a whole number: at Online a Granary is 32 and a Workshop 97 | 32.5 and 97.5 |
+| Price of a building | from the cost before the cut, down to a multiple of 5: 130 Gold for the Granary (1,017 quotes), 390 for the Workshop (49) | the same, but not rounded under a discount |
+| Pillage yields | the scaled amount cut to a whole number, then the era multiplier | not cut |
+| Drought, 5 or 10 turns (`RandomEvents.Duration`) | on the cost scale: 2 or 5 at Online, 15 or 30 at Marathon | 5 or 10 at every speed |
+| `ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS` 6 | on the cost scale, 3 at Online. He loses his seat, and has to be sent back and establish again | 4 at Online, and he kept his seat |
+| Sovereignty (`WC_RES_SOVEREIGNTY`) | on the ballot through the Modern era | only at Online |
+| The Diplomatic Victory resolution | only while that victory is on | always, except at Online |
+
+In the last six recorded games all 3,251 Gold prices of buildings are multiples
+of 5. A unit is priced from its whole cost instead: a Spearman takes 32 and
+sells for 125. Recorded Governors read `city` -1 while they are out, with 2 to 4
+turns left when first seen. 🟡 A longer spell for a more experienced Spy is
+possible and not modelled. 🟡 The drought and pillage amounts are read from the
+game's code, not from a recorded game.
 
 ## Diplomatic Victory Points
 
@@ -3913,7 +3938,7 @@ the Great Bath, Egypt's Iteru, Aqueducts, Flood Barriers, and Governors'
 Reinforced Materials). Volcanoes now have the shipped active/dormant
 split, eruptions bury the ring they reach and leave Volcanic Soil, storms
 drift for three turns and pay for their damage with fertility, and
-droughts hold their tiles for a severity-scaled span before lifting.
+droughts hold their tiles for a span set by severity and game speed.
 
 Two honest boundaries around it:
 

@@ -17793,7 +17793,10 @@ impl Game {
             .gov_effects(pid)
             .gold_purchase_discount_pct
             .clamp(0.0, 100.0);
-        Some(self.item_cost(&item) * 4.0 * (1.0 - discount / 100.0))
+        let cost = self.game_speed.scale(self.base_item_cost(&item));
+        Some(Self::round_purchase_cost(
+            cost * 4.0 * (1.0 - discount / 100.0),
+        ))
     }
 
     pub(in crate::game) fn wonder_built_name(&self, name: Name) -> bool {
@@ -18850,6 +18853,9 @@ impl Game {
         if !self.players[pid].governor_roster.contains_key(governor) {
             return Err("governor has not been appointed".into());
         }
+        if self.turn < self.players[pid].governor_roster[governor].disabled_until {
+            return Err("governor is neutralized".into());
+        }
         for (name, state) in self.players[pid].governor_roster.iter_mut() {
             if name != governor && state.city == Some(cid) {
                 state.city = None;
@@ -19077,10 +19083,8 @@ impl Game {
             requested: self.turn,
         });
         // A one-round ballot has to start before the first player acts.
-        // Earlier players would miss a session opened during this capture.
-        if !self.online_congress() && self.congress.is_none() {
-            self.convene_pending_emergency();
-        }
+        // Earlier players would miss a session opened during this capture, so
+        // `process_congress` opens it.
     }
 
     fn record_emergency_presence(&mut self, member: usize) {
@@ -20211,6 +20215,9 @@ mod host_war_permission_tests;
 
 #[cfg(test)]
 mod siege_support_eligibility_tests;
+
+#[cfg(test)]
+mod speed_rules_tests;
 
 #[cfg(test)]
 mod air_pillage_eligibility_tests;

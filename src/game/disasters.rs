@@ -825,10 +825,16 @@ impl Game {
         self.droughts.push(Drought {
             tiles,
             severity,
-            ends: self.turn + spec.duration(severity).max(1),
+            ends: self.turn + self.drought_turns(spec.duration(severity)),
         });
         self.tally_disaster("drought");
         self.note_disaster(source, "a drought set in".to_string());
+    }
+
+    /// `RandomEvents.Duration`, which only a drought runs by the cost scale:
+    /// 5 and 10 turns are 2 and 5 at Online, 15 and 30 at Marathon.
+    pub(super) fn drought_turns(&self, standard: u32) -> u32 {
+        (self.game_speed.scale(f64::from(standard)).floor() as u32).max(1)
     }
 
     /// Lift every drought whose turn has come and give the land its Food back.

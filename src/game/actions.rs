@@ -4134,7 +4134,7 @@ impl Game {
         if yield_type == "heal" {
             return base;
         }
-        self.game_speed.scale(base)
+        self.game_speed.scale(base).floor()
             * (self.world_era as f64 + 1.0)
             * (1.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0)
     }
@@ -5799,18 +5799,14 @@ impl Game {
         let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
             + government)
             .clamp(0.0, 100.0);
-        let price = self.item_cost_for_city(pid, cid, &item) * conversion;
+        let price = self.building_price_basis(pid, cid, &item) * conversion;
         let left = if worship {
             self.worship_price_left(religion)
         } else {
             1.0
         };
         let price = price * (1.0 - discount / 100.0) * left;
-        Some(if government > 0.0 {
-            Self::round_purchase_cost(price)
-        } else {
-            price
-        })
+        Some(Self::round_purchase_cost(price))
     }
 
     /// Stock Gold purchase price for an ordinary building. City defenses,
@@ -5832,7 +5828,9 @@ impl Game {
         {
             return None;
         }
-        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * discount_factor)
+        Some(Self::round_purchase_cost(
+            self.building_price_basis(pid, cid, &item) * 4.0 * discount_factor,
+        ))
     }
 
     pub(crate) fn building_gold_purchase_cost(
@@ -5868,7 +5866,9 @@ impl Game {
             .city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct")
             + self.gov_effects(pid).gold_purchase_discount_pct)
             .clamp(0.0, 100.0);
-        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0))
+        Some(Self::round_purchase_cost(
+            self.building_price_basis(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0),
+        ))
     }
 
     pub(super) fn finish_purchased_building(&mut self, cid: u32, item: &Item) {
