@@ -1217,7 +1217,20 @@ against 21.9 and 19.7. Closer both times, on thirteen games and eight where
 the rule asks forty, and the second at a table the mirror's fit is not
 published to. They keep the forecaster, with its clocks held.
 
-**A build against its record.** PENDING
+**A build against its record.** A build of this change (main at
+`c584b68908`) played again the 36 games of the check on a turn limit cut
+short: a limit one to four tenths short set alone, with a later start, a
+larger map and teams, with two victory types needed, at four majors at King
+and eight at Standard speed. Every clock it shows is what the record says
+held to the game's limit: 13,476 of a fit's and 386 of the forecaster's
+where the record keeps it, 10,243 of the two held to the last turn, none
+wrong; and 1,488 Score clocks, each on the seat whose score tops the table
+and on nobody else, 1,017 of them where the forecaster's rule gave none.
+All 406 recorded games of Civilization VI that replay, through the same
+build: 38,107 fitted clocks and 3,171 of the forecaster's shown, 8,304 held
+to the last turn, 6,450 Score clocks (4,794 where there was none), none
+wrong; the 68,611 fitted readings are the record's arithmetic to 0.005 of a
+turn, as before.
 
 ### Domination and Score
 
@@ -1562,6 +1575,10 @@ Open, and why:
   else set), 20270102900000 to 20270102906044 (other things set as well, and
   limits of 190 and 160); the build's check on 20270103000000 to
   20270103001701.
+- The game's last turn: no game played for it. The games of the fit that
+  reads the setup, each dated as the standings date it; the build's check
+  played the seeds 20270103000000 to 20270103001701 again and replayed the
+  414 kept games (406 replay; 191 have a board to read).
 - Early in a game: the draw chosen on the stock games of seeds
   20261224900000 to 20261224900199 and 20261225900000 to 20261225900299;
   judged on the other tables of those days (20261224950000 to 20261224953903,
