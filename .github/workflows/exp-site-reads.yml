@@ -36,7 +36,7 @@ jobs:
           mkdir -p /tmp/t && git config core.fsmonitor false
           one() {
             n="$1"; s=$(date +%s.%N)
-            (cd beta && strace -f --seccomp-bpf -qq -y -s 4096 -e trace=open,openat,openat2,execve \
+            (cd beta && strace -f --seccomp-bpf -qq -y -s 4096 -e trace=open,openat,openat2,execve,stat,lstat,newfstatat,statx,access,faccessat,faccessat2 \
               -o "/tmp/t/$n.trace" python3 "$n" > "/tmp/t/$n.out" 2>&1); c=$?
             echo "$n $c $(echo "$(date +%s.%N) - $s" | bc)" >> /tmp/t/times
           }
@@ -52,19 +52,27 @@ jobs:
           tracked = set(subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0"))
           dirs = {d for f in tracked for d in [f.rsplit("/", i)[0] for i in range(1, f.count("/") + 1)]}
           out = {}
+          # A file that is only asked after (`is_file()`), by anything but git,
+          # which asks after the whole index.
+          asked = re.compile(r'^(\d+) +(?:stat|lstat|access|(?:newfstatat|statx|faccessat2?)\((?:AT_FDCWD|\d+)<([^>]*)>, |)\(?"([^"]+)".*\) = 0')
           # The path the kernel resolved, printed by -y after the descriptor.
           opened = re.compile(r'(?:open|openat|openat2)(?:\(.*\)| resumed>.*\)) = \d+<([^>]+)>')
           for line in open("/tmp/t/times"):
               name, code, took = line.split()
-              files, listed, git = set(), set(), 0
+              files, listed, git, gits, only = set(), set(), 0, set(), set()
               for l in open(f"/tmp/t/{name}.trace", errors="replace"):
-                  if "execve(" in l and re.search(r'execve\("[^"]*/git"', l) and "= 0" in l: git += 1
+                  if "execve(" in l and re.search(r'execve\("[^"]*/git"', l) and "= 0" in l:
+                      git += 1; gits.add(l.split()[0])
+                  a = asked.match(l)
+                  if a and a[1] not in gits:
+                      p = os.path.normpath(os.path.join(a[2] or root + "/beta", a[3]))
+                      if p.startswith(root + "/") and p[len(root) + 1:] in tracked: only.add(p[len(root) + 1:])
                   m = opened.search(l)
                   if not m or not m[1].startswith(root + "/"): continue
                   p = m[1][len(root) + 1:]
                   if p in tracked: files.add(p)
                   elif p in dirs: listed.add(p)
-              out[name] = {"code": int(code), "s": float(took), "git": git, "files": sorted(files), "listed": sorted(listed)}
+              out[name] = {"code": int(code), "s": float(took), "git": git, "files": sorted(files), "asked": sorted(only - files), "listed": sorted(listed)}
           json.dump(out, open("/tmp/reads.json", "w"))
           for n, r in sorted(out.items(), key=lambda x: -x[1]["s"]):
               top = collections.Counter(f.split("/")[0] for f in r["files"])
