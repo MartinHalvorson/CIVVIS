@@ -80,9 +80,15 @@
  ],
  "engine_delta_test.py": [],
  "engine_download_test.py": [],
+ "fill_cache_test.py": [
+  "tools/"
+ ],
  "first_frame_test.py": [],
  "forks_test.py": [],
  "frame_budget_test.py": [],
+ "game_progress_test.py": [
+  "tools/"
+ ],
  "general_page_test.py": [
   "data/evolved/best.json",
   "docs/gene_ledger.json",

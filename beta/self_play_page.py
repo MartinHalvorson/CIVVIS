@@ -99,14 +99,13 @@ from __future__ import annotations
 
 import datetime
 import functools
-import hashlib
 import itertools
 import json
-import os
 import pathlib
 import re
 import sys
 
+import fill_cache
 import page_slot
 
 SLOT = page_slot.named("self-play-data")
@@ -274,32 +273,14 @@ def _without_tables(raw: bytes) -> bytes:
     return b"".join([*parts, raw[done:]])
 
 
-def _reports_cache_path(source: pathlib.Path, paths: list[pathlib.Path]) -> pathlib.Path | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if not cache_dir:
-        return None
-    h = hashlib.sha256()
-    h.update(str(source.resolve()).encode("utf-8"))
-    for p in paths:
-        try:
-            st = p.stat()
-        except OSError:
-            continue
-        h.update(f"\0{p.name}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
-    return pathlib.Path(cache_dir) / f"self_play_reports_{h.hexdigest()[:16]}.json"
-
-
 def reports(source: pathlib.Path) -> list[tuple[str, dict]]:
     """Every gene-screen report in the tree, as `(file name, report)`."""
     paths = sorted((source / REPORTS).glob("*.json"))
-    cache_path = _reports_cache_path(source, paths)
-    if cache_path and cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if isinstance(cached, list):
-                return [(item[0], item[1]) for item in cached]
-        except (OSError, ValueError, TypeError, IndexError):
-            pass
+    at = fill_cache.place("self_play_reports", source.resolve(), *(f"{path.name}:{fill_cache.stamp(path)}" for path in paths))
+    return [(name, report) for name, report in fill_cache.kept(at, lambda: _read_reports(paths))]
+
+
+def _read_reports(paths: list[pathlib.Path]) -> list[tuple[str, dict]]:
     found = []
     for path in paths:
         try:
@@ -309,14 +290,6 @@ def reports(source: pathlib.Path) -> list[tuple[str, dict]]:
             continue
         if isinstance(report, dict) and report.get("kind") == "gene_screen_analysis" and isinstance(report.get("profile"), dict):
             found.append((path.name, report))
-    if cache_path:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(found, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
     return found
 
 

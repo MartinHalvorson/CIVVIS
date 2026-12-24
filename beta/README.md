@@ -644,12 +644,15 @@ Ten pages show their parts from scripts at the foot of the page, and not in
 the order the parts stand in. A slow computer painted between two of them and
 the reader watched a table appear and then be pushed a screen down. What is
 under the introduction is laid out and not seen until the last script has run
-(`.reading`, in each page's head), and the first paint waits for the
-introduction and no longer (`<link rel="expect" href="#intro-read"
-blocking="render">`; a browser that does not know the link paints as it
-comes, and still nothing seen can move). A script that shows a part goes in
-the page, not in a file of its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that
-jumped while it loaded"; `beta/page_jump_test.py`.
+(`.reading`, in each page's head; `opacity`, let go on the introduction and
+`<main>`, so that showing the parts does not restyle all that is in them), and
+the first paint waits for the introduction and no longer (`<link rel="expect"
+href="#intro-read" blocking="render">`; a browser that does not know the link
+paints as it comes, and still nothing seen can move). The scroll bar's room is
+kept from that first paint (`scrollbar-gutter`), or its coming would push the
+header aside. A script that shows a part goes in the page, not in a file of
+its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that jumped while it loaded";
+`beta/page_jump_test.py`.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that

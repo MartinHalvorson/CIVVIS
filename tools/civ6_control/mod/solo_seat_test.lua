@@ -73,6 +73,7 @@ local function game(refuse, set, X0)
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
+				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
 		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
@@ -151,7 +152,8 @@ local function game(refuse, set, X0)
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		collectgarbage = function(what) assert(what == "collect"); g.cleared = (g.cleared or 0) + 1 end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
-		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
+		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
+			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
@@ -304,6 +306,26 @@ do
 	h.pending = "0>1"; h.active = 0; h.close(0); h.active = 0; fire(h.hooks.begin); fire(h.hooks.begin); frames(h, 60)
 	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>1 MAKE_DEAL", h.talks[1])
 	assert(#h.deals == 1 and next(h.sessions) == nil, "and the talk is closed again")
+end
+-- An offer of a seat's that never came up on the person's screen is turned down for them,
+-- in their own turn and in one Civ VI's AI plays for the seat. Not while they talk to
+-- somebody, not one that is gone by itself, and not before it had the time to come up.
+for _, turn in ipairs({ 0, 3 }) do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.open(0); frames(h, 40)
+	if turn == 3 then h.pending = "3>0"; h.close(0); h.slot[3] = 1; h.open(3); assert(h.X.CivvisSoloOpen == nil) end
+	h.pending = "3>0"; frames(h, 40); assert(#h.talks == 0, "it may still come up")
+	h.pending = nil; frames(h, 60); assert(#h.talks == 0 and #h.deals == 0)
+	h.pending = "3>0"; h.sessions["4>0"] = 90; frames(h, 90); assert(#h.talks == 0, "the person is talking")
+	h.sessions = {}; frames(h, 80)
+	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL", h.talks[1])
+	assert(#h.deals == 1 and h.deals[1]:find("^3>0 rejected") and next(h.sessions) == nil, h.deals[1])
+end
+-- A seat of ours that Civ VI's AI played does not cost the next one its engine.
+do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+	h.close(1); h.slot[2] = 1; h.open(2)
+	assert(h.X.CivvisSoloOpen == nil and h.slot[3] == 3, "seat 3 is marked behind it")
+	h.close(2); h.open(3); assert(h.X.CivvisSoloOpen.seat == 3)
 end
 g = game(6); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); frames(g, 60)
@@ -632,6 +654,9 @@ assert(g.slot[4] == 1, "a mark left in a save comes off")
 assert(g.X.CivvisSoloSeats[1] and g.X.CivvisSoloSeats[5] and not g.X.CivvisSoloSeats[0])
 assert(g.X.CivvisAiFixRest == ",")
 assert(table.concat(g.log):find('"seats":[1,2,3,4,5],"lineup":"mixed","person":0', 1, true))
+assert(table.concat(g.log):find('"max_turns":250,"seed":"shipped","open":["technology","religious","diplomatic"],"no_religion":[2]}', 1, true))
+g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
 g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded)
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")
