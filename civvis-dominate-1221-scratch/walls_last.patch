@@ -1,0 +1,81 @@
+diff --git a/src/ai.rs b/src/ai.rs
+index 865514efb2..4a6d0725f6 100644
+--- a/src/ai.rs
++++ b/src/ai.rs
+@@ -2881,6 +2881,8 @@ pub struct BasicAi {
+     /// Museum, the Museum tie breaks toward the Artifact slot. Lent by the
+     /// Advanced gene to a Culture seat's delegated call; off by default.
+     pub(crate) digs_one_museum: bool,
++    /// PROTOTYPE, never commit: Walls of every tier rank last in the default build.
++    pub(crate) walls_last: bool,
+     /// `culture-digs-every-site`: the Archaeological Museums a Culture seat
+     /// wants, built or queued; the Museum tie breaks toward the Artifact slot
+     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
+@@ -4242,6 +4244,7 @@ impl BasicAi {
+             plaza_serves_science: false,
+             launch_pad_resumes_its_foundation: false,
+             digs_one_museum: false,
++            walls_last: false,
+             dig_museums_wanted: 0,
+             pingala_runway_reads_the_rate: false,
+             pressed_site_sends_the_governor: false,
+diff --git a/src/ai/advanced.rs b/src/ai/advanced.rs
+index 02e7e45610..b218ef8237 100644
+--- a/src/ai/advanced.rs
++++ b/src/ai/advanced.rs
+@@ -13652,6 +13652,7 @@ impl AdvancedAi {
+         // Museums. Lent for the call; see `advanced/culture_dig_museum.rs`.
+         let restore_dig_museum = self.base.digs_one_museum;
+         self.base.digs_one_museum = self.dig_museum_lane_active(g);
++        self.base.walls_last = self.walls_after_districts;
+         // `culture-digs-every-site`: lent the same way; zero with it off.
+         let restore_dig_museums_wanted = self.base.dig_museums_wanted;
+         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
+@@ -18351,9 +18352,8 @@ impl AdvancedAi {
+                 // placeable, in cities whose garrison the same probe had just
+                 // judged sufficient.
+                 let walls_wait = |item: &Item| {
+-                    self.walls_after_districts
+-                        && matches!(item, Item::Building { .. })
+-                        && g.cities[&cid].districts.is_empty()
++                    // PROTOTYPE: the live value; the flag now drives `walls_last`.
++                    matches!(item, Item::Building { .. }) && g.cities[&cid].districts.is_empty()
+                 };
+                 if let Some(item) = self
+                     .base
+diff --git a/src/ai/advanced/granary_claims_the_bound_queue.rs b/src/ai/advanced/granary_claims_the_bound_queue.rs
+index 8a1b6c3eca..6432d2aff4 100644
+--- a/src/ai/advanced/granary_claims_the_bound_queue.rs
++++ b/src/ai/advanced/granary_claims_the_bound_queue.rs
+@@ -211,7 +211,7 @@ impl AdvancedAi {
+             || crate::mirror::modeled_major_player_count(g) != 2
+             || city.is_capital
+             || g.observed_city_max_wall_hp.get(&cid) != Some(&0)
+-            || (self.walls_after_districts && city.districts.is_empty())
++            || city.districts.is_empty()
+         {
+             return false;
+         }
+diff --git a/src/ai/production_choice.rs b/src/ai/production_choice.rs
+index 8acc742faa..62c705683c 100644
+--- a/src/ai/production_choice.rs
++++ b/src/ai/production_choice.rs
+@@ -1664,9 +1664,16 @@ impl BasicAi {
+                     })
+                     .sum()
+             };
++            // PROTOTYPE, never commit.
++            let walls_wait = self.walls_last
++                && self.plan_threatened_city != Some(cid)
++                && !g.at_war_with_a_major(pid);
++            let is_wall =
++                |b: &Name| -> bool { walls_wait && g.rules.buildings[b].outer_defense > 0 };
+             buildable.sort_by_shared(|a, b| {
+-                makes_science(&b.1)
+-                    .cmp(&makes_science(&a.1))
++                is_wall(&a.1)
++                    .cmp(&is_wall(&b.1))
++                    .then_with(|| makes_science(&b.1).cmp(&makes_science(&a.1)))
+                     .then_with(|| a.0.cmp(&b.0))
+                     .then_with(|| {
+                         // ⚠⚠ ONLY WHEN BOTH CANDIDATES HAVE SLOTS. My first version
