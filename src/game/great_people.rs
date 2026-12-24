@@ -2010,11 +2010,12 @@ impl Game {
         // `civvis-t12-20261222T090359Z` went 1700.91 + 25 to 1065.91 across a
         // 660-point Scientist, and `civvis-t12-20261222T101856Z` patronized a
         // Merchant at 447.86 of 480, bought 33 and kept the .86.
-        let left = if patronage.is_some() {
+        let kept = if patronage.is_some() {
             missing.ceil() - missing
         } else {
             points - cost
         };
+        let left = kept + self.great_person_refund(pid, cost);
         self.players[pid].gpp.insert(kind.to_string(), left);
         if let Some(offers) = self.players[pid].live_great_person_offers.as_mut() {
             // Native recruitment creates a physical unit. Its separate

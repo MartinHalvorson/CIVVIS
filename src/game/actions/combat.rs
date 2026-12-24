@@ -1960,6 +1960,7 @@ impl Game {
             .iter()
             .flat_map(|position| self.units_at(*position))
             .collect();
+        let stood = self.owners_of(&exposed);
         let exposed_military = exposed
             .iter()
             .filter_map(|unit| self.units.get(unit))
@@ -2050,6 +2051,8 @@ impl Game {
             let excess = self.chronicle.nuclear_strikes.len() - STRIKES_KEPT;
             self.chronicle.nuclear_strikes_mut().drain(..excess);
         }
+        // After the strike is on record: it may be what ends the world.
+        self.lost_among(stood);
         Ok(())
     }
 
