@@ -1835,6 +1835,40 @@ class DownloadCleanupTests(unittest.TestCase):
             subprocess.run(["git", "--git-dir", str(common), "fsck", "--strict"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def test_a_refresh_switches_gits_own_maintenance_off(self):
+        """Several at once filled a disk; `maintain` is the one that compacts."""
+        def config(repo, *args):
+            return subprocess.run(["git", "-C", str(repo), "config", "--local", *args],
+                                  capture_output=True, text=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "repo"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            self.commit_a_pack(repo, 0)
+            # No remote, so the fetch fails: the settings are made all the same.
+            self.assertIn("fetch_error", collab.refresh_repository(repo))
+            self.assertEqual(config(repo, "--get", "maintenance.auto"), "false")
+            self.assertEqual(config(repo, "--get", "gc.auto"), "0")
+            # A worktree's commit reads the clone's settings.
+            tree = repo.parent / "tree"
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(tree)], check=True)
+            (tree / "file").write_text("changed\n", encoding="utf-8")
+            traced = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "commit", "-q", "-a", "-m", "one"], check=True, capture_output=True, text=True,
+                env={**os.environ, "GIT_TRACE": "1"}).stderr
+            self.assertIn("commit", traced)
+            self.assertNotRegex(traced, r"maintenance run|gc --auto")
+
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            config(repo, "gc.auto", "500")
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            self.assertEqual(config(repo, "--get", "gc.auto"), "500", "a chosen value stays")
+
+    def test_a_config_nobody_can_write_stops_nothing(self):
+        with mock.patch.object(collab, "run", side_effect=collab.CommandError("No space left on device")):
+            self.assertEqual(collab.switch_off_automatic_maintenance(Path("nowhere")), [])
+
     def test_an_aborted_index_leaves_no_lock_and_is_tried_again(self):
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
