@@ -12,8 +12,8 @@
 //! nearest soldiers walk into whatever stands open
 //! (`last_civ_standing/takers.rs`). Twelve site worlds played 300 turns past
 //! their first result, before and after: worlds that reached a last
-//! civilization 0 and 12 (157 turns on, on average), cities taken 20 and 63 a
-//! world, nuclear strikes 0 and 244. An earlier build with no soldiers sent
+//! civilization 0 and 12 (161 turns on, on average), cities taken 20 and 66 a
+//! world, nuclear strikes 0 and 290. An earlier build with no soldiers sent
 //! into open cities ended 6 of the 12.
 
 use super::*;
