@@ -457,6 +457,7 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "reach_marks",
     "raid_marks",
     "production_spent",
+    "rival_turns",
     "forced",
     "finished_utc",
 ))
