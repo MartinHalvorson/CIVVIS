@@ -8054,6 +8054,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 function specFetch() {
   if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
+  if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   const generation = specFetchGeneration;
   const controller = new AbortController();
   specFetchAbort = controller;
@@ -8127,6 +8128,7 @@ function completeTurn() {
   if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
   turnStoodAside = false;
   if (panelsOwed) { completeTurn(); return; }
+  if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
@@ -8142,6 +8144,7 @@ function completeTurn() {
     try { render(st); } finally { mapFirst = false; }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
+    if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
     if (turnCost > 3 * drawCost) lastIdleDraw = now;
@@ -8222,6 +8225,7 @@ function adoptSupervisedSuccessor(instance, seed) {
   // pre-first-frame condition and every reader already handles it.
   state = null;
   resetAnim();
+  if (typeof workerGroundBakeReset === "function") workerGroundBakeReset();
   specFetch();
 }
 // Keep following the live server when the watch loop above cannot run.
@@ -8970,6 +8974,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
+  if (typeof workerGroundBakeHold === "function" &&
+      workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)) return;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
@@ -9384,6 +9390,7 @@ function finishTurnPicture(st, newWorld) {
     paintedFrame = {seed:st.seed, turn:st.turn,
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
+  if (gameFinished(st) && typeof workerGroundBakeReset === "function") workerGroundBakeReset();
   finishWorldTransition(st);
 }
 function paintTurnMapFirst(st) {
@@ -26988,7 +26995,7 @@ function drawPlanetMini() {
     ? `${projection.kind}|${projection.width}|${projection.height}|${DPR}|${spectator ? 1 : 0}|${index.colorSerial || 0}|${bOut[0].toFixed(5)},${bOut[1].toFixed(5)},${bOut[2].toFixed(5)}|${bRight[0].toFixed(5)},${bRight[1].toFixed(5)},${bRight[2].toFixed(5)}`
     : "";
   const landmarks = () => drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
-  const looked = canCacheBg && typeof planetSoftMini === "function" ? planetSoftMini(projection, index, spectator) : null;
+  const looked = canCacheBg && typeof planetMiniLooked === "function" ? planetMiniLooked(projection, index, bgKey) : null;
   const bgHit = Boolean(looked) || canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
   if (!bgHit) {
     const mainMx = mx2;
@@ -27053,10 +27060,11 @@ function drawPlanetMini() {
     if (canCacheBg) { PLANET_MINI_BG.index = index; PLANET_MINI_BG.key = bgKey; }
   }
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (looked) { mx2.putImageData(looked, 0, 0); landmarks(); }
+  if (looked) mx2.putImageData(looked, 0, 0);
   else if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
+  if (looked) landmarks();
   drawMiniFallout(pos => {
     const cell = PLANET.cells.get(key(pos)), point = cell && planetMiniScreenPoint(cell.center, projection);
     return point && planetMiniContains(point, projection, 2) ? point : null;
@@ -35151,6 +35159,11 @@ function mapSearchCivilizationOptions(select, entries) {
 function syncMapSearchCivilizations(st = state) {
   const select = document.getElementById("map-search-civ");
   if (!select) return false;
+  // Shut away and picking nothing, it is filled when its filters are opened.
+  // A seat's list is of who it has in sight, which changes nearly every turn,
+  // and for a menu written anew Chrome reads every control on the page, in
+  // case one is to be filled in (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+  if (!mapSearchCivId && select.closest("details")?.open === false) return false;
   const wanted = mapSearchCivId || select.value;
   const civilizations = mapSearchKnownCivilizations(st);
   const entries = [["", "All civilizations"],
@@ -35580,6 +35593,7 @@ mapSearchCiv.addEventListener("change", () => {
   syncMapSearchStatus();
   if (state) draw();
 });
+mapSearchCiv.closest("details").addEventListener("toggle", () => syncMapSearchCivilizations());
 mapSearchCiv.addEventListener("blur", () => {
   // Apply a roster change held back while the native picker was expanded.
   if (!syncMapSearchCivilizations()) return;

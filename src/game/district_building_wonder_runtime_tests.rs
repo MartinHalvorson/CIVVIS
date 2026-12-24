@@ -487,13 +487,18 @@ fn routes_level_per_tile_and_engineers_lay_railroads() {
         game.map.tiles.get_mut(&b).unwrap().road = level;
         assert!((game.unit_step_cost(warrior, a, b) - expected).abs() < 1e-9);
     }
-    // The destination tile's route sets the step's price.
+    // Stepping across mixed route tiers pays the slower of the two connected
+    // routes (`min(origin.road, tile.road)`), matching Civ VI (`Routes.xml`).
     game.map.tiles.get_mut(&a).unwrap().road = 1;
     game.map.tiles.get_mut(&b).unwrap().road = 5;
-    assert!((game.unit_step_cost(warrior, a, b) - 0.25).abs() < 1e-9);
+    assert!((game.unit_step_cost(warrior, a, b) - 1.0).abs() < 1e-9);
     game.map.tiles.get_mut(&a).unwrap().road = 5;
     game.map.tiles.get_mut(&b).unwrap().road = 1;
     assert!((game.unit_step_cost(warrior, a, b) - 1.0).abs() < 1e-9);
+    game.map.tiles.get_mut(&a).unwrap().road = 3;
+    game.map.tiles.get_mut(&b).unwrap().road = 4;
+    assert!((game.unit_step_cost(warrior, a, b) - 0.75).abs() < 1e-9);
+    assert!((game.unit_step_cost(warrior, b, a) - 0.75).abs() < 1e-9);
 
     // Traders lay the best route their civilization's era allows.
     game.players[0].techs.clear();
