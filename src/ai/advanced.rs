@@ -19477,7 +19477,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let active_turns = (remaining_turns - starts_after).max(0.0);
-        influence_per_turn * active_turns / government.influence_threshold
+        influence_per_turn * active_turns / g.influence_threshold(government)
             * government.envoys_per_threshold as f64
     }
 
