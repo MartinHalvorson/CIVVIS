@@ -823,6 +823,29 @@ assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bak
 assert.deepEqual([...live], [map.lines]);
 """)
 
+    def test_a_camera_that_follows_an_empire_gets_the_ground_for_the_distance_it_keeps(self):
+        self.check_js(self.FACES + """
+// It flies from the first turn to the last, a frame every 50 ms. `ground` is what its map stands on by the end.
+const fly = (radius, ms) => { for (const until = clock + ms; clock < until; clock += 50) { assert.equal(draw(typeof radius === "function" ? radius() : radius), ""); assert.ok(live.size <= 2); } };
+const ground = () => [map.bake.radius, map.bake.faceSize, map.ahead].join();
+draw(800); assert.equal(ground(), "800,1024,"); cameraFlight = {}; cost = 5; clock = 5000;
+
+// It draws back. While it does, the ground there is serves; a second at one distance, and it is painted for that.
+fly(800, 2000); uploads.length = 0; let r = 800; fly(() => Math.max(450, r *= .93), 600); assert.equal(ground(), "800,1024,"); assert.deepEqual(uploads, []);
+fly(450, 600); assert.equal(ground(), "800,1024,"); fly(450, 1200); assert.equal(ground(), "450,512,"); assert.deepEqual([...live], [map.lines]);
+assert.equal(asked, null, "nothing is left to do once it stops"); const bakes = PLANET_GPU_MAP_STATS.fullBakes;
+
+// It breathes in and out over the edge between two sizes of face: the larger is made once, and serves both.
+let step = 0; fly(() => 500 + 40 * Math.sin(step++ / 9), 20000); assert.equal(map.bake.faceSize, 1024); assert.equal(PLANET_GPU_MAP_STATS.fullBakes, bakes + 1); assert.equal(map.ahead, null);
+assert.equal(asked?.ms, 620, "the ground for where it stops is asked for");
+
+// Nearer: half as sharp on the way, and as sharp as under a camera that stands once it is there.
+fly(900, 400); assert.equal(map.bake.faceSize, 512); assert.equal(map.bake.radius, 900); fly(900, 2000); assert.equal(ground(), "900,1024,");
+
+// It stops: painted for just there.
+fly(880, 1500); assert.equal(ground(), "900,1024,"); cameraFlight = null; clock += 1000; fly(880, 600); assert.equal(ground(), "880,1024,"); assert.equal(asked, null);
+""")
+
     def test_watch_as_is_shown_on_the_ground_there_is_until_its_own_is_painted(self):
         self.check_js(self.FACES + """
 let viewChanging = false;

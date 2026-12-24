@@ -95,14 +95,7 @@ impl AdvancedAi {
                 .civics
                 .contains(&crate::name!("drama_poetry"))
             || g.players[pid].gold_per_turn < 0.0
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -427,16 +420,6 @@ impl AdvancedAi {
         Some(turns)
     }
 
-    fn theater_major_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        })
-    }
-
     /// Claim each eligible city's first Theater Square, allowing one early
     /// Campus alongside the Theater economy when both claims are enabled.
     pub(super) fn claim_culture_theaters(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -445,7 +428,7 @@ impl AdvancedAi {
         {
             return;
         }
-        let at_major_war = Self::theater_major_war(g, pid);
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let mut can_start_campus = false;
         for cid in city_ids {

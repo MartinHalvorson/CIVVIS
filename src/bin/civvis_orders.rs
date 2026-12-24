@@ -6584,6 +6584,10 @@ fn decide(
         if stepped > 0 {
             note_bits.push(format!("stacked_people_stepped_apart={stepped}"));
         }
+        let freed = stacked_great_people_step_apart::free_the_slot(state, &mut person_orders);
+        if freed > 0 {
+            note_bits.push(format!("idle_people_freed_a_slot={freed}"));
+        }
     }
     if great_person_stall.generals_leading > 0 {
         note_bits.push(format!(

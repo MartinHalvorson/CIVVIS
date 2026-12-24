@@ -26,6 +26,7 @@ import urllib.request
 
 import elo_page
 import home_rankings
+import page_slot
 import research_page
 import tournaments_page
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
@@ -1480,7 +1481,7 @@ class Drawn(unittest.TestCase):
         }
         page = cls.stage / "index.html"
         filled_page = elo_page.fill(tournaments_page.fill(PAGE, record), elo_record())
-        filled_page = home_rankings.fill(filled_page, bench_slot, home_rankings.BENCHMARK_SLOT)
+        filled_page = page_slot.fill(home_rankings.BENCHMARK_SLOT, filled_page, bench_slot)
         page.write_text(filled_page, encoding="utf-8")
         cls.address = page.as_uri()
         # The row of tournaments, on a page of its own: five that have

@@ -37,7 +37,18 @@ local info = {
         {BuildingType = "BUILDING_AIRPORT", PrereqDistrict = "DISTRICT_AERODROME"},
         {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100}, {BuildingType = "BUILDING_ORACLE", IsWonder = true},
         {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true}, {BuildingType = "BUILDING_FLOOD_BARRIER"},
-        {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
+        {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0},
+        {BuildingType = "BUILDING_PALACE"},
+        {BuildingType = "BUILDING_GOV_WIDE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_TALL", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_CONQUEST", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_FAITH", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_CITYSTATES", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_SPIES", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_QUEENS_BIBLIOTHEQUE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_SCIENCE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_CULTURE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_MILITARY", PrereqDistrict = "DISTRICT_GOVERNMENT"}}),
     BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"},
         {CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}}),
     Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true}, {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}}),
@@ -45,6 +56,7 @@ local info = {
         {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_HOLY_SITE"}, {DistrictType = "DISTRICT_LAVRA"},
         {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_DIPLOMATIC_QUARTER"},
         {DistrictType = "DISTRICT_AERODROME"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
+        {DistrictType = "DISTRICT_GOVERNMENT", PrereqCivic = "CIVIC_STATE_WORKFORCE", MaxPerPlayer = 1},
         {DistrictType = "DISTRICT_SPACEPORT"}}),
     DistrictReplaces = rows("CivUniqueDistrictType", {
         {CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"},
@@ -195,6 +207,14 @@ local function direct(cities, options)
             return {GetIndex = constant(x / 10)}
         end, GetAdjacentPlot = function(x, y, direction)
             assert(y == x + 1 and direction >= 0 and direction < 6)
+            local adj = (options.neighbors or {})[x / 10]
+            if adj then
+                local side = adj[direction]
+                if not side then return nil end
+                local dt = side.district and (type(side.district) == "string" and info.Districts[side.district].Index or side.district) or -1
+                return {GetOwner = constant(side.owner or 1), GetDistrictType = constant(dt),
+                    IsWater = constant(side.water or false), IsImpassable = constant(side.impassable or false)}
+            end
             local side = (options.coast or {})[x / 10]
             if not side or direction ~= 4 then return nil end
             return {GetTerrainType = constant(side.land and 1 or info.Terrains.TERRAIN_COAST.Index), GetOwner = constant(side.owner or 1),
@@ -738,5 +758,117 @@ gets({now = "BUILDING_ORACLE", can = {LIBRARY}}, {lane = "siege", job = "MUSTER"
 gets({can = {"BUILDING_AMPHITHEATER", "BUILDING_WORKSHOP"}}, {lane = "score"}, "BUILDING_AMPHITHEATER")
 gets({can = {"DISTRICT_THEATER", "BUILDING_WORKSHOP"}, tiles = {1, 2}}, {lane = "score"}, "DISTRICT_THEATER 2")
 gets({can = {LIBRARY, "BUILDING_AMPHITHEATER"}}, {lane = "score"}, LIBRARY)
+
+-- 7. Government Plaza (`DISTRICT_GOVERNMENT`) + Tier 1-3 Plaza buildings.
+local PLAZA = "DISTRICT_GOVERNMENT"
+local WIDE, TALL, CONQUEST = "BUILDING_GOV_WIDE", "BUILDING_GOV_TALL", "BUILDING_GOV_CONQUEST"
+local FAITH_GOV, CITYSTATES, SPIES, BIBLIO = "BUILDING_GOV_FAITH", "BUILDING_GOV_CITYSTATES", "BUILDING_GOV_SPIES", "BUILDING_QUEENS_BIBLIOTHEQUE"
+local ROYAL, MUSEUM, WAR_DEPT = "BUILDING_GOV_SCIENCE", "BUILDING_GOV_CULTURE", "BUILDING_GOV_MILITARY"
+
+-- Placement: 1 per empire, in capital (Palace +25% bonus) or much stronger production city,
+-- preferring tiles next to existing specialty districts, then open owned land.
+gets({can = {PLAZA, LIBRARY}, tiles = {3, 1, 2}}, {lane = "moonshot"}, PLAZA .. " 1")
+gets({can = {PLAZA, LIBRARY}, tiles = {1, 2, 3, 4}}, {lane = "moonshot", neighbors = {
+    [1] = {[0] = {water = true}, [1] = {impassable = true}},
+    [2] = {[0] = {}, [1] = {}, [2] = {}}, -- 3 open owned land tiles (score 3)
+    [3] = {[0] = {district = "DISTRICT_CAMPUS"}}, -- 1 specialty district (score 4)
+    [4] = {[0] = {district = "DISTRICT_SEOWON"}, [1] = {district = "DISTRICT_THEATER"}}, -- 2 specialty districts (score 8)
+}}, PLAZA .. " 4")
+-- Foreign districts do not count toward adjacency benefit.
+gets({can = {PLAZA, LIBRARY}, tiles = {1, 2}}, {lane = "moonshot", neighbors = {
+    [1] = {[0] = {owner = 2, district = "DISTRICT_CAMPUS"}, [1] = {owner = 2, district = "DISTRICT_THEATER"}},
+    [2] = {[0] = {district = "DISTRICT_LAVRA"}},
+}}, PLAZA .. " 2")
+-- Capital (BUILDING_PALACE) beats a slightly stronger non-capital; a far stronger city still wins.
+race({{can = {PLAZA, LIBRARY}, built = {"BUILDING_PALACE"}, tiles = {1}, pace = 20},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 24}}, {lane = "moonshot"}, {PLAZA .. " 1", LIBRARY})
+race({{can = {PLAZA, LIBRARY}, built = {"BUILDING_PALACE"}, tiles = {1}, pace = 10},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 20}}, {lane = "moonshot"}, {LIBRARY, PLAZA .. " 2"})
+-- When the strongest city has no tile left, fall back to the next eligible city.
+race({{can = {PLAZA, LIBRARY}, tiles = {}, pace = 30}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 15}},
+    {lane = "moonshot"}, {LIBRARY, PLAZA .. " 2"})
+
+-- 1-per-empire exclusivity: never place a second Government Plaza anywhere.
+race({{now = PLAZA, can = {LIBRARY}, pace = 10}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}},
+    {lane = "moonshot"}, {nil, LIBRARY})
+race({{has = {PLAZA}, can = {LIBRARY}, pace = 10}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}},
+    {lane = "moonshot"}, {LIBRARY, LIBRARY})
+-- Resume an interrupted placed Plaza on its own tile, never starting a second one elsewhere.
+race({{has = {PLAZA}, open = true, placed = true, can = {PLAZA, LIBRARY}, pace = 10},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}}, {lane = "moonshot"}, {PLAZA, LIBRARY})
+race({{placed = true, now = "UNIT_SETTLER", can = {PLAZA}, pace = 10},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}}, {lane = "moonshot"}, {nil, LIBRARY})
+
+-- Priority guards: opening, GUARD, LASER, Spaceport, Spaceport Flood Barrier, Statue of Liberty, war, canWait.
+gets({can = {PLAZA, LIBRARY}, tiles = {1}}, {count = 3, turn = 44}, LIBRARY)
+gets({can = {PLAZA, LIBRARY}, tiles = {1}}, {support = "GUARD"}, nil)
+gets({can = {PLAZA, GROUND}, tiles = {1}}, {job = "LASER"}, GROUND)
+gets({can = {PLAZA, LIBRARY}, tiles = {1}}, {eligible = false}, nil)
+gets({ever = {PLAZA}, can = {LIBRARY}, tiles = {1}}, nil, LIBRARY)
+gets({now = WALLS, can = {PLAZA}, tiles = {1}}, nil, PLAZA .. " 1")
+gets({now = "BUILDING_ORACLE", can = {PLAZA}, tiles = {1}}, nil, PLAZA .. " 1")
+gets({now = "UNIT_SETTLER", can = {PLAZA}, tiles = {1}}, nil, nil)
+gets({now = "BUILDING_GRANARY", can = {PLAZA}, tiles = {1}}, nil, nil)
+gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {war = 2}, nil)
+gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, nil)
+gets({now = "DISTRICT_ENCAMPMENT", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, nil)
+race({{can = {PORT, PLAZA}, tiles = {1}, pace = 30}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 15}},
+    {job = "PORT"}, {PORT .. " 1", PLAZA .. " 2"})
+gets({has = {PORT, PLAZA}, site = 2, can = {BARRIER, WIDE}}, {job = "RESEARCH", low = coast.low}, BARRIER)
+gets({has = {PLAZA}, can = {LIBERTY, WIDE}, shore = {7}, pace = 12}, {points = 8, knows = KNOWS}, LIBERTY .. " 7")
+
+-- All 6 specialties: Tier 1, Tier 2, Tier 3 lane selection and mutual exclusion.
+local allT1 = {WIDE, TALL, CONQUEST, LIBRARY}
+local allT2 = {FAITH_GOV, CITYSTATES, SPIES, LIBRARY}
+local allT2WithSweden = {BIBLIO, FAITH_GOV, CITYSTATES, SPIES, LIBRARY}
+local allT3 = {ROYAL, MUSEUM, WAR_DEPT, LIBRARY}
+local laneGovPlan = {
+    moonshot = {WIDE, SPIES, SPIES, ROYAL},
+    tourist = {WIDE, SPIES, BIBLIO, MUSEUM},
+    holy = {TALL, FAITH_GOV, FAITH_GOV, MUSEUM},
+    swing = {WIDE, CITYSTATES, CITYSTATES, ROYAL},
+    siege = {CONQUEST, SPIES, SPIES, WAR_DEPT},
+    score = {WIDE, SPIES, BIBLIO, MUSEUM},
+}
+for lane, want in pairs(laneGovPlan) do
+    gets({has = {PLAZA}, can = allT1}, {lane = lane, count = 5}, want[1])
+    gets({has = {PLAZA}, built = {want[1]}, can = allT2}, {lane = lane, count = 5}, want[2])
+    gets({has = {PLAZA}, built = {want[1]}, can = allT2WithSweden}, {lane = lane, count = 5}, want[3])
+    gets({has = {PLAZA}, built = {want[1], want[2]}, can = allT3}, {lane = lane, count = 5}, want[4])
+    -- Once all 3 tiers are built, fall through to normal buildings.
+    gets({has = {PLAZA}, built = {want[1], want[2], want[4]}, can = {WIDE, SPIES, ROYAL, LIBRARY}}, {lane = lane}, LIBRARY)
+end
+-- Wide empires (>= 8 cities) switch Tier 1 to Audience Chamber (`BUILDING_GOV_TALL`), except `siege`.
+for _, lane in ipairs({"moonshot", "tourist", "swing", "score"}) do
+    gets({has = {PLAZA}, can = allT1}, {lane = lane, count = 8}, TALL)
+end
+gets({has = {PLAZA}, can = allT1}, {lane = "siege", count = 8}, CONQUEST)
+gets({has = {PLAZA}, can = allT1}, {lane = "holy", count = 4}, TALL)
+
+-- Tier mutual exclusion and prerequisite ordering: any built Tier N satisfies Tier N,
+-- and missing Tier N never skips ahead to Tier N+1.
+gets({has = {PLAZA}, built = {TALL}, can = {WIDE, SPIES}}, {lane = "moonshot"}, SPIES)
+gets({has = {PLAZA}, built = {WIDE}, can = {CONQUEST, SPIES}}, {lane = "siege"}, SPIES)
+gets({has = {PLAZA}, built = {WIDE, BIBLIO}, can = {SPIES, ROYAL}}, {lane = "moonshot"}, ROYAL)
+gets({has = {PLAZA}, built = {WIDE, FAITH_GOV}, can = {CITYSTATES, ROYAL}}, {lane = "swing"}, ROYAL)
+gets({has = {PLAZA}, built = {}, can = {SPIES, ROYAL, LIBRARY}}, {lane = "moonshot"}, LIBRARY)
+gets({has = {PLAZA}, built = {WIDE}, can = {ROYAL, LIBRARY}}, {lane = "moonshot"}, LIBRARY)
+-- Never re-order or cancel a Plaza building already under construction (even a non-preferred one).
+for _, inProgress in ipairs({WIDE, TALL, CONQUEST, SPIES, ROYAL}) do
+    gets({has = {PLAZA}, now = inProgress, can = {WIDE, SPIES, ROYAL, LIBRARY}}, {lane = "moonshot"}, nil)
+end
+
+-- Base Game (`RULESET_STANDARD`): `DISTRICT_GOVERNMENT` is absent -> graceful no-op, zero Lua errors.
+local savedPlaza = info.Districts[PLAZA]
+info.Districts[PLAZA] = nil
+gets({can = {LIBRARY}, tiles = {1}}, {lane = "moonshot"}, LIBRARY)
+gets({can = {CAMPUS}, tiles = {1, 2}}, {lane = "moonshot"}, CAMPUS .. " 2")
+info.Districts[PLAZA] = savedPlaza
+-- Rise & Fall (`RULESET_EXPANSION_1`): `BUILDING_QUEENS_BIBLIOTHEQUE` is absent -> falls back cleanly to SPIES.
+local savedBiblio = info.Buildings[BIBLIO]
+info.Buildings[BIBLIO] = nil
+gets({has = {PLAZA}, built = {WIDE}, can = {SPIES, LIBRARY}}, {lane = "tourist"}, SPIES)
+gets({has = {PLAZA}, built = {WIDE}, can = {SPIES, LIBRARY}}, {lane = "score"}, SPIES)
+info.Buildings[BIBLIO] = savedBiblio
 
 print("ok: city orders")
