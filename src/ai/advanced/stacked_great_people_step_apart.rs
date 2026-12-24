@@ -33,6 +33,18 @@
 //! tiles. The next export shows the keeper alone, and the stock pass
 //! activates it. Persons the stock pass already ordered are never touched.
 //!
+//! **A person in the way.** A Great Person with nowhere to put a work stands
+//! where it last was, often on a Theater Square another one needs, and two
+//! cannot share a tile: `defer_great_person_plot_conflicts` drops the second
+//! one's move every turn. In rhai5-match-20261219T094320Z a Writer with every
+//! Writing slot full stood on Coba's Theater from t130 to t167, the last turn
+//! read, while up to four Artists waited five tiles away for the three empty
+//! slots of its Art Museum. Over 42 recorded seats the tile a Great Person
+//! walked to was taken on 374 of 1,897 turns, 159 of them by one with no slot
+//! at all. So an unordered person that can fill nothing where it stands steps
+//! off a tile another one is ordered onto, to the nearest free land district
+//! tile of ours within three tiles.
+//!
 //! Off, nothing changes. No victory target is assumed: a placed Great Work
 //! is Culture and Tourism for any seat.
 

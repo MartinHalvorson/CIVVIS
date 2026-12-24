@@ -59,19 +59,66 @@ class Reports(unittest.TestCase):
     def tearDown(self):
         self.holder.cleanup()
 
+    def read(self, runs: int, **choice) -> list[str]:
+        return [path.parent.name for path in ev.recent_games(self.root, runs, **choice)[0]]
+
     def test_a_fragment_is_not_a_game(self):
         game(self.root, "whole", [{"kind": "state"}])
         small = self.root / "tiny" / "events.jsonl"
         small.parent.mkdir()
         small.write_text("{}\n")
-        self.assertEqual([path.parent.name for path in ev.recent_games(self.root, 9)], ["whole"])
+        self.assertEqual(self.read(9), ["whole"])
 
     def test_newest_games_come_first(self):
         old = game(self.root, "old", [{"kind": "x"}])
         new = game(self.root, "new", [{"kind": "x"}])
         os.utime(old, (1000, 1000))
         os.utime(new, (2000, 2000))
-        self.assertEqual([path.parent.name for path in ev.recent_games(self.root, 1)], ["new"])
+        self.assertEqual(self.read(1), ["new"])
+
+    def with_newer_experiments(self) -> None:
+        """One normal game, two experiments after it, one before it."""
+        for age, name in ((1000, "older-solo"), (2000, "normal"), (3000, "solo-a"), (4000, "solo-b")):
+            log = game(self.root, name, [order("order_failed", 1, reason=name.replace("-", "_"))])
+            os.utime(log, (age, age))
+            if "solo" in name:
+                (log.parent / "native-diagnostic.json").write_text('{"label": "a trial"}')
+
+    def test_an_experiment_does_not_push_out_a_normal_game(self):
+        self.with_newer_experiments()
+        self.assertEqual(self.read(1), ["normal"])
+        self.assertEqual(ev.recent_games(self.root, 1)[1], 2, "only the newer ones were passed over")
+        self.assertEqual(self.read(2, experiments=True), ["solo-b", "solo-a"])
+
+    def report(self, *argv: str) -> str:
+        out = io.StringIO()
+        with (mock.patch("sys.argv", ["civ6_events.py", "failures", *argv]),
+              mock.patch.object(ev, "RUN_ROOT", self.root), contextlib.redirect_stdout(out)):
+            self.assertEqual(ev.main(), 0)
+        return out.getvalue()
+
+    def test_the_report_says_what_it_left_out(self):
+        self.with_newer_experiments()
+        said = self.report("--runs", "1")
+        self.assertIn("1 logs read, 1 games; 2 newer experiment logs left out", said)
+        self.assertIn("normal 1", said)
+        self.assertNotIn("solo_b", said)
+
+    def test_a_named_folder_and_the_switch_read_experiments(self):
+        self.with_newer_experiments()
+        for argv in (["--experiments"], ["--root", str(self.root)]):
+            said = self.report(*argv)
+            self.assertIn("4 logs read", said)
+            self.assertNotIn("left out", said)
+
+    def test_the_mark_is_the_one_the_ledger_reads(self):
+        import civ6_ladder
+
+        log = game(self.root, "solo", [{"kind": "state"}])
+        summary = log.parent / "summary.json"
+        self.assertNotIn("diagnostic", civ6_ladder.with_diagnostic({}, summary))
+        (log.parent / ev.EXPERIMENT_MARK).write_text('{"label": "a trial"}')
+        self.assertIn("diagnostic", civ6_ladder.with_diagnostic({}, summary))
 
     def test_kinds_count_games_and_fields(self):
         logs = [game(self.root, "a", [{"kind": "turn", "n": 1}, {"kind": "turn", "m": 2}])]

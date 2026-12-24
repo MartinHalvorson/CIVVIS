@@ -43,6 +43,22 @@ def gathering_storm_database() -> civ6_fidelity.Database:
 class EveryUnitColumnHasAnAnswer(unittest.TestCase):
     """`WMDCapable` sat in an unread column, so no Bomber could carry a device."""
 
+    def test_a_unit_without_a_strategic_resource_spends_none(self):
+        """`Units_XP2` gives the Toa an amount, 5, and `Units` gives it no resource."""
+        projected = civ6_fidelity.project_units(database_with({
+            "Units": [
+                {"UnitType": "UNIT_MAORI_TOA", "PrereqTech": "TECH_CONSTRUCTION"},
+                {"UnitType": "UNIT_SWORDSMAN", "StrategicResource": "RESOURCE_IRON"},
+            ],
+            "Units_XP2": [
+                {"UnitType": "UNIT_MAORI_TOA", "ResourceCost": "5"},
+                {"UnitType": "UNIT_SWORDSMAN", "ResourceCost": "20"},
+            ],
+        }))
+        toa, swordsman = projected["toa"], projected["swordsman"]
+        self.assertEqual((toa["tech"], toa["requires_resource"], toa["resource_cost"]), ("construction", "", 0))
+        self.assertEqual((swordsman["requires_resource"], swordsman["resource_cost"]), ("iron", 20))
+
     def test_a_column_nobody_answered_for_is_reported(self):
         rows = [{"UnitType": "UNIT_X", "BrandNewRule": "1"}, {"Cost": "1"}]
         self.assertEqual(civ6_fidelity.unaccounted_unit_columns(rows), ["BrandNewRule"])
@@ -579,10 +595,6 @@ class ImprovementTerritoryPermission(unittest.TestCase):
         self.assertFalse(ours["farm"]["can_build_outside_territory"])
         self.assertFalse(ours["missile_silo"]["can_build_outside_territory"])
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TheDifficultyLadderIsProjected(unittest.TestCase):
     """The ladder is modifiers, start-unit rows and raid windows, not a table
     of numbers; the projection has to evaluate them the way the DLL does."""
@@ -809,6 +821,45 @@ class TheWaiverFileOnlyShrinks(unittest.TestCase):
                 self.assertGreater(len(entry.get("reason", "")), 40)
 
 
+class PlunderAndSightAreAudited(unittest.TestCase):
+    """Nine improvements paid the wrong plunder and three wonders had the wrong
+    height until 2026-12-24, because neither column was compared."""
+
+    def test_plunder_is_the_yield_and_the_amount(self):
+        for kind, amount, expected in (
+            ("PLUNDER_FAITH", "25", ["faith", 25]), ("NO_PLUNDER", "50", []), ("PLUNDER_NONE", "50", []), (None, None, []),
+        ):
+            with self.subTest(kind=kind):
+                self.assertEqual(civ6_fidelity.plunder({"PlunderType": kind, "PlunderAmount": amount}), expected)
+
+    def test_a_wrong_payout_and_a_wrong_height_are_divergences(self):
+        for table, ours, name, field, wrong in (
+            ("Improvements", civ6_fidelity.ours_improvements(), "moai", "plunder", ["culture", 25]),
+            ("Features", civ6_fidelity.ours_features(), "chocolate_hills", "sight_through", 0),
+        ):
+            with self.subTest(table=table):
+                shipped = {name: {field: ours[name][field]}}
+                self.assertEqual(civ6_fidelity.compare(table, shipped, shipped)["divergences"], [])
+                result = civ6_fidelity.compare(table, {name: {field: wrong}}, shipped)
+                self.assertEqual([row["field"] for row in result["divergences"]], [field])
+
+    def test_an_update_may_spell_its_column_in_another_case(self):
+        import tempfile
+
+        db = civ6_fidelity.Database()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Districts.xml"
+            path.write_text(
+                """<GameInfo><Districts>
+                <Row DistrictType="DISTRICT_AERODROME" AirSlots="4"/>
+                <Update><Where DistrictType="DISTRICT_AERODROME"/><Set><Airslots>2</Airslots></Set></Update>
+                </Districts></GameInfo>""",
+                encoding="utf-8",
+            )
+            db.apply_file(path)
+        self.assertEqual(db.rows("Districts"), [{"DistrictType": "DISTRICT_AERODROME", "AirSlots": "2"}])
+
+
 class RandomEventsAreAudited(unittest.TestCase):
     """Disasters follow `Expansion2_RandomEvents.xml` row by row (#8309)."""
 
@@ -857,3 +908,7 @@ class RandomEventsAreAudited(unittest.TestCase):
             self.assertIn("per_game_moderate", row, key)
             if not key.startswith("drought:"):
                 self.assertIn("naval_units", row, key)
+
+
+if __name__ == "__main__":
+    unittest.main()
