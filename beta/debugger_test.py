@@ -3189,7 +3189,7 @@ def travel_said(bar: Bar):
         " return {words: words.textContent,"
         " inside: at.top >= rail.top - 4 && at.bottom <= rail.bottom + 4 && at.left >= rail.left && at.right <= rail.right,"
         " clear: marker.width === 0 || at.left > marker.right || at.right < marker.left,"
-        " size: parseFloat(style.fontSize), calling: style.animationName,"
+        " size: parseFloat(style.fontSize), calling: getComputedStyle(words, '::before').animationName,"
         " under: document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2 - 4).id}; })()")
 
 
@@ -6472,9 +6472,9 @@ def check_thought_exercises_tracking(bar: Bar, address: str) -> None:
 
 
 def main() -> int:
-    if untouched(*INPUTS):
-        print("not run: this pull request changes nothing the debugger test runs on "
-              f"({', '.join(INPUTS)}). A push to main runs it.")
+    if untouched(*INPUTS, on_a_push_too=True):
+        print("not run: this change touches nothing the debugger test runs on "
+              f"({', '.join(INPUTS)}). One push to main in sixteen runs it whatever it changes.")
         return 0
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-debugger-"))
     profile = fresh_profile("civvis-debugger-profile-")
