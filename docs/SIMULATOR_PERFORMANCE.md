@@ -38,6 +38,21 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: a Builder's jobs are measured from each other once
+
+A Builder's next job is the first of the best run among its twelve best jobs,
+and the search for that run asked the map for the distance between two jobs at
+every step, up to 1,452 times for at most 144 distances. They are laid out
+beforehand now (`best_run`, `ai/advanced/production_first/crews.rs`):
+**-0.83%** of instructions over 100 turns of `civvis site-bench` (-0.58% to
+-1.01% on seven seeds) and nothing beyond the spread on flat maps, where a
+distance is a subtraction. Every game the same.
+
+⚠ Built beside it and dropped: ending the Builder's walk search once every job
+had its price. The search is 1.7% of a browser's samples and the change saved
+0.02%, for a hundred lines. So did skipping the list of an empire's actions
+for a seat with no nuclear device to launch: 0.34% of samples, 0.03% saved.
+
 ## 2026-12-24: the page's largest lists are moved into its document
 
 `json!` copies whatever value it is given. The rows of the players (some

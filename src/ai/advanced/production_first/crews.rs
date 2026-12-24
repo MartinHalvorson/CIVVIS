@@ -209,7 +209,10 @@ impl AdvancedAi {
         let reach = self
             .builder_reach_safety_on()
             .then(|| self.builder_reach(g, pid, here, civilian_safety::REACH_SCAN_RADIUS));
-        let free: Vec<Job> = listed
+        let walk = Self::settle_sooner_walk_flood(g, uid, SEARCH);
+        let moves = g.unit_max_moves(uid).max(1.0);
+        // Each job with the turn it would be done on.
+        let mut open: Vec<(f64, Job)> = listed
             .iter()
             .copied()
             .filter(|job| !taken.contains(&job.at))
@@ -218,16 +221,12 @@ impl AdvancedAi {
                     .as_ref()
                     .is_none_or(|reach| self.builder_job_out_of_reach(g, pid, uid, job.at, reach))
             })
-            .collect();
-        let sites: Vec<Pos> = free.iter().map(|job| job.at).collect();
-        let walks = Self::walk_costs_to(g, uid, SEARCH, &sites);
-        let moves = g.unit_max_moves(uid).max(1.0);
-        // Each job with the turn it would be done on.
-        let mut open: Vec<(f64, Job)> = free
-            .into_iter()
-            .zip(walks)
-            .filter_map(|(job, walk)| {
-                let cost = if job.at == here { 0.0 } else { walk? };
+            .filter_map(|job| {
+                let cost = if job.at == here {
+                    0.0
+                } else {
+                    walk.get(g, job.at)?
+                };
                 Some((1.0 + (cost / moves).ceil(), job))
             })
             .collect();

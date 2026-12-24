@@ -1213,8 +1213,7 @@ impl AdvancedAi {
                 return hexes as u32;
             }
             let moves = g.rules.units[unit.kind].moves.max(1.0);
-            let cost = AdvancedAi::walk_costs_to(g, uid, radius, &[site]).pop();
-            match cost.flatten() {
+            match AdvancedAi::settle_sooner_walk_flood(g, uid, radius).get(g, site) {
                 Some(cost) => (cost / moves).ceil().max(1.0) as u32,
                 None => hexes.max(1) as u32,
             }
