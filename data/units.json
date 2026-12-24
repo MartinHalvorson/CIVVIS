@@ -1010,7 +1010,7 @@
     "unique_to": "Ottomans", "replaces": "musketman", "promotion_class": "melee",
     "zone_of_control": true, "upgrade_to": "line_infantry",
     "obsolete_tech": "advanced_ballistics",
-    "effects": {"free_promotion": 1, "costs_a_citizen_of_founded_cities": 1}
+    "effects": {"free_promotion": 1, "needs_two_citizens": 1}
   },
   "immortal": {
     "class": "military", "cost": 100, "maintenance": 2, "moves": 2, "strength": 35,

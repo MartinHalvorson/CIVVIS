@@ -589,7 +589,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
-    // 2026-12-24: a Janissary costs its city a Citizen, a Barbary Corsair raids
+    // 2026-12-24: notes only. Georgia, Hungary, Spain, the Ottomans and the
+    // Māori say what `game/leader_remainders.rs` gives them.
+    // 2026-12-24: a city of one trains no Janissary, a Barbary Corsair raids
     // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
     // plunder and a Polder slows whoever enters it.
     // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
@@ -599,7 +601,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Faces of Peace give, and Catherine's Spy place is hers alone.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:75dbbbf33fdd1b65"
+        "fnv1a64:112bb968c4498c43"
     );
 }
 

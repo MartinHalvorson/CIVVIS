@@ -481,6 +481,7 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        self.pay_leader_for_a_kill(attacker.owner, strength);
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:

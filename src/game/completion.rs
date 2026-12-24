@@ -436,6 +436,7 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 self.pay_for_a_trained_unit(pid, cid, item);
                 if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
@@ -471,9 +472,10 @@ impl Game {
                     self.units.get_mut(&placed).unwrap().charges +=
                         self.governor_effect(pid, cid, crate::name!("builder_charges")) as i32;
                 }
-                if self.unit_takes_a_citizen(pid, cid, *unit) {
+                if unit == "settler" && self.settler_consumes_population(pid, cid) {
                     self.cities.get_mut(&cid).unwrap().pop -= 1;
                 }
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 bump(&mut self.players[pid], &format!("trained:{unit}"));
                 if matches!(
                     self.rules.units[unit].class.as_str(),

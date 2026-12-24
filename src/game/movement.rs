@@ -2045,8 +2045,8 @@ impl Game {
         let names = movement_names();
         let tables = movement_tables(&self.rules);
         // Cartography is the stock gate for every naval and embarked unit.
-        // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
-        // Ocean from the opening turn.
+        // Knarr substitutes Shipbuilding for Norway, for ships and embarked
+        // units alike; Mana lets Māori cross Ocean from the opening turn.
         let crosses_without_research =
             unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
         let is_builder = unit.kind == names.builder;
@@ -2073,8 +2073,7 @@ impl Game {
                     self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
                 }
             }
-            || (sea
-                && self.player_has_knarr(unit.owner, tables)
+            || (self.player_has_knarr(unit.owner, tables)
                 && match (bits, tables.shipbuilding_bit) {
                     (Some((tb, _)), (mask, true)) => (tb & mask) != 0,
                     _ => owner_player.techs.contains(&names.shipbuilding),

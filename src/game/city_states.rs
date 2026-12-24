@@ -934,6 +934,7 @@ impl Game {
             unit.moves_left = 0.0;
             unit.acted = true;
         }
+        self.raven_king_envoys(pid, minor);
         let near_enemy = self.cities.with_ids_for_owner(minor, |cids| {
             cids.iter().any(|&city_id| {
                 let city = &self.cities[&city_id];

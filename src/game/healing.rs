@@ -72,19 +72,6 @@ impl Game {
         }
     }
 
-    /// A Pa heals the Maori unit in it that moved or attacked.
-    pub(super) fn heals_acted_units(&self, owner: usize, tile: &Tile) -> bool {
-        !tile.pillaged
-            && tile.improvement.is_some_and(|improvement| {
-                self.rules
-                    .improvements
-                    .get_interned(improvement)
-                    .and_then(|spec| spec.effects.get("maori_heal_after_action"))
-                    .is_some_and(|heals| *heals > 0.0)
-            })
-            && self.owns_civ_unique(owner, "Maori")
-    }
-
     /// Whether `land`'s territory is friendly to `owner`: its own, an ally's,
     /// or that of a city-state it is Suzerain of.
     fn heals_as_at_home(&self, owner: usize, land: usize) -> bool {

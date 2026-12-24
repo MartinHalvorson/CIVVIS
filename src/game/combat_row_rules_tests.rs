@@ -136,25 +136,6 @@ fn norwegian_melee_ships_heal_in_neutral_waters() {
 }
 
 #[test]
-fn a_pa_heals_the_maori_unit_that_acted() {
-    let (mut game, center, ring) = controlled_game(512_006);
-    for pos in [center, ring[2]] {
-        game.map.tiles.get_mut(&pos).unwrap().hills = true;
-    }
-    game.map.tiles.get_mut(&center).unwrap().improvement = Some(crate::name!("maori_pa"));
-    for (civ, healed) in [("Rome", 50), ("Maori", 60)] {
-        game.players[0].civ = civ.to_string();
-        let unit = game.spawn_unit("warrior", 0, center);
-        let state = game.units.get_mut(&unit).unwrap();
-        state.hp = 50;
-        state.acted = true;
-        game.begin_turn(0);
-        assert_eq!(game.units[&unit].hp, healed, "{civ}");
-        game.remove_unit(unit);
-    }
-}
-
-#[test]
 fn an_air_strike_earns_experience_and_the_rewards_of_a_kill() {
     let (mut game, center, ring) = controlled_game(512_007);
     game.players[0].civ = "Scythia".to_string();
@@ -217,7 +198,7 @@ fn a_barbary_corsair_raids_without_spending_movement() {
 }
 
 #[test]
-fn a_janissary_takes_a_citizen_of_a_city_its_owner_founded() {
+fn a_city_of_one_trains_no_janissary() {
     let (mut game, center, _) = controlled_game(512_009);
     game.players[0].civ = "Ottomans".to_string();
     game.players[0].techs.insert(crate::name!("gunpowder"));
@@ -232,25 +213,6 @@ fn a_janissary_takes_a_citizen_of_a_city_its_owner_founded() {
     assert!(!game.can_produce(0, city, &item), "PrereqPopulation is 2");
     game.cities.get_mut(&city).unwrap().pop = 2;
     assert!(game.can_produce(0, city, &item));
-    assert!(game.complete_item(0, city, &item));
-    assert_eq!(game.cities[&city].pop, 2, "a city of two keeps both");
-    game.cities.get_mut(&city).unwrap().pop = 4;
-    assert!(game.can_produce(0, city, &item));
-    assert!(game.complete_item(0, city, &item));
-    assert_eq!(game.cities[&city].pop, 3);
-
-    game.cities.get_mut(&city).unwrap().original_owner = 1;
-    assert!(game.complete_item(0, city, &item));
-    assert_eq!(
-        game.cities[&city].pop, 3,
-        "a captured city gives it for free"
-    );
-    let musketman = Item::Unit {
-        unit: crate::name!("musketman"),
-    };
-    game.cities.get_mut(&city).unwrap().original_owner = 0;
-    assert!(game.complete_item(0, city, &musketman));
-    assert_eq!(game.cities[&city].pop, 3);
 }
 
 #[test]

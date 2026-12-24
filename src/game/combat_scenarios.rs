@@ -4540,11 +4540,14 @@ fn norway_and_maori_use_their_stock_early_ocean_rules() {
     );
     g.remove_unit(longship);
 
+    // `TRAIT_EARLY_OCEAN_NAVIGATION` is over every unit of the player's. Two
+    // logged games as each Harald had embarked units on Ocean, Warriors,
+    // Settlers and Traders among them, with Shipbuilding and no Cartography.
     let warrior = g.spawn_unit("warrior", 0, land);
     g.relocate(warrior, coast);
     assert!(
-        !g.can_move(warrior, ocean),
-        "Knarr's early Ocean access is restricted to naval units"
+        g.can_move(warrior, ocean),
+        "Knarr takes embarked units across too"
     );
     g.remove_unit(warrior);
 

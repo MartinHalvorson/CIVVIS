@@ -324,10 +324,8 @@ impl Game {
                                     .get_name(crate::name!("heal_after_action"))
                                     .unwrap_or(0.0)
                                     > 0.0
-                                // `TRAIT_MAORI_PA`.
-                                || pos_tile.is_some_and(|tile| {
-                                    self.heals_acted_units(pid, tile)
-                                })) {
+                                || self.rests_on_a_pa(u, pos_tile))
+                        {
                             self.unit_heal_rate(uid)
                         } else {
                             0
