@@ -1,0 +1,43 @@
+103 boards, 80 with different orders, 0 failed, 0 not repeatable
+t12-20261222T123730Z 106 
+  A only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_WATER_MILL", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_STONEHENGE", "x": 22, "y": 27}']
+t12-20261222T123730Z 107 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GRANARY", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 31}']
+t12-20261222T123730Z 108 
+  A only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_WATER_MILL", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_STONEHENGE", "x": 22, "y": 27}']
+t12-20261222T123730Z 109 
+  A only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_WATER_MILL", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_STONEHENGE", "x": 22, "y": 27}']
+t12-20261222T123730Z 110 
+  A only ['{"kind": "produce", "subject": 393221, "verb": "DISTRICT_AQUEDUCT", "x": 22, "y": 32}'] 
+  B only ['{"kind": "produce", "subject": 393221, "verb": "DISTRICT_DAM", "x": 21, "y": 33}']
+t12-20261222T123730Z 111 
+  A only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_WATER_MILL", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 131073, "verb": "BUILDING_STONEHENGE", "x": 22, "y": 27}']
+t12-20261222T123730Z 112 
+  A only ['{"kind": "produce", "subject": 327684, "verb": "BUILDING_FACTORY", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 327684, "verb": "BUILDING_STONEHENGE", "x": 13, "y": 35}']
+t12-20261222T123730Z 113 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_ARENA", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 32}']
+t12-20261222T123730Z 114 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_ARENA", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 32}']
+t12-20261222T123730Z 115 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_WORKSHOP", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 32}']
+t12-20261222T123730Z 116 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_ARENA", "x": null, "y": null}', '{"kind": "produce", "subject": 458758, "verb": "PROJECT_ENHANCE_DISTRICT_CAMPUS", "x": null, "y": null}', '{"kind": "produce", "subject": 589832, "verb": "BUILDING_MONUMENT", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 32}', '{"kind": "produce", "subject": 458758, "verb": "DISTRICT_ENTERTAINMENT_COMPLEX", "x": 18, "y": 38}', '{"kind": "produce", "subject": 589832, "verb": "BUILDING_GRANARY", "x": null, "y": null}']
+t12-20261222T123730Z 117 
+  A only ['{"kind": "produce", "subject": 327684, "verb": "DISTRICT_AQUEDUCT", "x": 16, "y": 35}'] 
+  B only ['{"kind": "produce", "subject": 327684, "verb": "BUILDING_STONEHENGE", "x": 13, "y": 35}']
+t12-20261222T123730Z 119 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_ARENA", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 32}']
+t12-20261222T123730Z 120 
+  A only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_ARENA", "x": null, "y": null}'] 
+  B only ['{"kind": "produce", "subject": 196610, "verb": "BUILDING_GREAT_BATH", "x": 14, "y": 32}']
