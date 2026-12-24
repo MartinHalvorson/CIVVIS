@@ -98,7 +98,8 @@
 //!
 //! Those shares are the fieldless screen of August and September 2026. Since
 //! the ledger batches draw a lane for each measured seat (`--target-mix`,
-//! `player::TRAINING_TARGETS`, one seat in seven per lane) the standard screen
+//! `player::TRAINING_TARGETS`, one seat in seven per lane until 2026-12-24 and
+//! one in eight since ProdMaxxer's plan joined them) the standard screen
 //! itself ends about a quarter of its games diplomatically: 24-26% Diplomatic,
 //! 23-27% Culture, 4-8% Religious and 38-43% Science in the seven batches of
 //! 2026-11-23 to 12-01 (`endings.by_kind` in each `docs/gene_screens` batch
@@ -119,7 +120,7 @@
 //! says `foldover` or `prior`) still analyse: their rows are seats with a
 //! genome and an outcome like any other, and the estimator here never needed
 //! the pairing. Only the sampling changed.
-use civvis::ai::player::ViewYields;
+use civvis::ai::player::{SeatPlan, ViewYields};
 use civvis::ai::{run_game_observed, AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
 use civvis::host_tactics::{
@@ -3264,7 +3265,7 @@ fn seat_from_bits(genes: &[Gene], genome: &[bool], live_order: bool) -> Advanced
 }
 
 struct Profile {
-    target_mix: Vec<Option<VictoryTarget>>,
+    target_mix: Vec<SeatPlan>,
     players: usize,
     width: i32,
     height: i32,
@@ -3841,9 +3842,7 @@ fn play_game_with_target(
                         if profile.seat_pace {
                             ai.set_seat_city_pace();
                         }
-                        if let Some(target) = request(index) {
-                            ai.retarget(target);
-                        }
+                        request(index).give(&mut ai);
                         ai
                     }
                 }
@@ -4191,9 +4190,7 @@ fn play_game_with_target(
             row.claim_crossings = claims.map();
             row.unit_turns = Some(claims.unit_turns);
             row.unordered_unit_turns = Some(claims.unordered_unit_turns);
-            row.player_target = request(index)
-                .map_or("civvis", VictoryTarget::as_str)
-                .to_string();
+            row.player_target = request(index).as_str().to_string();
             row.difficulty = difficulty.clone();
             row.techs_150 = Some(
                 techs_at_pace
@@ -7443,7 +7440,8 @@ fn ending_census(rows: &[Row]) -> serde_json::Value {
 
 /// ⭐ WHO WINS, BY THE LANE A SEAT WAS DEALT (2026-12-11). Each measured seat
 /// draws its target from `--target-mix` (`player::target_for`), and
-/// `civvis` is the unassigned seat that picks its own. Over 125,000 seats of
+/// `civvis` is the unassigned seat that picks its own, and `production` the
+/// one that plays ProdMaxxer's plan. Over 125,000 seats of
 /// the 12-08..12-11 batches the Diplomatic lane won 33.4% and the Culture
 /// lane 14.2%, against 16.7% by symmetry. The Domination lane won 10.9%, all
 /// by Science. That is what this records, per report, so the Tournaments
@@ -9033,7 +9031,7 @@ fn usage() -> ! {
          [--target-games N] [--out PATH] [--append] [--quiet] [--p-on 0.25] [--p-default-on 0.75]\n       \
          a standard self-play screen draws five costly, losing default-off genes at 0.05 (see docs/GENE_SCREEN.md); \
          pass --p-on 0.25 for the uniform default-off rate\n       \
-         [--target-mix civvis,science,culture,religion,diplomatic,domination,score] (independent per seat; repetitions weight a target)\n       \
+         [--target-mix civvis,science,culture,religion,diplomatic,domination,score,production] (independent per seat; repetitions weight a target)\n       \
          (6 majors, 74x46 continents, 9 city-states, online/250, all six lanes, every seat its own \
          random genome, shuffled civs — the one shape the ledger accepts)\n       \
          probe only, NOT a ledger source: [--turn-structure simultaneous [--planners N]] (every seat plans against the board at the top of the turn, the seats in parallel across N threads, default one per major; a different, faster game) [--contested] [--contested-field lane,lane] \
@@ -10869,7 +10867,7 @@ mod tests {
         let target = replay::Target::parse(
             "0:diplomacy",
             row.seed,
-            &[None],
+            &[SeatPlan::Open],
             civvis::game::VictoryConditions::default(),
             |seat| seat == 0,
         )

@@ -412,6 +412,49 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     }
 }
 
+/// ProdMaxxer's plan needs no gene, opens on no race where a seat without the
+/// plan does, and names the first victory the lobby allows when it closes.
+#[test]
+fn the_plan_opens_on_no_race_and_names_its_victory_late() {
+    let lobby = || {
+        let mut game = Game::new_full(4, 40, 26, 11, 250, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game
+    };
+    let mut free = AdvancedAi::new();
+    free.enable_adaptive_early_victory();
+    let mut planned = free.clone();
+    planned.play_industry_first();
+    assert!(!planned.production_first, "a plan, not the gene");
+    free.choose_early_victory(&lobby(), 0);
+    planned.choose_early_victory(&lobby(), 0);
+    assert!(free.victory_target.is_some(), "fixture: the lobby is raced");
+    assert_eq!(planned.victory_target, None);
+
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 7, 1);
+    planned.production_first_citizens(&mut game, 0);
+    assert_eq!(game.players[0].city_directives.len(), ranked.len());
+    planned.production_first_names_its_victory(&game);
+    assert_eq!(planned.victory_target, None, "open");
+    game.turn = 120;
+    for (closed, victory) in [
+        ("none", VictoryTarget::Science),
+        ("science", VictoryTarget::Culture),
+        ("culture", VictoryTarget::Diplomacy),
+        ("diplomatic", VictoryTarget::Score),
+    ] {
+        match closed {
+            "science" => game.victory_conditions.science = false,
+            "culture" => game.victory_conditions.culture = false,
+            "diplomatic" => game.victory_conditions.diplomatic = false,
+            _ => {}
+        }
+        let mut late = planned.clone();
+        late.production_first_names_its_victory(&game);
+        assert_eq!(late.victory_target, Some(victory), "without {closed}");
+    }
+}
+
 /// A seat assigned Diplomacy plays as if the rule were off; one that chose
 /// Diplomacy for itself, or was assigned another lane, keeps the opening.
 #[test]

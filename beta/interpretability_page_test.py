@@ -599,7 +599,7 @@ class ThePlans(unittest.TestCase):
         self.assertEqual(said.getvalue(), "")
         self.assertNotIn("about", plans)
         everyone = plans["targets"]["all"]
-        self.assertEqual(everyone["seats"], sum(plans["targets"][name]["seats"] for name in interpretability_page.TARGETS))
+        self.assertEqual(everyone["seats"], sum(counted["seats"] for name, counted in plans["targets"].items() if name != "all"))
         self.assertEqual(everyone["wins"], plans["games"])
         # Apart for each set of victories the batch was dealt, or as one.
         sets = plans.get("sets") or {"every set": {"games": plans["games"], "targets": plans["targets"]}}
@@ -626,7 +626,7 @@ class ThePlans(unittest.TestCase):
             for part, playing in enumerate(through["playing"]):
                 self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.5)
         # Its report tells the same seats apart by the victories allowed.
-        for name in interpretability_page.TARGETS:
+        for name in [name for name in interpretability_page.TARGETS if name in plans["targets"]]:
             for key in ("seats", "wins"):
                 self.assertEqual(sum(held["targets"][name][key] for held in plans["rules"].values()), plans["targets"][name][key], (name, key))
         self.assertNotIn("targets", plans["before"])
@@ -696,9 +696,10 @@ class ThePlans(unittest.TestCase):
             for batch_, report in (("20261222T000000Z-aaaa", dealt), ("20261211T000000Z-bbbb", whole), ("20260824T000000Z-cccc", {"profile": {}})):
                 (root / interpretability_page.REPORTS / f"2026-12-23-standard-6-total-seats-{batch_}.json").write_text(json.dumps(report), encoding="utf-8")
             sets = interpretability_page.allowed(root, "20261222T000000Z-aaaa", targets)
+            each = len(interpretability_page.TARGETS)
             self.assertEqual({name: held["ends"] for name, held in sets.items()}, {
-                "none": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "diplomatic": 7},
-                "diplomatic": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "science": 7}})
+                "none": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "diplomatic": each},
+                "diplomatic": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "science": each}})
             self.assertEqual(sets["diplomatic"]["targets"]["score"], {"seats": 3, "wins": 1, "won_by": {"science": 1}})
             # Every victory on: the snapshot's own seats are that one set's.
             one = interpretability_page.allowed(root, "20261211T000000Z-bbbb", targets)
