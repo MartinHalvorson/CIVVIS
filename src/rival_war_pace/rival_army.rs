@@ -14,10 +14,10 @@
 //! [`live_army`] raises its oldest soldiers with Gold over [`RESERVE`], buys
 //! land soldiers with it, then turns the builds of its cities into soldiers,
 //! city by city, until it is there. A chair at the live army is left alone.
-use civvis::game::{Action, Game, Item};
-use civvis::name::Name;
+use crate::game::{Action, Game, Item};
+use crate::name::Name;
 
-use super::rival_war_pace::roll;
+use super::roll;
 
 /// Gold a chair keeps: the live treasury stands near 50.
 const RESERVE: f64 = 60.0;
@@ -162,7 +162,7 @@ mod tests {
         // A city with a soldier in it has no room for a bought one.
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
         for unit in g.player_unit_ids(1) {
-            let _ = civvis::hex::neighbors(home)
+            let _ = crate::hex::neighbors(home)
                 .into_iter()
                 .find(|&to| g.apply(1, &Action::Move { unit, to }).is_ok());
         }

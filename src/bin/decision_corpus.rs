@@ -1,30 +1,31 @@
-//! Deity city-site counterfactual corpus collector and unseen paired A/B evaluator.
+//! Deity counterfactual corpus collector and unseen paired A/B evaluator for
+//! fog-honest decision rankers (`city-site` and `war-go-no-go`).
 //!
-//! Two subcommands support the fog-honest city-site decision ranker pipeline
-//! (`src/ai/decision_ranker.rs`, `tools/train_decision_ranker.py`):
+//! Uses the shared `civvis::rival_war_pace` (`PacedSeat` + `rival_army`) and
+//! `civvis::host_tactics` (`HostTacticsSeat`, `RHAI_RATES`, `FIRAXIS_RATES`)
+//! library harness so counterfactual rollouts experience the exact same Deity
+//! early-war escalation and turn 60–100 RHAI survival cliff as `gene_screen`.
+//!
+//! Two subcommands support the pipeline (`src/ai/decision_ranker.rs`,
+//! `tools/train_decision_ranker.py`):
 //!
 //! 1. `collect`: plays deterministic Deity trajectories (`rhai-5-live`,
 //!    `deity-no-diplo-religion`, or `deity-duel-domination`) under the exact
-//!    fog-honest observed-player contract. Whenever seat 0 has a Settler ready
-//!    to pick a site, extracts the 26 fog-honest features for up to `M` diverse
-//!    legal candidate plots on `Game::player_decision_view(0)`, clones the
-//!    world and AI fleet, pins that Settler to each candidate plot in turn, and
-//!    simulates forward `H` turns to measure each site's matched causal payoff.
-//!    Writes one JSONL record per decision, sorted deterministically by
-//!    `(seed, turn, settler_uid)`.
-//! 2. `eval`: loads a schema-validated `CitySiteRanker` JSON artifact and plays
-//!    exact paired Deity maps on unseen seeds (Control = stock deployment
-//!    genome; Treatment = identical deployment genome + loaded ranker),
-//!    reporting wins, survival at t80/t100, cities lost, turn-100 production,
-//!    score ratio, cities founded/taken, override counts, and paired statistics.
-//!
-//! Usage:
-//!   cargo run --release --features developer-tools --bin decision_corpus -- collect \
-//!       --profile deity-duel-domination --games 60 --start-seed 95000000 \
-//!       --horizon 50 --jobs 4 --out /tmp/duel-corpus.jsonl
-//!   cargo run --release --features developer-tools --bin decision_corpus -- eval \
-//!       --profile deity-duel-domination --ranker /tmp/ranker.json \
-//!       --games 48 --start-seed 96000000 --jobs 4 --json /tmp/eval-duel.json
+//!    fog-honest observed-player contract (`Game::player_decision_view(0)`):
+//!    - `--domain city-site` (default): clones at Settler siting decisions,
+//!      pins that Settler to up to `M` diverse candidate plots, and rolls
+//!      forward `H` turns to measure each site's matched causal payoff.
+//!    - `--domain war-go-no-go`: clones at eligible war-readiness / declaration
+//!      checkpoints, intervenes for one turn (`StayAtPeace` vs `Declare(rival)`
+//!      for each legal major target), and rolls forward `H` turns (default 40)
+//!      to measure matched causal war payoff.
+//! 2. `eval`: loads optional schema-validated `CitySiteRanker` (`--city-ranker`
+//!    / `--ranker`) and/or `WarDecisionRanker` (`--war-ranker`) JSON artifacts
+//!    and plays exact paired Deity maps on unseen seeds (Control = stock
+//!    deployment genome; Treatment = identical deployment genome + loaded
+//!    ranker(s)), reporting wins, survival at t80/t100, cities lost, turn-100
+//!    production, score ratio, cities founded/taken, rival/own war counts,
+//!    ranker decision/override rates, and paired statistics.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -34,12 +35,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use civvis::ai::decision_ranker::{
-    extract_city_site_features, CitySiteFeatures, CitySiteRanker, FEATURE_COUNT, FEATURE_NAMES,
+    extract_city_site_features, extract_war_peace_features, extract_war_target_features,
+    CitySiteFeatures, CitySiteRanker, WarDecisionOverride, WarDecisionRanker, FEATURE_COUNT,
+    FEATURE_NAMES, WAR_FEATURE_COUNT, WAR_FEATURE_NAMES,
 };
 use civvis::ai::player::{parse_targets, target_for};
 use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
 use civvis::host_tactics::{HostTactics, HostTacticsSeat, FIRAXIS_RATES, RHAI_RATES};
+use civvis::rival_war_pace::{Pace, PacedSeat};
 use civvis::setup::{GameSpeed, MapScript};
 use civvis::Pos;
 use serde::{Deserialize, Serialize};
@@ -81,11 +85,48 @@ impl DeityProfile {
         }
     }
 
-    fn default_horizon(self) -> u32 {
+    fn default_horizon(self, domain: DecisionDomain) -> u32 {
+        match domain {
+            DecisionDomain::WarGoNoGo => 40,
+            DecisionDomain::CitySite => match self {
+                Self::Rhai5Live => 40,
+                Self::DeityNoDiploReligion => 45,
+                Self::DeityDuelDomination => 50,
+            },
+        }
+    }
+
+    /// Calibrated `--rival-war-pace` percentage matching `tools/deity_gene_screen.py`.
+    fn default_war_pace_pct(self) -> u32 {
         match self {
-            Self::Rhai5Live => 40,
-            Self::DeityNoDiploReligion => 45,
-            Self::DeityDuelDomination => 50,
+            Self::Rhai5Live => 525,
+            Self::DeityNoDiploReligion => 100,
+            Self::DeityDuelDomination => 1500,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DecisionDomain {
+    CitySite,
+    WarGoNoGo,
+}
+
+impl DecisionDomain {
+    fn parse(raw: &str) -> Result<Self, String> {
+        match raw {
+            "city-site" => Ok(Self::CitySite),
+            "war-go-no-go" => Ok(Self::WarGoNoGo),
+            other => Err(format!(
+                "unknown --domain {other:?}; use city-site|war-go-no-go"
+            )),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::CitySite => "city-site",
+            Self::WarGoNoGo => "war-go-no-go",
         }
     }
 }
@@ -124,6 +165,38 @@ struct DecisionRecord {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct WarCandidateOutcome {
+    action: String,
+    target_pid: Option<usize>,
+    role: String,
+    heuristic_score: f64,
+    features: Vec<f64>,
+    survived: bool,
+    won: bool,
+    cities_captured_delta: i32,
+    cities_lost_delta: i32,
+    score_ratio: f64,
+    prod_pt: f64,
+    sci_pt: f64,
+    cities_owned: usize,
+    end_turn: u32,
+    payoff: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WarDecisionRecord {
+    schema: String,
+    profile: String,
+    seed: u64,
+    turn: u32,
+    own_cities: usize,
+    scripted_target: Option<usize>,
+    horizon: u32,
+    feature_names: Vec<String>,
+    candidates: Vec<WarCandidateOutcome>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct SeatEvalOutcome {
     won: bool,
     alive_end: bool,
@@ -135,10 +208,14 @@ struct SeatEvalOutcome {
     cities_founded: usize,
     cities_owned_end: usize,
     cities_taken: u32,
+    rival_wars_declared: u32,
+    own_wars_opened: u32,
     end_turn: u32,
     victory_type: String,
     ranker_decisions: u64,
     ranker_overrides: u64,
+    war_ranker_decisions: u64,
+    war_ranker_overrides: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -151,7 +228,9 @@ struct PairEvalRow {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct EvalSummary {
     profile: String,
-    ranker_path: String,
+    war_pace_pct: u32,
+    city_ranker_path: Option<String>,
+    war_ranker_path: Option<String>,
     games: usize,
     start_seed: u64,
     turns: u32,
@@ -178,8 +257,14 @@ struct EvalSummary {
     treatment_cities_founded: f64,
     control_cities_taken: f64,
     treatment_cities_taken: f64,
+    control_rival_wars_declared: f64,
+    treatment_rival_wars_declared: f64,
+    control_own_wars_opened: f64,
+    treatment_own_wars_opened: f64,
     total_ranker_decisions: u64,
     total_ranker_overrides: u64,
+    total_war_ranker_decisions: u64,
+    total_war_ranker_overrides: u64,
     changed_games: usize,
     elapsed_sec: f64,
     rows: Vec<PairEvalRow>,
@@ -237,13 +322,19 @@ fn configure_faithful_rival(ai: &mut AdvancedAi, seed: u64, offset: usize, pace:
     }
 }
 
+type EvalSeat = HostTacticsSeat<PacedSeat>;
+
+#[allow(clippy::too_many_arguments)]
 fn build_deity_world(
     profile: DeityProfile,
     seed: u64,
     turns_override: Option<u32>,
-    ranker: Option<Arc<CitySiteRanker>>,
-) -> (Game, Vec<HostTacticsSeat<AdvancedAi>>) {
+    war_pace_override: Option<u32>,
+    city_ranker: Option<Arc<CitySiteRanker>>,
+    war_ranker: Option<Arc<WarDecisionRanker>>,
+) -> (Game, Vec<EvalSeat>) {
     let turns = turns_override.unwrap_or_else(|| profile.default_turns());
+    let war_pace_pct = war_pace_override.unwrap_or_else(|| profile.default_war_pace_pct());
     let (players, width, height, city_states, map_script, victories, ai_yield_rung, live_yields) =
         match profile {
             DeityProfile::Rhai5Live => (
@@ -319,7 +410,6 @@ fn build_deity_world(
     world.native_competitions = false;
     world.congress_host_joiners = BTreeSet::from([0]);
 
-    // Attach RHAI v5 modifier bundles for rhai-5-live and deity-duel-domination.
     let uses_rhai_mod = matches!(
         profile,
         DeityProfile::Rhai5Live | DeityProfile::DeityDuelDomination
@@ -353,7 +443,10 @@ fn build_deity_world(
     let mut seats = Vec::with_capacity(world.players.len());
     for pid in 0..world.players.len() {
         if world.players[pid].is_minor || world.players[pid].is_barbarian {
-            seats.push(HostTacticsSeat::new(AdvancedAi::new(), None));
+            seats.push(HostTacticsSeat::new(
+                PacedSeat::new(AdvancedAi::new(), None),
+                None,
+            ));
             continue;
         }
         if pid == 0 {
@@ -362,13 +455,16 @@ fn build_deity_world(
             if let Some(target) = target_for(seed, 0, &seat0_targets) {
                 ai.retarget(target);
             }
-            if let Some(ref r) = ranker {
+            if let Some(ref r) = city_ranker {
                 ai.set_city_site_ranker(Some(Arc::clone(r)));
             }
-            seats.push(HostTacticsSeat::new(ai, None));
+            if let Some(ref r) = war_ranker {
+                ai.set_war_decision_ranker(Some(Arc::clone(r)));
+            }
+            seats.push(HostTacticsSeat::new(PacedSeat::new(ai, None), None));
         } else {
             let offset = pid - 1;
-            let mut ai = if profile == DeityProfile::Rhai5Live {
+            let ai = if profile == DeityProfile::Rhai5Live {
                 build_rhai_live_chair(seed, offset)
             } else {
                 let mut rival = AdvancedAi::new();
@@ -379,7 +475,6 @@ fn build_deity_world(
                 );
                 configure_faithful_rival(&mut rival, seed, offset, pace);
                 if profile == DeityProfile::DeityNoDiploReligion {
-                    // Match deity-no-diplo-religion rival lane weights (85% science, 5% culture, 10% own).
                     let bucket = (seed
                         .wrapping_mul(0x517cc1b727220a95)
                         .wrapping_add(offset as u64 * 17))
@@ -395,7 +490,16 @@ fn build_deity_world(
                 }
                 rival
             };
-            let _ = &mut ai;
+            let pace = (war_pace_pct > 0).then(|| Pace {
+                pct: war_pace_pct,
+                walls_pct: None,
+                seed,
+                targets: vec![0],
+                opening: true,
+                own_wars: false,
+                live_army: profile == DeityProfile::Rhai5Live,
+                moods: false,
+            });
             let rates = if profile == DeityProfile::Rhai5Live {
                 RHAI_RATES
             } else {
@@ -407,7 +511,7 @@ fn build_deity_world(
                 gate: true,
                 rates,
             });
-            seats.push(HostTacticsSeat::new(ai, host));
+            seats.push(HostTacticsSeat::new(PacedSeat::new(ai, pace), host));
         }
     }
 
@@ -416,14 +520,14 @@ fn build_deity_world(
     (world, seats)
 }
 
-fn clone_seats(seats: &[HostTacticsSeat<AdvancedAi>]) -> Vec<HostTacticsSeat<AdvancedAi>> {
+fn clone_seats(seats: &[EvalSeat]) -> Vec<EvalSeat> {
     seats
         .iter()
         .map(|seat| HostTacticsSeat::new(seat.inner.clone(), seat.host.clone()))
         .collect()
 }
 
-fn step_one_turn_for_current(game: &mut Game, seats: &mut [HostTacticsSeat<AdvancedAi>]) {
+fn step_one_turn_for_current(game: &mut Game, seats: &mut [EvalSeat]) {
     let pid = game.current;
     seats[pid].take_turn(game, pid);
     if game.winner.is_none() && game.current == pid {
@@ -490,11 +594,38 @@ fn compute_horizon_payoff(
         + 0.10 * if city_survived { 1.0 } else { 0.0 }
 }
 
-/// Select up to `max_candidates` diverse legal sites from the fog-honest ranking:
-/// 1. Scripted expert (#1 heuristic)
-/// 2. Best analytical bounded-horizon payoff distinct from #1
-/// 3. Safest / lowest border-pressure & highest defensibility distinct site
-/// 4. Fastest walk / next best distinct site
+/// Composite win-, survival-, and conquest-aligned horizon utility for one
+/// counterfactual war go/no-go rollout. Higher is strictly better for seat 0.
+#[allow(clippy::too_many_arguments)]
+fn compute_war_horizon_payoff(
+    won: bool,
+    survived: bool,
+    cities_captured_delta: i32,
+    cities_lost_delta: i32,
+    score_ratio: f64,
+    prod_pt: f64,
+    sci_pt: f64,
+    cities_owned: usize,
+    decision_turn: u32,
+    end_turn: u32,
+    horizon: u32,
+) -> f64 {
+    if won {
+        return 2.0;
+    }
+    if !survived {
+        let lived = end_turn.saturating_sub(decision_turn) as f64 / horizon.max(1) as f64;
+        return -1.0 + 0.5 * lived.clamp(0.0, 1.0);
+    }
+    let net_conquest = (cities_captured_delta - cities_lost_delta) as f64;
+    0.35 * score_ratio.clamp(0.0, 2.0)
+        + 0.20 * (prod_pt / 100.0).clamp(0.0, 2.0)
+        + 0.15 * (sci_pt / 100.0).clamp(0.0, 2.0)
+        + 0.15 * (cities_owned as f64 / 8.0).clamp(0.0, 1.5)
+        + 0.15 * ((net_conquest + 2.0) / 4.0).clamp(-0.5, 1.5)
+}
+
+/// Select up to `max_candidates` diverse legal sites from the fog-honest ranking.
 fn select_diverse_candidates(
     ranked: &[(Pos, f64, f64, CitySiteFeatures)],
     max_candidates: usize,
@@ -508,7 +639,6 @@ fn select_diverse_candidates(
     let already =
         |chosen: &[(usize, &'static str)], idx: usize| chosen.iter().any(|(i, _)| *i == idx);
 
-    // 2. Highest bounded analytical horizon payoff (`feature[1]`).
     if chosen.len() < max_candidates {
         if let Some((idx, _)) = ranked
             .iter()
@@ -524,11 +654,8 @@ fn select_diverse_candidates(
         }
     }
 
-    // 3. Most defensible & lowest border provocation.
     if chosen.len() < max_candidates {
         let safety_key = |f: &CitySiteFeatures| -> f64 {
-            // Reward hills (9), river_edges (10), shield (12), loyalty (22);
-            // penalize foreign_border_pressure (19), rival_city_proximity (20), threat (21).
             0.35 * f.values[9] + 0.20 * f.values[10] + 0.30 * f.values[12] + 0.25 * f.values[22]
                 - 0.60 * f.values[19]
                 - 0.50 * f.values[20]
@@ -549,7 +676,6 @@ fn select_diverse_candidates(
         }
     }
 
-    // 4. Shortest walk tempo (or top remaining heuristic runner-up).
     if chosen.len() < max_candidates {
         if let Some((idx, _)) = ranked
             .iter()
@@ -566,7 +692,6 @@ fn select_diverse_candidates(
         }
     }
 
-    // Fill any remaining slots with next highest heuristic candidates.
     for idx in 0..ranked.len() {
         if chosen.len() >= max_candidates {
             break;
@@ -582,6 +707,7 @@ fn collect_game_decisions(
     profile: DeityProfile,
     seed: u64,
     horizon: u32,
+    war_pace_override: Option<u32>,
     max_decisions: usize,
     max_candidates: usize,
 ) -> Vec<DecisionRecord> {
@@ -589,7 +715,8 @@ fn collect_game_decisions(
         DeityProfile::Rhai5Live => 75,
         _ => 95,
     };
-    let (mut world, mut seats) = build_deity_world(profile, seed, None, None);
+    let (mut world, mut seats) =
+        build_deity_world(profile, seed, None, war_pace_override, None, None);
     let mut records = Vec::new();
     let mut sampled_settlers: BTreeSet<u32> = BTreeSet::new();
 
@@ -599,7 +726,6 @@ fn collect_game_decisions(
         && records.len() < max_decisions
     {
         if world.current == 0 && world.players[0].alive {
-            // Check for an unsampled Settler owned by seat 0.
             let candidate_settler = world
                 .player_unit_ids(0)
                 .into_iter()
@@ -615,12 +741,13 @@ fn collect_game_decisions(
                 let own_cities = world.player_city_ids(0).len();
                 let view = world.player_decision_view(0);
                 let radius = if own_cities == 0 { 3 } else { 10 };
-                let raw_ranking = seats[0].inner.settle_ranking(&view, 0, settler_pos, radius);
+                let raw_ranking = seats[0]
+                    .inner
+                    .ai
+                    .settle_ranking(&view, 0, settler_pos, radius);
 
-                // Keep reachable legal candidates from the fog-honest view.
                 let unit_moves = view.rules.units[view.units[&uid].kind].moves.max(1.0);
                 let mut pool: Vec<(Pos, f64, f64, CitySiteFeatures)> = Vec::new();
-                // For capital founding, ensure current tile is always included if legal.
                 if own_cities == 0
                     && view.can_found_city(uid)
                     && !raw_ranking.iter().any(|(p, _)| *p == settler_pos)
@@ -656,6 +783,7 @@ fn collect_game_decisions(
                         let mut sim_seats = clone_seats(&seats);
                         sim_seats[0]
                             .inner
+                            .ai
                             .set_forced_settler_target(Some((uid, pos)));
                         let stop_turn = (decision_turn + horizon).min(sim.max_turns);
                         let mut founded_city_id: Option<u32> = None;
@@ -664,14 +792,12 @@ fn collect_game_decisions(
                         {
                             step_one_turn_for_current(&mut sim, &mut sim_seats);
                             if founded_city_id.is_none() && !sim.units.contains_key(&uid) {
-                                // Check whether a new seat-0 city appeared near `pos`.
                                 founded_city_id = sim
                                     .player_city_ids(0)
                                     .into_iter()
                                     .filter(|cid| !existing_cities_before.contains(cid))
                                     .min_by_key(|cid| sim.wdist(sim.cities[cid].pos, pos));
-                                // Clear pin once settler is consumed.
-                                sim_seats[0].inner.set_forced_settler_target(None);
+                                sim_seats[0].inner.ai.set_forced_settler_target(None);
                             }
                         }
 
@@ -736,13 +862,248 @@ fn collect_game_decisions(
     records
 }
 
+fn collect_war_game_decisions(
+    profile: DeityProfile,
+    seed: u64,
+    horizon: u32,
+    war_pace_override: Option<u32>,
+    max_decisions: usize,
+    max_candidates: usize,
+) -> Vec<WarDecisionRecord> {
+    let max_decision_turn = match profile {
+        DeityProfile::Rhai5Live => 85,
+        _ => 170,
+    };
+    let (mut world, mut seats) =
+        build_deity_world(profile, seed, None, war_pace_override, None, None);
+    let mut records = Vec::new();
+    let mut last_sampled_turn: u32 = 0;
+
+    while world.winner.is_none()
+        && world.turn <= world.max_turns
+        && world.turn <= max_decision_turn
+        && records.len() < max_decisions
+    {
+        if world.current == 0 && world.players[0].alive && world.turn >= 25 {
+            let own_cities = world.player_city_ids(0).len();
+            if own_cities >= 2 {
+                let view = world.player_decision_view(0);
+                let legal_targets = AdvancedAi::legal_major_war_targets(&view, 0);
+                // Keep targets with at least one explored city so spatial
+                // war-readiness features are grounded on the map.
+                let explored_targets: Vec<(usize, bool)> = legal_targets
+                    .into_iter()
+                    .filter(|&(tid, _)| {
+                        view.cities
+                            .values()
+                            .any(|c| c.owner == tid && view.players[0].explored.contains(&c.pos))
+                    })
+                    .collect();
+
+                if !explored_targets.is_empty() {
+                    let scripted_target = seats[0]
+                        .inner
+                        .ai
+                        .probe_scripted_war_declaration(&view, 0)
+                        .filter(|tid| explored_targets.iter().any(|&(t, _)| t == *tid));
+                    let periodic_due = world.turn >= last_sampled_turn.saturating_add(18)
+                        && view.military_power(0) >= 35.0;
+                    let should_sample = (scripted_target.is_some()
+                        && world.turn > last_sampled_turn)
+                        || periodic_due;
+
+                    if should_sample {
+                        let decision_turn = world.turn;
+                        last_sampled_turn = decision_turn;
+                        let is_dom =
+                            seats[0].inner.ai.victory_target() == Some(VictoryTarget::Domination);
+
+                        // Build candidate list with candidate 0 = scripted expert choice.
+                        let mut pool: Vec<(
+                            WarDecisionOverride,
+                            &'static str,
+                            f64,
+                            [f64; WAR_FEATURE_COUNT],
+                        )> = Vec::new();
+                        if let Some(st) = scripted_target {
+                            let has_cb = explored_targets
+                                .iter()
+                                .find(|&&(t, _)| t == st)
+                                .is_some_and(|&(_, cb)| cb);
+                            let f = extract_war_target_features(&view, 0, st, true, is_dom, has_cb);
+                            pool.push((
+                                WarDecisionOverride::Declare(st),
+                                "expert_war",
+                                1.0,
+                                f.values,
+                            ));
+                            let fp = extract_war_peace_features(false);
+                            pool.push((WarDecisionOverride::StayAtPeace, "peace", 0.0, fp.values));
+                        } else {
+                            let fp = extract_war_peace_features(true);
+                            pool.push((
+                                WarDecisionOverride::StayAtPeace,
+                                "expert_peace",
+                                1.0,
+                                fp.values,
+                            ));
+                        }
+
+                        // Sort additional legal targets by nearest proximity + power edge.
+                        let mut extras: Vec<(usize, bool, [f64; WAR_FEATURE_COUNT])> =
+                            explored_targets
+                                .iter()
+                                .filter(|&&(tid, _)| Some(tid) != scripted_target)
+                                .map(|&(tid, has_cb)| {
+                                    let f = extract_war_target_features(
+                                        &view, 0, tid, false, is_dom, has_cb,
+                                    );
+                                    (tid, has_cb, f.values)
+                                })
+                                .collect();
+                        extras.sort_by(|a, b| {
+                            // Prefer nearer + weaker rivals when truncating to max_candidates.
+                            let ka = a.2[4] + 0.5 * a.2[2];
+                            let kb = b.2[4] + 0.5 * b.2[2];
+                            kb.total_cmp(&ka).then_with(|| a.0.cmp(&b.0))
+                        });
+                        for (tid, _, vals) in extras {
+                            if pool.len() >= max_candidates {
+                                break;
+                            }
+                            pool.push((
+                                WarDecisionOverride::Declare(tid),
+                                "rival_target",
+                                0.0,
+                                vals,
+                            ));
+                        }
+
+                        if pool.len() >= 2 {
+                            let own_cities_before: BTreeSet<u32> =
+                                world.player_city_ids(0).into_iter().collect();
+                            let foreign_owned_before = world
+                                .player_city_ids(0)
+                                .into_iter()
+                                .filter(|cid| world.cities[cid].original_owner != 0)
+                                .count()
+                                as i32;
+
+                            let mut outcomes = Vec::with_capacity(pool.len());
+                            for (choice, role, hscore, feat_vals) in pool {
+                                let mut sim = world.clone();
+                                let mut sim_seats = clone_seats(&seats);
+                                sim_seats[0]
+                                    .inner
+                                    .ai
+                                    .set_forced_war_decision(Some((decision_turn, choice)));
+                                let stop_turn = (decision_turn + horizon).min(sim.max_turns);
+                                while sim.winner.is_none()
+                                    && sim.turn <= stop_turn
+                                    && sim.players[0].alive
+                                {
+                                    step_one_turn_for_current(&mut sim, &mut sim_seats);
+                                }
+
+                                let won = sim.winner == Some(0);
+                                let survived = sim.players[0].alive;
+                                let own_after: BTreeSet<u32> =
+                                    sim.player_city_ids(0).into_iter().collect();
+                                let foreign_owned_after = own_after
+                                    .iter()
+                                    .filter(|cid| sim.cities[cid].original_owner != 0)
+                                    .count()
+                                    as i32;
+                                let cities_captured_delta =
+                                    (foreign_owned_after - foreign_owned_before).max(0);
+                                let cities_lost_delta = own_cities_before
+                                    .iter()
+                                    .filter(|cid| !own_after.contains(cid))
+                                    .count()
+                                    as i32;
+                                let score_ratio = seat0_score_ratio(&sim);
+                                let (prod_pt, sci_pt) = seat0_yields(&sim);
+                                let cities_owned = own_after.len();
+                                let end_turn = sim.reported_turn();
+                                let payoff = compute_war_horizon_payoff(
+                                    won,
+                                    survived,
+                                    cities_captured_delta,
+                                    cities_lost_delta,
+                                    score_ratio,
+                                    prod_pt,
+                                    sci_pt,
+                                    cities_owned,
+                                    decision_turn,
+                                    end_turn,
+                                    horizon,
+                                );
+                                let (action_str, target_pid) = match choice {
+                                    WarDecisionOverride::StayAtPeace => ("peace".to_string(), None),
+                                    WarDecisionOverride::Declare(tid) => {
+                                        (format!("declare:{tid}"), Some(tid))
+                                    }
+                                };
+                                outcomes.push(WarCandidateOutcome {
+                                    action: action_str,
+                                    target_pid,
+                                    role: role.to_string(),
+                                    heuristic_score: hscore,
+                                    features: feat_vals.to_vec(),
+                                    survived,
+                                    won,
+                                    cities_captured_delta,
+                                    cities_lost_delta,
+                                    score_ratio,
+                                    prod_pt,
+                                    sci_pt,
+                                    cities_owned,
+                                    end_turn,
+                                    payoff,
+                                });
+                            }
+
+                            records.push(WarDecisionRecord {
+                                schema: "civvis-war-decision-corpus-v1".to_string(),
+                                profile: profile.name().to_string(),
+                                seed,
+                                turn: decision_turn,
+                                own_cities,
+                                scripted_target,
+                                horizon,
+                                feature_names: WAR_FEATURE_NAMES
+                                    .iter()
+                                    .map(|s| s.to_string())
+                                    .collect(),
+                                candidates: outcomes,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        step_one_turn_for_current(&mut world, &mut seats);
+    }
+
+    records
+}
+
 fn play_eval_leg(
     profile: DeityProfile,
     seed: u64,
     turns_override: Option<u32>,
-    ranker: Option<Arc<CitySiteRanker>>,
+    war_pace_override: Option<u32>,
+    city_ranker: Option<Arc<CitySiteRanker>>,
+    war_ranker: Option<Arc<WarDecisionRanker>>,
 ) -> SeatEvalOutcome {
-    let (mut world, mut seats) = build_deity_world(profile, seed, turns_override, ranker);
+    let (mut world, mut seats) = build_deity_world(
+        profile,
+        seed,
+        turns_override,
+        war_pace_override,
+        city_ranker,
+        war_ranker,
+    );
     let mut alive_t80 = true;
     let mut alive_t100 = true;
     let mut t100_production = 0.0;
@@ -753,6 +1114,7 @@ fn play_eval_leg(
     let mut known_own_cities: BTreeSet<u32> = BTreeSet::new();
     let mut cities_founded = 0usize;
     let mut cities_taken = 0u32;
+    let mut own_wars_opened = 0u32;
 
     while world.winner.is_none() && world.turn <= world.max_turns {
         if observed_turn != Some(world.turn) {
@@ -788,7 +1150,37 @@ fn play_eval_leg(
                 t100_production = seat0_yields(&world).0;
             }
         }
+        let is_seat0_turn = world.current == 0;
+        let wars_before: BTreeSet<usize> = if is_seat0_turn {
+            world
+                .players
+                .iter()
+                .filter(|p| {
+                    p.id != 0
+                        && p.alive
+                        && !p.is_minor
+                        && !p.is_barbarian
+                        && world.is_at_war(0, p.id)
+                })
+                .map(|p| p.id)
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         step_one_turn_for_current(&mut world, &mut seats);
+        if is_seat0_turn {
+            for p in &world.players {
+                if p.id != 0
+                    && p.alive
+                    && !p.is_minor
+                    && !p.is_barbarian
+                    && world.is_at_war(0, p.id)
+                    && !wars_before.contains(&p.id)
+                {
+                    own_wars_opened += 1;
+                }
+            }
+        }
     }
 
     if !seen_t80 {
@@ -811,7 +1203,14 @@ fn play_eval_leg(
         }
     }
 
-    let (ranker_decisions, ranker_overrides) = seats[0].inner.city_site_ranker_stats();
+    let rival_wars_declared: u32 = seats
+        .iter()
+        .skip(1)
+        .map(|s| s.inner.declared.len() as u32)
+        .sum();
+    let (ranker_decisions, ranker_overrides) = seats[0].inner.ai.city_site_ranker_stats();
+    let (war_ranker_decisions, war_ranker_overrides) =
+        seats[0].inner.ai.war_decision_ranker_stats();
     SeatEvalOutcome {
         won: world.winner == Some(0),
         alive_end: world.players[0].alive,
@@ -823,10 +1222,14 @@ fn play_eval_leg(
         cities_founded,
         cities_owned_end: world.player_city_ids(0).len(),
         cities_taken,
+        rival_wars_declared,
+        own_wars_opened,
         end_turn: world.reported_turn(),
         victory_type: world.victory_type.unwrap_or_else(|| "none".to_string()),
         ranker_decisions,
         ranker_overrides,
+        war_ranker_decisions,
+        war_ranker_overrides,
     }
 }
 
@@ -881,6 +1284,10 @@ fn flag_str<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
+fn flag_present(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
 fn flag_usize(args: &[String], name: &str, default: usize) -> Result<usize, String> {
     match flag_str(args, name) {
         Some(raw) => raw
@@ -912,9 +1319,13 @@ fn flag_u32_opt(args: &[String], name: &str) -> Result<Option<u32>, String> {
 fn cmd_collect(args: &[String]) -> Result<(), String> {
     let profile =
         DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
+    let domain = DecisionDomain::parse(flag_str(args, "--domain").unwrap_or("city-site"))?;
     let games = flag_usize(args, "--games", 24)?;
     let start_seed = flag_u64(args, "--start-seed", 95_000_000)?;
-    let horizon = flag_u32_opt(args, "--horizon")?.unwrap_or_else(|| profile.default_horizon());
+    let horizon =
+        flag_u32_opt(args, "--horizon")?.unwrap_or_else(|| profile.default_horizon(domain));
+    let war_pace_override = flag_u32_opt(args, "--war-pace")?;
+    let war_pace_pct = war_pace_override.unwrap_or_else(|| profile.default_war_pace_pct());
     let max_decisions = flag_usize(args, "--max-decisions-per-game", 4)?;
     let max_candidates = flag_usize(args, "--candidates", 4)?;
     let jobs = flag_usize(args, "--jobs", 4)?;
@@ -924,8 +1335,10 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
 
     let started = Instant::now();
     eprintln!(
-        "decision_corpus collect: profile={} games={} seeds={}..{} horizon={} max_decisions={} candidates={} jobs={}",
+        "decision_corpus collect: domain={} profile={} war_pace={} games={} seeds={}..{} horizon={} max_decisions={} candidates={} jobs={}",
+        domain.name(),
         profile.name(),
+        war_pace_pct,
         games,
         start_seed,
         start_seed + games.saturating_sub(1) as u64,
@@ -934,11 +1347,6 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
         max_candidates,
         jobs,
     );
-
-    let per_game = run_parallel(games, jobs, |i| {
-        let seed = start_seed + i as u64;
-        collect_game_decisions(profile, seed, horizon, max_decisions, max_candidates)
-    });
 
     if let Some(parent) = out_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -953,25 +1361,68 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
     let mut total_candidates = 0usize;
     let mut games_with_decisions = 0usize;
 
-    for mut game_records in per_game {
-        if !game_records.is_empty() {
-            games_with_decisions += 1;
+    match domain {
+        DecisionDomain::CitySite => {
+            let per_game = run_parallel(games, jobs, |i| {
+                let seed = start_seed + i as u64;
+                collect_game_decisions(
+                    profile,
+                    seed,
+                    horizon,
+                    war_pace_override,
+                    max_decisions,
+                    max_candidates,
+                )
+            });
+            for mut game_records in per_game {
+                if !game_records.is_empty() {
+                    games_with_decisions += 1;
+                }
+                game_records.sort_by_key(|r| (r.seed, r.turn, r.settler_uid));
+                for record in game_records {
+                    debug_assert_eq!(record.feature_names.len(), FEATURE_COUNT);
+                    total_decisions += 1;
+                    total_candidates += record.candidates.len();
+                    serde_json::to_writer(&mut writer, &record)
+                        .map_err(|e| format!("serialization failed: {e}"))?;
+                    writeln!(writer).map_err(|e| format!("write failed: {e}"))?;
+                }
+            }
         }
-        game_records.sort_by_key(|r| (r.seed, r.turn, r.settler_uid));
-        for record in game_records {
-            debug_assert_eq!(record.feature_names.len(), FEATURE_COUNT);
-            total_decisions += 1;
-            total_candidates += record.candidates.len();
-            serde_json::to_writer(&mut writer, &record)
-                .map_err(|e| format!("serialization failed: {e}"))?;
-            writeln!(writer).map_err(|e| format!("write failed: {e}"))?;
+        DecisionDomain::WarGoNoGo => {
+            let per_game = run_parallel(games, jobs, |i| {
+                let seed = start_seed + i as u64;
+                collect_war_game_decisions(
+                    profile,
+                    seed,
+                    horizon,
+                    war_pace_override,
+                    max_decisions,
+                    max_candidates,
+                )
+            });
+            for mut game_records in per_game {
+                if !game_records.is_empty() {
+                    games_with_decisions += 1;
+                }
+                game_records.sort_by_key(|r| (r.seed, r.turn));
+                for record in game_records {
+                    debug_assert_eq!(record.feature_names.len(), WAR_FEATURE_COUNT);
+                    total_decisions += 1;
+                    total_candidates += record.candidates.len();
+                    serde_json::to_writer(&mut writer, &record)
+                        .map_err(|e| format!("serialization failed: {e}"))?;
+                    writeln!(writer).map_err(|e| format!("write failed: {e}"))?;
+                }
+            }
         }
     }
     writer.flush().map_err(|e| format!("flush failed: {e}"))?;
 
     println!(
-        "collected {} decisions ({} candidates) across {}/{} {} games in {:.1}s -> {}",
+        "collected {} {} decisions ({} candidates) across {}/{} {} games in {:.1}s -> {}",
         total_decisions,
+        domain.name(),
         total_candidates,
         games_with_decisions,
         games,
@@ -985,32 +1436,62 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
 fn cmd_eval(args: &[String]) -> Result<(), String> {
     let profile =
         DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
-    let ranker_path =
-        flag_str(args, "--ranker").ok_or_else(|| "--ranker PATH.json is required".to_string())?;
-    let ranker = Arc::new(CitySiteRanker::load_path(Path::new(ranker_path))?);
+    let city_ranker_path = flag_str(args, "--city-ranker").or_else(|| flag_str(args, "--ranker"));
+    let war_ranker_path = flag_str(args, "--war-ranker");
+    let baseline_only = flag_present(args, "--baseline-only");
+    if city_ranker_path.is_none() && war_ranker_path.is_none() && !baseline_only {
+        return Err(
+            "supply --city-ranker/--ranker PATH.json, --war-ranker PATH.json, or --baseline-only"
+                .to_string(),
+        );
+    }
+    let city_ranker = match city_ranker_path {
+        Some(path) => Some(Arc::new(CitySiteRanker::load_path(Path::new(path))?)),
+        None => None,
+    };
+    let war_ranker = match war_ranker_path {
+        Some(path) => Some(Arc::new(WarDecisionRanker::load_path(Path::new(path))?)),
+        None => None,
+    };
+
     let games = flag_usize(args, "--games", 48)?;
     let start_seed = flag_u64(args, "--start-seed", 96_000_000)?;
     let turns_override = flag_u32_opt(args, "--turns")?;
+    let war_pace_override = flag_u32_opt(args, "--war-pace")?;
+    let war_pace_pct = war_pace_override.unwrap_or_else(|| profile.default_war_pace_pct());
     let jobs = flag_usize(args, "--jobs", 4)?;
     let json_out = flag_str(args, "--json").map(PathBuf::from);
     let turns = turns_override.unwrap_or_else(|| profile.default_turns());
 
     let started = Instant::now();
     eprintln!(
-        "decision_corpus eval: profile={} games={} seeds={}..{} turns={} jobs={} ranker={}",
+        "decision_corpus eval: profile={} war_pace={} games={} seeds={}..{} turns={} jobs={} city_ranker={:?} war_ranker={:?}",
         profile.name(),
+        war_pace_pct,
         games,
         start_seed,
         start_seed + games.saturating_sub(1) as u64,
         turns,
         jobs,
-        ranker_path,
+        city_ranker_path,
+        war_ranker_path,
     );
 
     let rows = run_parallel(games, jobs, |i| {
         let seed = start_seed + i as u64;
-        let control = play_eval_leg(profile, seed, turns_override, None);
-        let treatment = play_eval_leg(profile, seed, turns_override, Some(Arc::clone(&ranker)));
+        let control = play_eval_leg(profile, seed, turns_override, war_pace_override, None, None);
+        let treatment = if baseline_only {
+            control.clone()
+        } else {
+            play_eval_leg(
+                profile,
+                seed,
+                turns_override,
+                war_pace_override,
+                city_ranker.as_ref().map(Arc::clone),
+                war_ranker.as_ref().map(Arc::clone),
+            )
+        };
         PairEvalRow {
             seed,
             control,
@@ -1062,6 +1543,10 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
 
     let total_ranker_decisions: u64 = rows.iter().map(|r| r.treatment.ranker_decisions).sum();
     let total_ranker_overrides: u64 = rows.iter().map(|r| r.treatment.ranker_overrides).sum();
+    let total_war_ranker_decisions: u64 =
+        rows.iter().map(|r| r.treatment.war_ranker_decisions).sum();
+    let total_war_ranker_overrides: u64 =
+        rows.iter().map(|r| r.treatment.war_ranker_overrides).sum();
     let changed_games = rows
         .iter()
         .filter(|r| {
@@ -1069,12 +1554,15 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
                 || (r.treatment.score_ratio - r.control.score_ratio).abs() > 1e-9
                 || r.treatment.end_turn != r.control.end_turn
                 || r.treatment.cities_founded != r.control.cities_founded
+                || r.treatment.own_wars_opened != r.control.own_wars_opened
         })
         .count();
 
     let summary = EvalSummary {
         profile: profile.name().to_string(),
-        ranker_path: ranker_path.to_string(),
+        war_pace_pct,
+        city_ranker_path: city_ranker_path.map(str::to_string),
+        war_ranker_path: war_ranker_path.map(str::to_string),
         games: rows.len(),
         start_seed,
         turns,
@@ -1101,16 +1589,23 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
         treatment_cities_founded: mean(|o| o.cities_founded as f64, true),
         control_cities_taken: mean(|o| o.cities_taken as f64, false),
         treatment_cities_taken: mean(|o| o.cities_taken as f64, true),
+        control_rival_wars_declared: mean(|o| o.rival_wars_declared as f64, false),
+        treatment_rival_wars_declared: mean(|o| o.rival_wars_declared as f64, true),
+        control_own_wars_opened: mean(|o| o.own_wars_opened as f64, false),
+        treatment_own_wars_opened: mean(|o| o.own_wars_opened as f64, true),
         total_ranker_decisions,
         total_ranker_overrides,
+        total_war_ranker_decisions,
+        total_war_ranker_overrides,
         changed_games,
         elapsed_sec: started.elapsed().as_secs_f64(),
         rows,
     };
 
     println!(
-        "paired Deity eval [{}] ({} unseen maps, seeds {}..{}, {:.1}s):",
+        "paired Deity eval [{} @ war_pace={}] ({} unseen maps, seeds {}..{}, {:.1}s):",
         summary.profile,
+        summary.war_pace_pct,
         summary.games,
         start_seed,
         start_seed + summary.games.saturating_sub(1) as u64,
@@ -1164,17 +1659,42 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
         summary.control_cities_taken,
     );
     println!(
-        "  ranker activity: decisions={} overrides={} ({:.1}%) changed_games={}/{}",
-        summary.total_ranker_decisions,
-        summary.total_ranker_overrides,
-        if summary.total_ranker_decisions > 0 {
-            summary.total_ranker_overrides as f64 * 100.0 / summary.total_ranker_decisions as f64
-        } else {
-            0.0
-        },
-        summary.changed_games,
-        summary.games,
+        "  wars (rival/own): treatment={:.2}/{:.2} vs control={:.2}/{:.2}",
+        summary.treatment_rival_wars_declared,
+        summary.treatment_own_wars_opened,
+        summary.control_rival_wars_declared,
+        summary.control_own_wars_opened,
     );
+    if summary.total_ranker_decisions > 0 || summary.city_ranker_path.is_some() {
+        println!(
+            "  city ranker:    decisions={} overrides={} ({:.1}%) changed_games={}/{}",
+            summary.total_ranker_decisions,
+            summary.total_ranker_overrides,
+            if summary.total_ranker_decisions > 0 {
+                summary.total_ranker_overrides as f64 * 100.0
+                    / summary.total_ranker_decisions as f64
+            } else {
+                0.0
+            },
+            summary.changed_games,
+            summary.games,
+        );
+    }
+    if summary.total_war_ranker_decisions > 0 || summary.war_ranker_path.is_some() {
+        println!(
+            "  war ranker:     decisions={} overrides={} ({:.1}%) changed_games={}/{}",
+            summary.total_war_ranker_decisions,
+            summary.total_war_ranker_overrides,
+            if summary.total_war_ranker_decisions > 0 {
+                summary.total_war_ranker_overrides as f64 * 100.0
+                    / summary.total_war_ranker_decisions as f64
+            } else {
+                0.0
+            },
+            summary.changed_games,
+            summary.games,
+        );
+    }
 
     if let Some(path) = json_out {
         if let Some(parent) = path.parent() {
@@ -1197,7 +1717,7 @@ fn main() {
         Some("collect") => cmd_collect(&args[1..]),
         Some("eval") => cmd_eval(&args[1..]),
         _ => Err(
-            "usage: decision_corpus <collect|eval> --profile <rhai-5-live|deity-no-diplo-religion|deity-duel-domination> ..."
+            "usage: decision_corpus <collect|eval> --profile <rhai-5-live|deity-no-diplo-religion|deity-duel-domination> [--domain city-site|war-go-no-go] ..."
                 .to_string(),
         ),
     };
@@ -1212,29 +1732,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profiles_parse_and_sign_test_is_exact() {
+    fn profiles_domains_and_sign_test_are_exact() {
         assert_eq!(
             DeityProfile::parse("rhai-5-live").unwrap(),
             DeityProfile::Rhai5Live
         );
+        assert_eq!(DeityProfile::Rhai5Live.default_war_pace_pct(), 525);
         assert_eq!(
-            DeityProfile::parse("deity-no-diplo-religion").unwrap(),
-            DeityProfile::DeityNoDiploReligion
+            DeityProfile::DeityNoDiploReligion.default_war_pace_pct(),
+            100
         );
         assert_eq!(
-            DeityProfile::parse("deity-duel-domination").unwrap(),
-            DeityProfile::DeityDuelDomination
+            DeityProfile::DeityDuelDomination.default_war_pace_pct(),
+            1500
+        );
+        assert_eq!(
+            DecisionDomain::parse("city-site").unwrap(),
+            DecisionDomain::CitySite
+        );
+        assert_eq!(
+            DecisionDomain::parse("war-go-no-go").unwrap(),
+            DecisionDomain::WarGoNoGo
         );
         assert!(DeityProfile::parse("bogus").is_err());
+        assert!(DecisionDomain::parse("bogus").is_err());
 
         assert!((two_sided_sign_p(0, 0) - 1.0).abs() < 1e-12);
         assert!((two_sided_sign_p(5, 5) - 1.0).abs() < 1e-12);
-        // 10-0 sign test: 2 * 0.5^10 = 2 / 1024
         assert!((two_sided_sign_p(10, 0) - (2.0 / 1024.0)).abs() < 1e-12);
     }
 
     #[test]
-    fn horizon_payoff_orders_win_above_survival_above_elimination() {
+    fn horizon_payoffs_order_win_above_survival_above_elimination() {
         let win = compute_horizon_payoff(true, true, true, 1.2, 80.0, 50.0, 5, 10, 50, 40);
         let alive = compute_horizon_payoff(false, true, true, 0.8, 60.0, 40.0, 4, 10, 50, 40);
         let lost_city = compute_horizon_payoff(false, true, false, 0.8, 60.0, 40.0, 4, 10, 50, 40);
@@ -1245,5 +1774,15 @@ mod tests {
         assert!(alive > lost_city);
         assert!(lost_city > dead_late);
         assert!(dead_late > dead_early);
+
+        let war_win = compute_war_horizon_payoff(true, true, 2, 0, 1.2, 80.0, 50.0, 6, 40, 80, 40);
+        let war_capture =
+            compute_war_horizon_payoff(false, true, 2, 0, 0.9, 60.0, 40.0, 5, 40, 80, 40);
+        let war_lost =
+            compute_war_horizon_payoff(false, true, 0, 2, 0.9, 60.0, 40.0, 3, 40, 80, 40);
+        let war_dead = compute_war_horizon_payoff(false, false, 0, 3, 0.0, 0.0, 0.0, 0, 40, 70, 40);
+        assert!(war_win > war_capture);
+        assert!(war_capture > war_lost);
+        assert!(war_lost > war_dead);
     }
 }
