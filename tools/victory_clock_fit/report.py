@@ -293,6 +293,41 @@ def set_up(record):
               f"clock {b['phases']['all']['mean']:.1f} and {a['phases']['all']['mean']:.1f} "
               f"({gain['soonest_mean']['gain'][0]:+.1f} to {gain['soonest_mean']['gain'][1]:+.1f}). "
               f"{'Read at every table.' if other['closer'] else 'Read at the stock table only.'}")
+    there = other.get("at_once") or {}
+    if there.get("held_out"):
+        def row(count, held, how):
+            b, a, gain = held["before"], held["after"], held["interval"]
+            banked = (f"{b['banked']['mean']:.1f} | {a['banked']['mean']:.1f}" if "banked" in b else " | ")
+            return (f"| {count} things, {how} | {held['games']} | {b['winner_mean']:.1f} | {a['winner_mean']:.1f} | "
+                    f"{gain['winner_mean']['gain'][0]:+.1f} to {gain['winner_mean']['gain'][1]:+.1f} | "
+                    f"{b['phases']['all']['mean']:.1f} | {a['phases']['all']['mean']:.1f} | "
+                    f"{gain['soonest_mean']['gain'][0]:+.1f} to {gain['soonest_mean']['gain'][1]:+.1f} | "
+                    f"{banked} | {'yes' if held['closer'] else 'no'} |")
+        print(f"\n| Several at once at another table ({len(there['tables'])} tables) | Games | Winner's own "
+              "clock: forecaster | fit | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | "
+              "A road finished short of winning: forecaster | fit | Closer |")
+        print("|" + "---|" * 11)
+        for count, held in there["held_out"].items():
+            print(row(count, held, "every road"))
+        for count, held in there["where_priced"]["held_out"].items():
+            print(row(count, held, "where the forecaster has a clock"))
+        print(f"\nCarried at another table: {there['carried']} at once, "
+              f"{there['where_priced']['carried']} where the forecaster has a clock.")
+    unseen = made.get("unseen_values") or {}
+    if unseen:
+        print("\n| A value the fit was made on no game of | Read by | Games | Winner's own clock: forecaster | "
+              "fit | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | "
+              "A road finished short of winning: forecaster | fit | Closer |")
+        print("|" + "---|" * 12)
+        for name, held in unseen.items():
+            b, a, gain = held["before"], held["after"], held["interval"]
+            banked = (f"{b['banked']['mean']:.1f} | {a['banked']['mean']:.1f}" if "banked" in b else " | ")
+            by = "the fit of the engine's own games" if held["read_by"] == "played" else "the fit that reads the setup"
+            print(f"| {name} | {by} | {held['games']} | {b['winner_mean']:.1f} | "
+                  f"{a['winner_mean']:.1f} | {gain['winner_mean']['gain'][0]:+.1f} to "
+                  f"{gain['winner_mean']['gain'][1]:+.1f} | {b['phases']['all']['mean']:.1f} | "
+                  f"{a['phases']['all']['mean']:.1f} | {gain['soonest_mean']['gain'][0]:+.1f} to "
+                  f"{gain['soonest_mean']['gain'][1]:+.1f} | {banked} | {'yes' if held['closer'] else 'no'} |")
 
 
 def borrowed(mirror, levels):

@@ -277,6 +277,9 @@ end
 -- question. Not beside a war it is losing, or while its own ship is flying.
 local function attacks(s, target, support)
     if s.launched or (s.atWar and s.outmatched) or s.bankrupt or support == "GUARD" or s.cities < 3 then return false end
+    -- A religion that already leads in half of the civilizations wins in peace.
+    -- Only at war can soldiers condemn its Missionaries, so strength no longer counts.
+    if target == s.faithId and 2 * (s.faithWon or 0) >= s.majors then return true end
     local theirs, all = s.rivals[target] or 0, s.strength
     for id, strength in pairs(s.rivals) do
         if id ~= target then all = all + strength end

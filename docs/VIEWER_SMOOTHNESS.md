@@ -1617,6 +1617,21 @@ change to a page, which the Rust suite does not.
 The document went from 513 to 438 KB a turn, and engine time 1.6% down again
 (8 of 8 pairs, -1.4 to -1.8), the same games.
 
+### And the other long lists
+
+Cities (90 KB), the tiles that changed (60) and the units' trails (32) were
+still trees. `src/obs/listed.rs` has a list that is either: `Listed` takes each
+entry's fields by name (`Fields::put`) and keeps them as a tree for whoever
+reads or adds to the document, or as text for the page. So a city's fields are
+named once, in `live_city`, for both. A patch's tiles are written as the first
+map's are (`TileText`), and `hand_over` passes every such text beside the marks.
+
+Engine time 3.7% down (8 of 8 pairs, -2.8 to -4.7), the same games, and the same
+document: 367 frames of three games were compared field by field with the old
+engine's, watching everybody and then one seat that kept finding land.
+
+What is still a tree is small: players (34 KB), the observed seat (11), events.
+
 ## Watching one civilization repainted the ground it could see (2026-12-22)
 
 "Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn

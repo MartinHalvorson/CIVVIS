@@ -223,6 +223,28 @@ class Lanes(unittest.TestCase):
         self.assertEqual(record["lanes"]["masks"]["none"], [["science", 100, 0.3, []]])
         self.assertIsNone(self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old)], LEDGER)["lanes"])
 
+    def test_the_lanes_are_counted_over_the_newest_batches_of_one_kind(self):
+        """One batch is 1.4 points either way, and the marks came and went
+        with it (2026-12-24)."""
+        tags, prior = pool({"g00"})
+
+        def batch(day: int, wins: int, **profile):
+            cell = {"science": {"seats": 100, "wins": wins, "won_by": {"science": wins}}}
+            return (f"2026-12-{day:02d}-standard-continuous-60-total-seats.json",
+                    screen(tags, prior, games=10, profile=profile,
+                           endings={"by_target": cell, "by_mask_target": {"none": cell}}))
+
+        most = self_play_page.LANE_BATCHES
+        found = [batch(day, day) for day in range(1, most + 3)]
+        # Another map is another kind of game, and is not added in.
+        found.append(batch(most + 2, 99, map="pangaea"))
+        found.append(batch(most + 3, most + 3))
+        lanes = self_play_page.record(found, LEDGER)["lanes"]
+        days = range(4, most + 4)
+        self.assertEqual((lanes["batches"], lanes["games"], lanes["file"][:10]), (most, 10 * most, f"2026-12-{most + 3:02d}"))
+        self.assertEqual(lanes["masks"]["none"], [["science", 100 * most, round(sum(days) / (100 * most), 4), [["science", sum(days)]]]])
+        self.assertEqual(lanes["all"], lanes["masks"]["none"])
+
 
 class Record(unittest.TestCase):
     def found(self) -> list[tuple[str, dict]]:
@@ -830,7 +852,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual([len(day) for day in said if len(day) not in (10, 16)], [])
         self.assertEqual(said, sorted(said, reverse=True))
         began = self.record["lanes"]["started"]
-        self.assertTrue(self.dev.evaluate("document.querySelector('#self-play [data-lanes-sub]').textContent").startswith(f"Batch of {began}, "))
+        count, since = self.record["lanes"]["batches"], self.record["lanes"]["since"]
+        until = began[11:] if since[:10] == began[:10] else began
+        first = f"The newest {count} batches, {since} to {until}, " if count > 1 else f"Batch of {began}, "
+        self.assertTrue(self.dev.evaluate("document.querySelector('#self-play [data-lanes-sub]').textContent").startswith(first))
 
     def test_no_window_hides_a_figure_of_a_tournament(self):
         # Until 2026-12-22 a phone's table was scrolled sideways for who won
