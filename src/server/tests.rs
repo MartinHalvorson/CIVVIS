@@ -4147,7 +4147,9 @@ fn browser_keeps_ai_strategy_and_its_decision_factors_together() {
     }
     // The log arrives as a delta on the turn's own fetch, not as part of
     // the multi-megabyte world observation.
-    assert!(EMBEDDED_INDEX.contains("const thinking = `&think=${reasoningLog.cursor}`;"));
+    assert!(EMBEDDED_INDEX.contains(
+        "const thinking = paintedFrame === null || reasoningIsRead() ? `&think=${reasoningLog.cursor}` : \"\";"
+    ));
     assert!(EMBEDDED_INDEX.contains("function absorbReasoning(st)"));
     // A change of observed seat discards what the page holds, the same way
     // a change of world does. `reasoning_json` stops sending a rival's
@@ -4504,6 +4506,20 @@ fn a_reasoning_cursor_is_answered_with_only_the_new_thoughts() {
     let stale = session.reasoning_json(u64::MAX);
     assert_eq!(stale["reset"], json!(true));
     assert!(!stale["thoughts"].as_array().unwrap().is_empty());
+    // A panel that opens asks for the same delta by itself, and learns whose
+    // world and whose eyes it is. A split screen's half answers for its own.
+    let asked = crate::routes::reasoning(&session, &format!("/reasoning?think={cursor}"));
+    assert_eq!(asked["ai_reasoning"], next);
+    assert_eq!(asked["seed"], session.state()["seed"]);
+    assert_eq!(asked["view_player"], session.state()["view_player"]);
+    assert!(super::panes::concerns_a_world("GET", "/reasoning"));
+    session
+        .set_view_player(Some(0))
+        .expect("a seat to watch as");
+    let own = crate::routes::reasoning(&session, "/reasoning?think=0");
+    assert_eq!(own["view_player"], json!(0));
+    let seats = own["ai_reasoning"]["thoughts"].as_array().unwrap();
+    assert!(!seats.is_empty() && seats.iter().all(|thought| thought["player"] == json!(0)));
 }
 
 #[test]

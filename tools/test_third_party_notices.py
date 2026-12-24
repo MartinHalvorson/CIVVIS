@@ -39,6 +39,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import _common
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOTICES = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
 VENDOR = ROOT / "beta" / "chess" / "vendor"
@@ -90,16 +92,8 @@ def pull_request_changes(*paths: str, environ=None) -> bool | None:
     None when that is not known: no list was written (a developer's machine,
     a push to `main`) or it cannot be read. Not known is never read as "no".
     """
-    environ = os.environ if environ is None else environ
-    listing = environ.get(CHANGED_FILES, "")
-    if not listing:
-        return None
-    try:
-        raw = pathlib.Path(listing).read_bytes()
-    except OSError:
-        return None
-    changed = {name for name in raw.decode("utf-8", "surrogateescape").split("\0") if name}
-    return any(path in changed for path in paths)
+    changed = _common.pull_request_files(None if environ is None else environ.get(CHANGED_FILES, ""))
+    return None if changed is None else any(path in changed for path in paths)
 
 
 def whose_fault(problem: str | None, changes: bool | None) -> str:

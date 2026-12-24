@@ -53,7 +53,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-stronger", "civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-clock", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-stronger", "civ-carried", "civ-adding", "civ-attacks", "civ-leaders", "civ-beat", "civ-clock", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -662,7 +662,7 @@ class TheCities(unittest.TestCase):
         self.assertIn('const WIN_BANDS = [["Under 5", 0, 5], ["5–6", 5, 7], ["7–8", 7, 9], ["9 or more", 9, Infinity]];', script)
         # Nine is the lever of Civ Analytics' first panel.
         self.assertIn("const ENOUGH = 9,", script)
-        self.assertIn('name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 }', (BETA / "civs.html").read_text(encoding="utf-8"))
+        self.assertIn('name: "Nine cities by turn 100", adds: "cities", them: true, at: CITIES100, has: (n) => n > 8 }', (BETA / "civs.html").read_text(encoding="utf-8"))
         self.assertIn("r[CITIES100] >= lo && r[CITIES100] < hi", script)
         self.assertIn("(r) => r[CITIES100] >= ENOUGH", script)
         # A game with no turn-100 mark (-1) is in no band and no share.
@@ -900,99 +900,79 @@ class LikeWithLike(VictoriesRead):
         self.assertFalse(drawn(None)["shown"])
         self.assertFalse(drawn([])["shown"])
 
-    def test_the_rules_that_add_science_are_set_beside_their_wins(self):
-        def drawn(rules, width=1280):
-            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-science-")) / "index.html"
+    def test_what_is_worth_adding_is_counted_by_the_rules_that_add_it(self):
+        def drawn(worth, width=1280, pick=None):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-adding-")) / "index.html"
             self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
-            text = json.dumps({**self.record(), "science_rules": rules})
+            text = json.dumps({**self.record(), "worth_adding": worth})
             page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
             dev = pages_draw_test.browser(self)
             pages_draw_test.opened(dev, page.as_uri(), width)
+            if pick:
+                dev.evaluate(f"""document.querySelector('#civ-adding-pick [data-value="{pick}"]').click()""")
             return dev.evaluate("""(() => ({
-              shown: !document.getElementById("civ-science").hidden, says: document.getElementById("civ-science-says").textContent,
-              heads: [...document.querySelectorAll("#civ-science .sci-set")].map((n) => n.textContent), over: document.getElementById("civ-science-over").textContent,
-              rows: [...document.querySelectorAll("#civ-science .sci-row:not(.is-head)")].map((row) => ({
-                name: [...row.querySelector(".scr-name").childNodes].map((n) => n.textContent), values: [...row.querySelectorAll(".car-value")].map((n) => n.textContent),
-                looks: [...row.querySelectorAll(".scr-track")].map((n) => n.className.replace("scr-track", "").trim()), tips: [...row.querySelectorAll(".scr-track")].map((n) => n.getAttribute("aria-label")),
-                at: [...row.querySelectorAll(".scr-track")].map((track) => { const box = track.getBoundingClientRect(), mid = (n) => { const r = n.getBoundingClientRect(); return ((r.left + r.right) / 2 - box.left) / box.width; };
-                  return track.querySelector("em") && [mid(track.querySelector("i")), mid(track.querySelector("em"))]; }) })),
-              wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
-        rules = {"games": 601138, "from": "2026-12-18", "to": "2026-12-23", "cuts": [-1, 1, 3, 10], "diplomatic": 0.901, "sets": {
-            "off": [[39, 0.0, 0.18], [720, 0.01, 0.01], [66, 0.28, 0.05], [29, 0.7, 0.16], [6, 4.5, 1.8]],
-            "all": [[39, 0.3, 0.5], [720, 0.02, 0.02], [66, 0.14, 0.06], [29, 0.2, 0.16], None]}}
-        seen = drawn(rules)
-        # Six rules are too few to tell the answer on, however much they add.
-        self.assertEqual(seen["says"], "Mostly with the Diplomatic victory off: rules adding 3 to 10 science a turn win 0.7 points more there, and 0.2 with every victory on.")
-        self.assertEqual(seen["heads"], ["Diplomatic victory off", "Every victory on90% end in a Diplomatic win"])
-        self.assertEqual(seen["over"], "Read over 601,138 games, Dec 18 to Dec 23.")
-        self.assertEqual([row["name"] + row["values"] for row in seen["rows"]], [
-            ["Adds 10 or more", "6 rules", "+4.5", "\u2013"], ["Adds 3 to 10", "29 rules", "+0.7", "+0.2"], ["Adds 1 to 3", "66 rules", "+0.3", "+0.1"],
-            ["Within 1 either way", "720 rules", "0", "0"], ["Takes 1 or more", "39 rules", "0", "+0.3"]])
-        self.assertEqual([row["looks"] for row in seen["rows"]], [["is-better", ""], ["is-better"] * 2, ["is-better"] * 2, ["", ""], ["", ""]])
-        self.assertTrue(seen["rows"][1]["tips"][0].startswith("+0.7 points (+0.5 to +0.9): Adds 3 to 10, Diplomatic victory off: the mean of 29 rules"))
-        # Both columns stand on one scale, so a dot is as far from its nought.
-        scale = (seen["rows"][0]["at"][0][1] - seen["rows"][0]["at"][0][0]) / 4.5
-        for row, worths in zip(seen["rows"][1:], ((0.7, 0.2), (0.28, 0.14), (0.01, 0.02), (0.0, 0.3))):
-            for (none, dot), worth in zip(row["at"], worths):
-                self.assertAlmostEqual((dot - none) / scale, worth, delta=0.08)
-        self.assertIsNone(seen["rows"][0]["at"][1])
-        self.assertLessEqual(drawn(rules, 320)["wide"], 0)
-        # As much under every victory, no more that is clear, and none at all.
-        self.assertTrue(drawn({**rules, "sets": {**rules["sets"], "all": rules["sets"]["off"]}})["says"].startswith("Yes: rules adding 3 to 10 science"))
-        loose = {**rules, "sets": {**rules["sets"], "all": [[29, 0.1, 0.3]] * 5}}
-        self.assertIn("0.7 points more there, and no more that is clear with every victory on.", drawn(loose)["says"])
-        flat = {**rules, "sets": {name: [[30, 0.0, 0.2]] * 5 for name in ("off", "all")}}
-        self.assertEqual(drawn(flat)["says"], "Not shown: no rules that add science clearly win more.")
-        self.assertFalse(drawn(None)["shown"])
-
-    def test_the_rules_that_add_cities_are_counted_by_their_wins(self):
-        def drawn(rules, width=1280):
-            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-wide-")) / "index.html"
-            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
-            text = json.dumps({**self.record(), "cities_rules": rules})
-            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
-            dev = pages_draw_test.browser(self)
-            pages_draw_test.opened(dev, page.as_uri(), width)
-            return dev.evaluate("""(() => ({
-              shown: !document.getElementById("civ-wide").hidden, says: document.getElementById("civ-wide-says").textContent, over: document.getElementById("civ-wide-over").textContent,
-              bars: [...document.querySelectorAll("#civ-wide .wide-bar")].map((bar) => [...bar.children].map((n) => [n.className, n.textContent, Math.round(n.getBoundingClientRect().width)])),
-              said: [...document.querySelectorAll("#civ-wide .wide-bar span")].map((n) => n.getAttribute("aria-label")),
-              rows: [...document.querySelectorAll("#civ-wide .sci-row")].filter((row) => row.querySelector(".scr-track")).map((row) => ({
+              shown: !document.getElementById("civ-adding").hidden, says: document.getElementById("civ-adding-says").textContent, over: document.getElementById("civ-adding-over").textContent,
+              heads: [...document.querySelectorAll("#civ-adding .sci-set")].map((n) => n.textContent), picks: [...document.querySelectorAll("#civ-adding-pick button")].map((n) => [n.textContent, n.getAttribute("aria-pressed")]),
+              tallies: [...document.querySelectorAll("#civ-adding .wide-row")].map((row) => [row.querySelector(".scr-name").firstChild.textContent, row.querySelector("small").textContent,
+                ...[...row.querySelectorAll(".wide-bar")].map((bar) => [...bar.children].map((n) => [n.className, n.textContent, Math.round(n.getBoundingClientRect().width)]))]),
+              said: document.querySelector("#civ-adding .wide-bar span")?.getAttribute("aria-label"),
+              rows: [...document.querySelectorAll("#civ-adding .sci-row")].filter((row) => row.querySelector(".scr-track")).map((row) => ({
                 name: [...row.querySelector(".scr-name").childNodes].map((n) => n.textContent), values: [...row.querySelectorAll(".car-value")].map((n) => n.textContent),
                 looks: [...row.querySelectorAll(".scr-track")].map((n) => n.className.replace("scr-track", "").trim()), tip: row.querySelector(".scr-track").getAttribute("aria-label"),
                 at: [...row.querySelectorAll(".scr-track")].map((track) => { const box = track.getBoundingClientRect(), mid = (n) => { const r = n.getBoundingClientRect(); return ((r.left + r.right) / 2 - box.left) / box.width; };
                   return mid(track.querySelector("em")) - mid(track.querySelector("i")); }) })),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
-        rules = {"games": 591138, "days": ["2026-12-18", "2026-12-24"], "read": 10000,
-                 "counts": {"off": {"adds": [28, 26, 1], "costs": [20, 7, 5]}, "all": {"adds": [28, 16, 2], "costs": [20, 0, 6]}},
-                 "rules": [["no-city-limit", "Every site that pays is settled.", 0.7, "live", {"off": [-0.32, 0.11], "all": [-0.94, 0.15]}],
-                           ["settler-never-idles-2", "A Settler always has somewhere to go.", 0.51, "on", {"off": [3.29, 0.1], "all": [0.04, 0.15]}],
-                           ["settle-sooner", "", 0.12, "off", {"off": [0.7, 0.1], "all": [0.4, 0.15]}]]}
-        seen = drawn(rules)
-        self.assertEqual(seen["says"], "Mostly: 26 of the 28 rules that add cities win more with the Diplomatic victory off, and 7 of the 20 that cost cities. The one that adds the most does not.")
-        self.assertEqual(seen["over"], "Cities are read over 10,000 games and wins over 591,138 others, Dec 18 to Dec 24.")
+        none = {"all": [0, 0, 0], "off": [0, 0, 0]}
+        worth = {"sets": [["off", 393781, ["2026-12-19", "2026-12-24"]], ["all", 63334, ["2026-12-24", "2026-12-26"]]], "waits": {}, "read": 10000, "any": {"all": [832, 100, 39], "off": [832, 156, 55]},
+                 "measures": [{"name": "production", "adds": {"all": [25, 22, 1], "off": [25, 24, 0]}, "costs": {"all": [12, 3, 6], "off": [12, 4, 6]}, "rules": [["production-first", 16.0], ["settler-never-idles-2", 5.5]]},
+                              {"name": "districts", "adds": {"all": [28, 24, 0], "off": [28, 25, 1]}, "costs": none, "rules": [["production-first", 1.81]]},
+                              {"name": "cities", "adds": {"all": [28, 17, 2], "off": [28, 24, 1]}, "costs": none, "rules": [["no-city-limit", 0.68], ["settler-never-idles-2", 0.5]]}],
+                 "apart": [{"has": "cities", "lacks": "production", "all": [7, 0, 1], "off": [7, 5, 1]}],
+                 "rules": {"production-first": ["", "on", {"all": [1.72, 0.35], "off": [6.23, 0.24]}], "no-city-limit": ["Every site that pays is settled.", "off", {"all": [-0.94, 0.15], "off": [-0.32, 0.11]}],
+                           "settler-never-idles-2": ["A Settler always has somewhere to go.", "live", {"all": [0.04, 0.15], "off": [3.29, 0.1]}]}}
+        seen = drawn(worth)
+        self.assertEqual(seen["says"], "With the Diplomatic victory off: nearly always Production (24 of the 25 rules that add it win more), districts (25 of 28) and cities (24 of 28). Of all rules, 19% do.")
+        self.assertEqual(seen["over"], "Amounts are read over 10,000 games, and wins over others: 393,781 with the Diplomatic victory off, Dec 19 to Dec 24; 63,334 with every victory on, Dec 24 to Dec 26.")
+        self.assertEqual(seen["heads"], ["Diplomatic victory off393,781 games", "Every victory on63,334 games"])
         # A piece a count, none for none, as wide as its count.
-        self.assertEqual([[piece[:2] for piece in bar] for bar in seen["bars"]], [
-            [["is-more", "26"], ["", "1"], ["is-fewer", "1"]], [["is-more", "16"], ["", "10"], ["is-fewer", "2"]],
-            [["is-more", "7"], ["", "8"], ["is-fewer", "5"]], [["", "14"], ["is-fewer", "6"]]])
-        self.assertAlmostEqual(seen["bars"][3][0][2] / seen["bars"][3][1][2], 14 / 6, delta=0.25)
-        self.assertEqual(seen["said"][0], "26 of 28 rules: that add cities win more, Diplomatic victory off.")
+        self.assertEqual([[name, rules, *[[piece[:2] for piece in bar] for bar in bars]] for name, rules, *bars in seen["tallies"]], [
+            ["Add Production", "25 rules", [["is-more", "24"], ["", "1"]], [["is-more", "22"], ["", "2"], ["is-fewer", "1"]]],
+            ["Add districts", "28 rules", [["is-more", "25"], ["", "2"], ["is-fewer", "1"]], [["is-more", "24"], ["", "4"]]],
+            ["Add cities", "28 rules", [["is-more", "24"], ["", "3"], ["is-fewer", "1"]], [["is-more", "17"], ["", "9"], ["is-fewer", "2"]]],
+            ["Add cities, not Production", "7 rules", [["is-more", "5"], ["", "1"], ["is-fewer", "1"]], [["", "6"], ["is-fewer", "1"]]],
+            ["Any rule", "832 rules", [["is-more", "156"], ["", "621"], ["is-fewer", "55"]], [["is-more", "100"], ["", "693"], ["is-fewer", "39"]]],
+            ["Cost Production", "12 rules", [["is-more", "4"], ["", "2"], ["is-fewer", "6"]], [["is-more", "3"], ["", "3"], ["is-fewer", "6"]]]])
+        self.assertAlmostEqual(seen["tallies"][3][3][0][2] / seen["tallies"][3][3][1][2], 6, delta=0.4)
+        self.assertEqual(seen["said"], "24 of 25 rules: that add Production win more, with the Diplomatic victory off.")
+        self.assertEqual(seen["picks"], [["Production", "true"], ["Districts", "false"], ["Cities", "false"]])
         self.assertEqual([row["name"] + row["values"] for row in seen["rows"]], [
-            ["No city limit", "+0.70 cities \u00b7 on only in live games", "\u22120.3", "\u22120.9"], ["Settler never idles", "+0.51 cities", "+3.3", "0.0"], ["Settle sooner", "+0.12 cities \u00b7 off", "+0.7", "+0.4"]])
-        self.assertEqual([row["looks"] for row in seen["rows"]], [["is-worse", "is-worse"], ["is-better", ""], ["is-better", "is-better"]])
-        self.assertEqual(seen["rows"][0]["tip"], "\u22120.3 points (\u22120.4 to \u22120.2): Diplomatic victory off. Every site that pays is settled.")
-        self.assertTrue(seen["rows"][2]["tip"].endswith("Diplomatic victory off. Settle sooner."))
-        # Both columns stand on one scale.
-        scale = seen["rows"][1]["at"][0] / 3.29
-        for row, worths in zip(seen["rows"], ((-0.32, -0.94), (3.29, 0.04), (0.7, 0.4))):
-            for off, worth in zip(row["at"], worths):
-                self.assertAlmostEqual(off / scale, worth, delta=0.06)
-        self.assertLessEqual(drawn(rules, 320)["wide"], 0)
-        # Fewer of them, a top one that wins, and no rule that costs cities.
-        some = {**rules, "rules": rules["rules"][1:], "counts": {"off": {"adds": [28, 15, 1], "costs": [0, 0, 0]}, "all": {"adds": [28, 9, 2], "costs": [0, 0, 0]}}}
-        self.assertEqual(drawn(some)["says"], "Often: 15 of the 28 rules that add cities win more with the Diplomatic victory off.")
-        few = {**some, "counts": {**some["counts"], "off": {"adds": [28, 3, 9], "costs": [0, 0, 0]}}}
-        self.assertTrue(drawn(few)["says"].startswith("Not by itself: 3 of the 28 rules"))
+            ["Production first", "+16.0 Production a turn", "+6.2", "+1.7"], ["Settler never idles", "+5.5 Production a turn \u00b7 on only in live games", "+3.3", "0.0"]])
+        # Another measure, its own rules; both columns stand on one scale.
+        cities = drawn(worth, pick="cities")
+        self.assertEqual(cities["picks"], [["Production", "false"], ["Districts", "false"], ["Cities", "true"]])
+        self.assertEqual([row["name"] + row["values"] for row in cities["rows"]], [
+            ["No city limit", "+0.68 cities \u00b7 off", "\u22120.3", "\u22120.9"], ["Settler never idles", "+0.50 cities \u00b7 on only in live games", "+3.3", "0.0"]])
+        self.assertEqual([row["looks"] for row in cities["rows"]], [["is-worse", "is-worse"], ["is-better", ""]])
+        self.assertEqual(cities["rows"][0]["tip"], "\u22120.3 points (\u22120.4 to \u22120.2): Diplomatic victory off. Every site that pays is settled.")
+        self.assertEqual(len(cities["tallies"]), 5, "no rule costs cities")
+        scale = cities["rows"][1]["at"][0] / 3.29
+        for row, worths in zip(seen["rows"] + cities["rows"], ((6.23, 1.72), (3.29, 0.04), (-0.32, -0.94), (3.29, 0.04))):
+            for off, points in zip(row["at"], worths):
+                self.assertAlmostEqual(off / scale, points, delta=0.08)
+        self.assertLessEqual(drawn(worth, 320)["wide"], 0)
+        # Cities that win nothing by themselves are said not to.
+        alone = {**worth, "apart": [{"has": "cities", "lacks": "production", "all": [7, 4, 0], "off": [7, 1, 1]}]}
+        self.assertTrue(drawn(alone)["says"].endswith("and cities (24 of 28), but not cities without Production (1 of 7). Of all rules, 19% do."))
+        # A set with too few games like today's has no column, and the note
+        # says so; the other's bars take the room.
+        waits = {**json.loads(json.dumps(worth), object_hook=lambda one: {k: v for k, v in one.items() if k != "all"}), "sets": worth["sets"][:1], "waits": {"all": [3334, 60000]}}
+        for width in (1280, 320):
+            lone = drawn(waits, width)
+            self.assertEqual((lone["heads"], lone["says"]), (seen["heads"][:1], seen["says"]))
+            self.assertEqual({len(bars) for _, _, *bars in lone["tallies"]} | {len(row["values"]) for row in lone["rows"]}, {1})
+            self.assertGreater(sum(piece[2] for piece in lone["tallies"][0][2]), 0.6 * min(width, 1000))
+            self.assertLessEqual(lone["wide"], 0)
+        self.assertTrue(lone["over"].endswith("Dec 24. Those with every victory on are told once 60,000 have been played with today\u2019s World Congress votes, which changed what wins them: 3,334 so far."))
         self.assertFalse(drawn(None)["shown"])
 
     def test_our_mod_beside_the_game_s_own_ai_says_how_its_newest_build_did(self):
@@ -1492,6 +1472,10 @@ class LikeWithLike(VictoriesRead):
                   return { name: row.querySelector(".scr-name").textContent, value: value.textContent, look: row.className.replace("car-row mod-row", "").trim(), tip: track.getAttribute("aria-label"),
                     dot: track.querySelector("em") && mid(track.querySelector("em")), bar: track.querySelector("u") && track.querySelector("u").getBoundingClientRect().width / wide.width,
                     cut: value.scrollWidth - value.clientWidth, share: wide.width / row.getBoundingClientRect().width }; }) })),
+              ladder: document.getElementById("civ-mods-levels").offsetHeight > 0 && [...document.querySelectorAll("#civ-mods-ladder .lvl-row")].map((row) => { const track = row.querySelector(".lvl-track");
+                const mid = (n) => { const r = n.getBoundingClientRect(); return (r.left + r.right) / 2; }, box = track.getBoundingClientRect(), at = (which) => [...track.querySelectorAll(which)].map(mid);
+                return { name: row.querySelector(".scr-name").textContent, value: row.querySelector(".lvl-value").textContent, look: row.className.replace("lvl-row", "").trim(), above: row.querySelector(".scr-name").getBoundingClientRect().bottom <= box.top + 1, beside: row.querySelector(".scr-name").getBoundingClientRect().right <= box.left, tip: track.getAttribute("aria-label"), lines: at("i"), dots: at("b"),
+                  said: [...track.querySelectorAll("b")].map((n) => n.textContent).join(""), inside: [...track.querySelectorAll("b")].every((n) => { const r = n.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; }) }; }),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
         mods = {"since": "2026-12-06", "to": "2026-12-24", "measures": ["won", "eliminated", "invaded", "cities", "army", "techs"], "mods": [
             {"name": "RHAI v5.222 Beta", "games": 116, "gaps": [[-30, 14, 71, 93, 22, 52], [36, 15, 71, 93, 46, 10], [29, 25, 70, 93, 71, 42], [3.2, 0.5, 66, 85, 7.9, 4.7], [967, 222, 42, 46, 1578, 611], [2, 1.9, 56, 70, 39.7, 37.7]]},
@@ -1526,6 +1510,29 @@ class LikeWithLike(VictoriesRead):
         # None that is clear, too few of any, and no mod at all.
         level = {**mods, "mods": [{**mod, "gaps": [[1, 9, 40, 40, 41, 40]] * 6} for mod in mods["mods"]]}
         self.assertEqual(drawn(level)["says"], "No mod is clearly harder to beat.")
+        self.assertFalse(drawn(mods)["ladder"], "no mod's levels are known")
+        # With them, what each is worth stands first, on the levels of the
+        # game's own AI: a mod two harder has its Lv 4 on the line of Lv 6.
+        worth = {**mods, "plain": 238, "mods": [{**mods["mods"][0], "levels": [2.0, 0.61]}, {**mods["mods"][1], "levels": [-2.24, 0.67]}, {**mods["mods"][1], "name": "Even", "levels": [0.04, 0.5]}]}
+        for width in (1280, 320):
+            seen = drawn(worth, width)
+            self.assertEqual([(row["name"], row["value"], row["look"], row["said"]) for row in seen["ladder"]], [
+                ("Civilization VI\u2019s own AI", "", "", "45678"), ("RHAI v5.222 Beta", "+2.0+1.4 to +2.6", "is-worse", "45678"),
+                ("AI+ (2019-03-15)", "\u22122.2\u22122.9 to \u22121.6", "is-better", "45678"), ("Even", "0.0\u22120.5 to +0.5", "", "45678")])
+            lines = seen["ladder"][0]["lines"]
+            for row, above in zip(seen["ladder"], (0, 2.0, -2.24, 0.04)):
+                self.assertTrue(row["inside"], (width, row["name"]))
+                # A name under its row would read as the next one's.
+                self.assertTrue(row["beside"] if width > 520 else row["above"], (width, row["name"]))
+                self.assertAlmostEqual((row["dots"][0] - lines[0]) / (lines[1] - lines[0]), above, delta=0.06)
+                self.assertEqual([round(x) for x in row["lines"]], [round(x) for x in lines])
+            self.assertLessEqual(seen["wide"], 0)
+        self.assertEqual(seen["ladder"][1]["tip"], "+2.0 levels (+1.4 to +2.6): RHAI v5.222 Beta, 116 games, beside Civilization VI\u2019s own AI, 238: Lv 4 Prince is as hard as its Lv 6.0, and Lv 8 Deity harder than its Lv 8.")
+        self.assertTrue(seen["ladder"][2]["tip"].endswith("Lv 4 Prince is easier than its Lv 4, and Lv 8 Deity as hard as its Lv 5.8."))
+        self.assertTrue(seen["says"].startswith("RHAI v5.222 Beta plays 2.0 levels above Civilization VI\u2019s own AI: it settles more cities, builds a bigger army and eliminates CIVVIS more often."))
+        pair = {**worth, "mods": worth["mods"][:2]}
+        self.assertTrue(drawn(pair)["says"].endswith("more often. AI+ (2019-03-15) plays 2.2 levels below it."))
+        self.assertTrue(drawn({**pair, "mods": [level["mods"][0], pair["mods"][1]]})["says"].endswith("harder to beat. AI+ (2019-03-15) plays 2.2 levels below Civilization VI\u2019s own AI."))
         thin = drawn({**mods, "mods": [{**mod, "gaps": [None] * 6} for mod in mods["mods"]]})
         self.assertEqual((thin["says"], {row["value"] for panel in thin["panels"] for row in panel["rows"]}), ("Too few games to say yet.", {"\u2013"}))
         self.assertFalse(drawn(None)["shown"])

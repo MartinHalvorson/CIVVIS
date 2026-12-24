@@ -140,6 +140,9 @@ use std::time::Instant;
 #[cfg(test)]
 #[path = "gene_screen/combat_genes_outclassed_tests.rs"]
 mod combat_genes_outclassed_tests;
+#[cfg(test)]
+#[path = "gene_screen/deity_field.rs"]
+mod deity_field;
 #[path = "gene_screen/edge_ledger.rs"]
 mod edge_ledger;
 #[cfg(test)]
