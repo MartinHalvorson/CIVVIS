@@ -1039,7 +1039,10 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 #: opens and closes those seats' turns, and its interface half.
 SOLO_SEAT, SOLO_TURNS, SOLO_MARK = "CivvisSoloSeat", "CivvisSolo", "CivvisSoloMark"
 SOLO_LIVE = "CivvisSoloLive"
-SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK, SOLO_LIVE)
+#: The repair of Civ VI's notification list, which our End Turn breaks. The shipped
+#: panel loads it by its name (NotificationPanel.lua:1896).
+SOLO_NOTIFICATIONS = "NotificationPanel_Civvis"
+SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK, SOLO_LIVE, SOLO_NOTIFICATIONS)
 SOLO_AGENT = "CivvisSoloAgent{seat}"
 #: What a rival's seat plays by: a Hot Seat seat's settings, in a game where
 #: every CIVVIS seat is out for itself and only seat 0 is a person's.
@@ -1074,10 +1077,11 @@ def solo_seat_config(config: dict, seat: int, settings: dict) -> dict:
 def solo_modinfo(text: str, seats: list[int]) -> str:
     """The modinfo with one agent context per rival seat and the turn scripts."""
     names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
-    listed = f"\t\t<File>{SOLO_TURNS}.lua</File>\n" + "".join(
+    listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + "".join(
         f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n" for name in names)
     contexts = "".join(f"\t\t\t<File>{name}.xml</File>\n" for name in names)
-    actions = (f'\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
+    actions = (f'\t\t<ImportFiles id="CivvisSoloNotifications">\n\t\t\t<File>{SOLO_NOTIFICATIONS}.lua</File>\n'
+               f'\t\t</ImportFiles>\n\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
                f'\t\t</AddGameplayScripts>\n\t\t<AddUserInterfaces id="CivvisSoloSeats">\n'
                f'\t\t\t<Properties>\n\t\t\t\t<Context>InGame</Context>\n\t\t\t</Properties>\n'
                f'{contexts}\t\t</AddUserInterfaces>\n')
@@ -1108,6 +1112,8 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
         _write_script(target / f"{name}.lua", own + (live if name == SOLO_MARK else "")
                       + installed_lua((MOD_SOURCE / f"{name}.lua").read_text()) + extra)
     (target / f"{SOLO_MARK}.xml").write_text(context)
+    _write_script(target / f"{SOLO_NOTIFICATIONS}.lua",
+                  installed_lua((MOD_SOURCE / f"{SOLO_NOTIFICATIONS}.lua").read_text()))
     modinfo = target / "CivvisControl.modinfo"
     modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
 
