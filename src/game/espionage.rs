@@ -69,6 +69,8 @@ impl Game {
             }
         }
         (self.tree_effect(pid, "spy_capacity")
+            + self.civ_contextual_modifier_effect(pid, "spy_capacity")
+            + self.player_modifier_effect(pid, "spy_capacity")
             + self.empire_building_sum(pid, |building| {
                 building.effects.get("spy_capacity").copied().unwrap_or(0.0)
             })) as i64

@@ -1381,8 +1381,10 @@
       "queens_bibliotheque"
     ],
     "maintenance": 2,
+    "modifiers": [
+      "gov_grant_spy"
+    ],
     "effects": {
-      "spy_capacity": 1,
       "offensive_spy_level": 1
     }
   },

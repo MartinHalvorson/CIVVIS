@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-victories", "civ-marks", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -2192,6 +2192,81 @@ class FourMarksOfAWin(InChrome):
         self.assertEqual(immortal["says"], "Most often missing: seven cities, met in 83%.")
         self.assertEqual(emperor["says"], "Games with three or four won 45%; with none or one, 35%: too close to call. Most often missing: seven cities, met in 50%.")
         self.assertEqual((king["says"], king["none"], king["names"]), ("Does the board at turn 100 tell a win?", True, []))
+
+
+class WhatOurProductionBuys(InChrome):
+    """Our Production at turn 100 and what it went to from turn 51 on, in the
+    games won and lost (2026-12-24), on games made by hand."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "production100", "spent_military", "victories_on"]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(n: int, wins: int, made: int, military: int, invaded: int = 0, level: int = 8, aim: int = 1, day: int = 3) -> None:
+            for i in range(n):
+                rows.append([level, aim, 1, int(i < wins), day, 0, invaded, made, military, 1])
+
+        # Not invaded by turn 100: under a fifth in soldiers and walls wins
+        # half its games and more of it one in ten. The invaded have both.
+        games(40, 20, 130, 12)
+        games(40, 4, 60, 20, invaded=101)
+        games(20, 2, 40, 35, invaded=60, aim=4)
+        # Over before turn 100, and another seat's.
+        games(10, 0, -1, -1)
+        games(30, 30, 200, 5, aim=2)
+        # Lv 7: the armed games are another week's, so nothing like them to
+        # set them against. Lv 6: no reading at all.
+        games(30, 15, 130, 12, level=7)
+        games(30, 3, 130, 30, level=7, day=10)
+        games(20, 9, -1, -1, level=6)
+        # The sums the page is given in place of five figures a game:
+        # districts, buildings, Settlers, Builders, the military.
+        sums = [[8, 1, 1, 1, 1, 24, *[24 * 30, 24 * 900], *[24 * 40, 24 * 1600], *[240, 2400], *[24 * 8, 24 * 64], *[24 * 12, 24 * 144]],
+                [8, 1, 1, 1, 0, 60, *[60 * 20, 60 * 400], *[600, 12000], *[600, 6000], *[600, 6000], *[1200, 24000]],
+                [8, 1, 1, 4, 0, 60, *[60 * 20, 60 * 400], *[600, 12000], *[600, 6000], *[600, 6000], *[2400, 96000]],
+                [8, 1, 1, 2, 1, 30, *[3000, 300000], *[0, 0], *[0, 0], *[0, 0], *[0, 0]],
+                [8, 0, 2, 1, 1, 30, *[3000, 300000], *[0, 0], *[0, 0], *[0, 0], *[0, 0]]]
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"],
+                          "spending": {"by": ["level", "diplo", "victories_on", "victory", "won"], "uses": ["district", "building", "settler", "builder", "military"],
+                                       "rows": sums}}, "self_play": None}
+
+    READ = """document.readyState === "complete" && document.querySelector("#civ-spent-grid figure") && [["8", "on"], ["7", "on"], ["6", "on"], ["8", "any"]].map(([level, diplo]) => {
+      document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
+      document.querySelector(`#rnd-civ-f-diplo button[data-value="${diplo}"]`).click();
+      const panels = [...document.querySelectorAll("#civ-spent-grid .civ-gap-panel")], texts = (p, s) => p ? [...p.querySelectorAll(s)].map((n) => n.textContent) : [];
+      return { says: document.getElementById("civ-spent-says").textContent, none: !document.getElementById("civ-spent-none").hidden,
+        names: panels.map((p) => p.querySelector(".civ-gap-name").textContent), bars: panels.map((p) => texts(p, ".bar-value")),
+        tips: panels.map((p) => [...p.querySelectorAll(".hit")].map((n) => n.dataset.tipText)),
+        weeks: [...document.querySelectorAll("#civ-spent-figures table:last-child tbody tr")].map((tr) => [...tr.children].map((n) => n.textContent)) }; })"""
+
+    def test_it_says_what_production_wins_and_what_it_went_to(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.READ)
+            time.sleep(0.1)
+        self.assertTrue(seen, self.dev.console[-5:])
+        deity, immortal, emperor, either = seen
+        self.assertEqual(deity["names"], ["Won, by our Production a turn at turn 100", "What it went to, turns 51 to 100", "Won, by the share of it in soldiers and walls"])
+        self.assertEqual(deity["bars"], [["10%", "10%", "50%"], ["40%", "10%", "30%", "20%", "12%", "30%", "10%", "10%", "8%", "10%"], ["50%", "10%", "10%"]])
+        # The wins' and the losses' means and their ranges, off the sums: the
+        # 120 games lost put 20 in sixty and 40 in sixty.
+        self.assertIn("the mean share on soldiers, ships and walls in games won, over 24 games, 95% range 12\u201312%.", deity["tips"][1][4])
+        self.assertIn("in games lost, over 120 games, 95% range 28\u201332%.", deity["tips"][1][5])
+        self.assertEqual(deity["says"], "With 100 Production or more at turn 100, 50% won; with under 75, 10%."
+                                        " Uninvaded games with a fifth of it or more in soldiers and walls won 40 points less often.")
+        self.assertEqual(deity["weeks"], [["Nov 2", "110", "60", "20%"]])
+        # Another week's games are not set against these; a level that holds
+        # no reading says so; and the victories picked pick the sums too.
+        self.assertEqual(immortal["says"], "Where does our Production go?")
+        self.assertEqual((emperor["none"], emperor["names"]), (True, []))
+        self.assertEqual(either["bars"][1][2], "69%")
 
 
 class WhatTheOldLogsSay(InChrome):

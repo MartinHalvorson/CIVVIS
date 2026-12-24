@@ -29,6 +29,11 @@
       "free_envoys": 2
     }
   },
+  "civic_grant_spy": {
+    "effects": {
+      "spy_capacity": 1
+    }
+  },
   "civic_mitigation_grant_diplovp": {
     "effects": {
       "diplomatic_victory_points": 1
@@ -84,6 +89,11 @@
       "range": 1
     }
   },
+  "gov_grant_spy": {
+    "effects": {
+      "spy_capacity": 1
+    }
+  },
   "greatperson_ana_nzinga_active": {
     "effects": {
       "envoys": 1
@@ -129,6 +139,22 @@
       "diplomatic_victory_points": 2
     }
   },
+  "mediterranean_colonies_extra_sight": {
+    "collection": "player_units",
+    "effects": {
+      "sight": 2
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_embarked": true
+        },
+        {
+          "unit_tag": "class_settler"
+        }
+      ]
+    }
+  },
   "mod_move_after_attacking": {
     "effects": {
       "move_after_attack": 1
@@ -139,9 +165,142 @@
       "sight": 1
     }
   },
+  "porta_do_cerco_extra_sight": {
+    "collection": "player_units",
+    "effects": {
+      "sight": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_all_units"
+        }
+      ]
+    }
+  },
   "potala_diplovp": {
     "effects": {
       "diplomatic_victory_points": 1
+    }
+  },
+  "rockband_album_cover_art": {
+    "rock_band_level_district": {
+      "wonder": 1
+    }
+  },
+  "rockband_arena_rock": {
+    "rock_band_level_district": {
+      "entertainment_complex": 2
+    }
+  },
+  "rockband_arena_rock_carnival": {
+    "rock_band_level_district": {
+      "street_carnival": 2
+    }
+  },
+  "rockband_arena_rock_hippodrome": {
+    "rock_band_level_district": {
+      "hippodrome": 2
+    }
+  },
+  "rockband_glam_rock": {
+    "rock_band_level_district": {
+      "theater_square": 2
+    }
+  },
+  "rockband_glam_rock_acropolis": {
+    "rock_band_level_district": {
+      "acropolis": 2
+    }
+  },
+  "rockband_reggae_rock": {
+    "rock_band_level_district": {
+      "water_park": 2
+    }
+  },
+  "rockband_reggae_rock_carnival": {
+    "rock_band_level_district": {
+      "copacabana": 2
+    }
+  },
+  "rockband_space_rock_campus": {
+    "rock_band_level_district": {
+      "campus": 1
+    }
+  },
+  "rockband_space_rock_campus_modifier": {
+    "tourism_bomb_district": {
+      "campus": 500
+    }
+  },
+  "rockband_space_rock_level": {
+    "rock_band_level_district": {
+      "spaceport": 1
+    }
+  },
+  "rockband_space_rock_observatory": {
+    "rock_band_level_district": {
+      "observatory": 1
+    }
+  },
+  "rockband_space_rock_observatory_modifier": {
+    "tourism_bomb_district": {
+      "observatory": 500
+    }
+  },
+  "rockband_space_rock_seowon": {
+    "rock_band_level_district": {
+      "seowon": 1
+    }
+  },
+  "rockband_space_rock_seowon_modifier": {
+    "tourism_bomb_district": {
+      "seowon": 500
+    }
+  },
+  "rockband_space_rock_tourism_bomb": {
+    "tourism_bomb_district": {
+      "spaceport": 500
+    }
+  },
+  "rockband_surf_rock_cothon": {
+    "rock_band_level_district": {
+      "cothon": 1
+    }
+  },
+  "rockband_surf_rock_cothon_modifier": {
+    "tourism_bomb_district": {
+      "cothon": 500
+    }
+  },
+  "rockband_surf_rock_harbor": {
+    "rock_band_level_district": {
+      "harbor": 1
+    }
+  },
+  "rockband_surf_rock_harbor_modifier": {
+    "tourism_bomb_district": {
+      "harbor": 500
+    }
+  },
+  "rockband_surf_rock_level": {
+    "rock_band_level_improvement": {
+      "seaside_resort": 1
+    }
+  },
+  "rockband_surf_rock_royal_navy_dockyard": {
+    "rock_band_level_district": {
+      "royal_navy_dockyard": 1
+    }
+  },
+  "rockband_surf_rock_royal_navy_dockyard_modifier": {
+    "tourism_bomb_district": {
+      "royal_navy_dockyard": 500
+    }
+  },
+  "rockband_surf_rock_tourism_bomb": {
+    "tourism_bomb_improvement": {
+      "seaside_resort": 500
     }
   },
   "rutter_sight_bonus": {
@@ -189,9 +348,26 @@
       "tourism_pct": -10
     }
   },
+  "tech_grant_spy": {
+    "effects": {
+      "spy_capacity": 1
+    }
+  },
   "tech_seasteads_diplovp": {
     "effects": {
       "diplomatic_victory_points": 1
+    }
+  },
+  "unique_leader_add_spy_capacity": {
+    "effects": {
+      "spy_capacity": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "castles"
+        }
+      ]
     }
   },
   "wolfpack_additional_attack": {

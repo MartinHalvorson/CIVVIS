@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import datetime
 import io
@@ -1652,6 +1653,37 @@ class RunSummaries(unittest.TestCase):
         self.assertEqual(research_page.summaries(source, [], self.speed), {})
         self.assertEqual(research_page.summaries(source, ["no such run", "b"], self.speed), {})
         self.assertEqual(research_page.limits(source, ["a", "f"]), {"a": ("GAMESPEED_ONLINE", 250), "f": ("GAMESPEED_STANDARD", None)})
+
+    def test_every_key_a_script_asks_a_summary_for_is_kept_for_the_publish(self):
+        """The publish reads summaries cut to `_SUMMARY_KEEP_KEYS`, so a key
+        left out is missing there and nowhere else: `finished_utc` was, and
+        222 games' invasions were unknown on the test pages of 2026-12-24."""
+        asked: dict[str, set[str]] = {}
+        for path in sorted(pathlib.Path(research_page.__file__).parent.glob("*.py")):
+            if path.name.endswith("_test.py"):
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            # A summary is `summary` wherever a script reads one, but for the
+            # lambdas given to `summaries`, which name it as they like.
+            names = {"summary"} | {
+                given.args.args[0].arg for call in ast.walk(tree) if isinstance(call, ast.Call)
+                and getattr(call.func, "attr", getattr(call.func, "id", "")) == "summaries"
+                for given in call.args if isinstance(given, ast.Lambda)}
+            of = lambda node: isinstance(node, ast.Name) and node.id in names  # noqa: E731
+            for node in ast.walk(tree):
+                key = None
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and of(node.func.value):
+                    key = node.args[0]
+                elif isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)) and of(node.comparators[0]):
+                    key = node.left
+                elif isinstance(node, ast.Subscript) and of(node.value):
+                    key = node.slice
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    asked.setdefault(key.value, set()).add(f"{path.name}:{node.lineno}")
+        self.assertGreater(len(asked), 20)
+        kept = research_page._SUMMARY_KEEP_KEYS
+        self.assertEqual({key: sorted(where) for key, where in asked.items() if key not in kept}, {})
+        self.assertEqual(kept - set(asked), set(), "kept for no script")
 
     def test_fill_cache_extracts_incrementally_and_reuses_cached_summaries(self):
         source = self.ledger()
