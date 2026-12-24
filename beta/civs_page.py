@@ -128,6 +128,7 @@ import culture_race
 import carried_over
 import cities_rules
 import elo_page
+import getting_stronger
 import home_rankings as ranks
 import race_clock
 import research_page
@@ -533,7 +534,12 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
-    played through). A figure no summary holds is -1, a target 0; a game
+    played through). ⚠ To 2026-12-24 the technologies and the boosts were
+    read off a run's first board at the mark's turn OR LATER, so where the
+    runs before a reload left no summary its reading may be of turn 187 and is
+    not taken: 111 games, 78 of them read past the mark, our technologies at
+    turn 100 a mean 43 where games like them had 26. A figure no summary holds
+    is -1, a target 0; a game
     with no summary at all is not in the answer. `read` is what the runs say
     (`_progress_told`) when it is not their summaries' word (`late_figures`)."""
     if read is None:
@@ -560,9 +566,13 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
         builds = None
         research: dict[str, dict] = {}
         boosted: dict = {}
+        whole = True
         for tag in game_tags:
             (economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people,
              techs, boosts, reach, raid, spending) = read.get(tag, (None,) * 17)
+            whole = whole and tag in read
+            if not whole:
+                techs = boosts = None
             if not boosted and isinstance(boosts, dict) and isinstance(boosts.get("at_t100"), dict):
                 boosted = boosts["at_t100"]
             if isinstance(techs, dict):
@@ -2133,7 +2143,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "stronger": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2196,6 +2206,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, OverflowError) as error:
         print(f"civs_page: self-play not set against Civilization VI ({error})", file=sys.stderr)
     try:
+        out["stronger"] = getting_stronger.stronger(strength_games(source, rows)) if rows else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, OverflowError) as error:
+        print(f"civs_page: CIVVIS's strength not set week against week ({error})", file=sys.stderr)
+    try:
         out["ai_mods"] = ai_mods.compare(mod_games(source, rows), {**elo_page.MODS, ai_mods.OWN: ai_mods.OWN_NAME}) if rows else None
         if out["ai_mods"]:
             out["ai_mods"]["own"] = ai_mods.SIDE_BY_SIDE
@@ -2227,6 +2241,31 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         print(f"civs_page: the rules not sorted by cities ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
+    return out
+
+
+def strength_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
+    """Every finished full-length six-player game against Firaxis's own AI or
+    one of the rated AI mods (`elo_page.MODS`), as `getting_stronger.stronger`
+    takes them. Our own mod's games are left out: its builds differ, and each
+    would pass for CIVVIS playing worse or better."""
+    games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
+    said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: (
+        summary.get("rival_mods"), research_page.rate_table(summary), summary.get("victory_target"),
+        research_page.full_length((summary.get("speed"), summary.get("max_turns"))), _progress_told(summary)))
+    figures = progress(source, games, {tag: told[4] for tag, told in said.items()})
+    civs = {ranks.game_key(row): row["civ"] for row in rows if row.get("civ")}
+    ended = endings(rows)
+    diplomatic = ENDINGS.index("VICTORY_DIPLOMATIC") + 1
+    out = []
+    for key, tags, won, day, level in games:
+        runs = [said[tag] for tag in tags if tag in said]
+        mods = {mod for run in runs for mod in run[0] or []}
+        if not runs or not runs[-1][3] or runs[-1][1] not in getting_stronger.SETS or len(mods) > 1 or not mods <= {*elo_page.MODS}:
+            continue
+        out.append({"day": day, "set": runs[-1][1], "level": level, "mod": next(iter(mods), ""), "won": bool(won),
+                    "aim": next((run[2] for run in runs if run[2]), ""), "civ": civs.get(key, ""), "diplomatic": ended.get(key) == diplomatic,
+                    **{field: at if (at := (figures.get(key) or {}).get(field, -1)) >= 0 else None for field in getting_stronger.ECONOMY}})
     return out
 
 
@@ -2417,12 +2456,12 @@ def for_page(data: dict | None, page: str) -> dict | None:
     """
     if not isinstance(data, dict):
         return data
-    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games`, `carried`
-    # and `science_rules` from the civ slot; drop `policy_tech`, `build_orders`, `civs` and
+    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games` and the
+    # records named in `unread` from the civ slot; drop `policy_tech`, `build_orders`, `civs` and
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
+    unread = [k for k in ("stronger", "carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
