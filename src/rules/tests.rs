@@ -465,11 +465,22 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: Rome's, Norway's and England's notes say what Caesar, the
+    // Varangian Harald and Victoria are paid; the rules are in
+    // `game/leader_spoils.rs`.
+    // 2026-12-24: the Mapuche, Ottoman and Persian notes say what Governors,
+    // conquest, Gunpowder and Political Philosophy bring them; the rules are in
+    // `game/loyalty/captured_and_governed.rs` and
+    // `game/trade_routes/leader_routes.rs`.
+    // 2026-12-23: the Cree note says what Nihithaw does; the rules are in
+    // `game/trade_routes/nihithaw.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
     // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
     // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
     // the Basilikoi Paides teaches Hetairoi and siege units.
+    // 2026-12-24: Mongolia's, Kongo's and France's notes say what Trading
+    // Posts, Mvemba and Eleanor do; the rules are in `game/leader_reach.rs`.
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
@@ -487,12 +498,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     // 2026-12-24: India's note says its cities have every religion's follower
     // belief; the rule is in `game/follower_beliefs.rs`.
+    // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
+    // abilities do; the rules are in `game/leader_learning.rs` and
+    // `game/city/districts/leader_adjacency.rs`.
     // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
     // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
     // removes them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:0c01ba39391bc08e"
+        "fnv1a64:1f82d6f2c1da0f11"
     );
 }
 
