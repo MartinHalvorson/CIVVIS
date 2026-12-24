@@ -656,6 +656,9 @@ impl AdvancedAi {
         /// Opt-in gene `fuel-units-wait-for-the-income`; see
         /// `advanced/fuel_units_wait_for_the_income.rs`.
         fuel_units_wait_for_the_income => enable_fuel_units_wait_for_the_income, disable_fuel_units_wait_for_the_income;
+        /// Opt-in gene `exhaustion-refuses-the-far-worthless-site`; see
+        /// `advanced/exhaustion_refuses_the_far_worthless_site.rs`.
+        exhaustion_refuses_the_far_worthless_site => enable_exhaustion_refuses_the_far_worthless_site, disable_exhaustion_refuses_the_far_worthless_site;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.

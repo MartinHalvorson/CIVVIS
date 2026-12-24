@@ -494,6 +494,9 @@ impl AdvancedAi {
                 ))
             })
             .collect();
+        // `exhaustion-refuses-the-far-worthless-site`: no walk across the map
+        // to a site worth nothing. A no-op with the gene off.
+        self.exhaustion_refuse_far_worthless(g, pid, from, &mut legal);
         legal.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         self.set_aside_unpriceable_sites(g, pid, &mut legal);
         // The prior present-age forecast remains optional. Price the imminent

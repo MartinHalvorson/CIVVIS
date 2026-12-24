@@ -6606,6 +6606,14 @@ pub const GENES: &[Gene] = &[
     // those unit-turns were an army burning more than the empire produced.
     // See `advanced/fuel_units_wait_for_the_income.rs`.
     Gene { tag: "fuel-units-wait-for-the-income", field: "fuel_units_wait_for_the_income", kind: Kind::OptIn, enable: AdvancedAi::enable_fuel_units_wait_for_the_income, disable: AdvancedAi::disable_fuel_units_wait_for_the_income },
+    // `exhaustion-refuses-the-far-worthless-site` (2026-12-13): the stranded
+    // Settler's last tier has no worth floor and searches the whole map after
+    // Shipbuilding; it sent Settlers 7-37 tiles to sites worth zero or less 269
+    // times in 43 of 141 live runs, and of 88 such long marches 32 founded,
+    // 23 were lost and 33 still walked at the end. Far worthless plots leave
+    // that tier; near ones stay. See
+    // `advanced/exhaustion_refuses_the_far_worthless_site.rs`.
+    Gene { tag: "exhaustion-refuses-the-far-worthless-site", field: "exhaustion_refuses_the_far_worthless_site", kind: Kind::OptIn, enable: AdvancedAi::enable_exhaustion_refuses_the_far_worthless_site, disable: AdvancedAi::disable_exhaustion_refuses_the_far_worthless_site },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the

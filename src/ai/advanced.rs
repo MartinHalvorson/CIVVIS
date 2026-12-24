@@ -8511,6 +8511,11 @@ pub struct AdvancedAi {
     /// it for ten turns above the healing floor. See
     /// `advanced/fuel_units_wait_for_the_income.rs`. Opt-in.
     fuel_units_wait_for_the_income: bool,
+    /// `exhaustion-refuses-the-far-worthless-site`: the stranded Settler's
+    /// last fallback does not send it more than six tiles to a site worth
+    /// zero or less. See `advanced/exhaustion_refuses_the_far_worthless_site.rs`.
+    /// Opt-in.
+    exhaustion_refuses_the_far_worthless_site: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -13681,6 +13686,9 @@ mod early_settler_floor;
 mod endgame_army_takes_the_queue;
 /// `every-launch-holds-the-pad`: see `advanced/every_launch_holds_the_pad.rs`.
 mod every_launch_holds_the_pad;
+/// `exhaustion-refuses-the-far-worthless-site`: see
+/// `advanced/exhaustion_refuses_the_far_worthless_site.rs`.
+mod exhaustion_refuses_the_far_worthless_site;
 /// `expansion-scales-with-difficulty`: the measured 4-6 city opening band
 /// was read off a King-level field, and every rung above King hands the
 /// rivals a percentage of every yield and free Settlers. The city target,
