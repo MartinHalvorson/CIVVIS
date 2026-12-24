@@ -383,20 +383,24 @@ impl AdvancedAi {
     /// EXPERIMENT ONLY: every second turn, what stands between the seat and a
     /// ship that looks for the rivals it has not found.
     fn seat_contact_log(&self, g: &Game, pid: usize, plan: &StrategicPlan) {
-        if !g.is_handicap_exempt(pid)
-            || g.turn % 2 != 0
-            || std::env::var("CIVVIS_SEA_LOG").is_err()
+        if !g.is_handicap_exempt(pid) || g.turn % 2 != 0 || std::env::var("CIVVIS_SEA_LOG").is_err()
         {
             return;
         }
         let (unmet, unlocated) = BasicAi::contact_fleet_missing_majors(g, pid);
         let cities = g.player_city_ids(pid);
-        let coastal = cities.iter().filter(|cid| BasicAi::city_is_coastal(g, **cid)).count();
+        let coastal = cities
+            .iter()
+            .filter(|cid| BasicAi::city_is_coastal(g, **cid))
+            .count();
         let hulls = cities
             .iter()
             .filter(|cid| self.base.best_naval_recon(g, pid, **cid).is_some())
             .count();
-        let claim = cities.iter().filter(|cid| self.sea_scout_may_claim(g, plan, **cid)).count();
+        let claim = cities
+            .iter()
+            .filter(|cid| self.sea_scout_may_claim(g, plan, **cid))
+            .count();
         let queued = cities
             .iter()
             .filter(|cid| {
@@ -443,17 +447,54 @@ impl AdvancedAi {
         let rivals: Vec<String> = g
             .players
             .iter()
-            .filter(|rival| rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city)
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && !rival.is_minor
+                    && !rival.is_barbarian
+                    && !rival.is_free_city
+            })
             .map(|rival| {
-                let border = g.map.tiles.values().filter(|tile| {
-                    explored.contains(&tile.pos)
-                        && tile.owner_city.and_then(|cid| g.cities.get(&cid)).is_some_and(|city| city.owner == rival.id)
-                }).count();
-                let near = ships_at.iter().flat_map(|ship| hidden.iter().filter(|(owner, _)| *owner == rival.id).map(move |(_, city)| g.wdist(*ship, *city))).min().unwrap_or(-1);
-                format!("{}:{}:{}:{}:{border}:{near}", rival.id, u8::from(g.has_met(pid, rival.id)), BasicAi::rival_cities_known(g, pid, rival.id), hidden.iter().filter(|(owner, _)| *owner == rival.id).count())
+                let border = g
+                    .map
+                    .tiles
+                    .values()
+                    .filter(|tile| {
+                        explored.contains(&tile.pos)
+                            && tile
+                                .owner_city
+                                .and_then(|cid| g.cities.get(&cid))
+                                .is_some_and(|city| city.owner == rival.id)
+                    })
+                    .count();
+                let near = ships_at
+                    .iter()
+                    .flat_map(|ship| {
+                        hidden
+                            .iter()
+                            .filter(|(owner, _)| *owner == rival.id)
+                            .map(move |(_, city)| g.wdist(*ship, *city))
+                    })
+                    .min()
+                    .unwrap_or(-1);
+                format!(
+                    "{}:{}:{}:{}:{border}:{near}",
+                    rival.id,
+                    u8::from(g.has_met(pid, rival.id)),
+                    BasicAi::rival_cities_known(g, pid, rival.id),
+                    hidden
+                        .iter()
+                        .filter(|(owner, _)| *owner == rival.id)
+                        .count()
+                )
             })
             .collect();
-        eprintln!("RIVALS t{} charted {} [{}]", g.turn, explored.len(), rivals.join(" "));
+        eprintln!(
+            "RIVALS t{} charted {} [{}]",
+            g.turn,
+            explored.len(),
+            rivals.join(" ")
+        );
         eprintln!(
             "SEAT t{} unmet {unmet} unlocated {unlocated} under {} cities {} coastal {coastal} hulls {hulls} claim {claim} queued {queued} cross {} early {} gap {} missing {} yields {} war {} ships [{}]",
             g.turn,

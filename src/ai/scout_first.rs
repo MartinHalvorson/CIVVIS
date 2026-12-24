@@ -20,11 +20,7 @@ impl BasicAi {
             0
         };
         let more = early > 0 && self.book_pos > 0 && g.turn <= g.standard_duration(60);
-        if !self.scout_first_opening
-            || self.minor
-            || self.barb
-            || (self.book_pos != 0 && !more)
-        {
+        if !self.scout_first_opening || self.minor || self.barb || (self.book_pos != 0 && !more) {
             return false;
         }
         let city = &g.cities[&cid];

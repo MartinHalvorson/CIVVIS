@@ -1411,6 +1411,9 @@ pub(crate) struct SeatGift {
     /// extra moves and theological strength for religious units, and a factor
     /// on the Pressure one spread adds.
     pub ships: u32,
+    /// Barbarian soldiers within so many tiles of the seat's cities vanish at
+    /// its turn: (from, to, tiles).
+    pub barb_free: Option<(u32, u32, i32)>,
     pub sight: u32,
     pub sight_land: u32,
     pub sight_sea: u32,
@@ -1422,7 +1425,10 @@ pub(crate) struct SeatGift {
 /// The product of every window of `list` that holds `turn`.
 pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yields> {
     let mut out: Option<Yields> = None;
-    for (_, _, y) in list.iter().filter(|(from, to, _)| (*from..*to).contains(&turn)) {
+    for (_, _, y) in list
+        .iter()
+        .filter(|(from, to, _)| (*from..*to).contains(&turn))
+    {
         let o = out.get_or_insert(Yields {
             food: 1.0,
             production: 1.0,
@@ -1485,6 +1491,7 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
             match key {
                 "noking" => gift.no_god_king = value > 0.0,
                 "ships" => gift.ships = value as u32,
+                "barbfree" => gift.barb_free = Some((from, to, value as i32)),
                 "sight" => gift.sight = value as u32,
                 "sightland" => gift.sight_land = value as u32,
                 "sightsea" => gift.sight_sea = value as u32,
@@ -14510,6 +14517,31 @@ impl Game {
                     }
                 }
             }
+            let window = gift
+                .barb_free
+                .filter(|(from, to, _)| (*from..*to).contains(&self.turn));
+            if let (Some((_, _, reach)), Some(barb)) = (window, self.barb_pid) {
+                let homes: Vec<Pos> = self
+                    .player_city_ids(pid)
+                    .iter()
+                    .map(|cid| self.cities[cid].pos)
+                    .collect();
+                let gone: Vec<u32> = self
+                    .units
+                    .iter()
+                    .filter(|(_, unit)| {
+                        unit.owner == barb
+                            && self.rules.units[unit.kind].class == "military"
+                            && homes
+                                .iter()
+                                .any(|home| self.wdist(*home, unit.pos) <= reach)
+                    })
+                    .map(|(uid, _)| *uid)
+                    .collect();
+                for uid in gone {
+                    self.remove_unit(uid);
+                }
+            }
             *HIDDEN_RIVAL_CITIES.lock().unwrap() = self
                 .cities
                 .values()
@@ -14525,7 +14557,10 @@ impl Game {
                 if from == 0 || self.turn < from || (self.turn - from) % 10 != 0 {
                     continue;
                 }
-                let Some(home) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos)
+                let Some(home) = self
+                    .player_city_ids(pid)
+                    .first()
+                    .map(|cid| self.cities[cid].pos)
                 else {
                     continue;
                 };
@@ -14581,7 +14616,11 @@ impl Game {
         }) else {
             return;
         };
-        if let Some(pos) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos) {
+        if let Some(pos) = self
+            .player_city_ids(pid)
+            .first()
+            .map(|cid| self.cities[cid].pos)
+        {
             for _ in 0..count {
                 self.spawn_unit("builder", pid, pos);
             }

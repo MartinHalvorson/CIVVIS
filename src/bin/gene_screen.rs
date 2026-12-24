@@ -1796,11 +1796,17 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
             add("m_n".into(), 1.0);
             let ours = home_ground.contains(&pos);
             add("m_home".into(), f64::from(u8::from(ours)));
-            add("m_home_open".into(), f64::from(u8::from(ours && open_to_us)));
+            add(
+                "m_home_open".into(),
+                f64::from(u8::from(ours && open_to_us)),
+            );
             let scout = eyes.iter().map(|eye| g.wdist(*eye, pos)).min();
             let reach = scout_ground.contains(&pos);
             add("m_scout".into(), f64::from(u8::from(reach)));
-            add("m_scout_open".into(), f64::from(u8::from(reach && open_to_us)));
+            add(
+                "m_scout_open".into(),
+                f64::from(u8::from(reach && open_to_us)),
+            );
             if let Some(far) = scout {
                 add("m_far".into(), f64::from(far));
                 add("m_far_n".into(), 1.0);

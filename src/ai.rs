@@ -7372,7 +7372,9 @@ impl BasicAi {
         }
         let unit = &g.units[&uid];
         (ships && g.rules.units[unit.kind].domain.as_deref() == Some("sea"))
-            || (spreaders && unit.religion.is_some() && matches!(unit.kind.as_str(), "missionary" | "apostle"))
+            || (spreaders
+                && unit.religion.is_some()
+                && matches!(unit.kind.as_str(), "missionary" | "apostle"))
     }
 
     /// Move toward a target without insisting on entering its tile. Religious
@@ -7395,8 +7397,9 @@ impl BasicAi {
             return false;
         }
         if Self::follows_the_route(g, pid, uid) {
-            if let Some(next) =
-                g.route_step(uid, target, stop_range).filter(|next| g.can_move(uid, *next))
+            if let Some(next) = g
+                .route_step(uid, target, stop_range)
+                .filter(|next| g.can_move(uid, *next))
             {
                 if self.path_move_inner(g, pid, uid, next, true) {
                     return true;
