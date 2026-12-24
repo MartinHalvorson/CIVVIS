@@ -80,7 +80,7 @@ impl Clone for Sets {
 /// `Sets` so live reveals mutate strictly in place with zero reallocation or
 /// `BTreeSet<Pos>` deep clones.
 #[derive(Clone, Default)]
-pub(crate) struct ExploredSnapshot {
+pub struct ExploredSnapshot {
     state_id: u64,
     len: usize,
     bits: Vec<u64>,
@@ -98,12 +98,17 @@ fn trimmed_bits(bits: &[u64]) -> &[u64] {
 
 impl ExploredSnapshot {
     #[inline]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.len
     }
 
     #[inline]
-    pub(crate) fn contains(&self, pos: &Pos) -> bool {
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[inline]
+    pub fn contains(&self, pos: &Pos) -> bool {
         if let Some((word, mask)) = Sets::bit_slot(*pos) {
             self.bits.get(word).is_some_and(|&w| (w & mask) != 0)
         } else {
@@ -112,7 +117,7 @@ impl ExploredSnapshot {
     }
 
     #[inline]
-    pub(crate) fn matches(&self, other: &ExploredSet) -> bool {
+    pub fn matches(&self, other: &ExploredSet) -> bool {
         if self.state_id != 0 && self.state_id == other.sets.state_id {
             return true;
         }
@@ -133,7 +138,7 @@ impl ExploredSnapshot {
     /// When neither set has out-of-range overflow coordinates (100% of
     /// standard maps), runs a single ~92-word XOR scan over the inline 2D
     /// bitsets instead of walking a 1,500-node `BTreeSet::symmetric_difference`.
-    pub(crate) fn symmetric_difference_into(&self, other: &ExploredSet, out: &mut Vec<Pos>) {
+    pub fn symmetric_difference_into(&self, other: &ExploredSet, out: &mut Vec<Pos>) {
         if self.state_id != 0 && self.state_id == other.sets.state_id {
             return;
         }
@@ -279,7 +284,7 @@ impl ExploredSet {
     }
 
     #[inline]
-    pub(crate) fn state_id(&self) -> u64 {
+    pub fn state_id(&self) -> u64 {
         self.sets.state_id
     }
 
@@ -288,10 +293,11 @@ impl ExploredSet {
     /// Every canonical coordinate with `0 <= q + (r >> 1) < 128` and
     /// `0 <= r < 256` lives exclusively in this slice regardless of `overflow`.
     #[inline]
-    pub(crate) fn inline_offset_bits(&self) -> &[u64] {
+    pub fn inline_offset_bits(&self) -> &[u64] {
         self.sets.bits.as_slice()
     }
 
+    #[inline]
     pub fn insert(&mut self, pos: Pos) -> bool {
         // Asked on the shared copy first, so a tile already seen — most of
         // what a visibility refresh inserts — never unshares the set.
@@ -308,6 +314,7 @@ impl ExploredSet {
         true
     }
 
+    #[inline]
     pub fn remove(&mut self, pos: &Pos) -> bool {
         if !self.sets.contains_index(pos) {
             return false;
@@ -364,7 +371,7 @@ impl ExploredSet {
     }
 
     /// Capture a compact non-pinning snapshot for cross-turn caches.
-    pub(crate) fn snapshot(&self) -> ExploredSnapshot {
+    pub fn snapshot(&self) -> ExploredSnapshot {
         let mut overflow = Vec::new();
         if !self.sets.overflow.is_empty() {
             overflow.extend(self.sets.overflow.iter().copied());
@@ -444,7 +451,8 @@ impl ExploredSet {
         )
     }
 
-    pub(crate) fn diff_from_snapshot(
+    #[inline]
+    pub fn diff_from_snapshot(
         &self,
         old: &ExploredSnapshot,
         limit: usize,
@@ -467,6 +475,7 @@ impl ExploredSet {
 impl std::ops::Deref for ExploredSet {
     type Target = BTreeSet<Pos>;
 
+    #[inline]
     fn deref(&self) -> &BTreeSet<Pos> {
         self.sets.ordered()
     }

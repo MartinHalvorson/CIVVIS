@@ -2267,6 +2267,15 @@ pub struct AdvancedAi {
     portfolio: victory_portfolio::PortfolioState,
     census: StrategyCensus,
     settler_targets: BTreeMap<u32, Pos>,
+    /// Optional schema-validated fog-honest city-site ranker (`ai/decision_ranker.rs`).
+    /// `None` by default so stock play is unchanged unless promoted or explicitly attached.
+    city_site_ranker: Option<Arc<crate::ai::decision_ranker::CitySiteRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `city_site_ranker` is attached.
+    city_site_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Optional counterfactual target pin `(settler_uid, target_pos)` used by
+    /// `decision_corpus` rollouts; `None` in ordinary play.
+    forced_settler_target: Option<(u32, Pos)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -11087,6 +11096,33 @@ impl AdvancedAi {
     /// this, and the two want completely different repairs.
     pub fn settler_target(&self, uid: u32) -> Option<Pos> {
         self.settler_targets.get(&uid).copied()
+    }
+
+    /// Attach or clear an optional schema-validated fog-honest city-site ranker
+    /// (`ai::decision_ranker::CitySiteRanker`). Resets the decision/override
+    /// diagnostic counters.
+    pub fn set_city_site_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::CitySiteRanker>>,
+    ) {
+        self.city_site_ranker = ranker;
+        self.city_site_ranker_stats.set((0, 0));
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::CitySiteRanker`] is attached.
+    pub fn city_site_ranker_stats(&self) -> (u64, u64) {
+        self.city_site_ranker_stats.get()
+    }
+
+    /// Pin one Settler (`(uid, target)`) to a specific candidate city site for
+    /// matched counterfactual evaluation (`decision_corpus`). `None` restores
+    /// ordinary planning.
+    pub fn set_forced_settler_target(&mut self, target: Option<(u32, Pos)>) {
+        self.forced_settler_target = target;
+        if let Some((uid, pos)) = target {
+            self.settler_targets.insert(uid, pos);
+        }
     }
 
     /// The durable objective/threat/retreat state for one individual unit.
