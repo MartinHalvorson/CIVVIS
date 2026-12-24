@@ -50,14 +50,8 @@ impl Game {
             city_count = cids.len() as i64;
             for &cid in cids {
                 let c = &self.cities[&cid];
-                for d in c.districts.keys() {
-                    if self.rules.districts[d].unique_to.is_some() {
-                        districts += 4;
-                    } else {
-                        districts += 2;
-                    }
-                }
-                buildings += c.buildings.len() as i64;
+                districts += self.city_district_score(c);
+                buildings += Self::city_building_score(c);
                 pop += c.pop as i64;
                 wonders += c.wonders.len() as i64;
             }
@@ -88,6 +82,34 @@ impl Game {
             15 * wonders,
             p.era_score,
         ]
+    }
+
+    /// What the districts of `city` score. One that takes a population slot
+    /// scores 2. A unique one scores 2 more if the district it replaces takes
+    /// a slot. So an Aqueduct, a Dam, a Canal, a Spaceport, a Neighborhood and
+    /// a Bath score nothing and a Thành 2 (docs/FIDELITY.md, "What a district
+    /// scores").
+    pub(crate) fn city_district_score(&self, city: &City) -> i64 {
+        let slot = |spec: &crate::rules::DistrictSpec| if spec.specialty { 2 } else { 0 };
+        city.districts
+            .keys()
+            .filter_map(|name| self.rules.districts.get(name))
+            .map(|spec| {
+                let own = match spec.replaces {
+                    Some(base) if spec.unique_to.is_some() => {
+                        self.rules.districts.get(&base).map_or(0, slot)
+                    }
+                    _ => 0,
+                };
+                slot(spec) + own
+            })
+            .sum()
+    }
+
+    /// What the buildings of `city` score: 1 each, and a wonder is a building
+    /// besides the 15 it scores as a wonder.
+    pub(crate) fn city_building_score(city: &City) -> i64 {
+        (city.buildings.len() + city.wonders.len()) as i64
     }
 
     /// The exact Science Victory Points the host reports for `pid`, or the
