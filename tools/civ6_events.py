@@ -16,8 +16,13 @@ Usage::
     python3 tools/civ6_events.py stalls             # moves that left their unit standing, and why
     python3 tools/civ6_events.py steps              # on what ground single steps fail
 
+The newest normal games are read. A run whose folder holds
+``native-diagnostic.json`` was an experiment, often with few of our rules on, so
+it is left out and counted in the first line; ``--experiments`` reads it too.
+
 A computer or hotseat game keeps one log per seat: name its folder as the root,
-``--root ~/civvis-civ6-runs/hotseat/single-<timestamp>``.
+``--root ~/civvis-civ6-runs/hotseat/single-<timestamp>``. A root you name is
+read whole, experiments included.
 
 Pass ``--runs N`` for more logs, or ``--root DIR`` for another directory. One
 game continued from a save writes one log per sitting (``<run>-cont1`` and so
@@ -40,11 +45,37 @@ RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
 # Fragments of a run's log so small they cannot hold a game.
 MIN_GAME_BYTES = 1_000_000
 
+# Written into a run's folder before an experiment starts. The ledger keeps such
+# a run off the live record by the same file (`with_diagnostic` in civ6_ladder.py).
+EXPERIMENT_MARK = "native-diagnostic.json"
 
-def recent_games(root: Path, runs: int) -> list[Path]:
-    """The newest event logs that hold a game, newest first."""
-    logs = [path for path in root.glob("*/events.jsonl") if path.stat().st_size >= MIN_GAME_BYTES]
-    return sorted(logs, key=lambda path: path.stat().st_mtime, reverse=True)[:runs]
+
+def recent_games(root: Path, runs: int, experiments: bool = False,
+                 smallest: int = MIN_GAME_BYTES) -> tuple[list[Path], int]:
+    """The newest event logs that hold a game, newest first, and how many newer experiments were passed over."""
+    logs = [path for path in root.glob("*/events.jsonl") if path.stat().st_size >= smallest]
+    chosen: list[Path] = []
+    left_out = 0
+    for path in sorted(logs, key=lambda path: path.stat().st_mtime, reverse=True):
+        if len(chosen) == runs:
+            break
+        if not experiments and (path.parent / EXPERIMENT_MARK).exists():
+            left_out += 1
+        else:
+            chosen.append(path)
+    return chosen, left_out
+
+
+def add_game_choice(parser: argparse.ArgumentParser, runs: int) -> None:
+    """The arguments that say which games a report reads."""
+    parser.add_argument("--runs", type=int, default=runs, help="newest games to read")
+    parser.add_argument("--root", type=Path, help="read every game in this folder, experiments too")
+    parser.add_argument("--experiments", action="store_true", help="read experiments as well as normal games")
+
+
+def left_out_note(left_out: int) -> str:
+    """What a report's first line adds when it passed experiments over."""
+    return f"; {left_out} newer experiment logs left out (--experiments reads them)" if left_out else ""
 
 
 def game_of(path: Path) -> str:
@@ -397,11 +428,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("report", choices=("kinds", "failures", "noops", "strikes", "plots", "stalls", "steps"))
     parser.add_argument("verbs", nargs="*", help="plots only: the unit verbs to read, or every one")
-    parser.add_argument("--runs", type=int, default=8, help="newest games to read")
-    parser.add_argument("--root", type=Path, default=RUN_ROOT)
+    add_game_choice(parser, runs=8)
     args = parser.parse_intermixed_args()
-    logs = recent_games(args.root, args.runs)
-    print(f"{len(logs)} logs read, {len({game_of(path) for path in logs})} games")
+    logs, left_out = recent_games(args.root or RUN_ROOT, args.runs, args.experiments or args.root is not None)
+    print(f"{len(logs)} logs read, {len({game_of(path) for path in logs})} games{left_out_note(left_out)}")
     if args.report == "kinds":
         for kind, row in sorted(kinds(logs).items(), key=lambda item: -item[1]["count"]):
             fields = ",".join(sorted(row["fields"] - {"kind", "ctx", "run", "t", "utc"}))
