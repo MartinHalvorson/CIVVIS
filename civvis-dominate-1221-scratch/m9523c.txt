@@ -1,8 +1,0 @@
-Ask the engine whether a band can play an enemy stage this turn
-
-Counting tiles missed the soldiers in the way: bands set out for a stage two
-tiles off, stopped after one and were sent home. The stage-at-hand rule now
-skips those stages too.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

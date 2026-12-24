@@ -1,0 +1,8 @@
+Districts score by population slot, and a wonder counts as a building too
+
+A district that takes no population slot scores nothing in the game, and a
+unique one is judged with the district it replaces. The engine gave every
+district 2 or 4, and a wonder 15 without the 1 it has as a building.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

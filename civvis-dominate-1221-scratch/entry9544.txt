@@ -1,0 +1,13 @@
+## v{V} (2026-12-24) — districts score by population slot, and a wonder as a building too
+
+A rules correction (`src/game/victory.rs`). A district that takes no
+population slot scores nothing, a unique one is judged with the district it
+replaces, and a wonder counts 1 among the buildings besides its 15. The live
+counts are in `docs/FIDELITY.md`. Rivals are ranked by score, so the anchor's
+seats choose differently.
+
+The engine before this change measures **{OLD_DEC} decisions /
+`{OLD_FP}`**. The corrected engine measures **{NEW_DEC} decisions /
+`{NEW_FP}`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
