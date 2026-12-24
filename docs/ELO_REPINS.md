@@ -2998,3 +2998,21 @@ The engine before this change measures **17,536 decisions /
 `0x5551_a860_50f1_512d`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v80 (2026-12-24) — a Barbarian ship takes nothing on land
+
+A rules correction in what an outpost's scout may capture
+(`src/game/barbarians.rs`: `barbarian_scout_prize`). A naval camp's Galley
+scouts too, and it took a Builder or Settler standing on the shore by sailing
+onto the land tile. A ship now takes nothing there; a scout on foot still does.
+The anchor's civilians stand on the same shores as everyone's.
+
+The same change draws a random free technology or civic from the nodes the
+player could research (`src/game/boosts.rs`: `complete_random_nodes`). No such
+grant happens in the anchor's five profiles, so it moves nothing here.
+
+The engine before this change measures **17,538 decisions /
+`0x5551_a860_50f1_512d`**. The corrected engine measures **17,568 decisions /
+`0x4d81_d5bb_e9f8_d478`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
