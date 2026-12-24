@@ -31,6 +31,12 @@ jobs:
       CLAIM_ONLY: ${{ github.event.action == 'opened' && github.event.pull_request.changed_files == 0 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the self-play reports: `tools/checkout_reports.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/gene_screens/*-standard-continuous-*.json
       - name: Fetch clean source revisions for provenance checks
         if: env.CLAIM_ONLY != 'true'
         # `tools/genes.py` checks a stamped screen against the exact commit its
@@ -120,6 +126,13 @@ jobs:
           else
             echo "::warning::could not fetch the base commit; the personal-information check answers for the whole tree"
           fi
+      # The reports the tests read, and the ones this pull request changes. With
+      # no list of those (a push, or the fetch above failed) the
+      # personal-information check answers for the whole tree, so it is given
+      # the whole tree.
+      - name: Bring the self-play reports the checks read
+        if: env.CLAIM_ONLY != 'true'
+        run: python3 tools/checkout_reports.py $([ -n "$CIVVIS_CHANGED_FILES" ] || echo --all)
       - name: Test the repository tooling
         if: env.CLAIM_ONLY != 'true'
         run: python3 tools/run_tool_tests.py

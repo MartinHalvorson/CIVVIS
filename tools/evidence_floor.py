@@ -70,15 +70,22 @@ def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
 
 def published_reports(folder: Path, like: dict) -> Iterator[dict]:
     """The continuous batches in `folder` played under the contract of `like`,
-    the newest played first, each read only when it is asked for."""
+    the newest played first, each read only when it is asked for. One that a
+    sparse checkout left out is checked out when its turn comes, and the rest
+    with it: a window that passed over it would be a different window."""
+    import checkout_reports
     def contract(report: dict) -> tuple:
         profile = report.get("profile") or {}
         return (profile.get("player_contract", ""), profile.get("target_mix", ""),
                 profile.get("native_competitions", False))
 
-    dated = [(found.group(1), path) for path in folder.glob("*.json")
+    absent = checkout_reports.left_out(checkout_reports.ROOT) if folder == checkout_reports.ROOT / checkout_reports.FOLDER else []
+    dated = [(found.group(1), path) for path in {*folder.glob("*.json"), *(checkout_reports.ROOT / name for name in absent)}
              if (found := BATCH_START.search(path.name))]
     for _, path in sorted(dated, reverse=True):
+        if absent and not path.exists():
+            checkout_reports.bring(checkout_reports.ROOT, absent)
+            absent = []
         report = json.loads(path.read_text(encoding="utf-8"))
         if contract(report) == contract(like):
             yield report
