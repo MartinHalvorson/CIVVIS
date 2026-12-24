@@ -1291,9 +1291,9 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Rationalism waits";
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
-        // On a Science seat, defer adjacency/building cards that currently pay
-        // zero (e.g., Military Research with zero Military Academies, Seaports,
-        // or Renaissance Walls, which otherwise evicts Craftsmen on Monarchy).
+        // On a Science seat, defer zero-yield Military Research when the
+        // empire holds zero active Military Academies, Seaports, or
+        // Renaissance Walls (otherwise it evicts Craftsmen on Monarchy).
         if objective == GrandStrategy::Science {
             let has_campus = city_ids
                 .iter()
@@ -1301,13 +1301,6 @@ impl AdvancedAi {
             if !has_campus && desired.contains(&"natural_philosophy") {
                 desired.retain(|card| *card != "natural_philosophy");
                 unproductive_economic_cards.insert("natural_philosophy".to_string());
-            }
-            let has_iz = city_ids.iter().any(|cid| {
-                g.city_has_district_family(&g.cities[cid], crate::name!("industrial_zone"))
-            });
-            if !has_campus && !has_iz && desired.contains(&"five_year_plan") {
-                desired.retain(|card| *card != "five_year_plan");
-                unproductive_economic_cards.insert("five_year_plan".to_string());
             }
             let has_mil_research_building = city_ids.iter().any(|cid| {
                 let city = &g.cities[cid];
@@ -1336,6 +1329,36 @@ impl AdvancedAi {
             &mut desired,
             &mut unproductive_economic_cards,
         );
+        // When deferring zero-yield `military_research` leaves fewer desired
+        // cards than newly retired slots plus a dead Settler card, offer one
+        // more available productive card so the idle Settler card is still
+        // evicted without slotting dead `military_research`.
+        if objective == GrandStrategy::Science
+            && unproductive_economic_cards.contains("military_research")
+            && g.players[pid].policies.iter().any(|card| {
+                matches!(card.as_str(), "expropriation" | "colonization")
+                    && unproductive_economic_cards.contains(card.as_str())
+            })
+        {
+            if let Some(&fallback) = [
+                "liberalism",
+                "civil_prestige",
+                "triangular_trade",
+                "town_charters",
+                "free_market",
+                "craftsmen",
+                "gunboat_diplomacy",
+            ]
+            .iter()
+            .find(|&&card| {
+                let policy = Name::new(card);
+                !desired.contains(&card)
+                    && !g.players[pid].policies.contains(&policy)
+                    && g.policy_available(pid, policy)
+            }) {
+                desired.push(fallback);
+            }
+        }
         let craftsmen_production = if desired.contains(&"logistics") {
             self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
         } else {
@@ -1731,6 +1754,7 @@ impl AdvancedAi {
                     // the static desired list.
                     if science_core_upgrade
                         && matches!(card, "five_year_plan" | "rationalism")
+                        && !unproductive_economic_cards.contains(current.as_str())
                         && (matches!(
                             current.as_str(),
                             "conscription"
