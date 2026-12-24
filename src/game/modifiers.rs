@@ -218,32 +218,6 @@ impl Game {
         }
     }
 
-    /// Sum a contextual `ModifierCollection::Player` modifier attached to a
-    /// civilization (e.g. France's Castles-gated Flying Squadron Spy slot).
-    pub(super) fn civ_contextual_modifier_effect(&self, pid: usize, effect: &str) -> f64 {
-        if !self.uses_civ6_content(pid) {
-            return 0.0;
-        }
-        let Some(civ) = self
-            .players
-            .get(pid)
-            .and_then(|player| self.rules.civs.get(player.civ.as_str()))
-        else {
-            return 0.0;
-        };
-        if civ.contextual_modifiers.is_empty() {
-            return 0.0;
-        }
-        let context = self.modifier_context(pid);
-        civ.contextual_modifiers
-            .iter()
-            .filter_map(|modifier| self.rules.modifiers.get(modifier))
-            .filter(|modifier| modifier.collection == ModifierCollection::Player)
-            .filter(|modifier| modifier.requirements.matches(&context))
-            .filter_map(|modifier| modifier.effects.get(effect))
-            .sum()
-    }
-
     /// Whether `pid` carries any runtime or civilization-level contextual
     /// modifier that can alter a unit's `effect` value.
     #[inline]
