@@ -1004,23 +1004,10 @@ PY
 # Optional like Pillow: a machine without Node publishes the scripts as
 # written. The version is pinned so every build strips the same way.
 ESBUILD="esbuild@0.24.0"
-ESBUILD_BIN=""
-if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
-  # Resolve esbuild once so viewer assets, shim.js, and worker.js skip
-  # repeated `npx` startup overhead.
-  ESBUILD_BIN="$(npx --yes -p "$ESBUILD" sh -c 'command -v esbuild' 2>/dev/null || true)"
-fi
-run_esbuild() {
-  if [ -n "$ESBUILD_BIN" ] && [ -x "$ESBUILD_BIN" ]; then
-    "$ESBUILD_BIN" "$@"
-  else
-    npx --yes "$ESBUILD" "$@"
-  fi
-}
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null && compgen -G "$out/assets/*.js" >/dev/null; then
   minified="$(mktemp -d)"
   scripts_before=$(cat "$out"/assets/*.js | wc -c | tr -d ' ')
-  run_esbuild "$out"/assets/*.js --minify-whitespace --charset=utf8 --minify-syntax \
+  npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --charset=utf8 --minify-syntax \
     --minify-identifiers --legal-comments=none --log-level=warning --outdir="$minified"
   for script in "$out"/assets/*.js; do
     [ -s "$minified/$(basename "$script")" ] \
@@ -1214,9 +1201,9 @@ fi
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
   shim_min="$(mktemp -d)"
   shim_before=$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')
-  run_esbuild "$out/shim.js" --minify-whitespace --minify-syntax --charset=utf8 \
+  npx --yes "$ESBUILD" "$out/shim.js" --minify-whitespace --minify-syntax --charset=utf8 \
     --legal-comments=none --log-level=warning --outdir="$shim_min"
-  run_esbuild "$out/worker.js" --minify --charset=utf8 \
+  npx --yes "$ESBUILD" "$out/worker.js" --minify --charset=utf8 \
     --legal-comments=none --log-level=warning --outdir="$shim_min"
   for script in shim.js worker.js; do
     [ -s "$shim_min/$script" ] \
