@@ -463,11 +463,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // slots and borders now do; the rules are in `game/leader_great_works.rs`.
     // 2026-12-24: the Proselytizer's note says 75%, as its text does; the sum
     // is in `Game::religious_spread_effect`.
+    // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
+    // them; the rules are in `game/leader_appeal.rs`.
     // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
     // and war now do; the rules are in `game/leader_india.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:4e7f5dacfc760785"
+        "fnv1a64:09f9ca26745d8098"
     );
 }
 

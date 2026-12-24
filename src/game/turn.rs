@@ -217,6 +217,7 @@ impl Game {
         if affected.is_empty() {
             return;
         }
+        let stood = self.owners_of(&affected);
         for uid in affected {
             let Some(unit) = self.units.get(&uid) else {
                 continue;
@@ -239,6 +240,7 @@ impl Game {
                 self.units.update_in_place(&uid, |u| u.hp = hp);
             }
         }
+        self.lost_among(stood);
     }
 
     #[inline(never)]

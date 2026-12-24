@@ -559,6 +559,9 @@ mod combat_forecast;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
 mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
+/// What Australia and Brazil get out of Appeal, and Pedro's Great Person
+/// refund. See `game/leader_appeal.rs`.
+mod leader_appeal;
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
@@ -693,6 +696,8 @@ pub use research_quotes::HostResearchQuote;
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
+#[cfg(test)]
+mod cityless_civ_tests;
 
 #[cfg(test)]
 mod city_transfer_unit_removal_tests;
@@ -19660,6 +19665,10 @@ impl Game {
                     return;
                 }
             }
+            return;
+        }
+        self.retire_the_cityless();
+        if self.is_finished() {
             return;
         }
         // Strength is part of the live war ledger, not just its opening and
