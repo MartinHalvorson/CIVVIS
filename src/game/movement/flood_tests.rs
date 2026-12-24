@@ -205,6 +205,11 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
     check_allowances(&game, uid, &[outside, inside]);
     let ordinary = game.unit_max_moves_at(uid, outside);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
+    // `EmergencyBuffs` has no Movement row for a City-State Emergency.
+    game.active_emergencies[0].kind = "city_state".into();
+    check_allowances(&game, uid, &[outside, inside]);
+    assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
+    game.active_emergencies[0].kind = "military".into();
     game.turn += 1;
     check_allowances(&game, uid, &[inside, outside]);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);

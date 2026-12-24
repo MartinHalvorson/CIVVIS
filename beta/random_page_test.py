@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-wide", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -1102,6 +1102,69 @@ class LikeWithLike(InChrome):
         self.assertEqual((thin["shown"], thin["says"]), (True, "Too few games to say yet."))
         self.assertEqual({str(row["value"]) for side in thin["sides"] for row in side}, {"\u2013"})
         self.assertFalse(drawn(None)["shown"])
+
+    def test_the_rivals_that_attack_us_are_told_by_how_they_stood(self):
+        def drawn(raids, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-raids-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "rival_attacks": raids})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => ({
+              shown: !document.getElementById("civ-attacks").hidden, says: document.getElementById("civ-attacks-says").textContent, over: document.getElementById("civ-attacks-over").textContent,
+              near: document.getElementById("civ-attacks-near").textContent, beside: !document.getElementById("civ-army-near").hidden,
+              panels: [...document.querySelectorAll("#civ-attacks-grid > div")].map((box) => ({ name: box.querySelector(".mod-name").textContent.trim(),
+                rows: [...box.querySelectorAll(".raid-row")].map((row) => { const track = row.querySelector(".scr-track"), wide = track.getBoundingClientRect(), value = row.querySelector(".car-value"), name = row.querySelector(".scr-name");
+                  const part = (n) => { const r = n && n.getBoundingClientRect(); return n && [(r.left - wide.left) / wide.width, (r.right - wide.left) / wide.width]; };
+                  return { name: name.textContent, value: value.textContent, tip: track.getAttribute("aria-label"), bar: part(track.querySelector("b")), range: part(track.querySelector("u")),
+                    ink: track.querySelector("b") && getComputedStyle(track.querySelector("b")).backgroundColor, cut: Math.max(value.scrollWidth - value.clientWidth, name.scrollWidth - name.clientWidth) }; }) })),
+              wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
+        raids = {"games": 1958, "from": "2026-10-31", "to": "2026-12-24", "neighbour": 9, "rows": {
+            "stance": [["friend", [4007, 10, 0.25, 0.14, 0.46]], ["warm", [1052, 66, 6.27, 4.91, 7.99]], ["cold", [10829, 1129, 10.43, 9.8, 11.09]], ["denounced", [686, 180, 26.24, 22.98, 29.78]]],
+            "tiles": [[5, [2428, 567, 23.35, 21.55, 25.26]], [9, [2677, 361, 13.49, 12.18, 14.91]], [14, [1494, 91, 6.09, 4.98, 7.44]], ["more", None], ["unseen", [4892, 347, 7.09, 6.39, 7.87]]],
+            "army": [[0, [643, 191, 29.7, 26.29, 33.36]], [0.25, [1468, 322, 21.93, 19.83, 24.2]], [0.5, [1830, 315, 17.21, 15.5, 19.08]], [1, [906, 90, 9.93, 8.15, 12.05]], [2, [257, 10, 3.89, 2.12, 7.03]]],
+            "friends": [[20, [332, 2, 0.6, 0.17, 2.17]], [40, [1153, 90, 7.81, 6.39, 9.5]], [100, [2796, 1012, 36.19, 34.43, 38]]],
+            "won60": [[0, [1254, 104, 8.29, 6.89, 9.95]], [1, [545, 66, 12.11, 9.63, 15.12]], [2, None]],
+            "won100": [[0, [543, 39, 7.18, 5.3, 9.67]], [1, [782, 73, 9.34, 7.49, 11.58]], [2, [477, 79, 16.56, 13.5, 20.16]]]}}
+        seen = drawn(raids)
+        self.assertTrue(seen["shown"])
+        self.assertEqual(seen["says"], "A declared friend attacked within 20 turns 0.3% of the time, an unfriendly rival 10%, one that had denounced us 26%. With two or more friends at turn 100 we won 17% of games; with none, 7%.")
+        self.assertEqual((seen["over"], seen["near"]), ("Finished Lv 8 Deity games of six players, whichever AI the rivals play: 1,958 games, Oct 31 to Dec 24.", "9"))
+        self.assertEqual([(panel["name"], [(row["name"], row["value"]) for row in panel["rows"]]) for panel in seen["panels"]], [
+            ("Attacked, by how they stood with us", [("Friend or ally", "0.3%"), ("Friendly or neutral", "6%"), ("Unfriendly", "10%"), ("Denounced us", "26%")]),
+            ("Attacked, by distance friends left out", [("Within 5 tiles", "23%"), ("6\u20139 tiles", "13%"), ("10\u201314 tiles", "6%"), ("Over 14 tiles", "\u2013"), ("No city seen", "7%")]),
+            ("Neighbours that attacked, by our army against theirs friends left out", [("Under a quarter", "30%"), ("A quarter to half", "22%"), ("Half to equal", "17%"), ("Equal to double", "10%"), ("Double or more", "4%")]),
+            ("Neighbours that were friends", [("Turn 20", "0.6%"), ("Turn 40", "8%"), ("Turn 100", "36%")]),
+            ("Games won, by friends at turn 60", [("None", "8%"), ("One friend", "12%"), ("Two or more", "\u2013")]),
+            ("Games won, by friends at turn 100", [("None", "7%"), ("One friend", "9%"), ("Two or more", "17%")])])
+        stance, tiles, _, friends, _, won = (panel["rows"] for panel in seen["panels"])
+        self.assertEqual(won[2]["tip"], "17% (14% to 20%): Two or more: 79 of 477 games won.")
+        self.assertEqual(stance[3]["tip"], "26% (23% to 30%): Denounced us: attacked us within 20 turns 180 times in 686 readings.")
+        self.assertEqual(tiles[3]["tip"], "Too few readings: Over 14 tiles: not told.")
+        self.assertEqual(friends[1]["tip"], "8% (6% to 10%): Turn 40: 90 of 1,153 neighbours were declared friends or allies.")
+        # Every bar starts from nought on one scale, and its range is over its end.
+        for row, rate, low, high in ((stance[3], 26.24, 22.98, 29.78), (tiles[0], 23.35, 21.55, 25.26), (friends[2], 36.19, 34.43, 38)):
+            self.assertAlmostEqual(row["bar"][0], 0, delta=0.01)
+            self.assertAlmostEqual(row["bar"][1], rate / 38, delta=0.01)
+            self.assertAlmostEqual(row["range"][0], low / 38, delta=0.01)
+            self.assertAlmostEqual(row["range"][1], high / 38, delta=0.01)
+        self.assertEqual((tiles[3]["bar"], tiles[3]["range"]), (None, None))
+        # A friend or a win is good news and an attack is not.
+        self.assertEqual(won[0]["ink"], friends[0]["ink"])
+        self.assertNotEqual(stance[0]["ink"], friends[0]["ink"])
+        # The army chart points here only while the two lots stand apart.
+        self.assertTrue(seen["beside"])
+        near = {**raids, "rows": {**raids["rows"], "army": [[0.25, [40, 8, 20, 10, 35]], [1, [40, 6, 15, 7, 29]]]}}
+        self.assertFalse(drawn(near)["beside"])
+        # Wins are told of only when friends and none stand clear of each other.
+        close = {**raids, "rows": {**raids["rows"], "won100": [[0, [543, 39, 7.18, 5.3, 9.67]], [1, None], [2, [77, 12, 15.6, 9.1, 25.3]]], "stance": raids["rows"]["stance"][:3] + [["denounced", None]]}}
+        self.assertEqual(drawn(close)["says"], "A declared friend attacked within 20 turns 0.3% of the time, an unfriendly rival 10%.")
+        self.assertFalse(drawn(None)["shown"])
+        for width in (390, 320):
+            seen = drawn(raids, width)
+            self.assertLessEqual(seen["wide"], 0, width)
+            self.assertLessEqual(max(row["cut"] for panel in seen["panels"] for row in panel["rows"]), 0, width)
 
     def test_the_ai_mods_are_set_beside_the_game_s_own_ai(self):
         def drawn(mods, width=1280):

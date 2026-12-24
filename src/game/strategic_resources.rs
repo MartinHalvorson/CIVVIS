@@ -130,6 +130,32 @@ impl Game {
         }
     }
 
+    /// What a Golden or Heroic Age's Dedication adds to `resource`: per source
+    /// worked, by the same effect as [`Self::england_source_bonus`], and per
+    /// turn whatever the empire works.
+    ///
+    /// `COMMEMORATION_AERONAUTICAL_GA_ALUMINUM` 2 a source, Sky and Stars;
+    /// `COMMEMORATION_AUTOMATON_GA_URANIUM_MINES` 1 a source and
+    /// `..._FREE_URANIUM` 3 a turn, Automaton Warfare. None of them scales with
+    /// the game speed (`docs/FIDELITY.md`, "Golden Ages that paid too little").
+    #[inline]
+    fn dedication_resource(
+        &self,
+        pid: usize,
+        resource: Name,
+        names: &StrategicNames,
+    ) -> (f64, f64) {
+        if self.players[pid].dedications.is_empty() {
+            (0.0, 0.0)
+        } else if resource == names.aluminum && self.dedication_active(pid, "sky_and_stars") {
+            (2.0, 0.0)
+        } else if resource == names.uranium && self.dedication_active(pid, "automaton_warfare") {
+            (1.0, 3.0)
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
     /// A strategic resource under a district accumulates as if it were
     /// improved, from the turn the district is placed until it is pillaged.
     /// Only one placed before the resource was revealed can stand on it. See
@@ -366,7 +392,8 @@ impl Game {
         } else {
             0.0
         };
-        improved * (base + extra + self.england_source_bonus(pid, resource, names))
+        let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
+        improved * (base + extra + self.england_source_bonus(pid, resource, names) + per_source)
             + government_bonus
             + governor_accumulation
             + spaceport
@@ -376,6 +403,7 @@ impl Game {
             + amani
             + hattusa
             + great_person
+            + per_turn
     }
 
     /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
@@ -737,8 +765,9 @@ impl Game {
             } else {
                 0.0
             };
+            let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
             out[i] = improved[i]
-                * (base[i] + extra + self.england_source_bonus(pid, resource, names))
+                * (base[i] + extra + self.england_source_bonus(pid, resource, names) + per_source)
                 + government_bonus
                 + governor_accumulation[i]
                 + spaceport
@@ -747,7 +776,8 @@ impl Game {
                 + suzerain_city_states
                 + amani
                 + hattusa
-                + great_person;
+                + great_person
+                + per_turn;
         }
     }
 
