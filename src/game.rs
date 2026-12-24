@@ -683,6 +683,9 @@ mod passive_pressure;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
+/// Villages and Barbarian Outposts that borders reach. See
+/// `game/swallowed_sites.rs`.
+mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;

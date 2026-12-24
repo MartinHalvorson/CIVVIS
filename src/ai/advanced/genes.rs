@@ -859,9 +859,8 @@ pub const GENES: &[Gene] = &[
     // `border_influence_cost` charges a camp the shipped +100, a whole ring
     // of distance, and the city grows around the hole instead. The gene buys
     // it when being rid of the outpost is worth more than the quote — the
-    // outpost visible, and a soldier of ours in reach to walk in and
-    // disperse it, since Civilization VI removes an outpost on entry and
-    // never because the deed changed hands. Operator request, 2026-08-25.
+    // outpost visible, and a soldier of ours in reach. The purchase itself
+    // removes the outpost. Operator request, 2026-08-25.
     Gene { tag: "camp-tile-buyout", field: "camp_tile_buyout", kind: Kind::OptIn, enable: AdvancedAi::enable_camp_tile_buyout, disable: AdvancedAi::disable_camp_tile_buyout },
     // 2026-08-25, run civvis-20260825T162542Z: Mount Roraima three tiles from
     // Rome, every Settler walked the other way. The site model read the

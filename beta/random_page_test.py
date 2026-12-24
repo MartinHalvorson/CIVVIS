@@ -1894,7 +1894,7 @@ class CitiesSaid(InChrome):
         said, deadline = None, time.time() + 20
         while time.time() < deadline and not said:
             try:
-                said = self.dev.evaluate("""document.querySelector('#civ-volume-grid .civ-gap-key b') && [
+                said = self.dev.evaluate("""!document.querySelector('html.drawing') && document.querySelector('#civ-volume-grid .civ-gap-key b') && [
                     document.getElementById('civ-cities-says').textContent,
                     ...new Set([...document.querySelectorAll('#civ-volume-grid .civ-gap-key b')].map((n) => n.className))]""")
             except Exception:  # noqa: BLE001 - the page may be between two documents
