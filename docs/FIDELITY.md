@@ -5033,6 +5033,20 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia, and Australia's Production from being attacked or liberating a city is
 still missing.
 
+## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+
+Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
+there:
+
+- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
+  Wonder on a tile beside Ik-Kil is built with 50% more Production.
+- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
+  from a city that owns a tile of Paititi.
+
+The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
+Triangle to another part of the ocean and is not modelled.
+
 ## Kongo's and Poland's own traits (2026-12-23)
 
 `src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,
