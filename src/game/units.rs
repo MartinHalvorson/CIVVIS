@@ -287,7 +287,7 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        if record_lifetime {
+        if record_lifetime && self.track_war_ledger {
             if let Some(unit) = self
                 .units
                 .get(&uid)

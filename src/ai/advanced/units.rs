@@ -655,29 +655,40 @@ impl AdvancedAi {
     /// unit. This is the strategic counterpart to Gathering Storm's -5
     /// occupation Loyalty penalty.
     pub(super) fn occupation_garrison_target(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        let mut cities: Vec<_> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .filter(|city| {
-                city.occupied_from
+        let asking = g.units.get(&uid)?;
+        if asking.owner != pid || asking.linked_to.is_some() {
+            return None;
+        }
+        let asking_spec = &g.rules.units[asking.kind];
+        if asking_spec.class != "military"
+            || matches!(asking_spec.domain.as_deref(), Some("sea" | "air"))
+        {
+            return None;
+        }
+        let mut cities: Vec<&crate::game::City> = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for cid in cids {
+                let city = &g.cities[cid];
+                if city
+                    .occupied_from
                     .is_some_and(|former| g.players.get(former).is_some_and(|p| p.alive))
-            })
-            .filter(|city| {
-                !g.unit_ids_at(city.pos).iter().any(|unit| {
-                    g.units[unit].owner == pid
-                        && g.rules.units[g.units[unit].kind].class == "military"
-                })
-            })
-            .collect();
+                    && !g.unit_ids_at(city.pos).iter().any(|unit| {
+                        g.units[unit].owner == pid
+                            && g.rules.units[g.units[unit].kind].class == "military"
+                    })
+                {
+                    cities.push(city);
+                }
+            }
+        });
+        if cities.is_empty() {
+            return None;
+        }
         cities.sort_by_shared(|left, right| {
             self.conversion_garrison_priority(g, left)
                 .total_cmp(&self.conversion_garrison_priority(g, right))
                 .then_with(|| left.id.cmp(&right.id))
         });
-        if cities.is_empty() {
-            return None;
-        }
         let mut available: BTreeSet<u32> = g
             .player_unit_ids(pid)
             .into_iter()
@@ -1659,91 +1670,90 @@ impl AdvancedAi {
         // even that one build is a refcount bump rather than a `TileBits`
         // clone.
         let mut vision_frames = None;
-        for pos in g.wdisk(unit_pos, radius) {
-            if spec.class != "military" {
-                break;
-            }
-            if pos == unit_pos || !self.base.is_enemy_tile(g, pos, &enemies) {
-                continue;
-            }
-            let unusable_settler = decline_settlers && {
-                let settler_name = crate::name!("settler");
-                g.unit_ids_at(pos).iter().any(|oid| {
-                    let other = &g.units[oid];
-                    if other.kind != settler_name {
-                        return false;
-                    }
-                    let wants_major = !self.base.minor
-                        && !g.players[other.owner].is_minor
-                        && !g.players[other.owner].is_barbarian
-                        && *practical_site_cache
-                            .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
-                    !wants_major
-                })
-            };
-            if unusable_settler && g.city_at(pos).is_none() {
-                continue;
-            }
-            let city_deferred = g
-                .city_at(pos)
-                .is_some_and(|cid| Self::native_revolt_retaking_would_not_hold(g, pid, cid));
-            let distance = g.wdist(unit_pos, pos);
-            let mut actions = Vec::with_capacity(2);
-            // ★★★★★ EVERY CANDIDATE BELOW COSTS TWO SPECULATIVE CLONES AND A
-            // NESTED REPLY SEARCH, so a candidate the engine will refuse is an
-            // expensive derivation computed and then discarded -- the exact
-            // shape `docs/SIMULATOR_PERFORMANCE.md` names as the thing worth
-            // removing. This loop used to propose on enemy-tile and range
-            // alone: a census of one 150-turn six-player game counted 340
-            // refused Ranged orders (159 "target is not visible", 112 "line of
-            // sight blocked") and 163 refused Attack orders (124 "unit cannot
-            // attack into that domain"), all of them scored in full first.
-            //
-            // ⚠ These are the engine's own predicates, not re-derivations of
-            // them. `ranged_order_is_legal` is deliberately passed the
-            // hoisted frames: rebuilding them per tile made the first version
-            // of this guard slower. Its line-of-sight check also knows about
-            // the firing unit's `see_through_woods`, so re-deriving any part
-            // of the legality rule here would be the same bug in a new place.
-            //
-            // ⚠ This is a CORRECTNESS change and nothing else. Measured on
-            // `tools/speed_ab.py`, 8 paired games at the deployment shape, it
-            // is **-0.18%: inside the +/-0.2% noise floor**, so it buys no
-            // CPU. It buys no strength either -- the arm returned 24 neutral
-            // splits on 24 maps against stock. A refused candidate never wins
-            // the argmax anyway, because scoring it applies it to a clone that
-            // refuses it too. What it buys is that the candidate set is
-            // truthful, which matters to anything that trusts it.
-            //
-            // ⚠⚠ The first version of this gate was a **+6.43% pessimization**
-            // because it called `combat_target_visible`, which recomputes the
-            // full vision and viewer derivation per call. The frames are
-            // hoisted below for that reason. Do not inline them back.
-            let frames = vision_frames
-                .get_or_insert_with(|| (g.player_vision_frame(pid), g.visibility_viewers(pid)));
-            if !city_deferred && g.ranged_order_is_legal(pid, uid, pos, &frames.0, &frames.1) {
-                actions.push(Action::Ranged {
-                    unit: uid,
-                    target: pos,
-                });
-            }
-            if unit_kind == "spec_ops"
-                && distance <= g.unit_attack_range(uid)
-                && g.priority_support_target_at(pid, pos).is_some()
-            {
-                actions.push(Action::PriorityTarget {
-                    unit: uid,
-                    target: pos,
-                });
-            }
-            if !city_deferred && Self::tactical_melee_candidate_is_legal(g, pid, uid, pos) {
-                actions.push(Action::Attack {
-                    unit: uid,
-                    target: pos,
-                });
-            }
-            for action in actions {
-                candidates.push((pos, action));
+        if spec.class == "military" {
+            for pos in g.wdisk(unit_pos, radius) {
+                if pos == unit_pos || !self.base.is_enemy_tile(g, pos, &enemies) {
+                    continue;
+                }
+                let unusable_settler = decline_settlers && {
+                    let settler_name = crate::name!("settler");
+                    g.unit_ids_at(pos).iter().any(|oid| {
+                        let other = &g.units[oid];
+                        if other.kind != settler_name {
+                            return false;
+                        }
+                        let wants_major = !self.base.minor
+                            && !g.players[other.owner].is_minor
+                            && !g.players[other.owner].is_barbarian
+                            && *practical_site_cache
+                                .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
+                        !wants_major
+                    })
+                };
+                if unusable_settler && g.city_at(pos).is_none() {
+                    continue;
+                }
+                let city_deferred = g
+                    .city_at(pos)
+                    .is_some_and(|cid| Self::native_revolt_retaking_would_not_hold(g, pid, cid));
+                let distance = g.wdist(unit_pos, pos);
+                let mut actions = Vec::with_capacity(2);
+                // ★★★★★ EVERY CANDIDATE BELOW COSTS TWO SPECULATIVE CLONES AND A
+                // NESTED REPLY SEARCH, so a candidate the engine will refuse is an
+                // expensive derivation computed and then discarded -- the exact
+                // shape `docs/SIMULATOR_PERFORMANCE.md` names as the thing worth
+                // removing. This loop used to propose on enemy-tile and range
+                // alone: a census of one 150-turn six-player game counted 340
+                // refused Ranged orders (159 "target is not visible", 112 "line of
+                // sight blocked") and 163 refused Attack orders (124 "unit cannot
+                // attack into that domain"), all of them scored in full first.
+                //
+                // ⚠ These are the engine's own predicates, not re-derivations of
+                // them. `ranged_order_is_legal` is deliberately passed the
+                // hoisted frames: rebuilding them per tile made the first version
+                // of this guard slower. Its line-of-sight check also knows about
+                // the firing unit's `see_through_woods`, so re-deriving any part
+                // of the legality rule here would be the same bug in a new place.
+                //
+                // ⚠ This is a CORRECTNESS change and nothing else. Measured on
+                // `tools/speed_ab.py`, 8 paired games at the deployment shape, it
+                // is **-0.18%: inside the +/-0.2% noise floor**, so it buys no
+                // CPU. It buys no strength either -- the arm returned 24 neutral
+                // splits on 24 maps against stock. A refused candidate never wins
+                // the argmax anyway, because scoring it applies it to a clone that
+                // refuses it too. What it buys is that the candidate set is
+                // truthful, which matters to anything that trusts it.
+                //
+                // ⚠⚠ The first version of this gate was a **+6.43% pessimization**
+                // because it called `combat_target_visible`, which recomputes the
+                // full vision and viewer derivation per call. The frames are
+                // hoisted below for that reason. Do not inline them back.
+                let frames = vision_frames
+                    .get_or_insert_with(|| (g.player_vision_frame(pid), g.visibility_viewers(pid)));
+                if !city_deferred && g.ranged_order_is_legal(pid, uid, pos, &frames.0, &frames.1) {
+                    actions.push(Action::Ranged {
+                        unit: uid,
+                        target: pos,
+                    });
+                }
+                if unit_kind == "spec_ops"
+                    && distance <= g.unit_attack_range(uid)
+                    && g.priority_support_target_at(pid, pos).is_some()
+                {
+                    actions.push(Action::PriorityTarget {
+                        unit: uid,
+                        target: pos,
+                    });
+                }
+                if !city_deferred && Self::tactical_melee_candidate_is_legal(g, pid, uid, pos) {
+                    actions.push(Action::Attack {
+                        unit: uid,
+                        target: pos,
+                    });
+                }
+                for action in actions {
+                    candidates.push((pos, action));
+                }
             }
         }
         // Each score consumes two private worlds: one for the exact attack
@@ -2055,12 +2065,22 @@ impl AdvancedAi {
             .then_some(unit_linked_to)
             .flatten()
             .filter(|peer| g.units.get(peer).is_some_and(|peer| peer.kind == "settler"));
-        let hostile_water_unit = g
-            .units
-            .values()
-            .any(|enemy| enemies.contains(&enemy.owner) && BasicAi::waterborne(g, enemy.id));
-        if !hostile_water_unit {
-            if let Some(settler) = linked_settler {
+        if let Some(settler) = linked_settler {
+            let mut hostile_water_unit = false;
+            'water: for &ep in &enemies {
+                g.units.with_owner_ids(ep, |uids| {
+                    for &euid in uids {
+                        if BasicAi::waterborne(g, euid) {
+                            hostile_water_unit = true;
+                            break;
+                        }
+                    }
+                });
+                if hostile_water_unit {
+                    break 'water;
+                }
+            }
+            if !hostile_water_unit {
                 self.ordering(OrderStep::Escort);
                 if let Some(target) = self.settler_targets.get(&settler).copied() {
                     let approach = BasicAi::naval_approach(g, uid, target).unwrap_or(target);
@@ -2281,7 +2301,7 @@ impl AdvancedAi {
                 break;
             }
             let kind = g.units[&uid].kind;
-            let class = g.rules.units[kind].class.clone();
+            let is_religious = self.victory_planning && g.rules.units[kind].class == "religious";
             let acted = match kind.as_str() {
                 // `score-seat-founds-early`: a Score seat's Settler past its
                 // patience takes a safe site in reach first. `None` while the
@@ -2312,9 +2332,7 @@ impl AdvancedAi {
                 }
                 "missionary" => self.base.missionary_step(g, pid, uid),
                 "rock_band" => self.base.rock_band_step(g, pid, uid),
-                _ if self.victory_planning && class == "religious" => {
-                    self.advanced_religious_step(g, pid, uid, religious_offensive)
-                }
+                _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
             };
             // A civilian's step can move its escort. See `advanced/last_orders.rs`.
