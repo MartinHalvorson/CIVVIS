@@ -3229,3 +3229,19 @@ The engine before this change measures **15,879 decisions /
 `0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v95 (2026-12-24) — what things cost, and what makes a city strong
+
+Rules corrections found by comparing prices, upkeep and city Strength with live
+games on the same turn. A pillaged building still costs its upkeep and a Corps
+pays the half as a whole Gold. Mercenary Companies prices support units,
+Theocracy's discount reaches buildings, and the district discount counts
+finished districts when a technology or a civic completes. An upgraded Corps
+counts with its bonus toward every city's Strength, and an aircraft does not
+count. The anchor builds districts and pays the upkeep.
+
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **@@N decisions /
+`@@F`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
