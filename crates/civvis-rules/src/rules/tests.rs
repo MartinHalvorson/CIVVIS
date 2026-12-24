@@ -575,6 +575,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
+    // more below Warlord and 3 less from Emperor up.
     // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
     // gives fresh water give it here, and the ones its script lays out in a
     // shape of their own name that shape.
@@ -582,7 +584,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:8cbc102a427226c6"
+        "fnv1a64:3fc8d07bd6d0b67c"
     );
 }
 

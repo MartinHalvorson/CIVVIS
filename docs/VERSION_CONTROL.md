@@ -737,6 +737,13 @@ locally, in one process (a process to each took half as long
 again); one `main` commit in sixteen also runs them a process each, which is
 where each test's time is printed.
 
+On a pull request the compile jobs of `tests.yml` also have the compiler read
+the crate on every core and not on one (`tools/rustc_threads.sh`, which has the
+figures): 45 s off each half of the unit tests and 27 off `rust-warnings`. The
+option is unstable, so it is tried on an empty crate first, and a compiler that
+refuses it builds the old way and says so in a notice. Unstable language
+features stay refused.
+
 The gate builds a pull request's unit tests in two shares, and nothing else
 does. One
 harness with every test in it was the gate's longest build and its largest
