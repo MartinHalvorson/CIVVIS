@@ -121,8 +121,9 @@ class FairPlay(unittest.TestCase):
         # comes first, and a friendship is made only with an engine that asked for it too.
         seat = code(MOD / "CivvisSoloSeat.lua")
         self.assertEqual(seat.count("SendAction("), 1)
-        self.assertLess(seat.index("IsDiplomaticActionValid(choice, to, true) ~= true then return false"),
-                        seat.index("SendAction("))
+        asked = seat.index("local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true)")
+        refused = seat.index("if valid ~= true then", asked)
+        self.assertRegex(seat[refused:seat.index("SendAction(")], r"return false;\s+end\s+CivvisSolo\.shipped\.DiplomacyManager\.$")
         self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
                          ["DIPLOACTION_DECLARE_FRIENDSHIP", "DIPLOACTION_DENOUNCE"])
         self.assertIn("if theirs ~= nil and math.abs(turn - theirs) <= 10 then", seat)
