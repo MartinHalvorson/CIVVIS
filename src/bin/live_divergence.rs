@@ -633,6 +633,16 @@ fn main() {
             },
         );
     }
+    for (name, unit, note) in mirror::BOARD_NUMBERS {
+        report.subsystems.insert(
+            name,
+            Subsystem {
+                unit,
+                pairs: Vec::new(),
+                note,
+            },
+        );
+    }
     report.subsystems.insert(
         "tourism",
         Subsystem {
@@ -825,6 +835,19 @@ fn compare_turn(
         out.push(("unit_movement", pair));
     }
     out.extend(board_yield_pairs(prev, &mirror));
+    out.extend(
+        mirror::board_numbers(prev, &mirror)
+            .into_iter()
+            .map(|number| {
+                let pair = Pair {
+                    turn: prev.turn,
+                    key: number.key,
+                    live: number.live,
+                    sim: number.ours,
+                };
+                (number.name, pair)
+            }),
+    );
     let seat = &mirror.game.players[0];
     let before = (
         seat.gold,

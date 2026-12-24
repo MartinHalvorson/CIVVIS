@@ -7079,6 +7079,19 @@ pub struct Spy {
     pub captured_by: Option<usize>,
 }
 
+/// A player's completed districts as the district discount counts them.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+pub struct DistrictTally {
+    /// Completed districts of the specialty families unlocked at the time.
+    pub completed: u16,
+    /// Completed districts by family.
+    pub families: Vec<(Name, u16)>,
+}
+
+fn is_zero_u16(count: &u16) -> bool {
+    *count == 0
+}
+
 /// The host's own verdict on a mirrored unit's upgrade — the loose and strict
 /// `UnitManager.CanStartCommand(unit, UNITCOMMAND_UPGRADE, …)` reads the
 /// shipped `Base/Assets/UI/Panels/UnitPanel.lua:468-483` makes, with
@@ -9652,6 +9665,13 @@ pub struct Player {
     pub secret_society: Option<String>,
     #[serde(default)]
     pub prophet_pending: bool,
+    /// What the district discount counts, as of the last technology or civic.
+    /// `None` on a board that has completed neither since it was set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub district_tally: Option<DistrictTally>,
+    /// Districts finished in the turn processing under way.
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub districts_finished_now: u16,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -9911,6 +9931,8 @@ impl Player {
             religion_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
+            district_tally: None,
+            districts_finished_now: 0,
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,

@@ -248,7 +248,7 @@ class TheChart(unittest.TestCase):
             self.assertEqual(switch.count(part), len(rows))
         # The chart is named as Win Analytics names it, for the level chosen.
         self.assertIn('<h3 class="ins-chart-title" id="ins-speed-chart-title" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 5 King AI</h3>', PAGE)
-        self.assertIn('data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</h2>', RESEARCH)
+        self.assertIn('data-say="CIVVIS vs {level} {ais}">CIVVIS vs Lv 8 Deity AI</h2>', RESEARCH)
         # And by the name he gave that chart there the same day: "lets call
         # it: Turn Length and Victory Type Histogram of All Games".
         self.assertIn('<p class="ins-chart-kind">Turn Length and Victory Type Histogram of All Games</p>', PAGE)

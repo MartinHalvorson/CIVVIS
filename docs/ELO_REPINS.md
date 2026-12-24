@@ -3230,7 +3230,23 @@ The engine before this change measures **15,879 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v95 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
+## v95 (2026-12-24) — what things cost, and what makes a city strong
+
+Rules corrections found by comparing prices, upkeep and city Strength with live
+games on the same turn. A pillaged building still costs its upkeep and a Corps
+pays the half as a whole Gold. Mercenary Companies prices support units,
+Theocracy's discount reaches buildings, and the district discount counts
+finished districts when a technology or a civic completes. An upgraded Corps
+counts with its bonus toward every city's Strength, and an aircraft does not
+count. The anchor builds districts and pays the upkeep.
+
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v96 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
 
 Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
 `0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
@@ -3245,7 +3261,7 @@ entering a neutral plot. The anchor crosses coastal water on the Islands
 profile and fights around borders and forts.
 
 The engine before this change measures **17,041 decisions /
-`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,093 decisions /
-`0xbf68_1b60_579b_f123`**. The legacy planning configuration and the five anchor
+`0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
