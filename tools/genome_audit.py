@@ -77,6 +77,8 @@ OPERATOR_REQUESTS: dict[str, tuple[str, str]] = {
 #: The ones that are off, and why: the operator's answer, or that it is awaited.
 OPERATOR_REQUESTS_OFF: dict[str, str] = {
     "monument-first": "off since #9045 (2026-12-24); the operator has been asked whether it returns",
+    "no-city-limit": "off since #9045 (2026-12-24): more cities, less Production, no more survival or wins; "
+    "the operator has been asked whether it returns",
 }
 
 _UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
