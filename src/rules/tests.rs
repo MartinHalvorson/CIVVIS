@@ -455,9 +455,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
     // duplicate spy_capacity and near_future_governance governor_titles rows
     // from tree_effects.json.
+    // 2026-12-24: the Proselytizer's note says 75%, as its text does; the sum
+    // is in `Game::religious_spread_effect`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:04ff8608dc1e8d8d"
+        "fnv1a64:069c22deb60dbcea"
     );
 }
 

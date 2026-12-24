@@ -8,7 +8,7 @@
 //! fights (55%) were one or two tiles from one of our cities: the Missionary
 //! had walked to `stop_range` 1 of its target and spread from beside it, and
 //! a spread ends the unit's turn where it stands. Every kill hands the
-//! winner's faith 250 pressure across a ten-tile radius
+//! winner's faith 250 pressure across a six-tile radius
 //! (`religious_combat_pressure`; the host's `RELIGION_SPREAD_COMBAT_VICTORY`
 //! is 250), so a founder's bloc beside the kill drops: G231456Z (Buddhism)
 //! lost Missionaries at t90, t92 and twice at t103, went from five Buddhist

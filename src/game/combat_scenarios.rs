@@ -4073,6 +4073,52 @@ fn an_embarked_apostle_fights_onto_land_but_not_on_the_water() {
 }
 
 #[test]
+fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
+    let (mut g, center, ring) = controlled_game(3163);
+    g.at_war.clear();
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    let at = |g: &Game, distance: i32| {
+        let mut land: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                g.wdist(**pos, center) == distance
+                    && g.rules.is_passable(tile)
+                    && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        land.sort();
+        land[0]
+    };
+    let (inside, outside) = (at(&g, 6), at(&g, 7));
+    let mut cities = Vec::new();
+    for pos in [inside, outside] {
+        let cid = g.found_city_for(1, pos, None);
+        let pressure = &mut g.cities.get_mut(&cid).unwrap().pressure;
+        pressure.insert("A".to_string(), 500.0);
+        pressure.insert("B".to_string(), 500.0);
+        cities.push(cid);
+    }
+    let apostle = g.spawn_unit("apostle", 0, ring[0]);
+    let rival = g.spawn_unit("apostle", 1, center);
+    g.units.get_mut(&rival).unwrap().hp = 1;
+    g.apply(
+        0,
+        &Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        },
+    )
+    .unwrap();
+    let read = |cid: &u32| (g.cities[cid].pressure["A"], g.cities[cid].pressure["B"]);
+    assert_eq!(read(&cities[0]), (750.0, 250.0), "six tiles away");
+    assert_eq!(read(&cities[1]), (500.0, 500.0), "seven tiles away");
+}
+
+#[test]
 fn theological_combat_and_condemnation_change_nearby_pressure() {
     let (mut g, center, ring) = controlled_game(3163);
     g.at_war.clear();
@@ -5124,12 +5170,12 @@ fn every_religious_unit_carries_its_shipped_strength_and_eviction() {
 }
 
 #[test]
-fn proselytizer_evicts_the_half_its_row_ships() {
-    // APOSTLE_EVICT_ALL is 50, and CIVVIS takes the greater of the unit's
-    // own eviction and the promotion's. A bare Apostle evicts a quarter;
-    // Proselytizer takes half instead, not the three quarters CIVVIS used
-    // to pay. El Escorial's inquisitor trait is 25 on the same effect, so
-    // the scale is real rather than nominal.
+fn proselytizer_adds_its_half_to_the_apostles_quarter() {
+    // APOSTLE_EVICT_ALL is 50, on top of the 25 every Apostle evicts. The
+    // game's text says 75%, and all 41 such spreads in 9 live games of
+    // 2026-12-23 left the other religion a quarter of its pressure. El
+    // Escorial's inquisitor trait is 25 on the same effect, which takes an
+    // Inquisitor's 75 to the 100% its text names.
     let (mut g, city_pos, ring) = controlled_game(318);
     let cid = g.found_city_for(1, city_pos, None);
     let evicted = |g: &mut Game, ring_index: usize, promotion: Option<&str>| {
@@ -5148,7 +5194,7 @@ fn proselytizer_evicts_the_half_its_row_ships() {
         g.cities[&cid].pressure["Rival"]
     };
     assert_eq!(evicted(&mut g, 0, None), 300.0);
-    assert_eq!(evicted(&mut g, 1, Some("proselytizer")), 200.0);
+    assert_eq!(evicted(&mut g, 1, Some("proselytizer")), 100.0);
 }
 
 #[test]
