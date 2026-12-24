@@ -6912,9 +6912,7 @@ impl Game {
     ) -> bool {
         self.are_allied(route_owner, destination_owner)
             || self.players.get(destination_owner).is_some_and(|player| {
-                player.is_minor
-                    && !player.is_barbarian
-                    && self.suzerain_of(destination_owner) == Some(route_owner)
+                player.is_city_state() && self.suzerain_of(destination_owner) == Some(route_owner)
             })
     }
 
@@ -7134,7 +7132,7 @@ impl Game {
     pub fn peace_treaty_until(&self, a: usize, b: usize) -> Option<u32> {
         let principals = |player: usize| {
             let mut seats = vec![player];
-            if self.players[player].is_minor && !self.players[player].is_barbarian {
+            if self.players[player].is_city_state() {
                 seats.extend(self.suzerain_of(player));
             }
             seats
@@ -8937,7 +8935,7 @@ impl Game {
             .map(|partner| {
                 self.players
                     .iter()
-                    .filter(|minor| minor.alive && minor.is_minor && !minor.is_barbarian)
+                    .filter(|minor| minor.alive && minor.is_city_state())
                     .filter(|minor| self.suzerain_of(minor.id) == Some(partner))
                     .count() as f64
             })

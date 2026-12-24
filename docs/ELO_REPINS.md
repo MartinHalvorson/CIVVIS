@@ -3214,7 +3214,23 @@ The engine before this change measures **15,907 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v94 (2026-12-24) — owned-water disembark, defensible-district theological blocks, closed-border melee, and open-ground stacked shots
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
+
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
+
+The engine before this change measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v95 (2026-12-24) — owned-water disembark, defensible-district theological blocks, closed-border melee, and open-ground stacked shots
 
 Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
 `0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
@@ -3229,8 +3245,8 @@ a neutral plot; and same-layer friendly combat stacks block ranged attacks on
 open ground as well as City Centers. The anchor crosses coastal water on the
 Islands profile and fights around borders and forts.
 
-The engine before this change measures **15,879 decisions /
-`0xa7af_9502_55cf_a35e`**. The corrected engine measures **16,027 decisions /
-`0xf515_f635_080f_d6a2`**. The legacy planning configuration and the five anchor
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,093 decisions /
+`0xbf68_1b60_579b_f123`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
