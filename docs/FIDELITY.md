@@ -4944,6 +4944,41 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Who gets the Power when fuel is short (2026-12-23)
+
+The board carries what each city needs and what its plants gave it, so a turn
+short of coal shows whom the host serves first. The 60 live games of
+2026-12-22 have 174 such turns, in ten games. The engine served the cities with
+the fewest plants in reach first, a rule chosen on turns with fuel to spare.
+
+| Rule | Every city's Power right |
+|---|---|
+| fewest plants in reach first (the engine) | 32 of 174 |
+| in city order | 136 |
+| plant by plant in city order, its own city first | 148 |
+| the same, with Magnus as below | 173 |
+
+**The order.** Plants burn in the order of their cities. Each serves its own
+city first, then the others it reaches in city order. What the last unit makes
+over goes to the next city that plant reaches, and to no other plant's. The one
+miss had 45 coal left: a building finished on that turn. The same rule fits all
+32 turns with Oil or Uranium plants, which do not show which fuel goes first.
+
+**Magnus** (Industrialist, +1 Power a unit) counts for units burnt for his own
+city, whichever plant burns them, and not for what his city's plant sends out.
+In `civvis-t12-20261222T123730Z-cont1`, turns 191 to 201, seven coal made 29
+Power while his city drew on the plants and 28 once it needed none.
+
+**Reach.** A plant is a regional building of its district: 6 tiles from the
+Industrial Zone, 3 more for the suzerain of Mexico City and 3 more for the
+plant Tesla retired at. The engine stretched Factories and not plants. Under
+Mexico City 95 of 97 city-turns at 7 to 9 tiles were fuelled. The 12 fuelled at
+that distance without it were all in reach of Tesla's plant
+(`civvis-t12-20261222T101856Z` turn 163, 9 tiles). None past 9 was.
+
+On the city forecasts this moves, the next turn's Production is exact on 61%
+from 5%, Science on 63% from 4%, and Gold on 67% from 8%.
+
 ## What burning fuel emits (2026-12-23)
 
 The climate export carries our own lifetime CO2, so two boards give a turn's
@@ -4972,8 +5007,8 @@ coal plants only and an unchanged army and demand:
 
 `civvis-t12-20261222T180605Z` t145 shows it plainest: two cities lacking 2
 Power each, no plant in reach of both, and 2 lumps burnt. Which plant a city
-with a choice draws on is a guess (the one that reaches most cities). Most of
-the other misses are turns on which the stockpile ran dry.
+with a choice draws on is settled below, in "Who gets the Power when fuel is
+short".
 
 **Rivals emit too.** The Favor charge is against the average civilization, and
 a mirrored rival burns nothing, so the live board now takes the rivals' share
