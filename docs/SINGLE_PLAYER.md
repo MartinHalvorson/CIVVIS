@@ -640,6 +640,12 @@ result screen shows it with **Pause**, which keeps the result up until
   City-states and Free Cities do not count, and a team left together counts as
   one. **Restart sim** still ends it early. The button is not offered when one
   civilization is already left.
+- **Always on**, to the right of **One more turn**, does the same after every
+  game. It is off until you tick it, and the browser remembers it. The result
+  still shows for the time set in **Between games**, the count reads *One more
+  turn in* instead of *Next game in*, and at zero the same world plays on. Once
+  one civilization is left, or after a drawn battle, the next game starts as
+  usual.
 
 Leaving the screen alone starts the next world when the count reaches zero;
 **Restart sim** starts one at once.

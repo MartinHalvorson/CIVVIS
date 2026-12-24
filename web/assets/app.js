@@ -6976,16 +6976,19 @@ function paintExhibitionCountdown() {
     return;
   }
   const milliseconds = exhibitionCountdownDeadline - Date.now();
+  // One more turn left Always on ends the count in this same world (app_standings.js).
+  const playsOn = playsOnByItself(state);
   if (milliseconds <= 0) {
-    if (respawn.textContent !== "Starting the next game")
-      respawn.textContent = "Starting the next game";
+    const now = playsOn ? "Playing on" : "Starting the next game";
+    if (respawn.textContent !== now) respawn.textContent = now;
     return;
   }
   const seconds = Math.ceil(milliseconds / 1000);
-  const text = `${seconds}s`;
-  if (respawn.querySelector(".winner-countdown-time")?.textContent === text) return;
+  const text = `${seconds}s`, words = playsOn ? "One more turn in" : "Next game in";
+  if (respawn.firstChild?.textContent === words &&
+      respawn.querySelector(".winner-countdown-time")?.textContent === text) return;
   respawn.replaceChildren();
-  respawn.append("Next game in");
+  respawn.append(words);
   const countdownTime = document.createElement("strong");
   countdownTime.className = "winner-countdown-time";
   countdownTime.textContent = text;
@@ -9050,6 +9053,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   updateSpecPauseButtons();
   if (SPEC) updatePaceControl(st);
   updateBetweenGameCountdownControl(st);
+  syncAlwaysPlayOn(st);
   // An observation has arrived, so the seat is no longer a guess and the
   // human action bar may take its real state. See `html:not(.seat-known)`.
   if (!document.documentElement.classList.contains("seat-known")) document.documentElement.classList.add("seat-known");
@@ -9287,7 +9291,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? `<button class="winner-again winner-playon" id="play-on-one-more-turn"
             onclick="playOnPastVictory('last_civ_standing', false)"
-            title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>`
+            title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}`
         : ``;
       // Pause stands with the count, over the table: watchedResultHold(), app_standings.js. Under it
       // (operator 2026-12-23): "charts, then one more turn can remain at the bottom below the table".
@@ -9332,13 +9336,17 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         syncExhibitionCountdown(st);
       } else {
         clearExhibitionCountdown();
-        respawn.textContent = "Starting the next game";
+        respawn.textContent = playsOnByItself(st) ? "Playing on" : "Starting the next game";
       }
     }
   } else if (!fallen && !drawn) {
     w.classList.remove("visible");
     w.style.removeProperty("--winner-color");
-    if (w.dataset.signature) { delete w.dataset.signature; w.replaceChildren(); }
+    if (w.dataset.signature) {
+      delete w.dataset.signature; w.replaceChildren();
+      // A world that played on by itself has no successor to watch for.
+      if (st.decided) cancelSupervisedSuccessorWatch();
+    }
     // Playing on takes the result screen away, and with it any countdown to
     // the game that would have replaced this one.
     clearFinaleCountdown();
