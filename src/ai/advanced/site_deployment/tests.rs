@@ -1,6 +1,17 @@
 use super::*;
+use crate::ai::advanced::genes::DEPLOYMENT_GENOME;
 use crate::ai::{run_game, Ai};
 use crate::game::GameOptions;
+
+/// Whether the ledger's deployment genome ships `tag`. A publication may
+/// deploy a gene on the site's list before anyone removes the entry (the
+/// module says to, once the ledger deploys it): the 2,022-game publication of
+/// 2026-12-11 (#6939) deployed `no-city-limit` in one of its regenerations,
+/// and these tests, which had assumed the deployment never carries it, failed
+/// its `cargo-test` and held it for five and a half hours.
+fn deployed(tag: &str) -> bool {
+    DEPLOYMENT_GENOME.contains(&tag)
+}
 
 fn played(options: &GameOptions, seat: impl Fn() -> AdvancedAi) -> String {
     let mut game = Game::new_with(options.clone());
@@ -44,15 +55,17 @@ fn the_site_player_carries_its_list_on_the_authoritative_board() {
     );
     let mut native = AdvancedAi::new();
     native.enable_native_deployment();
-    assert!(
-        !native.no_city_limit,
+    assert_eq!(
+        native.no_city_limit,
+        deployed("no-city-limit"),
         "the deployment genome itself is unchanged by the site's list"
     );
 }
 
 /// The site adds its experiments to the deployment genome and changes
-/// nothing else: with the list's genes taken back off, a site major plays
-/// the native deployment's whole decision stream.
+/// nothing else: with what the list added taken back off (its genes the
+/// deployment does not already ship), a site major plays the native
+/// deployment's whole decision stream.
 #[test]
 fn the_site_player_without_its_list_is_the_native_deployment() {
     let options = GameOptions::new(3, 32, 20, 90_913, 30, 1);
@@ -64,7 +77,7 @@ fn the_site_player_without_its_list_is_the_native_deployment() {
     let site_without_its_list = || {
         let mut ai = AdvancedAi::new();
         ai.enable_site_deployment();
-        for gene in site_experiment_genes() {
+        for gene in site_experiment_genes().filter(|gene| !deployed(gene.tag)) {
             (gene.disable)(&mut ai);
         }
         ai
