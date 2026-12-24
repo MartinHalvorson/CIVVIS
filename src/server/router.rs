@@ -5,8 +5,9 @@
 //! function below it. What both front ends answer alike is in
 //! `crate::routes`, and the published build's list is in `wasm.rs`:
 //! `server/tests.rs` holds the two, and the shim that chooses which of the
-//! page's requests reach an engine, to one another by reading their text. So
-//! a route is written `("GET", "/path")`, whole, on its own line.
+//! page's requests reach an engine, to one another by reading their text, and
+//! so does `tests/protocol_parity.rs`. So a route is written whole, its method
+//! and its path, in this one list.
 //!
 //! No answer is sent while the world is locked. A route takes the lock, makes
 //! its JSON and lets go; `ask` and `ask_in_full` do that for the routes that
