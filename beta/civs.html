@@ -1674,7 +1674,7 @@
       // A lead is no proof of cause. In self-play every rule is dealt on or
       // off at random, so the rules that add districts are a test of them:
       // `[rules, win more, win fewer]` a set of victories.
-      const TESTED = Object.fromEntries(((data.worth_adding || {}).measures || []).map((one) => [one.name, one.adds]));
+      const TESTED = Object.fromEntries(((data.worth_adding || {}).measures || []).map((one) => [one.name, Object.entries(one.adds)]));
       // How much more often the games with a mark won than the rest, in
       // points: within each week, victories allowed and aim, those averaged
       // by the games they can compare, with half its 95% range. Par alone
@@ -1782,12 +1782,12 @@
           line.append(path);
           often.append(line, el("span", "", now === null ? "\u2014" : pct(now)));
           const label = el("span", "civ-step-name", name), test = TESTED[row.adds], them = row.them ? "them" : "it";
-          if (test) label.append(el("small", "", "Self-play: " + fmt(test.all[1]) + " of " + fmt(test.all[0]) + " rules adding " + them + " win more"));
+          if (test) label.append(el("small", "", "Self-play: " + fmt(test[0][1][1]) + " of " + fmt(test[0][1][0]) + " rules adding " + them + " win more"));
           a.append(label, track, el("span", "civ-lever-points", signed(lead.value)), often);
           const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
           tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
             + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + (row.even ? "; " + evenly(row) : "") + "."
-            + (test ? " In self-play " + fmt(test.all[1]) + " of the " + fmt(test.all[0]) + " rules that add " + them + " win more with every victory on, and " + fmt(test.off[1]) + " with the Diplomatic victory off." : "")
+            + (test ? " In self-play " + test.map(([set, [rules, more]], i) => fmt(more) + (i ? "" : " of the " + fmt(rules) + " rules that add " + them + " win more") + " with " + (set === "all" ? "every victory on" : "the Diplomatic victory off")).join(", and ") + "." : "")
             + (now === null ? "" : " In the last two weeks " + pct(now) + " of games had " + (row.them ? "them" : "it") + moved(row) + ".")
             + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
           li.append(a);

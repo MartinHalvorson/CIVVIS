@@ -16,6 +16,16 @@ What a rule adds is read off the newest batches that count all four and its
 wins off all the others, so a lucky seat cannot count as both. All four are
 read off the same batches: over more games more rules stand clear, the small
 ones, and those win less often.
+
+⭐ ONLY GAMES LIKE TODAY'S (2026-12-24). Until #9112 every seat of a game with
+every victory on moved its World Congress votes to the winning side: 90% of
+them ended in a Diplomatic victory on one of three set turns, whatever anybody
+had built, and a third do now. What a rule was worth then says little of what
+it is worth now (its points correlate at 0.41, the noise taken out). With the
+Diplomatic victory off nothing of the kind happened, and they correlate at
+0.95 even across December 23, when Culture went from 14% of the endings to
+40%. So a set's wins are read off the batches with about today's share of
+Diplomatic victories, and a set with few such games is not told yet.
 """
 
 from __future__ import annotations
@@ -28,8 +38,12 @@ import sys
 REPORTS = pathlib.Path("docs/gene_screens")
 #: The newest batches read, by their games.
 GAMES = 600_000
-#: Each set of victories told, and the masks of the reports that make it up.
-SETS = {"all": ["none"], "off": ["diplomatic", "diplomatic+religious"]}
+#: Each set of victories told, the most games first, and the masks of the
+#: reports that make it up.
+SETS = {"off": ["diplomatic", "diplomatic+religious"], "all": ["none"]}
+#: How far a batch's share of Diplomatic victories may be from the newest's
+#: for its wins to be read, and the fewest games a set is told on.
+ALIKE, LEAST_GAMES = 0.15, 60_000
 #: What a rule can add: its name, the places it hides in one rule's row of a
 #: report, and the decimals its amount is told to.
 MEASURES = [("production", ("unit_ledger", "production_150"), 1), ("districts", ("unit_ledger", "districts_150"), 2),
@@ -42,8 +56,8 @@ BATCHES = 3
 #: rules that did nothing about one would be on each side), and under how many
 #: a rule is told as adding none.
 CLEAR, NONE = 3.0, 2.0
-#: The fewest rules, and the fewest batches of wins, told with.
-FEWEST, LEAST_BATCHES = 5, 4
+#: The fewest rules a measure is told with.
+FEWEST = 5
 #: How many of the rules that add the most are told one by one.
 NAMED = 6
 WORDS = pathlib.Path("beta/rule_words.json")
@@ -95,6 +109,14 @@ def _pooled(readings) -> dict[str, tuple[float, float]]:
     return {tag: (sum_ / weight, weight ** -0.5) for tag, (sum_, weight) in held.items()}
 
 
+def _diplomatic(report: dict, masks: list[str]) -> float:
+    """The share of the victories of a report's games of `masks` that were
+    Diplomatic."""
+    ends = (report.get("endings") or {}).get("by_mask_target") or {}
+    won = [lane.get("won_by") or {} for mask in masks for lane in (ends.get(mask) or {}).values()]
+    return sum(one.get("diplomatic", 0) for one in won) / max(1, sum(sum(one.values()) for one in won))
+
+
 def _span(read: list[dict]) -> list[str]:
     """The first and last day the batches `read` were played on."""
     times = [report.get("continuous_batch_timing") or {} for report in read]
@@ -124,22 +146,34 @@ def worth_adding(source: pathlib.Path) -> dict | None:
     """What the rules that add each measure do to the win rate, or `None`
     while too few batches count it.
 
-    A tally is `{set: [rules, win more, win fewer]}`, a win rate told apart
-    from no change by its 95% margin. `measures` holds each measure's `adds`
+    `sets` is each set of victories told, `[name, games, days]`, the wins read
+    off that many games; `waits` the games so far of one with too few, and the
+    fewest it is told on. A tally is `{set: [rules, win more, win fewer]}`, a
+    win rate told apart from no change by its 95% margin. `measures` holds each measure's `adds`
     and `costs` and the rules that add the most, `[tag, amount]`, the measure
     whose rules win more most often first; `apart` the rules that add `has`
     and no `lacks`; `any` every rule. `rules` says each named rule's words,
     where it is played ("on" by default, "live" in live games alone, or "off")
-    and its `[points, margin]` a set. The amounts are read off `read` games
-    and the wins off `games` others, played on `days`."""
+    and its `[points, margin]` a set. The amounts are read off `read` games,
+    none of them among those the wins are."""
     every = reports(source)
     counting = [report for report in every if all(any(_held(rule, places).get("se") for rule in report["genes"]) for _, places, _ in MEASURES)][:BATCHES]
     others = [report for report in every if not any(report is one for one in counting)]
-    if not counting or len(others) < LEAST_BATCHES:
+    if not counting:
         return None
-    wins = {name: _pooled((rule["tag"], rule.get("win_delta_pp"), rule.get("win_se_pp")) for report in others for mask in masks
-                          for rule in (report["genes_by_mask"].get(mask) or {}).get("genes") or [])
-            for name, masks in SETS.items()}
+    sets, waits, wins = [], {}, {}
+    for name, masks in SETS.items():
+        today = _diplomatic(every[0], masks)
+        like = [report for report in others if abs(_diplomatic(report, masks) - today) <= ALIKE]
+        games = sum(int((report["genes_by_mask"].get(mask) or {}).get("games") or 0) for report in like for mask in masks)
+        if games < LEAST_GAMES:
+            waits[name] = [games, LEAST_GAMES]
+            continue
+        sets.append([name, games, _span(like)])
+        wins[name] = _pooled((rule["tag"], rule.get("win_delta_pp"), rule.get("win_se_pp")) for report in like for mask in masks
+                             for rule in (report["genes_by_mask"].get(mask) or {}).get("genes") or [])
+    if not sets:
+        return None
     known = set.intersection(*(set(held) for held in wins.values()))
     amounts = {name: {tag: held for tag, held in _pooled((rule["tag"], _held(rule, places).get("diff"), _held(rule, places).get("se"))
                                                          for report in counting for rule in report["genes"]).items() if tag in known}
@@ -161,8 +195,8 @@ def worth_adding(source: pathlib.Path) -> dict | None:
     words = _json(source / WORDS).get("words") or {}
     on, live = set((_json(source / LEDGER).get("rules") or {}).get("deployment_genome") or []), _live(source)
     return {
-        "games": sum(int(report["games"]) for report in others),
-        "days": _span(others),
+        "sets": sets,
+        "waits": waits,
         "read": sum(int(report["games"]) for report in counting),
         "any": tally(sorted(known)),
         "measures": measures,

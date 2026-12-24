@@ -2076,18 +2076,18 @@ class Drawn(unittest.TestCase):
     def test_a_lead_says_how_self_play_s_test_of_it_came_out(self):
         """2026-12-24: the levers were told by their leads alone, and nine
         cities stood above 100 Production, which wins more surely."""
-        tally = lambda rules, more, off: {"all": [rules, more, 1], "off": [rules, off, 0]}
+        tally = lambda rules, off, more: {"off": [rules, off, 0], "all": [rules, more, 1]}
         tested = {"games": 9, "any": tally(832, 100, 156), "apart": [], "rules": {"wide": ["", "on", {}]},
-                  "measures": [{"name": "cities", "adds": tally(28, 17, 24), "costs": tally(15, 4, 6), "rules": [["wide", 0.5]]}]}
+                  "measures": [{"name": "cities", "adds": tally(28, 24, 17), "costs": tally(15, 6, 4), "rules": [["wide", 0.5]]}]}
         cut = civs_page.for_page({**levers_record(), "worth_adding": tested}, PAGE)
         # Of the tests this page carries the counts it says, and no rule.
-        self.assertEqual(cut["worth_adding"], {"measures": [{"name": "cities", "adds": tally(28, 17, 24)}]})
+        self.assertEqual(cut["worth_adding"], {"measures": [{"name": "cities", "adds": tally(28, 24, 17)}]})
         (self.stage / "tested.html").write_text(civs_page.fill(PAGE, cut), encoding="utf-8")
         for width in (1440, 320):
             self.opened(width, "tested.html")
             said = json.loads(self.dev.evaluate("JSON.stringify([...document.querySelectorAll('#civ-levers-list .civ-step-name')].map((n) => [...n.childNodes].map((c) => c.textContent)))"))
-            self.assertEqual(said, [["Nine cities by turn 100", "Self-play: 17 of 28 rules adding them win more"], ["Half the leader\u2019s science at turn 100"]])
-            self.assertIn(". In self-play 17 of the 28 rules that add them win more with every victory on, and 24 with the Diplomatic victory off. In the last two weeks",
+            self.assertEqual(said, [["Nine cities by turn 100", "Self-play: 24 of 28 rules adding them win more"], ["Half the leader\u2019s science at turn 100"]])
+            self.assertIn(". In self-play 24 of the 28 rules that add them win more with the Diplomatic victory off, and 17 with every victory on. In the last two weeks",
                           self.dev.evaluate("document.querySelector('#civ-levers-list a').dataset.tipText"))
             self.assertTrue(self.dev.evaluate("[...document.querySelectorAll('#civ-levers small')].every((n) => n.scrollWidth <= n.clientWidth) && document.documentElement.scrollWidth <= innerWidth"), width)
 

@@ -923,7 +923,7 @@ class LikeWithLike(VictoriesRead):
                   return mid(track.querySelector("em")) - mid(track.querySelector("i")); }) })),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
         none = {"all": [0, 0, 0], "off": [0, 0, 0]}
-        worth = {"games": 590672, "days": ["2026-12-19", "2026-12-24"], "read": 10000, "any": {"all": [832, 100, 39], "off": [832, 156, 55]},
+        worth = {"sets": [["off", 393781, ["2026-12-19", "2026-12-24"]], ["all", 63334, ["2026-12-24", "2026-12-26"]]], "waits": {}, "read": 10000, "any": {"all": [832, 100, 39], "off": [832, 156, 55]},
                  "measures": [{"name": "production", "adds": {"all": [25, 22, 1], "off": [25, 24, 0]}, "costs": {"all": [12, 3, 6], "off": [12, 4, 6]}, "rules": [["production-first", 16.0], ["settler-never-idles-2", 5.5]]},
                               {"name": "districts", "adds": {"all": [28, 24, 0], "off": [28, 25, 1]}, "costs": none, "rules": [["production-first", 1.81]]},
                               {"name": "cities", "adds": {"all": [28, 17, 2], "off": [28, 24, 1]}, "costs": none, "rules": [["no-city-limit", 0.68], ["settler-never-idles-2", 0.5]]}],
@@ -931,38 +931,48 @@ class LikeWithLike(VictoriesRead):
                  "rules": {"production-first": ["", "on", {"all": [1.72, 0.35], "off": [6.23, 0.24]}], "no-city-limit": ["Every site that pays is settled.", "off", {"all": [-0.94, 0.15], "off": [-0.32, 0.11]}],
                            "settler-never-idles-2": ["A Settler always has somewhere to go.", "live", {"all": [0.04, 0.15], "off": [3.29, 0.1]}]}}
         seen = drawn(worth)
-        self.assertEqual(seen["says"], "With every victory on: nearly always Production (22 of the 25 rules that add it win more) and districts (24 of 28); mostly cities (17 of 28), but not cities without Production (0 of 7).")
-        self.assertEqual(seen["over"], "Amounts are read over 10,000 games and wins over 590,672 others, Dec 19 to Dec 24.")
-        self.assertEqual(seen["heads"], ["Every victory on", "Diplomatic victory off"])
+        self.assertEqual(seen["says"], "With the Diplomatic victory off: nearly always Production (24 of the 25 rules that add it win more), districts (25 of 28) and cities (24 of 28). Of all rules, 19% do.")
+        self.assertEqual(seen["over"], "Amounts are read over 10,000 games, and wins over others: 393,781 with the Diplomatic victory off, Dec 19 to Dec 24; 63,334 with every victory on, Dec 24 to Dec 26.")
+        self.assertEqual(seen["heads"], ["Diplomatic victory off393,781 games", "Every victory on63,334 games"])
         # A piece a count, none for none, as wide as its count.
         self.assertEqual([[name, rules, *[[piece[:2] for piece in bar] for bar in bars]] for name, rules, *bars in seen["tallies"]], [
-            ["Add Production", "25 rules", [["is-more", "22"], ["", "2"], ["is-fewer", "1"]], [["is-more", "24"], ["", "1"]]],
-            ["Add districts", "28 rules", [["is-more", "24"], ["", "4"]], [["is-more", "25"], ["", "2"], ["is-fewer", "1"]]],
-            ["Add cities", "28 rules", [["is-more", "17"], ["", "9"], ["is-fewer", "2"]], [["is-more", "24"], ["", "3"], ["is-fewer", "1"]]],
-            ["Add cities, not Production", "7 rules", [["", "6"], ["is-fewer", "1"]], [["is-more", "5"], ["", "1"], ["is-fewer", "1"]]],
-            ["Any rule", "832 rules", [["is-more", "100"], ["", "693"], ["is-fewer", "39"]], [["is-more", "156"], ["", "621"], ["is-fewer", "55"]]],
-            ["Cost Production", "12 rules", [["is-more", "3"], ["", "3"], ["is-fewer", "6"]], [["is-more", "4"], ["", "2"], ["is-fewer", "6"]]]])
-        self.assertAlmostEqual(seen["tallies"][3][2][0][2] / seen["tallies"][3][2][1][2], 6, delta=0.4)
-        self.assertEqual(seen["said"], "22 of 25 rules: that add Production win more, every victory on.")
+            ["Add Production", "25 rules", [["is-more", "24"], ["", "1"]], [["is-more", "22"], ["", "2"], ["is-fewer", "1"]]],
+            ["Add districts", "28 rules", [["is-more", "25"], ["", "2"], ["is-fewer", "1"]], [["is-more", "24"], ["", "4"]]],
+            ["Add cities", "28 rules", [["is-more", "24"], ["", "3"], ["is-fewer", "1"]], [["is-more", "17"], ["", "9"], ["is-fewer", "2"]]],
+            ["Add cities, not Production", "7 rules", [["is-more", "5"], ["", "1"], ["is-fewer", "1"]], [["", "6"], ["is-fewer", "1"]]],
+            ["Any rule", "832 rules", [["is-more", "156"], ["", "621"], ["is-fewer", "55"]], [["is-more", "100"], ["", "693"], ["is-fewer", "39"]]],
+            ["Cost Production", "12 rules", [["is-more", "4"], ["", "2"], ["is-fewer", "6"]], [["is-more", "3"], ["", "3"], ["is-fewer", "6"]]]])
+        self.assertAlmostEqual(seen["tallies"][3][3][0][2] / seen["tallies"][3][3][1][2], 6, delta=0.4)
+        self.assertEqual(seen["said"], "24 of 25 rules: that add Production win more, with the Diplomatic victory off.")
         self.assertEqual(seen["picks"], [["Production", "true"], ["Districts", "false"], ["Cities", "false"]])
         self.assertEqual([row["name"] + row["values"] for row in seen["rows"]], [
-            ["Production first", "+16.0 Production a turn", "+1.7", "+6.2"], ["Settler never idles", "+5.5 Production a turn \u00b7 on only in live games", "0.0", "+3.3"]])
+            ["Production first", "+16.0 Production a turn", "+6.2", "+1.7"], ["Settler never idles", "+5.5 Production a turn \u00b7 on only in live games", "+3.3", "0.0"]])
         # Another measure, its own rules; both columns stand on one scale.
         cities = drawn(worth, pick="cities")
         self.assertEqual(cities["picks"], [["Production", "false"], ["Districts", "false"], ["Cities", "true"]])
         self.assertEqual([row["name"] + row["values"] for row in cities["rows"]], [
-            ["No city limit", "+0.68 cities \u00b7 off", "\u22120.9", "\u22120.3"], ["Settler never idles", "+0.50 cities \u00b7 on only in live games", "0.0", "+3.3"]])
-        self.assertEqual([row["looks"] for row in cities["rows"]], [["is-worse", "is-worse"], ["", "is-better"]])
-        self.assertEqual(cities["rows"][0]["tip"], "\u22120.9 points (\u22121.1 to \u22120.8): Every victory on. Every site that pays is settled.")
+            ["No city limit", "+0.68 cities \u00b7 off", "\u22120.3", "\u22120.9"], ["Settler never idles", "+0.50 cities \u00b7 on only in live games", "+3.3", "0.0"]])
+        self.assertEqual([row["looks"] for row in cities["rows"]], [["is-worse", "is-worse"], ["is-better", ""]])
+        self.assertEqual(cities["rows"][0]["tip"], "\u22120.3 points (\u22120.4 to \u22120.2): Diplomatic victory off. Every site that pays is settled.")
         self.assertEqual(len(cities["tallies"]), 5, "no rule costs cities")
-        scale = cities["rows"][1]["at"][1] / 3.29
-        for row, worths in zip(seen["rows"] + cities["rows"], ((1.72, 6.23), (0.04, 3.29), (-0.94, -0.32), (0.04, 3.29))):
+        scale = cities["rows"][1]["at"][0] / 3.29
+        for row, worths in zip(seen["rows"] + cities["rows"], ((6.23, 1.72), (3.29, 0.04), (-0.32, -0.94), (3.29, 0.04))):
             for off, points in zip(row["at"], worths):
                 self.assertAlmostEqual(off / scale, points, delta=0.08)
         self.assertLessEqual(drawn(worth, 320)["wide"], 0)
-        # Cities that win by themselves are not said not to.
-        alone = {**worth, "apart": [{"has": "cities", "lacks": "production", "all": [7, 4, 0], "off": [7, 5, 1]}]}
-        self.assertTrue(drawn(alone)["says"].endswith("mostly cities (17 of 28)."))
+        # Cities that win nothing by themselves are said not to.
+        alone = {**worth, "apart": [{"has": "cities", "lacks": "production", "all": [7, 4, 0], "off": [7, 1, 1]}]}
+        self.assertTrue(drawn(alone)["says"].endswith("and cities (24 of 28), but not cities without Production (1 of 7). Of all rules, 19% do."))
+        # A set with too few games like today's has no column, and the note
+        # says so; the other's bars take the room.
+        waits = {**json.loads(json.dumps(worth), object_hook=lambda one: {k: v for k, v in one.items() if k != "all"}), "sets": worth["sets"][:1], "waits": {"all": [3334, 60000]}}
+        for width in (1280, 320):
+            lone = drawn(waits, width)
+            self.assertEqual((lone["heads"], lone["says"]), (seen["heads"][:1], seen["says"]))
+            self.assertEqual({len(bars) for _, _, *bars in lone["tallies"]} | {len(row["values"]) for row in lone["rows"]}, {1})
+            self.assertGreater(sum(piece[2] for piece in lone["tallies"][0][2]), 0.6 * min(width, 1000))
+            self.assertLessEqual(lone["wide"], 0)
+        self.assertTrue(lone["over"].endswith("Dec 24. Those with every victory on are told once 60,000 have been played with today\u2019s World Congress votes, which changed what wins them: 3,334 so far."))
         self.assertFalse(drawn(None)["shown"])
 
     def test_our_mod_beside_the_game_s_own_ai_says_how_its_newest_build_did(self):

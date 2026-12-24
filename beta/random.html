@@ -741,6 +741,7 @@
   .rnd-civs #civ-adding .is-more { --ink: var(--more); }
   .rnd-civs #civ-adding .is-fewer { --ink: var(--fewer); }
   .rnd-civs #civ-adding .cul-key { white-space: nowrap; }
+  .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(130px, 220px) minmax(0, 1fr) 40px; }
   .rnd-civs .wide-bar { display: flex; grid-column: span 2; gap: 2px; min-width: 0; }
   .rnd-civs .wide-bar span { min-width: 22px; height: 24px; border-radius: 3px; background: var(--ink); color: #0e141d; font-size: 13px; font-weight: 700; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
   .rnd-civs .wide-bar span:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -748,7 +749,7 @@
   .rnd-civs .wide-top { padding-top: 16px; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .wide-top b { color: var(--text); font-size: 13px; }
   .rnd-civs .wide-top span { grid-column: 2 / -1; }
-  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } }
+  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
   .rnd-civs .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 22px 32px; }
   .rnd-civs .mod-name { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .mod-name small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
@@ -2865,32 +2866,33 @@
     // measure's own rules, those that add the most first.
     const worth = data.worth_adding;
     if (worth && worth.measures && worth.measures.length) {
-      const SETS = [["all", "Every victory on"], ["off", "Diplomatic victory off"]];
+      const TITLES = { all: "Every victory on", off: "Diplomatic victory off" }, WITH = { all: "every victory on", off: "the Diplomatic victory off" };
+      const SETS = worth.sets.map(([set, games]) => [set, TITLES[set], games]), first = SETS[0][0];
       const UNITS = { production: ["Production", " Production a turn", 1], districts: ["districts", " districts", 2], science: ["science", " science a turn", 1], cities: ["cities", " cities", 2] };
       const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
       const signed = (v, places) => { const said = Math.abs(v).toFixed(places); return (Number(said) ? (v < 0 ? "\u2212" : "+") : "") + said; };
       const named = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
       const looks = ([points, margin]) => (points - margin > 0 ? "is-better" : points + margin < 0 ? "is-worse" : "");
       const share = ([rules, more]) => (rules ? more / rules : 0), thing = (one) => UNITS[one.name][0];
-      const often = (one) => { const part = share(one.adds.all); return part >= 0.8 ? "nearly always" : part >= 0.6 ? "mostly" : part >= 0.4 ? "often" : "seldom"; };
+      const often = (one) => { const part = share(one.adds[first]); return part >= 0.8 ? "nearly always" : part >= 0.6 ? "mostly" : part >= 0.4 ? "often" : "seldom"; };
       const alone = worth.apart.find((one) => one.has === "cities");
       const groups = [];
       worth.measures.forEach((one, i) => {
-        const [rules, more] = one.adds.all, count = i ? fmt(more) + " of " + fmt(rules) : fmt(more) + " of the " + fmt(rules) + " rules that add it win more";
+        const [rules, more] = one.adds[first], count = i ? fmt(more) + " of " + fmt(rules) : fmt(more) + " of the " + fmt(rules) + " rules that add it win more";
         const last = groups[groups.length - 1], said = thing(one) + " (" + count + ")";
         if (last && last[0] === often(one)) last[1].push(said); else groups.push([often(one), [said]]);
       });
-      document.getElementById("civ-adding-says").textContent = "With every victory on: " + groups.map(([word, said]) => word + " " + (said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0])).join("; ")
-        + (alone && share(alone.all) < 0.25 ? ", but not cities without Production (" + fmt(alone.all[1]) + " of " + fmt(alone.all[0]) + ")" : "") + ".";
+      document.getElementById("civ-adding-says").textContent = "With " + WITH[first] + ": " + groups.map(([word, said]) => word + " " + (said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0])).join("; ")
+        + (alone && share(alone[first]) < 0.25 ? ", but not cities without Production (" + fmt(alone[first][1]) + " of " + fmt(alone[first][0]) + ")" : "") + ". Of all rules, " + pct(share(worth.any[first])) + " do.";
       const tally = (name, counts, that) => {
         const row = el("div", "sci-row wide-row"), label = el("div", "scr-name", name);
-        label.append(el("small", "", plural(counts.all[0], "rule", "rules")));
+        label.append(el("small", "", plural(counts[first][0], "rule", "rules")));
         row.append(label);
-        for (const [set, title] of SETS) {
+        for (const [set] of SETS) {
           const [rules, more, fewer] = counts[set], bar = el("div", "wide-bar");
           for (const [count, look, said] of [[more, "is-more", "win more"], [rules - more - fewer, "", "show no clear change"], [fewer, "is-fewer", "win fewer"]]) {
             if (!count) continue;
-            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), that + " " + said + ", " + title.replace(/^E/, "e") + ".");
+            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), that + " " + said + ", with " + WITH[set] + ".");
             piece.style.flex = count + " 1 0px";
             bar.append(piece);
           }
@@ -2898,7 +2900,8 @@
         }
         return row;
       };
-      const head = () => { const row = el("div", "sci-row is-head"); row.append(el("span"), ...SETS.map(([, name]) => el("span", "sci-set", name))); return row; };
+      const head = () => { const row = el("div", "sci-row is-head"); row.append(el("span"), ...SETS.map(([, name, games]) => { const set = el("span", "sci-set", name); set.append(el("small", "", plural(games, "game", "games"))); return set; })); return row; };
+      document.getElementById("civ-adding").classList.toggle("is-one", SETS.length === 1);
       document.getElementById("civ-adding-rows").replaceChildren(head(),
         ...worth.measures.map((one) => tally("Add " + thing(one), one.adds, "that add " + thing(one))),
         ...worth.apart.map((one) => tally("Add " + UNITS[one.has][0] + ", not " + UNITS[one.lacks][0], one, "that add " + UNITS[one.has][0] + " and no " + UNITS[one.lacks][0])),
@@ -2910,7 +2913,7 @@
         for (const button of document.getElementById("civ-adding-pick").children) button.setAttribute("aria-pressed", String(button.dataset.value === one.name));
         const top = el("div", "sci-row wide-top"), [, unit, places] = UNITS[one.name];
         top.append(el("b", "", "The " + fmt(one.rules.length) + " that add the most"), el("span", "", "Points each adds to the win rate; bar: 95% range"));
-        document.getElementById("civ-adding-one").replaceChildren(...(one.costs.all[0] ? [tally("Cost " + thing(one), one.costs, "that cost " + thing(one))] : []), top, ...one.rules.map(([tag, amount]) => {
+        document.getElementById("civ-adding-one").replaceChildren(...(one.costs[first][0] ? [tally("Cost " + thing(one), one.costs, "that cost " + thing(one))] : []), top, ...one.rules.map(([tag, amount]) => {
           const [words, where, wins] = worth.rules[tag], row = el("div", "sci-row"), name = el("div", "scr-name", named(tag));
           name.append(el("small", "", signed(amount, places) + unit + (WHERE[where] || "")));
           row.append(name);
@@ -2934,8 +2937,9 @@
         return button;
       }));
       open(worth.measures[0]);
-      document.getElementById("civ-adding-over").textContent = "Amounts are read over " + plural(worth.read, "game", "games") + " and wins over " + fmt(worth.games) + " others"
-        + (worth.days && worth.days.length ? ", " + day(worth.days[0]) + " to " + day(worth.days[1]) : "") + ".";
+      document.getElementById("civ-adding-over").textContent = "Amounts are read over " + plural(worth.read, "game", "games") + ", and wins over others: "
+        + worth.sets.map(([set, games, days]) => fmt(games) + " with " + WITH[set] + (days.length ? ", " + day(days[0]) + " to " + day(days[1]) : "")).join("; ") + "."
+        + Object.entries(worth.waits).map(([set, [games, least]]) => " Those with " + WITH[set] + " are told once " + fmt(least) + " have been played with today\u2019s World Congress votes, which changed what wins them: " + fmt(games) + " so far.").join("");
       document.getElementById("civ-adding").hidden = false;
     }
 
