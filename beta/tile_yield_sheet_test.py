@@ -51,7 +51,7 @@ def page() -> str:
 STAND_INS = """
 const S = 36, SQ3 = Math.sqrt(3), YS = .92, window = {CIVVIS_LEAN_FX: WHY};
 let DPR = 1, SHOW_YIELDS = true, CIV6_YIELD_ICON_ATLAS_READY = true, clock = 1000, paintTime = 0, city = null, WORKED = new Set(), drawn = [];
-const performance = {now: () => clock}, cam = {scale: 1}, UI_K = () => 1 / Math.min(1, Math.max(cam.scale, .5)), state = {cities: []};
+const performance = {now: () => clock}, cam = {scale: 1}, UI_K = () => 1 / Math.min(1, Math.max(cam.scale, .5)), opening = {cities: []}; let state = opening;
 const leanEffects = () => !!window.CIVVIS_LEAN_FX && window.CIVVIS_LEAN_FX !== "full";
 const key = p => p.join(), cityYieldTiles = () => city, planetWorkedTileSet = () => WORKED, tileYieldFull = tile => tile.yields ?? tile.found;
 const canvases = [];
@@ -175,8 +175,35 @@ class TileYieldsAreStamped(unittest.TestCase):
 
     def test_a_tile_says_it_yields_something_else_and_is_stamped_so(self):
         out = said("const cells = [at(0, 0, 30, give(1))], tile = cells[0].tile; show(cells); const before = stamps(show(cells)).length;"
-                   "tile.yields.production = 1; show(cells); const inPlace = stamps(show(cells)).length; tile.yields = give(1, 1, 1); show(cells); say([before, inPlace, stamps(show(cells)).length]);")
+                   "tile.yields.production = 1; state = {...state}; show(cells); const inPlace = stamps(show(cells)).length; tile.yields = give(1, 1, 1); state = {...state}; show(cells); say([before, inPlace, stamps(show(cells)).length]);")
         self.assertEqual(out, [1, 2, 3])
+
+    def test_what_a_tile_shows_is_asked_for_once_a_state(self):
+        # The globe turns under it on every frame, and a turn, a citizen or a scout changes it.
+        out = said("let asked = 0; const cells = [at(0, 0, 30, give(1, 1)), at(90, 0, 30, give(2))], all = new Set(['0,0', '1,0']); for (const {tile} of cells) { const pos = tile.pos; Object.defineProperty(tile, 'pos', {get() { asked++; return pos; }}); }"
+                   "const rows = [], look = visible => { asked = 0; const did = show(cells, visible, false); rows.push([asked, stamps(did).length]); }; look(all); look(all);"
+                   "state = {...state}; look(all); WORKED = new Set(['0,0']); look(all); look(new Set(['0,0'])); cam.scale = .6; look(all); cam.scale = 1; look(all);"
+                   "cells[0].tile.district = 'campus'; state = {...state}; look(all); say(rows);")
+        self.assertEqual(out[0][0], 2)
+        self.assertEqual(out[1], [0, out[0][1]])                       # the next frame asks nothing
+        self.assertEqual([row[0] for row in out[2:]], [2, 2, 2, 2, 2, 1])   # and each of these asks once more
+        self.assertEqual(out[3][1], out[0][1] + 1)                     # the ring
+        self.assertEqual(out[7][1], 1)                                 # a district has no signs
+
+    def test_nothing_is_out_of_a_spectator_s_sight(self):
+        out = said("const cells = [at(0, 0, 30, give(1))]; show(cells, new Set(), true); const theirs = made().map(p => p[8]); show(cells, new Set(), false); say([theirs, made().map(p => p[8])]);")
+        self.assertEqual(out[0], [1])
+        self.assertEqual([alpha < 1 for alpha in out[1]], [True])
+
+    def test_a_page_found_slow_is_given_its_own_pictures_in_the_same_state(self):
+        steps = "const cells = [at(0, 0, 30, give(1))], side = () => stamps(show(cells))[0][4]; show(cells); say([side(), (window.CIVVIS_LEAN_FX = 'memory', show(cells), side())]);"
+        (full, slow), (lean, still) = said(steps), said(steps, '"memory"')
+        self.assertGreater(full, slow)      # no room for a shadow round it
+        self.assertEqual([slow, still], [lean, lean])
+
+    def test_what_the_catalog_says_is_asked_for_until_the_engine_says(self):
+        out = said("const cells = [at(0, 0, 30, undefined)], {tile} = cells[0]; tile.found = give(0); show(cells); const none = stamps(show(cells)).length; tile.found = give(1, 1); show(cells); say([none, stamps(show(cells)).length]);")
+        self.assertEqual(out, [0, 2])
 
     def test_they_are_made_as_the_time_allows_and_the_first_is_the_nearest_s(self):
         # Three milliseconds each. The far tiles come first in the list, the nearest last.
@@ -277,6 +304,72 @@ class TheOverlayStampsThemWhereItRuns(unittest.TestCase):
                        "say([tileYieldSheet.dirty[0].w, tileYieldSheet.dirty[0].pixels]);", before=OVERLAY)
             side = out[0]
             self.assertEqual(out[1], [True, 0, 0, side, side] if active == "true" else None)
+
+
+# A globe's own list for a frame is the few tiles its other layers need, and here it is
+# empty: the yields find theirs on the map. A row is x, y, nearness, inradius, yields.
+GLOBE = """
+const TMAP = new Map(); let PLANET_GPU = null, PLANET_HIT_FRAME = null, placed = [], listed = 0;
+const planetNearPlacer = () => cell => { placed.push(cell.x); return cell.away ? undefined : cell.off ? null : {x: cell.x, y: cell.y, z: cell.z}; };
+class PlanetNearCell { constructor(tile, cell, center) { Object.assign(this, at(center.x, center.y, cell.inradius), {tile, cell, center}); } }
+const whole = map => map.cells.map((cell, i) => cell.away || cell.off ? null : new PlanetNearCell(TMAP.get(map.cellKeys[i]), cell, cell)).filter(Boolean).sort((a, b) => a.center.z - b.center.z);
+const planetGpuMapNearCells = map => { listed++; return whole(map); };
+const world = rows => { TMAP.clear(); for (const [x, y, , , yields, more] of rows) TMAP.set(key([x, y]), {pos: [x, y], yields, ...more});
+  PLANET_GPU = {map: {cells: rows.map(([x, y, z, inradius, , , where]) => ({x, y, z, inradius, ...where})), cellKeys: rows.map(([x, y]) => key([x, y]))}};
+  PLANET_HIT_FRAME = {few: true, camera: {radius: 100}, scale: 1, centerX: 0, centerY: 0}; return PLANET_GPU.map.cells; };
+const globe = (visible, spectator) => { placed = []; listed = 0; return stamps(show([], visible, spectator)); };
+const where = did => did.map(s => [s[1], ...s.slice(4)]).map(round).map(String).sort();
+"""
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class OverAGlobeTheyFindTheirOwnTiles(unittest.TestCase):
+    ROWS = ("const rows = [[0, 0, .2, 21, give(2, 1)], [100, 0, .9, 40, give(0, 3, 1)], [200, 0, .5, 30, give(4, 4, 4)], [300, 0, .4, 28, give()], [400, 0, .6, 33, give(1), {district: 'campus'}],"
+            " [500, 0, .7, 1.5, give(2)], [600, 0, .8, 36, give(1, 1), {}, {off: true}], [700, 0, -.5, 36, give(3), {}, {away: true}], [800, 0, .3, 25, undefined, {found: give(0, 2)}]];")
+
+    def test_they_are_stamped_as_from_a_list_of_every_tile_in_view(self):
+        for visible, spectator in (("new Set()", "true"), ("new Set(['0,0', '800,0'])", "false")):
+            out = said(self.ROWS + f"WORKED = new Set(['100,0']); world(rows); const V = {visible}; globe(V, {spectator}); const mine = where(globe(V, {spectator})), none = listed;"
+                       f"PLANET_HIT_FRAME.few = false; show(whole(PLANET_GPU.map), V, {spectator}); const theirs = where(stamps(show(whole(PLANET_GPU.map), V, {spectator}))); say([mine, theirs, none]);", before=GLOBE)
+            self.assertEqual(out[0], out[1])
+            self.assertEqual([len(out[0]), out[2]], [9, 0])     # 2 and 2 and its ring, 3, and the catalog's 1
+
+    def test_the_first_picture_is_the_nearest_s_wherever_it_is_on_the_map(self):
+        out = said("paintTime = 9; world([[0, 0, .5, 20, give(1)], [100, 0, .2, 8, give(1)], [200, 0, .9, 40, give(1)], [300, 0, .4, 12, give(1)]]); const did = globe(); say([made().map(p => p[7][0] / 1.8), did.length]);", before=GLOBE)
+        self.assertGreaterEqual(out[0][0], 40 / 28.7)
+        self.assertEqual(out[1], 4)
+
+    def test_a_tile_is_asked_what_it_shows_when_it_comes_into_view_and_once_a_state(self):
+        out = said(self.ROWS + "const cells = world(rows); let asked = []; const watch = tile => { const {district} = tile; Object.defineProperty(tile, 'district', {get() { asked.push(tile.pos[0]); return district; }}); return tile; };"
+                   "for (const tile of TMAP.values()) watch(tile); const rounds = [], look = () => { asked = []; globe(); rounds.push([asked.slice(), placed]); }; look(); look(); cells[6].off = false; look();"
+                   "TMAP.set('0,0', watch({pos: [0, 0], yields: give(1)})); look(); state = {...state}; look(); say({rounds, last: globe().filter(s => s[6] < 50).length});", before=GLOBE)
+        first, second, third, same, turn = out["rounds"]
+        self.assertEqual(first, [[0, 100, 200, 300, 400, 500, 800], [0, 100, 200, 300, 400, 500, 600, 700, 800]])
+        # What shows nothing is not even placed again; the catalog's is asked for until the engine says.
+        self.assertEqual(second, [[800], [0, 100, 200, 500, 600, 700, 800]])
+        self.assertEqual(third[0], [600, 800])
+        self.assertEqual(same[0], [800])
+        self.assertEqual(turn[0], [0, 100, 200, 300, 400, 500, 600, 800])
+        self.assertEqual(out["last"], 1)        # and it is the new state's tile
+
+    def test_with_a_city_s_screen_open_only_its_own_are_looked_at(self):
+        out = said(self.ROWS + "world(rows); SHOW_YIELDS = false; city = new Set(['100,0', '300,0', '900,0']); globe(); const one = [globe().length, placed]; city = new Set(['0,0']); const other = [globe().length, placed];"
+                   "SHOW_YIELDS = true; city = null; say([one, other, globe().length]);", before=GLOBE)
+        self.assertEqual(out, [[2, [100]], [2, [0]], 8])
+
+    def test_another_globe_and_yields_shown_again_are_read_afresh(self):
+        out = said("world([[0, 0, .2, 21, give(1)]]); globe(); world([[100, 0, .2, 21, give(1)], [200, 0, .3, 21, give(1)]]); const next = globe().length;"
+                   "SHOW_YIELDS = false; globe(); TMAP.set('100,0', {pos: [100, 0], yields: give(1, 1, 1)}); SHOW_YIELDS = true; say([next, globe().length]);", before=GLOBE)
+        self.assertEqual(out, [2, 4])
+
+    def test_a_chart_and_a_page_asked_to_be_full_are_given_every_tile_in_view(self):
+        out = said(self.ROWS + "world(rows); globe(); const usual = globe().length, own = listed; PLANET_HIT_FRAME.camera.chart = true; const chart = [globe().length, listed];"
+                   "PLANET_HIT_FRAME.camera.chart = false; window.CIVVIS_LEAN_FX = 'full'; placed = []; listed = 0; const full = pips(show([])).length; say([usual, own, chart, full > 8, listed, placed]);", before=GLOBE)
+        self.assertEqual(out, [8, 0, [8, 1], True, 1, []])
+
+    def test_from_far_out_and_with_none_in_view_nothing_is_done(self):
+        out = said(self.ROWS + "world(rows); cam.scale = .49; const far = [globe().length, placed.length]; cam.scale = 1; world([[0, 0, .2, 21, give(1), {}, {off: true}]]); say([far, globe().length]);", before=GLOBE)
+        self.assertEqual(out, [[0, 0], 0])
 
 
 if __name__ == "__main__":

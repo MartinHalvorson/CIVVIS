@@ -174,6 +174,7 @@ console.log(JSON.stringify([...planetGpuOverlayState.ink.slice(0, 4), reach]));"
             self.assertLess(bottom - top, reach[3] - reach[1] + 20)
 
 
+SIGHT = cut("app.js", "const PLANET_SIGHT =", "// Exact sight is a moving shape")
 HEXES = """
 const key = p => p.join(), hex = (x, y, r = 10) => ({center: {x, y, z: 1}, points: Array.from({length: 6}, (_, i) => ({x: x + r * Math.sin(i * Math.PI / 3), y: y - r * Math.cos(i * Math.PI / 3)}))});
 """
@@ -185,7 +186,7 @@ class APlayersGlobe(unittest.TestCase):
 
     def sight(self, on: str) -> dict:
         # Two tiles in sight, side by side, and a third that is not.
-        return node(STATE.replace("ON", on) + HEXES + function("app.js", "drawPlanetVisibilityPerimeter") + """
+        return node(STATE.replace("ON", on) + HEXES + SIGHT + function("app.js", "drawPlanetVisibilityPerimeter") + """
 const said = [], queued = [], cx = {save() {}, restore() {}, beginPath() { said.push([]); }, moveTo(x, y) { said.at(-1).push([x, y]); }, lineTo(x, y) { said.at(-1).at(-1).push(x, y); }, stroke() { said.push([cx.strokeStyle, cx.lineWidth, cx.globalAlpha, cx.lineCap]); }};
 const planetGpuOverlayQueueEdges = (byWeight, lanes) => planetGpuOverlayActive() && !!queued.push([...byWeight], lanes);
 const at = (q, x, nbrs) => ({tile: {pos: [q, 0]}, cell: {nbrs}, ...hex(x, 50)});

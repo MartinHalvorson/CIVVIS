@@ -192,6 +192,8 @@ class Lanes(unittest.TestCase):
             # engine_delta.mjs or network access, so skip minification and deltas.
             "CIVVIS_MINIFY": "0",
             "CIVVIS_ENGINE_DELTAS": "0",
+            # The engine here is eight bytes, and plays no game to count.
+            "CIVVIS_ENGINE_HINTS": "0",
             "GIT_AUTHOR_NAME": "lanes test",
             "GIT_AUTHOR_EMAIL": "lanes@example.invalid",
             "GIT_COMMITTER_NAME": "lanes test",
@@ -862,6 +864,10 @@ class Script(unittest.TestCase):
                 # exactly that build; what it names was compiled from the
                 # lane's own revision (tools/test_engine_cache.py).
                 "tools/engine_cache.py",
+                # Says to the browser which branches of the finished engine a
+                # game hardly takes; the code it is about stays as it is
+                # (tools/test_engine_hints.py).
+                "tools/engine_hints.mjs",
                 # What that build is told of how often a game runs each part of
                 # the engine, never what it does (tools/test_engine_profile.py).
                 "tools/engine_profile.py",
