@@ -738,13 +738,13 @@ def together_reach(carried, closer):
 
 
 def together(corpus, lent, carried, log):
-    """Games with several things of the player's own at once, each of them carried alone,
-    by the shipped clocks: every combination of kinds played, and how many at once the fit
-    is carried to."""
+    """Games at the stock table with several things of the player's own at once, each of
+    them carried alone, by the shipped clocks: every combination of kinds played, and how
+    many at once the fit is carried to."""
     found = [setups_of(game) for game in corpus.games]
-    kept = [len(kinds) > 1 and all(kind in BOARD_SETUPS and alone(carried, kind, value)
-                                   for kind, value in kinds)
-            for kinds in found]
+    kept = [bool(stock) and len(kinds) > 1
+            and all(kind in BOARD_SETUPS and alone(carried, kind, value) for kind, value in kinds)
+            for kinds, stock in zip(found, corpus.stock)]
     names = [" with ".join(kind for kind, _ in kinds) if at else None for kinds, at in zip(found, kept)]
     out = {"held_out": {}, "asked": {str(count): together_asked(carried, count) for count in (2, 3)}}
     closer = {}
@@ -930,7 +930,7 @@ def set_up(corpus, record, log, jobs, kept=None):
     by_played = {(kind, value) for kind, value in map(tuple, readers["played"])}
     def listed(kind, value):
         return (kind, 1 if kind in WHOLE_SETUPS else value)
-    elsewhere = np.array([not stock and bool(kinds) and each and len(kinds) <= readers["together"]
+    elsewhere = np.array([not stock and len(kinds) == 1 and each
                           for kinds, stock, each in zip(found, corpus.stock, whole)])
     shown = apart.copy()
     for index, kinds in enumerate(found):
@@ -944,9 +944,48 @@ def set_up(corpus, record, log, jobs, kept=None):
         held["closer"] = closer(held)
         out["other_tables"] = held
     readers["every_table"] = bool(out["other_tables"]["closer"])
+    # Several at once at another table, each carried alone: as many as every count up to it
+    # reads closer there, on every road and then, past that, on the roads the forecaster has
+    # a clock for; never more than at the stock table, where a count is judged at one table.
+    def several(count):
+        return np.array([not stock and each and len(kinds) == count
+                         for kinds, stock, each in zip(found, corpus.stock, whole)])
+    counts = sorted({len(kinds) for kinds, stock, each in zip(found, corpus.stock, whole)
+                     if not stock and each and len(kinds) > 1})
+    there = {"held_out": {}, "carried": 1, "where_priced": {"held_out": {}, "carried": 1},
+             "tables": sorted({f"{game['players']} seats, {game['speed']}, {game['difficulty']}"
+                               for game, kinds, stock, each in zip(corpus.games, found, corpus.stock, whole)
+                               if not stock and each and len(kinds) > 1})}
+    unbroken = readers["every_table"]
+    for count in counts:
+        held = there["held_out"][str(count)] = held_out(several(count),
+                                                        f"{count} things at once at another table")
+        unbroken = (unbroken and held["closer"] and count == there["carried"] + 1
+                    and count <= readers["together"])
+        if unbroken:
+            there["carried"] = count
+    there["where_priced"]["carried"] = there["carried"]
+    for count in counts:
+        if count <= there["carried"]:
+            continue
+        held = scored(corpus, priced, several(count),
+                      f"{count} things at once at another table, by the fit where the forecaster "
+                      f"has a clock", log)
+        held["closer"] = closer(held)
+        there["where_priced"]["held_out"][str(count)] = held
+        if not (readers["every_table"] and held["closer"]
+                and count == there["where_priced"]["carried"] + 1
+                and count <= readers["together_where_priced"]):
+            break
+        there["where_priced"]["carried"] = count
+    out["other_tables"]["at_once"] = there
+    readers["together_elsewhere"] = there["carried"]
+    readers["together_elsewhere_where_priced"] = there["where_priced"]["carried"]
     log(f"  read by the fit of the engine's own games: {readers['played']}")
     log(f"  read by the fit that reads the setup: {readers['set_up']}, {readers['together']} at once, "
-        f"{'at every table' if readers['every_table'] else 'at the stock table'}")
+        f"{'at every table' if readers['every_table'] else 'at the stock table'}; at another "
+        f"table {there['carried']} at once, {there['where_priced']['carried']} where the "
+        f"forecaster has a clock (played {counts})")
     return out, readers
 
 
@@ -967,7 +1006,7 @@ def readers_without(record):
         else:
             played += [[kind, value] for value in range(2 if kind == "required_victories" else 1, int(far) + 1)]
     return {"played": played, "set_up": [], "together": 1, "together_where_priced": 1,
-            "every_table": False}
+            "together_elsewhere": 1, "together_elsewhere_where_priced": 1, "every_table": False}
 
 
 def borrowed(host, mine, record, log):
