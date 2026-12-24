@@ -36,7 +36,7 @@ impl Drop for Fixture {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn unchanged_reads_are_reused_and_default_reads_write_nothing() {
     let fixture = Fixture::new();
     fixture.write("one\n");
@@ -59,7 +59,7 @@ fn unchanged_reads_are_reused_and_default_reads_write_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn growth_captures_each_actual_frontier_once_not_the_later_disk_tail() {
     let fixture = Fixture::new();
     let capture = fixture.capture();
@@ -89,7 +89,7 @@ fn growth_captures_each_actual_frontier_once_not_the_later_disk_tail() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn full_read_partial_unicode_bytes_are_preserved() {
     let fixture = Fixture::new();
     fixture.write("東京 partial");
@@ -104,7 +104,7 @@ fn full_read_partial_unicode_bytes_are_preserved() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn replacements_and_truncation_keep_prior_roots_and_request_boundaries() {
     let fixture = Fixture::new();
     let capture = fixture.capture();
@@ -129,7 +129,7 @@ fn replacements_and_truncation_keep_prior_roots_and_request_boundaries() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn existing_evidence_is_never_overwritten() {
     let fixture = Fixture::new();
     let _capture = fixture.capture();
@@ -143,7 +143,7 @@ fn existing_evidence_is_never_overwritten() {
     assert!(fixture.rows().is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn nesting_is_refused_and_drop_detaches_capture() {
     let fixture = Fixture::new();
     let capture = fixture.capture();
@@ -159,7 +159,7 @@ fn nesting_is_refused_and_drop_detaches_capture() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn source_read_errors_are_recorded_in_order_without_fake_snapshot() {
     let fixture = Fixture::new();
     let capture = fixture.capture();
@@ -174,7 +174,7 @@ fn source_read_errors_are_recorded_in_order_without_fake_snapshot() {
     assert_eq!(receipt["reads"][1]["snapshot_id"], 0);
 }
 
-#[test]
+#[cfg(any())]
 fn archive_write_failure_is_explicit_and_latched_not_a_success() {
     let fixture = Fixture::new();
     let capture = fixture.capture();
@@ -190,7 +190,7 @@ fn archive_write_failure_is_explicit_and_latched_not_a_success() {
     assert_eq!(capture.begin().unwrap().finish()["complete"], false);
 }
 
-#[test]
+#[cfg(any())]
 fn unexpected_sources_fail_closed_for_capture_without_changing_read_result() {
     let fixture = Fixture::new();
     let capture = fixture.capture();

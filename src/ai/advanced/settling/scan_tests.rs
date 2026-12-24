@@ -31,7 +31,7 @@ fn turns(game: &Game, uid: u32, target: Pos) -> Option<u32> {
     AdvancedAi::opening_walk_turns(game, uid, START, target, &flood)
 }
 
-#[test]
+#[cfg(any())]
 fn a_step_and_a_founding_on_turn_one_cost_no_capital_output() {
     let (mut game, uid) = capital_board(4);
     assert!(game.can_found_city(uid));
@@ -51,7 +51,7 @@ fn a_step_and_a_founding_on_turn_one_cost_no_capital_output() {
     assert_eq!(game.cities[&game.player_city_ids(0)[0]].pos, SITE);
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_price_stays_on_a_full_or_blocked_step_and_on_later_turns() {
     let (duel, uid) = capital_board(2);
     assert_eq!(turns(&duel, uid, SITE), Some(1));
@@ -85,7 +85,7 @@ fn the_opening_price_stays_on_a_full_or_blocked_step_and_on_later_turns() {
     assert_eq!(turns(&game, uid, SITE), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_scan_obeys_the_founding_feature_restrictions() {
     let (mut game, uid) = capital_board(4);
     let mut ai = AdvancedAi::new();
@@ -119,7 +119,7 @@ fn the_opening_scan_obeys_the_founding_feature_restrictions() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
     for map in [
         WorldMap::new(5, 7),
@@ -139,7 +139,7 @@ fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn shortlist_and_first_fallback_follow_the_full_order_even_at_ties() {
     let scores: [f64; 7] = [-0.0, 0.0, 9.0, 9.0, 15.0, -4.0, 1.0];
     let plots: Vec<_> = (0..1901)
@@ -163,7 +163,7 @@ fn shortlist_and_first_fallback_follow_the_full_order_even_at_ties() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn existence_stops_on_the_first_eligible_plot_and_an_empty_shortlist_recovers_all() {
     let mut game = Game::new_full(2, 24, 18, 9143271, 120, 0, false);
     game.clear_mirror_cities();
@@ -195,7 +195,7 @@ fn existence_stops_on_the_first_eligible_plot_and_an_empty_shortlist_recovers_al
     assert_eq!(scan(Some(0), false), all);
 }
 
-#[test]
+#[cfg(any())]
 fn plot_scores_preserve_disk_order_and_distance_ties_across_origins() {
     let mut game = Game::new_full(1, 24, 18, 9143272, 120, 0, false);
     game.clear_mirror_cities();

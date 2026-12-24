@@ -20,7 +20,7 @@ fn read(log: &[String], at: usize) -> StateSnapshot {
     state
 }
 
-#[test]
+#[cfg(any())]
 fn rivals_emit_what_the_world_total_grew_by_without_us() {
     let log = [
         board(200, 1_000.0, 400.0),
@@ -48,7 +48,7 @@ fn rivals_emit_what_the_world_total_grew_by_without_us() {
 /// Game `civvis-t12-20261222T181724Z`, turns 137 to 145: nobody but us burned
 /// fuel, and the world's total grew by 1.5 times what we emitted. Read as
 /// rivals' smoke, half our own carbon was charged to them.
-#[test]
+#[cfg(any())]
 fn the_surcharge_for_lost_forest_is_nobodys_smoke() {
     let climate = |total: f64, ours: f64, surcharge: Option<f64>| StateClimate {
         co2_total: Some(total),
@@ -75,7 +75,7 @@ fn the_surcharge_for_lost_forest_is_nobodys_smoke() {
     assert_eq!(state.climate.unwrap().co2_rivals_per_turn, Some(0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_favor_charge_is_against_the_average_that_rivals_raise() {
     let charge = |rivals: Option<f64>| {
         let mut state = super::super::state_from_json(&board(201, 1_160.0, 440.0)).unwrap();

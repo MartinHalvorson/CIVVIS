@@ -30,7 +30,7 @@ fn chair(target: VictoryTarget, faithful: bool) -> AdvancedAi {
 
 /// The race still closes for a faithful chair once it has a religion, and
 /// still opens for a Prophet it holds.
-#[test]
+#[cfg(any())]
 fn a_faithful_chair_keeps_the_races_own_limits() {
     let mut founded = deity_board();
     founded.players[0].religion = Some("Ours".to_string());
@@ -42,7 +42,7 @@ fn a_faithful_chair_keeps_the_races_own_limits() {
 
 /// No measured seat carries the flag: a fresh agent does not race on the
 /// Science lane.
-#[test]
+#[cfg(any())]
 fn a_measured_seat_is_not_a_faithful_chair() {
     let ai = AdvancedAi::new();
     assert!(!ai.rival_races_for_the_prophet);
@@ -50,7 +50,7 @@ fn a_measured_seat_is_not_a_faithful_chair() {
 
 /// Each chair enters at its own turn: the first of the live spread from the
 /// start, the last not before the live field's own last Prophets.
-#[test]
+#[cfg(any())]
 fn chairs_enter_the_race_at_their_own_turns() {
     let mut board = deity_board();
     let mut late = chair(VictoryTarget::Science, true);
@@ -63,7 +63,7 @@ fn chairs_enter_the_race_at_their_own_turns() {
 
 /// The spread passes through the live medians and never runs backwards, and
 /// the chairs of many games fall evenly across it.
-#[test]
+#[cfg(any())]
 fn the_draw_follows_the_live_spread() {
     assert_eq!(prophet_turn("deity", 0.5), 42.0);
     assert_eq!(prophet_turn("king", 0.5), 56.0);

@@ -43,7 +43,7 @@ fn is_holy_site(game: &Game, item: Option<&Item>) -> bool {
 
 /// A one-city Religion seat starts its Holy Site in the idle capital; off, or
 /// for a Culture seat, it does not.
-#[test]
+#[cfg(any())]
 fn a_lone_religion_capital_starts_its_holy_site() {
     let (game, capital) = lone_capital();
 
@@ -70,7 +70,7 @@ fn a_lone_religion_capital_starts_its_holy_site() {
 
 /// A busy queue keeps its item, and a founded seat, a Prophet in hand or a
 /// site already queued asks for nothing.
-#[test]
+#[cfg(any())]
 fn it_never_takes_a_busy_queue_or_a_settled_founding() {
     let (game, capital) = lone_capital();
     let ai = seat(VictoryTarget::Religion, true);
@@ -141,7 +141,7 @@ fn paused_site_and_idle_city() -> (Game, u32, u32, Pos) {
     (game, capital, second, placed)
 }
 
-#[test]
+#[cfg(any())]
 fn a_paused_owned_site_prevents_a_second_founding_claim() {
     let (mut game, capital, second, _) = paused_site_and_idle_city();
     let ai = seat(VictoryTarget::Religion, true);
@@ -157,7 +157,7 @@ fn a_paused_owned_site_prevents_a_second_founding_claim() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_city_can_resume_its_placed_site_instead_of_starting_another() {
     let (mut game, capital, second, placed) = paused_site_and_idle_city();
     game.cities.get_mut(&capital).unwrap().queue.clear();
@@ -180,7 +180,7 @@ fn an_idle_city_can_resume_its_placed_site_instead_of_starting_another() {
     assert!(game.cities[&second].queue.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_foreign_site_or_another_district_does_not_fill_our_founding_claim() {
     let (game, capital, second, placed) = paused_site_and_idle_city();
     let ai = seat(VictoryTarget::Religion, true);

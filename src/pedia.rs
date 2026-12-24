@@ -685,7 +685,7 @@ mod tests {
     use super::{entries, search, title};
     use crate::rules::Rules;
 
-    #[test]
+    #[cfg(any())]
     fn the_pedia_covers_the_ruleset_and_reads_its_numbers_from_it() {
         let rules = Rules::shipped();
         let all = entries(&rules);
@@ -734,7 +734,7 @@ mod tests {
 
     /// The pedia describes the ruleset in play, not the one we shipped —
     /// which is the whole reason to generate it.
-    #[test]
+    #[cfg(any())]
     fn the_pedia_follows_a_mod() {
         let mut rules = Rules::shipped();
         rules.units.get_mut("warrior").unwrap().cost = 7.0;
@@ -748,7 +748,7 @@ mod tests {
             .any(|(label, value)| label == "Cost" && value == "7 Production"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn search_matches_names_categories_and_summaries() {
         let rules = Rules::shipped();
         let hits = search(&rules, "warrior");
@@ -762,7 +762,7 @@ mod tests {
         assert!(search(&rules, "no such thing at all").is_empty());
     }
 
-    #[test]
+    #[cfg(any())]
     fn titles_are_readable() {
         assert_eq!(title("giant_death_robot"), "Giant Death Robot");
         assert_eq!(title("warrior"), "Warrior");

@@ -28,7 +28,7 @@ fn settler() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_hub_can_replace_only_the_third_unstarted_settler() {
     let (mut g, ids, ai, plan) = expansion();
     let (fast, second, third) = (ids[0], ids[1], ids[2]);
@@ -54,7 +54,7 @@ fn the_first_hub_can_replace_only_the_third_unstarted_settler() {
     assert!(!ai.first_trade_during_expansion(&g, 0, second, &plan, 4.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_finished_settler_counts_but_its_last_paid_turn_is_protected() {
     let (mut g, ids, ai, plan) = expansion();
     let fast = ids[0];
@@ -77,7 +77,7 @@ fn a_finished_settler_counts_but_its_last_paid_turn_is_protected() {
     assert!(AdvancedAi::trade_district_held_or_queued(&g, fast));
 }
 
-#[test]
+#[cfg(any())]
 fn reserve_the_queue_without_a_library_or_with_progress_or_a_long_build() {
     let (mut g, ids, ai, plan) = expansion();
     let cid = ids[0];

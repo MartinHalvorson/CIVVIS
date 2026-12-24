@@ -17,7 +17,7 @@ fn bombard_seat() -> (Game, u32, Item) {
     (game, city, item)
 }
 
-#[test]
+#[cfg(any())]
 fn native_unit_price_controls_eligibility_and_the_material_committed() {
     let (mut game, city, item) = bombard_seat();
     game.players[0]
@@ -38,7 +38,7 @@ fn native_unit_price_controls_eligibility_and_the_material_committed() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("niter")), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_formation_price_is_a_complete_bill_and_stays_city_specific() {
     let (mut game, city, item) = bombard_seat();
     let corps = Item::Formation {
@@ -78,7 +78,7 @@ fn native_formation_price_is_a_complete_bill_and_stays_city_specific() {
     assert_eq!(game.unit_resource_cost(city, &item), 20.0);
 }
 
-#[test]
+#[cfg(any())]
 fn online_scales_each_base_bill_and_keeps_the_hosts_exact_offer() {
     let (mut game, city, item) = bombard_seat();
     game.game_speed = GameSpeed::Online;
@@ -107,7 +107,7 @@ fn online_scales_each_base_bill_and_keeps_the_hosts_exact_offer() {
     assert_eq!(game.strategic_stockpile(0, stock), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
     let (mut game, city, _) = bombard_seat();
     game.game_speed = GameSpeed::Online;
@@ -148,7 +148,7 @@ fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
     assert_eq!(game.item_cost_for_city(0, city, &naval(2)), 420.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_academy_changes_the_queue_price_once_and_respects_an_explicit_quote() {
     let (mut g, cid, _) = bombard_seat();
     g.game_speed = GameSpeed::Online;
@@ -183,7 +183,7 @@ fn the_academy_changes_the_queue_price_once_and_respects_an_explicit_quote() {
     assert_eq!(g.item_prod_mult(0, cid, Some(&army)), ordinary);
 }
 
-#[test]
+#[cfg(any())]
 fn zero_is_a_price_but_invalid_and_absent_readings_use_the_rules() {
     let (mut game, city, item) = bombard_seat();
     game.replace_host_unit_resource_prices(

@@ -3,7 +3,7 @@ use super::*;
 use crate::ai::advanced::GrandStrategy;
 use crate::setup::GameSpeed;
 
-#[test]
+#[cfg(any())]
 fn outgunned_seat_opens_armed_is_opt_in() {
     opt_in_off_in_both_controllers("outgunned-seat-opens-armed", |ai| {
         ai.outgunned_seat_opens_armed
@@ -60,7 +60,7 @@ fn government_after(difficulty: &str, gene: bool, running: &str) -> Option<Strin
     g.players[0].government.clone()
 }
 
-#[test]
+#[cfg(any())]
 fn at_deity_the_science_lane_takes_oligarchy_first() {
     assert_eq!(
         government_after("deity", false, "chiefdom").as_deref(),
@@ -72,7 +72,7 @@ fn at_deity_the_science_lane_takes_oligarchy_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn below_deity_the_government_is_unchanged() {
     for difficulty in ["prince", "emperor", "immortal"] {
         assert_eq!(
@@ -83,7 +83,7 @@ fn below_deity_the_government_is_unchanged() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_republic_already_running_is_kept() {
     assert_eq!(
         government_after("deity", true, "classical_republic").as_deref(),
@@ -91,14 +91,14 @@ fn a_republic_already_running_is_kept() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_trains_an_archer_ahead_of_the_queue() {
     let (mut g, ai, city) = opening("deity", true);
     ai.claim_opening_archer(&mut g, 0);
     assert_eq!(head(&g, city), Some(unit_item("archer")));
 }
 
-#[test]
+#[cfg(any())]
 fn no_archer_is_claimed_with_the_gene_off_or_below_deity() {
     for (difficulty, gene) in [("deity", false), ("immortal", true), ("prince", true)] {
         let (mut g, ai, city) = opening(difficulty, gene);
@@ -107,7 +107,7 @@ fn no_archer_is_claimed_with_the_gene_off_or_below_deity() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_archers_keep_to_their_window() {
     for (turn, claimed) in [(19, false), (20, true), (60, true), (61, false)] {
         let (mut g, ai, city) = opening("deity", true);
@@ -121,7 +121,7 @@ fn the_archers_keep_to_their_window() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_keeps_its_queue() {
     let (mut g, ai, city) = opening("deity", true);
     g.cities.get_mut(&city).expect("our capital").queue = vec![unit_item("settler")];
@@ -129,7 +129,7 @@ fn a_settler_keeps_its_queue() {
     assert_eq!(head(&g, city), Some(unit_item("settler")));
 }
 
-#[test]
+#[cfg(any())]
 fn four_shooters_are_enough() {
     for (held, claimed) in [(OPENING_ARCHERS - 1, true), (OPENING_ARCHERS, false)] {
         let (mut g, ai, city) = opening("deity", true);

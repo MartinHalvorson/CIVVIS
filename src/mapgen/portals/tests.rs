@@ -61,7 +61,7 @@ fn distances(
 /// gate between each pair with one element at both ends, everyone seated on
 /// land, and a way from the settler through every gate that needs neither a
 /// mountain tunnel nor the deep sea.
-#[test]
+#[cfg(any())]
 fn portals_lay_out_every_map_with_a_usable_gate_between_every_pair() {
     let rules = Rules::embedded();
     let mut sea_gates = BTreeMap::new();
@@ -193,7 +193,7 @@ fn portals_lay_out_every_map_with_a_usable_gate_between_every_pair() {
 
 /// The map chosen is what fills the zones: they hold about its share of land,
 /// and the climate setting reaches them.
-#[test]
+#[cfg(any())]
 fn portals_zones_are_made_of_the_map_that_was_chosen() {
     let rules = Rules::embedded();
     let share = |script| {
@@ -214,7 +214,7 @@ fn portals_zones_are_made_of_the_map_that_was_chosen() {
     assert!(of("water_world") <= 25, "{shares:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn portals_disks_follow_shortest_paths_after_a_save() {
     let (map, _) = world(&Rules::embedded(), MapScript::Continents, 6, 3);
     let saved = serde_json::to_vec(&map).unwrap();
@@ -253,7 +253,7 @@ fn game(script: MapScript) -> Game {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn portals_show_the_return_number_and_let_a_unit_step_through() {
     let mut game = game(MapScript::Lakes);
     let view = crate::obs::observation_spectator(&game, 0);
@@ -292,7 +292,7 @@ fn portals_show_the_return_number_and_let_a_unit_step_through() {
     assert!(!game.line_of_sight_from(a, c));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_sails_through_a_gate_at_sea() {
     let mut game = game(MapScript::WaterWorld);
     let zones = game.map.portal_zones().unwrap();

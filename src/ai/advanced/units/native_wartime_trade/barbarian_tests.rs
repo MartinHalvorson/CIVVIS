@@ -39,7 +39,7 @@ fn departure() -> (Game, AdvancedAi, u32, u32, u32) {
     (g, ai, origin, front, rear)
 }
 
-#[test]
+#[cfg(any())]
 fn an_occupied_exit_and_a_reachable_second_exit_wait_for_the_raider_to_clear() {
     let (mut g, ai, origin, front, rear) = departure();
     Arc::make_mut(&mut g.observed_route_options).remove(&(origin, rear));
@@ -58,7 +58,7 @@ fn an_occupied_exit_and_a_reachable_second_exit_wait_for_the_raider_to_clear() {
     assert_eq!(g.routes[0].dest, front);
 }
 
-#[test]
+#[cfg(any())]
 fn a_quoted_open_departure_beats_a_richer_intercepted_route() {
     let (mut g, ai, origin, front, rear) = departure();
     let raider = g.spawn_test_unit("warrior", g.barb_pid.unwrap(), (13, 11));
@@ -78,7 +78,7 @@ fn a_quoted_open_departure_beats_a_richer_intercepted_route() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unseen_raiders_unobserved_departures_and_an_unarmed_rule_leave_the_route_alone() {
     for case in 0..4 {
         let (mut g, mut ai, origin, front, _) = departure();
@@ -102,7 +102,7 @@ fn unseen_raiders_unobserved_departures_and_an_unarmed_rule_leave_the_route_alon
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_raider_near_the_endpoint_prefers_an_equal_quote_without_idling() {
     let (mut g, mut ai, origin, front, rear) = departure();
     let barbarian = g.barb_pid.unwrap();

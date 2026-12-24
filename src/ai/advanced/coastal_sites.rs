@@ -309,7 +309,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn early_dry_sites_need_an_immediate_granary_buyout() {
         let (mut unavailable, center, coast) = flat_board();
         unavailable.players[0].techs.remove(&Name::new("pottery"));

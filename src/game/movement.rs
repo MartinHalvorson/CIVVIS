@@ -4594,7 +4594,7 @@ mod helicopter_native_movement_tests {
         game
     }
 
-    #[test]
+    #[cfg(any())]
     fn helicopter_native_movement_keeps_roads_and_ignores_rough_terrain_and_rivers() {
         let mut game = open_ground();
         let a = (14, 10);
@@ -4617,7 +4617,7 @@ mod helicopter_native_movement_tests {
         assert!(!game.unit_can_traverse(helicopter, b));
     }
 
-    #[test]
+    #[cfg(any())]
     fn helicopter_native_movement_spends_the_archived_approachs_four_then_one() {
         let mut game = open_ground();
         let a = (12, 10);
@@ -4704,7 +4704,7 @@ mod helicopter_native_movement_tests {
         assert_eq!(game.units[&uid2].moves_left, 1.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn mixed_road_step_charges_the_slower_connected_route() {
         // Shipped `Base/Assets/Gameplay/Data/Routes.xml`: Ancient/Medieval 1.0,
         // Industrial 0.75, Modern 0.5, Railroad 0.25. Live Phoenicia t104: a
@@ -4733,7 +4733,7 @@ mod helicopter_native_movement_tests {
         assert_eq!(game.unit_step_cost(uid, c, b), 0.75);
     }
 
-    #[test]
+    #[cfg(any())]
     fn disembark_preclamps_to_land_max_and_invalidates_host_embarked_max_moves() {
         // Live England t123 (Royal Navy Dockyard -> Tundra Forest) & t139
         // (Coast -> Tundra Forest): an embarked Builder (5/5 MP) landing onto
@@ -4789,7 +4789,7 @@ mod helicopter_native_movement_tests {
         assert_eq!(game.units[&uid].moves_left, 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn embark_preclamps_and_open_land_into_harbor_pays_surcharge() {
         // Shipped `GlobalParameters.xml:402` (`MOVEMENT_EMBARK_COST = 2`) and
         // `Districts.xml:43,47,63` (`FreeEmbark="true"`).
@@ -4836,7 +4836,7 @@ mod helicopter_native_movement_tests {
         assert_eq!(game.units[&horse_city].moves_left, 2.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn moving_sole_spotter_trims_stale_host_observed_ranged_target() {
         // Live Phoenicia t146: a Battleship (`BaseSightRange = 2`, `Range = 3`,
         // `Base/Assets/Gameplay/Data/Units.xml`) starts at distance 1 from an

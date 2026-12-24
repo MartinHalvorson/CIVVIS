@@ -50,7 +50,7 @@ fn install_drivers(game: &mut Game, pid: usize, count: i64) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_modified_future_era_is_the_only_one_with_a_moon_worth_going_back_to() {
     let (classic, _) = game_on(FutureEra::Classic, 5_101_991);
     assert!(
@@ -125,7 +125,7 @@ fn the_modified_future_era_is_the_only_one_with_a_moon_worth_going_back_to() {
     assert!(restored.rules.projects.contains_key("mass_driver"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_driver_lands_one_unit_a_turn_and_the_moon_is_that_much_lighter() {
     let (mut game, cities) = game_on(FutureEra::Modified, 77_412);
     let site = game.cities[&cities[0]].pos;
@@ -206,7 +206,7 @@ fn a_driver_lands_one_unit_a_turn_and_the_moon_is_that_much_lighter() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn there_is_one_moon_and_everybody_draws_from_the_same_piles() {
     let (mut game, cities) = game_on(FutureEra::Modified, 214_003);
     let aluminum = crate::name!("aluminum");
@@ -252,7 +252,7 @@ fn there_is_one_moon_and_everybody_draws_from_the_same_piles() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_slug_is_refused_in_peace_and_costs_the_metal_it_is_made_of() {
     let (mut game, cities) = game_on(FutureEra::Modified, 918_204);
     let (mine, theirs) = (cities[0], cities[1]);

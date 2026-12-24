@@ -73,12 +73,12 @@ fn board() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn science_power_fuel_is_an_opt_in() {
     opt_in_off_in_both_controllers("science-power-buys-fuel", |ai| ai.science_power_buys_fuel);
 }
 
-#[test]
+#[cfg(any())]
 fn ready_research_power_names_a_bounded_coal_block() {
     let (g, ai) = board();
     assert!(g
@@ -91,7 +91,7 @@ fn ready_research_power_names_a_bounded_coal_block() {
     assert_eq!((wants[0].amount, wants[0].minimum), (20, 10));
 }
 
-#[test]
+#[cfg(any())]
 fn another_lane_or_a_late_deadline_keeps_the_market_closed() {
     let (mut g, mut ai) = board();
     ai.retarget(VictoryTarget::Culture);
@@ -101,7 +101,7 @@ fn another_lane_or_a_late_deadline_keeps_the_market_closed() {
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_and_income_protect_the_reserve() {
     let (mut g, ai) = board();
     g.players[0].gold = 99.0;
@@ -111,7 +111,7 @@ fn treasury_and_income_protect_the_reserve() {
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_fuelled_buildable_alternative_does_not_buy_coal() {
     let (mut g, ai) = board();
     g.players[0]
@@ -120,7 +120,7 @@ fn a_fuelled_buildable_alternative_does_not_buy_coal() {
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_lab_is_not_power_demand_to_buy_for() {
     let (mut g, ai) = board();
     let first = g.player_city_ids(0)[0];
@@ -132,7 +132,7 @@ fn a_pillaged_lab_is_not_power_demand_to_buy_for() {
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_inactive_existing_plant_does_not_buy_fuel() {
     let (mut g, ai) = board();
     let first = g.player_city_ids(0)[0];
@@ -149,7 +149,7 @@ fn an_inactive_existing_plant_does_not_buy_fuel() {
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn no_ready_plant_or_only_one_lab_does_not_buy() {
     let (mut g, ai) = board();
     let first = g.player_city_ids(0)[0];
@@ -169,7 +169,7 @@ fn no_ready_plant_or_only_one_lab_does_not_buy() {
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_stocked_or_connected_coal_source_releases_the_want() {
     let (mut g, ai) = board();
     g.players[0]

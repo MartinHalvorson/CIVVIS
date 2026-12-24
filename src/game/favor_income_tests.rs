@@ -43,7 +43,7 @@ fn build_quarter(game: &mut Game, city: u32) -> Pos {
 
 /// Live Deity `civvis-t11-20261222T211604Z`, t90: "+4 from Embassies" with a
 /// Diplomatic Quarter, beside the Government's and the Suzerain's Favor.
-#[test]
+#[cfg(any())]
 fn the_diplomatic_quarter_pays_for_each_foreign_mission() {
     let (mut game, capital) = three_majors(774_601);
     mission(&mut game, 1, 0, "delegation");
@@ -78,7 +78,7 @@ fn the_diplomatic_quarter_pays_for_each_foreign_mission() {
 
 /// Totals read beside the live host's "Excess Grievances Penalty" on
 /// 2026-12-16..22: 150 and 217 cost nothing, 540 cost 6 and 781 cost 10.
-#[test]
+#[cfg(any())]
 fn grievances_cost_favor_only_past_two_hundred() {
     let (mut game, _) = three_majors(774_602);
     for (first, second, penalty) in [

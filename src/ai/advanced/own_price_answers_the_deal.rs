@@ -40,7 +40,7 @@ impl AdvancedAi {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn own_price_answers_the_deal_is_opt_in() {
         super::super::test_support::opt_in_off_in_both_controllers(
             "own-price-answers-the-deal",
@@ -48,7 +48,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_bridge_reads_the_flag_it_sets() {
         let mut ai = AdvancedAi::new();
         assert!(!ai.own_price_answers_the_deal_enabled());

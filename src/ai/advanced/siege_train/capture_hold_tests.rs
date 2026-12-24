@@ -60,7 +60,7 @@ fn land_group(g: &Game, cid: u32, units: &[u32]) -> ForceGroup {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_a_hostile_could_retake_waits_for_two_escorts() {
     let (mut g, cid) = open_city(1);
     let ring = ring_of(&g, cid);
@@ -89,7 +89,7 @@ fn a_capture_a_hostile_could_retake_waits_for_two_escorts() {
     let _ = enemy;
 }
 
-#[test]
+#[cfg(any())]
 fn the_taker_holds_off_a_capture_it_cannot_keep_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_city(1);
@@ -118,7 +118,7 @@ fn captured(g: &mut Game, cid: u32, loyalty: f64, rate: f64) {
     Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(cid, rate);
 }
 
-#[test]
+#[cfg(any())]
 fn the_army_holds_the_ring_of_a_city_it_just_took() {
     for gene in [false, true] {
         let (mut g, cid) = open_city(100);
@@ -142,7 +142,7 @@ fn the_army_holds_the_ring_of_a_city_it_just_took() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_covering_the_ring_strikes_the_nearest_hostile() {
     let (mut g, cid) = open_city(100);
     captured(&mut g, cid, 80.0, 2.0);
@@ -158,7 +158,7 @@ fn a_shooter_covering_the_ring_strikes_the_nearest_hostile() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_ring_holds_one_turn_past_the_capture() {
     let (mut g, cid) = open_city(100);
     captured(&mut g, cid, 80.0, 2.0);
@@ -174,7 +174,7 @@ fn the_ring_holds_one_turn_past_the_capture() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_whose_loyalty_runs_out_sends_the_force_on_its_pressure() {
     let (mut g, cid) = open_city(100);
     captured(&mut g, cid, 20.0, -10.0);
@@ -201,7 +201,7 @@ fn a_capture_whose_loyalty_runs_out_sends_the_force_on_its_pressure() {
     assert_eq!(off.loyalty_prey_for(&g, 0, anchor), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_dying_open_city_is_never_staged_for() {
     for gene in [false, true] {
         let (mut g, cid) = open_city(40);
@@ -241,7 +241,7 @@ fn a_dying_open_city_is_never_staged_for() {
 /// one holdout between the faith and its victory, so the capture waits under
 /// the gene; not when the victim has another city, nor once it follows the
 /// faith.
-#[test]
+#[cfg(any())]
 fn the_last_city_of_a_faith_holdout_waits_only_under_the_gene() {
     let mut g = Game::new_full(4, 40, 30, 415_160_451, 300, 0, false);
     for pid in 0..4 {

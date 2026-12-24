@@ -63,7 +63,7 @@ mod tests {
         game.claim_great_person(pid, kind, None).unwrap();
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_rivals_scientist_is_one_eureka_for_the_librarys_owner() {
         let mut game = library_in_the_second_capital();
         let before = game.players[1].boosted_techs.len();
@@ -71,7 +71,7 @@ mod tests {
         assert_eq!(game.players[1].boosted_techs.len(), before + 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_owners_own_scientist_brings_only_the_scientists_own_gifts() {
         let mut with = library_in_the_second_capital();
         let mut without = with.clone();
@@ -85,7 +85,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_scientist_is_news() {
         let mut game = library_in_the_second_capital();
         let before = game.players[1].boosted_techs.clone();

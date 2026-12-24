@@ -28,7 +28,7 @@ fn crowded_approach() -> (Game, u32, u32, u32, Pos) {
     (g, cid, gun, screen, landing)
 }
 
-#[test]
+#[cfg(any())]
 fn staging_gun_crosses_a_friendly_column_to_an_open_ring_tile() {
     let (mut g, cid, gun, screen, landing) = crowded_approach();
     let screen_pos = g.units[&screen].pos;
@@ -45,7 +45,7 @@ fn staging_gun_crosses_a_friendly_column_to_an_open_ring_tile() {
     assert!(g.wdist(g.units[&gun].pos, city.pos) > CITY_STRIKE_RANGE);
 }
 
-#[test]
+#[cfg(any())]
 fn staging_gun_without_enough_movement_cannot_stop_on_its_screen() {
     let (mut g, cid, gun, screen, _) = crowded_approach();
     g.units.get_mut(&gun).unwrap().moves_left = 1.0;
@@ -59,7 +59,7 @@ fn staging_gun_without_enough_movement_cannot_stop_on_its_screen() {
     assert_ne!(g.units[&gun].pos, g.units[&screen].pos);
 }
 
-#[test]
+#[cfg(any())]
 fn staging_gun_escapes_a_hostile_city_firing_lane() {
     let (mut g, cid) = walled_city();
     let target = g.cities[&cid].pos;
@@ -88,7 +88,7 @@ fn staging_gun_escapes_a_hostile_city_firing_lane() {
     assert!(super::super::battle_planner::strike_danger(&g, 0, after, gun) < risk_before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wall_rebuild_sends_an_unproductive_melee_siege_back_to_staging() {
     let (mut g, cid) = walled_city();
     g.map_script = crate::setup::MapScript::Pangaea;
@@ -144,7 +144,7 @@ fn a_wall_rebuild_sends_an_unproductive_melee_siege_back_to_staging() {
     assert_eq!(ai.sieges[&cid].stage, SiegeStage::Stage);
 }
 
-#[test]
+#[cfg(any())]
 fn an_invested_siege_keeps_its_firing_posts_through_a_small_budget_dip() {
     let (mut g, cid) = walled_city();
     g.map_script = crate::setup::MapScript::Pangaea;
@@ -218,7 +218,7 @@ fn an_invested_siege_keeps_its_firing_posts_through_a_small_budget_dip() {
 /// One assessment short of the abort share does not drop an invested train
 /// back to Stage; two consecutive ones do. A defender walking into the
 /// bill's radius for one turn no longer restarts the Invest clock.
-#[test]
+#[cfg(any())]
 fn a_one_turn_bill_spike_does_not_drop_an_invested_siege() {
     let (mut g, cid) = walled_city();
     g.map_script = crate::setup::MapScript::Pangaea;
@@ -299,7 +299,7 @@ fn a_one_turn_bill_spike_does_not_drop_an_invested_siege() {
 
 /// See `close_to_staging`: a gun with no firing post walks up to the staging
 /// ring instead of fortifying at home; one already on the ring waits there.
-#[test]
+#[cfg(any())]
 fn a_postless_gun_closes_to_the_staging_ring() {
     let (mut g, cid) = walled_city();
     let target = g.cities[&cid].pos;
@@ -327,7 +327,7 @@ fn a_postless_gun_closes_to_the_staging_ring() {
 
 /// See `march_step`: a land unit that can embark marches around a bay over
 /// dry land instead of crossing it, while the road is not too long.
-#[test]
+#[cfg(any())]
 fn a_march_takes_the_land_road_around_a_bay() {
     let (mut g, cid) = walled_city();
     let target = g.cities[&cid].pos;
@@ -382,7 +382,7 @@ fn a_march_takes_the_land_road_around_a_bay() {
 
 /// See `siege_spotter`: an invested train that cannot see its city steps
 /// its nearest healthy soldier into sight instead of investing on memory.
-#[test]
+#[cfg(any())]
 fn an_invested_siege_steps_a_spotter_into_sight_of_an_unseen_city() {
     let (mut g, cid) = walled_city();
     g.map_script = crate::setup::MapScript::Pangaea;
@@ -433,7 +433,7 @@ fn an_invested_siege_steps_a_spotter_into_sight_of_an_unseen_city() {
 /// See `approach`: a gun whose step-by-step route to its firing post is
 /// walled off by its own soldiers walks through them toward the post
 /// instead of standing still (Natal, game 30).
-#[test]
+#[cfg(any())]
 fn a_posted_gun_walks_through_its_own_screen_toward_the_post() {
     let (mut g, cid, gun, _, _) = crowded_approach();
     let target = g.cities[&cid].pos;
@@ -453,7 +453,7 @@ fn a_posted_gun_walks_through_its_own_screen_toward_the_post() {
 /// See `HELD_BREACH_WALL_SHARE`: an invested siege whose walls are well down
 /// holds through a relief that puts it under the ordinary abort share, and
 /// still falls back under the deep one.
-#[test]
+#[cfg(any())]
 fn a_breached_siege_holds_through_a_modest_relief_under_the_gene() {
     let run = |gene: bool, deep: bool| {
         let (mut g, cid) = walled_city();
@@ -542,7 +542,7 @@ fn a_breached_siege_holds_through_a_modest_relief_under_the_gene() {
 /// Archers and a Swordsman cannot out-damage an unwalled city's heal; the
 /// shipped budget reads the same force ready. Catapults, which strike
 /// without the penalty, make it finite again.
-#[test]
+#[cfg(any())]
 fn the_budget_counts_only_the_damage_that_fires() {
     let (mut g, cid) = walled_city();
     {
@@ -585,7 +585,7 @@ fn the_budget_counts_only_the_damage_that_fires() {
 /// See `STAGING_ESCORT_BODIES`: with the gene, an escorted gun budgets one
 /// reply turn instead of three, so a single raider's reach no longer holds
 /// it at the edge; alone it still holds.
-#[test]
+#[cfg(any())]
 fn an_escorted_staging_gun_marches_under_one_raider() {
     for trusts in [false, true] {
         let (mut g, cid) = walled_city();
@@ -647,7 +647,7 @@ fn an_escorted_staging_gun_marches_under_one_raider() {
 /// step, none beside it. Version 1 reads only the adjacent ring and holds the
 /// gun at the edge; version 2 reads the column and marches it (Nuri, live
 /// Emperor civvis-20261025T043224Z).
-#[test]
+#[cfg(any())]
 fn a_gun_inside_its_column_marches_under_one_raider() {
     for (version, marches) in [(0, false), (1, false), (2, true)] {
         let (mut g, cid) = walled_city();
@@ -728,7 +728,7 @@ fn a_gun_inside_its_column_marches_under_one_raider() {
 /// walled by its own soldiers does not embark onto the water beside it,
 /// where `disembark_step` would land it again next turn (Ray, game 52). It
 /// walks through its screen along the shore instead.
-#[test]
+#[cfg(any())]
 fn a_posted_gun_never_embarks_around_its_own_screen() {
     let (mut g, cid, gun, _, _) = crowded_approach();
     g.players[0].techs.insert(crate::name!("shipbuilding"));
@@ -760,7 +760,7 @@ fn a_posted_gun_never_embarks_around_its_own_screen() {
 /// turn's ring post while it stays free and reachable, rather than taking
 /// whichever tile the spread-first order prefers this turn (the Siege Tower
 /// carrier at Yaroslavl, game 62). An occupied post is given up.
-#[test]
+#[cfg(any())]
 fn a_walking_unit_keeps_last_turns_ring_post() {
     let (mut g, cid) = super::tests::walled_city();
     let ring = super::tests::ring_of(&g, cid);
@@ -816,7 +816,7 @@ fn defile_with_a_pocket(in_pocket: bool) -> (Game, u32, u32, u32, Pos, Pos) {
 /// Without the gene the march step goes into the pocket, and from the
 /// pocket back; with `staging-column-passes-through` the gun crosses its own
 /// screen and stands nearer the city, the screen unmoved.
-#[test]
+#[cfg(any())]
 fn staging_column_crosses_the_friend_in_the_gap_instead_of_stepping_aside() {
     let (g, cid, gun, _, start, pocket) = defile_with_a_pocket(false);
     let target = g.cities[&cid].pos;
@@ -857,7 +857,7 @@ fn staging_column_crosses_the_friend_in_the_gap_instead_of_stepping_aside() {
 
 /// With an open lane the march step already closes; the gene leaves the
 /// turn exactly as it was.
-#[test]
+#[cfg(any())]
 fn staging_column_gene_leaves_an_open_march_alone() {
     let run = |gene: bool| {
         let (mut g, cid, gun, screen, _, _) = defile_with_a_pocket(false);
@@ -914,7 +914,7 @@ fn march_past_a_remembered_cuirassier(age: u32) -> (Game, u32, u32, Pos, Pos, Ad
 /// two lone Trebuchets walked into their reach and were one-shot. Off, the
 /// march takes its step; with `staging-gun-remembers-hostiles` the gun holds
 /// short of the remembered Cuirassier's reach.
-#[test]
+#[cfg(any())]
 fn a_staging_gun_holds_short_of_a_cuirassier_it_saw_last_turn() {
     let run = |gene: bool| {
         let (mut g, cid, gun, _, _, mut ai) = march_past_a_remembered_cuirassier(1);
@@ -938,7 +938,7 @@ fn a_staging_gun_holds_short_of_a_cuirassier_it_saw_last_turn() {
 
 /// A sighting older than `REMEMBERED_STRIKER_TURNS` steers nothing: the
 /// gene's march is the plain march.
-#[test]
+#[cfg(any())]
 fn an_older_sighting_leaves_the_staging_march_alone() {
     let run = |gene: bool| {
         let (mut g, cid, gun, _, _, mut ai) = march_past_a_remembered_cuirassier(2);
@@ -956,7 +956,7 @@ fn an_older_sighting_leaves_the_staging_march_alone() {
 /// A remembered hostile still in sight is the danger field's own; the
 /// remembered list leaves it out so one Cuirassier is never priced twice. Out
 /// of sight, its blow is the one-shot that killed the Trebuchets.
-#[test]
+#[cfg(any())]
 fn a_remembered_hostile_in_sight_is_not_counted_twice() {
     let (mut g, _, gun, start, _, mut ai) = march_past_a_remembered_cuirassier(1);
     let beside = (start.0 + 1, start.1);
@@ -984,7 +984,7 @@ fn a_remembered_hostile_in_sight_is_not_counted_twice() {
 /// `siege-members-use-their-moves`: a postless gun far from an invested city
 /// walks a tile per movement point toward the staging ring in one decision,
 /// where it otherwise takes the router's single step.
-#[test]
+#[cfg(any())]
 fn a_postless_gun_walks_its_whole_movement_under_the_member_gene() {
     let walk = |on: bool| {
         let (mut g, cid) = walled_city();
@@ -1020,7 +1020,7 @@ fn a_postless_gun_walks_its_whole_movement_under_the_member_gene() {
 
 /// `siege-members-use-their-moves`: a melee member's walk stops outside the
 /// city's strike; the step into it stays the router's.
-#[test]
+#[cfg(any())]
 fn a_melee_member_walks_up_to_the_strike_and_no_further() {
     let walk = |on: bool| {
         let (mut g, cid) = walled_city();

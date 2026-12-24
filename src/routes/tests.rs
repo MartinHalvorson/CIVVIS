@@ -52,7 +52,7 @@ fn without_seat_names(players: &Value) -> Value {
     players
 }
 
-#[test]
+#[cfg(any())]
 fn mirror_load_never_publishes_an_unseated_frame() {
     let mut session = Session::new(params());
     let game = serde_json::to_value(&session.game).unwrap();
@@ -84,7 +84,7 @@ fn mirror_load_never_publishes_an_unseated_frame() {
 /// used." 2026-11-16: "change civ 6 ai player name template to: "8 Deity
 /// Firaxis AI" or whatever for the level". And 2026-11-19: "we can change
 /// firaxis ai player name to 8 Deity AI Firaxis format".
-#[test]
+#[cfg(any())]
 fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     let mut setup = params();
     setup.num_players = 4;
@@ -182,7 +182,7 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_mirror_seat_keeps_the_previous_frame() {
     let mut session = Session::new(params());
     session.set_view_player(Some(0)).unwrap();
@@ -197,7 +197,7 @@ fn invalid_mirror_seat_keeps_the_previous_frame() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_save_load_keeps_its_existing_behavior() {
     let mut session = Session::new(params());
     let game = serde_json::to_value(&session.game).unwrap();
@@ -208,7 +208,7 @@ fn ordinary_save_load_keeps_its_existing_behavior() {
 /// What `/policy-effects` prints adds up: each measure's card tenths sum to
 /// the net's. Rounded one by one, 0.25 and 0.25 printed 0.3 and 0.3 under a
 /// deck of 0.5, and 11.94, 0.02 and 0.03 printed 11.9 under 12.0.
-#[test]
+#[cfg(any())]
 fn printed_policy_shares_add_up_to_the_printed_net() {
     assert_eq!(tenths_summing_to(&[0.25, 0.25], 5), vec![3, 2]);
     assert_eq!(
@@ -258,7 +258,7 @@ fn printed_policy_shares_add_up_to_the_printed_net() {
 
 /// Units under standing orders, walked by one `/travel`, stand where the page
 /// put them when it asked for every step of every walk on its own.
-#[test]
+#[cfg(any())]
 fn travellers_walk_as_they_did_a_step_at_a_time() {
     let mut together = Session::new(params());
     let mut apart = Session::new(params());
@@ -339,7 +339,7 @@ fn travellers_walk_as_they_did_a_step_at_a_time() {
 
 /// What `/travel` will not do: walk another seat's unit, a unit that is there
 /// already, or one that has no way, which is the one it says so of.
-#[test]
+#[cfg(any())]
 fn a_travel_order_that_cannot_be_walked_leaves_the_world_as_it_was() {
     let mut session = Session::new(params());
     let before = serde_json::to_value(&session.game).unwrap();

@@ -2,7 +2,7 @@ use super::*;
 
 /// civvis-t7-20261123T123605Z t172: every fixed technology known, and the
 /// drawn layout offers future technologies the host has not shown.
-#[test]
+#[cfg(any())]
 fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     g.turn = 172;

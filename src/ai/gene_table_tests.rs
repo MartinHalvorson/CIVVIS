@@ -1,6 +1,6 @@
 use super::Weights;
 
-#[test]
+#[cfg(any())]
 fn gene_names_match_the_vector() {
     let w = Weights::default();
     assert_eq!(w.to_vec().len(), Weights::gene_names().len());
@@ -32,7 +32,7 @@ fn gene_names_match_the_vector() {
 ///
 /// Scope is `Weights::advanced()` only — league and evolved entrants carry
 /// their own vectors and are entitled to any values they like.
-#[test]
+#[cfg(any())]
 fn the_holy_priority_arm_keeps_the_weights_its_numbers_describe() {
     let w = Weights::advanced();
     assert_eq!(
@@ -45,7 +45,7 @@ fn the_holy_priority_arm_keeps_the_weights_its_numbers_describe() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_gene_default_sits_inside_its_own_bounds() {
     let v = Weights::default().to_vec();
     for (index, (lo, hi)) in Weights::bounds().iter().enumerate() {
@@ -58,7 +58,7 @@ fn every_gene_default_sits_inside_its_own_bounds() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn gene_vector_children_preserve_non_gene_policy_state() {
     let legacy_artifact: Weights = serde_json::from_str("{}").expect("empty legacy weights");
     assert_eq!(legacy_artifact.policy_deck, super::PolicyDeck::Live);

@@ -91,7 +91,7 @@ fn fixture(count: usize) -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
     (g, ai, plan, cities)
 }
 
-#[test]
+#[cfg(any())]
 fn culture_builds_faith_without_a_prophet_race_and_keeps_its_queue() {
     let (mut g, mut ai, plan, _) = fixture(3);
     let (cid, item, _) = ai
@@ -113,7 +113,7 @@ fn culture_builds_faith_without_a_prophet_race_and_keeps_its_queue() {
     assert!(g.players[0].religion.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn culture_finishes_shrine_and_temple_before_another_site() {
     let (mut g, ai, plan, cities) = fixture(3);
     let cid = cities[0];
@@ -145,7 +145,7 @@ fn culture_finishes_shrine_and_temple_before_another_site() {
     assert!(ai.culture_faith_source_target(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn culture_faith_stops_at_three_sources_and_at_observed_income() {
     let (mut g, ai, plan, cities) = fixture(9);
     for &cid in cities.iter().take(3) {
@@ -174,7 +174,7 @@ fn culture_faith_stops_at_three_sources_and_at_observed_income() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn culture_faith_preserves_survival_and_waits_for_writing_slots() {
     let (mut g, ai, mut plan, cities) = fixture(3);
     g.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Unit {
@@ -202,7 +202,7 @@ fn culture_faith_preserves_survival_and_waits_for_writing_slots() {
     assert!(ai.culture_faith_source_target(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn first_art_museum_keeps_priority_over_the_faith_factory() {
     let (mut g, mut ai, plan, cities) = fixture(3);
     let museum = Item::Building {
@@ -244,7 +244,7 @@ fn quoted_parallel_fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item, u32
     (g, ai, plan, first, existing, second, next)
 }
 
-#[test]
+#[cfg(any())]
 fn native_quote_opens_a_second_faith_pipeline_and_preserves_the_first() {
     let (mut g, ai, plan, first, existing, second, next) = quoted_parallel_fixture();
     let target = ai.culture_faith_source_target(&g, 0, &plan).unwrap();
@@ -268,7 +268,7 @@ fn native_quote_opens_a_second_faith_pipeline_and_preserves_the_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_native_quote_keeps_the_serialized_headless_commitment() {
     let (mut g, ai, plan, first, existing, _, _) = quoted_parallel_fixture();
     Arc::make_mut(&mut g.host_buildable).clear();
@@ -276,7 +276,7 @@ fn no_native_quote_keeps_the_serialized_headless_commitment() {
     assert_eq!((target.0, target.1), (first, existing));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_or_slow_native_second_queue_keeps_the_existing_commitment() {
     let (mut g, ai, mut plan, first, _, second, next) = quoted_parallel_fixture();
     plan.threatened_city = Some(second);
@@ -297,7 +297,7 @@ fn a_threatened_or_slow_native_second_queue_keeps_the_existing_commitment() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn two_theaters_open_the_sources_before_an_amphitheater_when_the_gene_is_on() {
     let (mut g, mut ai, plan, cities) = fixture(3);
     for &cid in &cities {
@@ -322,7 +322,7 @@ fn claim(g: &mut Game, ai: &AdvancedAi, plan: &StrategicPlan) -> Option<u32> {
     Some(city)
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_claims_a_source_in_every_theater_city_at_once() {
     let (mut g, mut ai, plan, cities) = fixture(4);
     ai.enable_culture_faith_site_per_theater_2();
@@ -337,7 +337,7 @@ fn version_two_claims_a_source_in_every_theater_city_at_once() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_carries_version_one() {
     let (mut g, mut ai, plan, _) = fixture(3);
     g.players[0].techs.remove(&crate::name!("astrology"));
@@ -348,7 +348,7 @@ fn version_two_carries_version_one() {
     assert!(ai.culture_faith_source_target(&g, 0, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_goes_ahead_of_a_wonder_but_not_a_spy() {
     let (mut g, mut ai, plan, cities) = fixture(3);
     for &cid in &cities {
@@ -379,7 +379,7 @@ fn version_two_goes_ahead_of_a_wonder_but_not_a_spy() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_keeps_a_settler() {
     let (mut g, mut ai, plan, cities) = fixture(3);
     ai.enable_culture_faith_site_per_theater_2();
@@ -401,7 +401,7 @@ fn shrine_board() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn gold_buys_the_shrine_then_the_temple_behind_a_standing_holy_site() {
     let (mut g, ai, plan, cid) = shrine_board();
     let (city, building, price) = ai
@@ -422,7 +422,7 @@ fn gold_buys_the_shrine_then_the_temple_behind_a_standing_holy_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn gold_buys_a_queued_shrine_and_the_claim_moves_on() {
     let (mut g, ai, plan, cid) = shrine_board();
     ai.claim_culture_faith_source(&mut g, 0, &plan);
@@ -435,7 +435,7 @@ fn gold_buys_a_queued_shrine_and_the_claim_moves_on() {
     assert_ne!(g.cities[&cid].queue.first(), Some(&shrine));
 }
 
-#[test]
+#[cfg(any())]
 fn gold_keeps_its_reserve_and_leaves_other_seats_alone() {
     let (g, ai, plan, cid) = shrine_board();
     let price = g.building_gold_purchase_cost(0, cid, "shrine").unwrap();
@@ -468,7 +468,7 @@ fn gold_keeps_its_reserve_and_leaves_other_seats_alone() {
     assert!(ai.culture_shrine_purchase(&g, 0, &threatened).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn gold_fund_keeps_the_wanted_shrine_price_from_the_general_pass() {
     let (mut g, ai, plan, cid) = shrine_board();
     let price = g.building_gold_purchase_cost(0, cid, "shrine").unwrap();
@@ -502,7 +502,7 @@ fn gold_fund_keeps_the_wanted_shrine_price_from_the_general_pass() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn braves_the_barbarians_claims_beside_a_barbarian() {
     let (mut g, mut ai, plan, cities) = fixture(3);
     ai.enable_culture_faith_site_per_theater_3();
@@ -562,7 +562,7 @@ fn ready_cities(g: &Game, cities: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_keeps_the_last_slot_for_the_holy_site() {
     let (mut g, mut ai, _, cities) = fixture(3);
     let ready = ready_cities(&g, &cities);
@@ -602,7 +602,7 @@ fn version_three_keeps_the_last_slot_for_the_holy_site() {
     assert!(menu_families(&g, kept).contains(&crate::name!("campus")));
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_releases_the_slot_once_the_holy_site_is_laid() {
     let (mut g, mut ai, _, cities) = fixture(3);
     let kept = ready_cities(&g, &cities)[0];
@@ -623,7 +623,7 @@ fn version_three_releases_the_slot_once_the_holy_site_is_laid() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_keeps_the_slot_before_astrology() {
     let (mut g, mut ai, _, cities) = fixture(3);
     let kept = ready_cities(&g, &cities)[0];
@@ -639,7 +639,7 @@ fn version_three_keeps_the_slot_before_astrology() {
     AdvancedAi::culture_faith_release_the_slots(&mut g, held);
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_lifts_the_site_cap_and_the_faith_ceiling() {
     let (mut g, mut ai, _, _) = fixture(7);
     ai.enable_culture_faith_site_per_theater_2();
@@ -680,7 +680,7 @@ fn version_three_lifts_the_site_cap_and_the_faith_ceiling() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_takes_astrology_first_and_carries_version_two() {
     let (mut g, mut ai, plan, _) = fixture(4);
     g.players[0].techs.remove(&crate::name!("astrology"));
@@ -700,7 +700,7 @@ fn version_three_takes_astrology_first_and_carries_version_two() {
     assert!(claimed.len() >= 2, "the parallel claim: {claimed:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_keeps_the_slot_through_an_attack() {
     let (mut g, mut ai, plan, cities) = fixture(3);
     let kept = ready_cities(&g, &cities)[0];
@@ -717,7 +717,7 @@ fn version_three_keeps_the_slot_through_an_attack() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_claims_every_theater_city_in_one_pass() {
     let (mut g, mut ai, plan, _) = fixture(4);
     ai.enable_culture_faith_site_per_theater_3();

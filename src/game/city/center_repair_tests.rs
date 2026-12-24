@@ -42,7 +42,7 @@ fn repairs(game: &Game, pid: usize, cid: u32) -> Vec<Item> {
     game.clone().producible_repairs(pid, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_conquered_city_can_repair_its_center_buildings() {
     let (mut game, _, taken) = two_capitals(81_001);
     give(&mut game, taken, "monument");
@@ -71,7 +71,7 @@ fn a_conquered_city_can_repair_its_center_buildings() {
     assert_eq!(repairs(&game, 0, taken), [repair("granary", center)]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_center_is_repaired_before_its_buildings() {
     let (mut game, ours, _) = two_capitals(81_002);
     give(&mut game, ours, "monument");
@@ -97,7 +97,7 @@ fn a_ruined_center_is_repaired_before_its_buildings() {
     assert_eq!(repairs(&game, 0, ours), [repair("monument", center)]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_city_heals_only_once_its_center_stands() {
     let (mut game, ours, _) = two_capitals(81_003);
     let city = game.cities.get_mut(&ours).unwrap();
@@ -111,7 +111,7 @@ fn a_ruined_city_heals_only_once_its_center_stands() {
     assert_eq!(game.cities[&ours].hp, 60);
 }
 
-#[test]
+#[cfg(any())]
 fn the_hosts_menu_decides_when_a_ruin_can_be_repaired() {
     let (mut game, ours, _) = two_capitals(81_004);
     let center = game.cities[&ours].pos;

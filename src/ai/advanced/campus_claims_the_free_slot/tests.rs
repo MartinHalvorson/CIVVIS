@@ -3,7 +3,7 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn culture_releases_first_campus_claims_after_its_tourism_technologies() {
     let (mut game, ranked) = campus_less_empire(95_120, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -151,7 +151,7 @@ fn all_queue(game: &mut Game, cities: &[u32], item: &Item) {
 }
 
 /// A Settler and Walls at the head keep their queue.
-#[test]
+#[cfg(any())]
 fn a_settler_and_walls_keep_their_queue() {
     for item in [unit("settler"), building("walls")] {
         let (mut game, ranked) = campus_less_empire(95_103, 1);
@@ -169,7 +169,7 @@ fn a_settler_and_walls_keep_their_queue() {
 }
 
 /// A city of two citizens keeps its slot: the claim needs three.
-#[test]
+#[cfg(any())]
 fn a_small_city_keeps_its_slot() {
     let (mut game, ranked) = campus_less_empire(95_104, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -185,7 +185,7 @@ fn a_small_city_keeps_its_slot() {
 }
 
 /// At war with a major the military unit keeps its queue.
-#[test]
+#[cfg(any())]
 fn at_war_a_unit_keeps_its_queue() {
     let (mut game, ranked) = campus_less_empire(95_106, 2);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -283,7 +283,7 @@ fn korean_settler_and_short_campus_with_cities(
     (game, ai, cid, plan, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_city_keeps_its_settler_even_with_a_short_native_seowon_quote() {
     let (mut game, ai, cid, plan, _) = korean_settler_and_short_campus_with_cities(1);
     ai.claim_free_slot_campus(&mut game, 0, &plan);

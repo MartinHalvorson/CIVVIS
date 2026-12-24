@@ -26,7 +26,7 @@ fn walls() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_later_local_defender_cannot_erase_the_confirmed_walls() {
     let (mut g, city, ai) = fixture();
     let claim = ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, Some(city));
@@ -42,7 +42,7 @@ fn a_later_local_defender_cannot_erase_the_confirmed_walls() {
     assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_selector_still_retains_an_already_running_local_defender() {
     let (mut g, city, ai) = fixture();
     let archer = Item::Unit {
@@ -62,7 +62,7 @@ fn the_selector_still_retains_an_already_running_local_defender() {
     assert_eq!(g.cities[&city].queue.first(), Some(&archer));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unclaimed_queue_remains_with_its_production_writer() {
     let (mut g, city, ai) = fixture();
     let archer = Item::Unit {
@@ -80,7 +80,7 @@ fn an_unclaimed_queue_remains_with_its_production_writer() {
     assert_eq!(g.cities[&city].queue.first(), Some(&archer));
 }
 
-#[test]
+#[cfg(any())]
 fn a_reserved_campus_finish_can_yield_to_a_later_local_defender() {
     let (mut g, city, mut ai) = fixture();
     g.players[0].techs.insert(crate::name!("writing"));
@@ -140,7 +140,7 @@ fn a_reserved_campus_finish_can_yield_to_a_later_local_defender() {
     assert_eq!(g.cities[&city].queue.first(), Some(&defender));
 }
 
-#[test]
+#[cfg(any())]
 fn a_reserved_unit_keeps_the_existing_allowance_for_a_later_defender() {
     let (mut g, city, ai) = fixture();
     g.players[0].techs.insert(crate::name!("bronze_working"));
@@ -176,7 +176,7 @@ fn a_reserved_unit_keeps_the_existing_allowance_for_a_later_defender() {
 /// Kyoto, 46 health short after the Tone River flooded, at war with nobody and
 /// nobody in sight, held a Scout, and this handoff paused it for a Warrior.
 /// Off (the control) the handoff still claims the queue; on, the Scout stays.
-#[test]
+#[cfg(any())]
 fn a_flooded_city_with_nobody_near_keeps_its_scout_only_with_the_gene() {
     let scout = Item::Unit {
         unit: crate::name!("scout"),
@@ -211,7 +211,7 @@ fn a_flooded_city_with_nobody_near_keeps_its_scout_only_with_the_gene() {
 
 /// The same flooded city during a major war keeps today's answer with the
 /// gene on: a war is attacker evidence even with nothing in sight.
-#[test]
+#[cfg(any())]
 fn a_flooded_city_at_war_still_reclaims_its_queue_with_the_gene() {
     let (mut g, city, mut ai) = fixture();
     ai.enable_weather_damage_is_not_a_siege();

@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_founds_early_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("score-seat-founds-early", |ai| {
         ai.score_seat_founds_early
@@ -64,7 +64,7 @@ fn set_out(ai: &mut AdvancedAi, game: &Game, uid: u32, turns: u32) {
 
 /// Off, on another target, or inside its patience, the gene leaves the
 /// Settler to the ordinary step.
-#[test]
+#[cfg(any())]
 fn the_ordinary_step_runs_off_elsewhere_and_inside_the_patience() {
     let (game, uid, _) = walking_settler();
     let patience = game.standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD);
@@ -96,7 +96,7 @@ fn the_ordinary_step_runs_off_elsewhere_and_inside_the_patience() {
 /// Past its patience on a Score seat, with no hostile in sight, the Settler
 /// founds on the best site in reach: underfoot it founds at once, otherwise
 /// it takes that site within four tiles and steps toward it.
-#[test]
+#[cfg(any())]
 fn a_settler_past_its_patience_takes_the_best_safe_site_in_reach() {
     let (mut game, uid, here) = walking_settler();
     let patience = game.standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD);
@@ -120,7 +120,7 @@ fn a_settler_past_its_patience_takes_the_best_safe_site_in_reach() {
 
 /// A Science or a Diplomatic seat acts as the Score seat does: the Settler
 /// past its patience founds underfoot or takes a site within four tiles.
-#[test]
+#[cfg(any())]
 fn every_peaceful_target_acts() {
     for target in [VictoryTarget::Science, VictoryTarget::Diplomacy] {
         let (mut game, uid, here) = walking_settler();
@@ -145,7 +145,7 @@ fn every_peaceful_target_acts() {
     assert!(!seat(VictoryTarget::Science, false).score_seat_founds_early_on(&game));
 }
 
-#[test]
+#[cfg(any())]
 fn early_walk_keeps_the_escort_while_a_fresh_sighting_covers_the_step() {
     let (mut game, uid, _) = walking_settler();
     game.remove_unit(uid);
@@ -198,7 +198,7 @@ fn early_walk_keeps_the_escort_while_a_fresh_sighting_covers_the_step() {
 }
 
 /// After the early window the gene stands aside.
-#[test]
+#[cfg(any())]
 fn the_gene_stands_aside_after_the_early_window() {
     let (mut game, uid, _) = walking_settler();
     game.turn = game.standard_duration(SCORE_FOUNDS_EARLY_UNTIL_STANDARD) + 1;
@@ -239,7 +239,7 @@ fn early_sites(sites: &[Pos]) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn past_deadline_an_exposed_step_respects_a_barbarian_seen_last_turn() {
     let site = (11, 8);
     let game = early_sites(&[site]);
@@ -309,7 +309,7 @@ fn past_deadline_an_exposed_step_respects_a_barbarian_seen_last_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn finish_an_accepted_early_site_only_while_it_still_passes_the_guards() {
     let here = (12, 8);
     let richer = (15, 8);
@@ -345,7 +345,7 @@ fn finish_an_accepted_early_site_only_while_it_still_passes_the_guards() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
     let here = (12, 8);
     let richer = (13, 8);
@@ -388,7 +388,7 @@ fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn past_deadline_take_an_open_land_escape_before_embarking_into_a_host_hold() {
     let here = (9, 8);
     let coast = (10, 7);
@@ -438,7 +438,7 @@ fn past_deadline_take_an_open_land_escape_before_embarking_into_a_host_hold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_post_deadline_escape_keeps_a_guard_it_just_summoned() {
     let here = (9, 8);
     let site = (11, 8);

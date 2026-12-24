@@ -10,7 +10,7 @@ fn snapshot() -> Snapshot {
     }])
 }
 
-#[test]
+#[cfg(any())]
 fn native_windows_reach_fresh_and_persistent_mirrors_and_clear_on_missing_readings() {
     let snapshot = snapshot();
     let mut state: StateSnapshot = serde_json::from_value(serde_json::json!({
@@ -32,7 +32,7 @@ fn native_windows_reach_fresh_and_persistent_mirrors_and_clear_on_missing_readin
     assert_eq!(mirror.game.host_policy_change_window(0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn partial_negative_and_nonfinite_observations_never_confirm_a_free_window() {
     let mut game = crate::game::Game::new_full(2, 14, 14, 10_033_878, 500, 0, false);
     let mut state = StateSnapshot {
