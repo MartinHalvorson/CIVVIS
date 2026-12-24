@@ -79,7 +79,8 @@ fn a_nearby_concert_beats_a_long_trip_to_a_premium_venue() {
 #[test]
 fn a_premium_concert_can_still_repay_a_longer_journey() {
     let (mut game, band, nearby, distant) = tour();
-    game.units.get_mut(&band).unwrap().pos = (16, 6);
+    // The host's city stands in the way of the nearer venue: 7 steps to 9.
+    game.units.get_mut(&band).unwrap().pos = (15, 6);
     assert!(
         game.route_distance(band, distant, 0).unwrap()
             > game.route_distance(band, nearby, 0).unwrap()
