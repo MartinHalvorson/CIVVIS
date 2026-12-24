@@ -2708,6 +2708,12 @@ t102 for the same reason. Four things follow, all shipped:
   incoming route paid nothing, the sender's origin nothing extra). The engine
   used to pay the origin +4 in `route_yields`; it now pays the destination +4
   per incoming international route.
+- **Two treaties put the ban first.** `ResolutionEffects` gives the Global
+  Energy Treaty `WC_RES_BUILDING_PRODUCTION_BAN` as `WhichEffect` 1 and the
+  production bonus as 2, and the Deforestation Treaty `WC_RES_DEFORESTATION_BAN`
+  as 1 and its Gold as 2. The engine had both the other way round until
+  2026-12-24, so a live ban on Coal Power Plants read as half price. Every
+  other resolution's effect 1 is the outcome the engine calls A.
 - **Rival routes into our cities are on the board.** `game.routes` carried only
   our own, so every destination-side rule (Zhang Qian, alliances, this one)
   paid nothing on a mirrored seat. `incoming_routes.origins[]` now names each
