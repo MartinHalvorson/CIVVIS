@@ -8,22 +8,14 @@
 //! city's own territory and stands inside its three-ring radius — so the gene
 //! is a price and a decision, not a new action.
 //!
-//! ⚠ WHAT THE GOLD BUYS, AND WHAT IT DOES NOT. Civilization VI disperses an
-//! outpost on ENTRY and by nothing else. `Improvements.xml` files it as
-//! `<Row ImprovementType="IMPROVEMENT_BARBARIAN_CAMP" … BarbarianCamp="true"
-//! RemoveOnEntry="true" DispersalGold="50" TraitType="TRAIT_BARBARIAN"
-//! Appeal="-1"/>`, and the Civilopedia's own account of the world says the
-//! same in words — "A civilization will earn a [ICON_Gold] Gold reward for
-//! dispersing a Barbarian outpost − in addition to the benefit of stopping it
-//! from spawning more Barbarian units"
-//! (`Base/Assets/Text/en_US/Civilopedia_Concepts_Text.xml`,
-//! `LOC_PEDIA_CONCEPTS_PAGE_WORLD_6_CHAPTER_CONTENT_PARA_1`). No column and no
-//! line in the shipped rules dissolves an outpost because the plot changed
-//! hands, and CIVVIS does not invent one: `Game::do_buy_plot` moves the deed
-//! and leaves the camp standing, exactly as the shipped game does.
+//! ⚠ WHAT THE GOLD BUYS. The purchase is the clearance: the outpost goes the
+//! moment the plot is ours, and its Gold is paid as if a unit had walked in.
+//! This file said the opposite until 2026-12-24, because no line in the
+//! shipped rules mentions it. In 600 live games, 9 of 9 bought plots with an
+//! outpost lost it that turn with no unit near, and cost the quote less the
+//! reward (a 70-Gold plot took 20). The rule is in `game/swallowed_sites.rs`.
 //!
-//! So a purchase here is the *second half* of a clearance, never the
-//! clearance itself. What it is worth is the ground:
+//! The ground is worth having too:
 //!
 //! - **Culture will not take it.** `border_influence_cost` charges a camp
 //!   plot the shipped `PLOT_INFLUENCE_IMPROVEMENT_COST` of +100 — a whole
@@ -42,11 +34,10 @@
 //! went. That is the empire this gene is for — one that lives beside an
 //! outpost for a hundred turns and never takes the hex it sits on.
 //!
-//! And so the gene refuses to buy ground it has no way to make use of: the
-//! outpost must be one we can see, and one a soldier of ours can actually
-//! reach and disperse ([`AdvancedAi::camp_buyout_clearer`]). Buying the deed
-//! to a camp no unit of ours can walk into is paying for a hole in the
-//! border.
+//! The outpost must be one we can see. The gene also still asks for a soldier
+//! within reach ([`AdvancedAi::camp_buyout_clearer`]), which dates from the old
+//! reading. A purchase needs none, so that gate only turns buys down; lifting
+//! it is a change of play and wants its own measurement.
 //!
 //! **Why it is a pass of its own** rather than another candidate in
 //! `advanced_gold_spending`'s ranking: the two scales do not meet. A unit or
@@ -155,8 +146,8 @@ impl AdvancedAi {
         if !g.sees(&visible, pos) {
             return None;
         }
-        // Ground under an outpost nobody of ours can reach is a hole in the
-        // border with a deed attached.
+        // Older than the live evidence: a purchase clears the outpost with no
+        // soldier near. See the head of this file.
         if !self.camp_buyout_clearer(g, pid, pos) {
             return None;
         }
@@ -225,8 +216,7 @@ impl AdvancedAi {
             think!(self.journal(), Economy, Decision,
                 "Buying the ground a Barbarian Outpost stands on for {name}";
                 "{cost:.0} Gold for the hex at {pos:?}, {margin:.0} less than living \
-                 beside the outpost costs; the camp itself comes off when a soldier \
-                 walks in");
+                 beside the outpost costs; the camp goes with the purchase");
         }
         true
     }

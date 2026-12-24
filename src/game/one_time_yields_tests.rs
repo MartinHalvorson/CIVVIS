@@ -35,7 +35,7 @@ fn a_village_pays_gold_faith_and_resources_by_game_speed_and_favor_in_full() {
             let seat = &game.players[0];
             let before = [seat.gold, seat.faith, seat.diplomatic_favor];
             let reward = BTreeMap::from([(kind.to_string(), amount)]);
-            game.grant_goody_reward(0, warrior, at, &reward);
+            game.grant_goody_reward(0, Some(warrior), at, &reward);
             let seat = &game.players[0];
             let paid = [
                 seat.gold - before[0],
@@ -57,7 +57,7 @@ fn a_village_pays_gold_faith_and_resources_by_game_speed_and_favor_in_full() {
     let held = |game: &Game| game.players[0].strategic_resources.values().sum::<f64>();
     let before = held(&game);
     let reward = BTreeMap::from([("strategic_resources".to_string(), 20.0)]);
-    game.grant_goody_reward(0, warrior, at, &reward);
+    game.grant_goody_reward(0, Some(warrior), at, &reward);
     assert_eq!(held(&game) - before, 10.0);
 }
 
