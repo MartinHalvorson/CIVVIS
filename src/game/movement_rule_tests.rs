@@ -1027,3 +1027,81 @@ fn closed_ground_binds_only_the_observing_seat() {
     );
     assert!(g.reachable(theirs).contains(&middle));
 }
+
+/// The Logistics card counts the land of a city-state we are suzerain of as our
+/// own, and no other foreign land.
+#[test]
+fn logistics_counts_the_land_of_a_city_state_we_lead() {
+    let mut game = Game::new_full(2, 24, 16, 3_301, 120, 0, false);
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(pid, game.units[&settler].pos, None);
+    }
+    game.players[1].is_minor = true;
+    game.players[0].policies.insert(crate::name!("logistics"));
+    let theirs = game.player_city_ids(1)[0];
+    let beside = game.nbrs(game.cities[&theirs].pos)[0];
+    game.map.tiles.get_mut(&beside).unwrap().terrain = crate::name!("plains");
+    assert_eq!(game.map.tiles[&beside].owner_city, Some(theirs));
+    let warrior = game.spawn_unit("warrior", 0, beside);
+    assert_eq!(
+        game.unit_turn_moves_model(warrior),
+        2.0,
+        "a stranger's land"
+    );
+    // In place of the one that meeting the city-state gave.
+    game.players[0].envoys = vec![(1, 6)];
+    assert_eq!(game.suzerain_of(1), Some(0));
+    assert_eq!(
+        game.unit_turn_moves_model(warrior),
+        3.0,
+        "a city-state we lead"
+    );
+    game.reset_player_units_for_turn(0);
+    assert_eq!(
+        game.units[&warrior].moves_left, 3.0,
+        "and the turn grants it"
+    );
+    game.players[0].policies.remove(&crate::name!("logistics"));
+    assert_eq!(game.unit_turn_moves_model(warrior), 2.0, "without the card");
+}
+
+/// Open ground for a Heavy Chariot, a Tank and Egypt's chariot: flat land that
+/// no feature slows, and any city, on Hills too.
+#[test]
+fn a_chariot_is_fast_from_flat_ground_and_from_every_city_but_not_from_marsh() {
+    let (mut game, center, ring) = plain_board(3_302);
+    for (kind, base, bonus) in [
+        ("heavy_chariot", 2.0, 1.0),
+        ("tank", 4.0, 1.0),
+        ("maryannu_chariot_archer", 2.0, 2.0),
+    ] {
+        let uid = game.spawn_unit(kind, 0, ring[0]);
+        for (feature, hills, open) in [
+            (None, false, true),
+            (None, true, false),
+            (Some("floodplains"), false, true),
+            (Some("marsh"), false, false),
+            (Some("forest"), false, false),
+            (Some("jungle"), false, false),
+        ] {
+            let tile = game.map.tiles.get_mut(&ring[0]).unwrap();
+            tile.feature = feature.map(Name::new);
+            tile.hills = hills;
+            assert_eq!(
+                game.unit_base_max_moves(uid),
+                if open { base + bonus } else { base },
+                "{kind} on {feature:?}, hills {hills}"
+            );
+        }
+        game.remove_unit(uid);
+    }
+    game.found_city_for(0, center, None);
+    game.map.tiles.get_mut(&center).unwrap().hills = true;
+    let tank = game.spawn_unit("tank", 0, center);
+    assert_eq!(game.unit_base_max_moves(tank), 5.0, "a city on Hills");
+}
