@@ -1418,6 +1418,11 @@ pub(crate) struct SeatGift {
     /// Barbarian soldiers within so many tiles of the seat's cities vanish at
     /// its turn: (from, to, tiles).
     pub barb_free: Option<(u32, u32, i32)>,
+    /// The same window: barbarian soldiers there never act; barbarian Scouts
+    /// there vanish; outposts there vanish with the units standing on them.
+    pub barb_still: Option<(u32, u32, i32)>,
+    pub barb_scouts: Option<(u32, u32, i32)>,
+    pub barb_outposts: Option<(u32, u32, i32)>,
     pub sight: u32,
     pub sight_land: u32,
     pub sight_sea: u32,
@@ -1496,6 +1501,9 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "noking" => gift.no_god_king = value > 0.0,
                 "ships" => gift.ships = value as u32,
                 "barbfree" => gift.barb_free = Some((from, to, value as i32)),
+                "barbstill" => gift.barb_still = Some((from, to, value as i32)),
+                "barbscouts" => gift.barb_scouts = Some((from, to, value as i32)),
+                "barbcamps" => gift.barb_outposts = Some((from, to, value as i32)),
                 "sight" => gift.sight = value as u32,
                 "sightland" => gift.sight_land = value as u32,
                 "sightsea" => gift.sight_sea = value as u32,
@@ -14534,6 +14542,31 @@ impl Game {
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
     /// Experiment only: `builders` free Builders in the capital every 30 turns.
+    /// The barbarians' own turn: hold still the soldiers `barbstill` names.
+    pub(crate) fn hold_the_gifted_barbarians(&mut self, pid: usize) {
+        if self.barb_pid != Some(pid) {
+            return;
+        }
+        let Some((_, _, reach)) = seat_gift()
+            .and_then(|gift| gift.barb_still)
+            .filter(|(from, to, _)| (*from..*to).contains(&self.turn))
+        else {
+            return;
+        };
+        let homes: Vec<Pos> = self
+            .cities
+            .values()
+            .filter(|city| self.is_handicap_exempt(city.owner))
+            .map(|city| city.pos)
+            .collect();
+        for uid in self.player_unit_ids(pid) {
+            let spot = self.units[&uid].pos;
+            if homes.iter().any(|home| self.wdist(*home, spot) <= reach) {
+                self.units.get_mut(&uid).unwrap().moves_left = 0.0;
+            }
+        }
+    }
+
     pub(crate) fn gift_builders(&mut self, pid: usize) {
         if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
             if gift.ships > 0 && self.turn == gift.ships {
@@ -14572,6 +14605,49 @@ impl Game {
                 for uid in gone {
                     self.remove_unit(uid);
                 }
+            }
+            let near = |reach: i32, spot: Pos| {
+                self.player_city_ids(pid)
+                    .iter()
+                    .any(|cid| self.wdist(self.cities[cid].pos, spot) <= reach)
+            };
+            let open = |window: Option<(u32, u32, i32)>| {
+                window
+                    .filter(|(from, to, _)| (*from..*to).contains(&self.turn))
+                    .map(|(_, _, reach)| reach)
+            };
+            let mut gone: Vec<u32> = Vec::new();
+            let mut camps: Vec<Pos> = Vec::new();
+            if let Some(reach) = open(gift.barb_scouts) {
+                gone.extend(self.barb_scout_homes.keys().copied().filter(|uid| {
+                    self.units
+                        .get(uid)
+                        .is_some_and(|unit| near(reach, unit.pos))
+                }));
+            }
+            if let Some(reach) = open(gift.barb_outposts) {
+                camps.extend(
+                    self.barb_camps
+                        .keys()
+                        .copied()
+                        .filter(|camp| near(reach, *camp)),
+                );
+                gone.extend(
+                    self.units
+                        .iter()
+                        .filter(|(_, unit)| {
+                            Some(unit.owner) == self.barb_pid && camps.contains(&unit.pos)
+                        })
+                        .map(|(uid, _)| *uid),
+                );
+            }
+            gone.sort_unstable();
+            gone.dedup();
+            for uid in gone {
+                self.remove_unit(uid);
+            }
+            for camp in camps {
+                self.barb_camps.remove(&camp);
             }
             *HIDDEN_RIVAL_CITIES.lock().unwrap() = self
                 .cities

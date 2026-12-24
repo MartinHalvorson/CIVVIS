@@ -519,6 +519,7 @@ impl Game {
         let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
         if has_units {
             self.reset_player_units_for_turn(pid);
+            self.hold_the_gifted_barbarians(pid);
         }
         let mut stack_cids = [0u32; 32];
         let mut heap_cids: Vec<u32> = Vec::new();
