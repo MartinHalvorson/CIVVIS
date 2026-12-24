@@ -628,8 +628,9 @@ picture of it instead of drawn in four parts. The page's head script decides bef
 anything is drawn (a computer that reports 4 GB of memory or less, a system
 that asks for less transparency, or a visit within a week of this browser
 measuring the page as slow), and `web/assets/app_setup.js` measures: two
-3 s stretches running with a median frame slower than 40 a second. `?fx=full`
-keeps the full page on any computer and `?fx=lean` gives the lean one;
+3 s stretches running with half of their frames later than 25 ms, or four with
+a fifth of them (Doctor Strange and the worlds in its boxes are not measured).
+`?fx=full` keeps the full page on any computer and `?fx=lean` gives the lean one;
 Display Settings, Performance options, says which it is and why. On the
 4 GB laptop it was measured on (2026-12-05) the exhibition went from 6-10
 frames a second to 16-21, and its first world from 12-15 s to under 8:

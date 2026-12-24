@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 from civ6_control import install, screen_free  # noqa: E402
 
 TAG = "hs-manual-test"
@@ -527,8 +528,8 @@ class PersonFacingInstallTest(unittest.TestCase):
 
     def test_the_quick_steps_say_nothing_is_left_and_what_to_do_if_it_stops(self) -> None:
         said = hotseat.QUICK_STEPS.format(start=hotseat.START_CIV, most=len(hotseat.MANUAL_SEATS),
-                                          table=hotseat.QUICK_TABLE_WORDS)
-        for words in ("Nothing else", "our", "single-player game", hotseat.QUICK_TABLE_WORDS,
+                                          table=hotseat_options.QUICK_TABLE_WORDS)
+        for words in ("Nothing else", "our", "single-player game", hotseat_options.QUICK_TABLE_WORDS,
                       "no AI cheats or difficulty bonuses", "starts the game by itself",
                       "Confirm Settings", "Start Game"):
             self.assertIn(words, " ".join(said.split()))

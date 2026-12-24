@@ -37,7 +37,7 @@ impl AdvancedAi {
     /// Whether the heretic hunt runs for this seat: a Domination seat under
     /// `air-surge-2`, and every seat under either faith-war gene.
     pub(in crate::ai::advanced) fn heretic_hunt_runs(&self, g: &Game) -> bool {
-        self.faith_war_at_match_point_2
+        self.fights_the_converter()
             || self.world_religion_condemns_the_faith_2
             || (self.air_surge_2
                 && self.active_victory_target(g) == Some(VictoryTarget::Domination))
@@ -60,7 +60,7 @@ impl AdvancedAi {
         if !g.victory_conditions.religious || !self.heretic_hunt_runs(g) {
             return hunters;
         }
-        let v2 = self.faith_war_at_match_point_2;
+        let v2 = self.fights_the_converter();
         let peace_hunt = self.world_religion_condemns_the_faith_2;
         let active_pursue = v2 || peace_hunt;
         let can_condemn_unit = |unit: &crate::game::Unit| {

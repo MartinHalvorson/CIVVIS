@@ -6375,6 +6375,9 @@ local function blockerName(id)
 		CivvisK.guard(function()
 			for k, v in pairs(EndTurnBlockingTypes) do blockerNames[v] = k; end
 		end);
+		-- Civ raises this one without listing it in `EndTurnBlockingTypes`; the
+		-- number is the hash of its name.
+		blockerNames[-138271579] = "ENDTURN_BLOCKING_WORLD_CONGRESS_RESULTS";
 	end
 	return blockerNames[id] or tostring(id);
 end
@@ -7281,6 +7284,57 @@ local function dismissBlocker(pid, blocker)
 		NotificationManager.Dismiss(notification:GetPlayerID(), notification:GetID());
 		return true;
 	end, false);
+end
+
+-- ★ ONE UNREAD NOTICE HID EVERY PROMPT BEHIND IT. After a World Congress, Civ
+-- waits for the player to look at the results, and names only the FIRST prompt
+-- in the way of End Turn. In every Single Player game of 2026-12-24 that got
+-- that far (21), this notice stood first on seat 1 from turn 52 or 53 on: on
+-- 259 of 275 turns in four long games, where seats 3 and 5 never had it. It
+-- stood first on all seven turns on which seat 1's Apostles chose a belief
+-- that was then never sent.
+--
+-- `WorldCongressPopup.lua` reports the results as looked at when a person
+-- closes them ("so turn blocker can be deactivated"). This does the same and
+-- returns the prompt that stands first afterwards.
+-- ⚠ Bare globals: see the 200-slot note on `CivvisResidualBucket`.
+CivvisSeeCongressResults = function(pid, turn, blocker)
+	if blockerName(blocker) ~= "ENDTURN_BLOCKING_WORLD_CONGRESS_RESULTS" then return blocker; end
+	local seen = CivvisSeeCongressResults_seen;
+	if seen == nil or seen.turn ~= turn then
+		seen = { turn = turn, tries = 0 };
+		CivvisSeeCongressResults_seen = seen;
+	end
+	-- A notice that stays up after three tries keeps the old path this turn.
+	if seen.tries >= 3 then return blocker; end
+	seen.tries = seen.tries + 1;
+	local told = CivvisK.attempt(function()
+		UI.RequestPlayerOperation(pid, PlayerOperations.WORLD_CONGRESS_LOOKED_AT_AVAILABLE, {});
+	end);
+	local dropped = dismissBlocker(pid, blocker);
+	local first = currentBlocker(pid);
+	if seen.tries == 1 then
+		emit("congress_results_seen", { turn = turn, told = told, dismissed = dropped,
+		                                next = blockerName(first) });
+	end
+	return first;
+end
+
+-- Whether a prompt is open, wherever it stands in line.
+CivvisPromptStands = function(pid, name)
+	return try(function()
+		return NotificationManager.FindEndTurnBlocking(EndTurnBlockingTypes[name], pid) ~= nil;
+	end, false);
+end
+
+-- The belief an Apostle's order chose goes out as soon as its prompt is open.
+-- Waiting until it is the first prompt loses it: ready units stand in front,
+-- and their answer ends the turn in the same pass.
+CivvisSendChosenBelief = function(player, pid, turn)
+	local held = pendingReligionChoice;
+	if held == nil or held.mode ~= "evangelize" or held.add_requested then return nil; end
+	if not CivvisPromptStands(pid, "ENDTURN_BLOCKING_BELIEF") then return nil; end
+	return answerBlocker(player, pid, EndTurnBlockingTypes.ENDTURN_BLOCKING_BELIEF, turn);
 end
 
 local turnsPlayed = 0;
@@ -14710,8 +14764,13 @@ CivvisTrade.COUNTER_REFUSE_GRACE_SECONDS = 2;
 -- the action view alone; the 2 that hung are those two. So the two switches
 -- take this bid the way they take peace and alliance (`proposes`), under the
 -- same keys. An EQUALIZE buy and every sale are left as they were.
+-- A `borders` ask (`aid_gift` verb TRIBUTE_BORDERS) is an agreement PROPOSED in
+-- a session like an alliance, so it is held, refused and closed as one.
+CivvisTrade.agreementAsk = function(session)
+	return session.kind == "peace" or session.kind == "alliance" or session.kind == "borders";
+end;
 CivvisTrade.proposes = function(session)
-	return session.kind == "peace" or session.kind == "alliance"
+	return CivvisTrade.agreementAsk(session)
 		or (session.kind == "buy" and session.action == "PROPOSED");
 end;
 -- The leader screen applied a statement as conversation (the closer's
@@ -14789,7 +14848,7 @@ CivvisTrade.SILENT_PROPOSAL_SECONDS = 2;
 CivvisTrade.withdrawSilentProposal = function(subject, session)
 	local wait = session.counter_wait;
 	if cfg.UnansweredProposalWithdraw ~= true or cfg.Hotseat == true
-			or (session.kind ~= "peace" and session.kind ~= "alliance")
+			or not CivvisTrade.agreementAsk(session)
 			or session.action ~= "PROPOSED" or not session.sent
 			or session.unasked or session.end_turn_hold_expired or session.refusal_dialogue
 			or session.peace_pending or session.peace_adjusted
@@ -14827,6 +14886,10 @@ CivvisTrade.withdrawSilentProposal = function(subject, session)
 			ready = before.outgoing > session.asked_items and before.incoming == before.outgoing
 				and try(function() return DealManager.AreWorkingDealsEqual(pid, subject); end, nil) == true;
 		end
+	elseif ready and session.kind == "borders" then
+		ready = try(function()
+			return Players[subject]:GetDiplomacy():HasOpenBordersFrom(pid);
+		end, nil) == false;
 	elseif ready then
 		ready = try(function()
 			return Players[pid]:GetDiplomacy():GetAllianceType(subject);
@@ -14955,6 +15018,11 @@ end;
 -- fallback for the popups no order of ours raises.
 CivvisTrade.SESSION_ORDER_KINDS = { peace = true, friendship = true, alliance = true,
 	sell = true, buy = true, deal = true, favor_market = true, luxury_market = true };
+-- Whether this order opens a session: by kind, or a gift with our borders.
+CivvisTrade.sessionOrder = function(row)
+	return CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] == true
+		or row.verb == "TRIBUTE_BORDERS";
+end;
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
@@ -14984,6 +15052,13 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn)
 	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
 	emit("deal_session", { turn = turn, target = subject, kind = kind, action = action, phase = "opening" });
 	return "session";
+end;
+
+-- Whether a deal session we opened with `subject` this turn, of `kind` when
+-- given, is still ours: asked, or queued behind another scene.
+CivvisTrade.sessionThisTurn = function(subject, turn, kind)
+	local session = CivvisTrade.sessions[subject];
+	return session ~= nil and session.turn == turn and (kind == nil or session.kind == kind);
 end;
 
 CivvisTrade.close = function(pid, subject, why, already_closed, detail)
@@ -15937,7 +16012,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		-- turn asks first in the queue. Trade asks keep their late question:
 		-- none of 161 hung.
 		if session.end_turn_hold_expired
-				and (session.kind == "peace" or session.kind == "alliance") then
+				and trade.agreementAsk(session) then
 			session.sent = true;
 			session.unasked = { turn = turn };
 			CivvisTrade.restoreAskMarker(session.kind, other);
@@ -16150,7 +16225,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 				return;
 			end
 		end
-	elseif session.kind == "alliance" then
+	elseif session.kind == "alliance" or session.kind == "borders" then
 		-- See `CivvisAllianceStep`. The rival's ACCEPTED is its verdict, and
 		-- it is sent back ACCEPTED only when both working deals are equal,
 		-- the shipped `DiplomacyDealView.OnProposeOrAcceptDeal` guard the
@@ -16163,7 +16238,8 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		local submitted = dealEqual == true and pcall(function()
 			DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other);
 		end) or false;
-		emit("alliance_response", { turn = turn, target = other, accepted = accepted,
+		emit(session.kind == "borders" and "borders_response" or "alliance_response", {
+			turn = turn, target = other, accepted = accepted,
 			deal_equal = dealEqual, submitted = submitted, deal_action = tostring(dealAction) });
 		-- See the counter above: a refusal waits for the rival's counter
 		-- instead of closing under it. `AllianceCounterHoldSeconds = 0`
@@ -19766,7 +19842,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- gift here: Rust asked for the smallest amount that takes first place, so
 	-- if the host's current treasury or item limit cannot meet it we submit
 	-- nothing and leave the competition score unchanged.
-	local function submitAidGift(subject, asked)
+	--
+	-- `borders` (verb TRIBUTE_BORDERS): the same deal grants our Open Borders,
+	-- the shipped screen's own item (`OnClickAvailableAgreement`,
+	-- DiplomacyDealView.lua:1377-1380: `pDeal:AddItemOfType(
+	-- DealItemTypes.AGREEMENTS, player:GetID())`, then `SetSubType` and
+	-- `SetDuration`), and goes out in a MAKE_DEAL session. Gold alone is
+	-- taken without one; none of the 265 peace and alliance agreements sent
+	-- that way was ever answered.
+	local function submitAidGift(subject, asked, borders)
 		if DealManager.HasPendingDeal(pid, subject) then
 			return false, 0, "pending";
 		end
@@ -19792,8 +19876,21 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			pcall(function() deal:RemoveItemByID(gift:GetID()); end);
 			return false, 0, "gold_invalid";
 		end
+		if borders then
+			-- The Gold was priced beside the grant: alone it crosses no line.
+			local refused = CivvisTrade.seatAdd(deal, pid, subject, { name = "OPEN_BORDERS" });
+			if refused ~= nil then
+				DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
+				return false, 0, refused;
+			end
+		end
 		deal:Validate();
 		if not deal:IsValid() then return false, 0, "invalid_deal"; end
+		if borders then
+			local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "borders", turn);
+			if sent == "quarantined" then return false, 0, "quarantined"; end
+			return true, amount, "submitted";
+		end
 		-- The same direct normal-offer call as Firaxis's deal UI and the peace
 		-- submitter above.  The recipient's acceptance and the score change are
 		-- observed in later host exports; this return value says only submitted.
@@ -20647,6 +20744,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk then
 			return false, "friendship_not_friendly";
 		end
+		-- Our gift's session with this rival is still open: a second one beside
+		-- it hung the rival's turn (`CivvisTrade.quarantineFrom`).
+		if CivvisTrade.sessionThisTurn(subject, turn, "borders") then
+			return false, "friendship_deal_open";
+		end
 		local key = (neutralAsk and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND") .. subject;
 		local asked = peaceAsked[key];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
@@ -20715,9 +20817,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- STANDARD_DIPLOMATIC_ONE_SIDED_TRADES), shown on its Intel tab as
 		-- "Favorable trade deals to them".
 		if verb ~= "EMERGENCY_SEND_AID" and verb ~= "EMERGENCY_SEND_MILITARY_AID"
-				and verb ~= "TRIBUTE" then
+				and verb ~= "TRIBUTE" and verb ~= "TRIBUTE_BORDERS" then
 			return false, "aid_gift_unknown_emergency";
 		end
+		-- `friend-gift-grants-borders`: the tribute, with our Open Borders in it.
+		local borders = verb == "TRIBUTE_BORDERS";
+		local tribute = borders or verb == "TRIBUTE";
 		if subject < 0 or subject == pid then return false, "aid_gift_target_unmapped"; end
 		local amount = math.max(0, math.floor(x or 0));
 		if amount <= 0 then return false, "aid_gift_no_amount"; end
@@ -20736,7 +20841,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if trade.pending[subject] ~= nil then
 			return false, "aid_gift_trade_pending";
 		end
-		local key = "aid_gift:" .. verb .. ":" .. subject;
+		if borders and CivvisTrade.sessionThisTurn(subject, turn) then
+			return false, "aid_gift_session_open";
+		end
+		local key = "aid_gift:" .. (tribute and "TRIBUTE" or verb) .. ":" .. subject;
 		local asked = peaceAsked[key];
 		-- A tribute is one whole gift: a second to the same rival inside this
 		-- window bought about +2 for 80 or 120 Gold on the live Deity lane.
@@ -20744,12 +20852,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- counts it, so a second order there answers a rival that passed us.
 		-- At two turns, one gift barred the reply on the last turn that counts
 		-- (`civvis-20261223T062036Z`: 401 against 600 at t101 with 265 Gold).
-		local retry = verb == "TRIBUTE" and (cfg.TributeRetryTurns or 30)
+		local retry = tribute and (cfg.TributeRetryTurns or 30)
 			or (cfg.AidGiftRetryTurns or 1);
 		if asked ~= nil and (turn - asked) < retry then
 			return false, "aid_gift_cooldown";
 		end
-		local ran, submitted, paid, reason = pcall(submitAidGift, subject, amount);
+		local ran, submitted, paid, reason = pcall(submitAidGift, subject, amount, borders);
 		if not ran then
 			submitted, paid, reason = false, 0, "throw";
 		end
@@ -20759,16 +20867,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if submitted or reason == "pending" then peaceAsked[key] = turn; end
 		-- The friendship ask to a Neutral rival follows its gift on a later
 		-- frame, as it follows our mission. See `CivvisFrames.contact`.
-		if submitted and verb == "TRIBUTE" and cfg.FriendshipAsksNeutral == true
+		if submitted and tribute and cfg.FriendshipAsksNeutral == true
 				and try(function()
 					return GameInfo.DiplomaticStates[
 						Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)].StateType;
 				end, nil) == "DIPLO_STATE_NEUTRAL" then
-			CivvisFrames.contact = { subject = subject, polls = 0, gift = true };
+			CivvisFrames.contact = { subject = subject, polls = 0, gift = true, turn = turn };
 		end
 		emit("aid_gift_request", {
 			turn = turn, target = subject, emergency = verb, amount = amount,
 			paid = paid, submitted = submitted and true or false,
+			borders = borders or nil,
 			reason = reason, threw = reason == "throw",
 		});
 		return submitted, submitted and "aid_gift_submitted" or reason;
@@ -23955,7 +24064,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
 			-- way. The prompt is asking for a belief, so this choice answers it:
 			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
-			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+			if not started and CivvisPromptStands(pid, "ENDTURN_BLOCKING_BELIEF") then
 				emit("evangelize_standing_prompt", {
 					turn = turn, unit = subject, belief = resolved,
 				});
@@ -32011,13 +32120,22 @@ CivvisFrames.contactWaits = function(pid)
 	if contact == nil or CivvisFrames.why() ~= "contact" then return false; end
 	if try(function()
 		return DiplomacyManager.FindOpenSessionID(pid, contact.subject);
-	end, nil) == nil and not (contact.gift and try(function()
+	end, nil) == nil and not (contact.gift and (try(function()
 		return DealManager.HasPendingDeal(pid, contact.subject);
-	end, false) == true) then return false; end
+	end, false) == true
+			-- A gift with borders: registered before the engine opens it.
+			or CivvisTrade.sessionThisTurn(contact.subject, contact.turn, "borders"))) then
+		return false;
+	end
 	local now = try(function() return CivvisClock.now(); end, nil);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
 	-- A scene that never closes, or a stalled clock, must not hold the turn.
+	-- Deal sessions are slower than missions: of 3,770 live, 14% were answered
+	-- after two seconds and 1% after 5.5.
+	if CivvisTrade.sessionThisTurn(contact.subject, contact.turn, "borders") then
+		return contact.polls < 720 and (now == nil or now - contact.since < 6);
+	end
 	return contact.polls < 240 and (now == nil or now - contact.since < 2);
 end;
 
@@ -32633,7 +32751,7 @@ local function applyOrders(player, pid, turn, rows)
 	-- See `CivvisTrade.concertWaits`: a deal ask goes out after the frame's unit
 	-- orders, so a concert in the same frame plays before its leader screen.
 	for index, row in ipairs(rows) do
-		if not ordered[index] and not CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] then
+		if not ordered[index] and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
 			local departureWait, sentryWake, exchange;
@@ -36230,6 +36348,8 @@ local function tick()
 		-- turn until the run times out. Answering and then ending loses at most
 		-- the value of one decision; waiting loses the whole game.
 		local blocker = currentBlocker(pid);
+		blocker = CivvisSeeCongressResults(pid, turn, blocker);
+		CivvisSendChosenBelief(player, pid, turn);
 		local none = try(function() return EndTurnBlockingTypes.NO_ENDTURN_BLOCKING; end, 0);
 		local same_pass_forced = false;
 		local congressBallotPending = false;
