@@ -1335,22 +1335,14 @@ games): a duel there runs hundreds of turns with no conquest clock on the
 table, and the soonest clock reads the limit meanwhile. One speed of five on
 one of the two measures; the rule is the same at every speed.
 
-| Duels only conquest can win, several things set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
+| Never fitted on, read by the fit of the duels | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off |
 |---|---|---|---|---|---|---|---|---|
-| Starts 1 era later, beside something else | 105 | 26 | 30.8 | 15.6 | 27.0 | 23.2 | +2.5 to +5.1 | yes |
-| Starts 2 eras later, beside something else | 105 | 32 | 26.2 | 18.9 | 24.6 | 21.7 | +1.9 to +4.0 | yes |
-| Starts 3 eras later, beside something else | 105 | 19 | 29.8 | 12.8 | 27.3 | 26.1 | +0.0 to +2.2 | yes |
-| Starts 4 eras later, beside something else | 105 | 24 | 22.2 | 14.8 | 26.3 | 25.2 | +0.3 to +1.9 | yes |
-| Starts 5 eras later, beside something else | 105 | 8 | 26.5 | 16.1 | 22.7 | 22.3 | -0.4 to +1.1 | yes |
-| Starts 6 eras later, beside something else | 165 | 20 | 24.2 | 15.8 | 17.7 | 17.5 | -0.4 to +0.7 | yes |
-| Turn limit 1 tenth short, beside something else | 105 | 25 | 30.4 | 16.4 | 22.2 | 18.6 | +2.5 to +4.8 | yes |
-| Turn limit 2 tenths short, beside something else | 105 | 21 | 23.4 | 20.0 | 14.7 | 11.7 | +2.0 to +4.0 | yes |
-| Turn limit 3 tenths short, beside something else | 165 | 31 | 17.2 | 11.1 | 9.8 | 8.8 | +0.6 to +1.4 | yes |
-| Turn limit 4 tenths short, beside something else | 105 | 1 | 0.0 | 0.0 | 3.7 | 3.4 | +0.1 to +0.6 | yes |
-| Turn limit 5 tenths short, beside something else | 105 | 0 | none | none | 3.2 | 2.9 | +0.1 to +0.5 | yes |
-| Turn limit 6 tenths short, beside something else | 105 | 0 | none | none | 1.8 | 1.8 | -0.0 to +0.1 | yes |
-| Map 1 size larger, beside something else | 615 | 92 | 26.6 | 14.7 | 18.7 | 17.4 | +0.9 to +1.7 | yes |
-| The Mercy Rule, beside something else | 615 | 66 | 29.3 | 17.4 | 25.2 | 23.5 | +1.3 to +2.1 | yes |
+| Duels, another road open | 107 | 1 | 26.8 | 26.8 | +0.0 to +0.0 | 27.8 | 28.5 | -1.8 to +0.2 |
+| Three majors, another road open | 108 | 0 | 20.5 | 20.5 | +0.0 to +0.0 | 28.9 | 28.2 | +0.0 to +1.6 |
+| Four majors, only conquest can win | 24 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 3.9 | -6.7 to -1.7 |
+| Six majors, only conquest can win | 36 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 1.9 | -3.4 to -0.8 |
+| Eight majors, only conquest can win | 12 | 0 | 0.0 | 0.0 |  | 0.0 | 4.8 | -7.9 to -2.0 |
+| Recorded duels of Civilization VI | 46 | 27 | 4.0 | 2.0 | +0.8 to +3.7 | 40.9 | 41.7 | -2.1 to +0.6 |
 
 Not carried past the games it was made on. With another road open a duel
 reads no closer by it (the soonest clock 27.8 to 28.5): nobody conquers
