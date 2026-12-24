@@ -128,6 +128,7 @@ import ai_mods
 import culture_race
 import carried_over
 import elo_page
+import fill_cache
 import game_progress
 import getting_stronger
 import home_rankings as ranks
@@ -2296,29 +2297,11 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
     want_cards = CARDS_AND_TECHS in text
-    raw_data = None
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "civs_page.json"
-        if cache_path.is_file():
-            try:
-                loaded = json.loads(cache_path.read_text(encoding="utf-8"))
-                if not want_cards or (isinstance(loaded, dict) and loaded.get("policy_tech") is not None):
-                    raw_data = loaded
-            except (OSError, ValueError):
-                pass
-        if raw_data is None:
-            raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(raw_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
+    raw_data = fill_cache.kept(
+        fill_cache.place("civs_page"), lambda: record(pathlib.Path(argv[1]), cards_and_techs=want_cards),
+        # A page without the charts of cards and techs may have built it first.
+        usable=lambda held: isinstance(held, dict) and (not want_cards or held.get("policy_tech") is not None))
     kept, modded = set_apart(for_page(raw_data, text), text)
     data, rest = split(packed(kept, text), text)
     filled = fill(text, data)
