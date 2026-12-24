@@ -77,7 +77,7 @@
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
-//!               [--rival-apostle-attacks HEALTHY:HURT]
+//!               [--rival-apostle-attacks HEALTHY:HURT] [--rival-luxury-sales PCT]
 //!               [--rival-war-pace PCT] [--rival-peace-rate PERMILLE] [--rival-walls PCT]
 //!               [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
@@ -1697,6 +1697,16 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// ⭐ The kinds of luxury the empire has, how many of them a running deal
+    /// brings in, and its cities' Amenities over what they need, summed. The
+    /// live reads are `luxury_counts` and the cities' `amenities` less
+    /// `amenities_needed`. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    luxuries: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    luxuries_bought: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    amenity_balance: Option<i64>,
 }
 
 impl TraceSample {
@@ -1790,6 +1800,9 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            luxuries: Some(g.empire_luxuries(pid)),
+            luxuries_bought: Some(g.bought_luxuries(pid)),
+            amenity_balance: Some(g.amenity_balance(pid)),
         }
     }
 }
@@ -2828,6 +2841,11 @@ struct Header {
     /// before a space project, or 0 for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_space_floor: u32,
+    /// ⭐ `--rival-luxury-sales` (2026-12-24): how often a rival chair sold
+    /// the measured seat a luxury it asked for, in percent. `None` is the open
+    /// market every earlier file played, and 0 is no sale at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_luxury_sales: Option<u32>,
     /// ⭐ `--rival-war-pace` (2026-11-04): the odds multiplier, in percent, on
     /// the rival chairs' live-fitted declaration hazard, or 0 for no knob,
     /// which every earlier file played. See [`rival_war_pace`].
@@ -3319,6 +3337,9 @@ struct Profile {
     /// ⭐ `--rival-space-floor`: the techs a rival chair needs before a space
     /// project (`GameOptions::ai_space_tech_floor`).
     rival_space_floor: Option<u32>,
+    /// ⭐ `--rival-luxury-sales`: how often a rival chair sells the measured
+    /// seat a luxury (`GameOptions::ai_luxury_sale_pct`).
+    rival_luxury_sales: Option<u32>,
     /// ⭐ `--rival-war-pace`: the rival chairs' declaration odds on the
     /// measured seats, in percent of the live-fitted hazard
     /// ([`rival_war_pace`]). `None` is no knob.
@@ -3740,6 +3761,7 @@ fn play_game_with_target(
             }
         }),
         ai_space_tech_floor: profile.rival_space_floor,
+        ai_luxury_sale_pct: profile.rival_luxury_sales,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
         ai_contests_diplomacy: profile.rival_contests_diplomacy,
@@ -7224,6 +7246,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_late_science != found.rival_late_science
                                 || first.rival_live_yields != found.rival_live_yields
                                 || first.rival_space_floor != found.rival_space_floor
+                                || first.rival_luxury_sales != found.rival_luxury_sales
                                 || first.rival_war_pace != found.rival_war_pace
                                 || first.rival_peace_rate != found.rival_peace_rate
                                 || first.rival_walls != found.rival_walls
@@ -8310,6 +8333,11 @@ fn calibration_read(header: &Header) -> String {
         line.push_str(&format!(
             ", space projects from {} techs",
             header.rival_space_floor
+        ));
+    }
+    if let Some(share) = header.rival_luxury_sales {
+        line.push_str(&format!(
+            ", a luxury sold to a short seat {share}% of the time"
         ));
     }
     if !header.seat_civ.is_empty() {
@@ -9465,16 +9493,21 @@ fn main() {
     let rival_space_floor = present(&args, "--rival-space-floor")
         .then(|| number(&args, "--rival-space-floor", 0).clamp(0, 200) as u32)
         .filter(|floor| *floor > 0);
+    // ⭐ `--rival-luxury-sales PCT`: the measured seat gets luxuries as the
+    // live one does (`GameOptions::ai_luxury_sale_pct`).
+    let rival_luxury_sales = present(&args, "--rival-luxury-sales")
+        .then(|| number(&args, "--rival-luxury-sales", 100).clamp(0, 100) as u32);
     if (rival_victory_pace.is_some()
         || rival_late_science.is_some()
         || rival_space_floor.is_some()
+        || rival_luxury_sales.is_some()
         || rival_live_yields)
         && (!(faithful || oldguard) || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
     {
         eprintln!(
-            "--rival-victory-pace, --rival-late-science, --rival-space-floor and \
-             --rival-live-yields act on the handicapped rival chairs, \
-             so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+            "--rival-victory-pace, --rival-late-science, --rival-space-floor, \
+             --rival-luxury-sales and --rival-live-yields act on the handicapped \
+             rival chairs, so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
         );
         std::process::exit(2);
     }
@@ -10101,6 +10134,7 @@ fn main() {
         rival_late_science: rival_late_science.unwrap_or(0),
         rival_live_yields,
         rival_space_floor: rival_space_floor.unwrap_or(0),
+        rival_luxury_sales,
         rival_war_pace: rival_war_pace.unwrap_or(0),
         rival_peace_rate: rival_peace_rate.unwrap_or(0),
         rival_walls: rival_walls.unwrap_or(0),
@@ -10194,6 +10228,7 @@ fn main() {
         rival_late_science,
         rival_live_yields,
         rival_space_floor,
+        rival_luxury_sales,
         rival_war_pace,
         rival_peace_rate,
         rival_walls,
@@ -10543,6 +10578,7 @@ mod tests {
             rival_late_science: 0,
             rival_live_yields: false,
             rival_space_floor: 0,
+            rival_luxury_sales: None,
             rival_war_pace: 0,
             rival_peace_rate: 0,
             rival_walls: 0,
@@ -12991,6 +13027,9 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            luxuries: Some(4),
+            luxuries_bought: Some(1),
+            amenity_balance: Some(-2),
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
@@ -13093,6 +13132,9 @@ mod tests {
         assert!(rivals_line(&late).contains("the live AI's yields a citizen"));
         late.rival_space_floor = 58;
         assert!(rivals_line(&late).contains("space projects from 58 techs"));
+        assert!(!rivals_line(&late).contains("luxury"));
+        late.rival_luxury_sales = Some(0);
+        assert!(rivals_line(&late).contains("a luxury sold to a short seat 0% of the time"));
     }
 
     /// The faithful header names its one kind in the banner and the report.

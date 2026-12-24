@@ -3213,3 +3213,19 @@ The engine before this change measures **15,907 decisions /
 `0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
+
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
+
+The engine before this change measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

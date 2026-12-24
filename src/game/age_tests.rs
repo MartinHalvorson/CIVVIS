@@ -1228,7 +1228,7 @@ fn envoys_and_levies_pay_city_state_moments() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_free_city && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[0].met.insert(minor);
