@@ -6603,6 +6603,27 @@ and each war that followed was one we or a rival declared for its own reasons.
   record, too few to say whom the host hits.
 - A melee winner does not move onto a tile a unit at peace still holds.
 
+## What conquest costs in Grievances (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Holding a city taken in war | `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3 or `GRIEVANCES_POSSESS_NON_CAPITAL_PER_TURN` 1, one term of the change each turn. Live: a balance of 6 a turn's fading moved by -3 with an original Capital held, and by nothing at 3 | taken off the fading and then added again, so a held Capital could make Grievances grow from the Industrial era on |
+| A city that came over by Loyalty or a trade | not occupied: in `civvis-t12-20261222T085007Z` one gained on turn 110 left the fading at the plain 7 | slowed the fading like a captured one |
+| A captured city that is lost again | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city" | doubled when kept, never refunded |
+| A civilization's last city | the city's own charge, times `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200 when it is kept (`RazeCity_Expansion2.lua:74`), with every major. A leader at war with the fallen one holds 40% less (`WARMONGER_REDUCTION_IF_AT_WAR`), one that had denounced it 20% less. Live: 141, 141 and 84, the last from a leader at war with the victim | 150 with everybody, whatever the city, the casus belli and the observer |
+| Razing a city-state | 140 with every major that had met it, 8 of 8 | 100 |
+| Bringing a civilization back | `FAVOR_FOR_LIBERATE_PLAYER_CITY` 100 and `FAVOR_FOR_REVIVE_PLAYER` 200 (`RazeCity_Expansion2.lua:42`) | 200 in all |
+| Geneva | `PLAYER_IS_AT_PEACE_WITH_ALL_MAJORS` | a war with a city-state ended it too |
+
+`City::won_in_war` remembers how the owner came by a city; a treaty does not
+clear it. A captured city that leaves its captor any way but razing leaves its
+charge on the war's record, and the peace gives it back to the captor alone, not
+to the friends and allies it was shared with: the rows do not say.
+
+Not modelled: Alexander's and Gorgo's Grievances fade twice as fast
+(`TRAIT_SHORT_LIFE_GRIEVANCE_DECAY`, `TRAIT_WITH_SHIELD_GRIEVANCE_DECAY`). The two
+rows hang on agendas, which only a computer player has.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

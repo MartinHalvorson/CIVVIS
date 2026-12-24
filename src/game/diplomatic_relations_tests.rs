@@ -408,6 +408,54 @@ fn city_capture_is_population_scaled_then_charged_again_when_ceded() {
     assert_eq!(game.cities[&target].occupation_grievance, None);
 }
 
+/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "refunded or doubled at the
+/// end of the war depending on whether or not you keep the city".
+#[test]
+fn a_captured_city_lost_again_is_refunded_at_the_peace() {
+    let mut game = game_with_contacts(2, 911_023);
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|position| game.city_at(*position).is_none())
+        .expect("the compact test map has room for one more city");
+    let target = game.found_city_for(1, site, Some("Border Town".to_string()));
+    game.do_declare_war(0, 1).unwrap();
+    let declaration = game.players[1].grievances[&0];
+    game.capture_city(target, 0);
+    game.do_keep_city(0, target).unwrap();
+    let charge = game.cities[&target].occupation_grievance.unwrap();
+    assert!(charge > 0.0);
+    assert!(game.cities[&target].won_in_war);
+
+    game.capture_city(target, 1);
+    game.do_keep_city(1, target).unwrap();
+    assert!(
+        (game.players[1].grievances[&0] - declaration - charge).abs() < 1e-9,
+        "nothing comes back while the war lasts"
+    );
+    game.turn += game.standard_duration(WAR_MIN_TURNS);
+    game.do_make_peace(0, 1).unwrap();
+    assert!((game.players[1].grievances[&0] - declaration).abs() < 1e-9);
+    assert!(game.wars[&pair(0, 1)].capture_refunds.is_empty());
+}
+
+/// `RazeCity_Expansion2.lua:42`: 100 for the city and 200 for its owner.
+#[test]
+fn bringing_a_civilization_back_pays_three_hundred_favor() {
+    let mut game = game_with_contacts(3, 911_025);
+    let last = game.player_city_ids(1)[0];
+    game.capture_city(last, 2);
+    game.do_keep_city(2, last).unwrap();
+    assert!(!game.players[1].alive);
+    game.capture_city(last, 0);
+    game.players[0].diplomatic_favor = 0.0;
+    game.do_liberate_city(0, last).unwrap();
+    assert!(game.players[1].alive);
+    assert_eq!(game.players[0].diplomatic_favor, 300.0);
+}
+
 #[test]
 fn returning_an_occupied_city_relieves_its_former_owner_only() {
     let mut game = game_with_contacts(3, 9_110_231);

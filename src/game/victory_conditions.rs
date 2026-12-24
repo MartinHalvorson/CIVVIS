@@ -1960,7 +1960,7 @@ fn a_captured_city_starts_at_half_loyalty_and_does_not_grow_while_occupied() {
 }
 
 #[test]
-fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
+fn a_held_capital_slows_the_fade_of_grievances_and_drains_favor() {
     let mut g = game_with_capitals(2, 424, 300);
     let refuge = g
         .map
@@ -1981,9 +1981,14 @@ fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
     g.players[0].diplomatic_favor = 10.0;
 
     g.process_diplomacy(0);
-
-    assert_eq!(g.players[1].grievances.get(&0), Some(&53.0));
-    // The held Capital costs 5 and 53 Grievances cost nothing, as the live
+    assert_eq!(g.players[1].grievances.get(&0), Some(&50.0));
+    g.process_diplomacy(1);
+    assert_eq!(
+        g.players[1].grievances.get(&0),
+        Some(&43.0),
+        "10 fade and the Capital adds 3, once"
+    );
+    // The held Capital costs 5 and 50 Grievances cost nothing, as the live
     // host charged at 75 (`civvis-t12-20261222T152134Z`, t150).
     assert_eq!(g.players[0].diplomatic_favor, 5.0);
 
@@ -2041,7 +2046,9 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
         Some(&90.0),
         "no city held"
     );
-    held.cities.get_mut(&capital).unwrap().owner = 1;
+    let taken = held.cities.get_mut(&capital).unwrap();
+    taken.owner = 1;
+    taken.won_in_war = true;
     held.players[0].grievances.insert(1, 100.0);
     held.process_diplomacy(0);
     assert_eq!(
@@ -2049,6 +2056,14 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
         Some(&93.0),
         "Capital held"
     );
+    // Base fading is 2 in the Future era, less than the Capital's 3.
+    held.world_era = 8;
+    held.process_diplomacy(0);
+    assert_eq!(held.players[0].grievances.get(&1), Some(&94.0));
+    // A city that came over by Loyalty is not occupied.
+    held.cities.get_mut(&capital).unwrap().won_in_war = false;
+    held.process_diplomacy(0);
+    assert_eq!(held.players[0].grievances.get(&1), Some(&92.0));
 }
 
 #[test]
@@ -2060,7 +2075,9 @@ fn grievance_decay_pauses_at_war_and_uses_capital_occupation_modifier() {
         .find(|city| city.original_owner == 0 && city.is_capital)
         .unwrap()
         .id;
-    g.cities.get_mut(&capital).unwrap().owner = 1;
+    let taken = g.cities.get_mut(&capital).unwrap();
+    taken.owner = 1;
+    taken.won_in_war = true;
     g.players[0].grievances.insert(1, 100.0);
     g.world_era = 0;
     g.process_diplomacy(0);
@@ -2073,13 +2090,40 @@ fn grievance_decay_pauses_at_war_and_uses_capital_occupation_modifier() {
 }
 
 #[test]
-fn final_civilization_capture_creates_world_grievances() {
-    let mut g = game_with_capitals(3, 4_242, 300);
+fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
+    let mut g = game_with_capitals(5, 4_242, 300);
     let city = g.player_city_ids(1)[0];
+    // Player 3 fights the fallen leader too, and player 4 has denounced it.
+    g.at_war.insert(pair(1, 3));
+    g.players[4].denounced_until.insert(1, g.turn + 20);
+    let worth = |g: &Game, observer: usize| {
+        g.players[observer]
+            .grievances
+            .get(&0)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    let mut razed = g.clone();
+
     g.capture_city(city, 0);
+    let charge = g.city_capture_base_grievances(city);
+    assert!(charge > 0.0 && charge <= 50.0);
     g.do_keep_city(0, city).unwrap();
     assert!(!g.players[1].alive);
-    assert_eq!(g.players[2].grievances.get(&0), Some(&150.0));
+    for (observer, share) in [(2, 1.0), (3, 0.6), (4, 0.8)] {
+        assert!(
+            (worth(&g, observer) - 2.0 * charge * share).abs() < 1e-9,
+            "observer {observer}"
+        );
+    }
+
+    // Razing costs three times the city's worth and is not doubled.
+    razed.cities.get_mut(&city).unwrap().is_capital = false;
+    razed.capture_city(city, 0);
+    let charge = razed.city_capture_base_grievances(city);
+    razed.do_raze_city(0, city).unwrap();
+    assert!(!razed.players[1].alive);
+    assert!((worth(&razed, 2) - 3.0 * charge).abs() < 1e-9);
 }
 
 #[test]
