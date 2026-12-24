@@ -3715,7 +3715,14 @@ fn play_game_with_target(
         ai_yield_rung,
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
-        ai_yield_curve: profile.rival_live_yields.then(Default::default),
+        ai_yield_curve: profile.rival_live_yields.then(|| {
+            // Every rival mod so far is a form of RHAI v5.
+            if profile.rival_mod.is_some() {
+                civvis::game::RivalYieldCurve::of_rhai()
+            } else {
+                Default::default()
+            }
+        }),
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
