@@ -872,4 +872,14 @@ crews = direct({{now = RAM}, {now = CATAPULT}, {can = ready}}, campaign())
 assert(not crews[1] and not crews[2] and crews[3] == CATAPULT, "the second gun")
 crews = direct({{now = RAM}, {now = CATAPULT}, {can = ready}}, campaign({guns = {CATAPULT}}))
 assert(crews[3] == LIBRARY, "all there or under way")
+-- In peace a soldier in training waits for a school, but not a siege unit it still needs.
+local function peace(more) more = campaign(more); more.war = nil; return more end
+gets({now = "UNIT_WARRIOR", can = {LIBRARY}}, peace(), LIBRARY)
+gets({now = CATAPULT, can = ready}, peace(), nil)
+gets({now = CATAPULT, can = ready}, peace({guns = {RAM, CATAPULT}}), nil)
+gets({now = CATAPULT, can = ready}, peace({guns = {RAM, CATAPULT, BOMBARD}}), LIBRARY)
+gets({now = CATAPULT, can = ready}, peace({lane = "moonshot", job = "INDUSTRY"}), LIBRARY)
+-- A World Congress competition can win the game, other projects wait.
+gets({now = "PROJECT_SEND_AID", can = {RAM, CATAPULT}}, campaign(), nil)
+gets({now = "PROJECT_CARBON_RECAPTURE", can = {RAM, CATAPULT}}, campaign(), RAM)
 print("ok: city orders")

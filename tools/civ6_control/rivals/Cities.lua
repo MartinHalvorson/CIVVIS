@@ -377,6 +377,14 @@ local function soldiers(player)
     return count
 end
 
+-- The World Congress competitions a city can work for (`compete`).
+local contests = {"PROJECT_SEND_AID", "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"}
+local function competing(hash)
+    local row = hash and GameInfo.Projects[hash]
+    for _, name in ipairs(contests) do if row and row.ProjectType == name then return true end end
+    return false
+end
+
 -- What opens a wall: a ram or a siege tower, beside which every melee unit gets its
 -- full strength against the city, and guns. The best that a rival can have comes first.
 local siegeTrain
@@ -408,8 +416,8 @@ end
 -- one of the nine with guns alone. So a rival that means to conquer gets a ram, then two
 -- guns, once it has four soldiers to go with them. A soldier in training waits for them
 -- if every city has one.
-local function bringSiege(player, taken, atWar, lane)
-    local have, army = {ram = 0, gun = 0}, 0
+local function bringSiege(player, taken, atWar)
+    local have, wanted, army = {ram = 0, gun = 0}, {ram = 1, gun = 2}, 0
     local function counted(row)
         local kind = row and siegeKind(row)
         if kind then have[kind] = have[kind] + 1 end
@@ -424,8 +432,12 @@ local function bringSiege(player, taken, atWar, lane)
     for _, city in cities:Members() do
         local now = city:GetBuildQueue():GetCurrentProductionTypeHash()
         local unit = now and GameInfo.Units[now] or nil
-        if not counted(unit) and not taken[city:GetID()] and (not now or now == 0
-                or canWait(now, atWar, lane) or army >= cities:GetCount() and unit and (unit.Combat or 0) > 0) then
+        local kind = counted(unit)
+        if kind then
+            -- In peace a soldier waits for a school (`canWait`). One of these does not.
+            if have[kind] <= wanted[kind] then taken[city:GetID()] = true end
+        elseif not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar) and not competing(now)
+                or army >= cities:GetCount() and unit and (unit.Combat or 0) > 0) then
             free[#free+1] = city
         end
     end
@@ -448,8 +460,8 @@ local function bringSiege(player, taken, atWar, lane)
         end
     end
     -- After Civil Engineering nobody can train a ram.
-    if have.ram == 0 and order("ram") then return end
-    if have.gun < 2 then order("gun") end
+    if have.ram < wanted.ram and order("ram") then return end
+    if have.gun < wanted.gun then order("gun") end
 end
 
 -- A Spaceport the rival already built can be on low ground. On one map
@@ -611,7 +623,6 @@ end
 -- A leader short of a few can win the game with one that nobody else enters. From
 -- eight points before that, work that can wait gives way to the project that scores,
 -- in up to half of the cities.
-local contests = {"PROJECT_SEND_AID", "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"}
 -- How many points the strongest rival it has met is short of a diplomatic win, and
 -- whether that rival is ahead of this one.
 local function votesLeft(player, diplo)
@@ -757,7 +768,7 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
-    if lane == "siege" and not guard then bringSiege(player, taken, atWar, lane) end
+    if lane == "siege" and not guard then bringSiege(player, taken, atWar) end
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
     if settled and not guard and job ~= "LASER" then
