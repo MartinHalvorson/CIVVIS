@@ -548,6 +548,7 @@ impl Game {
         cul += founder_yields.culture;
         gold += founder_yields.gold;
         faith += founder_yields.faith;
+        faith += self.leader_peaceful_founder_faith(pid);
         // Policy income paid to the player, not to a city — see
         // `player_policy_yields`.
         let policy_yields = self.player_policy_yields(pid);

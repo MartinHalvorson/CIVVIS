@@ -52,7 +52,7 @@ fn opt_in_only_and_wired_before_planning() {
     assert_eq!(off.victory_target(), None);
     let mut ai = adaptive();
     ai.plan_observed_turn(&mut g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
 }
 
 #[test]
@@ -149,16 +149,17 @@ fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
 }
 
 #[test]
-fn religion_opens_where_diplomacy_is_closed() {
+fn the_opening_follows_the_table_and_the_difficulty() {
     for players in [2, 3, 4, 5, 6, 8] {
         for (rung, level) in [("prince", true), ("king", false), ("deity", false)] {
             let mut g = opening(players);
             g.difficulty = rung.to_string();
-            assert_eq!(
-                choice(&g),
-                Some(VictoryTarget::Diplomacy),
-                "{players} at {rung}"
-            );
+            let all_open = match (level, players) {
+                (true, 5..) => VictoryTarget::Culture,
+                (true, _) | (false, ..=3) => VictoryTarget::Religion,
+                (false, _) => VictoryTarget::Diplomacy,
+            };
+            assert_eq!(choice(&g), Some(all_open), "{players} at {rung}");
             g.victory_conditions.diplomatic = false;
             let first = match (level, players) {
                 (true, 5..) => VictoryTarget::Culture,
@@ -252,6 +253,22 @@ fn a_contested_race_is_left_inside_its_window() {
 }
 
 #[test]
+fn a_contested_duel_is_left_for_culture_at_any_difficulty() {
+    for rung in ["prince", "deity"] {
+        let mut g = opening(2);
+        g.difficulty = rung.to_string();
+        let mut ai = adaptive();
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+        founds(&mut g, 0, "ours");
+        founds(&mut g, 1, "theirs");
+        g.turn = 60;
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture), "{rung}");
+    }
+}
+
+#[test]
 fn an_assigned_crusade_is_never_left() {
     let mut g = opening(4);
     founds(&mut g, 0, "ours");
@@ -286,7 +303,7 @@ fn the_opening_window_and_minimum_clock_scale_with_speed() {
         g.game_speed = speed;
         g.turn = last;
         g.max_turns = minimum;
-        assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+        assert_eq!(choice(&g), Some(VictoryTarget::Culture));
         g.max_turns -= 1;
         assert_eq!(choice(&g), None);
         g.max_turns += 1;
@@ -422,7 +439,21 @@ fn teams_and_advanced_starts_keep_their_own_openings() {
     g.players[2].team = Some(5);
     assert_eq!(choice(&g), None);
     g.players[2].team = None;
-    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
     g.world_era = 2;
     assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn diplomacy_opens_behind_culture_on_level_terms_and_first_above_them() {
+    for players in [2, 4, 6] {
+        let mut g = opening(players);
+        lobby(&mut g, "science,culture,diplomatic,domination,score");
+        assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+        g.difficulty = "deity".to_string();
+        assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+        g.difficulty = "prince".to_string();
+        lobby(&mut g, "science,diplomatic,domination,score");
+        assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+    }
 }

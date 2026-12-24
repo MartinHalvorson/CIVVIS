@@ -124,6 +124,7 @@ impl Game {
             if self.dedication_active(owner, "exodus_of_the_evangelists") {
                 charges += 2;
             }
+            charges += self.leader_spread_charges(owner, kind);
         }
         let religion = if spec.class == "religious" {
             // Stock rule: purchased religious units belong to the majority
@@ -287,7 +288,8 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        if record_lifetime {
+        if record_lifetime && !self.visibility_suppressed && self.planning_role == PlanningRole::Off
+        {
             if let Some(unit) = self
                 .units
                 .get(&uid)

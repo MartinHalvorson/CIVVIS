@@ -284,6 +284,26 @@ totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
 
+### What costs a member of an Aid Request (2026-12-24)
+
+`EmergencyScoreSources` takes score away in three rows. Two are modelled
+(`CompetitionScoreSource::WarWithTargetPerTurn`): a member at war with the
+target loses 30 a turn in a Send Aid request and 200 a turn in a Send Military
+Aid request, and may go below zero.
+
+It was checked against the host's own scores in 13 live Deity games started
+2026-12-21 to 12-24. In `civvis-20261224T005956Z` our seat's score was level
+until turn 88, fell by 30 on turn 89, the first turn the target was at war with
+us, and kept falling by 30. In `civvis-20261223T052403Z` one rival went from
+-200 on turn 157 to -1,000 on turn 162 of a Military Aid request, 200 at a time.
+
+The third row, `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
+`FromBadCO2Footprint`), is not modelled. Live members lost 0 to 14 a turn to it,
+against 200 for one Send Aid project. In that second game our own seat lost 1 or
+2 on some of the turns it made about a fifth of the world's CO2, and nothing
+when it made less. That is too little to give the rule, and the logs do not
+carry the rivals' emissions.
+
 ### World Games Tourism
 
 Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
@@ -697,6 +717,18 @@ Zhang Heng's three modifiers set `GrantTechIfBoosted`. Each previously
 boosted target completes outright, including current research. Firaxis
 chooses the actual draws in live games. The simulator models eligibility
 and counts using its own random stream.
+
+### The Great Library hears of a rival's Scientist
+
+The Wonder has two rows. `GREAT_LIBRARY_ANCIENT_CLASSICAL_TECH_BOOSTS` boosts
+the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
+(`Expansion1_Buildings_Major.xml:80`; `EFFECT_GRANT_BOOST_WITH_GREAT_PERSON`,
+class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
+Eureka each time another player recruits a Great Scientist, and was missing
+until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
+Wonder, so whoever takes the city takes the news with it. The row names no era;
+the simulator draws from every technology still to be learned and boosted. On a
+live board the host pays it.
 
 ### Two Information Era merchants grant Tourism
 
@@ -1204,6 +1236,29 @@ by 0.61, which leans that way and does not settle it.
 `observed_city_strength` holds banners, from the host or from a player's own
 view of the board.
 
+## Rules that hang off a unit's class tags (2026-12-24)
+
+`TypeTags` gives each unit its classes and each ability the classes it is for.
+Six rules read a neighbouring field instead, most often the promotion class, and
+missed where the two part.
+
+| Rule | Shipped rows | What was wrong |
+|---|---|---|
+| Faster from open ground | `ABILITY_HEAVY_CHARIOT`, 1 for `CLASS_HEAVY_CHARIOT` | The Tank and Modern Armor carry the class too |
+| Stronger at home | `ABILITY_FRIENDLY_TERRITORY_RELIGIOUS`, 35 for `CLASS_INQUISITOR` | Missing |
+| Taught in a training building | `ABILITY_*_TRAINED_UNIT_XP` | The Armory and the Military Academy taught recon and the Giant Death Robot, and the Barracks ranged cavalry. The Ranger (`CLASS_RANGED`), the Keshig (the Ordu's list) and the Basilikoi Paides' Hetairoi and siege units were left out |
+| Sets up before it fires | `ABILITY_NO_MOVE_AND_SHOOT` for `CLASS_SIEGE_SETUP` and `CLASS_FIELD_SETUP` | The Domrey is `CLASS_SIEGE` alone and may move and fire; the Hwacha is `CLASS_FIELD_SETUP` and may not. They were the other way round |
+| Detects a raider at sight | `ABILITY_SEE_HIDDEN` for `CLASS_REVEAL_STEALTH` | The Scout carries it, with the Destroyer and the raiders |
+| The Venetian Arsenal's copy | `VENETIAN_ARSENAL_EXTRANAVALMELEE`, `_EXTRANAVALRANGED`, `_EXTRANAVALCARRIER` | Raiders were copied too, and have no row |
+
+The first is confirmed by the host. In 18 logged games a Tank or Modern Armor that
+began its turn on open ground never had fewer than 5 Movement (442 readings), and
+on Hills it often had 4 (141 of 323). The Heavy Chariot shows the same step, 3
+against 2, and the Knight and the Cuirassier none. The others follow the rows.
+
+"Home" for the Inquisitor is its owner's land. Whether the host counts an ally's
+is not known.
+
 ## What a unit brings against a city (2026-12-23)
 
 `PreviewCombat` has 158 previews of our units attacking a rival's city in the
@@ -1520,7 +1575,7 @@ Fifty-four rows, in five groups that need five different decisions.
 Of the 36 reachable uniques, the ones whose whole ability is already a live
 effect key are the place to start — the Samurai's `NO_REDUCTION_DAMAGE` is
 `no_wounded_penalty`, de Zeven Provincien's +7 against districts is
-`ranged_vs_district`, the Domrey's move-and-shoot is `attack_after_move`. The
+`ranged_vs_district`, the Domrey's move-and-shoot is `attack_after_move` (it has it since 2026-12-24). The
 ones to leave alone are the abilities with no key at all: a home-continent
 bonus (Redcoat, Garde Impériale, Rough Rider), remaining-movement scaling
 (Carolean), and cheaper corps and armies (Impi).
@@ -2708,6 +2763,12 @@ t102 for the same reason. Four things follow, all shipped:
   incoming route paid nothing, the sender's origin nothing extra). The engine
   used to pay the origin +4 in `route_yields`; it now pays the destination +4
   per incoming international route.
+- **Two treaties put the ban first.** `ResolutionEffects` gives the Global
+  Energy Treaty `WC_RES_BUILDING_PRODUCTION_BAN` as `WhichEffect` 1 and the
+  production bonus as 2, and the Deforestation Treaty `WC_RES_DEFORESTATION_BAN`
+  as 1 and its Gold as 2. The engine had both the other way round until
+  2026-12-24, so a live ban on Coal Power Plants read as half price. Every
+  other resolution's effect 1 is the outcome the engine calls A.
 - **Rival routes into our cities are on the board.** `game.routes` carried only
   our own, so every destination-side rule (Zhang Qian, alliances, this one)
   paid nothing on a mirrored seat. `incoming_routes.origins[]` now names each
@@ -3217,7 +3278,11 @@ reporting remains open.**
    stale movement points, and cannot mutate the reconstructed game. Between
    state exports the audit advances its own local-unit shadow and removes
    recorded casualties; a previous host move is not left as a fabricated
-   blocker for the next one. Its JSON report keeps `observed`, `comparable`,
+   blocker for the next one. A step the unit left again on the same turn is
+   asked as a crossing, since stacking is checked where a move ends. The roster
+   size comes from the run's `seat` event. A Trader's own steps are unverifiable,
+   since the host drives them, and our travelling Traders are off the board, as
+   they are when the live seat plans. Its JSON report keeps `observed`, `comparable`,
    `model_allowed`, `model_refused`, `unverifiable`, and the full mismatching
    edges separate. Missing tiles, a missing mapping, and a non-adjacent or
    malformed event are uncertainty, never agreement.
@@ -4823,23 +4888,25 @@ measured on a rule it would not meet.
 <!-- live-divergence:begin -->
 ## Measured divergence: the engine's next turn against the game's
 
-Generated by `tools/live_divergence.py`; do not edit by hand. For every turn `t` of a recorded live seat with a frame at `t` and `t+1`, the engine mirrors the frame at `t`, plays one passive turn and is scored against the export at `t+1`. Projection-only: the live record carries order counts, not orders with targets, so nothing is replayed. Full table, every run: [docs/fidelity/SCOREBOARD.md](fidelity/SCOREBOARD.md); thresholds: [docs/fidelity/waivers.json](fidelity/waivers.json); runs measured: 4.
+Generated by `tools/live_divergence.py`; do not edit by hand. For every turn `t` of a recorded live seat with a frame at `t` and `t+1`, the engine mirrors the frame at `t`, plays one passive turn and is scored against the export at `t+1`. Projection-only: the live record carries order counts, not orders with targets, so nothing is replayed. Full table, every run: [docs/fidelity/SCOREBOARD.md](fidelity/SCOREBOARD.md); thresholds: [docs/fidelity/waivers.json](fidelity/waivers.json); runs measured: 7.
 
 | Subsystem | Newest run | Pairs | Coverage | MAE | Median | Threshold |
 |---|---|---:|---:|---:|---:|---:|
-| city_science | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.428 | 0.002 | 0.995 |
-| city_culture | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.116 | 0.002 | 0.974 |
-| city_gold | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.089 | 0.002 | 1.139 |
-| city_faith | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.019 | 0.000 | 0.117 |
-| city_food | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.138 | 0.000 | 0.379 |
-| city_production | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.250 | 0.002 | 1.495 |
-| empire_gold_delta | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 148 | 100% | 18.059 | 16.160 | 133.990 |
-| empire_faith_delta | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 148 | 100% | 2.050 | 1.000 | 43.135 |
-| empire_favor_delta | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 148 | 100% | 0.081 | 0.000 | 2.357 |
-| city_loyalty | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.129 | 0.000 | 1.345 |
-| city_religion | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 567 | 78% | 0.034 | 0.000 | 0.034 |
+| city_science | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.199 | 0.000 | 0.995 |
+| city_culture | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.207 | 0.002 | 0.974 |
+| city_gold | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.917 | 0.000 | 1.139 |
+| city_faith | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.233 | 0.000 | 0.117 |
+| city_food | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.281 | 0.000 | 0.379 |
+| city_production | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.550 | 0.000 | 1.495 |
+| empire_gold_delta | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 32.150 | 12.069 | 133.990 |
+| empire_faith_delta | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 0.246 | 0.000 | 43.135 |
+| empire_favor_delta | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 5.924 | 0.000 | 2.357 |
+| city_loyalty | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.070 | 0.000 | 1.345 |
+| city_religion | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 392 | 61% | 0.097 | 0.000 | 0.034 |
+| tourism | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 0.000 | 0.000 | 0.487 |
+| combat_damage | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 37 | 21% | 3.466 | 1.701 | 4.245 |
 
-No pair could be formed on any run for: `tourism`, `combat_damage`, `deal_outcome` — the export or the ledger does not carry them yet.
+No pair could be formed on any run for: `deal_outcome` — the export or the ledger does not carry them yet.
 <!-- live-divergence:end -->
 
 ## The turn an era began (2026-12-23)
@@ -4995,6 +5062,20 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia, and Australia's Production from being attacked or liberating a city is
 still missing.
 
+## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+
+Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
+there:
+
+- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
+  Wonder on a tile beside Ik-Kil is built with 50% more Production.
+- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
+  from a city that owns a tile of Paititi.
+
+The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
+Triangle to another part of the ocean and is not modelled.
+
 ## Kongo's and Poland's own traits (2026-12-23)
 
 `src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,
@@ -5017,6 +5098,39 @@ alone. So do the Artist and Musician points and Poland's claims around an Encamp
 and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
 not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
 converts its city.
+
+## Gaul's Mines and Ambiorix's fighters (2026-12-24)
+
+`GAUL_MINE_CULTURE_BOMB` (`Byzantium_Gaul_Civilizations.xml`; `ImprovementType`
+Mine, `CaptureOwnedTerritory` 0) is Gaul's only Culture Bomb. The engine claimed
+land around every Gallic specialty district and none around a Mine; it is now
+the other way round, with Poland's Fort, the Māori's Fishing Boats and
+Australia's Pasture in `Game::leader_claims_land_around`.
+
+`TRAIT_GRANT_CULTURE_UNIT_TRAINED` (`Byzantium_Gaul_Leaders.xml`; Culture, 20)
+pays Ambiorix a fifth of the cost of each unit he trains that is not a civilian,
+and was missing. The Basilikoi Paides has the same effect with Science, 25 and
+one city. Both now take their share of the cost at this game's speed, which is
+what the city paid; the Basilikoi Paides took it of the Standard cost except for
+Corps and Armies. No logged Macedon built one and the export carries no civic
+progress, so the choice of price is not confirmed by a host reading.
+
+## India's Missionaries, Trade Routes, peace and war (2026-12-23)
+
+`game/leader_india.rs`. Dharma had only its Amenity here, and Satyagraha nothing.
+
+| Row | What it does |
+| --- | --- |
+| `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
+| `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
+| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
+| `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India and for a unit lost to it |
+
+In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
+
+Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
+
+Not modelled: `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`, the follower beliefs of every religion in a city. The city's yields are cached by its majority religion alone.
 
 ## Four civilizations' land (2026-12-23)
 

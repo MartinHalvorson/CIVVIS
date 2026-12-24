@@ -398,7 +398,7 @@ impl Game {
         spec.domain.as_deref() != Some("air")
             && spec.has_ranged_attack()
             && !self.is_embarked(unit)
-            && (!spec.siege || !unit.moved || self.siege_may_attack_after_moving(unit))
+            && (!spec.sets_up() || !unit.moved || self.siege_may_attack_after_moving(unit))
             && !self.shooter_stacked_in_city(uid)
             && unit.moves_left > 0.0
             && unit.attacks_left > 0
@@ -1439,12 +1439,16 @@ impl Game {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
             Action::Swap { unit, other } => self.do_swap(pid, *unit, *other),
-            Action::Attack { unit, target } => self
-                .do_attack(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
-            Action::Ranged { unit, target } => self
-                .do_ranged(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::Attack { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_attack(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
+            Action::Ranged { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_ranged(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
             Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
@@ -1463,9 +1467,11 @@ impl Game {
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
-            Action::AirStrike { unit, target } => self
-                .do_air_strike(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::AirStrike { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_air_strike(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
             Action::AirPatrol { unit, to } => self.do_air_patrol(pid, *unit, *to),
@@ -1594,9 +1600,11 @@ impl Game {
                 self.do_evangelize_belief(pid, *unit, belief)
             }
             Action::ConvertBarbarians { unit } => self.do_convert_barbarians(pid, *unit),
-            Action::CityStrike { city, target } => self
-                .do_city_strike(pid, *city, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::CityStrike { city, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_city_strike(pid, *city, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::WmdStrike {
                 city,
                 target,
@@ -2302,6 +2310,8 @@ impl Game {
     /// their owner's nearest friendly city; Traders and support units are
     /// destroyed. Religious units are neither automatically captured nor
     /// destroyed (they use theological combat/Condemn Heretic instead).
+    /// Only units we are at war with are taken: a peaceful one may be crossed,
+    /// and a peaceful Trader's tile shared.
     pub(super) fn resolve_entered_units(&mut self, uid: u32, pos: Pos) {
         if self.unit_ids_at(pos).is_empty() {
             return;
@@ -2337,7 +2347,7 @@ impl Game {
             self.players[owner].is_barbarian && !self.players[owner].is_free_city;
         let mut affected_owners = BTreeSet::new();
         for oid in self.units_at(pos) {
-            if oid == uid || self.units[&oid].owner == owner {
+            if oid == uid || !self.is_at_war(owner, self.units[&oid].owner) {
                 continue;
             }
             let kind = self.units[&oid].kind;
@@ -2728,19 +2738,19 @@ impl Game {
         match tile.feature.as_deref() {
             Some("forest")
                 if self.tree_effect(pid, "chop_woods") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "forest") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "forest") =>
             {
                 operations.push("chop_woods".to_string())
             }
             Some("jungle")
                 if self.tree_effect(pid, "chop_rainforest") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "jungle") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "jungle") =>
             {
                 operations.push("chop_rainforest".to_string())
             }
             Some("marsh")
                 if self.tree_effect(pid, "clear_marsh") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "marsh") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "marsh") =>
             {
                 operations.push("clear_marsh".to_string())
             }
@@ -2935,7 +2945,7 @@ impl Game {
             }
         }
         if removed_feature.as_deref().is_some_and(|feature| {
-            self.congress_effect_active("deforestation_treaty", "A", feature)
+            self.congress_effect_active("deforestation_treaty", "B", feature)
         }) && matches!(operation, "chop_woods" | "chop_rainforest" | "clear_marsh")
         {
             self.players[pid].gold += payouts_total;
@@ -5572,7 +5582,7 @@ impl Game {
         {
             return Err("World Congress prohibits buildings in that district".into());
         }
-        if self.congress_effect_active("global_energy_treaty", "B", building) {
+        if self.congress_effect_active("global_energy_treaty", "A", building) {
             return Err("World Congress prohibits that power plant".into());
         }
         if self.cities[&cid]

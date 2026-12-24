@@ -231,29 +231,26 @@ impl BasicAi {
         let resource = g.map.get(pos).and_then(|tile| tile.resource);
         options
             .iter()
-            .max_by(|a, b| {
-                let score = |name: &Name| {
-                    let spec = &g.rules.improvements[name];
-                    let works_resource = resource
-                        .as_ref()
-                        .is_some_and(|resource| spec.resources.iter().any(|r| r == resource));
-                    let yields = spec.yields.production * 3.0
-                        + spec.yields.food * 2.0
-                        + spec.yields.science * 3.0
-                        + spec.yields.culture * 3.0
-                        + spec.yields.gold * 2.0
-                        + spec.yields.faith
-                        + spec.housing * 2.0;
-                    (works_resource, yields)
-                };
-                let (a_resource, a_yield) = score(a);
-                let (b_resource, b_yield) = score(b);
-                a_resource
-                    .cmp(&b_resource)
-                    .then(a_yield.partial_cmp(&b_yield).unwrap_or(Ordering::Equal))
+            .map(|&name| {
+                let spec = &g.rules.improvements[name];
+                let works_resource = resource
+                    .as_ref()
+                    .is_some_and(|resource| spec.resources.iter().any(|r| r == resource));
+                let yields = spec.yields.production * 3.0
+                    + spec.yields.food * 2.0
+                    + spec.yields.science * 3.0
+                    + spec.yields.culture * 3.0
+                    + spec.yields.gold * 2.0
+                    + spec.yields.faith
+                    + spec.housing * 2.0;
+                (works_resource, yields, name)
+            })
+            .max_by(|(ar, ay, a), (br, by, b)| {
+                ar.cmp(br)
+                    .then(ay.partial_cmp(by).unwrap_or(Ordering::Equal))
                     .then_with(|| b.cmp(a))
             })
-            .cloned()
+            .map(|(_, _, name)| name)
     }
 
     /// A nearby owned district can turn an Aztec charge into a genuine turn
@@ -365,7 +362,7 @@ impl BasicAi {
                     pid,
                     &Action::Improve {
                         unit: uid,
-                        improvement: Name::new(&improvement),
+                        improvement,
                     },
                 )
                 .is_ok();
@@ -400,6 +397,12 @@ impl BasicAi {
                     // work. A pillaged tile also earns nothing until it is
                     // repaired, so it is the one kind of work with a running
                     // cost.
+                    let urgent = Self::unopened_strategic_source(g, pos);
+                    let d = g.wdist(upos, pos);
+                    let candidate = (!urgent, d, pos);
+                    if best.is_some_and(|b| candidate >= b) {
+                        continue;
+                    }
                     let repairable = g.map.get(pos).is_some_and(|tile| {
                         tile.pillaged
                             && tile.improvement.is_some()
@@ -409,12 +412,7 @@ impl BasicAi {
                                 .is_some_and(|city| city.owner == pid)
                     });
                     if repairable || g.has_valid_builder_improvement(pid, pos) {
-                        let urgent = Self::unopened_strategic_source(g, pos);
-                        let d = g.wdist(upos, pos);
-                        let candidate = (!urgent, d, pos);
-                        if best.map(|b| candidate < b).unwrap_or(true) {
-                            best = Some(candidate);
-                        }
+                        best = Some(candidate);
                     }
                 }
             }

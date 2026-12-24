@@ -34,6 +34,7 @@ mod last_best_west;
 mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
+mod natural_wonder_gifts;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what

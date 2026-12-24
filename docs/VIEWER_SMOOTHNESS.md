@@ -3138,6 +3138,55 @@ machine's load halved half-way through them.
 
 `beta/globe_patches_test.py` holds which tiles are painted, on both kinds of page.
 
+## A still page was styled, painted and layered for every picture (2026-12-24)
+
+A paused Doctor Strange kept half of a slow computer's thread busy (quarter
+speed), a good part of it in one place: Chrome went over the page's whole list of
+layers (`PaintArtifactCompositor::Update`) at every picture, 2.9 ms a time. Three
+things nobody saw were behind it.
+
+- **A glow that never ends.** "Click to travel" calls with a ring, and the ring
+  was a `box-shadow` that spread. A shadow is not the compositor's to move, so
+  each picture was styled, painted and laid in layers again, on the debugger for
+  as long as nobody had clicked, and in Doctor Strange, where the button is
+  hidden, for good. The ring is now a pill under the button that grows and fades
+  (`transform`, `opacity`). The pulse on the notices a player has to answer and
+  the glow of Edge of Tomorrow's Jump back were the same, and fade now.
+  `beta/strange_rest_test.py` refuses an endless animation of anything else.
+- **The page under the split.** The worlds stand over all of the page's own
+  world, which was still there: its map, its chart, five panes of blurred glass
+  and their scrollers were 35 of the 105 layers. Shown, a split now puts what is
+  under it out of sight (`html.dbg-covered`); a layer pass went from 2.9 to 2.0 ms.
+- **The clocks of worlds nobody sees.** Each headless world's page asked for a
+  frame twice at every picture, 866 a second for seven of them. They now rest a
+  quarter of a second between two (`STRANGE_UNSEEN_TICK_MS`). A turn they are
+  handed does not wait on these clocks.
+
+The page's thread, milliseconds of processor time a second, before and after by
+turns (the climb's fault of the same day, #9172, mended on both sides):
+
+| | before | after |
+|---|---|---|
+| Doctor Strange paused, quarter speed | 435, 531, 513 | 170, 265, 361 |
+| the debugger, still, quarter speed | 99, 131, 144 | 64, 84, 78 |
+| Doctor Strange paused, full speed | 133, 133 | 74, 85 |
+| the debugger, still, full speed | 31, 33 | 18, 20 |
+| single player with notices, still, full speed | 20.6, 20.5 | 14.2, 14.9 |
+
+Whole layer passes in the paused Doctor Strange went from 52 a second to 5-7.
+
+While time runs the thread is full either way: five of six pairs of runs over the
+same ninety turns came out lower, by 2 to 16%, one a good deal higher, on a
+computer that was busy with other work. No gain is claimed there.
+
+To find the next one: `document.getAnimations()` in every frame lists what is
+running, and a trace with the `blink` and `cc` categories shows whether whole
+layer passes come at every picture of a page that stands still.
+
+**Measured and left:** locking the unseen worlds' frames altogether
+(`content-visibility: hidden`) took 5% more off the paused page, and has the
+browser skip work those pages may be waiting on.
+
 ## A turn in two pictures (2026-12-23)
 
 On a slow computer the globe turned only when a turn was drawn. A turn held the page
@@ -3578,6 +3627,33 @@ too little left to win for a save that could come too late.
 
 `beta/order_answer_test.py` holds the page's half to the engine's.
 
+## A silent sound device ran for the whole visit (2026-12-24)
+
+A page opened its sound device at the first sound and never closed it. An open
+device runs its thread some hundreds of times a second, sounding or not: 6 to 7 ms
+of processor time a second for one page on a fast computer, for as long as the
+tab was there. It is closed now eight seconds after the last sound
+(`SOUND_REST_MS`). The press of a button opens it again, so it is open by the
+time the click ticks; a sound that comes by itself waits for it, 20 ms here.
+The first sound of a visit used to be lost to the opening, and is heard.
+
+Doctor Strange had eleven such devices. Each world rang "your turn" at every
+turn it was shown, the seven that are not on the screen too: some 450 chimes in
+85 turns, and none of those turns is anybody's to take. The rule for turns an
+agent plays was already that they make no sound (`openTurnIfNew`,
+`autoplaying`), and the worlds keep it now.
+
+By turns with the page as it was, the same turns of the same game:
+
+| Doctor Strange, time running | before | an unchanged twin | after |
+|---|---|---|---|
+| turns in 6 s, full speed | 60, 64, 62 | | 67, 69, 67 |
+| turns a second, quarter speed, mean of 6 | 11.4 | 11.3 | 12.4 |
+| Chrome's sound process, ms a second | 31-33 | | 0 |
+
+A single run at quarter speed lies anywhere from 9 to 14 turns a second, so read
+the means: the new page was ahead in five rounds of six.
+
 ## A unit's move painted the map twice (2026-12-23)
 
 When the unit a player has just ordered is spent, the page hands the turn to the nearest
@@ -3696,6 +3772,55 @@ The spare drawings had been hiding two faults:
 
 `resize` runs twice in a size on purpose. Without the first the place in view is
 read under the old size, and the map drifts a little with every size.
+
+## A world that changed places was laid out again for one pixel (2026-12-24)
+
+Doctor Strange gives its four boxes out by the table's order, and worlds change
+places all through a game. A third of a 1,366-pixel window is 455.33 pixels, and
+the boxes were rounded edge by edge: 455, 456 and 455 wide, and the two small
+ones 106 and 107 high. So a world that moved to a box of the same kind was told
+a new size, laid its page out again and painted its map again, for one pixel.
+Boxes of a kind are now one size, as wide as the last column (`strangeGeometry`);
+what is left over is a pixel between two boxes.
+
+A world given one of the two large boxes was painted for the old box, again as
+its standings came (`strangePaneHuds`), again about the ground the standings had
+pushed the camera to, and again for the new box. The picture before the last
+showed the wrong ground. It is now painted once, when the browser says the size.
+
+And every world that had found north had stopped framing its ground. The page
+turns the map itself then (`syncFoundNorth`), through the function a hand turns
+it with (`orbitCamera`), and that marks the map as moved by somebody. Of twelve
+boxes looked at in three pauses, eleven stood off their ground, by up to 134
+pixels, or zoomed to between 0.58 and 2.1 times the right scale. All twelve now
+stand on it exactly.
+
+Measured on the same turns of the same worlds, 12 runs each, against two copies
+of the page as it was:
+
+| | before | the same again | after |
+|---|---|---|---|
+| map paintings a world's turn | 1.26 | 1.26 | 1.06 |
+| new sizes a second, full speed | 7.1 | | 1.7 |
+| page scripts, processor ms a turn | 35.7 | 37.6 | 33.4 |
+| layouts a turn | 14.3 | 14.5 | 12.0 |
+| the whole thread, processor ms a turn | 101 | 107 | 105 |
+
+The last row is the honest one: the paintings saved were mostly of small boxes,
+and the whole thread's time did not measurably move. This is worth having for
+the picture, not for the speed.
+
+### Measured and left: a flat map's ground kept between turns
+
+A turn changes 8 to 26 of a flat map's thousand tiles, so the ground of the last
+turn was kept as a picture and only whole-pixel boxes round the changed tiles
+painted over (closed unmerged, #9120). It was made exact to about a pixel in
+81,000 on early turns: that took a fixed order for border, terrain and territory
+colours, each shared side of a hex drawn once, and wiping the boxes first. It
+does not pay. On a slow computer more happens between two drawings of a world,
+less than half of them could be patched at all, and the boxes were 18% of the
+picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
+as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
 
 ## The minimap cost more than the map (2026-12-23)
 

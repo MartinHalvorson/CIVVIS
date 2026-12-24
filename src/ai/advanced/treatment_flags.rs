@@ -436,13 +436,9 @@ impl AdvancedAi {
         /// breach counts Particle-Beam GDRs and in-range Bombers; see
         /// `advanced/capital_breach_reads_wing_and_robot.rs`.
         capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
-        /// Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture
-        /// seat with a rival city near its capital in the opening takes
-        /// Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-        culture_lane_hands_over_to_a_near_rival => enable_culture_lane_hands_over_to_a_near_rival, disable_culture_lane_hands_over_to_a_near_rival;
         /// Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture
         /// seat takes Science on its first turn; see
-        /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+        /// `advanced/deity_culture_lane_takes_science.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
@@ -738,6 +734,10 @@ impl AdvancedAi {
         /// three or more majors; see
         /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
         outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
+        /// Opt-in gene `outgunned-seat-opens-armed`: at Deity, Oligarchy before
+        /// Classical Republic and four early Archers; see
+        /// `advanced/outgunned_seat_opens_armed.rs`.
+        outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.

@@ -1263,6 +1263,12 @@ class SelfPlaySets(unittest.TestCase):
         self.assertEqual(research_page.for_page(PAGE, record)["self_play"], record["self_play"])
         self.assertEqual(research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record)["self_play"], {"windows": {}})
         self.assertIn("allowed", record["self_play"])
+        # The benchmark's too, 200 KB of them.
+        level = {"name": "CIVVIS vs Deity AI", "windows": {}, "allowed": {"none": {}}}
+        record = {"levels": {"8": level}, "self_play": None}
+        self.assertEqual(research_page.for_page(PAGE, record)["levels"]["8"], level)
+        self.assertEqual(research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record)["levels"]["8"], {"name": "CIVVIS vs Deity AI", "windows": {}})
+        self.assertIn("allowed", record["levels"]["8"])
 
     def test_the_page_draws_the_set_picked(self):
         groups = research_page.hour_groups(self.hours(400), after=None)
@@ -2839,6 +2845,50 @@ class Page(unittest.TestCase):
         same = research_page.spread(with_small, held_small, least=10)
         self.assertEqual(same["tested"], 4)
         self.assertEqual(same["odds"], multi["odds"])
+
+    def test_level_allowed_and_losses_splits_civ6_ai_rulesets_and_tracks_non_victory_losses(self):
+        rows = [
+            run("civvis-20261210T100000Z", "win", 170, "VICTORY_DIPLOMATIC"),
+            run("civvis-20261210T110000Z", "rival_victory", 185, "VICTORY_TECHNOLOGY"),
+            run("civvis-20261210T120000Z", "defeat", 95),
+            run("civvis-20261210T130000Z", "abandoned", 110),
+        ]
+        summaries_map = {
+            "civvis-20261210T100000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": True, "religious": True}}},
+            "civvis-20261210T110000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": False, "religious": True}}},
+            "civvis-20261210T120000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": False, "religious": True}}},
+            "civvis-20261210T130000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": True, "religious": True}}},
+        }
+        with mock.patch.object(research_page, "summaries", side_effect=lambda _s, tags, fn: {t: fn(summaries_map[t]) for t in tags if t in summaries_map}):
+            allowed, losses = research_page.level_allowed_and_losses(pathlib.Path("."), rows)
+        self.assertEqual(sorted(allowed[8]), ["diplomatic", "none"])
+        self.assertEqual(allowed[8]["none"]["all"]["games"], 1)
+        self.assertEqual(allowed[8]["diplomatic"]["all"]["games"], 1)
+        self.assertEqual(len(losses[8]), 2)
+        research_page._attach_other_losses(allowed[8]["diplomatic"], losses[8], "diplomatic")
+        self.assertEqual(allowed[8]["diplomatic"]["all"]["other_losses"], 1)
+
+    def test_a_rule_set_s_window_ends_where_the_level_s_does(self):
+        """2026-12-24: the 30 days with Diplomatic and Religious off ended on
+        that set's own last victory, six days before the level's, and held 318
+        games where the win-rate table above has 229."""
+        both_off, every = {"diplomatic": False, "religious": False}, {"diplomatic": True, "religious": True}
+        ends = [("20261222", "win", "VICTORY_DIPLOMATIC", every), ("20261216", "rival_victory", "VICTORY_TECHNOLOGY", both_off),
+                ("20261120", "rival_victory", "VICTORY_TECHNOLOGY", both_off), ("20261216", "defeat", None, both_off), ("20261120", "abandoned", None, both_off)]
+        rows, meta = [], {}
+        for hour, (day, outcome, victory, on) in enumerate(ends, 10):
+            tag = f"civvis-{day}T{hour}0000Z"
+            rows.append(run(tag, outcome, 170, *([victory] if victory else [])))
+            meta[tag] = {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": on}}
+        with mock.patch.object(research_page, "summaries", side_effect=lambda _s, tags, fn: {t: fn(meta[t]) for t in tags if t in meta}):
+            allowed, losses = research_page.level_allowed_and_losses(pathlib.Path("."), rows)
+        held = allowed[8]["diplomatic+religious"]
+        research_page._attach_other_losses(held, losses[8], "diplomatic+religious", "2026-12-22")
+        self.assertEqual({label: (one["games"], one.get("other_losses")) for label, one in held.items() if one}, {"7": (1, 1), "30": (1, 1), "all": (2, 2)})
+        # Back from its own last game it reaches the older ones.
+        groups = [{"day": day, "games": 1, "turns": {}} for day in ("2026-11-20", "2026-12-16")]
+        self.assertEqual([research_page.window(groups, 30)["games"], research_page.window(groups, 30, "2026-12-22")["games"]], [2, 1])
+        self.assertIsNone(research_page.window(groups, 7, "2027-01-30"))
 
 
 if __name__ == "__main__":

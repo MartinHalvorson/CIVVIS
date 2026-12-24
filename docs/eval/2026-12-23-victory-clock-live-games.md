@@ -343,6 +343,97 @@ with a clock for Religion. That asks forty games and enough of them won on
 each road; twenty-one are on record, and the lane was recording about two an
 hour.
 
+### A live rival met and not found: its Science road from what the game reports
+
+The largest hole left in a live game at Deity was a road with no clock at
+all. A mirror is told a met rival's science a turn, the technologies it
+knows and the launches it has finished. The Science readings start from a
+launch city, and a rival none of whose cities the mirror has found (or none
+that could hold a Spaceport) has none, so neither the forecaster nor the fit
+gave it a Science clock, whatever it was reported to have.
+
+| The 90 mirrored games at six majors, Online, Deity | Readings |
+|---|---|
+| Of a seat that went on to win by Science | 2,108 |
+| With no Science clock, from the forecaster or the fit | 1,125 (53%) |
+| ... a rival not met: nothing is known of it | 875 |
+| ... a rival met and not found | 250, in 42 of the games |
+| ... of those from turn 100 on | 163 |
+| ... of those with a launch finished already | 86 |
+
+A new regime, `science_unseen`, reads the road from the reported figures
+alone: the science a turn, the share of the tree known, the power science
+has risen by, the launches finished, the research the remaining launches
+still ask (flat, and with science still rising), the same for the whole
+tree, the cities the rival is said to hold, its share of the score, and the
+table. What will build the launches is not on the board; the fit says what
+seats with these figures went on to take. The same figures are read of every
+seat, so the regime is fitted on every mirrored seat with science to read
+(14,922 readings, 1,183 of them of a seat that won by Science) and gives a
+clock only where no launch city is on the board. A straight line, as the
+mirror's other regimes are.
+
+It fills a road in, so there is no clock of the forecaster's on those
+readings to hold it against. It is kept by a rule of its own (`filling` in
+`fit.py`, worked again by a test): at the tables the mirror's fit is
+published at, on clocks made without each game's fifth, the table's soonest
+clock must be the closer for it by the whole 95% interval, and the clocks it
+gives the seats that went on to win must be no further out than the
+forecaster's Science clocks are where it has one.
+
+| 90 games, each read by clocks made without its part | Without the regime | With it |
+|---|---|---|
+| Readings of the seat that wins with no clock on its road | 44% | 36% |
+| Science winner's readings with no clock | 53% | 42% |
+| The 250 readings it gives a Science winner a clock: mean miss | no clock | 7.9 (median 0.2 early) |
+| The forecaster's Science clock for the seat that wins, where it has one | 17.8 | |
+| Winner's own clock, every road, mean miss | 8.78 | 8.67 |
+| Soonest clock on the table, mean miss | 11.82 | 11.05 |
+| 95% taken off the soonest clock | | 0.32 to 1.27 |
+| ... turns 0 to 50 | 16.19 | 14.85 |
+| ... turns 50 to 100 | 12.68 | 11.99 |
+| ... turns 100 to 150 | 10.78 | 10.07 |
+| ... turns 150 to 200 | 5.80 | 5.63 |
+| Winner and road named by the soonest clock | 36% | 39% |
+| Science clocks of seats that did not win by it, run out before the end | 13.7% of 8,601 | 14.7% of 10,233 |
+
+Kept. Against the forecaster the table now reads 20.1 to 8.7 for the seat
+that wins and 16.7 to 11.1 for the soonest clock (it read 8.7 and 11.7
+before the regime). The 875 readings of a rival not met stay without a
+clock: the game reports nothing of it. The regime is the mirror's only: a
+board of the engine's own games shows every seat's cities, and the fits of
+those games have no model of it. At Prince, where a mirror is read by the
+lent table, a rival met and not found keeps no Science clock; the seat that
+wins there is the mirror's own in all 22 games.
+
+A build of this change replaying all 382 recorded games shows what the
+record says: 59,418 fitted clocks are the record's arithmetic on the build's
+own readings to 0.005 of a turn; 36,253 are shown where a fit is published
+and 6,611 readings keep the forecaster's where none is, none wrong. The
+regime's 1,882 readings at Deity each show a Science clock where the
+forecaster had none.
+
+Tried on the way, on the 89 games before the last was kept (soonest clock
+11.66 without the regime): fitted on the rivals' readings alone and not the
+mirror's own seat's (11.00); fitted only on the readings it gives a clock
+(11.18, the winner's clock 11.5 out on them); without the cities reported
+(10.88, against 10.85 with). The research the launches ask and the whole
+tree's are both read: they were not told apart on these games.
+
+**A road is now held against the forecaster on its own.** The same refit
+kept one more game, a Religious win at Prince, and that was the twentieth
+game won by Religion: enough to make the Religious regimes eligible. Fitted,
+they read a Religious winner 89.0 turns out where the forecaster reads it
+21.7 (fourteen of the twenty are the mirror's own seat at Prince), and under
+the rule as it stood that took six majors out of the sizes the fit is
+carried to: the mirror's fit would have been published nowhere. So before
+the sizes are judged, each road is held against the forecaster with every
+other road's fitted clocks in place (`roads_left`), and left when the seats
+that won by it read further out by its clocks, or the table's soonest clock
+does. Religion is left (89.0 against 21.7), and the duels' conquests
+(the soonest clock 21.40 with them, 20.61 without). Every road the table
+had keeps its clock.
+
 ### Mirrored duels
 
 Forty-six, every one ended by conquest (27) or by Score on the turn limit
@@ -362,6 +453,26 @@ none moves the soonest clock beyond chance. The forty turns are the duels that
 end by conquest at turn 164 on average while the table's soonest clock is the
 Score clock on turn 250: when a duel falls is not in the readings. Duels keep
 the forecaster.
+
+Looked for once more, reading by reading. The game's own rival takes the
+duel in 45 of 46, by conquest in 26 and on the turn limit in 19, and the
+conquests fall anywhere from turn 71 to turn 215. Of the duels still on at a
+turn, how well one figure tells those that will fall from those that will
+run to the limit (0.5 is a coin, 1 is certain), and among those that fall,
+how it ranks with the turns they have left:
+
+| Reading, the rival's against the mirror's seat | Turn 50 | Turn 100 | Turn 150 | Rank with the turns left, turn 100 |
+|---|---|---|---|---|
+| Score | 0.64 | 0.59 | 0.55 | -0.38 |
+| Technologies ahead | 0.68 | 0.73 | 0.57 | -0.25 |
+| Military strength | 0.53 | 0.52 | 0.47 | -0.24 |
+| Cities reported | 0.48 | 0.38 | 0.42 | -0.36 |
+| The mirror's seat at war | 0.56 | 0.52 | 0.49 | -0.36 |
+
+Nothing reaches 0.75 on forty-odd games, and the best of them fades as the
+game goes on. A clock that cannot tell the two kinds of duel apart sits
+between a conquest at turn 155 and a limit at turn 250, forty turns from
+both.
 
 ### A setup of the player's own
 
@@ -989,6 +1100,15 @@ games' spread allows for chance.
 - **A longer turn limit and teams stay carried at any value.** Games with a
   limit up to four times the speed's own, and with teams of unequal size,
   which the fit was made on none of, read closer by it on every measure.
+- **A live rival met and not found has a Science clock**, read from the
+  figures the game reports of it (`science_unseen`), at the tables the
+  mirror's fit is published at: 250 readings of a seat that went on to win
+  that had no clock are 7.9 turns out, and the table's soonest clock is 0.3
+  to 1.3 turns closer on 90 games.
+- **A road is held against the forecaster on its own** before a fit's sizes
+  are judged, so that a road newly eligible and badly fitted is left alone
+  and does not take the fit's tables with it. Mirrored Religion reached
+  twenty wins and was left this way.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
   turn limit and three or more victory types needed (both end on the turn
@@ -1013,8 +1133,15 @@ Open, and why:
   the winner's clock cleared zero by a tenth of a turn on sixteen and by two
   tenths on twenty, and did not on twenty-one. Through its lines it clears
   zero by eight tenths: still thin, and five games for a line is a
-  judgement too. Each refit holds the table to the rule again.
-- Mirrored Culture and Religion at Deity need about twenty recorded wins each.
+  judgement too. Each refit holds the table to the rule again: on twenty-two
+  games it clears zero by three tenths (18.3 against 24.9 for the seat that
+  wins, 14.5 against 28.4 for the soonest clock).
+- Mirrored Culture has six recorded wins. Mirrored Religion has twenty,
+  fourteen of them the mirror's own seat at Prince; fitted on them it reads a
+  Religious winner four times further out than the forecaster and is left to
+  it. Both wait for wins by the game's own rivals.
+- A rival not met has no clock on any road but Diplomacy: nothing of it is
+  reported.
 - A setup of the player's own on a mirrored game keeps the forecaster: none
   was recorded.
 
@@ -1025,6 +1152,11 @@ Open, and why:
   `4cb02872bd`.
   The nine recorded after the fits: the lane's runs from
   `civvis-20261224T002222Z` to `civvis-20261224T022943Z`.
+  For the rival met and not found: all 390 kept games replayed by
+  `odds_export --replay` of this change (382 replay, 191 of them with a
+  board to read, 21 of those with a turn limit of their own): the mirror's
+  fit is made again on the 170, two more than before (`civvis-20261224T024734Z`
+  at Prince and `civvis-20261224T030320Z` at Deity).
 - Setups: seeds 20261227000000 to 20261227007059 (sixty games a setup at the
   stock table), 20261227100000 to 20261227106023 (other tables) and
   20261228100000 to 20261228107039 (several at once).

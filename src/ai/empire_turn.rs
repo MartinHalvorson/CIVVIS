@@ -610,13 +610,17 @@ impl BasicAi {
         if !threshold_reached {
             return 0;
         }
-        let mut recruits: Vec<Action> = g.legal_great_person_recruit_actions(pid);
+        let mut keyed: Vec<(String, Action)> = g
+            .legal_great_person_recruit_actions(pid)
+            .into_iter()
+            .map(|action| (format!("{action:?}"), action))
+            .collect();
         // Determinism matters for same-seed evaluation. The rules map order is
         // stable today, but make the intended order explicit at this boundary.
-        recruits.sort_by_shared(|left, right| format!("{left:?}").cmp(&format!("{right:?}")));
-        recruits
+        keyed.sort_by_shared(|left, right| left.0.cmp(&right.0));
+        keyed
             .into_iter()
-            .filter(|action| g.apply(pid, action).is_ok())
+            .filter(|(_, action)| g.apply(pid, action).is_ok())
             .count()
     }
 
@@ -711,13 +715,9 @@ impl BasicAi {
             .player_city_ids(pid)
             .into_iter()
             .filter(|city| !g.players[pid].governors.contains(city))
-            .filter(|city| self.loyalty_emergency(g, *city).is_some())
-            .min_by(|left, right| {
-                self.loyalty_emergency(g, *left)
-                    .unwrap_or(f64::MAX)
-                    .total_cmp(&self.loyalty_emergency(g, *right).unwrap_or(f64::MAX))
-                    .then(left.cmp(right))
-            });
+            .filter_map(|city| self.loyalty_emergency(g, city).map(|emerg| (emerg, city)))
+            .min_by(|(le, lc), (re, rc)| le.total_cmp(re).then(lc.cmp(rc)))
+            .map(|(_, city)| city);
         let Some(target) = target else { return false };
         let target_loyalty = g.cities[&target].loyalty;
         // `victor_first_for_a_short_runway`: a city that flips before an

@@ -1131,17 +1131,17 @@ impl AdvancedAi {
                             _ => "oil_power_plant",
                         };
                         match (outcome, target) {
-                            ("A", candidate) if candidate == preferred => {
+                            ("B", candidate) if candidate == preferred => {
                                 270.0 + 160.0 * own_queued
                             }
-                            ("A", _) => 90.0 + 160.0 * own_queued,
-                            ("B", "coal_power_plant") if strategy == GrandStrategy::Diplomacy => {
+                            ("B", _) => 90.0 + 160.0 * own_queued,
+                            ("A", "coal_power_plant") if strategy == GrandStrategy::Diplomacy => {
                                 180.0 + 120.0 * rival_queued - 180.0 * own_queued
                             }
-                            ("B", candidate) if candidate == preferred => {
+                            ("A", candidate) if candidate == preferred => {
                                 -180.0 + 120.0 * rival_queued - 180.0 * own_queued
                             }
-                            ("B", _) => 35.0 + 120.0 * rival_queued - 180.0 * own_queued,
+                            ("A", _) => 35.0 + 120.0 * rival_queued - 180.0 * own_queued,
                             _ => 0.0,
                         }
                     }
@@ -1169,7 +1169,7 @@ impl AdvancedAi {
                             .map(|player| owned_copies(player.id))
                             .sum::<f64>();
                         match outcome {
-                            "A" => {
+                            "B" => {
                                 65.0
                                     + 35.0 * own_copies
                                     + if strategy == GrandStrategy::Expansion {
@@ -1178,10 +1178,10 @@ impl AdvancedAi {
                                         0.0
                                     }
                             }
-                            "B" if strategy == GrandStrategy::Culture && target == "forest" => {
+                            "A" if strategy == GrandStrategy::Culture && target == "forest" => {
                                 165.0 + 5.0 * (own_copies + rival_copies)
                             }
-                            "B" => 20.0 + 5.0 * rival_copies - 20.0 * own_copies,
+                            "A" => 20.0 + 5.0 * rival_copies - 20.0 * own_copies,
                             _ => 0.0,
                         }
                     }
