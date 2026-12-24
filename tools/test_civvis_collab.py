@@ -924,7 +924,7 @@ class FreshnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(collab, "repo_root", return_value=Path(directory)), \
                 mock.patch.object(collab.shutil, "which", return_value="gh"), \
-                mock.patch.object(collab, "run"), \
+                mock.patch.object(collab, "run", return_value=subprocess.CompletedProcess((), 0, "", "")), \
                 mock.patch.object(collab, "git", return_value="machine") as git, \
                 mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
                 mock.patch.object(collab, "configure_clone"), \
@@ -5031,6 +5031,43 @@ class ImpersonalIdentityTests(unittest.TestCase):
         self.set_identity("t", "fleet@example.com")
         self.assertIsNone(collab.impersonal_identity(self.root))
         self.assertEqual((self.configured_name(), self.configured()), ("t", "fleet@example.com"))
+
+
+class SignInTests(unittest.TestCase):
+    """A used-up hour of REST requests is not a bad token (2026-12-24)."""
+
+    def signed_in(self, status, limits):
+        answers = {"auth": status, "api": limits}
+        with mock.patch.object(collab, "run", side_effect=lambda argv, **options: subprocess.CompletedProcess(
+                argv, answers[argv[1]], stdout="", stderr="The token in keyring is invalid.")) as asked, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            collab.require_sign_in(Path("/repo"))
+        return [call.args[0][1:] for call in asked.call_args_list], said.getvalue()
+
+    def test_a_sign_in_github_accepts_is_asked_about_once(self):
+        self.assertEqual(self.signed_in(0, 1), ([("auth", "status")], ""))
+
+    def test_a_used_up_limit_goes_on_and_says_so(self):
+        asked, said = self.signed_in(1, 0)
+        self.assertEqual(asked, [("auth", "status"), ("api", "rate_limit")])
+        self.assertIn("the sign-in is good", said)
+
+    def test_a_bad_token_stops_with_what_gh_said(self):
+        with self.assertRaisesRegex(collab.CommandError, "gh auth status failed .*keyring is invalid"):
+            self.signed_in(1, 1)
+
+    def test_the_merge_asks_nothing_of_the_rest_side(self):
+        # `ship` waits and merges through GraphQL. One REST request on the way
+        # is enough to leave a green pull request open.
+        self.addCleanup(setattr, collab, "_MERGE_AUTHOR_EMAIL", "")
+        collab._MERGE_AUTHOR_EMAIL = None
+        replies = ["123+some-bot@users.noreply.github.com\n", "PR_node\n",
+                   json.dumps({"data": {"mergePullRequest": {"pullRequest": {"merged": True, "mergeCommit": {"oid": "f" * 40}}}}})]
+        with mock.patch.object(collab.subprocess, "run", side_effect=[
+                subprocess.CompletedProcess((), 0, stdout=reply, stderr="") for reply in replies]) as asked:
+            self.assertTrue(collab.squash_merge_with_author(7, "a" * 40)["merged"])
+        for call in asked.call_args_list:
+            self.assertTrue(call.args[0][1:3] in (("api", "graphql"), ("pr", "view")), call.args[0])
 
 
 class MergeAuthorTests(unittest.TestCase):
