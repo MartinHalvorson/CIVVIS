@@ -97,31 +97,38 @@ impl Game {
         watched
     }
 
-    /// One more camp for a running world, if the plot it draws can hold one.
+    /// One more camp for a running world, if a plot it draws can hold one.
     ///
-    /// ★ One plot is drawn from the whole map, and a plot that cannot hold a
-    /// camp costs the turn its camp (2026-12-24). This searched on for a legal
-    /// plot, so the world sat at its ceiling: 17.7 camps standing on turn 40 of
+    /// ★ The plots are drawn from the whole map, and draws that cannot hold a
+    /// camp cost the turn its camp (2026-12-24). This searched on for a legal
+    /// plot, so the world sat at its ceiling: 17.8 camps standing on turn 40 of
     /// a six-player Small game at King, 1.04 known per 100 explored land tiles.
-    /// Forty-four live King games know 0.39 there. Drawn once, the simulator
-    /// knows 0.31, and the different Barbarian soldiers our seat sees within
-    /// five tiles of its cities by turn 80 fall from 25.8 to 8.6 (live 10.0).
-    /// Unconditional: a simulator gap, not a strategy.
+    /// Forty-four live King games know 0.39 there. `BARBARIAN_CAMP_PLOT_DRAWS`
+    /// is fitted to them: at turns 20, 40 and 60 the live figure is 0.49, 0.39
+    /// and 0.29; two draws give 0.37, 0.36 and 0.28, one draw 0.34, 0.31 and
+    /// 0.20. Unconditional: a simulator gap, not a strategy.
     fn spawn_camp(&mut self) {
-        let drawn = self.rng.below(self.map.tiles.len());
-        let tile = &self.map.tiles.values().as_slice()[drawn];
+        let plots = self.map.tiles.len();
+        let drawn: [usize; BARBARIAN_CAMP_PLOT_DRAWS] =
+            std::array::from_fn(|_| self.rng.below(plots));
         // The tile's own answer first: most draws are water, and the world's
         // sight is the costly half of the question.
-        if tile.owner_city.is_some()
-            || tile.improvement.is_some()
-            || self.rules.is_water(tile)
-            || !Self::barbarian_camp_can_stand_on(tile)
-        {
+        let open: Vec<Pos> = drawn
+            .into_iter()
+            .map(|plot| &self.map.tiles.values().as_slice()[plot])
+            .filter(|tile| {
+                tile.owner_city.is_none()
+                    && tile.improvement.is_none()
+                    && !self.rules.is_water(tile)
+                    && Self::barbarian_camp_can_stand_on(tile)
+            })
+            .map(|tile| tile.pos)
+            .collect();
+        if open.is_empty() {
             return;
         }
-        let pos = tile.pos;
-        let watched = self.watched_by_the_living();
-        if self.barbarian_camp_plots(&watched).contains(&pos) {
+        let legal = self.barbarian_camp_plots(&self.watched_by_the_living());
+        if let Some(pos) = open.into_iter().find(|pos| legal.contains(pos)) {
             self.seat_barbarian_camp(pos);
         }
     }
@@ -839,6 +846,7 @@ impl Game {
         let ranged_size = self.barbarian_raid_ranged_size();
         let spawn_scale = self.barbarian_spec().barb_spawn_scale;
         let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
+        self.replace_barbarian_scouts(bpid, &camps);
         for (pos, nxt) in camps {
             let alerted = self
                 .barb_alerted_until
@@ -876,7 +884,36 @@ impl Game {
                 // from Immortal, so the top band assembles forces twice as
                 // often as well as fielding bigger ones.
                 let wait = (2.0 * spawn_scale).round().max(1.0) as u32;
-                self.barb_camps.insert(pos, self.turn + wait);
+                // One report raises one party. Once it is complete the camp is
+                // done until the alert has run out, so a raider that dies is
+                // not raised again behind it: live soldiers near our cities
+                // come 2.7 to a wave. Refilled for the whole alert they came
+                // 4.0 to a wave, and one party a report makes it 3.2.
+                let next = if party.len() + 1 >= force_size {
+                    self.barb_alerted_until.get(&pos).copied()
+                } else {
+                    None
+                };
+                self.barb_camps
+                    .insert(pos, next.unwrap_or(self.turn + wait));
+            }
+        }
+    }
+
+    /// A camp whose Scout is gone raises another, one turn in
+    /// `BARBARIAN_SCOUT_REPLACEMENT_ODDS`. Without it a camp that lost its
+    /// Scout never raided again: our seat met 1.1 different Scouts a King game
+    /// by turn 80 where the live seat meets 3.2 (2.4 with this).
+    fn replace_barbarian_scouts(&mut self, bpid: usize, camps: &[(Pos, u32)]) {
+        for (pos, _) in camps {
+            if self.barb_scout_homes.values().any(|home| home == pos)
+                || self.rng.below(BARBARIAN_SCOUT_REPLACEMENT_ODDS) != 0
+            {
+                continue;
+            }
+            let kind = self.barbarian_recon_unit(self.barbarian_camp_tribe(*pos));
+            if let Some(unit) = self.spawn_barbarian_camp_recon(kind.as_str(), bpid, *pos) {
+                self.barb_scout_homes.insert(unit, *pos);
             }
         }
     }

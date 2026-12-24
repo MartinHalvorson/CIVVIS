@@ -100,9 +100,9 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
 }
 
 #[test]
-fn a_running_world_draws_one_plot_for_a_camp_and_stays_well_under_its_ceiling() {
+fn a_running_world_draws_plots_for_a_camp_and_stays_well_under_its_ceiling() {
     // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, rolled every turn, and a
-    // roll that lands draws one plot from the whole map. Most draws are water,
+    // roll that lands draws two plots from the whole map. Most draws are water,
     // watched, owned or too near something, so camps trickle in: a world that
     // searched on for a legal plot stood at its ceiling by turn 30, where the
     // live game shows a third as many camps for the land it has explored.
@@ -128,6 +128,62 @@ fn a_running_world_draws_one_plot_for_a_camp_and_stays_well_under_its_ceiling() 
     let (grown, standing) = (grown as f64 / worlds, standing as f64 / worlds);
     assert!(grown >= 1.0, "forty turns averaged {grown:.1} new camps");
     assert!(standing <= 12.0, "turn forty averaged {standing:.1} camps");
+}
+
+/// One report raises one party, and a camp that lost its Scout gets another.
+#[test]
+fn a_report_raises_one_party_and_a_lost_scout_is_replaced() {
+    let mut game = Game::new_full(2, 26, 16, 88_101, 200, 0, true);
+    let barbarian = game.barb_pid.expect("a barbarian seat");
+    let camp = *game.barb_camps.keys().next().expect("an opening camp");
+    for other in game.barb_camps.keys().copied().collect::<Vec<_>>() {
+        if other != camp {
+            game.barb_camps.remove(&other);
+        }
+    }
+    let target = game.units[&game.player_unit_ids(0)[0]].pos;
+    let until = game.turn + BARBARIAN_SCOUT_ALERT_TURNS;
+    game.barb_alerted_until.insert(camp, until);
+    game.barb_camp_targets.insert(camp, target);
+    game.barb_camps.insert(camp, game.turn);
+    let force = game.barbarian_raid_force_size();
+    let mut raised = std::collections::BTreeSet::new();
+    while game.turn + 1 < until {
+        game.turn += 1;
+        game.barbarian_phase();
+        let party: Vec<u32> = game
+            .barb_raider_homes
+            .iter()
+            .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
+            .collect();
+        raised.extend(party.iter().copied());
+        if raised.len() >= force {
+            // The complete party dies at once, and nobody replaces it.
+            for unit in party {
+                game.remove_unit(unit);
+            }
+        }
+    }
+    assert_eq!(raised.len(), force, "one report raised {raised:?}");
+
+    let scouts = |game: &Game| {
+        game.barb_scout_homes
+            .iter()
+            .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
+            .collect::<Vec<_>>()
+    };
+    for scout in scouts(&game) {
+        game.remove_unit(scout);
+    }
+    let mut waited = 0;
+    while scouts(&game).is_empty() {
+        waited += 1;
+        assert!(waited < 100, "the camp never raised another Scout");
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
+    assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
 }
 
 #[test]
