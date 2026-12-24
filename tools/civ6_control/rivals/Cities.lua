@@ -212,6 +212,24 @@ local function spaceProgram(player, taken, ports)
             end
         end
         if best then
+            -- Sabotage or a raid stops a launch, and it would start from nothing in another
+            -- city. What was made is kept: the repair and the rest are often done sooner.
+            local back, least = nil, math.ceil(turns)
+            for _, row in ipairs(rows) do
+                local made = row.pillaged and read(row.queue, "GetProjectProgress", 0, project.Index) or 0
+                if made > 0 and canBuildPort(row, port) then
+                    local need = math.ceil((read(row.queue, "GetDistrictCost", 0, port.Index)
+                            - read(row.queue, "GetDistrictProgress", 0, port.Index)) / row.pace)
+                        + math.ceil((read(row.queue, "GetProjectCost", 0, project.Index) - made) / row.pace)
+                    if need < least then back, least = row, need end
+                end
+            end
+            if back then
+                taken[back.city:GetID()] = true
+                if back.now ~= port.Hash then
+                    CityManager.RequestOperation(back.city, CityOperationTypes.BUILD, buildOrder(port, "DISTRICT"))
+                end
+            end
             taken[best.city:GetID()] = true
             if best.now ~= project.Hash then
                 CityManager.RequestOperation(best.city, CityOperationTypes.BUILD, buildOrder(project, "PROJECT"))
