@@ -2671,6 +2671,10 @@ pub struct Seat {
     /// exporters omit the field, which leaves Monopolies off.
     #[serde(default)]
     pub modes: Vec<String>,
+    /// The ids of the AI mods the other seats play with (`Modding.IsModActive`
+    /// over the known ones), empty for the game's own AI or an older exporter.
+    #[serde(default)]
+    pub rival_mods: Vec<String>,
     /// The six victory checkboxes as the host reports them
     /// (`Game.IsVictoryEnabled`, the shipped WorldRankings check). The mod has
     /// exported these all along and the mirror dropped them, so a live board's

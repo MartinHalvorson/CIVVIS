@@ -8104,6 +8104,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -11808,6 +11812,10 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// The host's own seats play RHAI v5, by the mod id the game reported at
+    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
+    /// reconstruction. Not carried in a save: the run's seat event has it.
+    pub rivals_play_rhai_5: bool,
     /// Exact foreign Spaceport parents carried by the native plot export.
     /// A nearby reconstructed city is not evidence that it hosts this pad.
     /// No row for inferred or unknown parents, or for the model board.
@@ -13038,6 +13046,7 @@ impl From<GameSer> for Game {
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
@@ -13894,6 +13903,7 @@ impl Game {
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 observed_appeal: Arc::new(BTreeMap::new()),

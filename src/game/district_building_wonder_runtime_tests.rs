@@ -2131,6 +2131,7 @@ fn climate_accords_projects_consume_the_exact_host_power_plant() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 100.0,
+        rival: None,
     }]);
     assert!(
         !game.can_produce(0, city, &coal),
