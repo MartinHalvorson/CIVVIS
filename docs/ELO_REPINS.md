@@ -3087,10 +3087,11 @@ establish stronger play.
 Two rules corrections. A Normal Age asks 10 Era Score at Online speed (14 at the
 others), three fewer in the Ancient era and one more for every city; a Golden
 Age asks 11 more than that (14 at the others). The engine opened every game at
-12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the world era costs
-`(1 + 0.3n)^n` times its base for `n` eras ahead, down to a multiple of 5, and
-nothing extra while the world is Ancient (`src/game/great_people.rs`:
-`great_person_market_cost`). Every seat plays by them, the anchor's included.
+12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the
+world era costs `(1 + 0.3n)^n` times its base for `n` eras ahead, down to a
+multiple of 5, and nothing extra while the world is Ancient
+(`src/game/great_people.rs`: `great_person_market_cost`). Every seat plays by
+them, the anchor's included.
 
 The engine before this change measures **16,328 decisions /
 `0xb18c_3726_bb76_5732`**. The corrected engine measures **16,329 decisions /
