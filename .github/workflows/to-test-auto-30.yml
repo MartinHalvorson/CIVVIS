@@ -11,7 +11,7 @@ name: to-test-auto-30
 #            since 2026-11-23 and for now, every six hours when
 #            to-prod-auto-6h puts the tag on the commit /test is serving.
 #   /test    the HEAD lane: the same complete set of pages from origin/main
-#            as of this run — /test, /test/home, /test/download —
+#            as its publish job starts — /test, /test/home, /test/download —
 #            republished on a schedule. It exists so the newest site is
 #            always reviewable without anyone deciding anything, and every
 #            link inside it stays inside it: clicking around /test never
@@ -119,6 +119,13 @@ jobs:
             exit 0
           fi
 
+          # `main` as it is now, which is what the job below would publish, and
+          # not GITHUB_SHA: a tick can wait an hour for a runner, and by then
+          # the publish before it may have sent this commit and later ones.
+          head="$(gh api -H "Accept: application/vnd.github.sha" \
+                  "repos/$GITHUB_REPOSITORY/commits/main" 2>/dev/null || true)"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head="$GITHUB_SHA"
+
           # Nothing new: the test lane already serves this commit. pages.dev
           # rather than the custom domain, so a domain hiccup cannot make
           # every run look novel. An unreachable site reads as "new" — the
@@ -164,9 +171,9 @@ jobs:
             fi
           fi
 
-          if [ "$live" = "$GITHUB_SHA" ] && [ -z "$promotion" ] && [ -z "$ledger_moved" ]; then
+          if [ "$live" = "$head" ] && [ -z "$promotion" ] && [ -z "$ledger_moved" ]; then
             echo "go=false" >> "$GITHUB_OUTPUT"
-            echo "/test already serves $GITHUB_SHA; nothing to do"
+            echo "/test already serves $head; nothing to do"
             exit 0
           fi
 
@@ -269,11 +276,11 @@ jobs:
             # no count is not a licence to spend.
             waiting=""
             if [ "$used" -lt "$stretch" ]; then
-              waiting="$(LIVE="$live" python3 - <<'PY'
+              waiting="$(LIVE="$live" HEAD="$head" python3 - <<'PY'
           import json, os, urllib.request
 
           repo = os.environ["GITHUB_REPOSITORY"]
-          head = os.environ["GITHUB_SHA"]
+          head = os.environ["HEAD"]
           live = os.environ["LIVE"]
 
           def api(path):
@@ -332,7 +339,17 @@ jobs:
       # history: five to ten minutes and 36 GB of each run, to read two
       # commits and the ledger's small files. It is half a minute now, and
       # the same site.
+      #
+      # A run of `main` takes `main` as it is when this job starts, and not the
+      # commit the run was created with (what checkout does unasked). Runners
+      # can be an hour away, and the site then showed the hour before: of the
+      # 73 publishes of 2026-12-22 to 24, 41 left out a merge already on
+      # `main`, 8 of them one more than half an hour old, and the longest wait
+      # left out 19. A run somebody started on another branch still builds
+      # that branch.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
       - name: Fetch what the two lanes read
         run: bash .github/scripts/publish-fetch.sh
       - uses: dtolnay/rust-toolchain@stable
