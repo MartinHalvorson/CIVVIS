@@ -2525,6 +2525,7 @@ impl Game {
             production_progress: BTreeMap::new(),
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
+            border_tiles_grown: 0,
             hp: 200,
             buildings: Vec::new(),
             products: Vec::new(),
@@ -8883,7 +8884,7 @@ impl Game {
             return;
         };
         let base_influence = government.influence_per_turn;
-        let threshold = government.influence_threshold;
+        let threshold = self.influence_threshold(government);
         let envoys_per_threshold = government.envoys_per_threshold;
         let building_effect = |effect: &str| {
             self.cities
