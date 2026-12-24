@@ -1643,6 +1643,42 @@ That is on eighteen cores, where the compiling is done beside the game. The firs
 visit after an update still compiles everything: the code belongs to the file, and
 the file is new.
 
+## Doctor Strange: a menu written anew has every form read again (2026-12-24)
+
+Doctor Strange was the slowest page of the site: eleven worlds, each a page of its
+own in a frame, 21 pictures a second at quarter speed with the thread never idle. A
+sixth of that was none of ours: Chrome's autofill. When a menu's choices are written,
+or its value set, Chrome reads every control of that page (505 on ours) and sends the
+browser some 100 to 150 KB about them, and the browser asks the frames around it, seven
+at a time, to read theirs again. Buttons, inputs and the words of a choice do not do
+it (tried one by one on a bare page); menus do.
+
+Two menus were written while time ran, and neither could be seen or opened:
+
+- **Create Branch**: each of its choices names the turn, so all were written every
+  turn. While it is disabled only its face is written now, the words of the first
+  choice.
+- **The map search's civilizations**, in filters that are shut: a seat's list is of
+  who it has in sight, which changes nearly every turn. It is filled when the filters
+  are opened, or while the map is searched by it. This is every page with a seat:
+  "Watch as" had 28 readings in 8 seconds, 8 ms each at quarter speed.
+
+In the worlds' pages the picker of whose view is shown is not kept either. The
+debugger's own bar and its head to head, both out of sight on this page, are no longer
+drawn for each thing a world says (some forty times a second), and the two tables
+write what changed into the rows that stand (`patchHudMarkup`).
+
+At quarter speed, seven rounds by turns, the scripts before and after on the live page:
+
+| | before | after |
+|---|---|---|
+| form readings | 167 ms a second | none |
+| pictures a second | 21.5 | 25.4 |
+| nine pictures in ten within | 83 ms | 67 ms |
+| turns a second, eleven worlds | 2.1 | 2.2 |
+
+What is left is drawing: the worlds' maps are half of the page's script.
+
 ## A first map was built as a tree to be written out once (2026-12-22)
 
 A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
