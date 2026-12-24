@@ -26,12 +26,21 @@ fn at_war(game: &mut Game, a: usize, b: usize, casus_belli: &str) {
     game.wars.get_mut(&pair(a, b)).unwrap().casus_belli = Some(casus_belli.to_string());
 }
 
-/// What `pid` is charged for one unit's blow at `target`.
+/// What `pid` holds against `foe`.
+fn held(game: &Game, pid: usize, foe: usize) -> f64 {
+    let accounts = &game.players[pid].war_weariness_by_enemy;
+    accounts.get(&foe).copied().unwrap_or(0.0)
+}
+
+/// What `pid` is charged, all enemies together, for a blow at `target` by a
+/// unit that lives through it.
 fn cost(game: &Game, pid: usize, target: Pos) -> f64 {
     let mut game = game.clone();
     let blow = game.blow_at(pid, target);
-    game.weary_of_blow(pid, blow);
-    game.players[pid].war_weariness
+    let attacker = game.player_unit_ids(pid)[0];
+    game.weary_of_blow(pid, attacker, blow);
+    let accounts = &game.players[pid].war_weariness_by_enemy;
+    accounts.values().sum()
 }
 
 #[test]
@@ -65,7 +74,7 @@ fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
 }
 
 #[test]
-fn a_blow_costs_by_whose_land_it_lands_on_and_whether_it_kills() {
+fn a_blow_costs_by_whose_land_it_lands_on_and_whether_the_attacker_dies() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "formal_war");
     let near = |game: &Game, city: usize| {
@@ -81,61 +90,102 @@ fn a_blow_costs_by_whose_land_it_lands_on_and_whether_it_kills() {
             .unwrap()
     };
     let (home, abroad) = (near(&game, 0), near(&game, 1));
-    let strike = |pos: Pos, kill: bool| {
+    let strike = |pos: Pos, defender_dies: bool, attacker_dies: bool| {
         let mut game = game.clone();
         let raider = game.spawn_unit("warrior", 1, pos);
+        let attacker = game.player_unit_ids(0)[0];
         let blow = game.blow_at(0, pos);
-        if kill {
-            game.remove_unit(raider);
+        for (uid, dies) in [(raider, defender_dies), (attacker, attacker_dies)] {
+            if dies {
+                game.remove_unit(uid);
+            }
         }
-        game.weary_of_blow(0, blow);
-        game.players[0].war_weariness
+        game.weary_of_blow(0, attacker, blow);
+        held(&game, 0, 1)
     };
-    assert_eq!(strike(home, false), 22.0);
-    assert_eq!(strike(home, true), 22.0);
-    assert_eq!(strike(abroad, false), 44.0);
-    assert_eq!(strike(abroad, true), 66.0);
+    // 22 for the place: 1 at home, 2 abroad, and 3 more for the attacker lost.
+    assert_eq!(strike(home, false, false), 22.0);
+    assert_eq!(strike(home, true, false), 22.0);
+    assert_eq!(strike(home, false, true), 88.0);
+    assert_eq!(strike(abroad, false, false), 44.0);
+    assert_eq!(strike(abroad, true, false), 44.0);
+    assert_eq!(strike(abroad, false, true), 110.0);
 
     // A city's own shot is a foreign one even over its own fields.
     game.spawn_unit("warrior", 1, home);
     let blow = game.blow_at(0, home);
     game.weary_of_city_shot(0, blow);
-    assert_eq!(game.players[0].war_weariness, 44.0);
+    assert_eq!(held(&game, 0, 1), 44.0);
 }
 
 #[test]
-fn only_the_side_that_strikes_wearies() {
+fn only_the_side_that_strikes_wearies_and_only_of_a_civilization() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
     let center = game.cities[&capitals[1]].pos;
     game.record_war_unit_loss(0, 1, "warrior", 0, center);
+    assert!(cost(&game, 0, center) > 0.0);
     let blow = game.blow_at(0, center);
-    game.weary_of_blow(0, blow);
-    assert!(game.players[0].war_weariness > 0.0);
-    assert_eq!(game.players[1].war_weariness, 0.0);
+    let attacker = game.player_unit_ids(0)[0];
+    game.weary_of_blow(0, attacker, blow);
+    assert!(game.players[1].war_weariness_by_enemy.is_empty());
+
+    // Nobody tires of a city-state, nor of the Free Cities.
+    for free in [false, true] {
+        let mut game = game.clone();
+        game.players[0].war_weariness_by_enemy = CowMap::new();
+        game.players[1].is_minor = !free;
+        game.players[1].is_free_city = free;
+        assert!(game.blow_at(0, center).is_some());
+        assert_eq!(cost(&game, 0, center), 0.0, "Free Cities: {free}");
+    }
 }
 
 #[test]
-fn decay_is_slow_only_while_a_civilization_is_the_enemy() {
+fn each_enemy_decays_and_is_forgiven_on_its_own_account() {
     let (mut game, _) = board();
-    let decayed = |game: &Game| {
-        let mut game = game.clone();
-        game.players[0].war_weariness = 1_000.0;
-        game.decay_war_weariness(0);
-        game.players[0].war_weariness
-    };
-    assert_eq!(decayed(&game), 800.0);
     at_war(&mut game, 0, 1, "surprise_war");
-    assert_eq!(decayed(&game), 950.0);
-    // A city-state is no civilization.
-    game.players[1].is_minor = true;
-    assert_eq!(decayed(&game), 800.0);
+    for foe in [1, 2] {
+        game.add_war_weariness(0, foe, 2_100.0);
+    }
+    // At war with the first alone, the second fades four times as fast.
+    game.decay_war_weariness(0);
+    assert_eq!([held(&game, 0, 1), held(&game, 0, 2)], [2_050.0, 1_900.0]);
 
-    game.players[0].war_weariness = 2_100.0;
-    game.relieve_war_weariness(0);
-    assert_eq!(game.players[0].war_weariness, 100.0);
-    game.relieve_war_weariness(0);
-    assert_eq!(game.players[0].war_weariness, 0.0);
+    // A treaty with the first leaves the second as it was.
+    game.relieve_war_weariness(0, 1);
+    assert_eq!([held(&game, 0, 1), held(&game, 0, 2)], [50.0, 1_900.0]);
+    game.at_war.clear();
+    game.decay_war_weariness(0);
+    assert_eq!([held(&game, 0, 1), held(&game, 0, 2)], [0.0, 1_700.0]);
+    assert_eq!(game.players[0].war_weariness_by_enemy.len(), 1);
+}
+
+#[test]
+fn peace_between_two_leaves_a_third_enemy_unforgiven() {
+    let (mut game, _) = board();
+    for foe in [1, 2] {
+        at_war(&mut game, 0, foe, "surprise_war");
+        game.add_war_weariness(0, foe, 2_400.0);
+        game.add_war_weariness(foe, 0, 2_400.0);
+    }
+    game.conclude_peace(0, 1, Vec::new());
+    assert_eq!([held(&game, 0, 1), held(&game, 1, 0)], [400.0, 400.0]);
+    assert_eq!([held(&game, 0, 2), held(&game, 2, 0)], [2_400.0, 2_400.0]);
+}
+
+#[test]
+fn amenities_are_lost_enemy_by_enemy() {
+    let (mut game, _) = board();
+    // 798 points in all, but no 400 against either.
+    for foe in [1, 2] {
+        game.add_war_weariness(0, foe, 399.0);
+    }
+    assert_eq!(game.war_weariness_amenity_loss(0), 0);
+    game.add_war_weariness(0, 1, 1.0);
+    assert_eq!(game.war_weariness_amenity_loss(0), 1);
+    game.add_war_weariness(0, 2, 401.0);
+    assert_eq!(game.war_weariness_amenity_loss(0), 3);
 }
 
 /// `pid`'s capital and one city beside it for each `(pop, original_owner)`.
@@ -160,7 +210,7 @@ fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     let cities = empire(&game, capitals[0], &[(10, 0), (3, 1), (8, 2)]);
     let losses = |points: f64| {
         let mut game = game.clone();
-        game.players[0].war_weariness = points;
+        game.add_war_weariness(0, 1, points);
         let paid = game.war_weariness_losses(0, cities.iter());
         [capitals[0], 100, 101, 102].map(|cid| loss_of(&paid, cid))
     };
@@ -180,7 +230,7 @@ fn a_city_reads_its_own_loss_and_a_new_one_pays_last() {
     game.cities.get_mut(&capitals[0]).unwrap().pop = 4;
     let calm = game.city_local_amenities(&game.cities[&capitals[0]]);
     assert_eq!(game.war_weariness_stamp(0), 0);
-    game.players[0].war_weariness = 400.0;
+    game.add_war_weariness(0, 1, 400.0);
     let city = &game.cities[&capitals[0]];
     assert_eq!(game.city_local_amenities(city), calm - 1);
     assert_eq!(game.war_weariness_new_city_loss(0), 0);
@@ -188,10 +238,10 @@ fn a_city_reads_its_own_loss_and_a_new_one_pays_last() {
     assert_ne!(stamp, 0);
 
     // Points that move no Amenity move no cache.
-    game.players[0].war_weariness = 799.0;
+    game.add_war_weariness(0, 1, 399.0);
     assert_eq!(game.war_weariness_stamp(0), stamp);
 
-    game.players[0].war_weariness = 4_000.0;
+    game.add_war_weariness(0, 1, 3_201.0);
     let city = &game.cities[&capitals[0]];
     assert_eq!(game.city_local_amenities(city), calm - 2, "it needs only 2");
     assert_eq!(game.war_weariness_new_city_loss(0), 1);
