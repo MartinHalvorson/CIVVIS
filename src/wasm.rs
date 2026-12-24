@@ -20,6 +20,7 @@
 //! did not change is worthwhile even with exactly one viewer. `pace` and
 //! `paused` are kept here because `/state` is expected to carry them back.
 
+use super::http::request_path;
 use super::*;
 use std::cell::{Cell, RefCell};
 
