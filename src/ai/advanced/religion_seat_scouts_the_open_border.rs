@@ -21,7 +21,7 @@ use super::religion_seat_charts_the_rivals::CHARTING_RADIUS;
 use super::AdvancedAi;
 use crate::ai::BasicAi;
 use crate::game::Game;
-use crate::world::Pos;
+use crate::Pos;
 use std::collections::BTreeMap;
 
 /// Candidate tiles asked for a route before the unit explores as usual.
