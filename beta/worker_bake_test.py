@@ -1104,7 +1104,7 @@ class WorkerBakeCompleteFrameTests(unittest.TestCase):
 const assert = require("node:assert/strict");
 const key = pos => pos[0] + "," + pos[1];
 const VIEWER_ID = "test-viewer";
-const reasoningLog = {{cursor: 0}};
+const reasoningLog = {{cursor: 0}}, reasoningIsRead = () => false;
 const PLANET_STRATEGIC_DETAIL_SCALE = 0.30, SKY_MARKERS = 58, DPR = 1;
 const PLANET_GPU_MAP = true, PLANET_GPU_MAP_SETTLE_MS = 100, PLANET_GPU_MAP_REBAKE_DRIFT = 0.1;
 const PLANET_GPU_MAP_MOVING_DRIFT = 0.25, PLANET_GPU_MAP_MOVING_REBAKE_MS = 200;
@@ -1443,7 +1443,7 @@ const workerSource = fs.readFileSync({json.dumps(str(WORKER_PATH))}, "utf8");
 
 const key = pos => pos[0] + "," + pos[1];
 const VIEWER_ID = "stage2-viewer";
-const reasoningLog = {{cursor: 0}};
+const reasoningLog = {{cursor: 0}}, reasoningIsRead = () => false;
 const PLANET_STRATEGIC_DETAIL_SCALE = 0.30, SKY_MARKERS = 58, DPR = 1;
 const PLANET_GPU_MAP = true, PLANET_GPU_MAP_SETTLE_MS = 100, PLANET_GPU_MAP_REBAKE_DRIFT = 0.1;
 const PLANET_GPU_MAP_MOVING_DRIFT = 0.25, PLANET_GPU_MAP_MOVING_REBAKE_MS = 200;
