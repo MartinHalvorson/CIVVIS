@@ -4,9 +4,9 @@
 //!
 //! **Why (91 live Deity games, 2026-12-18..24).** Walls never heal by
 //! themselves. Three turns after the last blow the city is offered Repair
-//! Outer Defenses, which mends [`WALL_PER_PRODUCTION`] points of wall for one
-//! of Production: the whole of Ancient Walls for 10. The offer was left open
-//! five turns or more in 131 of 349 cases. Of 262 cities lost, 99 had the offer
+//! Outer Defenses, which mends ten points of wall for one of Production: the
+//! whole of Ancient Walls for 10, the Encampment's along with the City
+//! Center's. The offer was left open five turns or more in 131 of 349 cases. Of 262 cities lost, 99 had the offer
 //! in their last 25 turns, and 49 of them were still missing a quarter or more
 //! of the wall when it was last made, 13 of them all of it.
 //!
@@ -22,11 +22,6 @@
 use super::AdvancedAi;
 use crate::game::{Action, Game, Item};
 use crate::think;
-
-/// Points of wall one point of Production mends
-/// (`COMBAT_HEAL_CITY_OUTER_DEFENSES`). The host's quote is lower than what it
-/// takes at Online speed, so the turns are counted from this.
-pub(crate) const WALL_PER_PRODUCTION: f64 = 10.0;
 
 /// The share of the wall that has to be missing.
 pub(crate) const BREACH: f64 = 0.10;
@@ -66,7 +61,7 @@ impl AdvancedAi {
     fn breach_to_mend(&self, g: &Game, pid: usize, city: u32) -> Option<(i32, f64)> {
         let site = g.cities.get(&city)?;
         let whole = g.city_max_wall_hp(site);
-        let missing = whole - site.wall_hp;
+        let missing = g.broken_wall(site);
         if whole <= 0 || f64::from(missing) < BREACH * f64::from(whole) {
             return None;
         }
@@ -75,7 +70,8 @@ impl AdvancedAi {
             return None;
         }
         let made = g.city_yields(city).production.max(0.5);
-        let turns = (f64::from(missing) / (WALL_PER_PRODUCTION * made)).ceil();
+        // Not the host's quote, which is half of what it takes at Online speed.
+        let turns = (g.wall_repair_production(site) / made).ceil();
         if turns > MEND_WITHIN_TURNS {
             return None;
         }

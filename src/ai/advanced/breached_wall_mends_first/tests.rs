@@ -105,7 +105,7 @@ fn a_wonder_keeps_the_queue_until_an_enemy_is_near() {
 fn a_repair_the_city_cannot_finish_soon_waits() {
     let (mut g, ai, city) = breached(0);
     let made = g.city_yields(city).production;
-    let turns = (100.0 / (WALL_PER_PRODUCTION * made)).ceil();
+    let turns = (100.0 / 10.0 / made).ceil();
     assert_eq!(
         head_after(&mut g, &ai, city) == repair(),
         turns <= MEND_WITHIN_TURNS,
@@ -114,7 +114,7 @@ fn a_repair_the_city_cannot_finish_soon_waits() {
     // Four times the wall at the same Production is out of reach.
     let (mut g, ai, city) = breached(0);
     std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 400);
-    let turns = (400.0 / (WALL_PER_PRODUCTION * made)).ceil();
+    let turns = (400.0 / 10.0 / made).ceil();
     assert!(turns > MEND_WITHIN_TURNS, "{made} Production");
     assert_eq!(head_after(&mut g, &ai, city), Some(unit("settler")));
 }
