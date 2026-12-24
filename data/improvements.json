@@ -789,7 +789,8 @@
   ],
   "effects": {
    "adjacent_pasture_faith": 1,
-   "adjacent_pasture_faith_after_stirrups": 2
+   "adjacent_pasture_faith_after_stirrups": 2,
+   "faith_tourism_after_flight": 1
   }
  },
  "national_park": {
@@ -1062,7 +1063,7 @@
    "adjacent_fishing_boats_food": 1,
    "production_after_civil_engineering": 1,
    "housing_after_civil_engineering": 1,
-   "tourism_after_flight": 1
+   "food_tourism_after_flight": 1
   }
  },
  "mission": {

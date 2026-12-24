@@ -115,6 +115,7 @@ TABLE_KEYS = {
     "TechnologyRandomCosts": ("TechnologyType", "Cost"),
     "CivicRandomCosts": ("CivicType", "Cost"),
     "Buildings": "BuildingType",
+    "Building_TourismBombs_XP2": "BuildingType",
     "Districts": "DistrictType",
     "TechnologyPrereqs": ("Technology", "PrereqTech"),
     "CivicPrereqs": ("Civic", "PrereqCivic"),
@@ -133,6 +134,7 @@ TABLE_KEYS = {
     "Resource_ValidFeatures": ("ResourceType", "FeatureType"),
     "Improvements": "ImprovementType",
     "Improvements_MODE": "ImprovementType",
+    "Improvement_Tourism": ("ImprovementType", "TourismSource"),
     "Improvement_YieldChanges": ("ImprovementType", "YieldType"),
     "Improvement_ValidTerrains": ("ImprovementType", "TerrainType"),
     "Improvement_ValidFeatures": ("ImprovementType", "FeatureType"),
@@ -1025,6 +1027,14 @@ def plunder(row: dict) -> list:
     return [kind, number(row.get("PlunderAmount"))]
 
 
+# `Improvement_Tourism.TourismSource` -> the effect that pays it in improvements.json.
+TOURISM_EFFECTS = {
+    "appeal": "appeal_tourism",
+    "faith": "faith_tourism_after_flight",
+    "food": "food_tourism_after_flight",
+}
+
+
 def ours_plunder(entry: dict) -> list:
     return [entry["plunder_type"], entry.get("plunder_amount", 0)] if entry.get("plunder_type") else []
 
@@ -1431,6 +1441,12 @@ def project_improvements(database: Database) -> dict[str, dict]:
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
     civvis_features = set(load_ours("features"))
     projected = {}
+    # Culture is every other improvement's source, and CIVVIS pays it for any
+    # Culture an improvement adds, so only the three that differ are compared.
+    tourism = {
+        slug(row["ImprovementType"], "IMPROVEMENT_"): slug(row["TourismSource"], "TOURISMSOURCE_")
+        for row in database.rows("Improvement_Tourism")
+    }
     for row in database.rows("Improvements"):
         name = slug(row["ImprovementType"], "IMPROVEMENT_")
         bases, flat_land, hills, mountain = collapse_terrains(terrains.get(name, []))
@@ -1448,6 +1464,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             # The game column counts half-Housing steps: Farms carry 1 for
             # their +0.5, Seasteads 4 for their +2.
             "plunder": plunder(row),
+            "tourism_from": tourism.get(name, "").removeprefix("culture"),
             "housing": number(row.get("Housing")),
             "terrain": bases,
             "feature": valid_features,
@@ -2258,6 +2275,10 @@ def building_extras(database: Database):
 
 def project_buildings(database: Database) -> dict[str, dict]:
     yields, gpp, works = building_extras(database)
+    concerts = {
+        slug(row["BuildingType"], "BUILDING_"): number(row.get("TourismBombValue"))
+        for row in database.rows("Building_TourismBombs_XP2")
+    }
     projected = {}
     for row in database.rows("Buildings"):
         if truthy(row.get("IsWonder")):
@@ -2273,6 +2294,7 @@ def project_buildings(database: Database) -> dict[str, dict]:
             "citizen_slots": number(row.get("CitizenSlots")),
             "yields": yields.get(name, {}),
             "regional_range": number(row.get("RegionalRange")),
+            "rock_concert_tourism": concerts.get(name, 0),
         }
         if row.get("PrereqTech"):
             entry["tech"] = slug(row["PrereqTech"], "TECH_")
@@ -2988,6 +3010,9 @@ def ours_improvements() -> dict[str, dict]:
         row = {
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "plunder": ours_plunder(entry),
+            "tourism_from": next(
+                (source for source, effect in TOURISM_EFFECTS.items() if entry.get("effects", {}).get(effect)), ""
+            ),
             "housing": entry.get("housing", 0) * 2,
             "terrain": lakes_are_coast(set(entry.get("terrain", []))),
             # Civic-gated features (Lumber Mills on Rainforest behind
@@ -3025,6 +3050,7 @@ def ours_buildings() -> dict[str, dict]:
             "citizen_slots": entry.get("citizen_slots", 0),
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
+            "rock_concert_tourism": entry.get("effects", {}).get("rock_concert_tourism", 0),
         }
         for key in (
             "tech",

@@ -526,9 +526,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Chocolate Hills and Gobustan block sight and Piopiotahi is no
     // taller than Woods, nine improvements pay their own plunder, and the Toa
     // comes with Construction and needs no Iron.
+    // 2026-12-24: museums, Zoos, Aquariums and Thermal Baths are no concert
+    // venues, and Kurgans and Kampungs pay Tourism for their Faith and Food.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:864861f8327c12a7"
+        "fnv1a64:e98b9ad7cda70b40"
     );
 }
 
