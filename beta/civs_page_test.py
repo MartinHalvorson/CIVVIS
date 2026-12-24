@@ -341,7 +341,21 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("A card is read against the games that could have slotted it", PAGE)
-        self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+        self.assertIn("<b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+
+    def test_each_table_carries_its_own_note_and_no_note_runs_long(self):
+        # Until 2026-12-24 one note of 1,027 words stood under the last chart
+        # and held the rules of the two tables, five charts above it.
+        def note(start: str, end: str) -> str:
+            part = PAGE[PAGE.index(start):]
+            part = part[:part.index(end)]
+            return part[part.index('<details class="fine">'):part.index("</details>")]
+        self.assertIn("<b>Edge when early.</b>", note('id="civ-techs"', "</section>"))
+        self.assertIn("<b>Edge.</b>", note('id="civ-cards"', "</section>"))
+        self.assertIn('id="civ-left"', note('id="civ-step-victory"', "</section>"))
+        for inner in re.findall(r'<details class="fine">(.*?)</details>', PAGE, flags=re.S):
+            for text in re.findall(r"<p\b[^>]*>(.*?)</p>", inner, flags=re.S):
+                self.assertLessEqual(len(re.sub(r"<[^>]+>", " ", text).split()), 160, text[:80])
 
     def test_a_column_and_its_interval_are_drawn_to_one_scale(self):
         # Until 2026-12-22 the interval was a share of a height 20px less
