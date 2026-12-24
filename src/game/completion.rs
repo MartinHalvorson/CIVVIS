@@ -586,6 +586,7 @@ impl Game {
                         self.share_team_technology_boost(pid, "apprenticeship");
                     }
                 }
+                self.send_convert_apostle(pid, cid, *district);
                 let warrior_monk_bomb =
                     self.players[pid]
                         .religion

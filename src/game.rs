@@ -571,6 +571,9 @@ mod leader_comforts;
 mod leader_great_works;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
+/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
+/// other civilizations' cities. See `game/leader_reach.rs`.
+mod leader_reach;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;

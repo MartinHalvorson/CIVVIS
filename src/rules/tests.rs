@@ -467,9 +467,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // them; the rules are in `game/leader_appeal.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: Mongolia's, Kongo's and France's notes say what Trading
+    // Posts, Mvemba and Eleanor do; the rules are in `game/leader_reach.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7c5c9b772450264e"
+        "fnv1a64:1aea91c5bfc07d05"
     );
 }
 

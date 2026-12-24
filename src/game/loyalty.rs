@@ -95,6 +95,8 @@ pub(crate) struct LoyaltyEmpireCtx {
     wonder_protectors: Vec<(Pos, i32)>,
     regional_wonders: Vec<(Pos, i32, f64)>,
     preslav: bool,
+    /// Eleanor's cities that weigh on this empire's: `game/leader_reach.rs`.
+    courts: Vec<(Pos, f64)>,
     congress_delta: f64,
     has_active_emergency: bool,
     has_policy_effects: bool,
@@ -525,6 +527,7 @@ impl Game {
             wonder_protectors,
             regional_wonders,
             preslav,
+            courts: self.courts_against(pid),
             congress_delta,
             has_active_emergency,
             has_policy_effects,
@@ -700,9 +703,13 @@ impl Game {
                 .unwrap_or(0.0);
             delta -= (0.25 * grievances).clamp(0.0, 10.0);
             if garrisoned {
-                delta += 8.0;
+                delta += 8.0 + self.extra_martial_law(pid);
             }
         }
+        delta += match ctx {
+            Some(c) => self.court_loyalty(&c.courts, cpos),
+            None => self.court_loyalty(&self.courts_against(pid), cpos),
+        };
         if let Some(founded_religion) = player.religion.as_deref() {
             if let Some(city_religion) = self.city_religion(city) {
                 delta += if city_religion == founded_religion {
@@ -1205,6 +1212,7 @@ impl Game {
                 ctx.garrison_loyalty_civ
             };
         }
+        delta += self.court_loyalty(&ctx.courts, site);
         if let Some(founded_religion) = player.religion.as_deref() {
             if self.religion_belief_effect(founded_religion, crate::name!("new_city_religion"))
                 > 0.0
@@ -1605,7 +1613,8 @@ impl Game {
     }
 
     /// Apply population pressure and every local Loyalty source. A major city
-    /// first revolts into the hostile Free Cities seat at 100 Loyalty. A Free
+    /// first revolts into the hostile Free Cities seat at 100 Loyalty, unless
+    /// Eleanor presses on it hardest and takes it at once. A Free
     /// City at zero then joins the living major that accumulated the greatest
     /// population pressure during its independence.
     ///
@@ -1660,6 +1669,7 @@ impl Game {
                 .collect()
         };
         let is_free_city = self.players[pid].is_free_city;
+        let courted = self.somebody_holds_court();
         let mut flips = Vec::new();
         for (cid, change) in changes {
             if change.locked {
@@ -1704,6 +1714,14 @@ impl Game {
                 if let Some(new_owner) = new_owner {
                     flips.push(Flip::Join(cid, new_owner));
                 }
+            } else if let Some(new_owner) = (courted && !self.players[pid].is_minor)
+                .then(|| {
+                    let pos = self.cities[&cid].pos;
+                    self.court_claims(&self.citizen_pressures_inner(pid, pos, Some(cid), true).2)
+                })
+                .flatten()
+            {
+                flips.push(Flip::Join(cid, new_owner));
             } else {
                 flips.push(Flip::Revolt(cid));
             }
@@ -1721,6 +1739,12 @@ impl Game {
                     self.revolt_to_free_cities(cid, FREE_CITY_DEFENDERS)
                 }
                 Flip::Join(cid, new_owner) => {
+                    if !is_free_city {
+                        *self.players[pid]
+                            .counters
+                            .entry("loyalty_revolts".to_string())
+                            .or_default() += 1;
+                    }
                     self.transfer_city(cid, new_owner, false);
                     self.add_historic_moment(
                         new_owner,
