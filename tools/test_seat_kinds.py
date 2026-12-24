@@ -48,7 +48,7 @@ ALLOWED = {
         "src/ai/barbarians.rs": 1,
         "src/ai/player.rs": 1,
         "src/bin/decision_corpus.rs": 1,
-        "src/bin/gene_screen.rs": 2,
+        "src/bin/gene_screen.rs": 1,
         "src/game/actions/diplomacy.rs": 2,
         "src/game/actions/legal.rs": 1,
         "src/game/barbarians.rs": 3,

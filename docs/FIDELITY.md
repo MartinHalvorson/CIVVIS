@@ -1459,8 +1459,8 @@ attacker's figure is the host's own in 147 of the 158, from 104. No log has
 a preview of an aircraft over a city; its bonuses are the ones the same
 abilities give every other unit.
 
-Still missing from units everywhere, not only at a city: the Spear of Fionn's
-+5. (The Garde Impériale's +10 is in "What unique units fight with".)
+The Spear of Fionn's +5 is in "What Natural Wonders give the units that visit
+them", and the Garde Impériale's +10 in "What unique units fight with".
 
 ## The strength a city strikes with (2026-12-23)
 
@@ -2243,6 +2243,27 @@ city purchase menus read in Theocracy, from 26 games, and not one prices a
 soldier in Faith. No other government's menu does without the Chapel. With it,
 `civvis-20261025T112746Z` (Monarchy) was quoted Knights, Crossbowmen,
 Trebuchets and more in Faith from turn 146, the turn its Chapel stood.
+
+## Closed: ten city rules that name their own plot or city
+
+Each of these had the right amount and the wrong place, buyer or condition. The
+rows were read from the installed files on 2026-12-24.
+
+| Rule | Shipped row | CIVVIS before |
+|---|---|---|
+| Spaceport | `Districts.OnePerCity`, left at its default of 1 | any number to a city |
+| Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
+| Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
+| Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city | counted Snow round the station and doubled every city |
+| Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
+| Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
+| Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
+| Ethiopia | `TRAIT_FAITH_ARCHAEOLOGIST`, `TRAIT_FAITH_MUSEUM_ARTIFACT` | neither for sale for Faith |
+| A district bought with Faith | `GOLD_PURCHASE_MULTIPLIER` 2 is Gold's alone | charged Faith at the Gold rate, twice too much, and never rounded down to 5 |
+
+🟡 No recorded game has sold a district for Faith, so that price rests on the
+rule units and buildings follow, which recorded games do show.
 
 ## Closed: Tribal Villages and the wonder buffer
 
@@ -5521,6 +5542,32 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
+
+CIVVIS added up the six neighbours for every tile. The game does that for
+ordinary land only. The rule is compiled, so this is read from the Appeal the
+bridge exports (`plot:GetAppeal()`), over the 40 latest live games:
+
+| Tile | Appeal | Readings |
+| --- | --- | ---: |
+| Mountain or volcano, unowned | 4 | 1,577 of 1,577 |
+| Natural Wonder, land or water, unowned | 5 | 126 of 126 |
+| Water, whoever owns it | 0 | 59,531 of 59,531 |
+
+An owner's own additions still count on the first two. In
+`civvis-20261223T060358Z` every Mountain we owned went from 4 to 6, and Torres
+del Paine from 5 to 7, on the turn our Eiffel Tower stood (173); three Mountains
+of other cities had gained 1 and then 2 before it. Water stayed at 0. A Ski
+Resort, a River or a neighbour changes nothing.
+
+It matters for a National Park, which pays the Appeal of its four tiles as
+Tourism, and for Preserves. A Mountain between Mountains read 6 here, and one
+beside mines read below zero.
+
+Four readings in rivals' land were 0 instead (three on Mountains, one on
+Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
+not know why.
+
 ## Appeal for Australia and Brazil (2026-12-23)
 
 Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
@@ -5545,7 +5592,8 @@ still missing.
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+Three Natural Wonders have `GameModifiers` rows besides their yields and what
+they give units ("What Natural Wonders give the units that visit them"). Two are
 now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
 there:
 
@@ -6660,3 +6708,41 @@ What is left is in the reading, or known:
   land. Which of several equally needy cities a
   luxury serves is not settled either: no order of ties that we tried matches more than
   73% of cities. The live game's own totals correct both before the AI plans.
+
+## What Natural Wonders give the units that visit them (2026-12-24)
+
+`game/wonder_visits.rs`. Seven Natural Wonders have a `GameModifiers` row for
+units, anybody's. Six are in:
+
+| Wonder | A unit | Gets |
+|---|---|---|
+| Dead Sea | land, resting beside it | full health |
+| Fountain of Youth | land combat, on it | 10 more healing a turn, for good |
+| Lysefjord | ship, beside it | the experience for its next promotion, once |
+| Giant's Causeway | land combat, Warrior Monks too, beside it | 5 Strength, for good |
+| Matterhorn | land combat, beside it | 3 Strength on Hills, and Hills cost no extra Movement, for good |
+| Mount Everest | religious, beside it | Hills cost no extra Movement, for good |
+
+"For good" is `Permanent` on the row. Support units and civilians learn nothing:
+the abilities' `TypeTags` name the combat classes, and Everest's the religious
+one.
+
+**What 170 logged games show of our own units:**
+
+- **Fountain of Youth:** those that had been on it gained 20, 25 or 30 on the 11
+  turns they rested, were not hit and did not end at full health. The rates
+  without it are 10, 15 and 20.
+- **Lysefjord:** one Quadrireme came beside it at level 2 with 30 experience and
+  had 45, what level 3 needs. The next turn beside it added nothing. Neither did
+  it for a Scout, Cavalry or civilians.
+- **Dead Sea:** one Apostle rested beside it and went from 60 to 100. A Giant
+  Death Robot beside it at 17 did not heal in three turns; we read that as a unit
+  without fuel, which cannot heal at all.
+
+The Strength and the Hills are from the rows alone: the log does not say what a
+unit has learned.
+
+**Not modelled:** the Bermuda Triangle moves whoever enters it to another part of
+the ocean, and gives a ship 1 Movement for good. None of our units entered it in
+the 14 games that had one, so where it sends a ship is not known. A live board
+knows only the units that stand beside a wonder now, not those that did before.
