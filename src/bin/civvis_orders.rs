@@ -7616,7 +7616,8 @@ fn drop_noop_opening_moves(
     orders: &mut Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
 ) -> usize {
-    let mut leading_moves: std::collections::BTreeMap<i64, (bool, Vec<(usize, (i32, i32))>)> =
+    type OpeningWalk = (bool, Vec<(usize, (i32, i32))>);
+    let mut leading_moves: std::collections::BTreeMap<i64, OpeningWalk> =
         std::collections::BTreeMap::new();
     for (index, order) in orders.iter().enumerate() {
         if order.kind != "unit" {
@@ -10148,7 +10149,7 @@ fn sibling_killed_target_at(
             .and_then(|v| v.as_i64());
         match (killed_player, killed_id) {
             (Some(player), Some(id)) => {
-                !foreign_units(after).any(|u| i64::from(u.player) == player && u.id == id)
+                !foreign_units(after).any(|u| u.player == player && u.id == id)
             }
             (None, Some(id)) => !foreign_units(after).any(|u| u.id == id),
             _ => plot_empty,
