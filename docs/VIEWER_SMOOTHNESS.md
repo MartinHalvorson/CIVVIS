@@ -4288,6 +4288,34 @@ a computer that is slow throughout its answer takes longer than here, and the ga
 third of the speed: 11% and 2% more pictures, 2% and 3% fewer turns, 3% more processor time, and
 40 MB. At half and full speed nothing changed before it. It stays with lean pages.
 
+## The standings faded in every picture of a running game (2026-12-24)
+
+A cell of the standings had a fade of .12 s on its ground, for the pointer that comes over it.
+The ground of a cell also changes when the lead of its column does, and in play some column's
+lead does nearly every turn. So with ten turns a second a cell or more was fading in every picture
+(`document.getAnimations()`: the UNITS column alone in 76 of 100, and ten more of the eleven),
+and every picture was styled, painted and layered again for it. Lean pages had been without it since
+#7671. Doctor Strange's worlds and Three Fronts had it as well.
+
+The fade runs only while a pointer is over the standings now (`#playerhud:hover .ribbon-stat`).
+A lead that changes hands changes its cell at once.
+
+The front page with full effects, 1366x768, turns 30 to 110, both arms at the same moment, medians
+of 6 rounds, before / after. At a quarter of the speed an unchanged twin ran beside them and
+differed by 1.8% at most (pictures by 1.4%, turns by 0.2%); at full speed there was none:
+
+| | 1/4 speed | full speed |
+| --- | --- | --- |
+| map pictures a second | 35.6 / 39.5 | 60 / 60 |
+| turns a second | 10.1 / 10.6 | 12.5 / 12.4 |
+| longest wait | 150 / 75 ms | 17 / 17 ms |
+| styling, a second | 103 / 80 ms | 30 / 22 ms |
+| page's thread, a turn | 95.8 / 90.2 ms | 24.3 / 22.9 ms |
+| graphics process, a turn | 22.1 / 20.1 ms | 26.9 / 23.2 ms |
+
+Three Fronts at a quarter of the speed: 48.3 / 49.7 pictures and 16.1 / 16.6 turns a second, more
+in five of five.
+
 ## The canvas was asked for its scale for every city and bar (2026-12-24)
 
 A city's badge and a unit's health bar have to know how many device pixels a unit of the canvas
