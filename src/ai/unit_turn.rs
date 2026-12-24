@@ -55,47 +55,6 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
     })
 }
 
-/// Hoisted map-distance mode so tight exploration sweeps avoid repeated sphere
-/// and topology dispatch per pair.
-#[derive(Clone, Copy)]
-enum ExploreDist {
-    Cylinder(i32),
-    Rectangle,
-    General,
-}
-
-impl ExploreDist {
-    #[inline]
-    fn of(map: &crate::world::WorldMap) -> Self {
-        if map.sphere().is_none() {
-            match map.topology {
-                crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
-                crate::world::Topology::Rectangle => return Self::Rectangle,
-                _ => {}
-            }
-        }
-        Self::General
-    }
-
-    #[inline]
-    fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist(a, b),
-        }
-    }
-
-    #[inline]
-    fn capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist_capped(a, b, cap),
-        }
-    }
-}
-
 impl SafeHealingTargets {
     pub(super) fn build_blocked_bits(
         g: &Game,
@@ -2307,6 +2266,11 @@ impl BasicAi {
                 .is_none_or(|visible| g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid))
         };
         let mut best: Option<(i32, Pos)> = None;
+        // Exact out to the best target so far, which is as far as a target
+        // that could replace it stands.
+        let steps_to = |at: Pos, best: Option<(i32, Pos)>| {
+            g.wdist_capped(pos, at, best.map_or(i32::MAX, |(steps, _)| steps))
+        };
         // The camp's reported target is the raider's assignment. Prefer it
         // before the generic nearest-enemy scan, while still allowing a
         // civilian or escort encountered on the way to become the immediate
@@ -2338,7 +2302,7 @@ impl BasicAi {
             if !is_enemy(c.owner) || !known(c.pos) {
                 continue;
             }
-            let d = g.wdist(pos, c.pos);
+            let d = steps_to(c.pos, best);
             if best.is_some_and(|b| (d, c.pos) >= b) {
                 continue;
             }
@@ -2355,7 +2319,7 @@ impl BasicAi {
             if !is_enemy(u.owner) || !seen(u) {
                 continue;
             }
-            let d = g.wdist(pos, u.pos);
+            let d = steps_to(u.pos, best);
             if best.is_some_and(|b| (d, u.pos) >= b) {
                 continue;
             }
@@ -2381,7 +2345,7 @@ impl BasicAi {
                     // ring a raider does.
                     let camp_radius = HOME_THREAT_RADIUS;
                     for &cpos in g.barb_camps.keys().filter(|camp| known(**camp)) {
-                        let d = g.wdist(pos, cpos);
+                        let d = steps_to(cpos, best);
                         if best.is_some_and(|b| (d, cpos) >= b) {
                             continue;
                         }
@@ -2694,7 +2658,7 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
-        let explore_dist = ExploreDist::of(&g.map);
+        let explore_dist = advanced::FlatDist::of(&g.map);
         let mut own_city_count = 0usize;
         let mut home: Option<(bool, u32, Pos)> = None;
         g.cities.with_ids_for_owner(pid, |cids| {
@@ -2771,7 +2735,7 @@ impl BasicAi {
         let threatened = |pos: Pos| {
             has_threats
                 && threats.iter().any(|t| {
-                    explore_dist.capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
+                    explore_dist.dist_capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
                         <= EXPLORE_COMMIT_THREAT_RADIUS
                 })
         };
@@ -2911,7 +2875,7 @@ impl BasicAi {
                 && (!dry_only || !movement_tables.is_water(tile))
                 && (!has_reserved
                     || !reserved.iter().any(|held| {
-                        explore_dist.capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
+                        explore_dist.dist_capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
                             <= EXPLORE_COMMIT_SEPARATION
                     }))
                 && !threatened(*pos)
@@ -2937,22 +2901,22 @@ impl BasicAi {
                 // rings and sorting wrapped coordinates to intersect with it.
                 let mut open_frontier = Vec::with_capacity(frontier.len());
                 let mut min_dist = i32::MAX;
+                // As far as a candidate may stand, given the nearest so far.
+                // It only comes in, so nothing past it is measured further.
+                let mut max_dist = i32::MAX;
+                let beyond_first = if self.explore_commit { lookahead } else { 0 };
                 for &pos in frontier.keys() {
                     if open(&pos) {
-                        let dist = explore_dist.dist(g, origin, pos);
+                        let dist = explore_dist.dist_capped(g, origin, pos, max_dist);
                         if dist >= 1 {
                             min_dist = min_dist.min(dist);
+                            max_dist = min_dist.saturating_add(beyond_first);
                             open_frontier.push((dist, pos));
                         }
                     }
                 }
                 if min_dist < i32::MAX {
                     first_candidate_ring = Some(min_dist);
-                    let max_dist = if self.explore_commit || island_home.is_some() {
-                        min_dist + lookahead
-                    } else {
-                        min_dist
-                    };
                     candidates.extend(
                         open_frontier
                             .into_iter()
