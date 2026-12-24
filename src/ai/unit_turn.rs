@@ -2317,17 +2317,16 @@ impl BasicAi {
                     return Some(home);
                 }
             }
-            if let Some(target) = Self::barbarian_assigned_target(g, uid)
-                .filter(|target| Self::barbarian_target_allowed(g, uid, *target))
-            {
-                if g.city_at(target)
+            let target = Self::barbarian_assigned_target(g, uid)?;
+            if Self::barbarian_target_allowed(g, uid, target)
+                && (g
+                    .city_at(target)
                     .is_some_and(|cid| is_enemy(g.cities[&cid].owner))
                     || g.unit_ids_at(target)
                         .iter()
-                        .any(|other| is_enemy(g.units[other].owner))
-                {
-                    return Some(target);
-                }
+                        .any(|other| is_enemy(g.units[other].owner)))
+            {
+                return Some(target);
             }
         }
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
@@ -2434,6 +2433,10 @@ impl BasicAi {
         // Fog-honest, as in `nearest_enemy`.
         let honest = self.fog_honest_targets && !self.barb;
         let visible = honest.then(|| g.rival_unit_sight(pid)).flatten();
+        // A raider's sea is its raid's, as in `nearest_enemy`.
+        if self.barb && self.barbarian_tactics {
+            Self::barbarian_assigned_target(g, uid)?;
+        }
         let mut best: Option<(i32, u8, Pos)> = None;
         for enemy in g.units.values() {
             if !is_enemy(enemy.owner) || !Self::waterborne(g, enemy.id) {
@@ -4235,8 +4238,16 @@ impl BasicAi {
                 return self.fortify_or_stop(g, pid, uid);
             }
         }
-        if let Some(acted) = self.healing_step(g, pid, uid) {
-            return acted;
+        // A raiding party fights on: the shipped operation asks for no
+        // advantage before it attacks (`Barbarian Raid`, `StrengthAdvantage`
+        // -1) and has no step that sends a wounded raider away.
+        let raiding = self.barb
+            && self.barbarian_tactics
+            && Self::barbarian_assigned_target(g, uid).is_some();
+        if !raiding {
+            if let Some(acted) = self.healing_step(g, pid, uid) {
+                return acted;
+            }
         }
         // `healing_step` already runs `retreat_step` whenever
         // `self.precise_evacuation && !g.is_arena()` and leaves `g` and
@@ -4446,8 +4457,10 @@ impl BasicAi {
                     }
                 }
             }
-            if let Some((utility, _, action)) = best {
-                if utility > 0.0 && g.apply(pid, &action).is_ok() {
+            if let Some((utility, at, action)) = best {
+                let worth_it = utility > 0.0
+                    || (raiding && (g.barbarians_assault_cities() || g.city_at(at).is_none()));
+                if worth_it && g.apply(pid, &action).is_ok() {
                     return true;
                 }
             }
