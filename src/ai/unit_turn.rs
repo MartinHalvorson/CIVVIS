@@ -2659,6 +2659,76 @@ impl BasicAi {
         })
     }
 
+    /// EXPERIMENT ONLY: `CIVVIS_SEAT_GIFT` holds `shipgoal=1` (the largest
+    /// uncharted stretch per turn of sailing) or `shipgoal=2` (the water
+    /// beside the nearest rival city the seat has not seen: a ceiling, not a rule).
+    fn contact_ship_trial_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        dead: &HashSet<Pos>,
+        threatened: &dyn Fn(Pos) -> bool,
+    ) -> Option<Pos> {
+        static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+        let mode = *MODE.get_or_init(|| {
+            let gift = std::env::var("CIVVIS_SEAT_GIFT").unwrap_or_default();
+            if gift.contains("shipgoal=1") {
+                1
+            } else if gift.contains("shipgoal=2") {
+                2
+            } else {
+                0
+            }
+        });
+        if mode == 0 || !g.is_handicap_exempt(pid) {
+            return None;
+        }
+        let origin = g.units[&uid].pos;
+        let explored = &g.players[pid].explored;
+        let open = |pos: Pos| {
+            pos != origin
+                && !dead.contains(&pos)
+                && !threatened(pos)
+                && g.unit_can_traverse(uid, pos)
+        };
+        if mode == 2 {
+            return crate::game::HIDDEN_RIVAL_CITIES
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(_, city)| !explored.contains(city))
+                .flat_map(|(_, city)| {
+                    (1..=3).flat_map(|ring| g.wring(*city, ring)).filter(|pos| open(*pos)).take(1)
+                })
+                .min_by_key(|pos| (g.wdist(origin, *pos), *pos));
+        }
+        const DARK_RADIUS: i32 = 5;
+        let reserved = self.reserved_explore_goals(g, pid, uid);
+        g.map
+            .tiles
+            .values()
+            .map(|tile| tile.pos)
+            .filter(|pos| !explored.contains(pos) && open(*pos))
+            .filter(|pos| reserved.iter().all(|held| g.wdist(*held, *pos) > DARK_RADIUS))
+            .map(|pos| {
+                let dark = g.map.disk_count(pos, DARK_RADIUS, |near| !explored.contains(&near));
+                let away = g.wdist(origin, pos);
+                // Per-mille so the ranking stays whole-numbered.
+                (dark as i32 * 1000 / (away + 8), std::cmp::Reverse(away), pos)
+            })
+            .max()
+            .map(|(_, _, pos)| pos)
+    }
+
+    /// EXPERIMENT ONLY.
+    pub(super) fn exploration_goal_for_log(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
+        let held = self.explore_goal.borrow().clone();
+        let goal = self.exploration_goal(g, pid, uid, false);
+        *self.explore_goal.borrow_mut() = held;
+        goal
+    }
+
     /// Choose an unexplored target for a reconnaissance unit.
     ///
     /// The frozen controllers keep the historical nearest-fog rule.  The
@@ -2814,6 +2884,14 @@ impl BasicAi {
         // A wonder or a held goal can send a ship on its way without a
         // flood of the capital's continent.
         let island_home = self.explorer_home_landmass(g, pid, uid, dry_only);
+        if island_home.is_some() {
+            if let Some(goal) = self.contact_ship_trial_goal(g, pid, uid, &dead, &threatened) {
+                if self.explore_commit {
+                    self.explore_goal.borrow_mut().insert(uid, (goal, g.turn));
+                }
+                return Some(goal);
+            }
+        }
         let reserved = reserved_cache.unwrap_or_else(|| self.reserved_explore_goals(g, pid, uid));
         // See `EXPLORE_FAILED_BEARING_PENALTY`. Cylinder and arena only: a
         // globe's storage coordinates carry no bearing.
@@ -3693,6 +3771,34 @@ impl BasicAi {
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         // `religion-seat-scouts-the-open-border`; the shipped goal with it off.
         let mut goal = self.explorer_goal(g, pid, uid, dry_only);
+        if g.is_handicap_exempt(pid) && std::env::var("CIVVIS_SCOUT_LOG").is_ok() {
+            let sight = g.unit_sight(uid);
+            eprintln!(
+                "STEP t{} {} {uid} at {},{} hp {} moves {:.1} goal {:?} away {:?} uncovers {:?} known {}",
+                g.turn, g.units[&uid].kind, upos.0, upos.1, g.units[&uid].hp, g.units[&uid].moves_left, goal,
+                goal.map(|goal| g.wdist(upos, goal)),
+                goal.map(|goal| Self::frontier_reveal_value_with_sight(g, pid, sight, goal)),
+                g.players[pid].explored.iter().count()
+            );
+        }
+        if Self::follows_the_route(g, pid, uid) {
+            for _ in 0..6 {
+                let Some(target) = goal else { break };
+                if g.route_step_and_len(uid, target, 0).is_some() {
+                    break;
+                }
+                let expiry = g.turn + 10;
+                {
+                    let mut dead = self.explore_dead.borrow_mut();
+                    let unit_dead = dead.entry(uid).or_default();
+                    for pos in g.wdisk(target, 2) {
+                        unit_dead.insert(pos, expiry);
+                    }
+                }
+                self.explore_goal.borrow_mut().remove(&uid);
+                goal = self.explorer_goal(g, pid, uid, dry_only);
+            }
+        }
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
             // for `EXPLORE_STUCK_TURNS` turns running, is one the host will
@@ -3703,9 +3809,12 @@ impl BasicAi {
                     let mut last = self.explore_last.borrow_mut();
                     // Inside `settle-sooner`, a goal a charted walk reaches is
                     // measured along that walk. See `charted_fog_goal.rs`.
-                    let distance = self
-                        .charted_walk_measure(g, pid, uid, target)
-                        .unwrap_or_else(|| g.wdist(upos, target));
+                    let routed = Self::follows_the_route(g, pid, uid)
+                        .then(|| g.route_step_and_len(uid, target, 0).map_or(i32::MAX, |(_, len)| len as i32));
+                    let distance = routed.unwrap_or_else(|| {
+                        self.charted_walk_measure(g, pid, uid, target)
+                            .unwrap_or_else(|| g.wdist(upos, target))
+                    });
                     match last.get_mut(&uid) {
                         // The same goal on a later turn. Standing on the same
                         // tile is one more turn of proof the order went
