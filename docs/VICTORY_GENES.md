@@ -1459,5 +1459,28 @@ without, one on each side): what they no longer lose to Religion they lose to
 conquest and to the World Congress. A version that still accepted friendship
 from a stronger rival did no better (56.4% against 56.0%).
 
-With three players or more, in games with Religious Victory closed and on a live
-Civilization VI board nothing changes.
+In games with Religious Victory closed and on a live Civilization VI board
+nothing changes.
+
+### Nor is a small table (2026-12-24)
+
+In the four-player Elo tables of that day the agent assigned Religion won 242 of
+349 games, always by Religion and around turn 135. The table of default seats
+above was measured against an opponent that opens on Religion and leaves it when
+a rival contests it. One that stays does much better, so the defence now plays at
+three and four players too. Tables of default seats at Prince (60x38, four and
+six city-states), all of them with the defence or all without, and among them
+seats assigned a plan (wins of those; in the rows on Religion, one a table):
+
+| Players | It plays for | Without the defence | With it |
+|---|---|---:|---:|
+| 4 | Religion | 28 of 89 | **3 of 67** |
+| 3 | Religion | 17 of 54 | **7 of 59** |
+| 4 | Culture | 39 of 149 | 61 of 202 |
+| 4 | Diplomacy | 5 of 71 | 8 of 91 |
+
+With a seat on Religion the games end seven turns later, by Culture or in the
+World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
+of its games, and the one that opens on Religion loses, from 24% to 18%: the
+others now defend against it as well. A team is left alone, since its founder
+already holds its faith for all of them. So are tables of five or more.

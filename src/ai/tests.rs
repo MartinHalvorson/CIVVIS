@@ -513,6 +513,13 @@ fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
     let seed = crate::rng::fixture_seed("INERTCARD", 7_320_019);
     let mut game = Game::new_full(4, 44, 30, seed, 300, 6, true);
     game.set_fog_memory(false);
+    // Two seats play with the runtime bundles of a RHAI rival, which require
+    // technologies and no card.
+    for pid in [2, 3] {
+        for bundle in ["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"] {
+            game.attach_modifier_to_player(pid, bundle).unwrap();
+        }
+    }
     let mut ais: Vec<AdvancedAi> = game.players.iter().map(|_| AdvancedAi::new()).collect();
     while game.winner.is_none() && game.turn <= 110 {
         let pid = game.current;
@@ -560,7 +567,7 @@ fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
                 reading_with_policy_trace(&game, pid, &weights, net_maintenance, false);
             assert!(
                 !reads.is_opaque(),
-                "an ordinary seat carries no runtime attachment"
+                "no seat carries an attachment that requires a card"
             );
             let mut inert: Vec<&str> = Vec::new();
             let mut live: Vec<&str> = Vec::new();
