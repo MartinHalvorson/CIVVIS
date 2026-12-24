@@ -1728,6 +1728,16 @@ biases it satisfies, each worth `6 - Tier`, across the tiles a city works rather
 than the centre alone, and `assign_starts_by_bias` permutes the major sites
 before any seat is handed one. Generation itself is untouched.
 
+**2026-12-23: twenty more.** The table above predates most of the roster, and
+twenty civilizations with shipped rows still had none here: every coast bias
+(Australia, England, Indonesia, Japan, the Netherlands, Norway, Phoenicia,
+Portugal), every mountain one (America, the Inca, the Mapuche), four river ones
+(France, Germany, Hungary, the Khmer; the Netherlands has one too), and Canada's
+Tundra, Ethiopia's Hills, Mongolia's Horses, the Ottomans' Niter and Spain's
+Geothermal Fissures. A bias carries one tier for each kind of row, so the weaker
+rows of a kind are left out: Canada's Snow and the cold mountains of America and
+the Inca, all Tier 5.
+
 Measured over ten seeds and the five biased civilizations, asking whether each
 civilization's own site beats the average of the other seven *for its bias*:
 
