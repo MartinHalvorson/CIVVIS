@@ -23,10 +23,12 @@ impl Game {
         !self.observed_rival_cards.is_empty() && self.observed_rival_cards.contains(&(owner, card))
     }
 
-    /// Oligarchy's bonus on a unit whose owner has left it and holds its card.
+    /// Oligarchy's bonus on a unit whose owner has left it and holds its card,
+    /// in its own deck or as a preview showed it.
     #[inline]
     pub(super) fn oligarchic_legacy_strength(&self, u: &Unit) -> f64 {
-        if !self.previewed_card(u.owner, PreviewedCard::OligarchicLegacy)
+        if !(self.holds_legacy_card(u.owner, crate::name!("gov_oligarchy"))
+            || self.previewed_card(u.owner, PreviewedCard::OligarchicLegacy))
             || !Self::oligarchy_applies(&self.rules.units[u.kind])
         {
             return 0.0;
