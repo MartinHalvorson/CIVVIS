@@ -111,6 +111,34 @@ local function toMars()
     return techPath("moonshot")
 end
 
+-- The shortest way to the end of one branch among technologies that may uncover the target,
+-- nil if none can go on now. Nuclear Fusion and Robotics begin alike. Then Fusion takes one
+-- technology more and Robotics four, and either is as likely to be the way.
+local function shortestBranch(open, techs)
+    local inner, best, least = {}, nil, nil
+    for _, info in pairs(open) do
+        for _, prereq in ipairs((techBefore and techBefore[info.TechnologyType]) or {}) do inner[prereq] = true end
+    end
+    for index, goal in pairs(open) do
+        if not inner[goal.TechnologyType] then
+            local branch, cost, ready = {}, 0, false
+            local function need(info)
+                if not info or not open[info.Index] or branch[info.Index] then return end
+                branch[info.Index], cost = info, cost + info.Cost
+                ready = ready or techs:CanResearch(info.Index)
+                for _, prereq in ipairs((techBefore and techBefore[info.TechnologyType]) or {}) do
+                    need(GameInfo.Technologies[prereq])
+                end
+            end
+            need(goal)
+            if ready and (not best or cost < least[1] or cost == least[1] and index < least[2]) then
+                best, least = branch, {cost, index}
+            end
+        end
+    end
+    return best
+end
+
 -- The Future Era's prerequisites are drawn for each game and hidden until a
 -- player uncovers them. Only the interface knows what this rival can see, so
 -- the report's context answers (ExposedMembers.CivvisRivalsBeyond), and without
@@ -124,17 +152,19 @@ local function pastMars(id, techs)
 
     -- Only the space race uses this fallback. In recorded Gathering Storm
     -- trees the paths into the Future Era began at Nanotechnology, Robotics
-    -- or Nuclear Fusion. Try their branches first while the target is hidden.
-    local preferred, ready = {}, false
+    -- or Nuclear Fusion. Try their branches first while the target is hidden, one after
+    -- the other: with the cheapest technology of all branches next, rivals paid for most
+    -- of the long branch before the short one showed them the way.
+    local preferred = {}
     for index, info in pairs(found) do
         if info.EraType == "ERA_FUTURE" then return found end
         local name = info.TechnologyType
         if name ~= "TECH_STEALTH_TECHNOLOGY" and name ~= "TECH_TELECOMMUNICATIONS" then
             preferred[index] = info
-            ready = ready or techs:CanResearch(index)
         end
     end
-    if ready then return preferred end
+    local branch = shortestBranch(preferred, techs)
+    if branch then return branch end
 
     -- A visible Future Era technology can itself uncover the next step.
     local open = {}

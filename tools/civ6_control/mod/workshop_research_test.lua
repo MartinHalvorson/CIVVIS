@@ -401,13 +401,14 @@ do
 
     -- Past Mars for moonshot.
     techs, h = turn(CYBER, upTo(NANO), {interface = true})
-    assert(techs.now == LASERS, "Smart Materials is hidden: finish what can uncover it")
-    techs.has[LASERS], techs.now, h.turn = true, CYBER, h.turn + 1
-    h:start(1)
-    assert(techs.now == ROBOTICS, "uncovered, but Seasteads is still hidden: that it leads through Stealth is not known")
+    assert(techs.now == ROBOTICS, "Smart Materials is hidden: finish the shortest branch that can uncover it, "
+        .. "though Lasers alone cost less")
     techs.has[ROBOTICS], techs.now, h.turn = true, CYBER, h.turn + 1
     h:start(1)
-    assert(techs.now == STEALTH, "the last that can uncover it")
+    assert(techs.now == LASERS, "then the next branch")
+    techs.has[LASERS], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == STEALTH, "uncovered, but Seasteads is still hidden: the cheapest that can uncover it")
     techs.has[STEALTH], techs.now, h.turn = true, CYBER, h.turn + 1
     h:start(1)
     assert(techs.now == SEASTEADS, "this game's own way there, not the cheaper one that is not open yet")
@@ -473,6 +474,27 @@ do
         h:start(1)
         assert(t.now == side and t.orders == 3, "give research back after Offworld Mission")
     end
+
+    -- Which branch leads there is not known, so finish the short one, look, and only then
+    -- pay for the long one. What both need comes first.
+    local function search(way)
+        local t, h = turnGS(ID.TELECOMMUNICATIONS, closure({ID.NANOTECHNOLOGY, ID.SATELLITES}),
+            {interface = true, futurePrereqs = {[ID.SMART_MATERIALS] = {way}, [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS}}})
+        local taken = {}
+        while t.now ~= ID.SMART_MATERIALS do
+            assert(#taken < 12 and t.now ~= ID.TELECOMMUNICATIONS, "the search has to end at Smart Materials")
+            taken[#taken+1] = NAME[t.now]
+            t.has[t.now], t.now, h.turn = true, ID.TELECOMMUNICATIONS, h.turn + 1
+            h:start(1)
+        end
+        return table.concat(taken, " ")
+    end
+    local short = "COMBINED_ARMS ADVANCED_BALLISTICS NUCLEAR_FISSION LASERS NUCLEAR_FUSION"
+    local found = search(ID.NUCLEAR_FUSION)
+    assert(found == short or found == short:gsub("(%S+) (%S+)", "%2 %1", 1), "Nuclear Fusion leads there: " .. found)
+    found = search(ID.ROBOTICS)
+    assert(found:sub(1, #short):find("NUCLEAR_FUSION$") and found:find("ROBOTICS$") and select(2, found:gsub("%S+", "")) == 9,
+        "Robotics leads there: " .. found)
 
     local flight = closure({ID.NANOTECHNOLOGY, ID.SATELLITES, ID.NUCLEAR_FUSION,
         ID.GUIDANCE_SYSTEMS, ID.COMPUTERS, ID.MACHINERY})
