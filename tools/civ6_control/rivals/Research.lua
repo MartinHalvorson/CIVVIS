@@ -256,8 +256,8 @@ local function directResearch(player, choice, enabled, mode)
     local techs = player and player.GetTechs and player:GetTechs()
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
-    if not plays(player:GetID(), "r") and choice and choice.lane == "siege" and enabled and enabled.moonshot
-        and not techGoals[mode] then return end
+    if choice and choice.lane == "siege" and enabled and enabled.moonshot and not techGoals[mode]
+        and not plays(player:GetID(), "r") then return end
     activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
     local order = researchOrder(player:GetID(), techs, choice and choice.lastPoint)
     if order then techs:SetResearchingTech(order) end
