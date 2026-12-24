@@ -32,7 +32,7 @@ request without Rust its tests run in this job instead, which then reads what
 they left (`--site-here`, `with_the_site_read`) as that job's verdict. With
 `--site-gate true` it is waited for and held to a pass like any other job,
 with one way out: a failure that `main` has too. The run names the commit of
-`main` it was merged with (`--tested-main`), that commit has a run of its own,
+`main` it was merged with (`--tested-main`), a run on `main` tested that commit,
 and if the same job failed there the failure is not this pull request's and
 is not held against it (`conclusion_on_main`). That is what lets the job bind
 without stopping every pull request on a day `main` itself is red. With
@@ -205,8 +205,8 @@ def conclusion_on_main(
     token: str,
     fetch: Callable[[str, str], dict] = api_json,
 ) -> str:
-    """What `job` concluded in `main`'s own run of this workflow at `sha`:
-    `job_on_main`, without the job."""
+    """What `job` concluded in the run of this workflow that tested `sha` on
+    `main`: `job_on_main`, without the job."""
     return job_on_main(job, api=api, repository=repository, workflow=workflow, sha=sha, token=token, fetch=fetch)[0]
 
 
@@ -220,21 +220,26 @@ def job_on_main(
     token: str,
     fetch: Callable[[str, str], dict] = api_json,
 ) -> tuple[str, dict]:
-    """What `job` concluded in `main`'s own run of this workflow at `sha`,
-    and the job as GitHub lists it there (empty when it is not known).
+    """What `job` concluded in the run of this workflow that tested `sha` on
+    `main`, and the job as GitHub lists it there (empty when it is not known).
 
     ★ A FAILURE `main` HAS TOO IS NOT THE PULL REQUEST'S. A pull request is
-    tested as its head merged into one commit of `main`, and every commit of
-    `main` gets a run of this workflow when it is pushed. So "did this change
-    break it" has an exact answer that needs no judgement: the same job, on
-    the same `main`, without the change. If it failed there, the failure
-    came with `main`; holding the change to it would stop every pull request
-    for as long as `main` is red, which is what the README did on 2026-12-13.
+    tested as its head merged into one commit of `main`, and `main` is tested
+    without it. So "did this change break it" has an answer that needs no
+    judgement: the same job, on `main`, without the change. If it failed
+    there, the failure came with `main`; holding the change to it would stop
+    every pull request for as long as `main` is red, which is what the README
+    did on 2026-12-13.
 
-    `ON_MAIN_FAILED` only for that: the newest push run of the workflow at
-    that commit has the job, finished, concluded `failure`. `ON_MAIN_PENDING`
-    while that job has not finished (the caller waits; the run began before
-    this one did). Anything else answers the job's own conclusion, or `""`
+    ★ THE RUN THAT TESTED A COMMIT MAY BE A LATER COMMIT'S. `main` runs its
+    gate once at a time, on the newest commit (`concurrency` in `tests.yml`),
+    so the run of a commit that was merged while another ran is cancelled
+    without having started a job. The next run that was not is the one that
+    had this commit in it (`run_after`).
+
+    `ON_MAIN_FAILED` only for that: that run has the job, finished, concluded
+    `failure`. `ON_MAIN_PENDING` while that job has not finished (the caller
+    waits). Anything else answers the job's own conclusion, or `""`
     when there is no such run or job, no commit was named, or GitHub could
     not be read: none of those is evidence that `main` is at fault, so the
     failure here stands, and a re-run asks again.
@@ -248,7 +253,11 @@ def job_on_main(
         mine = [run for run in runs if str(run.get("name") or "") == workflow]
         if not mine:
             return "", {}
-        newest = max(mine, key=lambda run: (str(run.get("created_at") or ""), int(run.get("id") or 0)))
+        newest = max(mine, key=pushed)
+        if replaced(newest):
+            newest = run_after(newest, api=api, repository=repository, token=token, fetch=fetch)
+            if not newest:
+                return "", {}
         jobs = fetch(
             f"{api}/repos/{repository}/actions/runs/{newest.get('id')}/jobs"
             "?filter=latest&per_page=100", token).get("jobs") or []
@@ -264,6 +273,32 @@ def job_on_main(
     if str(newest.get("status") or "").lower() != "completed":
         return ON_MAIN_PENDING, {}
     return "", {}
+
+
+def pushed(run: dict) -> tuple[str, int]:
+    """Where a run stands among `main`'s, by when it was made."""
+    return str(run.get("created_at") or ""), int(run.get("id") or 0)
+
+
+def replaced(run: dict) -> bool:
+    """Whether a run ended without a verdict: a later commit's took its place
+    while it waited, or somebody stopped it."""
+    return str(run.get("conclusion") or "").lower() == "cancelled"
+
+
+def run_after(run: dict, *, api: str, repository: str, token: str, fetch: Callable[[str, str], dict]) -> dict:
+    """The first run on `main` made after `run` that was not replaced in its
+    turn, finished or not; empty when there is none.
+
+    Any later run had the commit in it. The first is the nearest to it, and
+    is the one found unless a hundred merges have been made since: GitHub
+    lists the newest first, and that many at most.
+    """
+    listed = fetch(
+        f"{api}/repos/{repository}/actions/workflows/{run.get('workflow_id')}/runs"
+        f"?branch=main&event=push&per_page=100&created=%3E%3D{run.get('created_at')}", token).get("workflow_runs") or []
+    return min((other for other in listed if pushed(other) > pushed(run) and not replaced(other)),
+               key=pushed, default={})
 
 
 #: The title of the annotation `beta/run_tests.py` leaves on a job whose

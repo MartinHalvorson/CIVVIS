@@ -15,6 +15,8 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
+mod excluded_work_tests;
+#[cfg(test)]
 mod unit_class_tests;
 
 /// Whom the training buildings teach: the unit classes that carry
@@ -51,6 +53,9 @@ impl TrainingClass {
         }
     }
 }
+
+/// `WONDER_FREE_TILES_UPON_COMPLETION`.
+const WONDER_FREE_TILES: usize = 2;
 
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
@@ -160,6 +165,7 @@ impl Game {
                 self.place_new_unit(unit, pid, city_pos);
             }
         }
+        self.apply_wonder_granted_promotions(pid, spec);
 
         let free_canals = effect("free_adjacent_canals") as usize;
         if free_canals > 0 {
@@ -260,6 +266,46 @@ impl Game {
         }
         if self.players[pid].dvp >= DIPLOMATIC_VICTORY_POINTS {
             self.set_winner(pid, "diplomatic");
+        }
+    }
+
+    /// Take out of `cid`'s queue every building that `built`, which now stands
+    /// there, rules out: a Barracks once a Stable is bought. What was spent on
+    /// it is lost, and the next item goes on from its own banked Production.
+    fn drop_work_excluded_by(&mut self, cid: u32, built: Name) {
+        let excluded: Vec<Item> = self.cities[&cid]
+            .queue
+            .iter()
+            .filter(|item| match item {
+                Item::Building { building } => {
+                    self.rules.buildings.get(building).is_some_and(|spec| {
+                        spec.excludes
+                            .iter()
+                            .any(|other| self.building_is_family(built, *other))
+                    })
+                }
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        if excluded.is_empty() {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        let active = city
+            .queue
+            .first()
+            .is_some_and(|item| excluded.contains(item));
+        city.queue.retain(|item| !excluded.contains(item));
+        for item in &excluded {
+            city.production_progress
+                .remove(&Self::item_progress_key(item));
+        }
+        if active {
+            city.production = match city.queue.first().cloned() {
+                Some(next) => Self::take_saved_item_progress(city, &next),
+                None => 0.0,
+            };
         }
     }
 
@@ -388,6 +434,7 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 self.pay_for_a_trained_unit(pid, cid, item);
                 if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
@@ -426,6 +473,7 @@ impl Game {
                 if unit == "settler" && self.settler_consumes_population(pid, cid) {
                     self.cities.get_mut(&cid).unwrap().pop -= 1;
                 }
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 bump(&mut self.players[pid], &format!("trained:{unit}"));
                 if matches!(
                     self.rules.units[unit].class.as_str(),
@@ -474,6 +522,7 @@ impl Game {
                 {
                     city.reactor_age = 0;
                 }
+                self.drop_work_excluded_by(cid, *building);
                 self.note_dedicated_building(pid, building, &spec);
                 self.note_building_completed_moments(pid, building);
                 // GOV_ADD_SPY_UNIT is a one-time grant in the completing
@@ -484,12 +533,7 @@ impl Game {
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("government_plaza"))
                 }) {
-                    if matches!(
-                        building.as_str(),
-                        "ancestral_hall" | "audience_chamber" | "warlords_throne"
-                    ) {
-                        self.players[pid].tier_one_legacy_unlocked = true;
-                    }
+                    self.earn_government_legacy(pid, spec.government_tier);
                     *self.players[pid]
                         .counters
                         .entry("district_governor_titles".to_string())
@@ -604,6 +648,9 @@ impl Game {
                 // The City Center is placed at founding rather than built, so
                 // it never reaches this path.
                 self.dedication_trigger(pid, "district", 1);
+                if spec.specialty {
+                    self.players[pid].districts_finished_now += 1;
+                }
                 self.note_district_completed_moments(pid, district, *pos);
                 self.launch_from_dockyard(pid, district, *pos);
                 if self.district_is_family(district, crate::name!("aerodrome")) {
@@ -664,14 +711,19 @@ impl Game {
                             ) > 0.0
                         })
                         && self.district_is_family(district, crate::name!("holy_site"));
+                // Mimar Sinan, for as long as the game lasts.
+                let sinan_bomb =
+                    self.great_person_bonus(pid, "great_person:industrial_zone_culture_bomb") > 0.0
+                        && self.district_is_family(district, crate::name!("industrial_zone"));
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
+                    || sinan_bomb
                     || self.leader_claims_land_around(pid, district)
                 {
-                    self.culture_bomb(cid, *pos);
+                    self.culture_bomb(cid, *pos, true);
                 }
                 if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
-                    self.culture_bomb(cid, *pos);
+                    self.culture_bomb(cid, *pos, true);
                 }
                 if spec
                     .effects
@@ -730,6 +782,9 @@ impl Game {
                 }
                 self.apply_wonder_completion_effects(pid, cid, wonder, *pos, &spec);
                 self.wonder_teaches_china(pid, wonder);
+                for _ in 0..WONDER_FREE_TILES {
+                    self.expand_borders(cid);
+                }
                 true
             }
             Item::Repair { repair, pos } => {

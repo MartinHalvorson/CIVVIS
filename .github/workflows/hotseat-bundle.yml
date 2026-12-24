@@ -73,6 +73,7 @@ on:
       - tools/fixtures/hotseat_selfcheck_events.jsonl
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
+      - tools/hotseat_options.py
       - tools/civ6_control/install.py
       - tools/civ6_control/watch.py
       - .github/workflows/hotseat-bundle.yml
@@ -125,16 +126,37 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
+      # Without the evidence archives, 1.8 GB that nothing here opens: 40 to
+      # 56 s of a job on these machines.
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
       # The decider for a bundle check is the release profile without its
       # single-unit LTO pass, minutes instead of tens. One that is released is
       # built with the full profile, as Cargo.toml says it.
+      #
+      # A pull request's is not optimized at all: nobody plays with it. What
+      # is checked is the bundle, and in the self-check the decider answers
+      # one recorded board and reads the gene lists. On 2026-12-24 its build
+      # was 9 minutes of a job's 12, on each of the three machines, for some
+      # 25 runs a day. On one computer it took 87 s this way and 496 s the
+      # other, and the same board got the same seven orders, in 1.5 s and 1.0.
       - name: A bundle check builds the decider without LTO
         if: github.event_name != 'workflow_dispatch' || inputs.release == 'none'
         shell: bash
         run: |
-          echo "CARGO_PROFILE_RELEASE_LTO=false" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
+            echo "CARGO_PROFILE_RELEASE_OPT_LEVEL=0" >> "$GITHUB_ENV"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256" >> "$GITHUB_ENV"
+          else
+            echo "CARGO_PROFILE_RELEASE_LTO=false" >> "$GITHUB_ENV"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
+          fi
       # PyInstaller freezes the interpreter that runs it, so the bundle's
       # architecture is this Python's: pinned per leg, never left to a default.
       - uses: actions/setup-python@v5

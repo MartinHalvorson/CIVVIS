@@ -1072,6 +1072,25 @@ On the genome before `production-first`, the new rule against the old one:
 Staying in a contested race was tried too: on 55 four-player maps the seat won
 31 when it could leave and 27 when it could not.
 
+### An assigned Religion seat may leave too (2026-12-24)
+
+A seat that chose Religion left a lost or contested race and an assigned one
+played it to the end. About 70 in 100 assigned six-player seats at Prince ended
+with fewer than three rivals on their faith, and 1 in 100 of those won. At Prince
+and below, with five or more civilizations, no teams and Culture open, an
+assigned seat now leaves on the same reading, always for Culture.
+
+Each seat drew the rule at random (wins of seats, Prince, Religion open):
+
+| Table | Stays | May leave |
+|---|---:|---:|
+| 6 players, the default table | 13 of 348 | **54 of 376** |
+| 8 players | 3 of 263 | **36 of 275** |
+| 4 players | 56 of 210 | 50 of 195 |
+
+With four players it makes no difference, so those seats play the race out, and
+so do seats in duels, in teams, above Prince and on a live Civilization VI board.
+
 ### The order again, once votes stay where they are cast (2026-12-24)
 
 Until #9112 every seat of a simulated Congress moved its votes after seeing the
@@ -1147,3 +1166,346 @@ With Religion closed the founder joins the others. With only Science and Culture
 to win by, three a side, Science from the first turn won 14 of 20 and the old
 rule 8 of 16. A person on the team is never counted on to found. Teams of four
 were not played.
+
+### A later start is won in the World Congress (2026-12-24)
+
+The opening rule passed over games that start after the Classical era too. The
+World Congress opens once the world reaches the Medieval era, so in those games
+it is open from the beginning, long before another victory can be built. The
+default genome, each seat's plan drawn at random, every victory open, Prince
+unless it says otherwise (wins of games). At a Classical start the old rule was
+Culture with six players and Religion with four or fewer:
+
+| Start era | Players | No plan, Science at 120 (the old rule) | Culture | Science | Religion | Diplomacy |
+|---|---:|---:|---:|---:|---:|---:|
+| Classical | 6 | | 28 of 117 | 8 of 118 | 16 of 133 | **43 of 128** |
+| Medieval | 6 | 8 of 141 | 21 of 164 | 10 of 144 | 11 of 141 | **70 of 130** |
+| Industrial | 6 | 17 of 153 | 9 of 140 | 8 of 138 | 4 of 159 | **82 of 130** |
+| Atomic | 6 | 13 of 135 | 5 of 155 | 8 of 130 | 1 of 146 | **93 of 154** |
+| Renaissance, Immortal | 6 | 10 of 103 | 27 of 144 | 18 of 122 | 18 of 132 | **27 of 99** |
+| Classical | 4 | | 46 of 179 | | 24 of 147 | **50 of 154** |
+| Medieval | 4 | | 27 of 166 | | 19 of 153 | **74 of 161** |
+| Renaissance | 4 | 10 of 105 | 21 of 120 | 11 of 124 | 18 of 117 | **90 of 134** |
+| Medieval | 3 | | 18 of 124 | | 56 of 136 | **46 of 100** |
+| Renaissance | 3 | | 25 of 124 | | 33 of 112 | **62 of 124** |
+| Classical | 2 | | 32 of 123 | | **113 of 144** | 55 of 133 |
+| Medieval | 2 | 51 of 120 | 40 of 109 | 23 of 126 | **107 of 126** | 79 of 119 |
+| Renaissance | 2 | | 29 of 129 | | **92 of 137** | 79 of 134 |
+| Industrial | 2 | | 40 of 130 | | 73 of 144 | **87 of 126** |
+| Modern | 2 | 49 of 125 | 60 of 135 | 39 of 116 | 60 of 111 | **92 of 113** |
+
+Bold is the rule now. A single seat on Diplomacy at a six-player table won 151
+of 157 games from a Medieval, Industrial or Atomic start, since nobody else
+contested it. Where two played for it one of them won 66 of 73, and where
+three did 23 of 29.
+
+With Diplomacy closed, Culture leads from a Medieval start with six players (49
+of 192, the old rule 17 of 178). From the Renaissance on the plans are level or
+the old rule is ahead, and it stays. In duels Religion led at every start until
+both sides defended against it (last section).
+
+Teams, against a team on another plan, three a side from a Medieval and a Modern
+start and two a side from a Renaissance one:
+
+| Plan of the whole team | 3 v 3, Medieval | 3 v 3, Modern | 2 v 2, Renaissance |
+|---|---:|---:|---:|
+| No plan, Science at 120 (the old rule) | 16 of 51 | 22 of 55 | 16 of 60 |
+| One founder and the others, as from an Ancient start | **37 of 47** | 14 of 41 | 42 of 61 |
+| Diplomacy | 33 of 44 | **50 of 51** | **58 of 67** |
+
+From a Medieval start the founder's team beat the Diplomatic one 8 to 3, so
+teams change plans from the Renaissance.
+
+### A banked victory is followed by another (2026-12-24)
+
+A lobby can require two to six kinds of victory from one civilization. A seat
+that finished the one it was playing for went on playing for it. It now goes on
+to Diplomacy, then Culture, Science and Score, whichever is open and not banked.
+
+Six players at Prince, two victories required, the change drawn per seat (wins
+of games):
+
+| Lobby | Stays on the banked one (the old rule) | Diplomacy next | Science next |
+|---|---:|---:|---:|
+| Every victory open | 61 of 646 | **157 of 674** | 56 of 324 |
+| Diplomacy closed | 20 of 269 | **54 of 229** | 46 of 222 |
+
+With Diplomacy closed the two orders differ only in which of Science and Culture
+follows a banked Score or Religion, and the default player opens on Culture, so
+both send it to Science.
+
+On 24 games of the site's own table (`clock_export --field site
+--required-victories 2`) the winner finished on turn 210 on average, against 231
+before, and none ran to the turn limit, against four.
+
+### Computer seats split the races between them (2026-12-24)
+
+The tables above ask which opening wins most often for one seat at a mixed
+table, and every default seat then took that opening. Diplomacy and Religion do
+not work that way. Six players at Prince on six kinds of map, each seat's plan
+drawn at random (wins of seats on Diplomacy, by how many at the table play for
+it):
+
+| Map | One seat | Two | Three or more |
+|---|---:|---:|---:|
+| Lakes and Inland Sea | 60% | 20% | 16% |
+| Water World | 59% | 28% | 20% |
+| Islands | 54% | 20% | 11% |
+| Continents | 45% | 14% | 11% |
+| Fjords and Land Only | 44% | 23% | 9% |
+| Pangaea and Small Continents | 23% | 12% | 11% |
+
+So the opening is now chosen for the table. The last computer seat plays for
+Diplomacy, the one before it for Religion and the rest for Culture, leaving out
+a race the lobby has closed. From a Medieval start on, a third seat plays for
+Diplomacy too. A person's rivals on the site are all default seats, so this is
+the table they sit down at.
+
+The measure is how often an opponent wins against it. One seat plays a plan drawn
+at random, one of Culture, Science, Religion and Diplomacy, against a table of
+default seats under the old rule and under this one, on the same maps:
+
+| Players | Maps | Opponent won, old rule | Opponent won, now | Its best plan, old rule | Its best plan, now | Game ends, old rule | Game ends, now |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 6, Prince | 140 | 42 | **10** | 50% | 11% | 166 | 164 |
+| 6, Prince, Small Continents | 120 | 40 | **10** | 61% | 16% | 168 | 164 |
+| 6, Immortal | 71 | 37 | **12** | 74% | 26% | 145 | 127 |
+| 4, Prince | 153 | 51 | **15** | 52% | 16% | 161 | 154 |
+| 4, Immortal | 100 | 65 | **14** | 91% | 27% | 142 | 119 |
+| 3, Prince | 100 | 34 | **5** | 63% | 26% | 159 | 129 |
+| 8, Prince | 100 | 19 | **9** | 40% | 16% | 171 | 168 |
+| 6, Prince, Diplomacy closed | 120 | 23 | **6** | 43% | 12% | 166 | 164 |
+| 6, Immortal, Diplomacy closed | 100 | 33 | **3** | 95% | 5% | 135 | 123 |
+| 4, Prince, Diplomacy closed | 100 | 20 | **5** | 33% | 11% | 163 | 151 |
+| 3, Prince, Diplomacy closed | 100 | 18 | **11** | 41% | 35% | 161 | 140 |
+| 6, Immortal, Diplomacy and Religion closed | 100 | 13 | **11** | 31% | 23% | 140 | 129 |
+| 6, Medieval start | 100 | 26 | **9** | 40% | 12% | 167 | 152 |
+| 6, Industrial start | 100 | 7 | **6** | 19% | 29% | 141 | 125 |
+| 4, Medieval start | 100 | 20 | **8** | 43% | 14% | 159 | 147 |
+| 3, Medieval start | 100 | 37 | **8** | 79% | 29% | 138 | 124 |
+
+Splits that were played and not taken:
+
+- Science for one or two of the remaining seats: level at Prince and Immortal
+  with every victory open, and games end no sooner.
+- No Religion seat with Diplomacy closed: the opponent wins as often as before,
+  most of it by Religion.
+- One Diplomacy seat from a Medieval start: the game ends 12 turns sooner still,
+  but an opponent on Diplomacy won 10 of 24, against 3 of 24 with two.
+- Both seats on Diplomacy with three players from a Medieval start, as before:
+  an opponent on Religion won 27 of 34.
+
+With both Diplomacy and Religion closed the seats all play for Culture, now at
+every difficulty; above Prince that was Science. From a Renaissance start on with
+Diplomacy closed, tables of four or more still open on nothing, since no split
+did better there.
+
+The split is for tables of our own players. On a live Civilization VI board the
+other seats are the host's, so a live seat with no assigned victory keeps the
+order from before: above Prince with four or more civilizations Diplomacy where
+it is open. For its first hours the split reached that seat too and opened it on
+Culture. With Diplomacy closed that order said Science until the next section.
+
+### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
+
+Our space race ends around turn 205 whatever the difficulty. In real six-player
+games with Diplomacy closed, seats assigned Science won at a median turn 206 at
+Prince (18 of 18), King (14 of 18) and Emperor (7 of 17), and won 8 of 127 at
+Deity, where the opponents launch at a median turn 188. Seats assigned Religion
+won 7 of 30 at Deity, at a median turn 167.
+
+The same maps with our seat assigned each victory, against rivals held to real
+ones' yields (`docs/GENE_SCREEN.md`, "Rivals on the real economy"):
+
+| Our seat plays | Prince | King | Emperor | Deity |
+|---|---:|---:|---:|---:|
+| Science | 77 of 84 | 68 of 84 | 31 of 60 | 4 of 60 |
+| **Religion** | 83 of 84 | **81 of 84** | **46 of 59** | **26 of 60** |
+
+Median wins are at turns 206, 207, 205 and 197 for Science and 158, 165, 165 and
+164 for Religion. Real games read 206 and 206 at Prince and King for Science, 158
+and 164 for Religion.
+
+Then the seat that has to choose, with no assignment and no lane's extra rules,
+on 108 other Deity maps:
+
+| It opens on | Won | Against Science, map by map |
+|---|---:|---:|
+| Science, as before | 15 | |
+| **Religion, and keeps it** | **39** | won 31 it lost, lost 7 it won (z +3.9) |
+| Religion, left for Culture once a rival holds to its own | 12 | 10 and 13 |
+
+Leaving a contested race is right at a table of our own players and wrong here:
+nearly every Deity rival that founds holds its faith at turn 50, and we convert
+them later. So a live seat stays until no religion can be founded, and then
+plays for Science as before. At Prince a free seat still opens on Culture.
+
+Culture was played on the same maps and is left out on purpose. The simulated
+Culture seat won at Deity with several times the visitors that real seats have at
+the same turn (75 to 184 at turn 184), and none of 58 real Deity Culture seats
+won, so its simulated wins say nothing yet. For RHAI v5 see the next section.
+
+### A live seat above Prince opens on Religion with Diplomacy open too, except against RHAI v5 (2026-12-24)
+
+With Diplomacy open the same seat still opened on Diplomacy. That is right only
+where the others leave the World Congress alone. The CIVVIS AI fix mod's rivals
+now vote against a leader in Diplomatic points, and `--rival-contests-diplomacy`
+does the same in the simulator (fitted on one live game, so it may be harsher).
+Our seat assigned each victory, all six open, on the same maps:
+
+| Rivals | Religion | Diplomacy | Won by one only |
+|---|---:|---:|---:|
+| Contest a Diplomatic win, Deity | **48 of 99** | 13 of 99 | 42 and 7 (z 5.0) |
+| Contest a Diplomatic win, Emperor | **82 of 99** | 60 of 99 | 32 and 10 (z 3.4) |
+| Leave it alone, Emperor | 111 of 112 | 111 of 112 | 1 and 1 |
+| Leave it alone, King | 113 of 113 | 113 of 113 | 0 and 0 |
+| RHAI v5, Emperor | 27 of 65 | 29 of 65 | 9 and 11 |
+| RHAI v5, King | 45 of 66 | **55 of 66** | 4 and 14 (z 2.4) |
+
+A Religion seat still collects Diplomatic points: against rivals that leave them
+alone it won more than half its games that way.
+
+RHAI v5 is the exception, and with Diplomacy closed as well. A free seat there
+won 2 of 25 King games when it opened on Religion and 10 when it opened on
+Science (won by one only: 1 and 9), and 0 and 1 of 24 at Emperor. All 10 wins in
+29 real six-player games against it with every victory open were Diplomatic. The
+game reports which AI mods its seats run (`rival_mods` in the seat event), so a
+board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
+before: Diplomacy, or Science with it closed.
+
+### A Domination seat with no war going leaves conquest (2026-12-24)
+
+A seat assigned Domination expanded until turn 125 of an Online game. Then
+`stalled-conquest-takes-science` found no rival capital in its hands and gave it
+Science. Of 6,275 such seats in one six-player tournament batch at Prince
+(`20261224T150535Z-b9f9`, random genomes) none won by conquest and 11 in 100
+won at all, where an even share is 17. Science is the wrong place to go there:
+it ends around turn 200 and Culture around 181.
+
+At Prince and below, against two rivals or more and without teams, two things
+changed:
+
+- a stalled conquest goes to Culture;
+- a seat at peace with every major, holding no city one of them founded, goes
+  there from 30% of the clock (turn 75) instead of waiting for turn 125.
+
+Each seat drew the old rule or the new one at random (wins of seats, Prince):
+
+| Table | Old rule | New rule |
+|---|---:|---:|
+| 6 players, the default table | 6 of 326 | **54 of 329** |
+| 4 players | 10 of 204 | **48 of 200** |
+| 3 players | 26 of 295 | **130 of 308** |
+| 8 players | 10 of 283 | **49 of 266** |
+
+At the default table four seats in six are free and split the races as above.
+The new rule was first merged with other figures for these tables: in those games
+every Domination seat, under both rules, also went to war from turn 50, a trial
+that is not in the code. The games above were played without it.
+
+Neither half does much alone. In a first run, with six players and every plan
+dealt at random, and counting only seats without that trial, 2 of 114 won under
+the old rule, 5 of 117 with Culture at turn 125, 5 of 95 with Science from turn
+75, and 27 of 103 with both.
+
+A seat that leaves takes fewer cities: 0.10 a game against 0.24 at the default
+table. Going to war from turn 50 was tried as a rule of its own. The army grew by
+a third, the seat still declared few wars, and it won 40 of 447 against 39 of
+429.
+
+**Above Prince such a seat leaves at turn 75 too, for Science** (later the same
+day). Wins of seats, for the same seat leaving at either time:
+
+| Table | Science, at turn 125 | Science, from turn 75 |
+|---|---:|---:|
+| Emperor, 6 players | 8 of 196 | **17 of 155** |
+| Immortal, 6 players | 11 of 441 | **50 of 477** |
+| Deity, 6 players | 3 of 182 | **19 of 163** |
+| Immortal, 4 players | 19 of 315 | **44 of 312** |
+| Immortal, 3 players | 40 of 304 | **83 of 314** |
+| Immortal, 8 players | 8 of 218 | **24 of 207** |
+
+Culture is not the better place there. In the same games as above, seats leaving
+at turn 75 for Culture won 19 of 157 at Emperor, 16 of 216 at Immortal and 10 of
+165 at Deity, where Science won 17 of 155, 25 of 209 and 19 of 163. King
+follows the same rule and was not played.
+
+In duels, in teams and on a live Civilization VI board nothing changes.
+
+### A duel is not lost to a Missionary (2026-12-24)
+
+A Religious Victory needs every other civilization to follow the faith. In a
+duel that is one civilization. A quarter of duels between two default players
+ended that way (106 of 411, around turn 109), and half of those where each seat
+was dealt a victory at random (174 of 355).
+
+`faith-war-at-match-point-2` already answers it: soldiers condemn the spreaders
+at our cities, and a defensive war opens when they are about to turn our
+majority. The gene is off by default, because the screen that sets defaults
+seats six players and reads -0.4 points for it there. With
+`adaptive-early-victory` a computer player now plays it for the whole of a duel
+in which Religious Victory is open.
+
+The same maps on both builds (Prince, 44x26, three city-states), wins against a
+rival assigned Religion:
+
+| Seat | Before | After |
+|---|---:|---:|
+| the default player | 69 of 177 | **88 of 177** |
+| assigned another victory | 8 of 79 | **35 of 79** |
+
+Religious endings fell from 197 to 102 of 335 duels and from 174 to 49 of 355.
+Two default players break even with or without it (77 wins with the gene to 71
+without, one on each side): what they no longer lose to Religion they lose to
+conquest and to the World Congress. A version that still accepted friendship
+from a stronger rival did no better (56.4% against 56.0%).
+
+In games with Religious Victory closed and on a live Civilization VI board
+nothing changes.
+
+### Nor is a small table (2026-12-24)
+
+In the four-player Elo tables of that day the agent assigned Religion won 242 of
+349 games, always by Religion and around turn 135. The table of default seats
+above was measured against an opponent that opens on Religion and leaves it when
+a rival contests it. One that stays does much better, so the defence now plays at
+three and four players too. Tables of default seats at Prince (60x38, four and
+six city-states), all of them with the defence or all without, and among them
+seats assigned a plan (wins of those; in the rows on Religion, one a table):
+
+| Players | It plays for | Without the defence | With it |
+|---|---|---:|---:|
+| 4 | Religion | 28 of 89 | **3 of 67** |
+| 3 | Religion | 17 of 54 | **7 of 59** |
+| 4 | Culture | 39 of 149 | 61 of 202 |
+| 4 | Diplomacy | 5 of 71 | 8 of 91 |
+
+With a seat on Religion the games end seven turns later, by Culture or in the
+World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
+of its games, and the one that opens on Religion loses, from 24% to 18%: the
+others now defend against it as well. A team is left alone, since its founder
+already holds its faith for all of them. So are tables of five or more.
+
+### So a duel opens on Diplomacy (2026-12-24)
+
+Religion opened every duel, the race won soonest by far. That was before both
+sides defended against it. Each seat's opening drawn at random, and both with the
+defence (44x26, three city-states; wins of duels):
+
+| Lobby | Culture | Science | Religion | Diplomacy |
+|---|---:|---:|---:|---:|
+| Continents, Prince | 100 of 206 | 67 of 194 | 91 of 201 | **137 of 189** |
+| Pangaea, Prince | 56 of 99 | 33 of 113 | 49 of 101 | **72 of 107** |
+| Continents, Immortal | 47 of 104 | 48 of 114 | 42 of 89 | **71 of 109** |
+| Medieval start, Prince | 30 of 69 | 27 of 101 | 41 of 96 | **85 of 100** |
+| Diplomacy closed, Prince | 25 of 46 | 29 of 65 | **40 of 64** | 24 of 61 |
+| Religion closed, Prince | **49 of 57** | 13 of 60 | 16 of 59 | 40 of 60 |
+
+Bold is the rule now. Against each other on Continents, Diplomacy beat Religion 41
+to 3, Science 36 to 2 and Culture 31 to 18. The rows with a victory closed were
+the rule already, and so was Diplomacy from an Industrial start on. With
+Diplomacy closed, 20 of the 40 games Religion won were won by Culture, after
+leaving a contested race.
+
+A live Civilization VI seat still opens a duel on Religion: its rival is the
+host's player.

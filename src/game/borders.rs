@@ -13,17 +13,37 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl Game {
-    pub(super) fn culture_bomb(&mut self, cid: u32, center: Pos) {
+    /// Claim the tiles around `center` for `cid`, as the Civilopedia has it
+    /// (`CULTURE_5`): within three tiles of the city, and also land another
+    /// player owns, unless a City Center, a finished district or a Wonder
+    /// stands there. What is still being built there is lost. `Mines` and the
+    /// Preserve have `CaptureOwnedTerritory` 0 and take unowned land only.
+    pub(super) fn culture_bomb(&mut self, cid: u32, center: Pos, takes_owned: bool) {
+        let (home, owner) = (self.cities[&cid].pos, self.cities[&cid].owner);
         let claims: Vec<Pos> = self
             .nbrs(center)
             .into_iter()
+            .filter(|position| self.wdist(*position, home) <= 3)
             .filter(|position| {
                 self.map
                     .get(*position)
-                    .is_some_and(|tile| tile.owner_city.is_none())
+                    .is_some_and(|tile| match tile.owner_city {
+                        None => true,
+                        Some(other) => {
+                            takes_owned
+                                && tile.district.is_none()
+                                && tile.wonder.is_none()
+                                && self.cities.get(&other).is_some_and(|city| {
+                                    city.owner != owner && city.pos != *position
+                                })
+                        }
+                    })
             })
             .collect();
-        for position in claims {
+        for &position in &claims {
+            if let Some(loser) = self.map.tiles[&position].owner_city {
+                self.lose_tile(loser, position);
+            }
             self.map.tiles.get_mut(&position).unwrap().owner_city = Some(cid);
             if !self.cities[&cid].owned_tiles.contains(&position) {
                 self.cities
@@ -32,6 +52,25 @@ impl Game {
                     .owned_tiles
                     .push(position);
             }
+        }
+        self.take_sites_inside(cid, &claims);
+    }
+
+    /// `cid` gives up `position`, with what it was building there.
+    fn lose_tile(&mut self, cid: u32, position: Pos) {
+        let foundation = self
+            .map
+            .tiles
+            .get_mut(&position)
+            .and_then(|tile| tile.district_foundation.take())
+            .map(|foundation| foundation.district);
+        self.drop_drowned_work(cid, position, foundation);
+        let owner = self.cities[&cid].owner;
+        if let Some(city) = self.cities.get_mut(&cid) {
+            city.owned_tiles.retain(|tile| *tile != position);
+        }
+        if let Some(locks) = self.players[owner].citizen_locks.get_mut(&cid) {
+            locks.remove(&position);
         }
     }
 
@@ -81,6 +120,7 @@ impl Game {
             city.owned_tiles.push(n);
             city.border_tiles_grown += 1;
         }
+        self.take_sites_inside(cid, &[n]);
     }
 
     /// Lower is more attractive to Civ VI's cultural tile picker.
@@ -144,3 +184,6 @@ impl Game {
         cost
     }
 }
+
+#[cfg(test)]
+mod tests;

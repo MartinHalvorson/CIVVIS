@@ -82,6 +82,7 @@ from civ6_control import (game_speed, gamelock, host_health, install, launcher, 
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
+from civ6_env import pid_alive as process_running  # noqa: E402
 import computer_control as desktop_control  # noqa: E402
 # The objective list is not restated here. This launcher's `--victory` is
 # forwarded verbatim to `civ6_play.py --civvis-victory`, which forwards it
@@ -116,7 +117,7 @@ import civ6_native_log_snapshot  # noqa: E402
 import civ6_save_snapshot  # noqa: E402
 import genes  # noqa: E402
 import live_screen  # noqa: E402
-import self_play_hour  # noqa: E402
+import self_play_hold  # noqa: E402
 
 #: Poll interval while waiting for retired helper processes (mirror / popup
 #: clearer) to exit after SIGTERM. Tighter than 0.25s so fast exits do not
@@ -1269,19 +1270,6 @@ def owned_mirror_pids() -> list[int]:
     return pids
 
 
-def process_running(pid: int) -> bool:
-    """Whether a process we previously found has not exited yet."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # It is still there; the normal signal path will name the permission
-        # problem rather than treating a live stale mirror as gone.
-        return True
-    return True
-
-
 def retire_mirror() -> list[int]:
     """Stop the old follower *and* its detached visible server.
 
@@ -1452,8 +1440,8 @@ def _tree_fingerprint(root: Path) -> str:
 
 def reserved_self_play_hold_description(path: Path | None = None) -> str | None:
     """Human-readable active reserved self-play hour hold, or None when clear."""
-    held = self_play_hour.active_hold(path)
-    return self_play_hour.describe_hold(held) if held is not None else None
+    held = self_play_hold.active_hold(path)
+    return self_play_hold.describe_hold(held) if held is not None else None
 
 
 def wait_for_reserved_self_play_hold(
@@ -3470,6 +3458,34 @@ def operator_victory_lane(requested: str, path: Path | None = None,
     return lane
 
 
+#: The victory each lane wins, for the lanes that name one.
+LANE_VICTORIES = {
+    "science": "VICTORY_TECHNOLOGY", "culture": "VICTORY_CULTURE",
+    "religious": "VICTORY_RELIGIOUS", "diplomatic": "VICTORY_DIPLOMATIC",
+    "domination": "VICTORY_CONQUEST", "score": "VICTORY_SCORE",
+}
+
+
+def open_victory_lane(lane: str, victories_off, warn=None) -> str:
+    """`lane` while its victory is on in this game, else Science, and `civvis`
+    (no assigned lane) where Science is off too.
+
+    The lane and the switches come from two policy keys, and nothing compared
+    them: 10 of the 36 six-player Deity games against RHAI on the ledger from
+    2026-12-20 to 12-24 were assigned a Religious (8) or Diplomatic (2) victory
+    that was off, and won none. The planner drops a target that cannot be won
+    (`AdvancedAi::active_victory_target`) and opens on Science, but the seat
+    still plays the closed lane's own list (`deploy/lane-force-on/<lane>.txt`)
+    and never Science's.
+    """
+    if LANE_VICTORIES.get(lane) not in set(victories_off or ()):
+        return lane
+    instead = "civvis" if LANE_VICTORIES["science"] in victories_off else "science"
+    warn = warn or (lambda message: print(message, file=sys.stderr, flush=True))
+    warn(f"the {lane} victory is off in this game; playing {instead} instead")
+    return instead
+
+
 # Civilization VI's score clock is also this harness's usual finish horizon.
 # By default a game plays to its speed's own limit (`game_turn_limit`), so the
 # horizon moves with the speed. A live Science/Domination operator may
@@ -4202,6 +4218,11 @@ def _main(resources: ExitStack) -> int:
     # Diplomatic off in four of them. Every `-contN` reload is handed the same
     # list (`play_command`; see `civ6_play.requested_victories_off`).
     args.victories_off = victories_off_policy()
+    # A lane whose victory is off is not played. A saved game's switches are its
+    # own and not the policy's, so a diagnostic replay keeps the lane it names.
+    lane_dealt = args.victory
+    if not args.load_save:
+        args.victory = open_victory_lane(args.victory, args.victories_off)
     # Re-read per game as well: the deal channel is a policy-file key.
     args.deal_sessions = deal_sessions_mode(args.deal_sessions)
     args.deal_ask_on_tick = deal_ask_on_tick_mode(args.deal_ask_on_tick)
@@ -4695,6 +4716,8 @@ def _main(resources: ExitStack) -> int:
             record["reason"] = f"attempt {why}"
         record["utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         record["victory_target"] = args.victory
+        if lane_dealt != args.victory:
+            record["victory_dealt"] = lane_dealt
         record["difficulty_asked"] = args.difficulty
         if difficulty_slot is not None:
             record["difficulty_block"] = difficulty_slot

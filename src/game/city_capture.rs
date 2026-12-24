@@ -45,11 +45,7 @@ impl Game {
                 .filter(|city| city.owner == old)
                 .count()
                 == 1;
-        if old != new_owner
-            && !self.players[new_owner].is_minor
-            && !self.players[new_owner].is_barbarian
-            && !self.players[new_owner].is_free_city
-        {
+        if old != new_owner && self.players[new_owner].is_major() {
             if original_owner == new_owner {
                 self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
             } else if original_capital && !final_city_of_old {
@@ -441,9 +437,7 @@ impl Game {
     ) -> f64 {
         let grievances = self.city_fate_grievances(conqueror, defeated, cid, razed);
         bump(&mut self.players[conqueror], "captures");
-        if !self.players[defeated].is_minor
-            && !self.players[defeated].is_barbarian
-            && !self.players[defeated].is_free_city
+        if self.players[defeated].is_major()
             && !self.cities.values().any(|other| other.owner == defeated)
         {
             self.first_historic_moment(
@@ -453,11 +447,7 @@ impl Game {
                 None,
             );
         }
-        if defeated != conqueror
-            && !self.players[defeated].is_minor
-            && !self.players[defeated].is_barbarian
-            && !self.players[defeated].is_free_city
-        {
+        if defeated != conqueror && self.players[defeated].is_major() {
             self.add_grievances(defeated, conqueror, grievances);
         }
         let duration = self
@@ -481,16 +471,12 @@ impl Game {
         conqueror: usize,
         razed: bool,
     ) {
-        if !self.players[defeated].is_minor
-            || self.players[defeated].is_barbarian
-            || self.players[defeated].alive
-        {
+        if !self.players[defeated].is_city_state() || self.players[defeated].alive {
             return;
         }
         for observer in 0..self.players.len() {
             if observer == conqueror
-                || self.players[observer].is_minor
-                || self.players[observer].is_barbarian
+                || !self.players[observer].is_major()
                 || !self.players[observer].alive
                 || !self.has_met(observer, defeated)
             {
@@ -509,17 +495,13 @@ impl Game {
     }
 
     fn civilization_elimination_grievances(&mut self, defeated: usize, conqueror: usize) {
-        if self.players[defeated].is_minor
-            || self.players[defeated].is_barbarian
-            || self.players[defeated].alive
-        {
+        if !self.players[defeated].is_major() || self.players[defeated].alive {
             return;
         }
         for observer in 0..self.players.len() {
             if observer == conqueror
                 || observer == defeated
-                || self.players[observer].is_minor
-                || self.players[observer].is_barbarian
+                || !self.players[observer].is_major()
                 || !self.players[observer].alive
             {
                 continue;
@@ -581,6 +563,10 @@ impl Game {
         // a unique World Wonder cannot be constructed for a second time.
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        // The card in the place a Wonder here gave its conqueror goes too.
+        if !city.wonders.is_empty() {
+            self.trim_policies_to_slots(pid);
+        }
         self.check_elimination(defeated);
         self.city_state_elimination_grievances(defeated, pid, true);
         self.civilization_elimination_grievances(defeated, pid);
@@ -596,13 +582,7 @@ impl Game {
         let observers: Vec<usize> = self
             .players
             .iter()
-            .filter(|observer| {
-                observer.alive
-                    && !observer.is_minor
-                    && !observer.is_barbarian
-                    && !observer.is_free_city
-                    && observer.id != liberator
-            })
+            .filter(|observer| observer.alive && observer.is_major() && observer.id != liberator)
             .map(|observer| observer.id)
             .collect();
         for observer in observers {
@@ -659,6 +639,9 @@ impl Game {
             }
         }
         self.invalidate_routing_paths();
+        if !self.cities[&cid].wonders.is_empty() {
+            self.trim_policies_to_slots(pid);
+        }
         self.players[original_owner].alive = true;
         self.relieve_liberation_grievances(pid, relief);
         // Gathering Storm's `FAVOR_FOR_LIBERATE_CITY_STATE` and
@@ -676,6 +659,7 @@ impl Game {
             .and_modify(|count| *count += 1)
             .or_insert(1);
         self.add_historic_moment(pid, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
+        self.leader_freed_a_city(pid);
         if self.players[original_owner].is_minor {
             // Shipped `Eras_XP1.LiberatedEnvoys`, which is 2 in the Ancient
             // era rather than 3 and then climbs 3/3/6/6/9 through the rest.

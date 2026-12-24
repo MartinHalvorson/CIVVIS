@@ -506,12 +506,22 @@ impl Game {
         }
         // The native chooser's CanStartRoute offers account for extended
         // range and trading posts. A current offer for this exact pair is
-        // stronger evidence than the simulator's fixed distance limit.
-        if self.wdist(origin_city.pos, dc.pos) > 15
-            && (self.observed_route_options.is_empty()
-                || !self.observed_route_options.contains_key(&(origin, dest)))
-        {
-            return Err("destination out of range".into());
+        // stronger evidence than the search of `trade_routes/range.rs`.
+        if !self.observed_route_options.contains_key(&(origin, dest)) {
+            if !self.trade_route_reaches(pid, origin_city.pos, dc.pos) {
+                return Err("destination out of range".into());
+            }
+            // `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES`: Portugal trades abroad
+            // from shore to shore, and a Harbor is a shore.
+            if dc.owner != pid
+                && self.owns_civ_unique(pid, "Portugal")
+                && ![origin_city, dc].into_iter().all(|city| {
+                    self.embarkation_facility_at(city.pos)
+                        || self.city_has_district_family(city, crate::name!("harbor"))
+                })
+            {
+                return Err("Portugal trades abroad between coastal cities only".into());
+            }
         }
         // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
         // city pair. Firaxis offers a destination already served from a
@@ -628,7 +638,7 @@ impl Game {
     /// Lay a road of the given route level along a greedy shortest walk
     /// between two cities (traders build roads as they go in Civ 6, and a
     /// later-era route upgrades whatever it passes over, never downgrades).
-    fn build_road(&mut self, from: Pos, to: Pos, level: u8) {
+    pub(super) fn build_road(&mut self, from: Pos, to: Pos, level: u8) {
         let mut cur = from;
         for _ in 0..40 {
             if self
@@ -1169,26 +1179,25 @@ impl Game {
     }
 
     pub(super) fn note_completed_trade_route_moments(&mut self, pid: usize, route: &TradeRoute) {
+        self.establish_trading_post(pid, route.origin);
         self.establish_trading_post(pid, route.dest);
     }
 
-    /// A Trading Post of `pid`'s in `dest`, with the moments the first in a
-    /// civilization earns.
-    pub(super) fn establish_trading_post(&mut self, pid: usize, dest: u32) {
-        let Some(destination_owner) = self.cities.get(&dest).map(|city| city.owner) else {
+    /// A Trading Post of `pid`'s in a city at either end of a finished route,
+    /// be it `pid`'s own, a city-state's or a civilization's, with the moments
+    /// the first in another civilization earns.
+    pub(super) fn establish_trading_post(&mut self, pid: usize, city: u32) {
+        let Some(owner) = self.cities.get(&city).map(|city| city.owner) else {
             return;
         };
-        if destination_owner == pid
-            || self.players[destination_owner].is_minor
-            || self.players[destination_owner].is_barbarian
-        {
-            return;
-        }
         self.players[pid]
             .counters
-            .entry(format!("trading_post_city:{dest}"))
+            .entry(format!("trading_post_city:{city}"))
             .or_insert(1);
-        let post_key = format!("trading_post_in:{destination_owner}");
+        if owner == pid || !self.players[owner].is_major() {
+            return;
+        }
+        let post_key = format!("trading_post_in:{owner}");
         let added = match self.players[pid].counters.entry(post_key) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(1);
@@ -1203,9 +1212,7 @@ impl Game {
         let every_other_major = self
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .all(|player| {
                 self.players[pid]
                     .counters
@@ -1314,5 +1321,9 @@ impl Game {
 
 mod leader_routes;
 mod nihithaw;
+mod range;
+pub(super) use range::TradeReaches;
+#[cfg(test)]
+mod range_tests;
 #[cfg(test)]
 mod tests;

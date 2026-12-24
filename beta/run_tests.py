@@ -44,6 +44,7 @@ from typing import Callable, Iterable, Sequence
 BETA = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA.parent / "tools"))
 
+import changed_paths  # noqa: E402
 import run_tool_tests as side_by_side  # noqa: E402
 from ci_gate import SITE_TESTS_FAILED  # noqa: E402
 
@@ -53,17 +54,38 @@ PATTERNS = ("test_*.py", "*_test.py")
 #: The scripts that take longest, started first so that none of them is the
 #: last thing running on an otherwise idle machine. Order of starting only: a
 #: name missing here costs seconds, never a test. `beta/run_tests_test.py`
-#: fails on a name that no longer exists.
+#: fails on a name that no longer exists, and a run names a slow script that is
+#: missing (`SLOW_SECONDS`). The first two are long on `main` and on a change to
+#: their page; the others by six pull requests' runs of 2026-12-24.
 START_FIRST = (
     "wizard_chess_test.py",
     "debugger_test.py",
-    "self_play_page_test.py",
-    "general_page_test.py",
+    "random_page_test.py",
+    "pages_draw_test.py",
+    "interpretability_page_test.py",
     "shim_test.py",
+    "civs_page_test.py",
+    "self_play_page_test.py",
+    "publish_lanes_test.py",
+    "tournaments_page_test.py",
+    "general_page_test.py",
+    "homes_test.py",
     "elo_page_test.py",
     "engine_delta_test.py",
-    "homes_test.py",
 )
+
+#: What each script opens outside `beta/` and `web/`, the browsers and programs
+#: it starts included: files, and directories with a closing slash. Recorded on
+#: a hosted runner under `strace` (#9493 has the workflow, to record it again).
+#: A script that is not in it runs on every change.
+READS = "test_reads.json"
+
+#: A change to one of these runs every script.
+THE_SITE = ("beta/", "web/", ".github/")
+
+#: A script that takes this long and is not in `START_FIRST` is named at the
+#: end of the run. One new test took 100 s of every run and nothing said so.
+SLOW_SECONDS = 60.0
 
 
 #: The most scripts to run side by side. See `scripts_at_a_time`.
@@ -204,6 +226,12 @@ def report(results: Sequence[Result], only_alone: Sequence[str], *,
         for result in sorted(results, key=lambda r: -r.seconds)[:10]))
     say(f"Ran {len(results)} scripts in {wall:.1f} s on {jobs} at a time; "
         f"one at a time they took {sum(result.seconds for result in results):.1f} s")
+    for result in results:
+        if result.seconds >= SLOW_SECONDS and result.name not in START_FIRST:
+            note = (f"{result.name} took {result.seconds:.0f} s and is not among the scripts "
+                    "that start first (START_FIRST in beta/run_tests.py): make it shorter, "
+                    "or name it there.")
+            say(f"::warning::{note}" if in_actions else f"warning: {note}")
     if failed:
         say("FAILED: " + ", ".join(result.name for result in failed))
         if in_actions:
@@ -234,6 +262,30 @@ def select(names: Sequence[str], wanted: Sequence[str]) -> list[str]:
     return chosen
 
 
+def out_of_reach(names: Sequence[str], beta: Path = BETA) -> list[str]:
+    """The scripts of `names` whose verdict the pull request cannot change: it
+    touches nothing of the site and nothing they open.
+
+    ★ MOST PULL REQUESTS CHANGE THE ENGINE AND NOT THE SITE: 125 of the 139
+    with Rust among the 300 merged up to 2026-12-24 21:15Z. Each ran all 110
+    scripts, 159 s of a runner at the median, to draw charts in a browser out
+    of files it had not touched, while 95 jobs waited for a runner.
+
+    Empty when the change is not known, as on a push: `main` runs every script,
+    so one that has come to open something new is red there within minutes of
+    a change to it. Add the path to `READS` then.
+    """
+    paths = changed_paths.changed()
+    if not paths or any(changed_paths.touches(path, THE_SITE) for path in paths):
+        return []
+    try:
+        reads = json.loads((beta / READS).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    return [name for name in names if name in reads
+            and not any(changed_paths.touches(path, tuple(reads[name])) for path in paths)]
+
+
 def main(argv: list[str] | None = None, *, beta: Path = BETA) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("scripts", nargs="*", metavar="SCRIPT",
@@ -256,6 +308,11 @@ def main(argv: list[str] | None = None, *, beta: Path = BETA) -> int:
         print("no beta test scripts discovered: the globs or the naming moved",
               file=sys.stderr)
         return 1
+    aside = set() if args.scripts else set(out_of_reach(names, beta))
+    if aside:
+        print(f"{len(aside)} of {len(names)} scripts stand down: the pull request changes "
+              f"nothing of the site and nothing they open (beta/{READS})")
+        names = [name for name in names if name not in aside]
     started = time.monotonic()
     try:
         results, only_alone = side_by_side.run_all(

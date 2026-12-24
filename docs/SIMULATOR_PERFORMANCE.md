@@ -38,6 +38,127 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: the page's largest lists are moved into its document
+
+`json!` copies whatever value it is given. The rows of the players (some
+seventy fields each), the wars, the world's politics and a seated view's unit
+trails were built as values and then written inside the literal that makes the
+document, so each was built twice and dropped once, every frame. They are
+moved in afterwards now, as the tiles, units and cities already were: **-0.88%**
+of instructions over 100 turns of `civvis site-bench` (seeds 7, 8, 9 and 11,
+least of three counts a seed, every game and document the same).
+
+The benchmark first read -1.6%, because it built a document no page asks for:
+every tile, unit, city and trail as values, where the browser engine writes
+them straight out as text. `site-bench` now writes the page's own frame
+(`with_whole_map_as_text`, `write_document`). Its 100 turns cost 8% fewer
+instructions for it, so counts from before this change do not compare with
+counts after it.
+
+Where 100 turns of the site go, by leaving a layer out (six seeds, the old
+document, on `mbp-m5-max-128`): without the documents -23%, without the learned
+rules of the deployment genome -29%, planning once on the whole board in place
+of up to three times on what the seat sees -16%. Leaving out a rule changes the
+game, so part of each figure is a smaller empire. No single rule stands out:
+700 games with a random fifth of the 499 left out put none beyond what chance
+would, though a rule that costs less than about 4% could hide in that.
+
+## 2026-12-24: every distance on a globe comes from a few searches of it
+
+An icosahedron can be turned onto itself in 60 ways, and a turn changes no
+distance. So the tiles of a globe fall into groups of 60 that share one row of
+distances: civvis.ai's 3,242 tiles need 56 searches of the map, 178 KB of rows
+and 778 KB that say where each turn takes each tile. Any distance is then a few
+reads (`Turns`, `crates/civvis-foundation/src/sphere/turns.rs`).
+
+Before, a row was one tile's own. A hundred turns made 1,600 of them, each by a
+search of the whole globe, and most of the code decided which tiles had earned
+one: hits counted at both ends, a budget the rows of a large world ran out of,
+and a second store on each thread for when they had. All of that is gone, some
+700 lines. What stays is the search from one tile to another, for the
+largest tetrahedron and for globes past the size table, whose rows would pass
+256 MB.
+
+Counted with `civvis site-bench` for 100 turns, least of three counts a seed,
+the same games and documents, on `mbp-m5-max-128`: **-2.1%** of instructions on
+the globe (seeds 7, 8, 9: -2.2%, -2.1%, -2.0%) and 0.0% on flat maps, which
+have a formula. With the search for huge worlds written into `distance` itself
+it was -1.6%: keep what hardly ever runs out of a function asked millions of
+times a game.
+
+The turns were found, and a row checked against a search, at every frequency of
+globe to 40 and of tetrahedron to 64, and at the largest: a globe of 163,842
+tiles and a tetrahedron of 80,002. Finding them takes 2 ms on the site's globe
+and 51 ms on the largest stock one.
+
+## 2026-12-24: a globe gets the short cuts flat maps had
+
+civvis.ai plays on a globe and the tournament on a flat cylinder. Many of the
+engine's fast paths were written for the tournament and ask first whether the
+map is flat, so the site took the long way round each time. Two are open to a
+globe now.
+
+- **A unit asks only the enemies near enough about a tile.** Whether a unit
+  should retreat depends on who can strike the tile it stands on. On a flat
+  map only enemies within a bound of moves and range were worked out; on a
+  globe, every enemy at war with the seat was. The bound is a count of steps,
+  and a globe's distance is one too, so it holds there unchanged
+  (`ReachRuler`, `src/ai/attack_envelopes.rs`).
+- **The rings around a city are walked once.** Loyalty is felt nine tiles out
+  and settlers look for land eleven and twelve away, past the six rings the
+  globe keeps for every tile. Each asking searched outward again. A centre's
+  rings out to twelve are now kept from the first walk, for at most 4,096
+  centres of 1.4 KB (`KeptRings`, `crates/civvis-foundation/src/sphere.rs`).
+
+Counted with `civvis site-bench` for 100 turns on `mbp-m5-max-128`, both arms
+at once and built alike (thin LTO off, 16 codegen units), on a busy host. Every
+pair, over six seeds, played the same game and wrote the same documents:
+
+| | Instructions | Cycles |
+|---|---:|---:|
+| Nearby enemies only | -1.7% | -2.0% |
+| Kept rings, on top of it | -1.3% | -1.1% |
+| Both, as merged (three seeds, twice) | **-3.0%** | **-3.1%** |
+
+The browser's own module, both from `wasm-qualify`, in Node 25, by the main
+thread's processor time (`process.threadCpuUsage`, which a busy host does not
+stretch as it does the clock): turns 1 to 100 of three seeds, twice, take
+**2.3%** less in a new process and **3.3%** less in one that has played a game
+already. The new module was ahead in all 12 pairs.
+
+Flat maps pay nothing, but the first version did. It asked which kind of board
+it was on at every enemy and cost a flat game 0.17% of its instructions; the
+board is asked for once now, outside the walk (`ReachRuler::any_reaching`), and
+15 pairs read -0.1%. A 60-turn site game with `CIVVIS_ENVELOPE_AUDIT` set, which
+works every kept reach out again and compares, reported nothing.
+
+Two things for whoever reads `site-bench` next. Its checkpoints, which hash the
+save and the document, are 9% of what it counts and no visitor pays for them.
+And the globe is not what makes the site dearer than the tournament: dealt the
+same way on a flat map, the site's game costs 7% less, no more.
+
+## 2026-12-24: two AI steps leave out work that cannot change their answer
+
+- **No competition, no build list.** Each turn the AI read everything each city
+  could build, to find the project of a World Congress competition. A project
+  counts only while its competition runs, and early on none does. It asks that
+  first now (`Game::any_host_competition`).
+- **The way to a technology is marked, not sorted.** What a goal still costs is
+  a sum over every technology before it. They were gathered as text, sorted and
+  thinned; now each is marked by its place in the rules' own table, which is in
+  the same order, so the sum adds up the same numbers in the same order
+  (`tech_work_many`, `src/ai/advanced/victory_portfolio.rs`).
+
+Together they save **0.53%** of instructions over 100 turns of
+`civvis site-bench` (seeds 7, 8, 9 and 11, least of three counts a seed, every
+game and document the same), and nothing on flat maps: the tournament reads
+-0.06%. In a build with a switch for each they had read 0.82% and 0.73%, so
+count the change that merges, not its parts in an experiment.
+
+Counted the same way and left out: scouts and the nearest enemy measuring only
+as far as the best answer so far (0.0% each), and a Settler's warning read
+before its distance (0.26%).
+
 ## 2026-12-22: a volley is fired before the rest of the turn is planned
 
 A seat's turn opens with a finishing pass: the shots that will kill a wounded

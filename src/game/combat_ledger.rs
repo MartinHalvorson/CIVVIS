@@ -268,10 +268,10 @@ impl Game {
             let seat = &self.players[killer];
             (
                 seat.is_barbarian && !seat.is_free_city,
-                seat.is_minor && !seat.is_barbarian,
+                seat.is_city_state(),
             )
         };
-        let major = !self.players[killer].is_minor && !self.players[killer].is_barbarian;
+        let major = self.players[killer].is_major();
         if military {
             self.players[killer].combat_ledger.units_killed += 1;
             let lost = &mut self.players[owner].combat_ledger;
@@ -405,9 +405,9 @@ mod tests {
         let seat = &g.players[killer];
         if seat.is_barbarian && !seat.is_free_city {
             ledger.units_lost_to_barbarians += 1;
-        } else if seat.is_minor && !seat.is_barbarian {
+        } else if seat.is_city_state() {
             ledger.units_lost_to_city_states += 1;
-        } else if !seat.is_minor && !seat.is_barbarian {
+        } else if seat.is_major() {
             ledger.units_lost_to_majors += 1;
         }
     }

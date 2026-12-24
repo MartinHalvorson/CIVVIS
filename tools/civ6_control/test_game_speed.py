@@ -63,7 +63,7 @@ class TurnLimits(unittest.TestCase):
 
 class AgreesWithTheEngine(unittest.TestCase):
     def test_civvis_game_speed_turn_limit_is_the_same_table(self):
-        source = (REPO / "src/setup.rs").read_text(encoding="utf-8")
+        source = (REPO / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = re.search(
             r"pub const fn turn_limit\(self\) -> u32 \{(.*?)\n    \}", source, re.S)
         self.assertIsNotNone(body, "GameSpeed::turn_limit moved; re-anchor this test")

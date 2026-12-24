@@ -50,7 +50,8 @@ def setup() -> str:
     def cut(begin: str, end: str) -> str:
         start = source.index(begin)
         return source[start:source.index(end, start)]
-    return (cut("function unitFlagFineness()", "// A square of `side` device pixels") +
+    return (cut("function canvasScale(context)", "// ---- The stage is measured a few times a second") +
+            cut("function unitFlagFineness()", "// A square of `side` device pixels") +
             cut("const CITY_BADGE_SHEET_SIDE", "// ---- On a lean page a natural wonder is stamped from a sheet too"))
 
 
@@ -103,6 +104,17 @@ class EveryPageStampsItsCities(unittest.TestCase):
                    "minor(); major(150); console.log(JSON.stringify({queued, page: cx.did.length}));", '"memory"')
         self.assertEqual(out["page"], 0)
         self.assertEqual([[row[0], round(row[1], 6), round(row[2], 6), row[3]] for row in out["queued"]], [[True, 100, 80, 1], [True, 150, 80, 1]])
+
+    def test_a_canvas_whose_scale_is_known_is_not_asked_for_it(self):
+        # Each answer is an object of the browser's own, about a kilobyte left for it to clear up.
+        steps = ("let asked = 0; const real = cx.getTransform; cx.getTransform = () => { asked++; return real(); };"
+                 "for (const [x, r] of [[100, 8], [140.4, 8.1], [180, 10.3]]) for (const mini of [false, true]) mini"
+                 " ? drawPlanetMiniCityStamp(cx, x, 80, r, '#c03030', '#ffe08a', false, true, true, SCALE) : drawPlanetCityStamp(cx, x, 80, r, '#c03030', '#ffe08a', false, true, SCALE);"
+                 "console.log(JSON.stringify([asked, [cx, ...canvases.map(c => c.context)].map(g => g.did), [...cityBadgeSheet.places.keys(), ...cityMiniBadgeSheet.places.keys()]]));")
+        known, asked = (said(steps.replace("SCALE", scale), '"memory"') for scale in ("1.25", "undefined"))
+        self.assertEqual([known[0], asked[0]], [0, 6])
+        self.assertEqual(known[1:], asked[1:])
+        self.assertEqual(sum(d["what"] == "stamp" for d in known[1][0]), 6)
 
     def test_a_page_asked_to_be_full_paints_them(self):
         self.assertEqual(said("console.log(JSON.stringify([major(), minor()[0], canvases.length]));", '"full"'), [False, False, 0])

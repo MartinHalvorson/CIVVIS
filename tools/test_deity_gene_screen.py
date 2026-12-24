@@ -148,7 +148,7 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("rhai-5-live", rhai.gene_screen_args)
         self.assertIn("--rival-host-tactics", rhai.gene_screen_args)
         args = rhai.gene_screen_args
-        self.assertEqual(args[args.index("--rival-war-pace") + 1], "800")
+        self.assertEqual(args[args.index("--rival-war-pace") + 1], "525")
         self.assertIn("120", rhai.gene_screen_args)
         self.assertIn("--trace", rhai.gene_screen_args)
 
@@ -335,7 +335,7 @@ class TestMetricExtraction(unittest.TestCase):
 class TestFieldAgainstLiveGames(unittest.TestCase):
     """A field that stops treating the seat as live rivals do says so."""
 
-    def records(self, wars, contacts, games=60):
+    def records(self, wars, contacts, friends=2, games=60):
         rows = []
         for seed in range(games):
             measured, rival = _make_game_rows(seed, alive=seed % 3 != 0)
@@ -343,6 +343,7 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
                 measured["war_starts"] = wars[seed % len(wars)]
             if wars is not None:
                 measured["rival_contacts"] = [{"turn": turn, "rival": turn} for turn in contacts]
+                measured["rival_friend_census"] = [[10, 0], [20, 0], [20, friends], [30, 30]]
             rows += [measured, rival]
         with tempfile.TemporaryDirectory() as tmp:
             path = _write_jsonl(Path(tmp) / "f.jsonl", _make_header(["settle-sooner"], turns=120), rows)
@@ -370,6 +371,14 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
         found = self.checked([[21, 30, 39], [25, 33, 60], [31, 40, 70]], [20, 50, 70, 90])
         self.assertTrue(found["wars_100"]["off"] and found["war_by_45"]["off"])
         self.assertFalse(found["met_100"]["off"])
+
+    def test_the_friendships_of_2026_12_24_are_called_off(self):
+        """Chairs that befriended the seat at the rate of Firaxis' own AI."""
+        live, firaxis = (self.checked([[40, 70]], [20, 50, 70, 90], friends)["friends_90"] for friends in (2, 9))
+        self.assertAlmostEqual(live["field"], 0.04)  # the band from turn 91 is not read
+        self.assertFalse(live["off"])
+        self.assertAlmostEqual(firaxis["field"], 0.18)
+        self.assertTrue(firaxis["off"])
 
     def test_the_report_warns_and_a_file_without_the_readings_does_not(self):
         profile = dgs.PROFILES["rhai-5-live"]
@@ -701,6 +710,398 @@ class TestEndToEndAnalyzeAndModes(unittest.TestCase):
                 ])
             self.assertEqual(rc, 0)
             self.assertIn("`settle-sooner`", buf2.getvalue())
+
+
+class TestMultiBlockAndButterflyBias(unittest.TestCase):
+    def _build_block_rows(
+        self,
+        start_seed: int,
+        n: int,
+        *,
+        genome: str,
+        alive_every: int,
+        score_alive: int,
+        score_dead: int = 60,
+        lost_alive: int = 1,
+        lost_dead: int = 4,
+    ) -> list[dict]:
+        rows: list[dict] = []
+        for i in range(n):
+            seed = start_seed + i
+            alive = (i % alive_every) == 0 if alive_every > 0 else True
+            rows.extend(
+                _make_game_rows(
+                    seed,
+                    genome=genome,
+                    alive=alive,
+                    score=score_alive + (i % 5) * 3 if alive else score_dead,
+                    cities_lost=lost_alive if alive else lost_dead,
+                    cities_lost_100=lost_alive if alive else lost_dead,
+                )
+            )
+        return rows
+
+    def test_multi_block_consistent_vs_sign_flip_and_inert_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            genes = ["settle-sooner", "raids-cut-tourism", "battle-planner"]
+            hdr0 = _make_header(genes, screened=genes, turns=120)
+            hdr1 = _make_header(genes, screened=genes, turns=120)
+            hdr1["start_seed"] = 100100
+
+            # Block 0 (seeds 100..119) and Block 1 (seeds 100100..100119)
+            # Identical baseline distribution across blocks -> no baseline drift (50% alive).
+            base_b0 = self._build_block_rows(100, 20, genome="010", alive_every=2, score_alive=240, lost_alive=1)
+            base_b1 = self._build_block_rows(100100, 20, genome="010", alive_every=2, score_alive=240, lost_alive=1)
+
+            # `settle-sooner` (baseline_was_on=False): HURTS consistently in BOTH blocks (25% alive)!
+            ss_b0 = self._build_block_rows(100, 20, genome="110", alive_every=4, score_alive=160, lost_alive=3)
+            ss_b1 = self._build_block_rows(100100, 20, genome="110", alive_every=4, score_alive=165, lost_alive=3)
+
+            # `raids-cut-tourism` (baseline_was_on=True): FLIPS SIGN across blocks!
+            # Block 0: OFF arm is much worse (20% alive) -> ON looks strongly helpful (+comp_z)
+            # Block 1: OFF arm is much better (100% alive) -> ON looks harmful (-comp_z)
+            rct_b0 = self._build_block_rows(100, 20, genome="000", alive_every=5, score_alive=140, lost_alive=3)
+            rct_b1 = self._build_block_rows(100100, 20, genome="000", alive_every=0, score_alive=320, lost_alive=0)
+
+            # `battle-planner` (baseline_was_on=False): completely INERT (identical to baseline in both blocks)
+            bp_b0 = self._build_block_rows(100, 20, genome="010", alive_every=2, score_alive=240, lost_alive=1)
+            bp_b1 = self._build_block_rows(100100, 20, genome="010", alive_every=2, score_alive=240, lost_alive=1)
+
+            paths = {
+                "base_b0": _write_jsonl(root / "b0_base.jsonl", hdr0, base_b0),
+                "base_b1": _write_jsonl(root / "b1_base.jsonl", hdr1, base_b1),
+                "ss_b0": _write_jsonl(root / "b0_ss.jsonl", hdr0, ss_b0),
+                "ss_b1": _write_jsonl(root / "b1_ss.jsonl", hdr1, ss_b1),
+                "rct_b0": _write_jsonl(root / "b0_rct.jsonl", hdr0, rct_b0),
+                "rct_b1": _write_jsonl(root / "b1_rct.jsonl", hdr1, rct_b1),
+                "bp_b0": _write_jsonl(root / "b0_bp.jsonl", hdr0, bp_b0),
+                "bp_b1": _write_jsonl(root / "b1_bp.jsonl", hdr1, bp_b1),
+            }
+
+            manifest = {
+                "kind": "deity_gene_screen_manifest",
+                "profile": "rhai-5-live",
+                "mode": "paired",
+                "games": 20,
+                "start_seed": 100,
+                "confirm_blocks": 2,
+                "block_stride": 100000,
+                "confirm_runs": [
+                    {
+                        "block": 0,
+                        "start_seed": 100,
+                        "games": 20,
+                        "baseline_jsonl": str(paths["base_b0"]),
+                        "arms": [
+                            {"tag": "settle-sooner", "jsonl": str(paths["ss_b0"]), "baseline_was_on": False, "replaced_siblings": []},
+                            {"tag": "raids-cut-tourism", "jsonl": str(paths["rct_b0"]), "baseline_was_on": True, "replaced_siblings": []},
+                            {"tag": "battle-planner", "jsonl": str(paths["bp_b0"]), "baseline_was_on": False, "replaced_siblings": []},
+                        ],
+                    },
+                    {
+                        "block": 1,
+                        "start_seed": 100100,
+                        "games": 20,
+                        "baseline_jsonl": str(paths["base_b1"]),
+                        "arms": [
+                            {"tag": "settle-sooner", "jsonl": str(paths["ss_b1"]), "baseline_was_on": False, "replaced_siblings": []},
+                            {"tag": "raids-cut-tourism", "jsonl": str(paths["rct_b1"]), "baseline_was_on": True, "replaced_siblings": []},
+                            {"tag": "battle-planner", "jsonl": str(paths["bp_b1"]), "baseline_was_on": False, "replaced_siblings": []},
+                        ],
+                    },
+                ],
+            }
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            ranking = _fixed_ranking(root)
+
+            rep = dgs.analyze_manifest(manifest, dgs.parse_prince_ranking(ranking), bootstrap_samples=250)
+            self.assertEqual(rep["meta"]["confirm_blocks"], 2)
+            self.assertEqual(rep["meta"]["block_seeds"], [100, 100100])
+            self.assertEqual(len(rep["block_baselines"]), 2)
+            self.assertEqual(rep["baseline_summary"]["games"], 40)
+
+            by_tag = {r["tag"]: r for r in rep["results"]}
+
+            # settle-sooner: 40 pooled pairs, consistently negative across both blocks
+            ss = by_tag["settle-sooner"]
+            self.assertEqual(ss["pairs"], 40)
+            self.assertGreater(ss["changed_pairs"], 0)
+            bc_ss = ss["block_confirmation"]
+            self.assertTrue(bc_ss["sign_consistent"])
+            self.assertFalse(bc_ss["sign_flip"])
+            self.assertEqual(bc_ss["status"], "confirmed-hurts")
+            self.assertLess(bc_ss["block_composite_zs"][0], -1.0)
+            self.assertLess(bc_ss["block_composite_zs"][1], -1.0)
+
+            # raids-cut-tourism: flipped sign strongly across blocks
+            rct = by_tag["raids-cut-tourism"]
+            bc_rct = rct["block_confirmation"]
+            self.assertFalse(bc_rct["sign_consistent"])
+            self.assertTrue(bc_rct["sign_flip"])
+            self.assertTrue(bc_rct["strong_sign_flip"])
+            self.assertEqual(bc_rct["status"], "sign-flip")
+            self.assertGreater(bc_rct["block_composite_zs"][0], 0.0)
+            self.assertLess(bc_rct["block_composite_zs"][1], 0.0)
+
+            # battle-planner: inert in both blocks
+            bp = by_tag["battle-planner"]
+            self.assertEqual(bp["changed_pairs"], 0)
+            self.assertEqual(bp["block_confirmation"]["status"], "inert")
+            self.assertFalse(bp["block_confirmation"]["sign_flip"])
+
+            # Butterfly-bias diagnostic flags the cross-block sign flip on raids-cut-tourism!
+            bb = rep["butterfly_bias"]
+            self.assertTrue(bb["flagged"])
+            self.assertEqual([a["tag"] for a in bb["sign_flip_arms"]], ["raids-cut-tourism"])
+            self.assertEqual(bb["baseline_block_drift"], [])
+            # Inactive/inert battle-planner must NOT inflate n_active
+            self.assertEqual(bb["blocks"][0]["n_active"], 2)
+            self.assertEqual(bb["blocks"][1]["n_active"], 2)
+
+            md = dgs.render_markdown(rep)
+            self.assertIn("40 paired maps per arm across 2 independent blocks", md)
+            self.assertIn("Block 0 baseline", md)
+            self.assertIn("Block 1 baseline", md)
+            self.assertIn("Shared-baseline butterfly-bias warning", md)
+            self.assertIn("Block Comp z", md)
+            self.assertIn("confirmed-hurts (2/2)", md)
+            self.assertIn("**sign-flip**", md)
+
+    def test_overlapping_block_seeds_raises_value_error(self) -> None:
+        profile = dgs.PROFILES["rhai-5-live"]
+        with tempfile.TemporaryDirectory() as tmp:
+            hdr = _make_header(["settle-sooner"], turns=120)
+            p = _write_jsonl(Path(tmp) / "dup.jsonl", hdr, _make_game_rows(100) + _make_game_rows(101))
+            _, recs = dgs.extract_game_records(p)
+            with self.assertRaises(ValueError):
+                dgs.evaluate_multi_block_arm(
+                    profile=profile,
+                    tag="settle-sooner",
+                    block_runs=[
+                        {"block": 0, "start_seed": 100, "baseline_records": recs, "arm_records": recs},
+                        {"block": 1, "start_seed": 100, "baseline_records": recs, "arm_records": recs},
+                    ],
+                    baseline_was_on=False,
+                    replaced_siblings=(),
+                    prince=None,
+                    bootstrap_samples=50,
+                )
+
+    def test_butterfly_bias_detects_lucky_and_unlucky_shared_baseline_with_mixed_arm_orientations(self) -> None:
+        profile = dgs.PROFILES["rhai-5-live"]
+        # Simulate 5 arms against a lucky shared baseline:
+        # 3 dropped arms (`baseline_was_on=True`, so ON-OFF > 0 means arm < baseline!)
+        # 2 added arms (`baseline_was_on=False`, so ON-OFF < 0 means arm < baseline!)
+        # ALL 5 arms are worse than the shared baseline (100% same sign in arm - baseline coords)!
+        mixed_lucky_results = [
+            {"tag": "drop_a", "baseline_default_on": True, "arm_vs_base_composite_z": -1.30, "verdict": {"composite_z": +1.30}},
+            {"tag": "drop_b", "baseline_default_on": True, "arm_vs_base_composite_z": -0.95, "verdict": {"composite_z": +0.95}},
+            {"tag": "drop_c", "baseline_default_on": True, "arm_vs_base_composite_z": -1.10, "verdict": {"composite_z": +1.10}},
+            {"tag": "add_d", "baseline_default_on": False, "arm_vs_base_composite_z": -0.80, "verdict": {"composite_z": -0.80}},
+            {"tag": "add_e", "baseline_default_on": False, "arm_vs_base_composite_z": -1.45, "verdict": {"composite_z": -1.45}},
+        ]
+        diag_lucky = dgs.diagnose_butterfly_bias(profile, mixed_lucky_results)
+        self.assertTrue(diag_lucky["flagged"])
+        blk0 = diag_lucky["blocks"][0]
+        self.assertEqual(blk0["n_active"], 5)
+        self.assertEqual(blk0["n_worse_than_baseline"], 5)
+        self.assertAlmostEqual(blk0["same_sign_fraction"], 1.0)
+        self.assertEqual(blk0["majority_direction"], "worse-than-baseline")
+        self.assertAlmostEqual(blk0["binom_p"], 2.0 / 32.0)
+        self.assertTrue(any("lucky shared baseline" in r for r in diag_lucky["reasons"]))
+
+        # Exactly 4/5 = 80% better-than-baseline -> flagged as possible unlucky baseline
+        unlucky_results = [
+            {"tag": f"arm_{i}", "baseline_default_on": False, "arm_vs_base_composite_z": z, "verdict": {"composite_z": z}}
+            for i, z in enumerate((+1.1, +0.9, +0.7, +1.3, -0.2))
+        ]
+        diag_unlucky = dgs.diagnose_butterfly_bias(profile, unlucky_results)
+        self.assertTrue(diag_unlucky["flagged"])
+        self.assertAlmostEqual(diag_unlucky["blocks"][0]["same_sign_fraction"], 0.80)
+        self.assertEqual(diag_unlucky["blocks"][0]["majority_direction"], "better-than-baseline")
+        self.assertTrue(any("unlucky shared baseline" in r for r in diag_unlucky["reasons"]))
+
+        # Clean balanced 2 better vs 2 worse (50%) -> not flagged!
+        clean_results = [
+            {"tag": f"arm_{i}", "baseline_default_on": False, "arm_vs_base_composite_z": z, "verdict": {"composite_z": z}}
+            for i, z in enumerate((+1.1, -0.9, +0.5, -0.7))
+        ]
+        diag_clean = dgs.diagnose_butterfly_bias(profile, clean_results)
+        self.assertFalse(diag_clean["flagged"])
+        self.assertEqual(diag_clean["reasons"], [])
+        self.assertAlmostEqual(diag_clean["blocks"][0]["same_sign_fraction"], 0.50)
+
+        # Primary-metric-only strong sign flip (composite_z stays negative in both blocks,
+        # yet cities_lost_100 flips from signed_z=+2.60 in B0 to -0.45 in B1) -> flagged!
+        pm_flip_results = [
+            {
+                "tag": "metric_flipper",
+                "baseline_default_on": False,
+                "arm_vs_base_composite_z": -0.50,
+                "verdict": {"composite_z": -0.50},
+                "block_confirmation": {
+                    "num_blocks": 2,
+                    "block_composite_zs": [-0.20, -0.80],
+                    "arm_vs_base_composite_zs": [-0.20, -0.80],
+                    "sign_flip": False,
+                    "strong_sign_flip": True,
+                    "primary_metric_flips": [
+                        {"metric": "cities_lost_100", "block_signed_zs": [+2.60, -0.45], "max_abs_signed_z": 2.60}
+                    ],
+                    "blocks": [{"block": 0}, {"block": 1}],
+                },
+            }
+        ]
+        diag_pm = dgs.diagnose_butterfly_bias(profile, pm_flip_results)
+        self.assertTrue(diag_pm["flagged"])
+        self.assertEqual(diag_pm["sign_flip_arms"], [])
+        self.assertEqual([a["tag"] for a in diag_pm["strong_sign_flip_arms"]], ["metric_flipper"])
+        self.assertTrue(any("Primary-metric cross-block sign flip" in r for r in diag_pm["reasons"]))
+
+    def test_butterfly_bias_detects_inter_block_baseline_drift_and_clean_markdown(self) -> None:
+        profile = dgs.PROFILES["rhai-5-live"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hdr = _make_header(["settle-sooner"], turns=120)
+            # Block 0 baseline: lucky (100% alive, 0 cities lost, high score)
+            # Block 1 baseline: unlucky (50% alive, 3 cities lost, low score)
+            b0_rows = self._build_block_rows(100, 30, genome="0", alive_every=0, score_alive=400, lost_alive=0)
+            b1_rows = self._build_block_rows(100100, 30, genome="0", alive_every=2, score_alive=180, lost_alive=3)
+            _, b0_recs = dgs.extract_game_records(_write_jsonl(root / "b0.jsonl", hdr, b0_rows))
+            _, b1_recs = dgs.extract_game_records(_write_jsonl(root / "b1.jsonl", hdr, b1_rows))
+
+            diag = dgs.diagnose_butterfly_bias(
+                profile,
+                results=[],
+                block_baseline_records=[(0, b0_recs), (1, b1_recs)],
+            )
+            self.assertTrue(diag["flagged"])
+            drifted_metrics = {d["metric"] for d in diag["baseline_block_drift"]}
+            self.assertIn("alive_t100_pp", drifted_metrics)
+            self.assertIn("cities_lost_100", drifted_metrics)
+            self.assertTrue(any("Baseline drift" in r for r in diag["reasons"]))
+
+            # Clean multi-arm report renders clean butterfly-bias check line
+            clean_report = {
+                "profile": profile.name,
+                "meta": {"generated_utc": "2026-12-24 16:00 UTC", "mode": "paired", "confirm_blocks": 1},
+                "baseline_summary": dgs.summarize_records(b0_recs, profile),
+                "butterfly_bias": dgs.diagnose_butterfly_bias(
+                    profile,
+                    [
+                        {"tag": "a", "baseline_default_on": False, "arm_vs_base_composite_z": +0.8, "verdict": {"composite_z": +0.8}},
+                        {"tag": "b", "baseline_default_on": False, "arm_vs_base_composite_z": -0.6, "verdict": {"composite_z": -0.6}},
+                        {"tag": "c", "baseline_default_on": False, "arm_vs_base_composite_z": +0.4, "verdict": {"composite_z": +0.4}},
+                        {"tag": "d", "baseline_default_on": False, "arm_vs_base_composite_z": -0.3, "verdict": {"composite_z": -0.3}},
+                    ],
+                ),
+                "summary": {"spearman_rho_prince_vs_deity": None, "inversion_count": 0, "inversions": []},
+                "results": [],
+            }
+            md = dgs.render_markdown(clean_report)
+            self.assertIn("Shared-baseline butterfly-bias check:** clean", md)
+
+    def test_dry_run_and_resume_with_confirm_blocks_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub_bin = root / "gene_screen"
+            stub_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            stub_bin.chmod(0o755)
+
+            # Paired mode with 2 confirm blocks and stride 100000
+            wd_paired = root / "wd_paired"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = dgs.main([
+                    "run",
+                    "--profile", "rhai-5-live",
+                    "--mode", "paired",
+                    "--genes", "settle-sooner,battle-planner",
+                    "--games", "16",
+                    "--start-seed", "95000000",
+                    "--confirm-blocks", "2",
+                    "--block-stride", "100000",
+                    "--work-dir", str(wd_paired),
+                    "--binary", str(stub_bin),
+                    "--dry-run",
+                ])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            # 2 blocks * (1 baseline + 2 arms) = 6 commands
+            self.assertIn("6 command(s)", out)
+            self.assertIn("--start-seed 95000000", out)
+            self.assertIn("--start-seed 95100000", out)
+            manifest = json.loads((wd_paired / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["confirm_blocks"], 2)
+            self.assertEqual(manifest["block_stride"], 100000)
+            self.assertEqual(len(manifest["confirm_runs"]), 2)
+            self.assertEqual([r["start_seed"] for r in manifest["confirm_runs"]], [95000000, 95100000])
+
+            # Pre-populate block 0 JSONLs -> --resume skips block 0 and only plans block 1 (3 commands)!
+            hdr = _make_header(["settle-sooner", "battle-planner"], turns=120)
+            b0_rows = [r for s in range(95000000, 95000016) for r in _make_game_rows(s)]
+            _write_jsonl(wd_paired / "block_00_baseline.jsonl", hdr, b0_rows)
+            _write_jsonl(wd_paired / "block_00_arm_settle-sooner.jsonl", hdr, b0_rows)
+            _write_jsonl(wd_paired / "block_00_arm_battle-planner.jsonl", hdr, b0_rows)
+            buf_res = io.StringIO()
+            with contextlib.redirect_stdout(buf_res):
+                rc_res = dgs.main([
+                    "run",
+                    "--profile", "rhai-5-live",
+                    "--mode", "paired",
+                    "--genes", "settle-sooner,battle-planner",
+                    "--games", "16",
+                    "--start-seed", "95000000",
+                    "--confirm-blocks", "2",
+                    "--block-stride", "100000",
+                    "--work-dir", str(wd_paired),
+                    "--resume",
+                    "--binary", str(stub_bin),
+                    "--dry-run",
+                ])
+            self.assertEqual(rc_res, 0)
+            self.assertIn("3 command(s)", buf_res.getvalue())
+            self.assertNotIn("--start-seed 95000000", buf_res.getvalue())
+            self.assertIn("--start-seed 95100000", buf_res.getvalue())
+
+            # Bundle mode with 2 confirm blocks
+            wd_bundle = root / "wd_bundle"
+            buf_b = io.StringIO()
+            with contextlib.redirect_stdout(buf_b):
+                rc_b = dgs.main([
+                    "run",
+                    "--profile", "deity-no-diplo-religion",
+                    "--mode", "bundle",
+                    "--without", "raids-cut-tourism",
+                    "--games", "8",
+                    "--start-seed", "96000000",
+                    "--confirm-blocks", "2",
+                    "--block-stride", "50000",
+                    "--work-dir", str(wd_bundle),
+                    "--binary", str(stub_bin),
+                    "--dry-run",
+                ])
+            self.assertEqual(rc_b, 0)
+            self.assertIn("4 command(s)", buf_b.getvalue())
+            self.assertIn("--start-seed 96000000", buf_b.getvalue())
+            self.assertIn("--start-seed 96050000", buf_b.getvalue())
+
+            # Validation errors: stride < games, confirm_blocks < 1, unsupported mode
+            for bad_args in (
+                ["--mode", "paired", "--genes", "settle-sooner", "--games", "32", "--confirm-blocks", "2", "--block-stride", "16"],
+                ["--mode", "paired", "--genes", "settle-sooner", "--games", "8", "--confirm-blocks", "0"],
+                ["--mode", "random", "--genes", "settle-sooner", "--games", "8", "--confirm-blocks", "2"],
+            ):
+                with self.subTest(bad_args=bad_args), self.assertRaises(SystemExit):
+                    dgs.main([
+                        "run",
+                        "--profile", "rhai-5-live",
+                        "--binary", str(stub_bin),
+                        "--dry-run",
+                        *bad_args,
+                    ])
 
 
 if __name__ == "__main__":

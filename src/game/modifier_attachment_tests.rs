@@ -149,3 +149,50 @@ fn conditional_collections_follow_player_state_without_leaking_scope() {
         "conditional unit modifier leaked: {after}"
     );
 }
+
+#[test]
+fn an_attachment_opens_only_the_effects_it_carries() {
+    let mut game = game_with_capitals(2, 86_004, 80);
+    let files = Rules::shipped_values_with(json!({
+        "congress_temples": {
+            "building_yields": {"palace": {"faith": 3}},
+            "abilities": ["knarr"]
+        },
+        "card_bound": {
+            "effects": {"builder_production_pct": 25},
+            "requirements": {"any": [{"policy": "urban_planning"}]}
+        }
+    }));
+    let mut rules = (*game.rules).clone();
+    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
+    game.rules = Arc::new(rules);
+    let city = game.player_city_ids(0)[0];
+    let palace = |game: &Game| game.building_modifier_yields(&game.cities[&city], "palace");
+    let opaque = |game: &Game| {
+        let trace = game.trace_policy_reads(0);
+        trace.finish().is_opaque()
+    };
+    let plain = palace(&game);
+
+    // A bundle that names neither leaves both answers to the index.
+    game.attach_modifier_to_player(0, "rhai5").unwrap();
+    assert_eq!(palace(&game).faith, plain.faith);
+    assert!(!game.modifier_grants_ability(0, "knarr"));
+    assert!(!opaque(&game));
+    assert_eq!(game.policy_effect(0, "upgrade_gold_discount_pct"), 45.0);
+
+    game.attach_modifier_to_player(0, "congress_temples")
+        .unwrap();
+    assert_eq!(palace(&game).faith, plain.faith + 3.0);
+    assert!(game.modifier_grants_ability(0, "knarr"));
+    assert!(!opaque(&game));
+
+    // One that requires a card is matched against the deck by name.
+    game.attach_modifier_to_player(0, "card_bound").unwrap();
+    assert!(opaque(&game));
+    assert_eq!(game.policy_effect(0, "builder_production_pct"), 0.0);
+    game.players[0]
+        .policies
+        .insert(crate::name!("urban_planning"));
+    assert_eq!(game.policy_effect(0, "builder_production_pct"), 25.0);
+}

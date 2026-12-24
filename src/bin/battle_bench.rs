@@ -148,7 +148,7 @@ fn measure_cost(args: &[String], name: &str) {
                 .iter()
                 .enumerate()
                 .map(|(pid, player)| {
-                    let major = !player.is_minor && !player.is_barbarian;
+                    let major = player.is_major();
                     let pick = if treatment && major && pid < treated {
                         name
                     } else {

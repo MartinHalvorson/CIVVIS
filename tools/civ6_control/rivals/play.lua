@@ -1,7 +1,7 @@
 -- A strict stand-in for Civilization VI, for `play.py`. Two rivals and a human player
 -- on the rules of a real ruleset. What the scripts ask must make sense there and what
 -- they order must be allowed, or it is a problem. The pace is invented: an order is
--- done on the next turn. Wars, sieges, launches, religions and debts come and go by seed.
+-- done on the next turn, or in every other game after what it costs. Wars, sieges, launches, religions and debts come and go by seed.
 local tables, options = ...
 local problems, counts, turn = {}, {}, 0
 local said = {}
@@ -12,7 +12,22 @@ local function problem(text)
         problems[#problems+1] = turn .. " " .. text
     end
 end
-local function count(what) counts[what] = (counts[what] or 0) + 1 end
+-- Online games, a game set to Firaxis and the even slots of a split game belong to the
+-- game's own AI. While the scripts answer for such a rival they may not order, say or keep a thing.
+local playing
+-- With `options.record`, every order as text, for `play.same`.
+local orders = {}
+local function leftAlone(id)
+    return options.table == "online" or options.lineup == "firaxis" or options.lineup == "split" and id % 2 == 0
+end
+local function record(...)
+    if options.record then orders[#orders+1] = table.concat({"turn", turn, "rival", tostring(playing), ...}, " ") end
+end
+local function count(what, which)
+    counts[what] = (counts[what] or 0) + 1
+    record(what, tostring(which))
+    if playing and leftAlone(playing) then problem("a rival of the original AI got an order: " .. what) end
+end
 local function constant(value) return function() return value end end
 
 -- The rules, as `GameInfo` shows them: by index, by name, by hash, or in order.
@@ -36,6 +51,10 @@ end
 local function byHash(kind, hash, call)
     local row = type(hash) == "number" and tables[kind].hashes[hash]
     return row or error(call .. " wants a hash of " .. kind .. ", not " .. tostring(hash), 0)
+end
+-- What a city can build, by its hash.
+local function item(hash)
+    return tables.Buildings.hashes[hash] or tables.Districts.hashes[hash] or tables.Projects.hashes[hash] or tables.Units.hashes[hash]
 end
 -- Many rows for one name: {A = {B, C}}.
 local function grouped(kind, from, to)
@@ -146,7 +165,7 @@ local function newPlayer(id, seat)
     function techs:SetResearchingTech(index)
         assert(self:CanResearch(index), "research it cannot start")
         me.tech = index
-        count("research")
+        count("research", index)
     end
     -- Gathering Storm hides part of the Future Era.
     function techs:IsTechRevealed(index)
@@ -160,7 +179,7 @@ local function newPlayer(id, seat)
     function culture:SetProgressingCivic(index)
         assert(self:CanProgress(index), "a civic it cannot start")
         me.civic = index
-        count("civic")
+        count("civic", index)
     end
     culture.GetTurnsLeftOnCurrentCivic, culture.GetCultureYield = constant(5), constant(40)
     culture.GetTouristsTo, culture.GetStaycationers = function() return chance(40) end, function() return chance(30) end
@@ -179,7 +198,7 @@ local function newPlayer(id, seat)
         local row = byHash("Governments", hash, "RequestChangeGovernment")
         assert(reached(row) and not me.governed[row.Index], "a government that is closed or brings Anarchy")
         me.nextGovernment, me.changed = row.Index, turn
-        count("government")
+        count("government", row.GovernmentType)
         return true
     end
     local function slots()
@@ -227,7 +246,9 @@ local function newPlayer(id, seat)
             used[row.Index], me.cards[i-1] = true, row.Index
         end
         me.carded = turn
-        count("card")
+        local deck = {}
+        for slot = 0, 12 do deck[#deck+1] = tostring(me.cards[slot]) end
+        count("card", table.concat(deck, ","))
     end
     -- The game's own AI fills every slot when a civic or a government opens the screen.
     function me:refill()
@@ -262,7 +283,7 @@ local function newPlayer(id, seat)
     function diplomacy:DeclareWarOn(other, kind)
         assert(players[other] and other ~= id and not now.war[other] and type(kind) == "number", "a war it cannot declare")
         now.war[other] = true
-        count("war")
+        count("war", other .. " by " .. kind)
     end
     players[id] = me
     return me
@@ -314,21 +335,35 @@ local function newCity(me)
             local name = byIndex("Yields", index, "SetFavoredYield").YieldType
             assert(type(on) == "boolean" and on ~= (favored[name] == true), "a yield button pressed for nothing")
             favored[name] = on
-            count("focus")
+            count("focus", table.concat({name, tostring(on), "in city", city.id}, " "))
             -- Any other city is left alone from 20 Production on.
             local project = tables.Projects.hashes[city.making]
             if on and name == "YIELD_PRODUCTION" and project and project.SpaceRace and city:GetYield(index) >= 20 then
-                count("launch focus")
+                count("launch focus", "in city " .. city.id)
             end
         end})
     function city.torn() return favored.YIELD_GOLD and favored.YIELD_PRODUCTION end
 
+    -- What the scripts gave the city and it has not finished; what they took away again since.
+    city.given, city.dropped, city.done = 0, {}, {}
+    -- A turn's work: true when that finishes it. The pace is three times Civ VI's, for these
+    -- games are short, and what is put aside keeps its progress.
+    function city:works()
+        if options.seed % 2 == 0 then
+            self.left = self.left - 1
+            return self.left < 0
+        end
+        self.done[self.making] = (self.done[self.making] or 0) + 3 * (8 + 2 * self.people)
+        if self.done[self.making] < (item(self.making).Cost or 50) then return false end
+        self.done[self.making] = nil
+        return true
+    end
     local queue = {GetSize = function() return city.making ~= 0 and 1 or 0 end, HasBeenPlaced = constant(false),
         GetCurrentProductionTypeHash = function() return city.making end}
     city.GetBuildQueue = constant(queue)
     for what, kind in pairs({Unit = "Units", Building = "Buildings", District = "Districts", Project = "Projects"}) do
         queue["Get" .. what .. "Cost"] = function(_, index) return byIndex(kind, index, "a cost").Cost end
-        queue["Get" .. what .. "Progress"] = function(_, index) byIndex(kind, index, "progress") return 0 end
+        queue["Get" .. what .. "Progress"] = function(_, index) return city.done[byIndex(kind, index, "progress").Hash] or 0 end
     end
     local function open(row) return me.reached(row) and (not row.TraitType or me.traits[row.TraitType] == true) end
     -- A civilization with a version of its own never sees the common one.
@@ -367,7 +402,7 @@ local function newCity(me)
     end
     function city:finish()
         local hash = self.making
-        self.making = 0
+        self.making, self.given, self.dropped = 0, 0, {}
         local building, district = tables.Buildings.hashes[hash], tables.Districts.hashes[hash]
         local project, unit = tables.Projects.hashes[hash], tables.Units.hashes[hash]
         if building then self.buildings[building.BuildingType] = true
@@ -421,12 +456,18 @@ local function near(city, step) return 100 * city:GetY() + city:GetX() + step en
 local function event()
     local handlers = {}
     return setmetatable({Add = function(handler) handlers[#handlers+1] = handler end}, {__call = function(_, ...)
-        for _, handler in ipairs(handlers) do handler(...) end
+        local said
+        for _, handler in ipairs(handlers) do said = handler(...) or said end
+        return said
     end})
 end
 
 local shared = {}
 local events = {}
+-- What GAME_MODE holds: the game's hashes of SINGLEPLAYER, HOTSEAT and INTERNET. Only the
+-- interface has `IsHotseat`. The game script stopped on that call, and no Hot Seat rival
+-- of versions up to 8 had a strategy.
+local gameModes = {single = 3915931367, hotseat = 208129763, online = 1161765858}
 local sight = {IsVisible = constant(true), IsUnitVisible = constant(true)}
 local game = setmetatable({
     GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2]},
@@ -440,10 +481,11 @@ local game = setmetatable({
         GetAliveMinors = function()
             return {{GetID = constant(9), GetInfluence = constant({GetSuzerain = constant(now.suzerain)})}}
         end},
-    GameConfiguration = {IsAnyMultiplayer = constant(false), IsHotseat = constant(false), GetStartTurn = constant(1),
+    GameConfiguration = {IsAnyMultiplayer = constant(options.table ~= "single"), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
+                or key == "GAME_MODE" and gameModes[options.table]
                 or options.modes[key] or 0
         end},
     Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0), SetProperty = constant(nil),
@@ -493,10 +535,19 @@ local game = setmetatable({
             assert(kind == operation.BUILD and row and order.mode == "replace" and order.place == 0, "a malformed order")
             assert(city.asked ~= turn, "two orders for one city in a turn")
             assert(not order.district or order.x and order.y, "a district without a tile")
+            if city.making == city.given and city.given ~= 0 then
+                -- Two rules that disagree send a city back and forth.
+                local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
+                if row.Hash == city.making then problem("an order for what the city builds already: " .. name) end
+                if city.dropped[row.Hash] then problem("a city goes back to what it was just taken off: " .. name) end
+                city.dropped[city.making] = true
+            else city.dropped = {} end
+            city.given = row.Hash
             assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
                 or row.Hash), "an order the city cannot start")
             city.making, city.asked, city.left = row.Hash, turn, 0
-            count("build")
+            count("build", table.concat({row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType,
+                "in city", city.id, "at", tostring(order.x), tostring(order.y)}, " "))
         end},
     CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
     MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = FORMATION, STANDARD_FORMATION = FORMATION},
@@ -528,11 +579,18 @@ local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
     for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
-        setfenv(assert(loadstring(scripts[name], "=" .. name)), setmetatable({}, {__index = game}))()
+        local context = setmetatable({}, {__index = game})
+        if name == "CivvisReport" then
+            context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
+                {__index = game.GameConfiguration})
+        end
+        setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
     end
 end
 local function opening(me) return tostring(me.memory):match("^%a+|") or "nothing" end
-start(options.before or options.scripts)
+-- An older build that cannot even start leaves its rivals to the game's own AI until the
+-- save is loaded on this one.
+if not options.before then start(options.scripts) else pcall(start, options.before) end
 
 -- The game's own AI takes the cheapest thing when nobody chose.
 local function cheapest(kind, may)
@@ -567,21 +625,33 @@ for current = 1, options.turns do
         elseif me.finished == turn then me:refill() end
         for _, city in ipairs({unpack(me.cities)}) do
             if turn % 3 == 0 then city.people = math.min(12, city.people + 1) end
-            if city.making ~= 0 and city.left == 0 then city:finish()
-            else city.left = math.max(0, city.left - 1) end
+            if city.making ~= 0 and city:works() then city:finish() end
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
         if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
-        for condition = 1, #options.conditions do events.CivvisRivalsActive(i, options.conditions[condition]) end
+        playing = i
+        local wants
+        for condition = 1, #options.conditions do
+            local active = events.CivvisRivalsActive(i, options.conditions[condition])
+            if active then record("strategy", options.conditions[condition]) end
+            wants = active or wants
+        end
         events.PlayerTurnStartComplete(i)
+        playing = nil
+        if leftAlone(i) then
+            count("quiet")
+            if wants or next(me.kept) then problem("a rival of the original AI got a strategy") end
+        elseif not me.memory and not (options.before and turn < options.reload) then
+            problem("a CIVVIS rival got no strategy")
+        end
         for _, city in ipairs(me.cities) do
             if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
         end
-        if opened[i] and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
+        if (opened[i] or "nothing") ~= "nothing" and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
         for key, reason in pairs(me.kept) do
             if key:find("Fault") then problem("kept: " .. tostring(reason):gsub("^%d+: ", "")) end
         end
     end
 end
-return counts, problems
+return counts, problems, orders

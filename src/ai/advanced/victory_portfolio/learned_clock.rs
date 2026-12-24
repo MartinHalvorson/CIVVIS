@@ -15,16 +15,19 @@
 //! There are three fits ([`Fit`]): one of the games the engine plays itself,
 //! one of games of Civilization VI seen through the mirror, and one of the
 //! engine's own games with a setup of the player's own among them, which
-//! reads the setup too. Display only: the planner keeps
-//! `AdvancedAi::victory_forecasts`. And only for games like the recorded
-//! ones, at a table whose size, speed and difficulty the game's own fit was
-//! shown to carry to: any other game keeps the forecaster's own clocks
-//! (`fitted_for`).
+//! reads the setup too. Two more read the Domination road alone, in games
+//! only conquest can win at a table of two and of three. Display only: the
+//! planner keeps `AdvancedAi::victory_forecasts`. And only for games like
+//! the recorded ones, at a table whose size, speed and difficulty the game's
+//! own fit was shown to carry to: any other game keeps the forecaster's own
+//! clocks (`fitted_for`).
 
 use super::clock_model::{
-    MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES,
-    MODELS, OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_APART, SET_UP_MODELS, SET_UP_READS,
-    SET_UP_TOGETHER, SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
+    CONQUEST_MODELS, CONQUEST_OF_THREE_MODELS, CONQUEST_OF_THREE_REACH, CONQUEST_OF_THREE_TABLES,
+    CONQUEST_REACH, CONQUEST_TABLES, MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES,
+    MIRROR_MODELS, MIRROR_OWN_LIMITS, MIRROR_TABLES, MODELS, OWN_SETUPS_AT_EVERY_TABLE,
+    PLAYED_READS, SET_UP_APART, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER,
+    SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
     SET_UP_TOGETHER_WHERE_PRICED, TABLES, WAIT_BEHIND,
 };
 use super::{
@@ -399,11 +402,32 @@ pub(super) enum Fit {
     /// setup of the player's own together, the setup among the readings
     /// ([`SETUP_READINGS`]).
     SetUp,
+    /// The engine's own games at a table of two that only conquest can win,
+    /// Score on the turn limit aside: the one kind of game its agents take
+    /// a table by arms in. With [`Fit::ConquestOfThree`] the only fits with
+    /// a clock for the Domination road. It reads that road beside whichever
+    /// fit reads the game ([`conquest_fit`]), and is never the fit a game
+    /// is read by ([`Fit::of`]).
+    Conquest,
+    /// The same at a table of three, fitted apart: a seat that did not
+    /// conquer has to count for more there before the table's soonest clock
+    /// reads closer than the forecaster's.
+    ConquestOfThree,
 }
 
 impl Fit {
     #[cfg(test)]
-    pub(super) const ALL: [Self; 3] = [Self::Played, Self::Mirrored, Self::SetUp];
+    pub(super) const ALL: [Self; 5] = [
+        Self::Played,
+        Self::Mirrored,
+        Self::SetUp,
+        Self::Conquest,
+        Self::ConquestOfThree,
+    ];
+
+    /// The fits of the Domination road, each of the games only conquest
+    /// can win at one size of table.
+    const OF_CONQUESTS: [Self; 2] = [Self::Conquest, Self::ConquestOfThree];
 
     /// The fit a game is read by ([`reader`]); for a game no fit speaks
     /// for, the one whose games it is nearest. A board carrying anything a
@@ -427,6 +451,8 @@ impl Fit {
             Self::Played => "played",
             Self::Mirrored => "mirrored",
             Self::SetUp => "set_up",
+            Self::Conquest => "conquest",
+            Self::ConquestOfThree => "conquest_of_three",
         }
     }
 
@@ -435,6 +461,8 @@ impl Fit {
             Self::Played => &MODELS,
             Self::Mirrored => &MIRROR_MODELS,
             Self::SetUp => &SET_UP_MODELS,
+            Self::Conquest => &CONQUEST_MODELS,
+            Self::ConquestOfThree => &CONQUEST_OF_THREE_MODELS,
         }
     }
 
@@ -444,8 +472,42 @@ impl Fit {
         match self {
             Self::Played | Self::SetUp => &TABLES,
             Self::Mirrored => &MIRROR_TABLES,
+            Self::Conquest => &CONQUEST_TABLES,
+            Self::ConquestOfThree => &CONQUEST_OF_THREE_TABLES,
         }
     }
+
+    /// How far a fit of conquests is carried to a setup of the player's
+    /// own; `None` for a fit of another kind, which is carried by
+    /// [`reader`].
+    pub(super) fn conquest_reach(self) -> Option<&'static ConquestReach> {
+        match self {
+            Self::Conquest => Some(&CONQUEST_REACH),
+            Self::ConquestOfThree => Some(&CONQUEST_OF_THREE_REACH),
+            Self::Played | Self::Mirrored | Self::SetUp => None,
+        }
+    }
+}
+
+/// How far a fit of conquests is carried to a setup of the player's own, by
+/// the games of its size played with one: each read by a fit made without
+/// it, and closer by that clock than by the forecaster's.
+#[derive(Debug)]
+pub(super) struct ConquestReach {
+    /// Each thing of the player's own, and how far it is set, the fit reads
+    /// a game by when nothing else is set: every value on the way read
+    /// closer.
+    pub reads: &'static [(Setting, usize)],
+    /// Whether it speaks for a game under the Mercy Rule.
+    pub under_mercy: bool,
+    /// How many things at once it speaks for, the Mercy Rule counted as
+    /// one: every combination of that many, and of fewer, read closer.
+    pub together: usize,
+    /// Each thing it reads a game by with something else set beside it.
+    pub reads_beside: &'static [(Setting, usize)],
+    /// Whether it speaks for a game under the Mercy Rule with something
+    /// else set beside it.
+    pub under_mercy_beside: bool,
 }
 
 /// A thing of the player's own in a game's setup: what a game can be set up
@@ -605,9 +667,7 @@ fn size(value: f64) -> f64 {
 pub(super) fn rivals(g: &Game, pid: usize) -> Vec<usize> {
     g.players
         .iter()
-        .filter(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !g.same_team(pid, p.id)
-        })
+        .filter(|p| p.id != pid && p.alive && p.is_major() && !g.same_team(pid, p.id))
         .map(|p| p.id)
         .collect()
 }
@@ -670,10 +730,7 @@ fn borrowed(g: &Game) -> bool {
 
 /// The majors a game dealt in, alive or not.
 fn seats(g: &Game) -> usize {
-    g.players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count()
+    g.players.iter().filter(|p| p.is_major()).count()
 }
 
 /// The difficulty's rung, Settler the lowest; `None` for one the game does
@@ -1015,12 +1072,7 @@ pub(super) fn holy_sites(g: &Game, pid: usize) -> usize {
 pub(super) fn visitor_rate(g: &Game, pid: usize, from: &[usize]) -> f64 {
     let tourism = g.tourism_per_turn(pid).max(0.0);
     let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-    let starting = g
-        .players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count()
-        .max(1);
+    let starting = g.players.iter().filter(|p| p.is_major()).count().max(1);
     from.iter()
         .map(|other| {
             (tourism - religious) * g.international_tourism_multiplier(pid, *other, false)
@@ -1080,13 +1132,9 @@ impl DominationParts {
         let capitals: Vec<_> = g
             .cities
             .values()
-            .filter(|city| {
-                city.is_capital
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-            })
+            .filter(|city| city.is_capital && g.players[city.original_owner].is_major())
             .collect();
-        let major = |p: &&crate::game::Player| !p.is_minor && !p.is_barbarian;
+        let major = |p: &&crate::game::Player| p.is_major();
         let mut parts = Self {
             capitals: capitals.len(),
             held: capitals
@@ -1542,10 +1590,76 @@ pub(super) fn turns_left(
     seat: &Seat,
 ) -> Option<f64> {
     let readings = readings(g, pid, target, yields, seat)?;
-    let model = readings.regime.model(Fit::of(g));
-    model
-        .fitted()
-        .then(|| through_line(g, target, model.turns(&readings.values)) * stretch(g))
+    let regime = readings.regime;
+    let model = Some(regime.model(Fit::of(g)))
+        .filter(|model| model.fitted())
+        .or_else(|| {
+            conquest_fit(g)
+                .map(|fit| regime.model(fit))
+                .filter(|model| model.fitted())
+        })?;
+    Some(through_line(g, target, model.turns(&readings.values)) * stretch(g))
+}
+
+/// Whether Domination is the one road the game can be won by, Score on the
+/// turn limit aside.
+fn only_conquest(g: &Game) -> bool {
+    let open = &g.victory_conditions;
+    open.domination && !(open.science || open.culture || open.religious || open.diplomatic)
+}
+
+/// The fit of conquests that speaks for this game, if one does: one of the
+/// engine's own that only conquest can win, at a table a fit of such games
+/// is carried to ([`CONQUEST_TABLES`], [`CONQUEST_OF_THREE_TABLES`]), set up
+/// as that fit can read it ([`conquest_setup`]).
+///
+/// The roster's agents do not take a table by arms while anything else can
+/// be won there, and the fit of the engine's own games has no game to read
+/// the Domination road from. They do where nothing else wins, at a table of
+/// two or three: games played so were fitted apart, each size by itself,
+/// and read closer by that fit's clock than by the forecaster's on the
+/// readings the forecaster has one for. A seat the forecaster reads no
+/// conquest for is given none ([`publish`]): the fitted clocks it would get
+/// read further out than none. With another road open, at a larger table or
+/// in a mirrored game the road keeps the forecaster
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`).
+fn conquest_fit(g: &Game) -> Option<Fit> {
+    let at = (seats(g), g.game_speed.turn_limit(), level(g)?);
+    let fit = Fit::OF_CONQUESTS
+        .into_iter()
+        .find(|fit| fit.tables().binary_search(&at).is_ok())?;
+    (only_conquest(g) && !is_mirror(g) && g.seat_cheat_levels.is_empty() && conquest_setup(g, fit))
+        .then_some(fit)
+}
+
+/// Whether a fit of conquests speaks for this game ([`conquest_fit`]).
+fn conquest_fitted(g: &Game) -> bool {
+    conquest_fit(g).is_some()
+}
+
+/// Whether a game is set up as a fit of conquests can read it: as dealt,
+/// or with things of the player's own set as far as the fit is carried to
+/// them ([`ConquestReach`]). One thing alone is read as far as games played
+/// so read closer by that fit; several at once are, each no further than
+/// games with something else set beside it read closer, and no more of them
+/// than every combination played did (the Mercy Rule counted as one). The
+/// fit has the setup among its readings and was made on those games too,
+/// each judged by a fit made without it.
+fn conquest_setup(g: &Game, fit: Fit) -> bool {
+    let (Some(own), Some(reach)) = (own_settings(g), fit.conquest_reach()) else {
+        return false;
+    };
+    let mercy = g.mercy_rule.is_some();
+    let set = own.len() + usize::from(mercy);
+    let (reads, under_mercy) = if set > 1 {
+        (reach.reads_beside, reach.under_mercy_beside)
+    } else {
+        (reach.reads, reach.under_mercy)
+    };
+    set == 0
+        || (set <= reach.together
+            && own.iter().all(|thing| reads.contains(thing))
+            && (!mercy || under_mercy))
 }
 
 /// Every thing of its own a game is set up with, and how far each is from
@@ -1618,9 +1732,13 @@ fn tenths_short(limit: u32, own: u32) -> usize {
 /// counts are the ones games played there bore out
 /// ([`SET_UP_TOGETHER_ELSEWHERE`], [`SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED`]). A game under the Mercy Rule is its twin
 /// without the rule cut short, whatever else it is, and is read as the twin
-/// is ([`MERCY_RULE`]). All of it in the engine's own games only: no
-/// mirrored game was recorded with any of them. A seat dealt a difficulty of
-/// its own is in no fit's readings, and keeps the forecaster.
+/// is ([`MERCY_RULE`]). All of it in the engine's own games only. A mirrored
+/// game was recorded with one thing of its own, a turn limit: it is read by
+/// the mirror's fit, at the tables that fit is published at, where the limit
+/// is one the fit of the engine's own games reads alone and the mirrored
+/// games recorded with such limits read closer so ([`MIRROR_OWN_LIMITS`]).
+/// A seat dealt a difficulty of its own is in no fit's readings, and keeps
+/// the forecaster.
 fn reader(g: &Game) -> Option<Fit> {
     if !g.seat_cheat_levels.is_empty() {
         return None;
@@ -1637,8 +1755,13 @@ fn reader(g: &Game) -> Option<Fit> {
             Fit::Played
         });
     }
+    if mirror {
+        // Nothing of the player's own but a turn limit the mirror's fit reads.
+        return (!borrowed(g) && own.iter().all(|limit| MIRROR_OWN_LIMITS.contains(limit)))
+            .then_some(Fit::Mirrored);
+    }
     let stock = at_stock_table(g);
-    if mirror || !(stock || OWN_SETUPS_AT_EVERY_TABLE) {
+    if !(stock || OWN_SETUPS_AT_EVERY_TABLE) {
         return None;
     }
     if let [only] = own[..] {
@@ -1697,6 +1820,14 @@ fn only_where_priced(g: &Game) -> bool {
 /// was the closer on the mirrored games recorded there
 /// (`docs/eval/2026-12-23-victory-clock-live-games.md`).
 pub(super) fn fitted_for(g: &Game) -> bool {
+    read_by_a_fit(g) || conquest_fitted(g)
+}
+
+/// Whether a fit reads the game ([`reader`]) at a table it is published at:
+/// every road it has a model for then shows its clock. The fit of conquests
+/// reads one road beside it, or alone where no fit reads the game
+/// ([`conquest_fitted`]).
+fn read_by_a_fit(g: &Game) -> bool {
     let Some(level) = level(g) else {
         return false;
     };
@@ -1748,15 +1879,23 @@ pub(super) fn fitted_clocks(
 
 /// Replace the forecaster's clock with the fitted one wherever a road has
 /// one ([`fitted_clocks`]). Any other road keeps the forecaster's own clock,
-/// or its lack of one.
+/// or its lack of one; and so does a road the forecaster has no clock for
+/// where the fit speaks only for the ones it has ([`only_where_priced`], and
+/// the Domination road wherever it is fitted: [`conquest_fitted`]). In a
+/// game the fit of conquests alone speaks for, that road is the one replaced.
 pub(super) fn publish(g: &Game, pid: usize, yields: Yields, forecasts: &mut [VictoryEstimate]) {
     if !fitted_for(g) {
         return;
     }
+    let every_road = read_by_a_fit(g);
     let only_priced = only_where_priced(g);
     for (slot, turns) in fitted_clocks(g, pid, yields, forecasts) {
         let forecast = &mut forecasts[slot];
-        if only_priced && forecast.finish_turn.is_none() {
+        let conquest = forecast.target == VictoryTarget::Domination;
+        if !(every_road || conquest) {
+            continue;
+        }
+        if (only_priced || conquest) && forecast.finish_turn.is_none() {
             continue;
         }
         if forecast.bottleneck == "unmet_rivals" {

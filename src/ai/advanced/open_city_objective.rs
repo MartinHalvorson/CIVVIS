@@ -161,8 +161,7 @@ impl AdvancedAi {
         let owner = g.players.get(city.owner)?;
         if city.owner == pid
             || !owner.alive
-            || owner.is_minor
-            || owner.is_barbarian
+            || !owner.is_major()
             || !g.is_at_war(pid, city.owner)
             || city.wall_hp > 0
             || self.capture_stood_down_holds(g, cid)

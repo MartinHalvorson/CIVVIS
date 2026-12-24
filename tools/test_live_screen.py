@@ -206,5 +206,218 @@ class TheLedger(unittest.TestCase):
         self.assertEqual([(one["won"], one["arms"]) for one in read], [(1.0, {"a": "on", "b": "off"})])
 
 
+class HealthAndRefillGuard(unittest.TestCase):
+    """Hermetic tests for `live_screen.py health` and `live_screen.py refill` (never touches host files)."""
+
+    @staticmethod
+    def _write_cache(directory: Path, runs: dict[str, dict]) -> Path:
+        for tag, summary in runs.items():
+            path = directory / "runs" / tag / "summary.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"tag": tag, **summary}), encoding="utf-8")
+        return directory
+
+    def test_health_reports_idle_streak_queue_depth_and_top_ranking_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force"
+            menu_file = root / "menu.txt"
+            cache_dir = root / "cache"
+
+            slot_file.write_text("walls-first\n", encoding="utf-8")
+            repo_force.write_text("", encoding="utf-8")
+            menu_file.write_text(
+                "walls-first = city production\n"
+                "ask-friends = diplomacy\n"
+                "sell-iron = trade deals\n"
+                "walls-last = city production, army orders\n"
+                "march = army orders\n",
+                encoding="utf-8",
+            )
+            # 6 newest games all undealt, preceded by 1 dealt game -> idle_streak == 6!
+            runs = {
+                "civvis-20261220T000000Z": {
+                    "outcome": {"kind": "victory", "won": True}, "last_turn": 160,
+                    "finished_utc": "2026-12-20T01:00:00Z",
+                    "screen_arms": {"walls-first": "on"},
+                },
+            }
+            for i in range(6):
+                runs[f"civvis-20261223T0{i}0000Z"] = {
+                    "outcome": {"kind": "defeat", "won": False}, "last_turn": 140,
+                    "finished_utc": f"2026-12-23T0{i}:30:00Z",
+                }
+            self._write_cache(cache_dir, runs)
+
+            report = screen.health(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                cache=cache_dir,
+                window=20,
+                idle_streak_alert=5,
+                live_arm=seatable,
+            )
+            self.assertEqual(report["status"], "idle")
+            self.assertEqual(report["exit_code"], 1)
+            self.assertEqual(report["slot"]["dealt"], ["walls-first"])
+            self.assertEqual(report["slot"]["open_slots"], 3)
+            self.assertEqual(report["recent"]["games"], 7)
+            self.assertEqual(report["recent"]["undealt_games"], 6)
+            self.assertEqual(report["recent"]["idle_streak"], 6)
+            # walls-last clashes with walls-first on city production and is blocked;
+            # ask-friends, sell-iron, march are orthogonal and form the 3-rule refill batch.
+            self.assertIn("walls-last", report["queue"]["menu_blocked"])
+            self.assertEqual(
+                [item["tag"] for item in report["queue"]["menu_refill_plan"]],
+                ["ask-friends", "sell-iron", "march"],
+            )
+            self.assertEqual(report["next_candidate"]["source"], "menu")
+            self.assertEqual(report["next_candidate"]["tag"], "ask-friends")
+            # Top unarmed candidates from GENE_HEURISTIC_RANKING.md / genome_audit.py are surfaced,
+            # and none collide with an already default-ON or force-armed family sibling.
+            self.assertGreater(len(report["ranking_candidates"]), 0)
+            for cand in report["ranking_candidates"]:
+                self.assertEqual(cand["family_default_on"], [])
+                self.assertEqual(cand["family_armed"], [])
+            self.assertIn("LIVE SCREEN SLOT IDLE", screen.format_health(report))
+
+    def test_health_cli_json_on_real_repo_menu_is_read_only_and_deterministic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            first_rule = next(iter(screen.menu()))
+            slot_file.write_text(first_rule + "\n", encoding="utf-8")
+            out = io.StringIO()
+            with mock.patch.dict("os.environ", {}, clear=True), contextlib.redirect_stdout(out):
+                code = screen.main(["health", "--slot", str(slot_file), "--json"])
+            self.assertEqual(code, 0)
+            parsed = json.loads(out.getvalue())
+            self.assertEqual(parsed["status"], "underfilled")
+            self.assertEqual(parsed["slot"]["dealt"], [first_rule])
+            self.assertEqual(parsed["slot"]["open_slots"], screen.MAX_RULES - 1)
+            self.assertEqual(len(parsed["queue"]["menu_refill_plan"]), screen.MAX_RULES - 1)
+            # Strict mode flags underfilled slots with exit 1.
+            out_strict = io.StringIO()
+            with mock.patch.dict("os.environ", {}, clear=True), contextlib.redirect_stdout(out_strict):
+                code_strict = screen.main(["health", "--slot", str(slot_file), "--strict"])
+            self.assertEqual(code_strict, 1)
+
+    def test_refill_dry_run_never_mutates_and_apply_prunes_idle_and_refills_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force"
+            menu_file = root / "menu.txt"
+
+            # walls-first is forced (idle!), ask-friends is valid, sell-iron and march are eligible.
+            slot_file.write_text("walls-first,ask-friends\n", encoding="utf-8")
+            repo_force.write_text("walls-first\n", encoding="utf-8")
+            menu_file.write_text(
+                "walls-first = city production\n"
+                "ask-friends = diplomacy\n"
+                "sell-iron = trade deals\n"
+                "march = army orders\n"
+                "gifts = gold purchases\n",
+                encoding="utf-8",
+            )
+
+            # 1. Dry-run via CLI never mutates slot_file.
+            before_bytes = slot_file.read_text(encoding="utf-8")
+            with mock.patch.multiple(screen, LOCAL_FORCE=local_force, REPO_FORCE=repo_force), \
+                    mock.patch.dict("os.environ", {}, clear=True), \
+                    mock.patch("genes.live_arm", side_effect=seatable):
+                out_dry = io.StringIO()
+                with contextlib.redirect_stdout(out_dry):
+                    rc_dry = screen.main([
+                        "refill", "--dry-run", "--slot", str(slot_file), "--menu", str(menu_file), "--json",
+                    ])
+                self.assertEqual(rc_dry, 0)
+                dry_payload = json.loads(out_dry.getvalue())
+                self.assertFalse(dry_payload["applied"])
+                self.assertTrue(dry_payload["changed"])
+                self.assertIn("walls-first", dry_payload["removed"])
+                self.assertEqual(dry_payload["after"], ["ask-friends", "sell-iron", "march", "gifts"])
+                self.assertEqual(slot_file.read_text(encoding="utf-8"), before_bytes)
+
+                # 2. Bare `refill` (neither --dry-run nor --apply) also never mutates!
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_bare = screen.main(["refill", "--slot", str(slot_file), "--menu", str(menu_file)])
+                self.assertEqual(rc_bare, 0)
+                self.assertEqual(slot_file.read_text(encoding="utf-8"), before_bytes)
+
+                # 3. Explicit `--apply` atomically replaces slot_file and leaves zero temp files.
+                out_apply = io.StringIO()
+                with contextlib.redirect_stdout(out_apply):
+                    rc_apply = screen.main([
+                        "refill", "--apply", "--slot", str(slot_file), "--menu", str(menu_file), "--json",
+                    ])
+                self.assertEqual(rc_apply, 0)
+                apply_payload = json.loads(out_apply.getvalue())
+                self.assertTrue(apply_payload["applied"])
+                self.assertEqual(
+                    slot_file.read_text(encoding="utf-8"),
+                    "ask-friends,sell-iron,march,gifts\n",
+                )
+                self.assertEqual(
+                    sorted(p.name for p in root.iterdir()),
+                    ["menu.txt", "repo-force", "slot"],
+                )
+
+    def test_refill_refuses_env_conflict_and_supports_ranking_fallback_when_menu_exhausted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force"
+            empty_menu = root / "empty-menu.txt"
+
+            slot_file.write_text("", encoding="utf-8")
+            repo_force.write_text("", encoding="utf-8")
+            empty_menu.write_text("# empty menu\n", encoding="utf-8")
+
+            # Conflicting CIVVIS_SCREEN_GENE env var fails closed.
+            plan_conflict = screen.plan_refill(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=empty_menu,
+                environ={"CIVVIS_SCREEN_GENE": "ask-friends"},
+                live_arm=seatable,
+            )
+            self.assertIsNotNone(plan_conflict["error"])
+            self.assertIn("CIVVIS_SCREEN_GENE", plan_conflict["error"])
+
+            # Empty menu without --allow-ranking-fallback refuses to fill.
+            plan_no_fb = screen.plan_refill(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=empty_menu,
+                environ={},
+                live_arm=seatable,
+            )
+            self.assertIsNotNone(plan_no_fb["error"])
+
+            # With --allow-ranking-fallback, selects exactly 1 top-ranked unarmed gene cleanly.
+            plan_fb = screen.plan_refill(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=empty_menu,
+                environ={},
+                allow_ranking_fallback=True,
+                live_arm=seatable,
+            )
+            self.assertIsNone(plan_fb["error"])
+            self.assertEqual(len(plan_fb["after"]), 1)
+            self.assertEqual(plan_fb["source_by_tag"][plan_fb["after"][0]], "ranking")
+
+
 if __name__ == "__main__":
     unittest.main()

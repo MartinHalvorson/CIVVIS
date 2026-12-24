@@ -173,19 +173,24 @@ def publish(config: dict, path: Path | None = None) -> Path:
     if why:
         raise SystemExit("the Workshop build cannot play this run: " + "; ".join(why))
     path = shared_db() if path is None else Path(path)
+    return write_settings(seat_configs(config), config.get("RunTag"), path)
+
+
+def write_settings(sets: dict[int, dict], run: str | None, path: Path) -> Path:
+    """Leave each script its settings (`sets`, by seat) where its loader reads them."""
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         # Every account on the Mac plays from the same file.
         os.chmod(path.parent, 0o777)
     except OSError:
         pass
-    rows = [row for seat, cfg in sorted(seat_configs(config).items()) for row in rows_for(cfg, seat)]
+    rows = [row for seat, cfg in sorted(sets.items()) for row in rows_for(cfg, seat)]
     with closing(sqlite3.connect(str(path), timeout=5.0)) as db, db:
         db.execute(SCHEMA)
         db.execute(META)
         db.execute("DELETE FROM config")
         db.executemany("INSERT INTO config VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
-        db.execute("INSERT OR REPLACE INTO meta VALUES ('run', ?)", (str(config.get("RunTag")),))
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('run', ?)", (str(run),))
     try:
         os.chmod(path, 0o666)
     except OSError:
@@ -209,10 +214,10 @@ def withdraw(path: Path | None = None) -> bool:
 # ---------------------------------------------------------------------- build
 
 
-def loader(seat: int | None) -> str:
+def loader(seat: int | None, databases: dict[str, str] = SHARED_DB) -> str:
     """The loader as it heads one script: its seat (None: not an agent) and the
     paths it tries."""
-    paths = ", ".join(install.lua_value(p) for p in SHARED_DB.values())
+    paths = ", ".join(install.lua_value(p) for p in databases.values())
     head = (f"CivvisStatic = {{ seat = {install.lua_value(seat)}, paths = {{ {paths} }} }};\n")
     return head + install.installed_lua(LOADER.read_text(encoding="utf-8"))
 
@@ -248,7 +253,9 @@ def build(target: Path) -> Path:
     target.mkdir(parents=True)
     # The watch (`--watch`) is a harness game's only, never this person-facing build's.
     skip = {install.QUICK_DEALS_COMPAT, install.QUICK_DEALS_TERMS, install.HOTSEAT_OBSERVER,
-            install.HOTSEAT_VIEW, install.HOTSEAT_WATCH, install.HOTSEAT_PERSON_BOARD}
+            install.HOTSEAT_VIEW, install.HOTSEAT_WATCH, install.HOTSEAT_PERSON_BOARD,
+            # Single Player's (`civ6_control/solo.py`).
+            *install.SOLO_FILES}
     base = loader(None)
     for src in sorted(install.MOD_SOURCE.iterdir()):
         if (src.name.endswith("_test.lua") or src.stem in skip or src.name in UNSHIPPED
@@ -429,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="play the build through whole games of each ruleset outside the game (needs lupa)")
     check.add_argument("--after", type=Path, metavar="BUILD",
                        help="with --play: continue games that were saved with this older build")
+    check.add_argument("--same", type=Path, metavar="BUILD",
+                       help="play every game with this build too, and stop at an order they do not share (needs lupa)")
     live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
     live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
     live.add_argument("--item", help="require this Workshop item ID")
@@ -448,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.after and not args.play:
             ap.error("verify --after needs --play")
         print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai, play=args.play,
-                                after=args.after), indent=2))
+                                after=args.after, same=args.same), indent=2))
     elif args.cmd == "check-subscription":
         from civ6_control.rivals.verify import subscription
         try:

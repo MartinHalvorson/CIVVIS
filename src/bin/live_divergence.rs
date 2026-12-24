@@ -70,6 +70,67 @@ struct Report {
     subsystems: BTreeMap<&'static str, Subsystem>,
 }
 
+/// Full Movement of our units: what the game reported against what the engine
+/// works out. Only units that have not moved this turn, since the Logistics
+/// card, roads and open ground count from where a unit began its turn.
+pub fn movement_pairs(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<Pair> {
+    let mut out = Vec::new();
+    for unit in &state.units {
+        let Some(live) = unit.max_moves.filter(|full| *full > 0.0) else {
+            continue;
+        };
+        let Some(uid) = mirror.uid_of.get(&unit.id) else {
+            continue;
+        };
+        if unit.moves + 1e-9 < live || !mirror.game.units.contains_key(uid) {
+            continue;
+        }
+        out.push(Pair {
+            turn: state.turn,
+            key: format!("{} at ({}, {})", unit.kind, unit.x, unit.y),
+            live,
+            sim: mirror.game.unit_turn_moves_model(*uid),
+        });
+    }
+    out
+}
+
+/// Our cities' yields on the board as the game reports it, against the model on
+/// that same board. The `city_*` pairs play a turn first, so growth and a moved
+/// citizen are in their errors; here only a rule can be.
+pub fn board_yield_pairs(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<(&'static str, Pair)> {
+    let game = &mirror.game;
+    let mut out = Vec::new();
+    for city in &state.cities {
+        let (Some(live), Some(cid)) = (city.yields.as_ref(), mirror.cid_of.get(&city.id)) else {
+            continue;
+        };
+        if game.cities.get(cid).is_none_or(|held| held.owner != 0) {
+            continue;
+        }
+        let model = game.city_yields_model(*cid);
+        for (name, live, sim) in [
+            ("board_science", live.science, model.science),
+            ("board_culture", live.culture, model.culture),
+            ("board_gold", live.gold, model.gold),
+            ("board_faith", live.faith, model.faith),
+            ("board_food", live.food, model.food),
+            ("board_production", live.production, model.production),
+        ] {
+            out.push((
+                name,
+                Pair {
+                    turn: state.turn,
+                    key: city.name.clone(),
+                    live,
+                    sim,
+                },
+            ));
+        }
+    }
+    out
+}
+
 /// What the engine says about the seat after its passive turn, keyed the way
 /// the live export keys the same things, so the pairing is pure arithmetic.
 #[derive(Default, Debug, Clone, PartialEq)]
@@ -548,6 +609,41 @@ fn main() {
         );
     }
     report.subsystems.insert(
+        "unit_movement",
+        Subsystem {
+            unit: "Movement",
+            pairs: Vec::new(),
+            note: "full Movement of each unit of ours that has not moved yet, the game's `max_moves` vs the engine's own allowance on the same board",
+        },
+    );
+    for name in [
+        "board_science",
+        "board_culture",
+        "board_gold",
+        "board_faith",
+        "board_food",
+        "board_production",
+    ] {
+        report.subsystems.insert(
+            name,
+            Subsystem {
+                unit: "yield/turn",
+                pairs: Vec::new(),
+                note: "per-city yield at t, the game's vs `city_yields_model` on that same board, with no turn played",
+            },
+        );
+    }
+    for (name, unit, note) in mirror::BOARD_NUMBERS {
+        report.subsystems.insert(
+            name,
+            Subsystem {
+                unit,
+                pairs: Vec::new(),
+                note,
+            },
+        );
+    }
+    report.subsystems.insert(
         "tourism",
         Subsystem {
             unit: "tourism/turn",
@@ -735,6 +831,23 @@ fn compare_turn(
     for pair in combat_pairs(combats, &mirror) {
         out.push(("combat_damage", pair));
     }
+    for pair in movement_pairs(prev, &mirror) {
+        out.push(("unit_movement", pair));
+    }
+    out.extend(board_yield_pairs(prev, &mirror));
+    out.extend(
+        mirror::board_numbers(prev, &mirror)
+            .into_iter()
+            .map(|number| {
+                let pair = Pair {
+                    turn: prev.turn,
+                    key: number.key,
+                    live: number.live,
+                    sim: number.ours,
+                };
+                (number.name, pair)
+            }),
+    );
     let seat = &mirror.game.players[0];
     let before = (
         seat.gold,
@@ -987,6 +1100,96 @@ mod tests {
         )
         .expect("frame parses");
         LiveMirror::new(&snapshot, &state, 4, 1, 250, 0)
+    }
+
+    /// The engine's own Movement stands beside the game's, not the game's own
+    /// number read back, and a unit that has moved forms no pair.
+    #[test]
+    fn movement_is_the_engines_own_and_only_for_units_that_have_not_moved() {
+        let plots = (0..8)
+            .flat_map(|x| (0..8).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                serde_json::from_value::<mirror::Plot>(
+                    serde_json::json!({"x": x, "y": y, "t": "TERRAIN_GRASS"}),
+                )
+                .expect("a plot parses")
+            })
+            .collect();
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots,
+        }]);
+        let unit = |id: i64, kind: &str, x: i32, moves: f64, full: Option<f64>| {
+            let mut unit = serde_json::json!({"id": id, "kind": kind, "x": x, "y": 3, "moves": moves, "hp": 100});
+            if let Some(full) = full {
+                unit["max_moves"] = serde_json::json!(full);
+            }
+            unit
+        };
+        let state = mirror::state_from_json(
+            &serde_json::json!({
+                "kind": "state", "turn": 8, "gold": 0, "faith": 0,
+                "science": 1.0, "culture": 1.0, "cities": [], "rivals": [], "hostiles": [],
+                "units": [
+                    unit(65536, "UNIT_TANK", 1, 9.0, Some(9.0)),
+                    unit(65537, "UNIT_WARRIOR", 3, 1.0, Some(2.0)),
+                    unit(65538, "UNIT_ARCHER", 5, 2.0, None),
+                ],
+            })
+            .to_string(),
+        )
+        .expect("the frame parses");
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        assert_eq!(
+            movement_pairs(&state, &mirror),
+            vec![Pair {
+                turn: 8,
+                key: "UNIT_TANK at (1, 3)".into(),
+                live: 9.0,
+                sim: 5.0,
+            }],
+            "a Tank on open ground has 5 here whatever the game said"
+        );
+    }
+
+    #[test]
+    fn board_yields_are_the_engines_own_and_not_the_corrected_ones() {
+        let plots = (0..8)
+            .flat_map(|x| (0..8).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                serde_json::from_value::<mirror::Plot>(
+                    serde_json::json!({"x": x, "y": y, "t": "TERRAIN_GRASS"}),
+                )
+                .expect("a plot parses")
+            })
+            .collect();
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots,
+        }]);
+        let mut rome = city(7, "Rome", 70.0, 100.0, None);
+        rome["x"] = serde_json::json!(3);
+        rome["y"] = serde_json::json!(3);
+        let state = frame(8, 0, 0, None, serde_json::json!([rome]));
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        let pairs = board_yield_pairs(&state, &mirror);
+        assert_eq!(pairs.len(), 6, "one per yield");
+        let science = &pairs[0];
+        assert_eq!(science.0, "board_science");
+        assert_eq!((science.1.turn, science.1.live), (8, 70.0));
+        assert!(
+            science.1.sim < 10.0,
+            "three Citizens do not earn 70, whatever the game said: {}",
+            science.1.sim
+        );
+        let corrected = mirror.game.city_yields(mirror.cid_of[&7]).science;
+        assert_eq!(corrected, 70.0, "the live board plans on the game's figure");
     }
 
     fn ledger(damage: f64) -> LedgerCombat {

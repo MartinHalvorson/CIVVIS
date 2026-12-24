@@ -1146,9 +1146,7 @@ impl AdvancedAi {
                     {
                         continue;
                     }
-                    let is_major_rival = !self.base.minor
-                        && !g.players[other.owner].is_minor
-                        && !g.players[other.owner].is_barbarian;
+                    let is_major_rival = !self.base.minor && g.players[other.owner].is_major();
                     let wants_major = is_major_rival
                         && *practical_site_cache
                             .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
@@ -1299,10 +1297,7 @@ impl AdvancedAi {
                         while mask != 0 && !found {
                             let owner = mask.trailing_zeros() as usize;
                             mask &= mask - 1;
-                            if owner == pid
-                                || g.players[owner].is_minor
-                                || g.players[owner].is_barbarian
-                            {
+                            if owner == pid || !g.players[owner].is_major() {
                                 continue;
                             }
                             g.units.with_owner_ids(owner, |uids| {
@@ -1325,8 +1320,7 @@ impl AdvancedAi {
                         g.units.values().any(|other| {
                             other.owner != pid
                                 && other.kind == settler_name
-                                && !g.players[other.owner].is_minor
-                                && !g.players[other.owner].is_barbarian
+                                && g.players[other.owner].is_major()
                                 && g.is_at_war(pid, other.owner)
                                 && (2..=reach).contains(&g.wdist(unit_pos, other.pos))
                                 && *practical_site_cache.get_or_insert_with(|| {
@@ -1683,8 +1677,7 @@ impl AdvancedAi {
                             return false;
                         }
                         let wants_major = !self.base.minor
-                            && !g.players[other.owner].is_minor
-                            && !g.players[other.owner].is_barbarian
+                            && g.players[other.owner].is_major()
                             && *practical_site_cache
                                 .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
                         !wants_major

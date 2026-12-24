@@ -10,13 +10,13 @@
      moves nothing a reader is looking at. `beta/page_jump_test.py` has what
      this replaced, and the figures. -->
 <link rel="expect" href="#intro-read" blocking="render">
-<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>ELO Rankings · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS ELO rankings: every Civ AI Agent tested in Civilization VI alongside Firaxis AI Lv 4–8 and AI mods on a shared Elo scale from real games, plus self-play ratings over time.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
-  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
+  .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -59,7 +59,7 @@
   }
 
   * { box-sizing: border-box; }
-  html { background: var(--bg); }
+  html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
     min-height: 100vh;
@@ -406,6 +406,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
@@ -514,17 +522,19 @@
   .elo-say b { color: #fff; }
   .elo-scroll { overflow-x: auto; }
   #elo-points th, #elo-points td { padding-right: 8px; }
+  /* A player in full takes the lines it needs over its narrow column. */
+  #elo-points thead th { white-space: normal; vertical-align: bottom; }
   /* Twelve columns want a thousand pixels. With less, a moment takes a line
      and its ratings stand under it, each below the name it is of
      (`data-label`); a line with no point at that moment is left out. */
   @media (max-width: 1159px) {
     #elo-points thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     #elo-points, #elo-points tbody { display: block; }
-    #elo-points tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px 8px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
+    #elo-points tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 5px 8px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
     .elo-details #elo-points tbody td { position: static; padding: 0; border-top: 0; text-align: left; }
     .elo-details #elo-points tbody td:first-child { grid-column: 1 / -1; }
     #elo-points td.is-none { display: none; }
-    #elo-points td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; line-height: 1.35; }
+    #elo-points td[data-label]::before { content: attr(data-label); display: block; white-space: normal; color: var(--faint); font-size: 11px; line-height: 1.35; }
     #elo-points td small { display: inline; margin-left: 3px; }
   }
   .elo-details .rank-table th:first-child,
@@ -774,7 +784,9 @@
         view.levels = view.firaxis && Array.isArray(view.firaxis.levels) ? view.firaxis.levels : [];
       }
     }
-    const levelName = (l) => l.level + " " + l.name + " AI Firaxis";
+    // Every player in full, `elo_page.player_name`'s way: "Lv 8 (Deity)
+    // Firaxis", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-24".
+    const levelName = (l) => "Lv " + l.level + " (" + l.name + ")";
     // The record is shown first: the graph is drawn at the width its card
     // is given, and a hidden card has none.
     document.getElementById("elo-empty").hidden = true;
@@ -796,11 +808,11 @@
       const lines = [];
       for (const a of view.agents) {
         const points = (a.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: a.id, name: a.name, colour: a.colour[0], dash: a.colour[1], step: true, points, agent: true });
+        if (points.length) lines.push({ key: a.id, name: [a.player || a.name, a.version].filter(Boolean).join(" "), player: a.player || a.name, short: a.name, colour: a.colour[0], dash: a.colour[1], step: true, points, agent: true });
       }
       for (const l of view.levels) {
         const points = (l.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3], games: p[4] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l), short: "Lv " + l.level + " " + l.name, colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
+        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
       }
       return lines;
     };
@@ -841,7 +853,7 @@
         const { hardest, lead } = (table.columns || []).find((c) => c.key === column) || {};
         const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
         const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
-        const who = ours.name + ", our best by self-play, ";
+        const who = ours.short + ", our best by self-play, ";
         if (known && real && deity && !real.bound && !deity.bound) {
           const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
           say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself."),
@@ -867,7 +879,7 @@
       if (rated.length && rated.every((l) => newest(l).bound === "lower")) {
         let since = Infinity;
         for (const p of rated[0].points.slice().reverse()) { if (p.bound !== "lower") break; since = p.t; }
-        bounds.push("↑ CIVVIS ratings are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 Prince, which sets the scale, won no table.");
+        bounds.push("↑ CIVVIS ratings are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 (Prince), which sets the scale, won no table.");
       }
       const beaten = lines.filter((l) => !l.agent && newest(l).bound === "upper").map((l) => l.short);
       if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");
@@ -908,10 +920,10 @@
         li.tabIndex = 0;
         li.setAttribute("role", "button");
         li.setAttribute("aria-pressed", "false");
-        li.title = "Hover to preview, click to pin " + (line.short || line.name);
+        li.title = "Hover to preview, click to pin " + line.name;
         const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
-        li.append(key, document.createTextNode(line.short || line.name));
+        li.append(key, document.createTextNode(line.name));
         legend.append(li);
         line.legend = li;
       }
@@ -943,15 +955,16 @@
         plot.textContent = "";
         const width = Math.max(240, plot.clientWidth);
         const narrow = width < 560;
-        const named = (line) => narrow ? (line.short || line.name).replace(" AI Firaxis", "") : (line.short || line.name);
+        // The end of a line has room for what its half's name leaves out.
+        const named = (line) => line.short;
         // Room at the right for the longest name, at 7 px a letter.
         const m = { top: 40, right: narrow ? Math.max(100, 18 + 7 * Math.max(...lines.map((line) => named(line).length))) : 150, bottom: 28, left: 44 };
         const w = width - m.left - m.right;
         // The halves, ours over theirs: each with its own scale of Elo, and
         // the days between them. A half with no line is not drawn.
         const halves = [
-          { lines: lines.filter((l) => l.agent), name: "CIVVIS AI, by self-play", tall: narrow ? 190 : 240, ours: true },
-          { lines: lines.filter((l) => !l.agent), name: narrow ? "Firaxis AI, in Civilization VI" : "Firaxis AI, by its games in Civilization VI", tall: narrow ? 170 : 200 },
+          { lines: lines.filter((l) => l.agent), name: "Lv 4 (Prince) CIVVIS, by self-play", tall: narrow ? 190 : 240, ours: true },
+          { lines: lines.filter((l) => !l.agent), name: narrow ? "Firaxis, in Civilization VI" : "Firaxis, by its games in Civilization VI", tall: narrow ? 170 : 200 },
         ].filter((half) => half.lines.length);
         let under = m.top;
         for (const half of halves) {
@@ -1102,7 +1115,7 @@
             const row = el("div");
             const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
             key.style.borderTopColor = line.colour;
-            row.append(el("b", "", elo(p)), key, el("span", "", line.short || line.name));
+            row.append(el("b", "", elo(p)), key, el("span", "", line.player));
             if (!p.between) {
               const stale = !line.step && t - p.t > 86400000 ? " \u00b7 as of " + day(new Date(p.t).toISOString()) : "";
               row.append(el("span", "n", pm(p.margin) + (p.games ? " \u00b7 " + p.games + " g" : "") + stale));
@@ -1146,7 +1159,7 @@
       // column per line, so no figure needs a hover.
       const head = el("tr");
       head.append(el("th", "", "When (UTC)"));
-      for (const line of lines) head.append(el("th", "", line.short || line.name));
+      for (const line of lines) head.append(el("th", "", line.name));
       document.querySelector("#elo-points thead").append(head);
       const tbody = document.querySelector("#elo-points tbody");
       for (const t of times) {
@@ -1155,7 +1168,7 @@
         for (const line of lines) {
           const p = line.points.find((q) => q.t === t);
           const td = el("td", p ? "" : "is-none", p ? elo(p) : "");
-          td.dataset.label = line.short || line.name;
+          td.dataset.label = line.name;
           if (p && p.margin) td.append(el("small", "", pm(p.margin)));
           tr.append(td);
         }

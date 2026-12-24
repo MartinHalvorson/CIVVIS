@@ -102,9 +102,21 @@ pub(super) fn apply_host_congress(
     }
 }
 
-/// Copy the host's Monopolies switch and victory checkboxes. Firaxis's
-/// `technology`/`conquest` names map to CIVVIS's `science`/`domination`.
+/// RHAI v5 as published and as built here without its bonuses: `rhai-5` and
+/// `rhai-5-fair` in `tools/civ6_control/rival_mods.py`.
+const RHAI_5_IDS: [&str; 2] = [
+    "7c2356d0-dec0-476d-9e7b-02d697dde6b2",
+    "fcb99437-a1b3-4f9a-9681-832cf5d66e5e",
+];
+
+/// Copy the host's Monopolies switch, its victory checkboxes and whether its
+/// other seats play RHAI v5. Firaxis's `technology`/`conquest` names map to
+/// CIVVIS's `science`/`domination`.
 pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
+    game.rivals_play_rhai_5 = seat
+        .rival_mods
+        .iter()
+        .any(|id| RHAI_5_IDS.iter().any(|rhai| id.eq_ignore_ascii_case(rhai)));
     if seat.modes.iter().any(|id| id == "GAMEMODE_MONOPOLIES") {
         game.game_modes.insert("monopolies".to_owned());
     } else {
@@ -371,6 +383,13 @@ pub(super) fn apply_host_competitions(game: &mut crate::game::Game, state: &Stat
                 .map(|score| score.score)
                 .filter(|score| score.is_finite())
                 .fold(ours, f64::max);
+            let seat = i64::from(state.seat.local_player);
+            let rival = emergency
+                .scores
+                .iter()
+                .filter(|score| score.player != seat && score.score.is_finite())
+                .map(|score| score.score)
+                .reduce(f64::max);
             let remaining = u32::try_from(emergency.turns_left).unwrap_or(u32::MAX);
             Some(crate::game::HostCompetition {
                 kind: emergency.kind.trim().to_string(),
@@ -378,6 +397,7 @@ pub(super) fn apply_host_competitions(game: &mut crate::game::Game, state: &Stat
                 ends: turn.saturating_add(remaining).saturating_add(1),
                 ours,
                 leader,
+                rival,
             })
         })
         .collect();
@@ -463,6 +483,9 @@ pub(super) fn apply_host_quest(
                 .copied()
                 .unwrap_or(0),
         ),
+        // What stands already does not count: the host asks for a new one.
+        "train_unit_type" => (None, game.quest_unit_count(0, &target)),
+        "zone_district_type" => (None, game.quest_district_count(0, &target)),
         _ => (None, 0),
     };
     game.players[0].quests.insert(

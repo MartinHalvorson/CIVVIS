@@ -243,6 +243,67 @@ class GameRowTest(unittest.TestCase):
         self.assertEqual(row["diplomatic"], False)
         self.assertEqual(row["rival_mods"], ["romanholiday"])
 
+    def test_ffa_keeps_the_host_team_order_and_the_active_rival(self) -> None:
+        order = [5, 1, 4, 7, 0, 2]
+        read = {"free_for_all": True, "teams": order}
+        summary = unattended_summary(free_for_all=True, seats={"0": read, "1": read},
+                                     rival_mods=["rhai-5"], rival_mods_active=["rhai-5"])
+        row = ledger.game_row(summary)
+        self.assertIs(row["free_for_all"], True)
+        self.assertEqual(row["free_for_all_teams"], order)
+        self.assertEqual(row["rival_mods_active"], ["rhai-5"])
+        self.assertEqual((row["winner"], row["victory"]), ("holy", "VICTORY_RELIGIOUS"))
+
+    def test_never_infer_the_field_from_a_tag_or_requested_settings(self) -> None:
+        old = ledger.game_row(unattended_summary(tag="rhai5-ffa-old", rival_mods=["rhai-5"]))
+        self.assertNotIn("free_for_all", old)
+        self.assertNotIn("rival_mods_active", old)
+        stock = ledger.game_row(unattended_summary(free_for_all=False, rival_mods_active=[]))
+        self.assertIs(stock["free_for_all"], False)
+        self.assertEqual(stock["rival_mods_active"], [])
+        self.assertNotIn("free_for_all_teams", stock)
+        for invalid in (None, "rhai-5", [None], [""]):
+            self.assertNotIn("rival_mods_active", ledger.game_row(unattended_summary(rival_mods_active=invalid)))
+
+    def test_an_incomplete_or_conflicting_reading_cannot_confirm_a_ffa(self) -> None:
+        read = {"free_for_all": True, "teams": list(range(6))}
+        invalid = [
+            [0, 1, 2], [0, 1, 2, 3, 4, 4], [1, 0, 2, 3, 4, 5],
+            [-1, 1, 2, 3, 4, 5], [False, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, "5"],
+        ]
+        for bad in [None, {}, dict(read, free_for_all=False)] + [dict(read, teams=t) for t in invalid]:
+            with self.subTest(bad=bad):
+                row = ledger.game_row(unattended_summary(free_for_all=True, seats={"0": read, "1": bad}))
+                self.assertNotIn("free_for_all", row)
+                self.assertNotIn("free_for_all_teams", row)
+
+    def test_the_controller_seats_and_team_vector_must_fit_the_table(self) -> None:
+        read = {"free_for_all": True, "teams": list(range(6))}
+        game = unattended_summary(free_for_all=True, seats={0: read, 1: read, 6: read, -1: read})
+        for seats in ([0, 6], [0, -1], [0, 0]):
+            with self.subTest(seats=seats):
+                self.assertIsNone(ledger.confirmed_ffa_teams([game], seats, 6))
+        for wrong in ([0, 1, 2, 3, 4, 5, 0], tuple(range(6))):
+            malformed = dict(read, teams=wrong)
+            game["seats"] = {"0": malformed, "1": malformed}
+            self.assertNotIn("free_for_all", ledger.game_row(game))
+
+    def test_a_resume_can_supply_an_eliminated_seats_reading_but_must_agree(self) -> None:
+        read = {"free_for_all": True, "teams": list(range(6))}
+        last = unattended_summary(free_for_all=True, seats={"1": read}, rival_mods_active=["rhai-5"])
+        first = dict(last, seats={"0": read, "1": read}, result=None)
+        self.assertNotIn("free_for_all", ledger.game_row(last))
+        resumed = ledger.game_row(last, earlier=[first])
+        self.assertEqual(resumed["free_for_all_teams"], read["teams"])
+        self.assertEqual(resumed["rival_mods_active"], ["rhai-5"])
+        mismatch = dict(first, seats={"0": dict(read, teams=[5, 4, 3, 2, 1, 0])}, rival_mods_active=[])
+        row = ledger.game_row(last, earlier=[mismatch])
+        self.assertNotIn("free_for_all", row)
+        self.assertNotIn("rival_mods_active", row)
+        full = dict(last, seats=first["seats"])
+        for previous in (dict(first, seats={}), dict(first, free_for_all=False), dict(first, players=5)):
+            self.assertNotIn("free_for_all", ledger.game_row(full, earlier=[previous]))
+
     def test_finished_unattended_firaxis_win_and_defeat_and_time(self) -> None:
         firaxis_win = ledger.game_row(unattended_summary(
             result={"kind": "victory", "ours": False, "victory_type": "VICTORY_TECHNOLOGY", "turn": 210}
@@ -277,6 +338,97 @@ class GameRowTest(unittest.TestCase):
             ledger.game_row(unattended_summary(setup_fault="VICTORY_DIPLOMATIC still on"))
         with self.assertRaises(ledger.NotRecorded):
             ledger.game_row(unattended_summary(civvis_seats=[]))
+
+
+class SavedRivalsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.saves = self.root / "Hotseat"
+        self.saves.mkdir()
+        self.run = self.root / "table-T1"
+        self.run.mkdir()
+        self.row = {"rival_mods_active": ["rhai-5"]}
+        self.header = b"CIV6\x01\0" + b"4d2c8b16-7e05-49af-a3c1-6b90d5f2e841\0"
+        self.rhai = ledger.rival_mods.REGISTRY["rhai-5"].mod_id.upper().encode() + b"\0"
+        self.extra = ledger.rival_mods.OWN_MOD_ID.encode() + b"\0"
+
+    def test_run_row_checks_only_its_own_numbered_saves(self) -> None:
+        read = {"free_for_all": True, "teams": list(range(6))}
+        summary = unattended_summary(tag=self.run.name, seats={"0": read, "1": read}, free_for_all=True,
+                                     rival_mods=["rhai-5"], rival_mods_active=["rhai-5"])
+        (self.run / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+        for name in ("other-T010", "table-T1-Tbackup", "table-T1-other-T020"):
+            (self.saves / (name + ".Civ6Save")).write_bytes(self.header + self.extra)
+        (self.saves / "table-T1-T010.Civ6Save").write_bytes(self.header + self.rhai)
+        with patch.object(ledger.civ6_env, "saves_dir", return_value=self.root):
+            result = ledger.run_row(self.run)
+        self.assertEqual(result["rival_saves_checked"], 1)
+        self.assertEqual(result["rival_mods_in_saves"], ["rhai-5"])
+        self.assertIs(result["rival_mods_match_saves"], True)
+
+    def test_a_second_ai_in_an_earlier_save_overrules_a_clean_finish(self) -> None:
+        (self.saves / "old-T010.Civ6Save").write_bytes(self.header + self.rhai + self.extra)
+        (self.saves / "old-T020.Civ6Save").write_bytes(self.header + self.rhai)
+        runs = [self.run, self.root / "old"]
+        ledger.add_saved_rivals(self.row, runs, self.saves)
+        self.assertEqual(self.row["rival_mods_active"], ["rhai-5"])
+        self.assertEqual(self.row["rival_mods_in_saves"], ["civvis-ai-fix", "rhai-5"])
+        self.assertEqual(self.row["rival_saves_checked"], 2)
+        self.assertIs(self.row["rival_mods_match_saves"], False)
+
+    def test_keep_reading_after_an_unusable_file_but_do_not_certify_partial_evidence(self) -> None:
+        first = self.saves / "table-T1-T010.Civ6Save"
+        good = self.saves / "table-T1-T020.Civ6Save"
+        good.write_bytes(self.header + self.rhai)
+        unrelated = self.saves / "other-T001.Civ6Save"
+        open_file = Path.open
+
+        for error in ("link", "unreadable", "truncated"):
+            def reader(path, *args, **kwargs):
+                if path == first and error == "unreadable":
+                    raise OSError("could not read the first save")
+                return open_file(path, *args, **kwargs)
+
+            first.write_bytes(b"CIV6" if error == "truncated" else self.header + self.extra)
+            row = dict(self.row)
+            with self.subTest(error=error), patch.object(Path, "open", reader), \
+                    patch.object(Path, "is_symlink", lambda path: path == first and error == "link"), \
+                    patch.object(Path, "glob", return_value=[unrelated, first, good]):
+                ledger.add_saved_rivals(row, [self.run], self.saves)
+                self.assertNotIn("rival_mods_match_saves", row)
+                self.assertEqual(row["rival_mods_in_saves"], ["rhai-5"])
+                self.assertEqual(row["rival_saves_checked"], 1)
+
+    def test_inspect_the_header_without_loading_whole_saves(self) -> None:
+        path = self.saves / "table-T1-T010.Civ6Save"
+        path.touch()
+        with patch.object(Path, "open") as opened:
+            stream = opened.return_value.__enter__.return_value
+            stream.read.return_value = self.header + self.rhai
+            ledger.add_saved_rivals(self.row, [self.run], self.saves)
+            self.assertEqual(stream.read.call_count, 1)
+            size, = stream.read.call_args.args
+            self.assertGreater(size, 0)
+            self.assertLessEqual(size, 64 * 1024)
+            self.assertIs(self.row["rival_mods_match_saves"], True)
+
+    def test_missing_unreadable_or_partial_evidence_does_not_confirm_a_field(self) -> None:
+        ledger.add_saved_rivals(self.row, [self.run], self.saves)
+        self.assertNotIn("rival_mods_in_saves", self.row)
+        (self.saves / "table-T1-T010.Civ6Save").write_bytes(self.header + self.rhai)
+        row = {}
+        ledger.add_saved_rivals(row, [self.run], self.saves)
+        self.assertNotIn("rival_mods_match_saves", row)
+        ledger.add_saved_rivals(self.row, [self.run, self.root / "old"], self.saves)
+        self.assertNotIn("rival_mods_match_saves", self.row)
+        for bad in (b"CIV6" + self.rhai, b"bad" + self.header + self.rhai):
+            (self.saves / "table-T1-T020.Civ6Save").write_bytes(bad)
+            row = dict(self.row)
+            ledger.add_saved_rivals(row, [self.run], self.saves)
+            self.assertNotIn("rival_mods_match_saves", row)
+            self.assertEqual(row["rival_saves_checked"], 1)
 
 
 class PublishAndCliTest(unittest.TestCase):

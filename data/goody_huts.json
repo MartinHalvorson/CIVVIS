@@ -76,18 +76,21 @@
   "grant_scout": {
    "weight": 35,
    "requires_city": true,
+   "requires_unit": true,
    "reward": {
     "unit:scout": 1
    }
   },
   "grant_experience": {
    "weight": 20,
+   "requires_unit": true,
    "reward": {
     "experience": 20
    }
   },
   "heal": {
    "weight": 25,
+   "requires_unit": true,
    "reward": {
     "heal": 100
    }
@@ -126,6 +129,7 @@
   "add_pop": {
    "weight": 40,
    "requires_city": true,
+   "requires_unit": true,
    "reward": {
     "population": 1
    }
@@ -133,6 +137,7 @@
   "grant_builder": {
    "weight": 35,
    "requires_city": true,
+   "requires_unit": true,
    "reward": {
     "unit:builder": 1
    }
@@ -141,6 +146,7 @@
    "weight": 25,
    "min_turn": 15,
    "requires_city": true,
+   "requires_unit": true,
    "reward": {
     "unit:trader": 1
    }

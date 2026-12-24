@@ -89,9 +89,7 @@ impl AdvancedAi {
             .filter(|other| {
                 other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
+                    && other.is_major()
                     && g.has_met(pid, other.id)
                     && !g.is_at_war(pid, other.id)
                     // `deterrence-trusts-a-friend`: see
@@ -140,33 +138,9 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether `cid`'s current queue head may give way to the deterrent.
-    fn deterrence_may_displace(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        let Some(item) = g.cities[&cid].queue.first() else {
-            return true;
-        };
-        let remaining =
-            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
-        if remaining <= g.city_yields(cid).production {
-            return false;
-        }
-        match item {
-            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-            }),
-            Item::District { .. } => g.item_invested_production(cid, item) <= 0.0,
-            Item::Unit { unit } => matches!(unit.as_str(), "scout" | "trader"),
-            _ => false,
-        }
-    }
-
     /// Whether `cid`'s queue is spared the deterrent: the city is under
     /// attack, the early city floor's Settler, Walls, a wonder or an
-    /// investment in progress holds its head (`deterrence_may_displace`), or
+    /// investment in progress holds its head (`queue_head_may_give_way`), or
     /// another claim's hold keeps the head. Shared by `near-rival-deterrence`
     /// and `near-rival-deterrence-holds-late`.
     pub(super) fn deterrence_spares_the_city(
@@ -178,7 +152,7 @@ impl AdvancedAi {
     ) -> bool {
         if plan.threatened_city == Some(cid)
             || self.early_settler_floor_holds(g, pid, cid, plan)
-            || !self.deterrence_may_displace(g, pid, cid)
+            || !Self::queue_head_may_give_way(g, pid, cid)
             || self.native_deterrence_spares_the_first_temple(g, pid, cid)
             // `nearly-built-keeps-its-queue`: a build a few turns from done
             // finishes first. See `advanced/nearly_built_keeps_its_queue.rs`.
@@ -283,14 +257,7 @@ impl AdvancedAi {
                     .iter()
                     .any(|built| g.building_is_family(*built, temple))
             })
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return false;
         }
@@ -324,9 +291,7 @@ impl AdvancedAi {
                 && (g.is_at_war(pid, unit.owner)
                     || g.players.get(unit.owner).is_some_and(|other| {
                         other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
-                            && !other.is_free_city
+                            && other.is_major()
                             && g.has_met(pid, other.id)
                             && !g.are_friends(pid, other.id)
                     }))

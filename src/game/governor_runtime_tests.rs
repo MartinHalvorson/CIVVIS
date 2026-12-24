@@ -205,7 +205,7 @@ fn online_victor_still_needs_three_turns_and_an_ordinary_governor_five() {
         game.game_speed = speed;
         assert_eq!(
             game.governor_establishment_turns(game.rules.governors["victor"].establish_turns),
-            game.standard_duration(3)
+            3
         );
     }
 }
@@ -261,7 +261,7 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let city_state = game.player_city_ids(minor)[0];
@@ -390,7 +390,10 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
     let sea_resource = game
         .nbrs(water)
         .into_iter()
-        .find(|position| *position != park && game.map.tiles.contains_key(position))
+        // Not the City Center, whose Appeal is read below: water has none.
+        .find(|position| {
+            *position != park && *position != center && game.map.tiles.contains_key(position)
+        })
         .unwrap();
     {
         let tile = game.map.tiles.get_mut(&sea_resource).unwrap();
@@ -817,7 +820,7 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         district: crate::name!("industrial_zone"),
         pos: industrial,
     };
-    let cost = game.item_cost_for_city(0, city, &district) * 4.0;
+    let cost = Game::round_purchase_cost(game.item_cost_for_city(0, city, &district) * 2.0);
     let faith = game.players[0].faith;
     game.do_buy_district(0, city, "industrial_zone", industrial, "faith")
         .unwrap();
@@ -1246,12 +1249,14 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
         )
     };
     let bomber = air(&game, "bomber");
-    let jet = air(&game, "jet_bomber");
     game.players[0].policies = [crate::name!("finest_hour")].into_iter().collect();
-    // Modern and Atomic air units only. The Jet Bomber is Information era
-    // and stays outside the window.
-    assert_eq!(air(&game, "bomber"), bomber + 0.5);
-    assert_eq!(air(&game, "jet_bomber"), jet);
+    // `Expansion2_RemoveData.xml` deletes its four air Production rows, and
+    // the description Gathering Storm shows no longer names them.
+    assert_eq!(air(&game, "bomber"), bomber);
+    assert_eq!(
+        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        5.0
+    );
 
     // Gathering Storm reduced Raid and Total War to +50%.
     for card in ["raid", "total_war"] {
@@ -1319,6 +1324,47 @@ fn unique_improvements_pay_their_conditional_clauses() {
             .culture,
         riverside.culture + 1.0
     );
+}
+
+/// `Improvement_Tourism`: from Flight on, a Kurgan pays Tourism for its Faith
+/// (it paid none here) and a Kampung for its Food (it paid a flat 1).
+#[test]
+fn a_kurgan_pays_tourism_for_its_faith_and_a_kampung_for_its_food() {
+    let mut game = Game::new_full(1, 24, 16, 91_977, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    let ring = game.nbrs(game.cities[&city].pos);
+    let site = ring[0];
+    let beside: Vec<Pos> = game
+        .nbrs(site)
+        .into_iter()
+        .filter(|position| ring.contains(position))
+        .collect();
+    assert_eq!(beside.len(), 2);
+    for (improvement, neighbor, terrain, expected) in [
+        ("kurgan", "pasture", "plains", 1.0 + 2.0),
+        ("kampung", "fishing_boats", "coast", 2.0),
+    ] {
+        for (position, built) in [
+            (site, improvement),
+            (beside[0], neighbor),
+            (beside[1], neighbor),
+        ] {
+            let tile = game.map.tiles.get_mut(&position).unwrap();
+            tile.terrain = Name::new(terrain);
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+            tile.district = None;
+            tile.pillaged = false;
+            tile.river_edges = [false; 6];
+            tile.improvement = Some(Name::new(built));
+        }
+        let tourism = |game: &Game| game.tourism_by_tile(0).get(&site).copied().unwrap_or(0.0);
+        game.players[0].techs.remove(&crate::name!("flight"));
+        assert_eq!(tourism(&game), 0.0, "{improvement} before Flight");
+        game.players[0].techs.insert(crate::name!("flight"));
+        assert_eq!(tourism(&game), expected, "{improvement} after Flight");
+    }
 }
 
 #[test]
@@ -1615,7 +1661,8 @@ fn cahokia_mound_matches_firaxis_suzerain_placement_and_progression() {
         .techs
         .insert(crate::name!("replaceable_parts"));
     let mechanized = game.player_tile_yields(0, mound, &game.map.tiles[&mound]);
-    assert_eq!(mechanized.food, initial.food + 2.0);
+    // The City Center is the third district beside it.
+    assert_eq!(mechanized.food, initial.food + 3.0);
     game.players[0]
         .civics
         .insert(crate::name!("cultural_heritage"));
@@ -2453,7 +2500,7 @@ fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
         district: crate::name!("government_plaza"),
         pos: district_site,
     };
-    let cost = game.item_cost_for_city(0, city, &district) * 4.0;
+    let cost = Game::round_purchase_cost(game.item_cost_for_city(0, city, &district) * 4.0);
     let gold = game.players[0].gold;
     game.do_buy_district(0, city, "government_plaza", district_site, "gold")
         .unwrap();
@@ -2680,4 +2727,55 @@ fn victor_executes_defense_loyalty_resources_strikes_promotions_air_and_nukes() 
             .abs()
             < 1e-9
     );
+}
+
+/// Live, 2026-12-24: 19 of 19 postings with two titles or more were paid
+/// Civil Prestige's Housing on the turn established, 0 of 12 with one title,
+/// and none on arrival.
+#[test]
+fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
+    let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    appoint_established(&mut game, 0, "magnus", city, &[]);
+    game.players[0].policies.clear();
+    let read = |game: &Game| {
+        let city = &game.cities[&city];
+        (game.city_housing(city), game.city_amenities(city))
+    };
+    let arrive = |game: &Game| {
+        let mut arriving = game.clone();
+        let state = arriving.players[0].governor_roster.get_mut("magnus");
+        state.unwrap().assigned_turn = game.turn;
+        arriving
+    };
+    let bare = read(&game);
+
+    game.players[0]
+        .policies
+        .insert(crate::name!("civil_prestige"));
+    assert_eq!(read(&game), bare, "one title");
+    let first = game.rules.governors["magnus"]
+        .promotions
+        .keys()
+        .next()
+        .unwrap()
+        .to_string();
+    let state = game.players[0].governor_roster.get_mut("magnus").unwrap();
+    state.promotions.insert(first);
+    assert_eq!(read(&game), (bare.0 + 2.0, bare.1 + 1));
+    assert_eq!(read(&arrive(&game)), bare, "two titles, not established");
+
+    game.players[0].policies.clear();
+    let center = game.cities[&city].pos;
+    let site = game
+        .nbrs(center)
+        .into_iter()
+        .find(|at| game.map.tiles[at].owner_city == Some(city))
+        .unwrap();
+    set_district(&mut game, city, site, "government_plaza");
+    let bare = read(&game);
+    let chamber = crate::name!("audience_chamber");
+    game.cities.get_mut(&city).unwrap().buildings.push(chamber);
+    assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
+    assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
 }

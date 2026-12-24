@@ -88,22 +88,8 @@ impl AdvancedAi {
     /// Declaring war does not remove the army or the need to finish walls.
     pub(super) fn capital_watch_suspect(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
-            other != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.has_met(pid, other)
+            other != pid && player.alive && player.is_major() && g.has_met(pid, other)
         })
-    }
-
-    /// A land combat unit that is not a scout.
-    pub(super) fn capital_watch_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
     }
 
     /// The watched majors' soldiers the seat sees within `radius` of `at`.
@@ -118,7 +104,7 @@ impl AdvancedAi {
         let mut visible: Option<std::sync::Arc<TileBits>> = None;
         g.units.values().filter(move |unit| {
             Self::capital_watch_suspect(g, pid, unit.owner)
-                && Self::capital_watch_soldier(g, unit)
+                && g.rules.units[unit.kind].is_land_soldier()
                 && g.wdist(unit.pos, at) <= radius
                 && g.sees(
                     visible.get_or_insert_with(|| g.player_vision_frame(pid)),
@@ -161,7 +147,7 @@ impl AdvancedAi {
         let at = g.cities[&capital].pos;
         for unit in g.units.values() {
             if Self::capital_watch_suspect(g, pid, unit.owner)
-                && Self::capital_watch_soldier(g, unit)
+                && g.rules.units[unit.kind].is_land_soldier()
                 && g.wdist(unit.pos, at) <= CAPITAL_WATCH_TILES
             {
                 let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
@@ -482,7 +468,7 @@ impl AdvancedAi {
         }
         let unit = g.units.get(&uid)?;
         let eligible = |unit: &crate::game::Unit| {
-            unit.owner == pid && Self::capital_watch_soldier(g, unit) && !g.is_embarked(unit)
+            unit.owner == pid && g.rules.units[unit.kind].is_land_soldier() && !g.is_embarked(unit)
         };
         if !eligible(unit) {
             return None;
@@ -526,7 +512,7 @@ impl AdvancedAi {
             .values()
             .filter(|unit| {
                 unit.owner == pid
-                    && Self::capital_watch_soldier(g, unit)
+                    && g.rules.units[unit.kind].is_land_soldier()
                     && g.wdist(unit.pos, at) <= CAPITAL_GARRISON_TILES
             })
             .count()
@@ -649,10 +635,7 @@ impl AdvancedAi {
     pub(super) fn capital_defender_kind(g: &Game, pid: usize, capital: u32, name: Name) -> bool {
         let spec = &g.rules.units[name];
         let item = Item::Unit { unit: name };
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
+        spec.is_land_soldier()
             && g.can_produce(pid, capital, &item)
             && !g.purchase_is_blocked(capital, &item)
     }

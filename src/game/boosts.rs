@@ -790,6 +790,7 @@ impl Game {
         node: &str,
         first: bool,
     ) {
+        self.refresh_district_tally(pid);
         let effects = if technology {
             // A free technology can skip selection altogether.
             self.players[pid].banked_eurekas.remove(&Name::new(node));
@@ -798,6 +799,7 @@ impl Game {
             self.players[pid]
                 .banked_inspirations
                 .remove(&Name::new(node));
+            self.players[pid].policy_clock.civic = Some(self.turn);
             self.rules.civics[node].effects.clone()
         };
         *self.players[pid]
@@ -1053,11 +1055,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1637,11 +1635,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),

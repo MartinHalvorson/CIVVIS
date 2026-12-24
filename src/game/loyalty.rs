@@ -311,7 +311,7 @@ impl Game {
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                if !owner.is_major() {
                     continue;
                 }
             }
@@ -392,15 +392,9 @@ impl Game {
             0.0
         };
         let mut pressure_per_citizen = self.citizen_age_factor(source.owner) + project_pressure;
-        let is_palace = if !self.observed_city_palaces.is_empty() {
-            self.observed_city_palaces
-                .get(&source.id)
-                .copied()
-                .unwrap_or(source.is_capital && source.original_owner == source.owner)
-        } else {
-            source.is_capital && source.original_owner == source.owner
-        };
-        if is_palace {
+        // The Capital is where the Palace is, and that moves when the first one
+        // falls. A city-state's seat has never been read as one here.
+        if !owner.is_minor && self.city_has_palace(source) {
             pressure_per_citizen += 1.0;
         }
         Some((pressure_per_citizen, side))
@@ -479,7 +473,7 @@ impl Game {
                         }
                         if spec.regional_loyalty > 0.0 && spec.regional_range > 0 {
                             regional_wonders.push((
-                                source.pos,
+                                *position,
                                 spec.regional_range,
                                 spec.regional_loyalty,
                             ));
@@ -697,7 +691,8 @@ impl Game {
         // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
         // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
         // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8, which is why holding a
+        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
+        // Emperor and above, `extra_martial_law`), which is why holding a
         // fresh conquest down with troops raises its Loyalty rather than
         // merely stopping the bleed.
         if let Some(former) = occupier {
@@ -1184,7 +1179,7 @@ impl Game {
 
         // Post-starvation terms for a freshly founded city (no governor,
         // no occupation, no districts, no wonders, optional Trajan monument).
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         delta += ctx.no_gov_loyalty;
         if has_trajan_monument {
             let monument = crate::name!("monument");
@@ -1469,7 +1464,7 @@ impl Game {
                 .cities
                 .values()
                 .any(|c| c.original_owner == pid && c.is_capital);
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         let surplus = self.speculative_new_city_amenity_surplus(
             pid,
             site,
@@ -1570,7 +1565,7 @@ impl Game {
                 }
             }
         }
-        if self.has_ability(pid, "trajans_column") && !is_minor {
+        if !is_minor && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument"));
             city.building_eras
                 .insert(crate::name!("monument"), self.world_era);
@@ -1723,9 +1718,9 @@ impl Game {
                     .free_city_pressure
                     .iter()
                     .filter(|(owner, _)| {
-                        self.players.get(**owner).is_some_and(|player| {
-                            player.alive && !player.is_minor && !player.is_barbarian
-                        })
+                        self.players
+                            .get(**owner)
+                            .is_some_and(|player| player.alive && player.is_major())
                     })
                     .max_by(|(left_owner, left), (right_owner, right)| {
                         left.total_cmp(right)

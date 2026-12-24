@@ -415,7 +415,7 @@ impl AdvancedAi {
         for rival in g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
         {
             standing.best_rival_science = standing
                 .best_rival_science
@@ -626,11 +626,7 @@ impl AdvancedAi {
             && g.players
                 .iter()
                 .filter(|rival| {
-                    rival.id != pid
-                        && rival.alive
-                        && !rival.is_minor
-                        && !rival.is_barbarian
-                        && g.has_met(pid, rival.id)
+                    rival.id != pid && rival.alive && rival.is_major() && g.has_met(pid, rival.id)
                 })
                 .all(|rival| Self::science_denial_stages(g, rival.id) <= ours + slack)
     }
@@ -642,8 +638,7 @@ impl AdvancedAi {
         g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && g.has_met(pid, rival.id)
                 && [
                     "launch_earth_satellite",
@@ -1125,8 +1120,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && g.has_met(pid, rival.id)
                     && rival.science_projects.contains("exoplanet_expedition")
             })
