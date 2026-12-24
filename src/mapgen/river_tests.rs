@@ -4061,13 +4061,12 @@ fn one_flat_landmass_is_divided_into_equal_regions_with_evenly_spaced_starts() {
         "regions of flat ground came out uneven: {sizes:?}"
     );
 
-    let candidates: BTreeSet<Pos> = landmass.clone();
+    let standing: BTreeMap<Pos, u8> = landmass.iter().map(|site| (*site, 0)).collect();
     let seated = regional_starts(
         &rules,
         &wm,
         &regions,
-        &candidates,
-        &candidates,
+        &standing,
         &fertility,
         StartBuffers {
             foreign: &[],
@@ -5036,8 +5035,11 @@ fn every_shipped_wonder_shape_has_its_exact_hex_topology() {
         );
         let expected_edges = match placement.shape {
             WonderShape::Single => 0,
-            WonderShape::Adjacent => 1,
-            WonderShape::Triangle | WonderShape::CoastalTriangle => 3,
+            WonderShape::Adjacent
+            | WonderShape::EastWest
+            | WonderShape::Shore
+            | WonderShape::Causeway => 1,
+            WonderShape::Triangle | WonderShape::PointingUp | WonderShape::CoastalTriangle => 3,
             WonderShape::Diamond => 5,
             WonderShape::Straight => 2,
             WonderShape::Roraima => 4,
@@ -5170,6 +5172,12 @@ fn natural_wonders_stand_on_the_ground_their_rule_names() {
                 continue;
             }
             let placement = &spec.placement;
+            // `ResetTerrain` leaves no Hills and no Mountain under a wonder.
+            assert!(!tile.hills, "{feature} at {position:?} stands on Hills");
+            if spec.lake {
+                assert_eq!(tile.terrain, "lake", "{feature} at {position:?}");
+                continue;
+            }
             let water = matches!(tile.terrain.as_str(), "coast" | "ocean");
             // The Giant's Causeway is the one footprint that spans the
             // shoreline, so its water hex is judged by the shore rather
@@ -5179,18 +5187,17 @@ fn natural_wonders_stand_on_the_ground_their_rule_names() {
                 continue;
             }
             assert!(
-                placement.terrain.iter().any(|name| name == &tile.terrain),
-                "{feature} at {position:?} stands on {}, not {:?}",
+                tile.terrain != "mountain"
+                    && placement
+                        .terrain
+                        .iter()
+                        .chain(&placement.mountain_terrain)
+                        .any(|name| name == &tile.terrain),
+                "{feature} at {position:?} stands on {}, not {:?} or Mountains on {:?}",
                 tile.terrain,
-                placement.terrain
+                placement.terrain,
+                placement.mountain_terrain
             );
-            if let Some(hills) = placement.hills {
-                assert_eq!(
-                    tile.hills,
-                    hills && tile.terrain != "mountain",
-                    "{feature} at {position:?} hills"
-                );
-            }
         }
     }
 }
@@ -5274,7 +5281,7 @@ fn every_map_size_draws_its_full_wonder_allowance_well_spaced() {
                             .min()
                             .unwrap();
                         assert!(
-                            gap >= MIN_WONDER_SEPARATION,
+                            gap >= MIN_WONDER_DISTANCE,
                             "{where_}: {first} and {second} are only {gap} hexes apart"
                         );
                     }

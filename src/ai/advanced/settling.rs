@@ -1584,7 +1584,7 @@ impl AdvancedAi {
             || g.nbrs(pos).iter().any(|p| {
                 g.map
                     .get(*p)
-                    .is_some_and(|t| t.feature.as_deref() == Some("oasis"))
+                    .is_some_and(|t| g.rules.is_fresh_water_source(t))
             });
         let coastal = g
             .nbrs(pos)

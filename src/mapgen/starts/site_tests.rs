@@ -1,0 +1,264 @@
+//! [`SiteTests`] on boards built for them, and on whole rolled worlds.
+
+use super::*;
+use crate::mapgen::resources::top_up_production;
+
+/// A Duel board of bare ground: 44 by 26, so rows 5 to 22 are open to a major.
+fn board(terrain: &str) -> WorldMap {
+    let mut wm = WorldMap::new(44, 26);
+    for tile in wm.tiles.values_mut() {
+        tile.terrain = terrain.into();
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+    }
+    wm
+}
+
+fn site() -> Pos {
+    hex::offset_to_axial(20, 13)
+}
+
+/// A site that passes everything: a coast on one side, a luxury two off.
+fn good_board() -> WorldMap {
+    let mut wm = board("grassland");
+    let ring = wm.neighbors(site());
+    wm.tiles.get_mut(&ring[0]).unwrap().terrain = "coast".into();
+    let luxury = hex::offset_to_axial(22, 13);
+    assert_eq!(wm.distance(site(), luxury), 2);
+    wm.tiles.get_mut(&luxury).unwrap().resource = Some("silk".into());
+    wm
+}
+
+fn major(wm: &WorldMap, script: MapScript) -> u8 {
+    let rules = Rules::embedded();
+    SiteTests::new(&rules, wm, Rows::of(None), script, 2, 3).major(site())
+}
+
+fn minor(wm: &WorldMap, script: MapScript) -> u8 {
+    let rules = Rules::embedded();
+    SiteTests::new(&rules, wm, Rows::of(None), script, 2, 3).minor(site())
+}
+
+/// The ring's plots from the second on, the first being the coast.
+fn paint_ring(wm: &mut WorldMap, count: usize, paint: impl Fn(&mut Tile)) {
+    for plot in wm.neighbors(site()).into_iter().skip(1).take(count) {
+        paint(wm.tiles.get_mut(&plot).unwrap());
+    }
+}
+
+#[test]
+fn a_major_site_is_asked_the_scripts_tests_in_order() {
+    let pangaea = MapScript::Pangaea;
+    assert_eq!(major(&good_board(), pangaea), MAJOR_TESTS);
+
+    // No luxury within two plots.
+    let mut wm = good_board();
+    for tile in wm.tiles.values_mut() {
+        tile.resource = None;
+    }
+    assert_eq!(major(&wm, pangaea), 0);
+
+    // No water, then a river, then a lake.
+    let mut wm = good_board();
+    let sea = wm.neighbors(site())[0];
+    wm.tiles.get_mut(&sea).unwrap().terrain = "grassland".into();
+    assert_eq!(major(&wm, pangaea), 1);
+    wm.tiles.get_mut(&sea).unwrap().terrain = "lake".into();
+    assert_eq!(major(&wm, pangaea), MAJOR_TESTS);
+
+    // One Mountain beside it is allowed, two are not.
+    let mut wm = good_board();
+    paint_ring(&mut wm, 1, |tile| tile.terrain = "mountain".into());
+    assert_eq!(major(&wm, pangaea), MAJOR_TESTS);
+    paint_ring(&mut wm, 2, |tile| tile.terrain = "mountain".into());
+    assert_eq!(major(&wm, pangaea), 2);
+
+    // Two plots of sea are allowed, three are not.
+    let mut wm = good_board();
+    paint_ring(&mut wm, 1, |tile| tile.terrain = "coast".into());
+    assert_eq!(major(&wm, pangaea), MAJOR_TESTS);
+    paint_ring(&mut wm, 2, |tile| tile.terrain = "coast".into());
+    assert_eq!(major(&wm, pangaea), 2);
+
+    // Two of Desert, one of Snow.
+    for (terrain, allowed) in [("desert", 2), ("snow", 1)] {
+        let mut wm = good_board();
+        paint_ring(&mut wm, allowed, |tile| tile.terrain = terrain.into());
+        assert_eq!(major(&wm, pangaea), MAJOR_TESTS, "{terrain}");
+        paint_ring(&mut wm, allowed + 1, |tile| tile.terrain = terrain.into());
+        assert_eq!(major(&wm, pangaea), 2, "{terrain}");
+    }
+
+    // A wonder two plots off is too near, three is not.
+    for (column, passed) in [(18, 3), (17, MAJOR_TESTS)] {
+        let mut wm = good_board();
+        let plot = hex::offset_to_axial(column, 13);
+        wm.tiles.get_mut(&plot).unwrap().feature = Some("uluru".into());
+        assert_eq!(major(&wm, pangaea), passed, "column {column}");
+    }
+
+    // Under the site itself: a bonus resource is no bar, a strategic one is,
+    // and so is an Oasis. Woods, Marsh and Hills are ground like any other.
+    let mut wm = good_board();
+    wm.tiles.get_mut(&site()).unwrap().resource = Some("wheat".into());
+    assert_eq!(major(&wm, pangaea), MAJOR_TESTS);
+    wm.tiles.get_mut(&site()).unwrap().resource = Some("iron".into());
+    assert_eq!(major(&wm, pangaea), 4);
+    for (feature, passed) in [
+        ("oasis", 5),
+        ("forest", MAJOR_TESTS),
+        ("marsh", MAJOR_TESTS),
+    ] {
+        let mut wm = good_board();
+        let tile = wm.tiles.get_mut(&site()).unwrap();
+        tile.feature = Some(feature.into());
+        tile.hills = true;
+        assert_eq!(major(&wm, pangaea), passed, "{feature}");
+    }
+}
+
+#[test]
+fn no_major_starts_in_the_rows_at_the_poles() {
+    let rules = Rules::embedded();
+    let mut wm = board("grassland");
+    for tile in wm.tiles.values_mut() {
+        tile.resource = Some("silk".into());
+    }
+    let tests = SiteTests::new(&rules, &wm, Rows::of(None), MapScript::Pangaea, 2, 3);
+    let open: Vec<i32> = (0..26)
+        .filter(|row| tests.clear_of_the_poles(hex::offset_to_axial(20, *row)))
+        .collect();
+    // `ceil(26 * 15 / 100)` is 4: `y <= 4` and `y > 22` are refused.
+    assert_eq!(open, (5..=22).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_city_state_may_stand_where_a_major_may_not() {
+    let pangaea = MapScript::Pangaea;
+    // No water, no luxury, three Mountains.
+    let mut wm = board("grassland");
+    paint_ring(&mut wm, 3, |tile| tile.terrain = "mountain".into());
+    assert_eq!(minor(&wm, pangaea), MINOR_TESTS);
+    paint_ring(&mut wm, 4, |tile| tile.terrain = "mountain".into());
+    assert_eq!(minor(&wm, pangaea), 0);
+    assert_eq!(minor(&wm, MapScript::Islands), MINOR_TESTS);
+    // A wonder three plots off is too near for it.
+    let mut wm = board("grassland");
+    let plot = hex::offset_to_axial(17, 13);
+    wm.tiles.get_mut(&plot).unwrap().feature = Some("uluru".into());
+    assert_eq!(minor(&wm, pangaea), 1);
+}
+
+#[test]
+fn a_crowded_map_stops_asking_for_a_luxury() {
+    let rules = Rules::embedded();
+    let wm = board("grassland");
+    // Duel is made for two majors: `ceil(2.5) + 3` is 6, and the test is
+    // asked only while that is more than the seats.
+    for (majors, minors, asked) in [(2, 3, true), (3, 3, false), (2, 4, false)] {
+        let tests = SiteTests::new(
+            &rules,
+            &wm,
+            Rows::of(None),
+            MapScript::Pangaea,
+            majors,
+            minors,
+        );
+        assert_eq!(tests.wants_luxury, asked, "{majors} and {minors}");
+    }
+}
+
+#[test]
+fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
+    let rules = Rules::embedded();
+    let beside = |wm: &WorldMap| -> Vec<Name> {
+        wm.neighbors(site())
+            .into_iter()
+            .filter_map(|plot| wm.tiles[&plot].resource)
+            .collect()
+    };
+    for seed in 0..20 {
+        // Bare Grassland pays no Production. Stone is the one that goes there.
+        let mut wm = board("grassland");
+        top_up_production(&mut wm, &rules, site(), &mut Rng::new(seed));
+        assert_eq!(beside(&wm), [Name::new("stone")]);
+
+        // Plains Hills pay 2 each and 1 Food, which is short of Food alone.
+        let mut wm = board("plains");
+        for tile in wm.tiles.values_mut() {
+            tile.hills = true;
+        }
+        top_up_production(&mut wm, &rules, site(), &mut Rng::new(seed));
+        assert!(beside(&wm).is_empty());
+
+        // Plains pay 6 between them and no plot 2, which is still short. None
+        // of the three resources goes on flat Plains, so nothing is laid.
+        let mut wm = board("plains");
+        top_up_production(&mut wm, &rules, site(), &mut Rng::new(seed));
+        assert!(beside(&wm).is_empty());
+        let hill = wm.neighbors(site())[4];
+        wm.tiles.get_mut(&hill).unwrap().feature = Some("forest".into());
+        wm.tiles.get_mut(&hill).unwrap().terrain = "grassland".into();
+        top_up_production(&mut wm, &rules, site(), &mut Rng::new(seed));
+        assert_eq!(wm.tiles[&hill].resource, Some(Name::new("deer")));
+    }
+}
+
+/// Every stock script, over whole worlds: a major that failed a test is one
+/// whose region had no better site, which is rare.
+#[test]
+fn rolled_majors_pass_the_scripts_tests() {
+    let rules = Rules::embedded();
+    let size = &crate::setup::CIV6_MAP_SIZES[2];
+    for script in [
+        MapScript::Continents,
+        MapScript::Pangaea,
+        MapScript::SmallContinents,
+        MapScript::Islands,
+        MapScript::InlandSea,
+        MapScript::Lakes,
+    ] {
+        let mut starts = 0;
+        let mut passed = 0;
+        let mut dry = 0;
+        let mut tally = [0; 6];
+        for seed in 0..std::env::var("CENSUS").map_or(6, |n| n.parse().unwrap()) {
+            let (wm, spawns) = generate_with_script(
+                &rules,
+                size.width,
+                size.height,
+                size.default_players,
+                size.default_city_states,
+                size.natural_wonders,
+                size.continents,
+                script,
+                MapTopology::Flat,
+                MapPoles::default(),
+                &mut Rng::new(41_000 + seed),
+            );
+            let tests = SiteTests::new(
+                &rules,
+                &wm,
+                Rows::of(None),
+                script,
+                size.default_players,
+                size.default_city_states,
+            );
+            for start in &spawns[..size.default_players] {
+                starts += 1;
+                passed += usize::from(tests.major(*start) == MAJOR_TESTS);
+                dry += usize::from(!tests.has_water(*start));
+                let tile = &wm.tiles[start];
+                tally[0] += usize::from(tile.hills);
+                tally[1] += usize::from(tile.feature.is_some());
+                tally[2] += usize::from(tests.ring(*start).impassable >= 2);
+                tally[3] += usize::from(!tests.luxury_near(*start));
+                tally[4] += usize::from(!tests.clear_of_wonders(*start, 2));
+                tally[5] += usize::from(!tests.clear_of_the_poles(*start));
+            }
+        }
+        eprintln!("{script:?}: {starts} starts, {passed} passed, {dry} dry, hills/feature/2 impassable/no luxury/wonder/polar {tally:?}");
+        assert!(passed * 100 >= starts * 80, "{script:?}: {passed} of {starts}");
+    }
+}
