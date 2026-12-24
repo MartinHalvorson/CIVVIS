@@ -5600,10 +5600,8 @@ function planetGpuMapBakeLines(gl, map, frame) {
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
     if (whole) painted = planetGpuMapPaintFaces(gl, map, bake, frame, painter);
-    else if (typeof workerGroundBakeApply === "function" &&
-             workerGroundBakeApply(gl, map, bake, frame)) {
-      painted = 1;
-    } else {
+    else if (workerGroundBakeApply(gl, map, bake, frame)) painted = 1;
+    else {
       if (!sameState) painted = planetGpuMapPaintChanges(gl, map, bake, frame, painter);
       for (const square of waiting) { planetGpuMapPaintSquare(gl, map, bake, square, painter); painted++; }
     }
@@ -6747,8 +6745,7 @@ function workerGroundBakePlan(st) {
   const size = bake.faceSize;
   const k = 2 * size / (Math.PI * bake.radius);
   const patches = [];
-  const addedPending = [];
-  const clearedPending = [];
+  const pending = new Set(bake.pending);   // the squares that wait for the stage to turn to them, after this turn
 
   if (dirty.size) {
     for (let face = 0; face < 6; face++) {
@@ -6768,33 +6765,28 @@ function workerGroundBakePlan(st) {
         if (!boxes.some(box => size / 2 + (box[2] + pad) * k > rect.x0 && size / 2 + (box[0] - pad) * k < rect.x1 &&
                                size / 2 + (box[3] + pad) * k > rect.y0 && size / 2 + (box[1] - pad) * k < rect.y1)) continue;
         if (planetGpuMapSquareShows(square, frame)) patches.push({face, rect});
-        else addedPending.push(square);
+        else pending.add(square);
       }
     }
   }
   for (const square of bake.pending) {
     if (planetGpuMapSquareShows(square, frame)) {
       patches.push({face: square.face, rect: planetGpuMapSquareRect(square, size)});
-      clearedPending.push(square);
+      pending.delete(square);
     }
   }
   if (!patches.length) return null;
 
   const painter = planetGpuMapPainterFrame(bake, frame);
   return {
-    st,
     map,
-    worldKey,
-    groundKey,
-    signature,
+    bake,
     faceSize: size,
-    radius: bake.radius,
     k,
     painter,
     patches,
     nextOwed,
-    addedPending,
-    clearedPending,
+    pending,
     tiles: st.map.tiles,
     turn: st.turn,
     held,
@@ -6835,7 +6827,7 @@ function workerGroundBakeHold(st) {
     return false;
   if (wb.ready) workerGroundBakeDropReady();
 
-  const plan = workerGroundBakePainters() && workerGroundBakePlan(st);
+  const plan = PLANET_GPU?.map && !PLANET_GPU.soft && workerGroundBakePainters() && workerGroundBakePlan(st);
   if (!plan) {
     if (wb.pending) workerGroundBakeCancelPending();
     return false;
@@ -6930,9 +6922,7 @@ function workerGroundBakeApply(gl, map, bake, frame) {
   if (!ready || ready.st !== state || ready.worldGen !== wb.worldGen) return false;
   const plan = ready.plan;
   const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
-  if (plan.faceSize !== bake.faceSize || plan.radius !== bake.radius ||
-      plan.signature !== bake.signature || plan.tiles !== state.map.tiles ||
-      plan.turn !== state.turn || plan.held !== held ||
+  if (plan.bake !== bake || plan.tiles !== state.map.tiles || plan.turn !== state.turn || plan.held !== held ||
       plan.spectator !== Boolean(frame.spectator)) {
     workerGroundBakeDropReady();
     return false;
@@ -6944,9 +6934,10 @@ function workerGroundBakeApply(gl, map, bake, frame) {
     for (const {face, rect, x, y, width, height} of ready.placements)
       gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, rect.x0, rect.y0, width, height,
                        gl.RGBA, gl.UNSIGNED_BYTE, ready.pixels, 4 * (y * ready.wide + x));
+    // What the stage turned to meanwhile was painted as it was the turn before, and
+    // waits again: `bake.owed` and `bake.pending` are as they were when this was asked for.
     bake.owed = plan.nextOwed;
-    for (const square of plan.addedPending) bake.pending.add(square);
-    for (const square of plan.clearedPending) bake.pending.delete(square);
+    bake.pending = plan.pending;
     bake.tiles = state.map.tiles;
     bake.turn = state.turn;
     bake.held = held;

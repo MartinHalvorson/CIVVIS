@@ -1,25 +1,18 @@
 #!/usr/bin/env python3
-"""Hermetic parity, complete-frame, and memory-release tests for `?worker-bake=1`.
+"""The ground a turn changes, painted in a worker beside the page.
 
-Stage 1 of `docs/VIEWER_SMOOTHNESS.md` moves globe ground-patch painting
-(`planetGpuMapPaintGround`) into a dedicated Web Worker
-(`web/assets/ground_bake_worker.js`) sharing pure painters
-(`web/assets/ground_bake_shared.js`) over `OffscreenCanvas` -> `ImageBitmap` ->
-`texSubImage2D`, opt-in behind `?worker-bake=1` (default OFF).
+A lean page has `web/assets/ground_bake_worker.js` paint the changed patches of the
+globe's ground, with the painters of `web/assets/ground_bake_shared.js`, and hands
+their pixels to the graphics card (`docs/VIEWER_SMOOTHNESS.md`, "The ground a turn
+changes is painted beside the page"). The shipping scripts run in Node here:
 
-These tests run the shipping JavaScript files in Node to prove:
-1. Default mode (no `?worker-bake=1`) spawns zero workers and is 100% unchanged.
-2. Under `?worker-bake=1`, every Canvas 2D draw call emitted by both the pure
-   shared module and the worker matches the main-thread `planetGpuMapPaintGround`
-   identically across all 10 layers and multi-turn dirty patches (zero drift).
-3. Complete-frame invariant: while a worker bake is in flight, `paintedQuery()`
-   is not acknowledged and the previous turn stays presented; once the matching
-   `ImageBitmap` returns, `texSubImage2D` uploads, bitmaps close, and the turn
-   commits atomically; stale `worldGen` / `bakeSeq` responses are dropped safely;
-   worker errors fall back cleanly to synchronous main-thread painting without
-   stalling.
-4. World-end resets and oversized patch sheets release worker `OffscreenCanvas`
-   memory cleanly, and cache-busting versions both new assets with zero strangers.
+1. The worker's painters draw what the page's own do, call for call, and where the
+   browser cuts a clip with hard edges the cell is cut by a fill instead.
+2. A turn waits for its ground and is then drawn whole: until then it is neither on
+   the page nor acknowledged. What comes too late is dropped, a worker that fails
+   leaves the painting to the page, and a square the globe turned to meanwhile is
+   painted again.
+3. Lean pages have it, others not, and nobody downloads it before it is of use.
 """
 
 from __future__ import annotations
@@ -100,6 +93,7 @@ function makeRecordingContext(log) {
     set lineJoin(v) { state.lineJoin = v; rec("lineJoin", v); },
     save() { stack.push({...state}); rec("save"); },
     restore() { if (stack.length) state = stack.pop(); rec("restore"); },
+    getTransform() { return {a: 2, b: 0, c: 0, d: 2, e: 7, f: 9}; },
     beginPath() { rec("beginPath"); },
     closePath() { rec("closePath"); },
     moveTo(x, y) { rec("moveTo", x, y); },
@@ -117,8 +111,8 @@ function makeRecordingContext(log) {
     scale(x, y) { rec("scale", x, y); },
     rotate(a) { rec("rotate", a); },
     setTransform(a, b, c, d, e, f) { rec("setTransform", a, b, c, d, e, f); },
-    drawImage(img, x, y, w, h) {
-      rec("drawImage", img && img._tag ? img._tag : "sprite", x, y, w, h);
+    drawImage(img, x, y, w, h, ...rest) {
+      rec("drawImage", img && img._tag ? img._tag : "sprite", x, y, w, h, ...rest);
     },
     createRadialGradient(x0, y0, r0, x1, y1, r1) {
       const stops = [];
@@ -322,21 +316,28 @@ for (const sc of scenarios) {{
 }}
 
 // ---- Test 2: Dedicated Worker multi-turn dirty-patch parity ----
-let workerLogs = [];
+let workerLogs = [], smoothClips = true;
 const createdCanvases = [];
 class MockOffscreenCanvas {{
   constructor(w, h) {{
     this.width = w; this.height = h;
     this._log = [];
     this._ctx = makeRecordingContext(this._log);
-    this._tag = (w === 64 && h === 64) ? "fallout-glow" : "sheet";
+    this._tag = w === 64 && h === 64 ? "fallout-glow" : w === 8 ? "cutout" : "sheet";
     createdCanvases.push(this);
   }}
-  getContext(kind) {{ assert.equal(kind, "2d"); return this._ctx; }}
-  transferToImageBitmap() {{
-    const ops = this._log.splice(0);
-    workerLogs.push(ops);
-    return {{width: this.width, height: this.height, ops, closed: false, close() {{ this.closed = true; }}}};
+  getContext(kind, options) {{
+    assert.equal(kind, "2d");
+    if (this._tag === "sheet") assert.equal(options?.willReadFrequently, true, "the sheet is read after every painting");
+    this._ctx.getImageData = (x, y, w, h) => {{
+      if (w > 8) workerLogs.push(this._log.splice(0));
+      const data = new Uint8ClampedArray(4 * w * h);
+      // One texel half opaque; and a clip's edge, where this browser smooths it.
+      data.set([200, 100, 50, 128], 0);
+      if (w === 8) {{ this._log.length = 0; data[3] = smoothClips ? 128 : 255; }}
+      return {{data}};
+    }};
+    return this._ctx;
   }}
 }}
 
@@ -433,7 +434,6 @@ for (let step = 0; step < 4; step++) {{
       }},
       size,
       k,
-      whole: false,
       patches: patchRects,
     }},
   }});
@@ -441,9 +441,12 @@ for (let step = 0; step < 4; step++) {{
   assert.equal(reply.msg.type, "baked");
   assert.equal(reply.msg.worldGen, 1);
   assert.equal(reply.msg.bakeSeq, step + 1);
-  assert.equal(reply.transfer.length, 1, "ImageBitmap must be transferred");
-  assert.equal(reply.msg.bitmaps[0], reply.transfer[0]);
-  assert.deepEqual(reply.msg.bitmaps[0].ops, mainSheetLog, `turn ${{turn}} worker OffscreenCanvas draw ops must match main-thread sheet identically`);
+  assert.equal(reply.transfer.length, 1);
+  assert.equal(reply.msg.pixels.buffer, reply.transfer[0], "the pixels are handed over, not copied");
+  assert.equal(reply.msg.pixels.length, 4 * reply.msg.wide * 512);
+  assert.deepEqual([...reply.msg.pixels.subarray(0, 4)], [100, 50, 25, 128], "colours are multiplied by how opaque they are");
+  assert.deepEqual(reply.msg.placements.map(p => p.rect), patchRects.map(p => p.rect));
+  assert.deepEqual(workerLogs.pop(), mainSheetLog, `turn ${{turn}}: the worker draws what the page would`);
 }}
 
 // ---- Test 3: World-end reset releases OffscreenCanvas memory cleanly ----
@@ -469,7 +472,7 @@ workerScope.onmessage({{
     type: "bakePatches", worldGen: 2, bakeSeq: 1, turn: 1, seed: 888, tileDelta: null, fullTiles: null,
     palette: PALETTE,
     env: {{scale: 0.72, radius: 420, turn: 1, spectator: true, visible: null, empireLens: false, roadProminence: 1, falloutHeld: null}},
-    size: 1024, k: 2 * 1024 / (Math.PI * 420), whole: false,
+    size: 1024, k: 2 * 1024 / (Math.PI * 420),
     patches: [{{face: 0, rect: {{x0: 0, y0: 0, x1: 768, y1: 768}}}}],
   }},
 }});
@@ -478,6 +481,28 @@ assert.equal(bigReply.type, "baked");
 const latestSheet = createdCanvases.filter(c => c._tag === "sheet").at(-1);
 assert.equal(latestSheet.width, 512, "oversized sheet must shrink back to 512px steady state");
 assert.equal(latestSheet.height, 512, "oversized sheet must shrink back to 512px steady state");
+
+// ---- Test 4: a browser that cuts a clip with hard edges on a worker's canvas ----
+const soilOn = cutout => {{
+  const log = [], tiles = makeTiles(42);
+  TMAP = new Map(tiles.map(t => [key(t.pos), t]));
+  shared.drawPlanetStrategicVolcanicSoil(makeRecordingContext(log), planetGpuMapFaceEntries(map, geometry, null),
+    {{tmap: TMAP, visible: null, spectator: true, cutout}});
+  return log;
+}};
+smoothClips = false;
+assert.equal(shared.clipsHaveHardEdges(new MockOffscreenCanvas(8, 8)), true);
+smoothClips = true;
+assert.equal(shared.clipsHaveHardEdges(new MockOffscreenCanvas(8, 8)), false);
+const clipped = soilOn(null), cutout = new MockOffscreenCanvas(8, 8), cut = soilOn(cutout);
+assert.equal(clipped.filter(([op]) => op === "clip").length, 2, "a cell of soil is clipped to its own ground");
+assert.deepEqual(cut.map(([op]) => op), ["save", "setTransform", "drawImage", "restore", "save", "setTransform", "drawImage", "restore"]);
+assert.equal(cutout._log.filter(([op]) => op === "clip").length, 0);
+const inks = log => log.filter(([op]) => ["bezierCurveTo", "arc", "stroke", "rotate"].includes(op));
+assert.deepEqual(inks(cutout._log), inks(clipped), "it is the same soil");
+assert.equal(cutout._ctx.globalCompositeOperation, "destination-in", "and a fill cuts it");
+for (const [op, ...at] of cut) if (op === "drawImage")
+  assert.ok(at.slice(1).every(Number.isInteger), "whole pixels: what is copied stays sharp");
 console.log("PARITY_OK");
 """
         self.assertEqual(run_node(test_script).strip(), "PARITY_OK")
@@ -486,7 +511,7 @@ console.log("PARITY_OK");
 @unittest.skipUnless(NODE, "needs node to run viewer scripts")
 class WorkerBakeCompleteFrameTests(unittest.TestCase):
     def _coordinator_harness(self) -> str:
-        worker_block = SETUP[SETUP.index("// ---- Opt-in OffscreenCanvas worker ground-patch bake"):]
+        worker_block = SETUP[SETUP.index("// The ground a turn changes, painted beside the page."):]
         bake_lines_block = between(
             SETUP,
             "// ---- The globe's painted ground, a square at a time",
@@ -513,7 +538,7 @@ class WorkerBakeCompleteFrameTests(unittest.TestCase):
             spec_loop,
         ])
 
-    def test_default_off_complete_frame_stale_drop_error_fallback_and_reset(self):
+    def test_a_turn_waits_for_its_ground_and_is_then_drawn_whole(self):
         harness = self._coordinator_harness()
         script = f"""
 const assert = require("node:assert/strict");
@@ -544,8 +569,10 @@ const flushRaf = () => {{
 }};
 
 // Controllable location, OffscreenCanvas, and Worker mocks.
-let currentUrl = "https://civvis.ai/";
-globalThis.location = {{get href() {{ return currentUrl; }}}};
+let currentUrl = "https://civvis.ai/", lean = false, processors = 4;
+const leanEffects = () => lean;
+globalThis.location = {{get href() {{ return currentUrl; }}, get search() {{ return new URL(currentUrl).search; }}}};
+Object.defineProperty(globalThis, "navigator", {{configurable: true, value: {{get hardwareConcurrency() {{ return processors; }}}}}});
 globalThis.OffscreenCanvas = class FakeOffscreenCanvas {{ constructor(w, h) {{ this.width = w; this.height = h; }} }};
 
 const spawnedWorkers = [];
@@ -574,17 +601,14 @@ const skip = {{}};
 const gl = {{
   TEXTURE_CUBE_MAP: 1, TEXTURE_2D: 2, TEXTURE_CUBE_MAP_POSITIVE_X: 100,
   RGBA: 10, UNSIGNED_BYTE: 11, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 12,
-  UNPACK_FLIP_Y_WEBGL: 13, UNPACK_SKIP_PIXELS: 14, UNPACK_SKIP_ROWS: 15,
+  UNPACK_FLIP_Y_WEBGL: 13, UNPACK_SKIP_PIXELS: 14, UNPACK_SKIP_ROWS: 15, UNPACK_ROW_LENGTH: 16,
   bindTexture() {{}},
   pixelStorei(p, v) {{ skip[p] = v; }},
   texImage2D(target) {{ glLog.push({{op: "texImage2D", target}}); }},
   texSubImage2D(target, level, x, y, ...rest) {{
-    const src = rest.at(-1);
-    if (rest.length === 3) {{
-      glLog.push({{op: "texSubImage2D_readOut", target, x, y, w: src.width, h: src.height}});
-    }} else {{
-      glLog.push({{op: "texSubImage2D", target, x, y, w: rest[0], h: rest[1], sx: skip[14], sy: skip[15], src}});
-    }}
+    const pixels = rest.length === 6;   // width, height, format, type, source, where in it
+    glLog.push({{op: "texSubImage2D", target, x, y, w: rest[0], h: rest[1], pixels, src: rest[4], from: rest[5],
+                row: skip[16], premultiplies: skip[12]}});
   }},
   generateMipmap() {{ glLog.push({{op: "generateMipmap"}}); }},
   deleteTexture() {{}},
@@ -629,6 +653,14 @@ const planetGpuMapFaceGeometry = (m, b, face) => ({{
 }});
 const planetGpuMapFaceEntries = () => [];
 let mainPaintCalls = 0;
+// A turn as the page's own loop takes it: the ground waits there, and only there.
+const arrive = st => {{ specPending = st; specFetching = false; fetchedQueries.length = 0; clock += 20; flushRaf(); }};
+const answer = (worker, msg = worker.posted.at(-1), more = {{}}) => {{
+  const wide = 512, pixels = new Uint8Array(4 * wide * 512);
+  worker.emit({{type: "baked", worldGen: msg.worldGen, bakeSeq: msg.bakeSeq, pixels, wide,
+    placements: (msg.patches || []).map(({{face, rect}}, i) => ({{face, rect, x: 3, y: 5 + i, width: rect.x1 - rect.x0, height: rect.y1 - rect.y0}})), ...more}});
+  return pixels;
+}};
 function planetGpuMapPaintGround() {{ mainPaintCalls++; }}
 function planetGpuMapPaintFaces(glArg, m, bakeArg) {{
   for (let f = 0; f < 6; f++) glArg.texImage2D(glArg.TEXTURE_CUBE_MAP_POSITIVE_X + f);
@@ -661,7 +693,6 @@ function fetchJSON(url) {{
 
 const presentedTurns = [];
 function render(st, recordChronicle = true, accepting = false) {{
-  if (workerGroundBakeHold(st, recordChronicle, accepting)) return;
   state = st;
   TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
   const frame = {{
@@ -683,173 +714,116 @@ const makeWorldState = (seed, turn, owner0, opts = {{}}) => ({{
   map: {{tiles: [{{pos: [0, 0], terrain: "grassland", owner: owner0, road: 0}}, {{pos: [1, 0], terrain: "plains", owner: null, road: 0}}]}},
 }});
 
-// ---- 1. Default OFF (no ?worker-bake=1): ZERO workers spawned, synchronous path 100% unchanged ----
-assert.equal(workerGroundBakeEnabled(), false);
-const s1 = makeWorldState(100, 1, 0);
-render(s1);
-const s2Default = makeWorldState(100, 2, 1);
-render(s2Default);
-assert.equal(spawnedWorkers.length, 0, "default mode must spawn zero workers");
+// ---- 1. Who has it ----
+for (const [url, isLean, count, wanted] of [
+  ["https://civvis.ai/", false, 8, false], ["https://civvis.ai/", true, 8, true], ["https://civvis.ai/", true, 2, false],
+  ["https://civvis.ai/", true, undefined, true], ["https://civvis.ai/?worker-bake=0", true, 8, false], ["https://civvis.ai/?a=1&worker-bake=1", false, 2, true],
+]) {{
+  currentUrl = url; lean = isLean; processors = count;
+  assert.equal(workerGroundBakeEnabled(), wanted, `${{url}} lean ${{isLean}} processors ${{count}}`);
+}}
+currentUrl = "https://civvis.ai/"; lean = false; processors = 8;
+arrive(makeWorldState(100, 1, 0));
+arrive(makeWorldState(100, 2, 1));
+assert.equal(spawnedWorkers.length, 0, "with full effects the page has no such worker");
 assert.equal(paintedFrame.turn, 2);
-assert.equal(mainPaintCalls, 1, "default mode paints dirty ground synchronously on main thread");
-
-// Also verify unsupported browser (no OffscreenCanvas) stays disabled even with ?worker-bake=1
+assert.equal(mainPaintCalls, 1, "and paints its ground itself");
 currentUrl = "https://civvis.ai/?worker-bake=1";
 const savedOC = globalThis.OffscreenCanvas;
 globalThis.OffscreenCanvas = undefined;
-assert.equal(workerGroundBakeEnabled(), false, "unsupported OffscreenCanvas must disable worker bake");
+assert.equal(workerGroundBakeEnabled(), false, "nor has a browser without such canvases");
 globalThis.OffscreenCanvas = savedOC;
-assert.equal(workerGroundBakeEnabled(), true);
 
-// ---- 2. Under ?worker-bake=1: Complete-frame hold & atomic commit ----
-// Reset state to Turn 1 of seed 200 (Turn 1 builds initial bake synchronously).
-state = null; map.bake = null; paintedFrame = null; glLog.length = 0;
-presentedTurns.length = 0; fetchedQueries.length = 0; mainPaintCalls = 0;
-const w200t1 = makeWorldState(200, 1, 0);
-render(w200t1);
-assert.equal(spawnedWorkers.length, 0, "first turn builds initial bake before incremental worker bake");
+// ---- 2. A turn waits for its ground, and is then drawn whole ----
+state = null; map.bake = null; paintedFrame = null; presentedTurns.length = 0; mainPaintCalls = 0;
+arrive(makeWorldState(200, 1, 0));
+assert.equal(spawnedWorkers.length, 0, "a world's first turn is painted whole, by the page");
 assert.equal(paintedFrame.turn, 1);
-
-// Feed Turn 2 through the real specFrame loop across multiple rAF ticks!
-const w200t2 = makeWorldState(200, 2, 1);
-specPending = w200t2;
-specFetching = false;
-fetchedQueries.length = 0;
-clock += 20;
-flushRaf(); // specFrame pops specPending -> render(w200t2) -> workerGroundBakeHold dispatches & holds!
-assert.equal(spawnedWorkers.length, 1, "worker spawned lazily on first dirty turn under ?worker-bake=1");
+const t2 = makeWorldState(200, 2, 1);
+arrive(t2);
+assert.equal(spawnedWorkers.length, 1);
 const worker = spawnedWorkers[0];
-assert.equal(worker.posted[0].type, "init");
+assert.deepEqual(worker.posted.map(m => m.type), ["init", "initWorld", "bakePatches"]);
 assert.ok(worker.posted[0].sharedUrl.endsWith("/assets/ground_bake_shared.js"));
-assert.equal(worker.posted[1].type, "initWorld");
-assert.equal(worker.posted[2].type, "bakePatches");
-assert.equal(workerGroundBakePending(), true, "Turn 2 bake must be pending");
-
-// COMPLETE-FRAME INVARIANT across subsequent animation frames while worker bake is in flight:
-for (let idleTick = 0; idleTick < 3; idleTick++) {{
-  clock += 16.7;
-  flushRaf();
-  assert.equal(state.turn, 1, `frame ${{idleTick}}: previous turn stays presented while worker bakes`);
-  assert.equal(paintedFrame.turn, 1, `frame ${{idleTick}}: paintedFrame MUST NOT advance before ImageBitmap arrives`);
-  assert.match(paintedQuery(), /\\?painted=1&world=200/, "paintedQuery must still acknowledge Turn 1 only");
-  assert.equal(fetchedQueries.length, 0, `frame ${{idleTick}}: specFrame must NOT call specFetch while worker bake is pending`);
+for (let picture = 0; picture < 3; picture++) {{
+  assert.equal(workerGroundBakePending(), true);
+  assert.equal(state.turn, 1, "the turn before stays on the page");
+  assert.match(paintedQuery(), /\\?painted=1&world=200/, "and only that one is acknowledged");
+  clock += 16.7; flushRaf(); specFetch();
+  assert.equal(fetchedQueries.length, 0, "no other turn is asked for meanwhile");
 }}
-specFetch();
-assert.equal(fetchedQueries.length, 0, "direct specFetch must also be suppressed while worker bake is pending");
-
-// Stale response with wrong bakeSeq is dropped and its bitmap is closed!
-const staleSeqBitmap = {{width: 512, height: 512, closed: false, close() {{ this.closed = true; }}}};
-worker.emit({{
-  type: "baked",
-  worldGen: worker.posted[2].worldGen,
-  bakeSeq: worker.posted[2].bakeSeq + 99,
-  whole: false,
-  bitmaps: [staleSeqBitmap],
-  placements: [],
-}});
-assert.equal(staleSeqBitmap.closed, true, "stale bakeSeq bitmap must be closed immediately");
-assert.equal(WORKER_GROUND_BAKE.stats.droppedStale, 1);
-assert.equal(state.turn, 1, "stale response must not commit Turn 2");
-
-// Matching response arrives -> schedules rAF commit -> uploads via texSubImage2D & commits Turn 2 atomically!
-const t2Bitmap = {{width: 512, height: 512, closed: false, close() {{ this.closed = true; }}}};
-const t2Patch = worker.posted[2].patches[0];
+const asked = worker.posted[2];
+answer(worker, asked, {{bakeSeq: asked.bakeSeq + 99}});
+assert.equal(WORKER_GROUND_BAKE.stats.droppedStale, 1, "an answer to something else is dropped");
+assert.equal(workerGroundBakePending(), true);
 glLog.length = 0;
-worker.emit({{
-  type: "baked",
-  worldGen: worker.posted[2].worldGen,
-  bakeSeq: worker.posted[2].bakeSeq,
-  whole: false,
-  bitmaps: [t2Bitmap],
-  placements: [{{
-    face: t2Patch.face, rect: t2Patch.rect,
-    x: 0, y: 0, width: t2Patch.rect.x1 - t2Patch.rect.x0, height: t2Patch.rect.y1 - t2Patch.rect.y0,
-    wholeFace: false, bitmapIndex: 0,
-  }}],
-}});
-// Still not committed until rAF tick:
-assert.equal(state.turn, 1);
+const pixels = answer(worker, asked);
+assert.equal(state.turn, 1, "it is drawn in a picture of the page, and not in between");
+assert.equal(specPending, t2, "as a turn that has just arrived");
 flushRaf();
-// Now committed atomically!
-assert.equal(state.turn, 2, "Turn 2 committed after ImageBitmap returned");
-assert.equal(paintedFrame.turn, 2, "paintedFrame advanced only after atomic commit");
-assert.match(paintedQuery(), /\\?painted=2&world=200/, "paintedQuery now acknowledges Turn 2");
-assert.equal(t2Bitmap.closed, true, "transferred ImageBitmap closed immediately after texSubImage2D");
-assert.equal(mainPaintCalls, 0, "main-thread ground painter was bypassed by worker ImageBitmap");
-assert.equal(glLog.filter(e => e.op === "texSubImage2D").length, 1, "texSubImage2D uploaded worker ImageBitmap");
+assert.equal(state.turn, 2);
+assert.match(paintedQuery(), /\\?painted=2&world=200/);
+assert.equal(mainPaintCalls, 0, "the page painted none of it");
+const uploads = glLog.filter(e => e.op === "texSubImage2D");
+assert.equal(uploads.length, asked.patches.length);
+uploads.forEach((e, i) => {{
+  const {{rect}} = asked.patches[i];
+  assert.deepEqual([e.x, e.y, e.w, e.h], [rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0]);
+  assert.deepEqual([e.pixels, e.src, e.from, e.row, e.premultiplies], [true, pixels, 4 * ((5 + i) * 512 + 3), 512, false],
+                   "plain pixels, as the texture holds them, from their place on the sheet");
+}});
+assert.equal(skip[gl.UNPACK_ROW_LENGTH], 0, "the next upload is no sheet");
 assert.equal(glLog.at(-1).op, "generateMipmap");
-assert.equal(fetchedQueries.length, 1, "specFetch acknowledged Turn 2 and asked for Turn 3");
-assert.match(fetchedQueries[0], /\\?painted=2&world=200/);
+assert.equal(WORKER_GROUND_BAKE.ready, null, "the pixels are let go of");
+assert.equal(fetchedQueries.length, 1, "the turn is acknowledged and the next one asked for, once");
 
-// ---- 3. Safari map.readOut = true upload path ----
-map.readOut = true;
-specFetching = false; fetchedQueries.length = 0; glLog.length = 0;
-const w200t3 = makeWorldState(200, 3, 0);
-render(w200t3);
+// ---- 3. Something newer was drawn while the worker painted ----
+arrive(makeWorldState(200, 3, 0));
 assert.equal(workerGroundBakePending(), true);
-const t3Msg = worker.posted.at(-1);
-assert.equal(t3Msg.type, "bakePatches");
-const t3Bitmap = {{width: 512, height: 512, closed: false, close() {{ this.closed = true; }}}};
-const t3Patch = t3Msg.patches[0];
-worker.emit({{
-  type: "baked", worldGen: t3Msg.worldGen, bakeSeq: t3Msg.bakeSeq, whole: false,
-  bitmaps: [t3Bitmap],
-  placements: [{{face: t3Patch.face, rect: t3Patch.rect, x: 0, y: 0, width: t3Patch.rect.x1 - t3Patch.rect.x0, height: t3Patch.rect.y1 - t3Patch.rect.y0, wholeFace: false, bitmapIndex: 0}}],
-}});
-flushRaf();
-assert.equal(state.turn, 3);
-assert.equal(t3Bitmap.closed, true);
-assert.equal(glLog.filter(e => e.op === "texSubImage2D_readOut").length, 1);
-map.readOut = false;
+const other = makeWorldState(200, 3, 0);
+render(other);   // as "Watch as" does, straight from its own answer
+answer(worker);
+assert.equal(WORKER_GROUND_BAKE.ready, null);
+assert.equal(specPending, null, "it does not come back over the newer one");
+assert.equal(state, other);
 
-// ---- 4. World-end reset drops stale worldGen response & posts resetWorld ----
-specFetching = false; fetchedQueries.length = 0;
-const w200t4 = makeWorldState(200, 4, 1);
-render(w200t4);
-const oldWorldGen = worker.posted.at(-1).worldGen;
-const oldBakeSeq = worker.posted.at(-1).bakeSeq;
-assert.equal(workerGroundBakePending(), true);
+// ---- 4. A square the globe turned to meanwhile shows the turn before: it waits again ----
+arrive(makeWorldState(200, 4, 1));
+const waited = {{face: 5}};
+WORKER_GROUND_BAKE.pending.plan.pending.add(waited);
+assert.equal(map.bake.pending.has(waited), false);
+answer(worker); flushRaf();
+assert.equal(state.turn, 4);
+assert.equal(map.bake.pending.has(waited), true);
+map.bake.pending.delete(waited);
 
-// World ends -> render finished Turn 5 synchronously, resetWorld sent!
-const w200End = makeWorldState(200, 5, 1, {{finished: true}});
-render(w200End);
-assert.equal(state.turn, 5);
-assert.equal(worker.posted.at(-1).type, "resetWorld", "finished world must send resetWorld to release worker canvas memory");
-assert.ok(WORKER_GROUND_BAKE.worldGen > oldWorldGen);
-
-// Late response from the previous worldGen MUST be discarded safely!
-const staleWorldBitmap = {{width: 512, height: 512, closed: false, close() {{ this.closed = true; }}}};
+// ---- 5. The world ends: the worker lets go of its memory, and a late answer is dropped ----
+arrive(makeWorldState(200, 5, 0));
+const late = worker.posted.at(-1);
+workerGroundBakeCancelPending();
+arrive(makeWorldState(200, 6, 1, {{finished: true}}));
+assert.equal(state.turn, 6, "a finished world waits for nothing");
+assert.equal(worker.posted.at(-1).type, "resetWorld");
 glLog.length = 0;
-worker.emit({{type: "baked", worldGen: oldWorldGen, bakeSeq: oldBakeSeq, whole: false, bitmaps: [staleWorldBitmap], placements: []}});
-assert.equal(staleWorldBitmap.closed, true, "stale worldGen bitmap must be closed");
-assert.equal(glLog.length, 0, "stale worldGen must never upload to WebGL");
-assert.equal(state.turn, 5, "stale worldGen must not rewind state");
+answer(worker, late); flushRaf();
+assert.equal(glLog.length, 0);
+assert.equal(state.turn, 6);
 
-// ---- 5. Worker failure falls back cleanly to main-thread sync bake without stalling ----
-const w300t1 = makeWorldState(300, 1, 0);
-render(w300t1);
-assert.equal(state.seed, 300);
-specFetching = false; fetchedQueries.length = 0; mainPaintCalls = 0;
-const w300t2 = makeWorldState(300, 2, 1);
-render(w300t2);
+// ---- 6. A worker that fails leaves the painting to the page, from this very turn on ----
+arrive(makeWorldState(300, 1, 0));
+mainPaintCalls = 0;
+arrive(makeWorldState(300, 2, 1));
+assert.equal(state.turn, 1);
 assert.equal(workerGroundBakePending(), true);
-assert.equal(state.turn, 1, "still held while Turn 2 is in worker");
-
-// Simulate worker crash!
-worker.emitError("simulated OffscreenCanvas OOM");
-assert.equal(worker.terminated, true, "failed worker must be terminated");
-assert.equal(WORKER_GROUND_BAKE.failed, true);
-assert.equal(workerGroundBakePending(), false, "no longer stalled pending");
-assert.equal(state.turn, 2, "Turn 2 committed via synchronous main-thread fallback");
-assert.equal(paintedFrame.turn, 2, "paintedFrame advanced via fallback");
-assert.equal(mainPaintCalls, 1, "main-thread planetGpuMapPaintGround ran as fallback");
-assert.equal(fetchedQueries.length, 1, "specFetch resumed cleanly after fallback");
-
-// Subsequent Turn 3 runs directly on main thread with zero new worker spawns!
-const countBefore = spawnedWorkers.length;
-const w300t3 = makeWorldState(300, 3, 0);
-render(w300t3);
-assert.equal(spawnedWorkers.length, countBefore, "no worker respawn after failure");
+worker.emitError("out of memory");
+assert.equal(worker.terminated, true);
+assert.equal(workerGroundBakePending(), false);
+flushRaf();
+assert.equal(state.turn, 2, "the turn it had is drawn all the same");
+assert.equal(mainPaintCalls, 1);
+assert.equal(fetchedQueries.length, 1);
+arrive(makeWorldState(300, 3, 0));
+assert.equal(spawnedWorkers.length, 1, "and no other worker is started");
 assert.equal(state.turn, 3);
 assert.equal(mainPaintCalls, 2);
 
@@ -859,22 +833,25 @@ console.log("COMPLETE_FRAME_OK");
 
 
 class WorkerBakeAssetWiringTests(unittest.TestCase):
-    def test_only_a_page_asked_to_use_the_worker_fetches_the_painters(self):
-        fetched = lambda address: json.loads(run_node(
-            f"const location = {{href: {json.dumps(address)}}}, asked = [];"
+    def test_the_painters_are_fetched_once_and_by_the_page_that_has_use_for_them(self):
+        fetched = json.loads(run_node(
+            "const location = {href: 'https://www.civvis.ai/test/'}, asked = [];"
             "const document = {createElement: tag => ({tag}), head: {append(...given) { asked.push(...given); }}};"
             + between(SETUP, "const WORKER_GROUND_BAKE_SCRIPT", "function workerGroundBakeEnsure()")
-            + "console.log(JSON.stringify(asked));"))
-        for address in ("https://www.civvis.ai/", "https://www.civvis.ai/test/?worker-bake=0", "https://www.civvis.ai/debugger?seed=4"):
-            self.assertEqual(fetched(address), [], address)
-        self.assertEqual(fetched("https://www.civvis.ai/?worker-bake=1"),
-                         [{"tag": "script", "src": "https://www.civvis.ai/assets/ground_bake_shared.js"}])
+            + "const before = asked.length, first = workerGroundBakePainters(), again = workerGroundBakePainters();"
+              "globalThis.CIVVIS_GROUND_BAKE = {};"
+              "console.log(JSON.stringify([before, first, again, asked, workerGroundBakePainters()]));"))
+        self.assertEqual(fetched, [0, False, False, [{"tag": "script", "src": "https://www.civvis.ai/assets/ground_bake_shared.js"}], True])
+        hold = function_src(SETUP, "workerGroundBakeHold")
+        self.assertLess(hold.index("workerGroundBakeEnabled()"), hold.index("workerGroundBakePainters()"))
+        self.assertLess(hold.index("PLANET_GPU?.map && !PLANET_GPU.soft"), hold.index("workerGroundBakePainters()"),
+                        "a page without a graphics card has no use for them")
 
     def test_server_and_html_and_cache_bust_wire_both_new_assets(self):
         self.assertTrue(SHARED_PATH.is_file())
         self.assertTrue(WORKER_PATH.is_file())
         self.assertNotIn("ground_bake", INDEX_HTML,
-                         "neither script may be named by the page: a visit that did not ask for the worker would download it")
+                         "neither script may be named by the page: a visit without use for them would download them")
         self.assertIn('include_str!("../web/assets/ground_bake_shared.js")', SERVER_RS)
         self.assertIn('include_str!("../web/assets/ground_bake_worker.js")', SERVER_RS)
         self.assertIn('("GET", "/assets/ground_bake_shared.js")', SERVER_RS)
