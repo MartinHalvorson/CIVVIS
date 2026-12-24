@@ -123,6 +123,7 @@ import sys
 import ai_mods
 import culture_race
 import carried_over
+import cities_rules
 import elo_page
 import home_rankings as ranks
 import research_page
@@ -2107,7 +2108,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "ai_mods": None, "culture_race": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2183,6 +2184,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         out["science_rules"] = science_rules.science_rules(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
         print(f"civs_page: the rules not sorted by science ({error})", file=sys.stderr)
+    try:
+        out["cities_rules"] = cities_rules.cities_rules(source)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
+        print(f"civs_page: the rules not sorted by cities ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
     return out
@@ -2281,7 +2286,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules", "ai_mods", "culture_race") if k in data and f".{k}" not in page]
+    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:

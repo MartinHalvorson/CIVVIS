@@ -114,6 +114,9 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
+        # The top lever is cities, a lead; the chart of what adding them does.
+        self.assertIn('A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-wide">does adding cities win more?</a>', PAGE)
+        self.assertIn('id="civ-wide"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
@@ -1903,7 +1906,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
                              "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead, not proof of cause.")
+                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause: does adding cities win more?")
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"

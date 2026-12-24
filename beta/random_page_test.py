@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-wide", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -945,6 +945,56 @@ class LikeWithLike(InChrome):
         self.assertIn("0.7 points more there, and no more that is clear with every victory on.", drawn(loose)["says"])
         flat = {**rules, "sets": {name: [[30, 0.0, 0.2]] * 5 for name in ("off", "all")}}
         self.assertEqual(drawn(flat)["says"], "Not shown: no rules that add science clearly win more.")
+        self.assertFalse(drawn(None)["shown"])
+
+    def test_the_rules_that_add_cities_are_counted_by_their_wins(self):
+        def drawn(rules, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-wide-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "cities_rules": rules})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => ({
+              shown: !document.getElementById("civ-wide").hidden, says: document.getElementById("civ-wide-says").textContent, over: document.getElementById("civ-wide-over").textContent,
+              bars: [...document.querySelectorAll("#civ-wide .wide-bar")].map((bar) => [...bar.children].map((n) => [n.className, n.textContent, Math.round(n.getBoundingClientRect().width)])),
+              said: [...document.querySelectorAll("#civ-wide .wide-bar span")].map((n) => n.getAttribute("aria-label")),
+              rows: [...document.querySelectorAll("#civ-wide .sci-row")].filter((row) => row.querySelector(".scr-track")).map((row) => ({
+                name: [...row.querySelector(".scr-name").childNodes].map((n) => n.textContent), values: [...row.querySelectorAll(".car-value")].map((n) => n.textContent),
+                looks: [...row.querySelectorAll(".scr-track")].map((n) => n.className.replace("scr-track", "").trim()), tip: row.querySelector(".scr-track").getAttribute("aria-label"),
+                at: [...row.querySelectorAll(".scr-track")].map((track) => { const box = track.getBoundingClientRect(), mid = (n) => { const r = n.getBoundingClientRect(); return ((r.left + r.right) / 2 - box.left) / box.width; };
+                  return mid(track.querySelector("em")) - mid(track.querySelector("i")); }) })),
+              wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
+        rules = {"games": 591138, "days": ["2026-12-18", "2026-12-24"], "read": 10000,
+                 "counts": {"off": {"adds": [28, 26, 1], "costs": [20, 7, 5]}, "all": {"adds": [28, 16, 2], "costs": [20, 0, 6]}},
+                 "rules": [["no-city-limit", "Every site that pays is settled.", 0.7, "live", {"off": [-0.32, 0.11], "all": [-0.94, 0.15]}],
+                           ["settler-never-idles-2", "A Settler always has somewhere to go.", 0.51, "on", {"off": [3.29, 0.1], "all": [0.04, 0.15]}],
+                           ["settle-sooner", "", 0.12, "off", {"off": [0.7, 0.1], "all": [0.4, 0.15]}]]}
+        seen = drawn(rules)
+        self.assertEqual(seen["says"], "Mostly: 26 of the 28 rules that add cities win more with the Diplomatic victory off, and 7 of the 20 that cost cities. The one that adds the most does not.")
+        self.assertEqual(seen["over"], "Cities are read over 10,000 games and wins over 591,138 others, Dec 18 to Dec 24.")
+        # A piece a count, none for none, as wide as its count.
+        self.assertEqual([[piece[:2] for piece in bar] for bar in seen["bars"]], [
+            [["is-more", "26"], ["", "1"], ["is-fewer", "1"]], [["is-more", "16"], ["", "10"], ["is-fewer", "2"]],
+            [["is-more", "7"], ["", "8"], ["is-fewer", "5"]], [["", "14"], ["is-fewer", "6"]]])
+        self.assertAlmostEqual(seen["bars"][3][0][2] / seen["bars"][3][1][2], 14 / 6, delta=0.25)
+        self.assertEqual(seen["said"][0], "26 of 28 rules: that add cities win more, Diplomatic victory off.")
+        self.assertEqual([row["name"] + row["values"] for row in seen["rows"]], [
+            ["No city limit", "+0.70 cities \u00b7 on only in live games", "\u22120.3", "\u22120.9"], ["Settler never idles", "+0.51 cities", "+3.3", "0.0"], ["Settle sooner", "+0.12 cities \u00b7 off", "+0.7", "+0.4"]])
+        self.assertEqual([row["looks"] for row in seen["rows"]], [["is-worse", "is-worse"], ["is-better", ""], ["is-better", "is-better"]])
+        self.assertEqual(seen["rows"][0]["tip"], "\u22120.3 points (\u22120.4 to \u22120.2): Diplomatic victory off. Every site that pays is settled.")
+        self.assertTrue(seen["rows"][2]["tip"].endswith("Diplomatic victory off. Settle sooner."))
+        # Both columns stand on one scale.
+        scale = seen["rows"][1]["at"][0] / 3.29
+        for row, worths in zip(seen["rows"], ((-0.32, -0.94), (3.29, 0.04), (0.7, 0.4))):
+            for off, worth in zip(row["at"], worths):
+                self.assertAlmostEqual(off / scale, worth, delta=0.06)
+        self.assertLessEqual(drawn(rules, 320)["wide"], 0)
+        # Fewer of them, a top one that wins, and no rule that costs cities.
+        some = {**rules, "rules": rules["rules"][1:], "counts": {"off": {"adds": [28, 15, 1], "costs": [0, 0, 0]}, "all": {"adds": [28, 9, 2], "costs": [0, 0, 0]}}}
+        self.assertEqual(drawn(some)["says"], "Often: 15 of the 28 rules that add cities win more with the Diplomatic victory off.")
+        few = {**some, "counts": {**some["counts"], "off": {"adds": [28, 3, 9], "costs": [0, 0, 0]}}}
+        self.assertTrue(drawn(few)["says"].startswith("Not by itself: 3 of the 28 rules"))
         self.assertFalse(drawn(None)["shown"])
 
     def test_our_mod_beside_the_game_s_own_ai_says_how_its_newest_build_did(self):
