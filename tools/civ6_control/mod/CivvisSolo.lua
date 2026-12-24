@@ -58,7 +58,7 @@ X.CivvisSoloRelease = function()
 	if type(open) ~= "table" then return; end
 	X.CivvisSoloOpen = nil;
 	X.CivvisSoloMark(open.seat, false);
-	say("close", "seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
+	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
 		.. " presses=" .. tostring(open.presses or 0));
 end
 
@@ -108,6 +108,7 @@ X.CivvisSoloPress = function()
 	if type(open) ~= "table" then return; end
 	if not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(); return; end
 	open.presses = (open.presses or 0) + 1;
+	if open.presses == 4 then X.CivvisSoloMark(open.seat, true); end
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
@@ -118,7 +119,7 @@ X.CivvisSoloPress = function()
 	end);
 	PlayerManager.SetLocalPlayerAndObserver(person or 0);
 	if not ok or open.presses % 20 == 0 then
-		say("held", "seat=" .. open.seat .. " turn=" .. open.turn .. " presses=" .. open.presses
+		say("held", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " presses=" .. open.presses
 			.. (ok and "" or " error=" .. tostring(err)));
 	end
 end
