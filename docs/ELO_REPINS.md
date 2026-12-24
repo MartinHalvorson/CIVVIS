@@ -3127,15 +3127,28 @@ The engine before this change measures **16,202 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v88 (2026-12-24) — Barbarian camps are as sparse as in live games
+## v88 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v89 (2026-12-24) — Barbarian camps are as sparse as in live games
 
 A rules correction (`src/game/barbarians.rs`): a try for a new camp draws two
 plots and gives up when neither can hold one, one Scout's report raises one
 party, and a camp that lost its Scout raises another. The counts behind it are
 in `docs/FIDELITY.md`. The anchor's seats meet fewer Barbarians.
 
-The engine before this change measures **16,266 decisions /
-`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,272 decisions /
-`0xea3b_67bd_67df_174e`**. The legacy planning configuration and the five anchor
+The engine before this change measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **@DEC@ decisions /
+`@FNV@`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

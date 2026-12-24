@@ -303,8 +303,8 @@ local function improvable(player, plot)
 end
 
 -- As many Builders as there is such land for, counting the work of those it has and
--- those under way, in the cities with the most of it.
-local function sendBuilders(player, taken, atWar, lane)
+-- those under way, in the cities with the most of it, but not in the launch city.
+local function sendBuilders(player, taken, atWar, lane, site)
     local builder = GameInfo.Units.UNIT_BUILDER
     if not builder then return end
     -- The game wants to know a unit's formation as well when it is asked for one.
@@ -323,7 +323,7 @@ local function sendBuilders(player, taken, atWar, lane)
         local now = queue:GetCurrentProductionTypeHash()
         work = work + bare
         if now == builder.Hash then work = work - builder.BuildCharges end
-        if bare > 0 and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar, lane)) then
+        if bare > 0 and city:GetID() ~= site and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar, lane)) then
             rows[#rows+1] = {city = city, queue = queue, bare = bare}
         end
     end
@@ -537,6 +537,34 @@ local function laneProject(lane, job)
     if lane == "swing" and job == "CONGRESS" then return GameInfo.Projects.PROJECT_CARBON_RECAPTURE end
 end
 
+-- One city builds the Spaceport and nearly every launch, and most rivals end up in that
+-- race whatever they opened with. From Apprenticeship until Rocketry the city that is to do
+-- it gets its Industrial Zone, Workshop, Factory and power plant before work that can wait,
+-- and the others train the Builders. It is the one with the most Production, an Industrial
+-- Zone counting a quarter more, and stays the one unless another makes half as much again.
+local launchSites = {}
+local sitePlan = {"BUILDING_WORKSHOP", "BUILDING_FACTORY", "BUILDING_COAL_POWER_PLANT",
+    "BUILDING_FOSSIL_FUEL_POWER_PLANT", "BUILDING_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}
+local function launchSite(player)
+    local id, techs = player:GetID(), player:GetTechs()
+    local function knows(name)
+        local info = GameInfo.Technologies[name]
+        return info ~= nil and techs:HasTech(info.Index)
+    end
+    if not Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") or not knows("TECH_APPRENTICESHIP") or knows("TECH_ROCKETRY") then return end
+    local best, most, kept = nil, 0, 0
+    for _, city in player:GetCities():Members() do
+        local pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+        for _, district in city:GetDistricts():Members() do
+            if districtBase[district:GetType()] == "DISTRICT_INDUSTRIAL_ZONE" then pace = pace * 1.25 break end
+        end
+        if city:GetID() == launchSites[id] then kept = pace end
+        if not best or pace > most or pace == most and city:GetID() < best then best, most = city:GetID(), pace end
+    end
+    if kept == 0 or most > 1.5 * kept then launchSites[id] = best end
+    return launchSites[id]
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -550,13 +578,14 @@ local function directCities(id, lane, job, support)
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
     local settled = pastOpening(player)
+    local site = settled and not guard and launchSite(player) or nil
     if settled and not guard and job ~= "LASER" then
         local short, behind, diploOn = votesLeft(player, diplo)
         local swingRace = lane == "swing" and diploOn and (job == "STATUE" or job == "CONGRESS")
         if (behind and short <= 12) or swingRace then claimStatue(player, taken, atWar, lane) end
         if short <= 8 or swingRace then compete(player, taken, atWar, lane) end
         firstTemple(player, taken, atWar, lane)
-        sendBuilders(player, taken, atWar, lane)
+        sendBuilders(player, taken, atWar, lane, site)
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
     local science, engineer = false, false
@@ -579,10 +608,14 @@ local function directCities(id, lane, job, support)
                 if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
             end
         end
-        if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar, lane)) then
+        local here = city:GetID() == site
+        local unit = here and current and GameInfo.Units[current]
+        local others = unit and (unit.UnitType == "UNIT_BUILDER" or unit.UnitType == "UNIT_MILITARY_ENGINEER")
+        if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar, lane)) then
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
                 or nextOrder(player, city, queue, idle and lanePlan(lane, job) or schools, settled, job)
+                or here and nextOrder(player, city, queue, sitePlan, settled, job)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
             and (idle or canWait(current, atWar, lane) and (safe or not GameInfo.Units[current])) then

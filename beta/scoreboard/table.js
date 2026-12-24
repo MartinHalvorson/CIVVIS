@@ -118,7 +118,12 @@
     const handed = (r) => r.kind === "centaur"
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
-    const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + ", so at least this" : x.bound === "upper" ? "; " + none + ", so at most this" : "");
+    // A player who never lost has no upper limit the games can show, and one
+    // who never won no lower one. The figure is the middle of what is likely,
+    // with its ±, and not itself a limit: until 2026-12-24 it was said to be
+    // ("so at least this" of ≥2135 ±399, four wins of four).
+    const HIGHER = ", so it could be far higher", LOWER = ", so it could be far lower";
+    const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + HIGHER : x.bound === "upper" ? "; " + none + LOWER : "");
     // In self-play every winner's figure is a floor in a fit where Prince,
     // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
     // is for setting it beside another such figure, so no interval is said.
@@ -213,9 +218,9 @@
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
         ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
-        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 Prince won no table there" : "unbeaten there") + ", so at least this",
+        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 Prince won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && x.bound === "lower")],
-        ["≤", "no win there yet, so at most this", shown.some((x) => x && x.bound === "upper")],
+        ["≤", "no win there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
         ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
         ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],
