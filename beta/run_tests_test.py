@@ -407,6 +407,73 @@ class WhichScripts(Fixture):
         self.assertEqual(said.split(), ["a_test.py", "test_b.py"])
 
 
+class WhatAChangeCanReach(Fixture):
+    """A pull request runs the scripts it can change the verdict of."""
+
+    READS = {"charts_test.py": ["data/civs.json", "docs/screens/"], "plain_test.py": []}
+
+    def ran(self, *changed: str | None, args=(), reads=READS) -> list[str]:
+        """The scripts that ran when a pull request changes `changed`; with
+        `None`, when nobody says what changed."""
+        beta = self.root / "beta"
+        beta.mkdir(exist_ok=True)
+        for name in ("charts_test.py", "plain_test.py", "new_test.py"):
+            (beta / name).write_text(f"open('{name}.ran', 'w').close()\n", encoding="utf-8")
+            (beta / f"{name}.ran").unlink(missing_ok=True)
+        (beta / runner.READS).unlink(missing_ok=True)
+        if reads is not None:
+            (beta / runner.READS).write_text(json.dumps(reads), encoding="utf-8")
+        listed = self.root / "changed"
+        listed.write_text("".join(f"{path}\n" for path in changed if path), encoding="utf-8")
+        environment = {} if None in changed else {"CIVVIS_CHANGED_PATHS": str(listed)}
+        kept = {key: value for key, value in os.environ.items() if key != "CIVVIS_CHANGED_PATHS"}
+        with mock.patch.dict(os.environ, {**kept, **environment}, clear=True):
+            code, self.said = self.run_main(beta, *args)
+        self.assertEqual(code, 0, self.said)
+        return sorted(path.name[:-len("_test.py.ran")] for path in beta.glob("*.ran"))
+
+    def test_a_change_to_the_engine_leaves_out_what_does_not_open_it(self):
+        self.assertEqual(self.ran("src/game.rs", "docs/FIDELITY.md"), ["new"])
+        self.assertIn("2 of 3 scripts stand down", self.said)
+
+    def test_a_script_runs_when_a_file_it_opens_changes(self):
+        self.assertEqual(self.ran("src/game.rs", "data/civs.json"), ["charts", "new"])
+        self.assertEqual(self.ran("docs/screens/a-new-one.json"), ["charts", "new"])
+        self.assertEqual(self.ran("data/civs.json.bak"), ["new"])
+
+    def test_every_script_runs_when_the_site_or_a_workflow_changes(self):
+        for path in ("beta/general.html", "web/app.js", ".github/workflows/tests.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.ran("src/game.rs", path), ["charts", "new", "plain"])
+
+    def test_every_script_runs_when_nobody_says_what_changed(self):
+        self.assertEqual(self.ran(None), ["charts", "new", "plain"])
+        self.assertEqual(self.ran(), ["charts", "new", "plain"])  # a list with nothing in it
+        self.assertEqual(self.ran("src/game.rs", reads=None), ["charts", "new", "plain"])
+
+    def test_a_change_that_reaches_no_script_passes(self):
+        reads = dict.fromkeys(("charts_test.py", "new_test.py", "plain_test.py"), [])
+        self.assertEqual(self.ran("src/game.rs", reads=reads), [])
+
+    def test_a_script_asked_for_by_name_runs(self):
+        self.assertEqual(self.ran("src/game.rs", args=("plain_test",)), ["plain"])
+
+    def test_a_push_to_main_is_told_nothing_that_would_leave_one_out(self):
+        """`main` has a list of its own under another name, and running every
+        script there is what makes leaving some out of a pull request safe."""
+        with mock.patch.dict(os.environ, {"CIVVIS_PUSHED_PATHS": __file__}):
+            self.assertEqual(self.ran(None), ["charts", "new", "plain"])
+
+    def test_what_is_recorded_is_of_scripts_there_are(self):
+        reads = json.loads((runner.BETA / runner.READS).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(set(reads) - set(runner.test_scripts())), [])
+        self.assertEqual(sorted(reads), list(reads))
+        for name, places in reads.items():
+            with self.subTest(script=name):
+                self.assertEqual(places, sorted(set(places)))
+                self.assertFalse([place for place in places if place.startswith(("/", ".")) or place.startswith(runner.THE_SITE)])
+
+
 class HowManyAtATime(unittest.TestCase):
     def test_no_more_than_the_number_that_was_measured(self):
         self.assertEqual(runner.scripts_at_a_time(4), runner.JOBS_AT_MOST)

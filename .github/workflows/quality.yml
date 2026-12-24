@@ -68,8 +68,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # Clippy reads the crate and generates no code, so the cores matter here
+      # more than anywhere: 77 s against 108 on one runner, with incremental
+      # compilation off as well (nobody uses the folder again), and the same
+      # 267 messages word for word (#9496).
+      - uses: ./.github/actions/rustc-on-every-core
+        with:
+          variable: RUSTC_WRAPPER
       - name: Check changed Rust files
         env:
+          CARGO_INCREMENTAL: 0
           QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
           QUALITY_HEAD: ${{ github.sha }}
         run: python3 tools/rust_quality.py

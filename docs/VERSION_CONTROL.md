@@ -363,7 +363,9 @@ hold:
   required check has failed on that head or is missing from it;
 - that run tested a `main` at most 50 commits behind the current one. The
   run says which: its `scope` job pins a notice titled `tested-main` to
-  itself, naming the commit the run's checkouts are merged with;
+  itself, naming the commit the run's checkouts are merged with. While that
+  job still waits for a runner, `main` as it stood two minutes before the run
+  began is taken in its place;
 - none of those commits touches a file the task changes.
 
 `ship` then marks the pull request ready as it stands, and waits for the two
@@ -737,9 +739,10 @@ locally, in one process (a process to each took half as long
 again); one `main` commit in sixteen also runs them a process each, which is
 where each test's time is printed.
 
-On a pull request the compile jobs of `tests.yml` also have the compiler read
-the crate on every core and not on one (`tools/rustc_threads.sh`, which has the
-figures): 45 s off each half of the unit tests and 27 off `rust-warnings`. The
+On a pull request the compile jobs also have the compiler read the crate on
+every core and not on one (`tools/rustc_threads.sh`, which has the figures):
+45 s off each half of the unit tests, 27 off `rust-warnings` and 30 off
+`rust-quality`. `paired-cost` does not (10 s in 141, and it measures speed). The
 option is unstable, so it is tried on an empty crate first, and a compiler that
 refuses it builds the old way and says so in a notice. Unstable language
 features stay refused.
@@ -934,7 +937,15 @@ static test holds the page to the inputs it names, as
 `beta/changed_paths_test.py` does for that one: a skip is sound only while
 nothing outside the list can change the answer.
 
-The job runs every test script in `beta/` with `python3 beta/run_tests.py`:
+On a pull request that changes nothing in `beta/`, `web/` or `.github/`, a
+script also stands down when the change touches no file it opens.
+`beta/test_reads.json` says what each opens outside the site, recorded on a
+runner under `strace` with its browser included (#9493 has the workflow); a
+script that is not in it always runs, and the ones that count the engine's
+source run for every change to Rust. When `main` fails a script that stood
+down on the pull request, add the path it now opens to that file.
+
+The job runs the test scripts in `beta/` with `python3 beta/run_tests.py`:
 each as `python3 <script>` in a process of its own, four at a time, and a red
 run names every script that failed. It was a loop that ran them one after
 another and stopped at the first failure; side by side the suite takes about

@@ -280,17 +280,17 @@ def _screen_evidence(path: Path) -> list[tuple[bool, str]]:
     return found
 
 
-def _likeliest_first(files: list[Path], wanted: set[str]) -> list[Path]:
+def _likeliest_first(files: list[Path], wanted: set[str]) -> tuple[list[Path], list[Path]]:
     """The newest batch, then the probes of the genes asked for (a new gene
-    brings one of its own name), then every other screen that is not a batch,
-    then the older batches from the newest back."""
+    brings one of its own name), then every other screen that is not a batch;
+    and apart from those the older batches, from the newest back."""
     def begun(path: Path) -> str:
         found = evidence_floor.BATCH_START.search(path.name)
         return found.group(1) if found else ""
 
     batches = sorted((path for path in files if begun(path)), key=begun, reverse=True)
     others = sorted((path for path in files if not begun(path)), key=lambda path: path.stem not in wanted)
-    return batches[:1] + others + batches[1:]
+    return batches[:1] + others, batches[1:]
 
 
 def _bring_the_rest() -> bool:
@@ -304,7 +304,8 @@ def _bring_the_rest() -> bool:
     return bool(missing)
 
 
-def firing_evidence(wanted: set[str] | None = None) -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
+def firing_evidence(wanted: set[str] | None = None,
+                    waived: frozenset[str] = frozenset()) -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
     """(tag -> screens whose row for it is non-zero, [(screen, tag) zero-width]).
 
     A row missing every statistic is not evidence either way and is ignored;
@@ -318,14 +319,24 @@ def firing_evidence(wanted: set[str] | None = None) -> tuple[dict[str, list[str]
     tag of `wanted` is proven. A tag nothing proves is only known after the
     last screen, those a sparse checkout left out included, so the verdict is
     the one a full reading gives.
+
+    ★ A TAG OF `waived` IS ONE NOTHING PROVES, which is what its waiver says.
+    Counted among `wanted`, the first two of them (#8688, #8908) sent every
+    pull request back through all of it, 70 seconds a time. What can end a
+    waiver is a screen that is new, so those are looked through, and only the
+    ones that name the tag are read: the newest batch and every screen that is
+    not a batch. An older batch was the newest once, and to publish one the
+    scheduler runs `--prune-proven`, which reads them all.
     """
     fired: dict[str, list[str]] = {}
     flat: list[tuple[str, str]] = []
+    done: set[Path] = set()
 
-    def read(files: list[Path]) -> bool:
+    def read(files: list[Path], wanted: set[str] | frozenset[str] | None = wanted) -> bool:
         for path in files:
             if wanted is not None and wanted <= fired.keys():
                 return True
+            done.add(path)
             name = str(path.relative_to(SCREENS))
             for moved, tag in _screen_evidence(path):
                 if moved:
@@ -335,8 +346,15 @@ def firing_evidence(wanted: set[str] | None = None) -> tuple[dict[str, list[str]
         return wanted is not None and wanted <= fired.keys()
 
     files = _screen_files()
-    if not read(files if wanted is None else _likeliest_first(files, wanted)) and _bring_the_rest():
+    if wanted is None:
+        likeliest, older = files, []
+    else:
+        likeliest, older = _likeliest_first(files, wanted)
+    if not read(likeliest + older) and _bring_the_rest():
         read(sorted(set(_screen_files()) - set(files), reverse=True))
+    names = [tag.encode() for tag in waived]
+    read([path for path in likeliest if names and path not in done
+          and any(name in path.read_bytes() for name in names)], waived)
     return fired, flat
 
 
@@ -348,13 +366,15 @@ def waivers() -> dict[str, str]:
 
 def survey(whole: bool = True) -> dict[str, Any]:
     """What the committed screens say of every gene. Without `whole` the same
-    genes are unproven and the same waivers stale, read no further than that
-    takes; `whole` is for the lists: every screen that proves a gene, every
-    zero-width row. (A waiver for a tag that is not a gene is stale whatever
-    the screens say, so no screen is read for it.)"""
+    genes are unproven and the same waivers stale (`firing_evidence` says of
+    which screens), read no further than that takes; `whole` is for the lists:
+    every screen that proves a gene, every zero-width row. (A waiver for a tag
+    that is not a gene is stale whatever the screens say, so no screen is read
+    for it.)"""
     genes = gene_tables()
     waived = waivers()
-    fired, flat = firing_evidence(None if whole else set(genes))
+    fired, flat = (firing_evidence() if whole else
+                   firing_evidence(genes.keys() - waived.keys(), frozenset(genes.keys() & waived.keys())))
 
     unproven = sorted(tag for tag in genes if tag not in fired and tag not in waived)
     # A waiver outlives its reason two ways, and both are failures: the gene has

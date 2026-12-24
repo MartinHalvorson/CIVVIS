@@ -1226,10 +1226,11 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         is there for do not, and nothing else depends on the answer."""
         steps = re.split(r"\n      - ", workflow_jobs()["published-build"])
         asked = [step.split("\n", 1)[0] for step in steps
-                 if "\n        if: steps.scope.outputs.rust_gate == 'true'\n" in step]
+                 if "\n        if: steps.scope.outputs.rust_gate == 'true'\n" in step + "\n"]
         self.assertEqual(asked, ["uses: dtolnay/rust-toolchain@stable", "uses: actions/cache@v4",
+                                 "uses: ./.github/actions/rustc-on-every-core",
                                  "name: The library still compiles for the browser"])
-        self.assertEqual(sum("rust_gate" in step for step in steps), 4)
+        self.assertEqual(sum("rust_gate" in step for step in steps), 5)
 
     def test_one_job_and_only_one_runs_the_sites_tests(self):
         """The two conditions are each other's opposite, the step has one name

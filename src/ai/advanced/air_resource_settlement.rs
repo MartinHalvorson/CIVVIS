@@ -53,7 +53,7 @@ impl AdvancedAi {
                     || !g.rules.is_passable(tile)
                     || g.tile_is_natural_wonder(tile)
                     || g.blocked_city_sites.contains(site)
-                    || g.cities.values().any(|city| g.wdist(city.pos, *site) < 4)
+                    || g.within_city_range(*site)
                 {
                     return false;
                 }

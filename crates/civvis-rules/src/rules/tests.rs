@@ -575,9 +575,23 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
+    // more below Warlord and 3 less from Emperor up.
+    // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
+    // Service opens every kind (`DiplomaticActions`).
+    // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
+    // Navigation School pays no Harbor adjacency.
+    // 2026-12-24: the notes of Persia, Scotland and Australia say what their
+    // leaders gain in the first ten turns of a war.
+    // 2026-12-24: a flood's fertility is rated for each of the three
+    // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
+    // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
+    // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
+    // cities start with a gift say what the engine now does.
+    // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:46c75983b51852a2"
+        "fnv1a64:7879ede943a2364a"
     );
 }
 

@@ -66,7 +66,7 @@ impl AdvancedAi {
                         .is_some_and(|until| *until > g.turn)
                     && !self.settler_targets.iter().any(|(other, target)| {
                         Some(*other) != uid
-                            && g.wdist(*target, *site) < 4
+                            && g.founding_conflict(*target, *site)
                             && g.units
                                 .get(other)
                                 .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")

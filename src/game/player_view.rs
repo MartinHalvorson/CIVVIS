@@ -338,7 +338,6 @@ impl TerrainFlagsTable {
                         | "naval_movement"
                         | "ocean_navigation"
                         | "diplomatic_visibility"
-                        | "research_agreements"
                         | "urban_defenses"
                         | "spy_capacity"
                         | "unit_co2_reduction_pct"
@@ -2219,14 +2218,14 @@ impl Game {
                     let (score, tech_era, foreign_t, domestic_t) = if let Some(hit) = cached_stats {
                         if public_rate_audit_enabled() {
                             assert_eq!(hit.0, self.score(other));
-                            assert_eq!(hit.1, self.player_tech_era(other));
+                            assert_eq!(hit.1, self.colonial_war_era(other));
                             assert_eq!(hit.2, self.foreign_tourists(other).max(0) as usize);
                             assert_eq!(hit.3, self.domestic_tourists(other).max(0) as usize);
                         }
                         hit
                     } else {
                         let score = self.score(other);
-                        let tech_era = self.player_tech_era(other);
+                        let tech_era = self.colonial_war_era(other);
                         let foreign_t = self.foreign_tourists(other).max(0) as usize;
                         let domestic_t = self.domestic_tourists(other).max(0) as usize;
                         let maj_rel = self.majority_religion_of(other).map(str::to_string);
@@ -2275,7 +2274,7 @@ impl Game {
                     (
                         self.military_power(other),
                         self.score(other),
-                        self.player_tech_era(other),
+                        self.colonial_war_era(other),
                         self.foreign_tourists(other).max(0) as usize,
                         self.domestic_tourists(other).max(0) as usize,
                     )
@@ -3323,6 +3322,9 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.bool(until >= self.turn as i64);
             }
+            if player.counters.has_leader_war() {
+                h.bool(self.leader_war_turns(other).is_some());
+            }
         }
         if !player.governor_roster.is_empty() {
             for (&gname, state) in &player.governor_roster {
@@ -3482,6 +3484,10 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.u64(0x1001);
                 h.bool(until >= self.turn as i64);
+            }
+            if player.counters.has_leader_war() {
+                h.u64(0x100a);
+                h.bool(self.leader_war_turns(player.id).is_some());
             }
             for (tag, key) in [
                 (0x1002u64, "great_person:library_science"),
