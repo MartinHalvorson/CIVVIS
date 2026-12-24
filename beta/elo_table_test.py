@@ -554,7 +554,11 @@ class Drawn(unittest.TestCase):
             ["is-mod", "4", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, "1080 ±240", dash, dash],
             ["is-level", "5", "Firaxis AI Lv 4 Prince", none, "1000 base", "1000 base", dash, "1000 base"],
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, "1290 ±175"],
-            ["is-agent", "", "JackOfAllTrades Balanced", none, dash, dash, dash, dash]])
+            ["is-agent", "", "JackOfAllTrades Balanced", none, dash, dash, dash, dash],
+            # Operator 2026-12-24: "yes non cheating RHAI should be on the
+            # table": both versions without their bonuses, unrated yet.
+            ["is-mod", "", "RHAI v3.2.8 Fair Lv 4 Prince", none, dash, dash, dash, dash],
+            ["is-mod", "", "RHAI v5.222 Fair Lv 4 Prince", none, dash, dash, dash, dash]])
         # A margin over 200 is white: the uncertain figures are the ones
         # marked (operator 2026-12-10: "we should highlight elo margins of
         # error over 200 games in white too"; 2026-12-13: "right now we
@@ -562,7 +566,7 @@ class Drawn(unittest.TestCase):
         # highlight the over"). Dev's ±280 and the mod's ±240 are;
         # MoonshotMaven's ±160 on 260 games, white until then, and the rest
         # at 200 or under stay grey.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], []])
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], [], []])
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
@@ -572,7 +576,7 @@ class Drawn(unittest.TestCase):
         # (operator 2026-12-13: "add a somewhat faint (none) to the scale of
         # cheating col for strategies that don't cheat"), and says so in a
         # number to a reader who is read the page.
-        self.assertEqual(read["stars"], ["0"] * 7)
+        self.assertEqual(read["stars"], ["0"] * 9)
         # Gold, silver and bronze medals mark ranks 1, 2, 3 on the scoreboard,
         # and CIVVIS AI rows carry a light blue tint and luminous light blue name.
         medals = self.dev.evaluate("""[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
@@ -766,12 +770,14 @@ class Drawn(unittest.TestCase):
             ["is-agent", "", "MoonshotMaven Science", none, dash, dash, dash, dash],
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, dash],
             ["is-person", "", "Dev", none, dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash],
+            ["is-mod", "", "RHAI v3.2.8 Fair Lv 4 Prince", none, dash, dash, dash, dash],
+            ["is-mod", "", "RHAI v5.222 Fair Lv 4 Prince", none, dash, dash, dash, dash]])
         # The same rows as Firaxis play, in its own order.
         self.assertEqual(sorted(row[2] for row in read["rows"]), sorted(row[2] for row in firaxis["rows"]))
         # Every self-play margin is ±30 or under, on 400 tables: none is
         # over 200, so none is white.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 7)
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 9)
         self.assertEqual(read["titles"][0][3], "HolyRoller · 6P Continents, every victory on, CIVVIS self-play: 1920 ±30 "
                                                "(95% interval 1890–1950); won 250 of 400 self-play tables")
         self.assertEqual(read["titles"][0][5], "HolyRoller · 6P Continents, Diplomatic and Religious victories off, CIVVIS self-play: 1837 "
@@ -846,7 +852,7 @@ class Drawn(unittest.TestCase):
             rows: block.querySelectorAll('tbody tr').length}; })()"""
         self.scored(width=390)
         phone = self.dev.evaluate(shown)
-        self.assertEqual((phone["figures"], phone["names"], phone["rows"]), (True, True, 7), phone)
+        self.assertEqual((phone["figures"], phone["names"], phone["rows"]), (True, True, 9), phone)
         # The three kinds on Continents have that name once, over them.
         self.assertEqual((phone["kinds"], phone["heads"]), ("6P Continents", ["All victories", "No Diplo", "No Diplo or Religion", "2P Pangaea Duel"]))
         # A player's stars follow its note, in place of a column of them.
@@ -878,7 +884,7 @@ class Drawn(unittest.TestCase):
             if lit[1]:
                 break
             time.sleep(0.1)
-        self.assertEqual(lit, [False, True] + [False] * 5)
+        self.assertEqual(lit, [False, True] + [False] * 7)
         self.assertEqual(self.dev.console, [])
 
     def test_every_page_draws_the_same_table(self):
@@ -905,7 +911,7 @@ class Drawn(unittest.TestCase):
             for page, drawn in read.items():
                 self.assertEqual({key: drawn[at][key] for key in same}, {key: home[at][key] for key in same}, (page, when))
                 self.assertFalse(drawn[at]["hidden"], (page, when))
-        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 7))
+        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 9))
         self.assertEqual((home[1]["sorted"], home[1]["title"], home[1]["play"], len(home[1]["rows"])),
                          (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 7 + 4 + 1 + 5 + 5 + 4 + 1))
         self.assertEqual({page: drawn[0]["named"] for page, drawn in read.items()},

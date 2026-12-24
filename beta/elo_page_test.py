@@ -864,7 +864,14 @@ class Scoreboard(unittest.TestCase):
                          [(4, 0, "Lv 4 Prince"), (5, 1, "Lv 5 King"), (6, 2, "Lv 6 Emperor"), (7, 3, "Lv 7 Immortal"), (8, 4, "Lv 8 Deity")])
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
                          [(mod, level, elo_page.mod_cheat(mod, level))
-                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)]
+                         + [("rhai-fair", 4, 0), ("rhai-5-fair", 4, 0), ("ai-plus", 8, 4)])
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table":
+        # both versions, unrated yet, among the rows with no cheating.
+        self.assertEqual([(r["name"], r["note"], r["elo"]) for r in board["rows"] if r.get("id") in elo_page.MODS_AT_PRINCE],
+                         [("RHAI v3.2.8 Fair", "Lv 4 Prince", dict.fromkeys(elo_page.SCOREBOARD)),
+                          ("RHAI v5.222 Fair", "Lv 4 Prince", dict.fromkeys(elo_page.SCOREBOARD))])
+        self.assertEqual([elo_page.mod_cheat(mod, level) for mod in elo_page.MODS_AT_PRINCE for level in (4, 8)], [0, 4, 0, 4])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai"],
                          [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai-5"],
