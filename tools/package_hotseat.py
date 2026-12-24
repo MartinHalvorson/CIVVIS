@@ -215,7 +215,8 @@ def git_revision() -> str:
         head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True,
                               text=True, timeout=30).stdout.strip()
         dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "--",
-                                "tools", "src", "deploy", "data", "docs/CIV6_HOTSEAT_RELEASE.md"],
+                                "tools", "src", "crates", "deploy", "data",
+                                "docs/CIV6_HOTSEAT_RELEASE.md"],
                                capture_output=True, text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"

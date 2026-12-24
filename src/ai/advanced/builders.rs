@@ -244,7 +244,8 @@ impl AdvancedAi {
         // Canada's 2 more on Tundra and Snow, as the tile will pay it.
         if let Some(owner) = owner {
             yields.add(g.last_best_west_yields(owner, tile.terrain, Name::new(improvement)));
-            // Nubia's Mines, the Khmer's and the Maya's Farms.
+            // Nubia's Mines, the Khmer's and the Maya's Farms, and what a Maori
+            // wood stops paying once it is improved.
             yields.add(g.leader_land_job_yields(owner, pos, Name::new(improvement)));
         }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per

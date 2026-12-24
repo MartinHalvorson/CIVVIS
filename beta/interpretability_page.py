@@ -809,8 +809,13 @@ def interpretability(source: pathlib.Path) -> dict | None:
             # were told to depend on them on 2026-12-23, four of them at odds
             # chance would beat among so many.
             bar = clear_of_chance(len(out["genes"]["rows"]) * math.comb(len(split["masks"]), 2))
-            out["genes"]["rows"], priced = depending(out["genes"]["rows"], split.pop("rules"), bar)
-            out["genes"]["apart"] = {**split, "priced": priced, "bar": bar}
+            rules = split.pop("rules")
+            out["genes"]["rows"], priced = depending(out["genes"]["rows"], rules, bar)
+            # The worths of the rest, a place a row (`None` where the row holds
+            # its own or was not priced), so the page can rank every rule by
+            # the games of one set of victories alone.
+            each = [None if len(row) > 7 else rules.get(row[0]) for row in out["genes"]["rows"]]
+            out["genes"]["apart"] = {**split, "priced": priced, "bar": bar, "each": each}
     return out if any(out.values()) else None
 
 
