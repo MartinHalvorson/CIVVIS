@@ -8066,6 +8066,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 function specFetch() {
   if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
+  if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   const generation = specFetchGeneration;
   const controller = new AbortController();
   specFetchAbort = controller;
@@ -8139,6 +8140,7 @@ function completeTurn() {
   if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
   turnStoodAside = false;
   if (panelsOwed) { completeTurn(); return; }
+  if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
@@ -8154,6 +8156,7 @@ function completeTurn() {
     try { render(st); } finally { mapFirst = false; }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
+    if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
     if (turnCost > 3 * drawCost) lastIdleDraw = now;
@@ -8234,6 +8237,7 @@ function adoptSupervisedSuccessor(instance, seed) {
   // pre-first-frame condition and every reader already handles it.
   state = null;
   resetAnim();
+  if (typeof workerGroundBakeReset === "function") workerGroundBakeReset();
   specFetch();
 }
 // Keep following the live server when the watch loop above cannot run.
@@ -8982,6 +8986,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
+  if (typeof workerGroundBakeHold === "function" &&
+      workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)) return;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
@@ -9396,6 +9402,7 @@ function finishTurnPicture(st, newWorld) {
     paintedFrame = {seed:st.seed, turn:st.turn,
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
+  if (gameFinished(st) && typeof workerGroundBakeReset === "function") workerGroundBakeReset();
   finishWorldTransition(st);
 }
 function paintTurnMapFirst(st) {
@@ -35164,6 +35171,11 @@ function mapSearchCivilizationOptions(select, entries) {
 function syncMapSearchCivilizations(st = state) {
   const select = document.getElementById("map-search-civ");
   if (!select) return false;
+  // Shut away and picking nothing, it is filled when its filters are opened.
+  // A seat's list is of who it has in sight, which changes nearly every turn,
+  // and for a menu written anew Chrome reads every control on the page, in
+  // case one is to be filled in (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+  if (!mapSearchCivId && select.closest("details")?.open === false) return false;
   const wanted = mapSearchCivId || select.value;
   const civilizations = mapSearchKnownCivilizations(st);
   const entries = [["", "All civilizations"],
@@ -35593,6 +35605,7 @@ mapSearchCiv.addEventListener("change", () => {
   syncMapSearchStatus();
   if (state) draw();
 });
+mapSearchCiv.closest("details").addEventListener("toggle", () => syncMapSearchCivilizations());
 mapSearchCiv.addEventListener("blur", () => {
   // Apply a roster change held back while the native picker was expanded.
   if (!syncMapSearchCivilizations()) return;

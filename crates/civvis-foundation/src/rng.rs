@@ -21,6 +21,7 @@ impl Rng {
         }
     }
 
+    #[inline]
     pub fn next_u64(&mut self) -> u64 {
         let result = self.s[0]
             .wrapping_add(self.s[3])
@@ -36,24 +37,29 @@ impl Rng {
         result
     }
 
+    #[inline]
     pub fn f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
     }
 
+    #[inline]
     pub fn uniform(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.f64()
     }
 
     /// Uniform in [0, n). n must be > 0.
+    #[inline]
     pub fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
     }
 
     /// Uniform integer in [a, b] inclusive.
+    #[inline]
     pub fn randint(&mut self, a: i32, b: i32) -> i32 {
         a + self.below((b - a + 1) as usize) as i32
     }
 
+    #[inline]
     pub fn chance(&mut self, p: f64) -> bool {
         self.f64() < p
     }
@@ -80,8 +86,8 @@ impl Rng {
 /// so the seed has to be re-picked — and searching for one costs a full rebuild
 /// per attempt unless it can be varied from outside. `CIVVIS_FIXTURE_SEED_<KEY>`
 /// varies it. Nothing but the search uses the override; the committed default
-/// is what runs.
-#[cfg(test)]
+/// is what runs. Kept unconditional (not `#[cfg(test)]`) so downstream
+/// workspace crates can call it from their test targets.
 pub fn fixture_seed(key: &str, default: u64) -> u64 {
     std::env::var(format!("CIVVIS_FIXTURE_SEED_{key}"))
         .ok()

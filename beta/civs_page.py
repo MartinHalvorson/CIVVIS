@@ -2170,7 +2170,9 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, OverflowError) as error:
         print(f"civs_page: self-play not set against Civilization VI ({error})", file=sys.stderr)
     try:
-        out["ai_mods"] = ai_mods.compare(mod_games(source, rows), elo_page.MODS) if rows else None
+        out["ai_mods"] = ai_mods.compare(mod_games(source, rows), {**elo_page.MODS, ai_mods.OWN: ai_mods.OWN_NAME}) if rows else None
+        if out["ai_mods"]:
+            out["ai_mods"]["own"] = ai_mods.SIDE_BY_SIDE
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: the AI mods not set against Civilization VI's own AI ({error})", file=sys.stderr)
     try:
@@ -2187,8 +2189,8 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
 
 
 def mod_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
-    """Every finished game with Firaxis's own AI or one of the rated AI mods
-    (`elo_page.MODS`) in the rival seats, as `ai_mods.compare` takes them. A
+    """Every finished game with Firaxis's own AI, one of the rated AI mods
+    (`elo_page.MODS`) or our own in the rival seats, as `ai_mods.compare` takes them. A
     game with several mods in, or one the ratings leave out, is not told."""
     games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
     ended: dict[str, list[str]] = {}
@@ -2202,8 +2204,8 @@ def mod_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
     out = []
     for key, tags, won, day, level in games:
         runs = [said[tag] for tag in tags if tag in said]
-        mods = {mod for run in runs for mod in run[0] or []}
-        if not runs or len(mods) > 1 or not mods <= set(elo_page.MODS):
+        mods = {ai_mods.OWN if mod in ai_mods.OWN_BUILDS else mod for run in runs for mod in run[0] or []}
+        if not runs or len(mods) > 1 or not mods <= {*elo_page.MODS, ai_mods.OWN}:
             continue
         at = figures.get(key) or {}
         known = lambda field: at[field] if at.get(field, -1) >= 0 else None  # noqa: E731

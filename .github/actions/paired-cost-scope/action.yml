@@ -87,9 +87,9 @@ runs:
         # records alone: 14 minutes of runners a push, to race a binary
         # against itself.
         site='^data/((interpretability|performance|research)/.*|chronology|tournaments)\.json$'
-        if printf '%s\n' "$changed" | grep -vE "$site" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|tools/ci_merged_base\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
+        if printf '%s\n' "$changed" | grep -vE "$site" | grep -qE '^(src/|crates/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|tools/ci_merged_base\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
           echo "measure=true" >> "$GITHUB_OUTPUT"
         else
           echo "measure=false" >> "$GITHUB_OUTPUT"
-          echo "No src/, engine data, Cargo or harness change: simulator cost cannot have moved."
+          echo "No src/, crates/, engine data, Cargo or harness change: simulator cost cannot have moved."
         fi

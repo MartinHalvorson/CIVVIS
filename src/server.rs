@@ -535,6 +535,7 @@ static EMBEDDED_INDEX: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
     page.push_str(EMBEDDED_APP_MOMENTS_JS);
     page.push_str(EMBEDDED_APP_FRONTDOOR_JS);
     page.push_str(EMBEDDED_APP_DEBUGGER_JS);
+    page.push_str(EMBEDDED_GROUND_BAKE_SHARED_JS);
     page
 });
 const EMBEDDED_APP_ARENA_JS: &str = include_str!("../web/assets/app_arena.js");
@@ -548,6 +549,8 @@ const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
 const EMBEDDED_APP_DEBUGGER_JS: &str = include_str!("../web/assets/app_debugger.js");
+const EMBEDDED_GROUND_BAKE_SHARED_JS: &str = include_str!("../web/assets/ground_bake_shared.js");
+const EMBEDDED_GROUND_BAKE_WORKER_JS: &str = include_str!("../web/assets/ground_bake_worker.js");
 const EMBEDDED_FEATURE_ATLAS: &[u8] = include_bytes!("../web/assets/feature-atlas.png");
 const EMBEDDED_ENVIRONMENT_FEATURE_ATLAS: &[u8] =
     include_bytes!("../web/assets/environment-feature-atlas.png");
@@ -3640,6 +3643,7 @@ impl Session {
 }
 
 const APP_PALETTE_JS_TAG: &str = r#"<script src="/assets/app_palette.js"></script>"#;
+const GROUND_BAKE_SHARED_JS_TAG: &str = r#"<script src="/assets/ground_bake_shared.js"></script>"#;
 const APP_ARENA_JS_TAG: &str = r#"<script src="/assets/app_arena.js"></script>"#;
 const APP_LAUNCHES_JS_TAG: &str = r#"<script src="/assets/app_launches.js"></script>"#;
 const APP_CLOCK_JS_TAG: &str = r#"<script src="/assets/app_clock.js"></script>"#;
@@ -3662,6 +3666,8 @@ const APP_DEBUGGER_JS_TAG: &str = r#"data-lazy-script="/assets/app_debugger.js""
 fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
     let palette_tag =
         format!(r#"<script src="/assets/app_palette.js?instance={instance}"></script>"#);
+    let ground_bake_shared_tag =
+        format!(r#"<script src="/assets/ground_bake_shared.js?instance={instance}"></script>"#);
     let arena_tag = format!(r#"<script src="/assets/app_arena.js?instance={instance}"></script>"#);
     let launches_tag =
         format!(r#"<script src="/assets/app_launches.js?instance={instance}"></script>"#);
@@ -3681,6 +3687,7 @@ fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
         format!(r#"<script src="/assets/app_moments.js?instance={instance}"></script>"#);
     let debugger_tag = format!(r#"data-lazy-script="/assets/app_debugger.js?instance={instance}""#);
     page.replacen(APP_PALETTE_JS_TAG, &palette_tag, 1)
+        .replacen(GROUND_BAKE_SHARED_JS_TAG, &ground_bake_shared_tag, 1)
         .replacen(APP_ARENA_JS_TAG, &arena_tag, 1)
         .replacen(APP_LAUNCHES_JS_TAG, &launches_tag, 1)
         .replacen(APP_CLOCK_JS_TAG, &clock_tag, 1)
@@ -3780,6 +3787,16 @@ fn app_setup_js() -> Vec<u8> {
         }
     }
     EMBEDDED_APP_SETUP_JS.as_bytes().to_vec()
+}
+
+fn ground_bake_shared_js() -> Vec<u8> {
+    std::fs::read("web/assets/ground_bake_shared.js")
+        .unwrap_or_else(|_| EMBEDDED_GROUND_BAKE_SHARED_JS.as_bytes().to_vec())
+}
+
+fn ground_bake_worker_js() -> Vec<u8> {
+    std::fs::read("web/assets/ground_bake_worker.js")
+        .unwrap_or_else(|_| EMBEDDED_GROUND_BAKE_WORKER_JS.as_bytes().to_vec())
 }
 
 fn feature_atlas() -> Vec<u8> {
@@ -5390,6 +5407,22 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                 "200 OK",
                 "text/javascript; charset=utf-8",
                 &app_frontdoor_js(),
+            );
+        }
+        ("GET", "/assets/ground_bake_shared.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &ground_bake_shared_js(),
+            );
+        }
+        ("GET", "/assets/ground_bake_worker.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &ground_bake_worker_js(),
             );
         }
         ("GET", "/assets/feature-atlas.png") => {

@@ -126,17 +126,19 @@ flat; no single piece is over 7%. The largest parts:
 Trimming pieces cannot take an 80 ms paint under a 16.7 ms frame. Doing that
 means taking the painting off the main thread.
 
-**Plan (not started).** Each stage goes behind a URL flag, is verified on
-`/test` with the harness above, and is promoted only when the complete-frame
-rule holds:
+**Plan.** Each stage goes behind a URL flag, is verified on `/test` with the
+harness above, and is promoted only when the complete-frame rule holds:
 
-1. **GPU map bake in a worker.** `planetGpuMapPaintGround` and its painters
+1. **GPU map bake in a worker (Stage 1 shipped opt-in behind `?worker-bake=1`,
+   default OFF, 2026-12-24).** `planetGpuMapPaintGround` and its painters
    (`drawPlanetGroundWash`, `drawPlanetSurveyGrid`, `drawPlanetFrontiers`,
-   cliffs, roads, rivers, coastlines, fallout) run against
-   `OffscreenCanvas` face and patch canvases in a dedicated worker. They get the
-   turn's tiles (the delta `adoptTiles` already has) and the planet's cell
-   geometry once per world, and send back `ImageBitmap` patches. The main thread
-   uploads them with `texSubImage2D`.
+   cliffs, roads, rivers, coastlines, fallout) run against an `OffscreenCanvas`
+   patch sheet in a dedicated worker (`web/assets/ground_bake_worker.js`) using
+   the shared pure painter module (`web/assets/ground_bake_shared.js`). They
+   get the planet's cell geometry once per world (`initWorld`) and incremental
+   slim tile deltas + patch specs per turn (`bakePatches`), and transfer an
+   `ImageBitmap` back for `texSubImage2D`. See "Stage 1: Opt-in OffscreenCanvas
+   worker ground-patch bake" below.
    - Keeping the frame complete: the turn's `render` waits to present until
      the patches for that turn are back. It holds the previous frame, a pending
      turn is not acknowledged (`paintedQuery`), and the engine waits as it
@@ -1642,6 +1644,42 @@ both lanes; the middle of three rounds:
 That is on eighteen cores, where the compiling is done beside the game. The first
 visit after an update still compiles everything: the code belongs to the file, and
 the file is new.
+
+## Doctor Strange: a menu written anew has every form read again (2026-12-24)
+
+Doctor Strange was the slowest page of the site: eleven worlds, each a page of its
+own in a frame, 21 pictures a second at quarter speed with the thread never idle. A
+sixth of that was none of ours: Chrome's autofill. When a menu's choices are written,
+or its value set, Chrome reads every control of that page (505 on ours) and sends the
+browser some 100 to 150 KB about them, and the browser asks the frames around it, seven
+at a time, to read theirs again. Buttons, inputs and the words of a choice do not do
+it (tried one by one on a bare page); menus do.
+
+Two menus were written while time ran, and neither could be seen or opened:
+
+- **Create Branch**: each of its choices names the turn, so all were written every
+  turn. While it is disabled only its face is written now, the words of the first
+  choice.
+- **The map search's civilizations**, in filters that are shut: a seat's list is of
+  who it has in sight, which changes nearly every turn. It is filled when the filters
+  are opened, or while the map is searched by it. This is every page with a seat:
+  "Watch as" had 28 readings in 8 seconds, 8 ms each at quarter speed.
+
+In the worlds' pages the picker of whose view is shown is not kept either. The
+debugger's own bar and its head to head, both out of sight on this page, are no longer
+drawn for each thing a world says (some forty times a second), and the two tables
+write what changed into the rows that stand (`patchHudMarkup`).
+
+At quarter speed, seven rounds by turns, the scripts before and after on the live page:
+
+| | before | after |
+|---|---|---|
+| form readings | 167 ms a second | none |
+| pictures a second | 21.5 | 25.4 |
+| nine pictures in ten within | 83 ms | 67 ms |
+| turns a second, eleven worlds | 2.1 | 2.2 |
+
+What is left is drawing: the worlds' maps are half of the page's script.
 
 ## A first map was built as a tree to be written out once (2026-12-22)
 
@@ -3707,3 +3745,49 @@ Not measured: a real game in a browser, or another graphics processor.
 
 `beta/minimap_look_test.py` holds the map of directions to a search of every cell and each
 pixel to the directions worked out afresh, on an uneven world.
+
+## Stage 1: Opt-in OffscreenCanvas worker ground-patch bake (`?worker-bake=1`, 2026-12-24)
+
+Stage 1 of the off-main-thread plan above is implemented behind the opt-in URL
+flag `?worker-bake=1` (default OFF so production stays unchanged until
+browser A/B benchmarked on `/test`):
+
+- **Shared pure ground-patch painters (`web/assets/ground_bake_shared.js`):**
+  Every ground-patch sub-painter (`drawPlanetStrategicVolcanicSoil`,
+  `drawPlanetIceSheets`, `drawPlanetGroundWash`, `drawPlanetSurveyGrid`,
+  `drawPlanetStrategicRoads`, `drawPlanetCoastlines`, `drawPlanetFrontiers`,
+  `drawPlanetStrategicCliffs`, `drawPlanetStrategicRivers`, `drawPlanetFallout`)
+  and face/patch geometry helper runs purely over explicit `(ctx, entries, env)`
+  without mutating global `cx` or reading implicit globals.
+- **Dedicated worker (`web/assets/ground_bake_worker.js`):** Receives cell
+  topology once per world (`initWorld`) and incremental 8-field slim tile deltas
+  plus dirty patch rects per turn (`bakePatches`), paints onto one reusable
+  `OffscreenCanvas` patch sheet, and transfers the resulting `ImageBitmap` back
+  to the main thread (`postMessage(..., [bitmap])`) for `texSubImage2D` upload
+  (plus `map.readOut` handling on Safari) followed by immediate `bitmap.close()`.
+- **Complete-frame guarantee (`render`, `specFrame`, `specFetch`,
+  `planetGpuMapBakeLines`):** Under `?worker-bake=1` (when `Worker` and
+  `OffscreenCanvas` are available), `workerGroundBakeHold` dispatches dirty
+  patches before mutating `state`, `TMAP`, DOM panels, or `paintedFrame`. The
+  previous turn remains presented and spinning on screen and `paintedQuery()`
+  does not acknowledge the new turn until the matching `(worldGen, bakeSeq)`
+  `ImageBitmap` arrives and commits atomically on the next animation frame.
+  Stale responses from superseded sequences or earlier worlds are closed and
+  dropped immediately; worker errors, timeouts, or unsupported browsers fall
+  back cleanly to synchronous main-thread `planetGpuMapPaintGround` without
+  stalling.
+- **Memory budget (8 GB laptop rule):** Rather than retaining six full cube
+  faces (6-24 MB) in the worker, Stage 1 keeps a single reusable 512x512
+  `OffscreenCanvas` patch sheet (~1 MB steady state; oversized turns shrink back
+  to 512x512 right after `transferToImageBitmap`), slim ground tiles (~0.6 MB),
+  and one cached radius of projected face geometry (~1 MB) — ~2.6 MB total
+  steady state. World end (`gameFinished`), successor handoff
+  (`adoptSupervisedSuccessor`), and `newWorld` send `resetWorld`, which drops
+  `tmap`, `faceGeoms`, and `falloutGlow` and shrinks the worker sheet to 1x1.
+
+`beta/worker_bake_test.py` verifies default-OFF zero-worker behavior, exact
+Canvas 2D draw-call parity across all 10 layers and multi-turn dirty patches,
+complete-frame holding and atomic `paintedQuery()` acknowledgement, stale
+`worldGen`/`bakeSeq` dropping, error fallback, world-end memory release, and
+`cache_bust.py`/`held_versions.py` asset wiring. Not yet measured: live browser
+A/B frame times under `?worker-bake=1` on `/test`.
