@@ -7524,6 +7524,9 @@ pub struct AdvancedAi {
     /// everywhere but a calibrated rival chair, which no gene and no measured
     /// seat sets. See `advanced/rival_prophet_race.rs`.
     rival_races_for_the_prophet: bool,
+    /// Where in the live field's spread this chair's Prophet race falls, 0 to
+    /// 1: 0 races from the first turn. Read only with the flag above.
+    rival_race_draw: f64,
     /// `prophet-race-takes-divine-spark`: while the seat runs the Prophet
     /// race, the pantheon pick ranks Divine Spark right behind Religious
     /// Settlements (`BasicAi::pantheon_for_the_prophet_race`). See

@@ -214,7 +214,11 @@ impl AdvancedAi {
         // aiming at Religion sits the race out. See
         // `advanced/immortal_prophet_race.rs`. A calibrated rival chair races
         // as the live field does (`advanced/rival_prophet_race.rs`).
-        if !self.rival_races_for_the_prophet && self.high_tier_skips_the_prophet_race(g) {
+        if self.rival_races_for_the_prophet {
+            if !self.rival_race_has_opened(g) {
+                return false;
+            }
+        } else if self.high_tier_skips_the_prophet_race(g) {
             return false;
         }
         // `prophet-builds-its-site`: the host says no Prophet is left.
