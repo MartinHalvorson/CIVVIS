@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-victories", "civ-marks", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -2124,6 +2124,74 @@ class ScreensOfLuck(InChrome):
                   return document.readyState === "complete" && orange ? [orange, document.getElementById("civ-screens-says").textContent] : null; })()""")
             time.sleep(0.05)
         self.assertEqual(seen, [1, "No gene has clearly helped or hurt. 1 of 20 ranges leaves zero, and luck alone gives about 1."])
+
+
+class FourMarksOfAWin(InChrome):
+    """The marks a Science or a Religious seat's game met at turn 100, and how
+    often each count won (2026-12-24), on games made by hand."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "cities100", "districts100", "science100", "faith100"]
+    SCIENCE, RELIGIOUS = 1, 4
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(n: int, wins: int, aim: int, cities: int, districts: int, science: int, faith: int, invaded: int = 0, level: int = 8, day: int = 3) -> None:
+            for i in range(n):
+                rows.append([level, aim, 1, int(i < wins), day, 0, invaded, cities, districts, science, faith])
+
+        # Every mark on its line, and one short of it. Science is the Science
+        # seat's and Faith the Religious seat's: each here has the other's.
+        games(20, 12, cls.SCIENCE, 7, 12, 40, 0)
+        games(20, 1, cls.SCIENCE, 6, 11, 39, 100, invaded=100)
+        games(20, 10, cls.RELIGIOUS, 7, 12, 0, 100, day=10)
+        games(20, 2, cls.RELIGIOUS, 6, 11, 40, 99, invaded=101)
+        games(10, 3, cls.SCIENCE, 9, 11, 50, 0, invaded=60)
+        # A game that never reached the turn, and another seat's.
+        games(15, 15, cls.SCIENCE, -1, -1, -1, -1)
+        games(15, 15, 2, 9, 15, 80, 0)
+        # Lv 7: a few games with none. Lv 6: many of either, and no gap.
+        games(20, 9, cls.SCIENCE, 7, 12, 40, 0, level=7)
+        games(4, 0, cls.SCIENCE, 2, 3, 10, 0, 40, level=7)
+        games(20, 9, cls.SCIENCE, 7, 12, 40, 0, level=6)
+        games(20, 7, cls.SCIENCE, 2, 3, 10, 0, 40, level=6)
+        games(12, 2, 2, 7, 12, 40, 0, level=5)
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"]}, "self_play": None}
+
+    READ = """document.readyState === "complete" && document.querySelector("#civ-marks-grid figure") && [8, 7, 6, 5].map((level) => {
+      document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
+      const panels = [...document.querySelectorAll("#civ-marks-grid .civ-gap-panel")], texts = (p, s) => p ? [...p.querySelectorAll(s)].map((n) => n.textContent) : [];
+      return { says: document.getElementById("civ-marks-says").textContent, none: !document.getElementById("civ-marks-none").hidden,
+        names: panels.map((p) => p.querySelector(".civ-gap-name").textContent), count: texts(panels[0], ".bar-value"), each: texts(panels[1], ".bar-value"),
+        tip: panels[1] ? [...panels[1].querySelectorAll(".hit")].map((n) => n.dataset.tipText) : [],
+        weeks: [...document.querySelectorAll("#civ-marks-figures table:last-child tbody tr")].map((tr) => [...tr.children].map((n) => n.textContent)) }; })"""
+
+    def test_each_count_of_marks_and_each_mark_is_set_out(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.READ)
+            time.sleep(0.1)
+        self.assertTrue(seen, self.dev.console[-5:])
+        deity, immortal, emperor, king = seen
+        self.assertEqual(deity["names"], ["Won, by the marks a game met", "Won, without each mark and with it", "Marks met, of four"])
+        # None, the Science seat; one, the Religious (no invasion by turn
+        # 100: it came at 101); two; and all four, of either.
+        self.assertEqual(deity["count"], ["5%", "10%", "30%", "60%", "50%"])
+        self.assertEqual(deity["each"], ["8%", "50%", "12%", "55%", "8%", "50%", "13%", "40%"])
+        self.assertIn("with twelve or more districts, over 40 games", deity["tip"][3])
+        self.assertEqual(deity["says"], "Games with three or four won 55%; with none or one, 8%. Most often missing: twelve districts, met in 44%.")
+        self.assertEqual(deity["weeks"], [["Nov 9", "\u2013", "4.0 in 20 games"], ["Nov 2", "2.0 in 50 games", "1.0 in 20 games"]])
+        # Four games are too few to set against the rest; an even gap is no
+        # answer; and a level with neither seat says so.
+        self.assertEqual(immortal["says"], "Most often missing: seven cities, met in 83%.")
+        self.assertEqual(emperor["says"], "Games with three or four won 45%; with none or one, 35%: too close to call. Most often missing: seven cities, met in 50%.")
+        self.assertEqual((king["says"], king["none"], king["names"]), ("Does the board at turn 100 tell a win?", True, []))
 
 
 class WhatTheOldLogsSay(InChrome):

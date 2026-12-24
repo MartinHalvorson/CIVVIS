@@ -1319,6 +1319,29 @@
             </p>
           </details>
         </section>
+        <!-- Four marks of a win. An agent drew it on 2026-12-24: a win rate
+             moves too slowly to tell a week's work by, and one board at turn
+             100 already parts the wins from the losses. Four plain marks do
+             it nearly as well as a fit on 23 figures (Deity, six players,
+             the area under the curve 0.70 and 0.81 by seat, 0.78 for the fit
+             on both), so the page counts marks. -->
+        <section class="res-section" id="civ-marks" aria-labelledby="civ-marks-title">
+          <h3 class="rank-title" id="civ-marks-title">Four marks of a win, at turn 100</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-marks-says">Does the board at turn 100 tell a win?</b> The marks: seven cities, twelve districts, no invasion, and 40% of the best rival&#8217;s science (for the Religious seat, 100 Faith a turn).</p>
+          <div class="civ-gap-grid" id="civ-marks-grid"></div>
+          <p class="civ-none" id="civ-marks-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              The Science and Religious seats&#8217; games that reached turn 100 count. Cities, districts, science and Faith are as they stood then; no invasion is no rival&#8217;s attack on us by then.
+              The marks were picked on the Deity games to December 23, 2026. There, among games of the same week, victories allowed and victory aimed for, those with three or four won 23 points more (19 to 28), in the older half and the newer; and they sort the games at Lv 5 to 7, which had no part in picking them.
+              With as many of the other marks, districts and science or Faith still went with about 15 points more; cities and no invasion with under 5, so they tell mostly through the other two.
+              One mark more goes with about 8 points. If a change works through the marks, their weekly mean shows it in about an eighth of the games the win rate needs.
+              No game was dealt its marks, so this tells a win and does not say what made it. Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-marks-figures"></div>
+          </details>
+        </section>
         <!-- The early gap, week by week. An agent added it on 2026-12-07 for
              the operator's chart loop (2026-12-06: "if you want to see some
              sort of information, make the chart! and make sure it gets
@@ -2882,7 +2905,7 @@
     // the answer to be found among two to seven charts.)
     const answer = (id, said) => {
       const node = document.getElementById(id);
-      if (!node.dataset.asks) node.dataset.asks = node.textContent;
+      if (node.dataset.asks === undefined) node.dataset.asks = node.textContent;
       node.textContent = said || node.dataset.asks;
     };
     // The two figures a panel names beside a line, its first point of ten
@@ -2906,6 +2929,22 @@
     // `floor` starts the scale above zero, for turns that never come early.
     // `ranged`: the figures are shares of the games (`shares`), whose 95%
     // range is worked out here. It runs from its first point to its last.
+    const table = (heads, lines) => {
+      const t = el("table", "civ-gap-table"), thead = el("thead"), tbody = el("tbody"), head = el("tr");
+      for (const h of heads) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      thead.append(head);
+      for (const line of lines) {
+        const tr = el("tr");
+        for (const text of line) tr.append(el("td", "", text));
+        tbody.append(tr);
+      }
+      t.append(thead, tbody);
+      return t;
+    };
     const panel = (name, every, series, top, ticks, say, unit = "", floor = 0, ranged = false) => {
       const lines = series.map(([label, ink, key]) => [label, ink, points(every, key, ranged), key]);
       const weeks = [...new Map(lines.flatMap(([, , line]) => line.map((p) => [p.monday, p]))).values()].sort((a, b) => a.monday - b.monday);
@@ -3828,25 +3867,6 @@
         ] : []),
       );
       // The figures: newest week first, then the bands.
-      const table = (heads, lines) => {
-        const t = el("table", "civ-gap-table");
-        const head = el("tr");
-        for (const h of heads) {
-          const th = el("th", "", h);
-          th.scope = "col";
-          head.append(th);
-        }
-        const thead = el("thead");
-        thead.append(head);
-        const tbody = el("tbody");
-        for (const line of lines) {
-          const tr = el("tr");
-          for (const text of line) tr.append(el("td", "", text));
-          tbody.append(tr);
-        }
-        t.append(thead, tbody);
-        return t;
-      };
       const cell = (fig) => (fig ? share(fig[0]) : "–");
       figures.replaceChildren(
         table(["Week of", "Games", "Army at t50", "Army at t100", "Invaded t50–99", "Settler for a soldier"],
@@ -3952,25 +3972,6 @@
           [["The mean a game, by turn 100", CIVVIS_INK, "passed"]], passedTop, [0, passedTop / 2, passedTop], (v) => count(v) + " a game")] : []),
       );
       // The figures: newest week first, then the bands.
-      const table = (heads, lines) => {
-        const t = el("table", "civ-gap-table");
-        const head = el("tr");
-        for (const h of heads) {
-          const th = el("th", "", h);
-          th.scope = "col";
-          head.append(th);
-        }
-        const thead = el("thead");
-        thead.append(head);
-        const tbody = el("tbody");
-        for (const line of lines) {
-          const tr = el("tr");
-          for (const text of line) tr.append(el("td", "", text));
-          tbody.append(tr);
-        }
-        t.append(thead, tbody);
-        return t;
-      };
       const cell = (fig, show) => (fig ? show(fig[0]) : "–");
       figures.replaceChildren(
         table(["Week of", "Games", "Rivals met by t50", "Their cities seen at t100", "Opened a war", "Pillaged", "Unused edge, turns", "Civilians passed"],
@@ -4222,25 +4223,6 @@
           (v) => pct(v) + " of the games"),
       );
       // The figures: each seat's bands, then the weeks, newest first.
-      const table = (heads, lines) => {
-        const t = el("table", "civ-gap-table");
-        const head = el("tr");
-        for (const h of heads) {
-          const th = el("th", "", h);
-          th.scope = "col";
-          head.append(th);
-        }
-        const thead = el("thead");
-        thead.append(head);
-        const tbody = el("tbody");
-        for (const line of lines) {
-          const tr = el("tr");
-          for (const text of line) tr.append(el("td", "", text));
-          tbody.append(tr);
-        }
-        t.append(thead, tbody);
-        return t;
-      };
       const cell = (fig) => (fig ? pct(fig[0]) + " of " + fmt(fig[1]) : "–");
       figures.replaceChildren(
         table(["Seat", "Cities at t100", "Games", "Won", "Win rate"],
@@ -4248,6 +4230,70 @@
             fmt(b.held.filter((r) => r[WON]).length), b.share ? pct(b.share[0]) : "–"]))),
         table(["Week of", ...seats.map((s) => s.seat + " seat, " + ENOUGH + "+ cities")],
           [...weeks].reverse().map((w) => [w.label, ...seats.map((s) => cell(w[s.seat]))])),
+      );
+    };
+
+    // ---- Four marks of a win: how many of them a Science or a Religious
+    // seat's game met at turn 100, and how often each count won.
+    const MARKS = [
+      ["7 cities", "seven or more cities", (r) => r[CITIES100] >= 7],
+      ["12 districts", "twelve or more districts", (r) => r[DISTRICTS100] >= 12],
+      ["Science, Faith", "40% of the best rival’s science, or 100 Faith a turn for the Religious seat", (r, faithful) => (faithful ? r[FAITH100] >= 100 : r[SCIENCE] >= 40)],
+      ["No invasion", "no invasion by turn 100", (r) => !(r[INVADED] > 0 && r[INVADED] <= 100)],
+    ];
+    const MISSED = ["seven cities", "twelve districts", "the science or Faith", "no invasion"];
+    const marks = () => {
+      const [grid, none, figures] = ["grid", "none", "figures"].map((id) => document.getElementById("civ-marks-" + id));
+      const names = GAMES.targets || [], whole = (v) => Math.round(v) + "%";
+      const seats = ["Science", "Religious"].map((seat) => [seat, names.indexOf(seat) + 1]).filter(([, lane]) => lane > 0);
+      const faithful = names.indexOf("Religious") + 1;
+      const games = [CITIES100, DISTRICTS100, SCIENCE, FAITH100, INVADED].some((at) => at < 0) ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === Number(pick.games) && seats.some(([, lane]) => r[VICTORY] === lane)
+          && [CITIES100, DISTRICTS100, INVADED, r[VICTORY] === faithful ? FAITH100 : SCIENCE].every((at) => r[at] >= 0)).filter(allowed);
+      const met = new Map(games.map((r) => [r, MARKS.map(([, , hit]) => hit(r, r[VICTORY] === faithful))]));
+      const count = (r) => met.get(r).filter(Boolean).length;
+      answer("civ-marks-says", "");
+      grid.hidden = !games.length;
+      none.hidden = !!games.length;
+      if (!games.length) {
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.textContent = "No game aiming at a Science or a Religious victory holds these readings for this pick.";
+        return;
+      }
+      const ofSeat = (rs, lane) => rs.filter((r) => r[VICTORY] === lane);
+      const bands = ["None", "One", "Two", "Three", "All four"].map((label, n) => {
+        const rs = games.filter((r) => count(r) === n);
+        return { label, shares: seats.map(([, lane]) => wonShare(ofSeat(rs, lane))) };
+      });
+      const each = MARKS.map(([label, words], i) => ({ label, words, shares: [false, true].map((hit) => wonShare(games.filter((r) => met.get(r)[i] === hit))) }));
+      const weeks = weekByWeek(games, (rs) => Object.fromEntries(seats.map(([seat, lane]) => [seat, average(ofSeat(rs, lane).map(count))])));
+      // The answer: the wins of games with most of the marks and with few,
+      // and the mark most games go without.
+      const [few, most] = [(n) => n < 2, (n) => n > 2].map((hit) => wonShare(games.filter((r) => hit(count(r)))));
+      const told = few && most && Math.min(few[1], most[1]) >= FEW;
+      const clear = told && rangeOf(...most)[0] > rangeOf(...few)[1];
+      const often = MARKS.map((_, i) => 100 * games.filter((r) => met.get(r)[i]).length / games.length);
+      const rarest = often.indexOf(Math.min(...often));
+      answer("civ-marks-says", [
+        told && "Games with three or four won " + whole(most[0]) + "; with none or one, " + whole(few[0]) + (clear ? "." : ": too close to call."),
+        games.length >= FEW && often[rarest] < 100 && "Most often missing: " + MISSED[rarest] + ", met in " + whole(often[rarest]) + ".",
+      ].filter(Boolean).join(" "));
+      const inks = [CIVVIS_INK, AMENITY_INK];
+      grid.replaceChildren(
+        bars("Won, by the marks a game met", seats.map(([seat]) => "The " + seat + " seat"), bands, inks,
+          (v) => whole(v) + " won", (b, j) => "the " + seats[j][0] + " seat, " + b.label.toLowerCase() + " of the four marks"),
+        bars("Won, without each mark and with it", ["Without", "With"], each, [NEITHER_INK, CIVVIS_INK],
+          (v) => whole(v) + " won", (b, j) => (j ? "with " : "without ") + b.words),
+        panel("Marks met, of four", weeks, seats.map(([seat], j) => ["The " + seat + " seat, the mean", inks[j], seat]), 4, [0, 2, 4], (v) => v.toFixed(1)),
+      );
+      const cell = (fig) => (fig ? whole(fig[0]) + " of " + fmt(fig[1]) : "–");
+      figures.replaceChildren(
+        table(["Marks met", ...seats.map(([seat]) => seat + " seat, won")], bands.map((b) => [b.label, ...b.shares.map(cell)])),
+        table(["Mark", ...seats.map(([seat]) => seat + " seat, met in"), "Won without", "Won with"], each.map((b, i) => [b.label,
+          ...seats.map(([, lane]) => { const rs = ofSeat(games, lane); return rs.length ? whole(100 * rs.filter((r) => met.get(r)[i]).length / rs.length) : "–"; }), ...b.shares.map(cell)])),
+        table(["Week of", ...seats.map(([seat]) => seat + " seat, marks met")],
+          [...weeks].reverse().map((w) => [w.label, ...seats.map(([seat]) => (w[seat] ? w[seat][0].toFixed(1) + " in " + plural(w[seat][1], "game", "games") : "–"))])),
       );
     };
 
@@ -4566,22 +4612,6 @@
           top, [0, top / 2, top], (v) => v.toFixed(1) + " districts a city"),
       );
       // The figures: each seat's bands, then the weeks, newest first.
-      const table = (heads, lines) => {
-        const t = el("table", "civ-gap-table"), thead = el("thead"), tbody = el("tbody"), head = el("tr");
-        for (const h of heads) {
-          const th = el("th", "", h);
-          th.scope = "col";
-          head.append(th);
-        }
-        thead.append(head);
-        for (const line of lines) {
-          const tr = el("tr");
-          for (const text of line) tr.append(el("td", "", text));
-          tbody.append(tr);
-        }
-        t.append(thead, tbody);
-        return t;
-      };
       const cell = (fig) => (fig ? pct(fig[0]) + " of " + fmt(fig[1]) : "–");
       figures.replaceChildren(
         table(["Seat", "Cities at t100", "Won, under " + BUILT_UP + " districts a city", "Won, " + BUILT_UP + " or more"],
@@ -4935,6 +4965,7 @@
       // when only the `Days` toggle changed.
       if (changedKey !== "days") {
         leads();
+        marks();
         gap();
         statue();
         faith();
