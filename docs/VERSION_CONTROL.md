@@ -934,7 +934,15 @@ static test holds the page to the inputs it names, as
 `beta/changed_paths_test.py` does for that one: a skip is sound only while
 nothing outside the list can change the answer.
 
-The job runs every test script in `beta/` with `python3 beta/run_tests.py`:
+On a pull request that changes nothing in `beta/`, `web/` or `.github/`, a
+script also stands down when the change touches no file it opens.
+`beta/test_reads.json` says what each opens outside the site, recorded on a
+runner under `strace` with its browser included (#9493 has the workflow); a
+script that is not in it always runs, and the ones that count the engine's
+source run for every change to Rust. When `main` fails a script that stood
+down on the pull request, add the path it now opens to that file.
+
+The job runs the test scripts in `beta/` with `python3 beta/run_tests.py`:
 each as `python3 <script>` in a process of its own, four at a time, and a red
 run names every script that failed. It was a loop that ran them one after
 another and stopped at the first failure; side by side the suite takes about
