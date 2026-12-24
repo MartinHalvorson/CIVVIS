@@ -422,6 +422,9 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: Archery interrupts the way
         // the walls' Masonry does. `None` with the gene off.
         let archers_switch = self.capital_archers_research_switch(g, pid);
+        // `prophet-builds-its-site`: so does Astrology for a Prophet in hand.
+        // `None` with the gene off.
+        let prophet_switch = self.prophet_site_research_switch(g, pid);
         let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
         let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
         // `war-learns-the-castle`: outside the duel, the next wall tier for
@@ -438,6 +441,7 @@ impl AdvancedAi {
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
             || archers_switch.is_some()
+            || prophet_switch.is_some()
             || ranged_duel_defense.is_some()
             || duel_capital_walls_goal.is_some()
         {
@@ -647,6 +651,7 @@ impl AdvancedAi {
             let religious_crossing = plan.strategy != GrandStrategy::Recovery
                 && plan.threatened_city.is_none()
                 && self.religion_corps_needs_ocean(g, pid);
+            let prophet_astrology = self.prophet_site_astrology(g, pid);
             let forced_goal = match objective {
                 // `capital-archers-before-the-surprise`: 25 Science and an
                 // upgrade land in 7-8 turns, Masonry and the walls in 17-18;
@@ -687,6 +692,11 @@ impl AdvancedAi {
                 _ if self.diplo_match_point_tech(g, pid).is_some() => {
                     self.diplo_match_point_tech(g, pid)
                 }
+                // `prophet-builds-its-site`: a Prophet held or two turns away
+                // founds only on a Holy Site, and one cheap Ancient node opens
+                // it. Behind every city defence above. `None` with the gene
+                // off. See `advanced/prophet_site.rs`.
+                _ if prophet_astrology.is_some() => prophet_astrology.as_deref(),
                 // `byzantium-plays-its-lane`: see
                 // `advanced/byzantium_plays_its_lane.rs`.
                 _ if self.taxis_kit(g, pid)
@@ -1158,6 +1168,7 @@ impl AdvancedAi {
                     || (walls_switch == Some(tech.as_str()) && forced_goal == Some(tech.as_str()))
                     || (archers_switch.as_deref() == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))
+                    || (prophet_switch == Some(*tech) && forced_goal == Some(tech.as_str()))
                     || (ranged_duel_defense == Some(*tech) && forced_goal == Some(tech.as_str()))
                     || (duel_capital_walls_goal == Some(*tech)
                         && forced_goal == Some(tech.as_str()))
@@ -1214,6 +1225,8 @@ impl AdvancedAi {
                                 }
                             } else if edge_unit_goal.as_deref() == Some(goal) {
                                 format!("edge-unit-takes-the-soft-city: the {step} step toward {}, which the edge unit outclassing a nearby rival city needs", plain(goal))
+                            } else if prophet_astrology.as_deref() == Some(goal) {
+                                "prophet-builds-its-site: a Great Prophet of ours is here or two turns away, and no city can build the Holy Site it founds on".to_string()
                             } else if barbarian_military_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to catch a nearby barbarian army",
