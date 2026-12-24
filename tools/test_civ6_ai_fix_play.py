@@ -129,6 +129,10 @@ class WholeGames(unittest.TestCase):
             self.assertGreater(play.play(content)["orders"]["build"], 1000)
             for name, right, wrong in (
                     ("CivvisReport.lua", "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
+                    # Work the game's own AI has begun, and a religion that exists.
+                    ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
+                     "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
+                    ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1)
@@ -154,7 +158,7 @@ class WholeGames(unittest.TestCase):
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games
         with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given, **more: some(*given, **more)[1:80:2]):
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[1::20]):
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
             self.assertGreater(play.play(new, before=old)["orders"]["reload"], 10)
             script = new / "CivvisRivals.lua"
