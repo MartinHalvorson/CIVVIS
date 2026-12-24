@@ -3088,7 +3088,6 @@ fn remaining_stock_congress_candidates_obey_their_era_windows() {
     assert!(!future.contains("deforestation_treaty"));
 }
 
-/// The audit found eight cards in Greece's seven places at turn 282 of a game.
 #[test]
 fn a_card_goes_with_the_place_a_world_ideology_lent() {
     let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
