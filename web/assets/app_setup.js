@@ -3922,8 +3922,9 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
 // painters read (`planetGpuMapMarkFields`). One seen for the first time is inked
 // on the page, and painted on the sheet after that drawing, the commonest first:
 // a sheet written to between two stamps would be copied each time.
-const FLAT_MARK_FAR = .5, FLAT_MARK_SHARP = .8;   // CSS pixels, and pixels of the canvas, a map unit
-const FLAT_MARK_FINE = 1.75;                      // the picture's pixels for each it covers
+// A map unit is less than this many points wide and less than this many of the canvas's
+// pixels; and a picture has so many pixels for each one that it covers.
+const FLAT_MARK_FAR = .5, FLAT_MARK_SHARP = .8, FLAT_MARK_FINE = 1.75;
 // Half a picture, in map units: the glow round a wonder on a hill is what reaches furthest.
 const FLAT_MARK_HALF = S * 1.6, FLAT_MARK_ACROSS = 24, FLAT_MARK_SIDE = 2048, FLAT_MARK_NEW = 24;
 const FLAT_MARK_TILES = new WeakMap();
