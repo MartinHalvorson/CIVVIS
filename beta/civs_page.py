@@ -2281,29 +2281,49 @@ def for_page(data: dict | None, page: str) -> dict | None:
 UNPACKS = "const unpackRows = "
 
 
+#: The digits a packed figure is written in, one character each from "#" on,
+#: and what stands for the three of them a page is better off without: "<"
+#: and a backslash are escaped at a cost of up to six characters, and an "@" between
+#: letters and dots can read as an address to a proxy or a scan.
+DIGITS, FIRST_DIGIT = 88, ord("#")
+SPARED = str.maketrans({"<": " ", "\\": "!", "@": "}"})
+
+
+def packed_field(figures: tuple[int, ...]) -> str:
+    """A field's figure in every game: each figure and one in digits of
+    `DIGITS`, the highest place of every game first, behind a "~" for every
+    place over one."""
+    places = 1
+    while max(figures) + 1 >= DIGITS ** places:
+        places += 1
+    return "~" * (places - 1) + "".join(
+        chr(FIRST_DIGIT + (figure + 1) // DIGITS ** place % DIGITS) for place in reversed(range(places)) for figure in figures).translate(SPARED)
+
+
 def packed(data: dict | None, page: str) -> dict | None:
     """The record with its game rows written as one string, for a page that
-    unpacks them (`UNPACKS`): a field to each ";", its figure in each game to
-    each ",", and nothing for -1, the figure a game's summaries did not hold.
+    unpacks them (`UNPACKS`): a field to each "|", as `packed_field` writes it.
 
     ⭐ WHY (2026-12-09). The test lane stood at 26,120,469 bytes of its
     26,214,400 budget after #6866, with the rows growing by about a hundred
     games a day. 57% of the charts page's 221,240 cells were -1, three bytes
     each as JSON: packed, its rows took 345,479 bytes in place of 607,049.
     The page turns the string back into the same rows before it reads one.
-    Left as they are when any cell is not a whole number. Field by field
-    since 2026-12-24, where it was game by game: like figures side by side
-    compress better, 82 KB of gzip in place of 102 on the charts page.
+    Left as they are when any cell is not a whole number from -1 up. Field by
+    field since 2026-12-24, where it was game by game: like figures side by
+    side compress better, 82 KB of gzip in place of 102 on the charts page.
+    A character a figure since the same day, where it was its digits and a
+    comma: the old games' logs had just filled in 73,000 cells that were -1,
+    and the page went from 193 KB of Brotli back to 171.
     """
     games = (data or {}).get("games")
     if (UNPACKS not in page or not isinstance(games, dict) or not games.get("fields")
             or not isinstance(games.get("rows"), list) or not games["rows"]):
         return data
     rows = games["rows"]
-    if not all(isinstance(cell, int) and not isinstance(cell, bool) for row in rows for cell in row):
+    if not all(isinstance(cell, int) and not isinstance(cell, bool) and cell >= -1 for row in rows for cell in row):
         return data
-    text = ";".join(",".join("" if cell == -1 else str(cell) for cell in figures) for figures in zip(*rows))
-    return {**data, "games": {**games, "rows": text}}
+    return {**data, "games": {**games, "rows": "|".join(map(packed_field, zip(*rows)))}}
 
 
 #: The file beside the page that holds every table of cards and techs, and
@@ -2449,8 +2469,7 @@ def main(argv: list[str]) -> int:
         if data.get("build_orders"):
             said.append(f"{data['build_orders'].get('games')} build orders")
         if data.get("games"):
-            rows = data["games"]["rows"]  # packed by columns, a game to each ","
-            said.append(f"{rows.split(';')[0].count(',') + 1 if isinstance(rows, str) else len(rows)} games' cities and faith")
+            said.append(f"{len(raw_data['games']['rows'])} games' cities and faith")  # one string once packed
         if data.get("policy_tech"):
             said.append(f"{sum(data['policy_tech']['finished'].values())} games' policy cards and techs")
         if data.get("self_play"):
