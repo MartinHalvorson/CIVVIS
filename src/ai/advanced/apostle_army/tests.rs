@@ -358,7 +358,7 @@ fn a_religion_seats_apostle_walks_to_a_kill_that_swings_a_rival_city() {
     let prey_at = (city.0 - 6, city.1);
     let start = (prey_at.0 - 3, prey_at.1);
     let apostle = spawn(&mut g, "apostle", 0, start, 100, 3);
-    let prey = spawn(&mut g, "missionary", 1, prey_at, 60, 3);
+    let prey = spawn(&mut g, "missionary", 1, prey_at, 30, 3);
     let mut ai = spender();
     assert!(
         !ai.apostle_takes_the_kill_in_reach(&mut g, 0, apostle),
