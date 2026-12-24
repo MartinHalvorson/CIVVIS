@@ -316,11 +316,14 @@ impl AdvancedAi {
     /// [`Self::victory_forecasts`], each with the clock fitted to how
     /// self-play games really ended from a board like this one, or, where
     /// there is no fit, the forecaster's own read with the economy still
-    /// growing. Display only, so the planner's choices do not move with it.
+    /// growing. No clock runs past the game's last turn, and the Score clock
+    /// is the top score's ([`last_turn::hold`]). Display only, so the
+    /// planner's choices do not move with it.
     pub fn victory_clocks(g: &Game, pid: usize) -> Vec<VictoryEstimate> {
         let _memo = g.query_memo();
         let mut clocks = Self::forecast_portfolio(g, pid, YieldGrowth::EXPECTED);
         learned_clock::publish(g, pid, empire_yields(g, pid), &mut clocks);
+        last_turn::hold(g, pid, &mut clocks);
         clocks
     }
 
@@ -1016,6 +1019,7 @@ impl AdvancedAi {
 
 mod clock_model;
 mod clock_probe;
+mod last_turn;
 mod learned_clock;
 
 #[cfg(test)]

@@ -3214,7 +3214,8 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
 - **One picture does** when the last turn took 10 ms or less, and when a moving picture
   costs more than a third of a turn. The second is a page without a graphics processor:
   split, it drew a quarter fewer turns. A new world, a change of view, a finished game,
-  a seat in play and the other pages that watch a world are also drawn whole.
+  a seat in play and the other pages that watch a world are also drawn whole (Three
+  Fronts was too, until 2026-12-24: below).
 - **The refresh after a whole turn was thrown away.** The globe's clock restarted when
   the turn's painting ended, so the next refresh always came too soon for it. It starts
   at the picture's start now, as `animTick` reads it. This is most of the gain at full speed.
@@ -3255,6 +3256,23 @@ Only the third is acknowledged. `TURN_FITS_TWO_MS` holds the limit.
   clock that counts seconds differed.
 - **A press is answered as soon as before**: 42 presses a page, 72 ms in the middle for
   both, 74 and 78 (± 3) on average.
+
+### Three Fronts as well (2026-12-24)
+
+Three Fronts drew each turn whole, because it added its own panel when `render` came
+back. At a tenth of full speed the globe then moved only as often as a turn was drawn.
+Its panel is part of `finishTurnPicture` now, so its turns are drawn in two or three
+pictures too, and the panel is in the last, the one that is acknowledged.
+
+| Three Fronts, lean, 1366×768, medians of 3 by turns | map moves, a second | 19 in 20 waits under | turns a second |
+|---|---|---|---|
+| a tenth of full speed | 5.7 → 19.4 | 253 → 101 ms | 5.7 → 6.4 |
+| quarter speed | 30.8 → 49.5 | 88 → 45 ms | 12.1 → 14.3 |
+| half speed | 57.5 → 58.6 | 38 → 32 ms | 11.0 → 11.2 |
+
+- **The panel tells the same news.** It says what changed since the last frame, so a turn
+  it did not read would be lost. One world was played to turn 140 both ways at quarter
+  speed: the same 60 lines, and at none of the 138 acknowledged turns was the panel behind.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
@@ -3773,6 +3791,30 @@ one after another.
 `beta/travel_test.py` plays the page's half against a stand-in for the engine;
 `travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
 to the walk the page used to ask for.
+
+## The panels blurred black for every picture (2026-12-24)
+
+The standings, the tracker and the map controls had a `backdrop-filter` on every page that is
+not lean. The browser draws such a blur again for each picture of the map, paused or not. The
+map is fitted into the room the panels leave, so on the exhibition the two large ones blurred
+the black round it; the controls blurred terrain under a ground 91% opaque.
+
+They have no blur now, on any page. Their ground is 97% opaque instead of 91-93%, so nothing
+shows through sharp where a viewer has dragged one over the map. Old and new pictures of one
+page differ by at most 5 levels of 255 in the two panels, and by at most 14 in the controls
+with terrain close under them.
+
+The graphics process, 1366 x 768, `?fx=full`, medians of six to eight by turns:
+
+| | before | after |
+|---|---|---|
+| front page paused, the globe turning | 219 ms/s | 154 ms/s |
+| Doctor Strange paused | 47 ms/s | 26 ms/s |
+| front page running, turns 20 to 90 | 19.6 ms a turn | 16.1 ms a turn |
+
+The build tag keeps its blur: it is small, 74% opaque, and leaving it out saved nothing that
+could be measured. Boxes that come and go keep theirs. `beta/lean_page_test.py` holds the
+three to no blur and a dense ground.
 
 ## A new window size was painted four times (2026-12-24)
 

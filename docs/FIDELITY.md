@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
-(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
+(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -701,6 +701,22 @@ into Faith. Where only part of a kit is modelled, the missing part is a row in
 the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
+
+### Four Merchants with a luxury of their own
+
+Read against the game's loaded database on 2026-12-24 (#9249):
+
+| Individual | Shipped rows | Before |
+| --- | --- | --- |
+| John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
+| Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
+| Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
+| Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
+
+`EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
+they are `CityKeepsakes`: they go with the city, can be traded, and serve the
+empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -932,7 +948,8 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
 
 Charles Darwin was on that list until 2026-12-24, paid a free University and +2
 Science on every University. He now pays the shipped 500 Science for each
@@ -2202,6 +2219,48 @@ Still not modelled, because the rules live in the compiled game:
   25), and with it the *Attack* bands of `BarbarianAttackForces` and the
   `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
   Rams among the 1,186.
+
+## Closed: Barbarian camps are as sparse, and raids as small, as in live games
+
+Counted on 120 live King games to turn 80 and on 246 simulated ones (six
+players, Small, Online, our Religion seat), each unit only on the turns our seat
+sees it:
+
+| King, turns 1 to 80 | Live | Before | After |
+|---|---:|---:|---:|
+| Different Barbarian soldiers within 5 tiles of our cities | 10.0 | 25.8 | 11.0 |
+| Turns 10 to 45 with one within 3 tiles | 37% | 65% | 39% |
+| Waves, and soldiers in each | 4.5 of 2.7 | 4.4 of 5.9 | 3.4 of 3.2 |
+| Different Scouts within 6 tiles | 3.2 | 3.2 | 2.4 |
+| Camps known per 100 explored land tiles, turn 20 | 0.49 | 0.78 | 0.38 |
+| turn 40 | 0.39 | 1.04 | 0.37 |
+| turn 60 | 0.29 | 0.93 | 0.31 |
+
+The two draws, one party and one-in-eight Scout were fitted at King and then
+held at Deity, on 89 maps they had not seen: 8.7 different soldiers against 9.7
+live, one within 3 tiles on 30% of turns 10 to 45 against 32%.
+
+The Barbarians had been costing our seat a quarter of its economy. On the same
+maps before and after, a Deity Religion seat won 13 and then 29 of 89, a Deity
+Science seat 2 and then 7 of 89, a King Religion seat 72 and then 80 of 88. At
+turn 50 the seat's cities and Science are nearer to live than before, and its
+Production is now 14% to 27% above it, where the two errors had partly hidden
+each other.
+
+Three rules changed, all in `src/game/barbarians.rs` and all fitted to those
+counts, because the shipped rules live in the compiled game:
+
+- A try for a new camp draws two plots from the whole map
+  (`BARBARIAN_CAMP_PLOT_DRAWS`) and gives up when neither can hold one. It used
+  to search on for a legal plot, which kept 17.8 camps standing.
+- One Scout's report raises one party. A camp used to replace its dead raiders
+  for the whole fifteen-turn alert.
+- A camp without a Scout raises another, one turn in eight
+  (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
+
+Still open: a soldier near our cities is seen for 9.0 turns against 5.4 live, and
+loses health on 18% of them against 29%, so simulated raiders fight less than
+live ones. Raiders that ignored danger did not change either figure.
 
 ## Closed: Barbarians know what half the majors know
 
@@ -5811,6 +5870,50 @@ it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
 
+## Experience: how an award rounds, and where it stops (2026-12-24)
+
+`GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
+`EXPERIENCE_NOT_COMBAT_RANGED` 2, `EXPERIENCE_COMBAT_ATTACKER_BONUS` 1,
+`EXPERIENCE_KILL_BONUS` 2, `EXPERIENCE_MAXIMUM_ONE_COMBAT` 8) and leaves the
+arithmetic to the game's own code. 342 live games log our units' experience every
+turn, with 40,761 turns on which a unit fought once and had no promotion waiting.
+The engine paid the logged amount on 47% of them, and pays it on 75% now
+(`src/game/experience.rs`). Most of the rest are units trained beside a Barracks or
+Lighthouse, whose bonus the log does not record.
+
+| | Live | The engine before |
+|---|---|---|
+| Rounding | up, the base first and then the product with the bonuses | once, to the nearest |
+| Strength compared | the one the attacker used: Ranged Strength for a shot | melee Strength on both sides |
+| A kill doubles the Strength part | for the attacker | for both sides |
+| Surviving a city's shot | 2, whatever the unit's bonuses | 2 with the bonuses |
+| Experience past the next promotion | lost: 5,159 of 5,159 stopped exactly on it | kept |
+| A scout entering a tribal village | 5, no bonus | nothing |
+| A scout revealing a natural wonder | 10, no bonus | nothing |
+| A unit that has been upgraded | the next whole number, even when the award is whole | as any other |
+
+The last row is odd and well attested. Of 5,814 fights by upgraded units, 69% to
+74% paid exactly one more than the table says, against 5% to 7% for units that
+were trained as they are. It is not a percentage: under Oligarchy a base of 4
+(4.8) pays both kinds 5, while a base of 5 (6.0) pays a trained unit 6 and an
+upgraded one 7. A second or third upgrade adds nothing. That is what a tiny
+remainder in the unit's bonus would do before the game rounds up, so the engine
+keeps one (`UPGRADE_REMAINDER_PCT`).
+
+Healing was measured over the same games and needed no change: 5, 10, 15 and 20
+in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
+and nothing for a unit that moved.
+
+Not measured: whether Kabul's double award joins the other bonuses or multiplies
+them, and how a rival's difficulty bonus rounds.
+
+## Two bonuses that were half there (2026-12-24)
+
+| | Shipped | The engine before |
+|---|---|---|
+| Scripture | religious pressure +25%, and +50% once the religion's founder has Printing (`SCRIPTURE_SPEAD_STRENGTH`, `TechEnabledSpreadMultiplier`) | +25% |
+| Alfred Nobel | a Eureka, and 100 Great Person points by game speed toward every class (`GREATPERSON_GREAT_PERSON_FREE_POINTS`) | the Eureka |
+
 ## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
 
 `game/leader_reach.rs`. A simulated game seats Mongolia, Kongo, Persia and the
@@ -6099,3 +6202,33 @@ Republic's only.
 **Finest Hour** paid 50% Production toward Modern and Atomic air units.
 `Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
 database has only the +5 Combat Strength.
+
+## Cliffs: which ones there are, and what opens them (2026-12-24)
+
+A cliff stands on one edge between a Hills plot and the sea
+(`MountainsCliffs.lua:276`), and no unit embarks or lands across it.
+
+**The live board had none.** `src/mirror/board.rs` cleared the generated map's
+cliffs and said the game offers no way to read the real ones. It does: the
+shipped `PlotToolTip` prints its "Cliff" line from `Plot:IsWOfCliff`,
+`IsNWOfCliff` and `IsNEOfCliff`. They are now exported as `cf`, in the bits of
+the river mask `rv`, and written by `apply_cliffs`.
+
+Ordered steps between land and water, first frame of the turn, in 56 logged
+seats of 2026-12-22, and whether the host walked straight across:
+
+| Land side | Water side | Crossed | Did not |
+|---|---|---:|---:|
+| flat, open | open | 2,231 | 218 |
+| flat, own City Center | open | 527 | 63 |
+| flat, open | Harbor | 80 | 8 |
+| Hills, open | open | 683 | 762 |
+| Hills, own City Center | open | 169 | 19 |
+| Hills, open | Harbor | 24 | 51 |
+
+**A City Center opens the cliffs it stands on; a Harbor opens none.** Hills with
+a city cross as flat ground does (90%), and Hills beside a Harbor as rarely as
+any other Hills (32% v 47%). The engine had it the other way round: a Harbor
+opened its edge, and a ship built in a Hills city could not cross its cliff.
+Commando units and the Golden Gate Bridge still cross, as before.
+`embarkation_facility_at`, the shore's Movement cost, is unchanged.

@@ -515,6 +515,9 @@ pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
 /// `game/espionage.rs`.
 mod espionage;
+/// Experience: what a unit earns from fights and from exploring. See
+/// `game/experience.rs`.
+mod experience;
 /// Great People: points, offers, activation, patronage and effects. See
 /// `game/great_people.rs`.
 mod government_legacies;
@@ -1254,6 +1257,13 @@ const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
 /// it the outpost raises the difficulty-shaped party it was told to send;
 /// after it expires the Scout goes back to looking for a new target.
 const BARBARIAN_SCOUT_ALERT_TURNS: u32 = 15;
+/// How many plots of the whole map one try for a new camp draws. Fitted to the
+/// camps the live seat knows of per explored land tile, not shipped data: see
+/// `Game::spawn_camp`.
+const BARBARIAN_CAMP_PLOT_DRAWS: usize = 2;
+/// A camp without a Scout raises one, one turn in this many. Fitted to the
+/// Scouts the live seat meets, not shipped data.
+const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 8;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
 /// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
@@ -16750,10 +16760,7 @@ impl Game {
             .filter_map(|c| {
                 self.city_religion(c).map(|r| {
                     let strength = self.passive_pressure_base(c, r)
-                        * (1.0
-                            + self
-                                .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
-                                / 100.0)
+                        * (1.0 + self.belief_pressure_pct(r) / 100.0)
                         * (1.0
                             + (self.governor_effect(
                                 c.owner,

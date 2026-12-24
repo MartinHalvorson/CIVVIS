@@ -4336,7 +4336,9 @@ fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
             })
         })
         .collect();
-    etas.sort_by_key_shared(|&(_, turns)| turns);
+    // Soonest first. A road level with the Score clock was held to the last
+    // turn, read past the end of the game: the limit's own verdict leads it.
+    etas.sort_by_key_shared(|&(road, turns)| (turns, road != "score"));
     Some(json!(etas))
 }
 

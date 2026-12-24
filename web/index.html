@@ -170,9 +170,9 @@
   /* Lean effects. Two things on this page are paid for on every frame the map
      under them moves, and the map moves on every frame of a turning world:
      the grain above (one blend of the whole window, at 3.5%) and the blur
-     behind each panel (a second drawing of everything under it, blurred;
-     the standings and the tracker are nine tenths opaque themselves, so
-     little of it shows). Measured 2026-12-05 on a 4 GB Snapdragon laptop in
+     behind a panel (a second drawing of everything under it, blurred; the
+     standings, the tracker and the map controls had one until 2026-12-24
+     and have a denser ground now, on every page). Measured 2026-12-05 on a 4 GB Snapdragon laptop in
      Edge, the exhibition paused and turning: the browser's graphics process
      spent 60 ms on a frame with them and 31-35 without, 12-16 frames a
      second against 28-35. The page's head script sets `lean-fx` on a small
@@ -2026,8 +2026,8 @@
   #zoomctl-main {
     position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: 5px; min-width: 0;
     max-width: 100%;
-    padding: 5px; border-radius: 13px; background: #090b0de8; border: 1px solid #41484c;
-    box-shadow: 0 12px 26px #0006; backdrop-filter: blur(12px);
+    padding: 5px; border-radius: 13px; background: #090b0df7; border: 1px solid #41484c;
+    box-shadow: 0 12px 26px #0006;
     pointer-events: auto;
   }
   /* Square only the two corners at the seam; the row that reaches further
@@ -4706,7 +4706,6 @@
     border: 1px solid #526a618f; border-radius: 12px;
     background: linear-gradient(105deg, #091411ed, #0d1a17e8 58%, #091411ed);
     box-shadow: 0 14px 38px #000a, inset 0 1px #ffffff0a;
-    backdrop-filter: blur(16px) saturate(130%);
   }
   /* Across the masthead the plate stacks in its own left cell, which is the one
      place in the panel where height is cheaper than width. */
@@ -5347,8 +5346,7 @@
     align-items: stretch; gap: 5px; min-width: 0; padding: 5px;
     border: 1px solid #526a618f; border-radius: 12px;
     background: linear-gradient(195deg, #091411ed, #0d1a17e6 54%, #0a1512ed);
-    box-shadow: 0 14px 38px #000a, inset 0 1px #ffffff0a;
-    backdrop-filter: blur(16px) saturate(130%); pointer-events: auto;
+    box-shadow: 0 14px 38px #000a, inset 0 1px #ffffff0a; pointer-events: auto;
   }
   /* With no world minimap, the tracker takes the full right edge. */
   body.overlay-minimap-hidden #victoryhud {
@@ -6128,13 +6126,17 @@
   kbd { color: #c9cecb; background: #090b0c; border-color: #363c40; }
   .bar, .victory-meter, .victory-half { background: #030405; }
 
+  /* The panels that always stand over the map, these two and the map controls
+     (`#zoomctl-main`), have no blur behind them. A `backdrop-filter` is drawn
+     again for every picture of the map, paused or not, and these three were a
+     quarter of what the front page asked of the graphics process. Their ground
+     is dense enough instead (97%) that no shape shows through it. */
   #playerhud, #victoryhud {
     border-color: #444b4f9c;
-    background: linear-gradient(105deg, #090b0ded, #111417e8 58%, #080a0ced);
-    backdrop-filter: blur(16px) saturate(108%);
+    background: linear-gradient(105deg, #090b0df7, #111417f7 58%, #080a0cf7);
   }
   #victoryhud {
-    background: linear-gradient(195deg, #090b0ded, #111417e8 54%, #080a0ced);
+    background: linear-gradient(195deg, #090b0df7, #111417f7 54%, #080a0cf7);
   }
   .hud-region { background: #07090a7d; }
   .hud-section-heading, #victoryhud > .hud-section-heading { color: #c4c9c6; }

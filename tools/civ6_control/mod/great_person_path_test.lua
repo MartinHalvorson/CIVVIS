@@ -103,7 +103,7 @@ local function greatPerson(individual)
 		GetClass = function() return GP_CLASS end,
 		GetActionCharges = function() return host.charges or 1 end,
 		GetActivationHighlightPlots = function()
-			return { plotIndex(2, 1), plotIndex(4, 1) }
+			return host.highlights or { plotIndex(2, 1), plotIndex(4, 1) }
 		end,
 	}
 end
@@ -264,6 +264,39 @@ UnitManager.GetMoveToPathEx = nil
 applyOrders(player, PID, 7, {})
 check("missing path API keeps compatibility", host.ops[1] ~= nil and host.ops[1].x, 2)
 UnitManager.GetMoveToPathEx = pathFinder
+
+-- A Great General may be used on nearly every plot of the map, and each path asked of
+-- the host takes milliseconds: the nearest is asked for first, and no more after the
+-- first that can be reached. The answer is the one a search of them all gives.
+do
+	local asked = 0
+	local function everywhere(id, near)
+		reset(id)
+		host.highlights = {}
+		for y = 60, 1, -1 do
+			for x = 1, 50 do
+				local to = plotIndex(x, y)
+				plots[to] = plots[to] or plot(x, y)
+				host.highlights[#host.highlights + 1] = to
+				if math.max(math.abs(x - 1), math.abs(y - 1)) >= near then
+					host.paths[id .. ":" .. to] = { plots = { origin, to }, turns = { 0, 1 } }
+				end
+			end
+		end
+		asked = 0
+		UnitManager.GetMoveToPathEx = function(unit, to) asked = asked + 1; return pathFinder(unit, to) end
+		applyOrders(player, PID, 7, {})
+		UnitManager.GetMoveToPathEx = pathFinder
+	end
+	everywhere(13, 3)
+	check("the nearest reachable plot, the host's first of those as near",
+		host.ops[1] and (host.ops[1].x .. "," .. host.ops[1].y), "1,4")
+	check("the eight nearer and itself are asked first", asked, 10)
+	everywhere(14, 40)
+	check("sixty out of reach are enough", asked, 60)
+	check("and it waits", #host.ops, 0)
+	host.highlights = nil
+end
 
 -- Exercise the actual order driver, including activation before movement.
 -- Standard-speed costs from Projects.xml:29-33 and Expansion2_Projects.xml:32-35;
