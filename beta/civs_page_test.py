@@ -1744,9 +1744,12 @@ class Drawn(unittest.TestCase):
             self.assertEqual([row[:4] for row in shown], [["#civ-cities100", "Nine cities by turn 100", "+24", "33%"],
                                                          ["#civ-science100", "Half the leader\u2019s science at turn 100", "+37", "\u2014"]])
             self.assertEqual(shown[0][4], "Nine cities by turn 100: won 35% of 80 games; the rest, 6.7% of 120 games."
-                                          " Among like games +24, 95% range +14 to +35. In the last 30 days 33% of games had it.")
+                                          " Among like games +24, 95% range +14 to +35. In the last 30 days 33% of games had it, down from 50%."
+                                          " Week by week: 50%, 33%.")
+            # A line where there are weeks to join, and none over one week.
+            self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-levers-list path')].map((n) => (n.getAttribute('d').match(/[ML]/g) || []).length)"), [2, 0])
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
-                             "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them.")
+                             "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
                              "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead, not proof of cause.")
             # First on the page, and each row stands inside it.
