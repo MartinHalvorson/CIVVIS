@@ -11761,15 +11761,25 @@ impl AdvancedAi {
     }
 
     /// `gene_screen`'s rival chairs open with a Scout and replace a lost one,
-    /// as live rivals do: in 543 six-player games of 2026-12-12..23 a Scout of
-    /// theirs was in our sight for 40% (stock AI, Prince and King) to 74%
-    /// (RHAI) of the rivals met by turn 30. The chairs opened with our Slinger
-    /// and trained 0.03 Scouts by turn 20, so a simulated seat knew one rival
-    /// at turn 60 where a live one knew 1.8.
+    /// as live rivals do: in 543 live six-player games of 2026-12-12..23 a
+    /// Scout of theirs was in our sight for 40% (stock AI, Prince and King) to
+    /// 74% (Real Strategy AI v5) of the rivals met by turn 30. The chairs
+    /// opened with our Slinger and held 0.03 Scouts at turn 20, so nobody
+    /// looked for anybody and a simulated seat met its rivals late.
+    ///
+    /// Median turn of first contact by the distance between the two capitals,
+    /// live, then simulated before and after (110 and 48 games a level):
+    ///
+    /// | tiles | live | Deity | King |
+    /// |---|---|---|---|
+    /// | 10 to 13 | 26 | 40, 20 | 50, 30 |
+    /// | 14 to 17 | 36 | 50, 30 | 60, 50 |
+    /// | 18 to 23 | 51 | 90, 70 | 90, 90 |
+    /// | 24 to 29 | 87 | 125, 80 | 125, 150 |
+    /// | 30 and up | 115 | 150, 125 | 150, 150 |
     pub fn set_rival_scouts(&mut self) {
-        self.opening_ranged_support = false;
-        self.base.opening_ranged_support = false;
-        self.base.scout_first_opening = true;
+        self.disable_opening_ranged_support();
+        self.enable_scout_first_opening();
         self.base.recon_replacement = true;
     }
 

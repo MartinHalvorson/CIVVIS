@@ -7927,6 +7927,31 @@ fn envoy_dividends_remains_a_drawable_opt_in_gene() {
     assert!(!ai.envoy_building_dividends);
 }
 
+/// `gene_screen`'s rival chairs look for the other players, as live rivals do.
+#[test]
+fn a_rival_chair_opens_with_a_scout() {
+    let first_units = |scouts: bool| {
+        let mut g = Game::new_full(2, 40, 26, 52_417, 250, 0, false);
+        let mut chair = AdvancedAi::new();
+        if scouts {
+            chair.set_rival_scouts();
+        }
+        while g.turn < 12 {
+            let pid = g.current;
+            if pid == 0 {
+                chair.take_turn(&mut g, pid);
+            }
+            g.apply(pid, &Action::EndTurn).unwrap();
+        }
+        g.units
+            .values()
+            .filter(|unit| unit.owner == 0 && unit.kind == "scout")
+            .count()
+    };
+    assert_eq!(first_units(false), 0, "our own opening trains no Scout");
+    assert_eq!(first_units(true), 1);
+}
+
 #[test]
 fn scout_first_opening_registry_toggles_both_governors() {
     let gene = crate::ai::GENES
