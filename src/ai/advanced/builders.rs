@@ -1179,10 +1179,37 @@ impl AdvancedAi {
             Ok(pos) => Some(pos),
             Err(found) => found,
         };
-        target.is_some_and(|pos| {
-            self.builder_targets.insert(uid, pos);
-            self.builder_step_toward_job(g, pid, uid, pos)
-        })
+        let Some(target) = target else {
+            return false;
+        };
+        self.builder_targets.insert(uid, target);
+        if self.builder_step_toward_job(g, pid, uid, target) {
+            return true;
+        }
+        // The way to that job runs through a hostile's reach: work another one
+        // today instead of standing still. With none, the Builder keeps its job.
+        let Some(reach) = reach.filter(|reach| !reach.is_empty()) else {
+            return false;
+        };
+        reserved.insert(target);
+        let others: Vec<Pos> = self
+            .builder_jobs_ranked(g, pid, uid, strategy, &reserved)
+            .into_iter()
+            .filter(|pos| self.builder_job_out_of_reach(g, pid, uid, *pos, &reach))
+            .take(BUILDER_ROUTE_ATTEMPTS)
+            .collect();
+        for pos in others {
+            if g.can_stop(uid, pos)
+                && g.route_step(uid, pos, 0).is_some()
+                && self.builder_step_toward_job(g, pid, uid, pos)
+            {
+                think!(self.journal(), Expansion, Detail, "Builder takes a job it can reach";
+                       "the way to {target:?} runs through a hostile's reach; it works at {pos:?} instead"; pos);
+                return true;
+            }
+        }
+        self.builder_targets.insert(uid, target);
+        false
     }
 
     pub(super) fn builder_step_toward_job(
