@@ -4398,6 +4398,8 @@ pub struct AdvancedAi {
     /// Choose a race while the opening can still earn a Prophet or Congress
     /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
     adaptive_early_victory: bool,
+    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
+    duel_guards_its_faith: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -9814,6 +9816,8 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
+/// In a duel the computer defends its cities against conversion.
+mod duel_guards_its_faith;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -11524,6 +11528,7 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            duel_guards_its_faith: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -23717,6 +23722,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
+        self.reads_the_duel(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =
