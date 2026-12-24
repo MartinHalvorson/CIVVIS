@@ -164,6 +164,7 @@ fn formations_can_be_bought_directly_for_full_constituent_cost() {
     game.relocate(bought, open_land);
 
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     // 40 * 3 * 2 * 0.85 = 204, rounded down to PURCHASE_DIVISOR = 5 -> 200.
     assert_eq!(
         game.unit_purchase_cost_for_formation(0, city, "warrior", 2, "faith"),

@@ -23,3 +23,8 @@ tribute-and-friendship-land = diplomacy
 # A luxury ask skips a partner that could not take the payment (82 of 145
 # unsent asks repeated one). Only the real game answers an ask.
 luxury-asks-pay-in-strategics-2 = trade deals
+
+# The Gold gift to a cold rival grants our Open Borders too, and a sale to a
+# Neutral rival waits for it. Friendships rose by themselves from 0.2 to 1.6 a
+# game in December, so only games of the same days can judge it (#8688).
+friend-gift-grants-borders = diplomacy, trade deals
