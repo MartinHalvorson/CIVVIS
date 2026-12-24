@@ -62,9 +62,7 @@ local function yields(pid, when)
 	end);
 end
 
--- The seat's turn is over. Its mark came off when the turn opened
--- (CivvisSoloMark.lua) and may be back on after refused presses, so it is taken
--- off again here.
+-- The seat's turn is over. Its mark came off when the turn opened (CivvisSoloMark.lua).
 X.CivvisSoloRelease = function()
 	local open = X.CivvisSoloOpen;
 	if type(open) ~= "table" then return; end
@@ -88,7 +86,11 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
 		-- it answers their deals, and is saved, as the computer player it is.
 		person = pid;
-	else
+	elseif not mine then
+		-- One of Firaxis' own plays its whole turn in this step. After a CIVVIS
+		-- rival the mark waits for its End Turn (`CivvisSoloPress`): a deal put to a
+		-- marked seat waits for a person who is not there, and held the turn of the
+		-- rival who offered it (seat 3 to seat 4, turn 38 of single-dev1).
 		local nextSeat = following(pid);
 		if nextSeat ~= nil and X.CivvisSoloMark ~= nil then X.CivvisSoloMark(nextSeat, true); end
 	end
@@ -107,6 +109,16 @@ GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
 	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };
 end);
 
+-- A seat declares war, for the reason its agent gave. The shipped scenarios do it this
+-- way (AlexanderScenario.lua:33); the agent has asked the game whether it may.
+X.CivvisSoloWar = function(pid, target, statement)
+	local war = WarTypes[(string.gsub(statement, "^DECLARE_", ""))];
+	local diplomacy = Players[pid]:GetDiplomacy();
+	if war == nil or not diplomacy:CanDeclareWarOn(target) then return false; end
+	diplomacy:DeclareWarOn(target, war, true);
+	return diplomacy:IsAtWarWith(target) == true;
+end
+
 -- The seat's turn is played (its agent's End Turn, or the watchdog). The game may
 -- refuse the end for now: a unit is still walking, or a deal is open (seat 3
 -- waited behind a 40 Gold gift, solo-20261224T052124Z t12). So the seat stays
@@ -124,12 +136,12 @@ X.CivvisSoloPress = function()
 	if type(open) ~= "table" then return; end
 	if not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(); return; end
 	open.presses = (open.presses or 0) + 1;
-	-- Refused as a computer player's turn: ask again as a person's.
-	if open.presses == 4 then X.CivvisSoloMark(open.seat, true); end
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
+	local nextSeat = following(open.seat);
+	if nextSeat ~= nil then X.CivvisSoloMark(nextSeat, true); open.marked = nextSeat; end
 	local ok, err = pcall(function()
 		PlayerManager.SetLocalPlayerAndObserver(open.seat);
 		X.CivvisSoloEndTurn();
