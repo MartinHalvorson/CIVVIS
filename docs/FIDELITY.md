@@ -4841,8 +4841,8 @@ city holding a work are exact, where 2,351 were. Culture misses over 37 leaders'
 games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
 
 - Seven people's works carry 4 Tourism where their kind has 2: Behzad, Tohaku
-  and Kandinsky, and the writers Valmiki, Rumi, Potter and Mistral, whose works
-  also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
+  and Kandinsky, and the writers Valmiki (the host's `VALMIKIY`), Rumi, Potter and
+  Mistral, whose works also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
   only a national Tourism total, so it has not been measured against the host.
 - On the live board the host says which building holds each work. In a simulated
   game works move freely inside a city, so its museum takes the best three: a
@@ -4850,6 +4850,27 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   slots for art while there are any.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
+
+## Amenities below zero (2026-12-23)
+
+War Weariness can take more Amenities than a city is given, and the host then
+reports a count below zero: 680 of 40,448 city-turns in 23 of 60 live games,
+down to -4, each the exact sum of its reported sources. The bridge took every
+negative count for the mod's `-1`, a read that failed. It dropped the host's
+word on exactly the unhappiest cities and fell back on the model, which knows
+nothing of the host's War Weariness: Taumutu, in revolt at 7 short and 40% off
+its yields, stood on the board as 2 short and 10% off.
+
+What a city needs is never below zero, so its sign tells a failed read
+(`StateCity::amenity_ledger`). Over the 654 city-turns forecast from such a
+board, the next turn's yields are exact this often:
+
+| Yield | Before | After |
+|---|---|---|
+| Production | 9% | 70% |
+| Science | 10% | 75% |
+| Culture | 10% | 77% |
+| Gold | 27% | 77% |
 
 ## Favor lost to capitals and to carbon (2026-12-23)
 
@@ -4894,3 +4915,47 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## What burning fuel emits (2026-12-23)
+
+The climate export carries our own lifetime CO2, so two boards give a turn's
+emissions. The engine matched 22 of 846 such turns of the 60 live games of
+2026-12-22, and was 13 points short on average.
+
+**Game speed.** Every lump of fuel emits twice what we charged: 6.56 points for
+coal in a plant, where 4 Power at 820 is 3.28, and 3.92 for oil. All logged
+games are Online, whose costs are half of Standard's, so the engine multiplies
+by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
+speeds follow from that reading and are not measured.
+
+**Units** burn at half the plant's rate, as before. The host counts whole lumps
+over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
+
+**A lump of coal is shared where its plant reaches.** We rounded the empire's
+whole draw up once. The host rounds up at a plant, and what the last lump makes
+over goes to any other city that plant reaches. Over 313 pairs of turns with
+coal plants only and an unchanged army and demand:
+
+| Rounding | All pairs | Pairs with a city out of the first plant's reach |
+|---|---|---|
+| each city alone | 60 | 16 of 54 |
+| once for the empire | 253 | 24 of 54 |
+| at each plant, shared in reach | 261 | 39 of 54 |
+
+`civvis-t12-20261222T180605Z` t145 shows it plainest: two cities lacking 2
+Power each, no plant in reach of both, and 2 lumps burnt. Which plant a city
+with a choice draws on is a guess (the one that reaches most cities). Most of
+the other misses are turns on which the stockpile ran dry.
+
+**Rivals emit too.** The Favor charge is against the average civilization, and
+a mirrored rival burns nothing, so the live board now takes the rivals' share
+from what the host's world total grew by between two boards
+(`ObservedClimate::co2_rivals_per_turn`; the board is rebuilt every turn, so
+`mirror/climate_history.rs` reads the earlier one back from the event log). With
+our own emissions read off the
+host, the charge is exact on 57% of 843 turns that way against 18% with clean
+rivals, and within 1 Favor on 74% against 41%. The world's total also holds
+emissions that are no living civilization's, which is most of the rest.
+
+With all three, the forecast of our whole Favor income is exact on 88.2% of
+7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.

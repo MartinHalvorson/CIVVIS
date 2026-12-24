@@ -2405,7 +2405,7 @@ class Page(unittest.TestCase):
         # page's first part, over the computer control chart and the tables
         # that work its figures out.
         parts = re.findall(r'<section class="res-section" id="([\w-]+)"', PAGE)
-        self.assertEqual(parts[:3], ["perf-line", "perf-control", "perf-speedup"])
+        self.assertEqual(parts[:4], ["perf-line", "perf-control", "perf-history", "perf-speedup"])
         record = PAGE.index('<div class="res-record" id="perf-record" hidden>')
         self.assertLess(record, PAGE.index('<section class="res-section" id="perf-line"'))
         # The tables' link to the line is to this page's own part.

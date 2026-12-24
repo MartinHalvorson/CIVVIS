@@ -27,7 +27,7 @@ import performance_page
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
 PAGE = (BETA / "performance.html").read_text(encoding="utf-8")
-SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-control"'):PAGE.index('<section class="res-section" id="perf-speedup"')]
+SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-control"'):PAGE.index('<section class="res-section" id="perf-history"')]
 SCRIPT = PAGE[PAGE.index("// ---- CIVVIS computer control: game speed over time"):PAGE.index('document.getElementById("perf-empty").hidden = true;')]
 
 sys.path.insert(0, str(ROOT / "tools"))
