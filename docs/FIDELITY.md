@@ -5022,7 +5022,8 @@ Pricing every improvement this way, not only the unique ones, was tried and drop
 Science fell 1% at turns 120 to 140 and nothing rose.
 
 The Open-Air Museum keeps its own price (`sweden-builds-open-air-museums`): its
-Culture is the city's and not the plot's.
+Culture is the city's and not the plot's. The frozen rating anchor, and the
+`oldguard` rival built on it, keep the printed price.
 
 ## The Inca's Mountains (2026-12-23)
 

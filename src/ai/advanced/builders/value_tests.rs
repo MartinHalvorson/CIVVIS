@@ -114,4 +114,7 @@ fn mountains_make_the_incas_terrace_farm_the_best_job() {
         g.map.tiles.get_mut(pos).unwrap().terrain = crate::name!("mountain");
     }
     assert_eq!(best(&g), Some(crate::name!("terrace_farm")));
+    // The frozen anchor keeps the printed price.
+    let anchor = AdvancedAi::legacy().worthwhile_improvements(&g, 0, site, GrandStrategy::Science);
+    assert_eq!(anchor.first(), Some(&crate::name!("mine")));
 }
