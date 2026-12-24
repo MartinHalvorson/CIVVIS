@@ -1,0 +1,8 @@
+A spare project serves the seat's goal
+
+District projects cost the same and the default governor broke the tie by
+name, so Culture and Religion seats ran Campus Research Grants. The seat now
+lends the governor the project that feeds its goal.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

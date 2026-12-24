@@ -22,4 +22,5 @@
 - Merging in the background: #9464 + #9431, then #9372. Then #9427 (clashes with #9431 in production_choice.rs, right answer = production_choice_9372_plus_9427.rs, git rerere remembers it), then #9329 (measure the anchor again if main moved it), then #9348.
 - #9488 Wonder plots and #9476 Twilight Valor: 14/14, need suite + soak here (#9476 clashes with #9329 on the rules fingerprint).
 - 58852 has the Mac for about two hours from 13:45: no builds until it writes. Then Walls-last simulation.
+- 13:50: #9401 proven live (single-20261224T213953Z), merging too. From #9498 the app gives each rival its own goal: replay computer seats with --victory culture, science, religious AND diplomatic. 58852's long game (five engine rivals, new map) runs now; logs with Game_RandomEvents.csv in games/races1 of its scratchpad, for the lost-forest surcharge.
 

@@ -1,9 +1,0 @@
-A Wonder goes on dry ground, on the tile its city misses least
-
-The build menu names the first two legal tiles by coordinate and nothing
-compares them. Before a new Wonder is ordered, take a dry plot if the named one
-will flood, else the one the city gives up least for. A Wonder with work in it
-stays where it is.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
