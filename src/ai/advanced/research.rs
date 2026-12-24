@@ -659,6 +659,12 @@ impl AdvancedAi {
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
                 }
+                _ if plan.strategy != GrandStrategy::Recovery
+                    && plan.threatened_city.is_none()
+                    && self.ocean_comes_first(g, pid) =>
+                {
+                    Some("cartography")
+                }
                 // Sweden t85 had Cartography available, three rivals
                 // unmet and two charged spreaders. A remote raider and
                 // then a tile improvement put the crossing off until t104.

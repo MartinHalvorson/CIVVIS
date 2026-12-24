@@ -1398,6 +1398,9 @@ pub(crate) struct SeatGift {
     /// extra moves and theological strength for religious units, and a factor
     /// on the Pressure one spread adds.
     pub ships: u32,
+    /// Put the whole path to Cartography ahead of production, barbarian and
+    /// wartime research once a founder has a spreader to send.
+    pub ocean_first: bool,
     pub sight: u32,
     pub holy_moves: f64,
     pub theology: f64,
@@ -1474,6 +1477,7 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
             match key {
                 "noking" => gift.no_god_king = value > 0.0,
                 "ships" => gift.ships = value as u32,
+                "oceanfirst" => gift.ocean_first = value > 0.0,
                 "sight" => gift.sight = value as u32,
                 "holymoves" => gift.holy_moves = value,
                 "theology" => gift.theology = value,

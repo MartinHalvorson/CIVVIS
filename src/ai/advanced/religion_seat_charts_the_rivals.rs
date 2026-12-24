@@ -383,6 +383,23 @@ impl AdvancedAi {
     /// the last of the five on turn 126, with a large corps already out.
     /// Only count our faith's units with a charge beyond the one they
     /// keep for scouting or religious combat.
+    /// EXPERIMENT ONLY: the wide gate behind `CIVVIS_SEAT_GIFT=oceanfirst=1`.
+    pub(super) fn ocean_comes_first(&self, g: &Game, pid: usize) -> bool {
+        let player = &g.players[pid];
+        crate::game::seat_gift().is_some_and(|gift| gift.ocean_first)
+            && g.is_handicap_exempt(pid)
+            && self.religion_seat_charts_the_rivals_active(g, pid)
+            && !player.techs.contains(&crate::name!("cartography"))
+            && BasicAi::contact_fleet_missing_majors(g, pid) != (0, 0)
+            && BasicAi::empire_is_coastal(g, pid)
+            && g.units.values().any(|unit| {
+                unit.owner == pid
+                    && unit.charges > 1
+                    && matches!(unit.kind.as_str(), "missionary" | "apostle")
+                    && unit.religion == player.religion
+            })
+    }
+
     pub(super) fn religion_corps_needs_ocean(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
         if !self.religion_seat_charts_the_rivals_active(g, pid)
