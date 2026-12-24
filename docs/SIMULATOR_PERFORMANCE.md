@@ -38,6 +38,41 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: a globe gets the short cuts flat maps had
+
+civvis.ai plays on a globe and the tournament on a flat cylinder. Many of the
+engine's fast paths were written for the tournament and ask first whether the
+map is flat, so the site took the long way round each time. Two are open to a
+globe now.
+
+- **A unit asks only the enemies near enough about a tile.** Whether a unit
+  should retreat depends on who can strike the tile it stands on. On a flat
+  map only enemies within a bound of moves and range were worked out; on a
+  globe, every enemy at war with the seat was. The bound is a count of steps,
+  and a globe's distance is one too, so it holds there unchanged
+  (`ReachRuler`, `src/ai/attack_envelopes.rs`).
+- **The rings around a city are walked once.** Loyalty is felt nine tiles out
+  and settlers look for land eleven and twelve away, past the six rings the
+  globe keeps for every tile. Each asking searched outward again. A centre's
+  rings out to twelve are now kept from the first walk, for at most 4,096
+  centres of 1.4 KB (`KeptRings`, `crates/civvis-foundation/src/sphere.rs`).
+
+Counted with `civvis site-bench` for 100 turns on `mbp-m5-max-128`, both arms
+at once, three seeds twice, at load 45 to 70. Both arms of each row were built
+alike (thin LTO off, 16 codegen units). Every pair played the same game and
+wrote the same documents:
+
+| | Instructions | Cycles |
+|---|---:|---:|
+| Nearby enemies only | -1.7% | -2.0% |
+| Kept rings, on top of it | -1.3% | -1.1% |
+| Both, on three other seeds | **-3.0%** | **-2.5%** |
+
+Flat maps play as before: the first change measures a cylinder exactly as it
+did, and the second is not reached. A 60-turn site game with
+`CIVVIS_ENVELOPE_AUDIT` set, which works every kept reach out again and
+compares, reported nothing.
+
 ## 2026-12-22: a volley is fired before the rest of the turn is planned
 
 A seat's turn opens with a finishing pass: the shots that will kill a wounded
