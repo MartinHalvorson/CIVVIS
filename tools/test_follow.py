@@ -519,6 +519,27 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(plots[(4, 6)]["rv"], 0)
         self.assertTrue(plots[(3, 5)]["ri"])
 
+    def test_north_up_reflection_turns_cliffs_over_like_rivers(self) -> None:
+        event = {
+            "kind": "tiles", "turn": 7, "height": 9,
+            "plots": [
+                {"x": 3, "y": 3, "rv": 0, "cf": 2},
+                {"x": 4, "y": 2, "rv": 0},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            previous = follow.STAGE
+            follow.STAGE = temporary
+            try:
+                follow.stage_events([json.dumps(event).encode()], 9)
+                staged = json.loads((Path(temporary) / "events.jsonl").read_text())
+            finally:
+                follow.STAGE = previous
+
+        plots = {(plot["x"], plot["y"]): plot for plot in staged["plots"]}
+        self.assertEqual(plots[(3, 5)]["cf"], 32)
+        self.assertEqual(plots[(3, 5)]["rv"], 0)
+
     def test_north_up_reflection_keeps_a_boundary_edge_from_all_six_bits(self) -> None:
         event = {
             "kind": "tiles", "turn": 7, "height": 9,

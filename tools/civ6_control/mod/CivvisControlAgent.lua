@@ -13025,11 +13025,20 @@ end
 local RIVER_W, RIVER_NW, RIVER_NE = 1, 2, 4;
 local RIVER_E, RIVER_SE, RIVER_SW = 8, 16, 32;
 
-local function riverMask(plot)
+-- ★★★★ CLIFFS ARE HELD THE SAME WAY, and are read by the same function with
+-- `edge = "Cliff"`: `IsWOfCliff`, `IsNWOfCliff` and `IsNEOfCliff` are what the
+-- shipped PlotToolTip reads for its "Cliff" line. No unit embarks or lands across
+-- one without a Harbor. They were never exported, so the board planned those
+-- steps and the host walked the unit round: in 56 logged seats of 2026-12-22 a
+-- step between water and a Hills tile went another way 783 times in 1,819, and
+-- between water and flat ground 164 times in 3,353.
+local function riverMask(plot, edge)
+	edge = edge or "River";
+	local isW, isNW, isNE = "IsWOf" .. edge, "IsNWOf" .. edge, "IsNEOf" .. edge;
 	local mask = 0;
-	if try(function() return plot:IsWOfRiver(); end, false) then mask = mask + RIVER_W; end
-	if try(function() return plot:IsNWOfRiver(); end, false) then mask = mask + RIVER_NW; end
-	if try(function() return plot:IsNEOfRiver(); end, false) then mask = mask + RIVER_NE; end
+	if try(function() return plot[isW](plot); end, false) then mask = mask + RIVER_W; end
+	if try(function() return plot[isNW](plot); end, false) then mask = mask + RIVER_NW; end
+	if try(function() return plot[isNE](plot); end, false) then mask = mask + RIVER_NE; end
 	-- The engine stores the other three edges on the neighbouring plot. Querying
 	-- those flags reveals no hidden terrain: all three segments are visibly on
 	-- this revealed plot. Without them a boundary tile can report `ri=true` and
@@ -13044,13 +13053,13 @@ local function riverMask(plot)
 	local northeast = try(function()
 		return Map.GetAdjacentPlot(x, y, DirectionTypes.DIRECTION_NORTHEAST);
 	end);
-	if west ~= nil and try(function() return west:IsWOfRiver(); end, false) then
+	if west ~= nil and try(function() return west[isW](west); end, false) then
 		mask = mask + RIVER_E;
 	end
-	if northwest ~= nil and try(function() return northwest:IsNWOfRiver(); end, false) then
+	if northwest ~= nil and try(function() return northwest[isNW](northwest); end, false) then
 		mask = mask + RIVER_SE;
 	end
-	if northeast ~= nil and try(function() return northeast:IsNEOfRiver(); end, false) then
+	if northeast ~= nil and try(function() return northeast[isNE](northeast); end, false) then
 		mask = mask + RIVER_SW;
 	end
 	return mask;
@@ -13703,6 +13712,11 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- 2 = NW, 4 = NE. See `riverMask` above for why the other
 						-- three edges do not need sending.
 						rv = riverMask(plot),
+						-- The same six edges for cliffs; absent where the plot has none.
+						cf = (function()
+							local mask = riverMask(plot, "Cliff");
+							if mask ~= 0 then return mask; end
+						end)(),
 						-- Whether ANY of the six edges carries a river, which is not
 						-- derivable from `rv` alone: a river running only along this
 						-- plot's E, SE or SW edge is recorded on the NEIGHBOUR's

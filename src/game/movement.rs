@@ -2408,16 +2408,20 @@ impl Game {
         }
         let unit = &self.units[&uid];
         let tables = movement_tables(&self.rules);
-        let water_side = if tables.is_water(from) {
-            from.pos
-        } else {
+        // A City Center on the land side opens its own cliffs; a Harbor on the
+        // water side opens none. Host moves, 2026-12-22: 169 of 188 ordered
+        // steps between a Hills city and the water went straight across, as on
+        // flat ground, and 24 of 75 between open Hills and a Harbor.
+        let land_side = if tables.is_water(from) {
             to.pos
+        } else {
+            from.pos
         };
         let ggb = Some(tables.golden_gate_bridge);
         from.wonder == ggb
             || to.wonder == ggb
             || MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
-            || self.embarkation_facility_at(water_side)
+            || self.city_at(land_side).is_some()
     }
 
     #[cold]

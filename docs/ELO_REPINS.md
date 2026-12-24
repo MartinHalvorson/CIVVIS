@@ -3112,3 +3112,16 @@ The engine before this change measures **16,329 decisions /
 `0xfcb8_34af_12ca_5309`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v87 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The corrected engine measures **16,325 decisions /
+`0x5ccb_4f7e_b970_c04c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
