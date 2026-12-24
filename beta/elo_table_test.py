@@ -21,19 +21,16 @@ Set `CIVVIS_TEST_CHROME` to run the browser part with a particular binary.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 import unittest
-import urllib.request
 
 import elo_page
 import home_rankings
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -365,7 +362,6 @@ class Drawn(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-elo-table-"))
-        cls.profile = fresh_profile("civvis-elo-table-profile-")
         cls.chrome = None
         cls.pages = {}
         for name, page in PAGES.items():
@@ -375,41 +371,18 @@ class Drawn(unittest.TestCase):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
-        chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1280,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("elo-table", "--disable-gpu", "--window-size=1280,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def opened(self, page: str, kind: str = "full") -> None:
         if not self.chrome:

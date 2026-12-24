@@ -31,18 +31,15 @@ from __future__ import annotations
 import functools
 import http.server
 import json
-import os
 import pathlib
 import shutil
 import socketserver
-import subprocess
 import tempfile
 import threading
 import time
-import urllib.request
 
 from changed_paths import untouched
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, Devtools, free_port
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -53,7 +50,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: `main` always runs it, and so does a developer's machine.
 #: `debugger_inputs_test.py` holds the list to what is read.
 INPUTS = ("web/assets/app_debugger.js", "docs/SIM_DEBUGGER.md",
-          "beta/debugger_test.py", "beta/verify.py", "beta/changed_paths.py")
+          "beta/debugger_test.py", "beta/headless.py", "beta/changed_paths.py")
 
 
 def shipped(name: str) -> pathlib.Path:
@@ -5696,7 +5693,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
       // The hooks stand as on every Civilization VI screen, a row in their
       // own order (operator 2026-11-27: "the bar with espioage should be in
       // the normal order and horizontal"): no rule of this page moves them.
-      const moved = rules.filter(rule => /html\.tomorrow[^{]*#(hooksbar|hooktabs)/.test(rule.selectorText)).map(rule => rule.selectorText);
+      const moved = rules.filter(rule => /html\\.tomorrow[^{]*#(hooksbar|hooktabs)/.test(rule.selectorText)).map(rule => rule.selectorText);
       return {column: hooks.flexDirection || null, moved, tracker: at('#victoryhud').style.top || null, need};
     })()""")
     assert placed == {"column": None, "moved": [], "tracker": None, "need": 90}, placed
@@ -5867,7 +5864,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     bar.ev("engine.falls = 5, render(engineState()), true")
     bar.until("document.querySelector('#winner .tmr-card') && tomorrow.count", "a lost loop has its card and its count")
     card = bar.ev("""(() => { const card = document.getElementById('winner');
-      return {text: card.textContent.replace(/\s+/g, ' ').trim(), restart: !!document.getElementById('finale-restart'),
+      return {text: card.textContent.replace(/\\s+/g, ' ').trim(), restart: !!document.getElementById('finale-restart'),
         visible: card.classList.contains('visible'), jump: document.getElementById('tmr-card-jump').textContent,
         left: tomorrow.count.left, cleared: finale.cleared, fate: tomorrow.fate}; })()""")
     assert card["visible"] is True and card["restart"] is False and card["cleared"] == cleared + 1, card
@@ -6477,37 +6474,15 @@ def main() -> int:
               f"({', '.join(INPUTS)}). One push to main in sixteen runs it whatever it changes.")
         return 0
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-debugger-"))
-    profile = fresh_profile("civvis-debugger-profile-")
     shutil.copy(shipped("web/assets/app_debugger.js"), stage / "app_debugger.js")
     (stage / "index.html").write_text(PAGE, encoding="utf-8")
     port = free_port()
     server = socketserver.TCPServer(("127.0.0.1", port), functools.partial(Quiet, directory=str(stage)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    debug_port = free_port()
-    chrome_log_path = stage / "chrome-stderr.log"
-    chrome_log = chrome_log_path.open("wb")
-    chrome = subprocess.Popen(
-        [os.environ.get("CIVVIS_TEST_CHROME") or find_chrome(), "--headless=new",
-         f"--remote-debugging-port={debug_port}", f"--user-data-dir={profile}", "--no-first-run",
-         "--disable-gpu", "--window-size=1400,900", f"http://127.0.0.1:{port}/{ONE_TIMELINE}"],
-        stdout=subprocess.DEVNULL, stderr=chrome_log)
-    tether(chrome)
+    chrome = Chrome("debugger", "--disable-gpu", "--window-size=1400,900",
+                    url=f"http://127.0.0.1:{port}/{ONE_TIMELINE}")
     try:
-        target = None
-        deadline = time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                pass
-            if target is None:
-                time.sleep(0.2)
-        if target is None:
-            tail = chrome_log_path.read_bytes()[-1500:].decode("utf-8", "replace")
-            raise AssertionError(f"Chrome never offered a debuggable page within 60s.\n{tail}")
-        dev = Devtools(target["webSocketDebuggerUrl"])
+        dev = chrome.dev
         dev.call("Runtime.enable")
         # A headless page is not focused, and then `focus()` fires no focus events.
         dev.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
@@ -6714,16 +6689,10 @@ def main() -> int:
               "is loop 1 again, and a narrow window has the line under the buttons.")
         return 0
     finally:
-        chrome.terminate()
-        try:
-            chrome.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            chrome.kill()
-        chrome_log.close()
+        chrome.close()
         server.shutdown()
         server.server_close()
         shutil.rmtree(stage, ignore_errors=True)
-        shutil.rmtree(profile, ignore_errors=True)
 
 
 if __name__ == "__main__":

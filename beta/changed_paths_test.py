@@ -277,7 +277,7 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
 
     def test_the_page_its_parts_its_test_and_what_the_test_stands_on(self):
         inputs = self.inputs()
-        for path in ("beta/chess.html", "beta/chess/game.js", "beta/chess/rules.js", "beta/verify.py",
+        for path in ("beta/chess.html", "beta/chess/game.js", "beta/chess/rules.js", "beta/headless.py",
                      "beta/chess/vendor/stockfish-18-lite-single.wasm", "beta/wizard_chess_test.py",
                      "beta/changed_paths.py", ".github/workflows/tests.yml"):
             with self.subTest(path=path):
