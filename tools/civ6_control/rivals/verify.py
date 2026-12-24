@@ -171,6 +171,12 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
     missing = native - firaxis - {seat for seat, _ in following}
     if missing:
         raise ValueError(f"No AI fix strategy yet for computer seats {sorted(missing)}. Play another turn.")
+    # The leaders' votes load only when every computer opponent is CIVVIS.
+    votes = "UpdateDatabase - Loading CivvisVotes.sql".casefold() in applied.casefold()
+    if votes and firaxis:
+        raise ValueError("CivvisVotes.sql also changed the votes of original Firaxis opponents")
+    if not votes and not firaxis:
+        raise ValueError("Modding.log has no CivvisVotes.sql in this session")
     result = {"native_seats": sorted(native), "native_following": sorted(following)}
     if firaxis:
         result["firaxis_seats"] = sorted(firaxis)
