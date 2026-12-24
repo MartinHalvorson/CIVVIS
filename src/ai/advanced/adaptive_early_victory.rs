@@ -414,8 +414,8 @@ impl AdvancedAi {
     /// Whether a seat assigned Religion may leave a lost or contested race as
     /// one that chose it does: for Culture, on level terms, without teams, and
     /// among more than [`CRUSADE_MAJORS`]. At Prince where Religion was open,
-    /// 57 of 295 six-player seats won with this and 29 of 318 without. With
-    /// four players staying was better: 67 of 173 against 43 of 152. A live
+    /// 54 of 376 six-player seats won with this and 13 of 348 without. With
+    /// four players it made no difference: 50 of 195 against 56 of 210. A live
     /// Civilization VI seat keeps its assignment.
     fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
