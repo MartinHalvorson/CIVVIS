@@ -2287,7 +2287,6 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     policies(&mut wrong_nobel);
     assert!(wrong_nobel.players[0]
@@ -2303,7 +2302,6 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     policies(&mut peace);
     assert!(peace.players[0]
@@ -2337,7 +2335,6 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     policies(&mut expiring);
     assert!(expiring.players[0]

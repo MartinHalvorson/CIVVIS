@@ -72,7 +72,6 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
         // those are the game's rung to say.
         assert_eq!(rung.human_combat_strength, 0.0);
         assert_eq!(rung.human_camp_gold, 0.0);
-        assert_eq!(rung.human_garrison_loyalty, 0.0);
         assert!(rung.starting_buildings.is_empty());
     }
     // The same half-step pattern is what the shipped rungs already carry.
@@ -156,7 +155,6 @@ fn a_dealt_level_replaces_the_rung_for_that_seat_alone() {
     assert_eq!(g.handicap_combat_strength(0), lv10.ai_combat_strength);
     assert_eq!(g.handicap_xp_pct(0), lv10.ai_xp_pct);
     assert_eq!(g.human_camp_gold(0), 0.0);
-    assert_eq!(g.extra_martial_law(0), 0.0);
     assert_eq!(units(&g, 0, "warrior"), 1 + lv10.ai_bonus_units["warrior"]);
     // Level 0 at Deity: nothing at all.
     assert_eq!(g.handicap_yield_pct(1), Default::default());

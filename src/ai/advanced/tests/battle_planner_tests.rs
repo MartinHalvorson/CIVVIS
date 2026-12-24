@@ -916,7 +916,6 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     assert!(game.can_produce(0, city, &athlete));
     let resumed: Game = serde_json::from_value(
@@ -952,7 +951,6 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
             ends: game.turn + 50,
             ours: 0.0,
             leader: 200.0,
-            rival: None,
         }]);
         assert!(
             game.can_produce(0, city, &aid),
@@ -970,14 +968,12 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
             ends: game.turn + 1,
             ours: 0.0,
             leader: 200.0,
-            rival: None,
         },
         crate::game::HostCompetition {
             kind: "EMERGENCY_SEND_MILITARY_AID".to_string(),
             ends: game.turn + 50,
             ours: 0.0,
             leader: 200.0,
-            rival: None,
         },
     ]);
     let best_live_aid_value = ai.production_value(&game, 0, city, &aid, &plan, &counts);
@@ -1003,7 +999,6 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 10.0,
-        rival: None,
     }]);
     let boosted = ai.production_value(&game, 0, city, &grants, &plan, &counts);
     assert!(
@@ -1058,7 +1053,6 @@ fn live_nobel_competitions_price_only_matching_great_person_projects() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 10.0,
-        rival: None,
     }]);
     let physics_scientist = ai.production_value(&game, 0, city, &scientist, &plan, &counts);
     let physics_literature = ai.production_value(&game, 0, city, &literature, &plan, &counts);
@@ -1076,7 +1070,6 @@ fn live_nobel_competitions_price_only_matching_great_person_projects() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 15.0,
-        rival: None,
     }]);
     let literature_scientist = ai.production_value(&game, 0, city, &scientist, &plan, &counts);
     let literature_project = ai.production_value(&game, 0, city, &literature, &plan, &counts);
@@ -1158,7 +1151,6 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &foreign_ministry, &plan, &counts),
@@ -1171,7 +1163,6 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     let peace = ai.production_value(&game, 0, city, &foreign_ministry, &plan, &counts);
     assert!(
@@ -1184,7 +1175,6 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         ends: game.turn + 1,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &foreign_ministry, &plan, &counts),
@@ -1267,7 +1257,6 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &renaissance_walls, &plan, &counts),
@@ -1280,7 +1269,6 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     let peace = ai.production_value(&game, 0, city, &renaissance_walls, &plan, &counts);
     assert!(
@@ -1310,7 +1298,6 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 1,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &renaissance_walls, &plan, &counts),
@@ -1333,7 +1320,6 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     let tsikhe_peace = ai.production_value(&game, 0, city, &tsikhe, &plan, &counts);
     assert!(

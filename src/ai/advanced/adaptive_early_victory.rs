@@ -62,12 +62,6 @@ const CRUSADE_MAJORS: usize = 4;
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
-/// Probe branch only: a simulated free seat plays the live seat's order, `old` = before #9414.
-fn probe() -> &'static str {
-    static ORDER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    ORDER.get_or_init(|| std::env::var("CIVVIS_PROBE_FREE").unwrap_or_default())
-}
-
 impl AdvancedAi {
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
@@ -103,7 +97,7 @@ impl AdvancedAi {
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             None => Self::team_opening(g, pid),
-            Some(majors) if majors > 2 && (!probe().is_empty() || super::battle_planner::mirrored_board(g, pid)) => {
+            Some(majors) if majors > 2 && super::battle_planner::mirrored_board(g, pid) => {
                 Self::opening_among_strangers(g, pid, majors)
             }
             // With Diplomacy closed the plans were level from here on.
@@ -269,8 +263,7 @@ impl AdvancedAi {
         majors >= CRUSADE_MAJORS
             && !g.victory_conditions.diplomatic
             && !Self::on_level_terms(g)
-            && probe() != "old"
-            && (!probe().is_empty() || super::battle_planner::mirrored_board(g, pid))
+            && super::battle_planner::mirrored_board(g, pid)
     }
 
     /// Whether this seat can enter the Prophet race.

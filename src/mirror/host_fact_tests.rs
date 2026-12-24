@@ -90,7 +90,6 @@ fn world_games_tracker_opens_then_retires_the_host_project() {
         .expect("our active World Games score race reaches the board");
     assert_eq!(competition.ours, 50.0);
     assert_eq!(competition.leader, 100.0);
-    assert_eq!(competition.rival, Some(100.0));
     assert!(
         mirror.game.can_produce(0, city, &athletes),
         "an active member can run the host-granted athlete project"

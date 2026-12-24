@@ -1425,6 +1425,8 @@ pub(crate) static HIDDEN_RIVAL_CITIES: std::sync::Mutex<Vec<(usize, Pos)>> =
 #[derive(Default)]
 pub(crate) struct SeatGift {
     pub yields: Vec<(u32, u32, Yields)>,
+    /// Beliefs our own founding and evangelizing ask for first, in order.
+    pub beliefs: Vec<String>,
     pub strength: f64,
     pub era_score: i64,
     pub housing: f64,
@@ -1443,29 +1445,23 @@ pub(crate) struct SeatGift {
     /// extra moves and theological strength for religious units, and a factor
     /// on the Pressure one spread adds.
     pub ships: u32,
-    /// Barbarian soldiers within so many tiles of the seat's cities vanish at
-    /// its turn: (from, to, tiles).
-    pub barb_free: Option<(u32, u32, i32)>,
-    /// The same window: barbarian soldiers there never act; barbarian Scouts
-    /// there vanish; outposts there vanish with the units standing on them.
-    pub barb_still: Option<(u32, u32, i32)>,
-    pub barb_scouts: Option<(u32, u32, i32)>,
-    pub barb_outposts: Option<(u32, u32, i32)>,
     pub sight: u32,
     pub sight_land: u32,
     pub sight_sea: u32,
     pub holy_moves: f64,
     pub theology: f64,
     pub spread: f64,
+    /// Percent on the seat's Great Person points and on its Tourism.
+    pub great_people: f64,
+    pub tourism: f64,
+    /// Diplomatic Favor a turn.
+    pub favor: f64,
 }
 
 /// The product of every window of `list` that holds `turn`.
 pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yields> {
     let mut out: Option<Yields> = None;
-    for (_, _, y) in list
-        .iter()
-        .filter(|(from, to, _)| (*from..*to).contains(&turn))
-    {
+    for (_, _, y) in list.iter().filter(|(from, to, _)| (*from..*to).contains(&turn)) {
         let o = out.get_or_insert(Yields {
             food: 1.0,
             production: 1.0,
@@ -1525,13 +1521,13 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 }
                 continue;
             }
+            if let Some(belief) = key.strip_prefix("belief_") {
+                gift.beliefs.push(belief.to_string());
+                continue;
+            }
             match key {
                 "noking" => gift.no_god_king = value > 0.0,
                 "ships" => gift.ships = value as u32,
-                "barbfree" => gift.barb_free = Some((from, to, value as i32)),
-                "barbstill" => gift.barb_still = Some((from, to, value as i32)),
-                "barbscouts" => gift.barb_scouts = Some((from, to, value as i32)),
-                "barbcamps" => gift.barb_outposts = Some((from, to, value as i32)),
                 "sight" => gift.sight = value as u32,
                 "sightland" => gift.sight_land = value as u32,
                 "sightsea" => gift.sight_sea = value as u32,
@@ -1540,6 +1536,9 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "holymoves" => gift.holy_moves = value,
                 "theology" => gift.theology = value,
                 "spread" => gift.spread = value,
+                "greatpeople" => gift.great_people = value,
+                "favor" => gift.favor = value,
+                "tourism" => gift.tourism = value,
                 "envoys" => gift.growth_envoys = value > 0.0,
                 "housing" => gift.housing = value,
                 "amenities" => gift.amenities = value as i64,
@@ -8253,10 +8252,6 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
-    /// The highest score any other member holds, which tells a tie at the top
-    /// from a lead of our own. `None` where nobody else's score is known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -14678,31 +14673,6 @@ impl Game {
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
     /// Experiment only: `builders` free Builders in the capital every 30 turns.
-    /// The barbarians' own turn: hold still the soldiers `barbstill` names.
-    pub(crate) fn hold_the_gifted_barbarians(&mut self, pid: usize) {
-        if self.barb_pid != Some(pid) {
-            return;
-        }
-        let Some((_, _, reach)) = seat_gift()
-            .and_then(|gift| gift.barb_still)
-            .filter(|(from, to, _)| (*from..*to).contains(&self.turn))
-        else {
-            return;
-        };
-        let homes: Vec<Pos> = self
-            .cities
-            .values()
-            .filter(|city| self.is_handicap_exempt(city.owner))
-            .map(|city| city.pos)
-            .collect();
-        for uid in self.player_unit_ids(pid) {
-            let spot = self.units[&uid].pos;
-            if homes.iter().any(|home| self.wdist(*home, spot) <= reach) {
-                self.units.get_mut(&uid).unwrap().moves_left = 0.0;
-            }
-        }
-    }
-
     pub(crate) fn gift_builders(&mut self, pid: usize) {
         if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
             if gift.ships > 0 && self.turn == gift.ships {
@@ -14716,74 +14686,6 @@ impl Game {
                         self.grant_free_technology(pid, tech);
                     }
                 }
-            }
-            let window = gift
-                .barb_free
-                .filter(|(from, to, _)| (*from..*to).contains(&self.turn));
-            if let (Some((_, _, reach)), Some(barb)) = (window, self.barb_pid) {
-                let homes: Vec<Pos> = self
-                    .player_city_ids(pid)
-                    .iter()
-                    .map(|cid| self.cities[cid].pos)
-                    .collect();
-                let gone: Vec<u32> = self
-                    .units
-                    .iter()
-                    .filter(|(_, unit)| {
-                        unit.owner == barb
-                            && self.rules.units[unit.kind].class == "military"
-                            && homes
-                                .iter()
-                                .any(|home| self.wdist(*home, unit.pos) <= reach)
-                    })
-                    .map(|(uid, _)| *uid)
-                    .collect();
-                for uid in gone {
-                    self.remove_unit(uid);
-                }
-            }
-            let near = |reach: i32, spot: Pos| {
-                self.player_city_ids(pid)
-                    .iter()
-                    .any(|cid| self.wdist(self.cities[cid].pos, spot) <= reach)
-            };
-            let open = |window: Option<(u32, u32, i32)>| {
-                window
-                    .filter(|(from, to, _)| (*from..*to).contains(&self.turn))
-                    .map(|(_, _, reach)| reach)
-            };
-            let mut gone: Vec<u32> = Vec::new();
-            let mut camps: Vec<Pos> = Vec::new();
-            if let Some(reach) = open(gift.barb_scouts) {
-                gone.extend(self.barb_scout_homes.keys().copied().filter(|uid| {
-                    self.units
-                        .get(uid)
-                        .is_some_and(|unit| near(reach, unit.pos))
-                }));
-            }
-            if let Some(reach) = open(gift.barb_outposts) {
-                camps.extend(
-                    self.barb_camps
-                        .keys()
-                        .copied()
-                        .filter(|camp| near(reach, *camp)),
-                );
-                gone.extend(
-                    self.units
-                        .iter()
-                        .filter(|(_, unit)| {
-                            Some(unit.owner) == self.barb_pid && camps.contains(&unit.pos)
-                        })
-                        .map(|(uid, _)| *uid),
-                );
-            }
-            gone.sort_unstable();
-            gone.dedup();
-            for uid in gone {
-                self.remove_unit(uid);
-            }
-            for camp in camps {
-                self.barb_camps.remove(&camp);
             }
             *HIDDEN_RIVAL_CITIES.lock().unwrap() = self
                 .cities
@@ -14800,10 +14702,7 @@ impl Game {
                 if from == 0 || self.turn < from || (self.turn - from) % 10 != 0 {
                     continue;
                 }
-                let Some(home) = self
-                    .player_city_ids(pid)
-                    .first()
-                    .map(|cid| self.cities[cid].pos)
+                let Some(home) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos)
                 else {
                     continue;
                 };
@@ -14859,11 +14758,7 @@ impl Game {
         }) else {
             return;
         };
-        if let Some(pos) = self
-            .player_city_ids(pid)
-            .first()
-            .map(|cid| self.cities[cid].pos)
-        {
+        if let Some(pos) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos) {
             for _ in 0..count {
                 self.spawn_unit("builder", pid, pos);
             }
@@ -19820,6 +19715,7 @@ impl Game {
                 .filter(|_| self.is_handicap_exempt(pid))
                 .map_or(0, |gift| gift.era_score);
             let player = &mut self.players[pid];
+            player.era_score += gift;
             let (normal, golden) = Self::age_thresholds(
                 speed,
                 previous_world_era,

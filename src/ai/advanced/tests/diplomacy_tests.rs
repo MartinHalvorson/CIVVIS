@@ -344,7 +344,6 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 30.0,
-        rival: None,
     }]);
     AdvancedAi::new().advanced_envoys(&mut wrong_nobel, 0, GrandStrategy::Science, None);
     assert_eq!(wrong_nobel.envoys_at(0, peace_target), 0);
@@ -356,7 +355,6 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 30.0,
-        rival: None,
     }]);
     AdvancedAi::new().advanced_envoys(&mut peace, 0, GrandStrategy::Science, None);
     assert_eq!(
@@ -374,7 +372,6 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 30.0,
-        rival: None,
     }]);
     AdvancedAi::new().advanced_envoys(&mut expiring, 0, GrandStrategy::Science, None);
     assert_eq!(
@@ -973,7 +970,6 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     propose(&mut wrong_nobel, &plan);
     assert!(
@@ -987,7 +983,6 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     propose(&mut peace, &plan);
     let proposal = peace
@@ -1004,7 +999,6 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 50.0,
-        rival: None,
     }]);
     propose(&mut expiring, &plan);
     assert!(

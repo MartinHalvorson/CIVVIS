@@ -164,27 +164,17 @@ impl Game {
         self.place_new_unit("apostle", pid, self.cities[&cid].pos);
     }
 
-    /// What a garrison adds in a city `pid` occupies, beyond everybody's +8:
-    /// Cyrus's trait, and what the game's difficulty gives or takes from a
-    /// person. A seat dealt its own cheat level is on the AI's side of that.
+    /// What a garrison adds in a city `pid` occupies, beyond everybody's +8.
     pub(super) fn extra_martial_law(&self, pid: usize) -> f64 {
-        let by_difficulty = if self.is_human_seat(pid)
-            && self.takes_handicap(pid)
-            && self.seat_cheat_level(pid).is_none()
-        {
-            self.difficulty_spec().human_garrison_loyalty
-        } else {
-            0.0
-        };
         let cyrus = self.owns_civ_unique(pid, "Persia")
             && self
                 .observed_leader_types
                 .get(&pid)
                 .is_none_or(|leader| leader == "LEADER_CYRUS");
         if cyrus {
-            by_difficulty + EXTRA_MARTIAL_LAW
+            EXTRA_MARTIAL_LAW
         } else {
-            by_difficulty
+            0.0
         }
     }
 }

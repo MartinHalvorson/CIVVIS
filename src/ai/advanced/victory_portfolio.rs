@@ -388,29 +388,22 @@ impl AdvancedAi {
         Self::tech_work_many(g, pid, &[goal])
     }
 
-    /// Science still to be paid for every technology on the way to `goals`,
-    /// each counted once, summed in the order of their names.
     fn tech_work_many(g: &Game, pid: usize, goals: &[Name]) -> f64 {
         let player = &g.players[pid];
-        let techs = &g.rules.techs;
-        // By place in `Rules::techs`, which is kept in the order of the names.
-        let mut needed = vec![false; techs.len()];
+        let mut required: Vec<&str> = Vec::with_capacity(goals.len() * 8);
         for goal in goals {
-            for tech in g.rules.tech_ancestors.get(goal).into_iter().flatten() {
-                if let Some(at) = techs.position_str(tech) {
-                    needed[at] = true;
-                }
+            if let Some(ancestors) = g.rules.tech_ancestors.get(goal) {
+                required.extend(ancestors.iter().map(String::as_str));
             }
-            if let Some(at) = techs.position_of(*goal) {
-                needed[at] = true;
-            }
+            required.push(goal.as_str());
         }
-        techs
-            .iter()
-            .zip(needed)
-            .filter(|((tech, _), needed)| *needed && !player.techs.contains(*tech))
-            .map(|((tech, _), _)| {
-                let invested = if player.research.as_deref() == Some(tech.as_str()) {
+        required.sort_unstable();
+        required.dedup();
+        required
+            .into_iter()
+            .filter(|tech| !player.techs.contains(&Name::new(tech)))
+            .map(|tech| {
+                let invested = if player.research.as_deref() == Some(tech) {
                     player.research_progress
                 } else {
                     0.0

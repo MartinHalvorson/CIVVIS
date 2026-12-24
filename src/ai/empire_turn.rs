@@ -484,7 +484,17 @@ impl BasicAi {
                     followers.push(belief.to_string());
                 }
             }
-            let founders = self.founder_belief_order(g);
+            let mut founders = self.founder_belief_order(g);
+            if let Some(gift) = crate::game::seat_gift().filter(|_| g.is_handicap_exempt(pid)) {
+                for belief in gift.beliefs.iter().rev() {
+                    for list in [&mut followers, &mut founders] {
+                        if let Some(at) = list.iter().position(|known| known == belief) {
+                            let known = list.remove(at);
+                            list.insert(0, known);
+                        }
+                    }
+                }
+            }
             'found: for follower in followers {
                 for founder in &founders {
                     if g.apply(

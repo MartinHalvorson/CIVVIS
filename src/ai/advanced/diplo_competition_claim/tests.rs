@@ -7,13 +7,12 @@ fn project(name: &str) -> Item {
     }
 }
 
-fn competition(game: &Game, kind: &str, left: u32) -> HostCompetition {
-    HostCompetition {
+fn competition(game: &Game, kind: &str, left: u32) -> crate::game::HostCompetition {
+    crate::game::HostCompetition {
         kind: kind.to_string(),
         ends: game.turn + left,
         ours: 0.0,
         leader: 60.0,
-        rival: None,
     }
 }
 
@@ -257,7 +256,7 @@ fn a_racer_seat_claims_the_competition_it_trails() {
 }
 
 /// The racer keeps its Production when first place is ours or out of reach:
-/// leading offers nothing, an empty board is taken, and
+/// leading (or tied at the top) offers nothing, an empty board is taken, and
 /// a lead the turns left cannot close is left alone. The Diplomatic seat's
 /// claim is unchanged by any of it.
 #[test]
@@ -304,114 +303,62 @@ fn a_racer_seat_leaves_a_won_or_lost_competition() {
 /// city's turns each, must fit in the turns left.
 #[test]
 fn the_racer_reach_counts_the_projects_to_first_place() {
-    let board = |ours: f64, leader: f64, rival: Option<f64>| HostCompetition {
+    let board = |ours: f64, leader: f64| crate::game::HostCompetition {
         kind: "EMERGENCY_WORLD_GAMES".to_string(),
         ends: 20,
         ours,
         leader,
-        rival,
-    };
-    // A city of its own, in a seat whose cities finish `together` projects.
-    let open = |board: &HostCompetition, per_project, turns_each, left, together: f64| {
-        AdvancedAi::racer_competition_open(board, per_project, turns_each, left, 1.0, || together)
     };
     // 100 behind at 50 a project: three projects pass the leader.
-    let behind = board(0.0, 100.0, Some(100.0));
-    assert!(open(&behind, 50.0, 3.0, 9.0, 0.0));
-    assert!(!open(&behind, 50.0, 3.0, 8.0, 2.0));
-    // Two cities that finish three between them share it.
-    assert!(open(&behind, 50.0, 3.0, 8.0, 3.0));
-    // Alone at the top, by our own score or with the others' unknown.
-    assert!(!open(
-        &board(100.0, 100.0, Some(50.0)),
+    assert!(AdvancedAi::racer_competition_open(
+        &board(0.0, 100.0),
         50.0,
-        1.0,
-        20.0,
+        3.0,
         9.0
     ));
-    assert!(!open(&board(100.0, 100.0, None), 50.0, 1.0, 20.0, 9.0));
-    // A rival level with us is one project from passed.
-    let level = board(100.0, 100.0, Some(100.0));
-    assert!(open(&level, 50.0, 2.0, 2.0, 0.0));
-    assert!(!open(&level, 50.0, 2.0, 1.0, 0.0));
-    // Nobody has scored.
-    assert!(open(&board(0.0, 0.0, Some(0.0)), 50.0, 1.0, 20.0, 0.0));
-    assert!(open(&board(0.0, 0.0, None), 50.0, 1.0, 20.0, 0.0));
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(0.0, 100.0),
+        50.0,
+        3.0,
+        8.0
+    ));
+    // Level at the top is not behind; nobody scoring is.
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(100.0, 100.0),
+        50.0,
+        1.0,
+        20.0
+    ));
+    assert!(AdvancedAi::racer_competition_open(
+        &board(0.0, 0.0),
+        50.0,
+        1.0,
+        20.0
+    ));
     // A negative Aid Request score (pollution) behind a zero leader.
-    let polluter = board(-420.0, 0.0, Some(0.0));
-    assert!(open(&polluter, 200.0, 2.0, 6.0, 0.0));
-    assert!(!open(&polluter, 200.0, 2.0, 5.0, 0.0));
-    // Seven projects for one point is more than the cities share, whatever
-    // they finish; one city that does it alone still may.
-    let far = board(0.0, 300.0, Some(300.0));
-    assert!(!open(&far, 50.0, 3.0, 20.0, 99.0));
-    assert!(open(&far, 50.0, 2.0, 20.0, 0.0));
+    assert!(AdvancedAi::racer_competition_open(
+        &board(-420.0, 0.0),
+        200.0,
+        2.0,
+        6.0
+    ));
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(-420.0, 0.0),
+        200.0,
+        2.0,
+        5.0
+    ));
     // No score per project, or a city that cannot finish one.
-    assert!(!open(&behind, 0.0, 1.0, 20.0, 9.0));
-    assert!(!open(&behind, 50.0, f64::INFINITY, 20.0, 9.0));
-}
-
-/// A tie with a rival is claimed; a lead over the best rival is not.
-#[test]
-fn a_racer_seat_claims_a_tied_competition() {
-    let tied = |rival: f64| {
-        let mut game = games_board(1_000);
-        let mut games = competition(&game, "EMERGENCY_WORLD_GAMES", 1_000);
-        games.ours = 200.0;
-        games.leader = 200.0;
-        games.rival = Some(rival);
-        game.replace_host_competitions(vec![games]);
-        game
-    };
-    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
-    seat.enable_racer_seat_claims_the_competition();
-    for (rival, claims) in [(200.0, 1), (150.0, 0)] {
-        let mut game = tied(rival);
-        let plan = wonder_plan(GrandStrategy::Religion, game.turn);
-        seat.claim_diplo_competition(&mut game, 0, &plan);
-        assert_eq!(holders(&game).len(), claims, "best rival at {rival}");
-    }
-}
-
-/// With a project in production a second city is lent only while the first
-/// finishes too few to take first place, and never past the cities needed.
-#[test]
-fn a_racer_seat_shares_the_projects_one_city_cannot_finish() {
-    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
-    seat.enable_racer_seat_claims_the_competition();
-    let athletes = project("train_athletes");
-    let start = racer_board(1_000, 0.0, 0.0);
-    let plan = wonder_plan(GrandStrategy::Religion, start.turn);
-    let able: Vec<u32> = start
-        .player_city_ids(0)
-        .into_iter()
-        .filter(|cid| start.can_produce(0, *cid, &athletes))
-        .collect();
-    assert!(able.len() >= 2, "fixture: two cities can train athletes");
-    let turns = |cid: u32| AdvancedAi::project_turns(&start, 0, cid, &athletes);
-    // Time for every city to finish at least one project.
-    let left = able.iter().map(|cid| turns(*cid)).fold(0.0, f64::max);
-    let finishes = |cid: u32| finished_in(left, turns(cid));
-    let left = left as u32;
-
-    let claims = |behind: f64| {
-        let mut game = racer_board(left, 0.0, behind);
-        let mut lent = Vec::new();
-        for _ in 0..4 {
-            seat.claim_diplo_competition(&mut game, 0, &plan);
-            lent.push(holders(&game).len());
-        }
-        lent
-    };
-    // One project takes it: one city, however often it is asked.
-    assert_eq!(claims(0.0), [1, 1, 1, 1]);
-    // One more than that city finishes: a second on the next turn, no third.
-    let mut lone = racer_board(left, 0.0, 0.0);
-    seat.claim_diplo_competition(&mut lone, 0, &plan);
-    let first = finishes(holders(&lone)[0]);
-    assert!(first < SHARED_PROJECTS_A_POINT, "fixture: it needs help");
-    assert_eq!(claims(50.0 * first), [1, 2, 2, 2]);
-    // One more than all our cities finish: nothing is started.
-    let together: f64 = able.iter().map(|cid| finishes(*cid)).sum();
-    assert_eq!(claims(50.0 * together), [0, 0, 0, 0]);
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(0.0, 60.0),
+        0.0,
+        1.0,
+        20.0
+    ));
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(0.0, 60.0),
+        50.0,
+        f64::INFINITY,
+        20.0
+    ));
 }
