@@ -6946,6 +6946,7 @@ impl Game {
                     ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
                 }
             }
+            ys.add(self.leader_great_work_yields(city.owner, cid, works));
         }
     }
 

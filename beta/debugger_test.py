@@ -194,6 +194,23 @@ function currentPolicyLedger() { priced.push(autoplaying); }
 function escapeAttr(text) {
   return String(text).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 }
+// The viewer writes what changed into the nodes a panel holds (`app.js`), and
+// a row follows its `data-key`. Here a row keeps its element and no more.
+function patchHudMarkup(root, markup) {
+  const next = document.createElement("template"), at = root.scrollTop;
+  next.innerHTML = markup;
+  const rows = new Map([...root.querySelectorAll("[data-key]")].map(row => [row.dataset.key, row]));
+  for (const row of next.content.querySelectorAll("[data-key]")) {
+    const held = rows.get(row.dataset.key);
+    if (!held) continue;
+    for (const name of held.getAttributeNames()) held.removeAttribute(name);
+    for (const {name, value} of row.attributes) held.setAttribute(name, value);
+    held.replaceChildren(...row.childNodes);
+    row.replaceWith(held);
+  }
+  root.replaceChildren(next.content);
+  root.scrollTop = at;
+}
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
 // ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
 // and colours, the map's tiles by place, whether a view is being changed,
@@ -4004,8 +4021,12 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     # the other way; a name sorts from A. The climb goes by the same column
     # ("all sort by same"), and Score again puts it back.
     order = "[...document.querySelectorAll('#strange-hud .strange-world-row')].map(row => row.dataset.rowWorld).join('')"
+    # A row is its world's, wherever the order puts it.
+    bar.ev("window.rowWas = document.querySelector('#strange-hud [data-row-world=\"a\"]'), true")
     bar.click('#strange-hud [data-strange="sort-elo"]')
     assert bar.ev(f"[{order}, strange.sort.key, strange.sort.down, strangeClimbKey()]") == ["ba", "elo", True, "score"]
+    assert bar.ev("rowWas === document.querySelector('#strange-hud [data-row-world=\"a\"]') &&"
+                  " rowWas.querySelector('[data-strange]').dataset.strange") == "close-a"
     bar.click('#strange-hud [data-strange="sort-elo"]')
     assert bar.ev(f"[{order}, strange.sort.down, document.querySelector('#strange-hud [data-strange=\"sort-elo\"]').getAttribute('aria-sort')]") == \
         ["ab", False, "ascending"]
@@ -4171,13 +4192,22 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert gaps and max(map(abs, gaps)) <= 1, gaps
     assert bar.ev(f"[{steps('a')}, {steps('b')}, {steps('c')}]") == [count + 10 for count in stepped]
     # Paused, the worlds stop together, on the turn all were asked for.
+    # Meanwhile Create Branch, which cannot be opened, says the turn on its
+    # face alone: for a menu written anew Chrome reads every control of every
+    # world's page, in case one is to be filled in.
+    offers = "[...document.querySelector('#strange-hud [data-strange=\"branch\"]').options]"
     bar.click('#strange-hud [data-strange="play"]')
+    bar.ev(f"window.offersWere = {offers}, true")
     assert bar.ev("document.querySelector('#strange-hud [data-strange=\"play\"]').textContent") == "⏸ Pause Time"
     bar.until("debugSplit.panes.a.turn >= 16", "Play Time plays on")
+    bar.until("offersWere[0].isConnected && /^⑂ (1[4-9]|[2-9][0-9])-\\(player strategy\\)$/.test(offersWere[0].textContent) || strange.run === null",
+              "the menu's face says the turn")
+    assert bar.ev("[strange.run !== null, offersWere.every(offer => offer.isConnected), offersWere[1].textContent.split('-')[0]]") == [True, True, "13"]
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds")
     paused = bar.ev("[debugSplit.panes.a.turn, debugSplit.panes.b.turn, debugSplit.panes.c.turn, document.querySelector('#strange-hud [data-strange=\"say\"]').textContent]")
     assert paused[0] == paused[1] == paused[2] and paused[3] == f"Paused on turn {paused[0]}", paused
+    assert {told.split("-")[0].removeprefix("⑂ ") for told in bar.ev(f"{offers}.map(offer => offer.textContent)")} == {str(paused[0])}
     # The worlds are always locked (operator 2026-11-26: "drop locked. should
     # always be locked."): there is no lock to press, and a turn back is every
     # world's.
