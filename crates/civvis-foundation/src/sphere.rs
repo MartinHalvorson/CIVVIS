@@ -42,7 +42,7 @@
 //! ## Laying a sphere out in the engine's rectangle
 //!
 //! Tiles are addressed by the same offset column/row pair the flat maps use,
-//! because [`crate::world::TileGrid`] stores hexes in a dense rectangle and
+//! because `world::TileGrid` stores hexes in a dense rectangle and
 //! every rule in the engine speaks [`Pos`]. The sphere is cut into the ten
 //! rhombi formed by pairing adjacent icosahedron faces — two per each of the
 //! five longitude lunes — and each rhombus owns an `n × n` half-open block of
@@ -142,13 +142,14 @@ const SHORT_SIGHT_ARC_BYTES: usize = 16 * 1024 * 1024;
 
 /// Distinct samples of the original great-circle walk, including endpoints.
 /// Terrain is deliberately absent: the caller still reads every blocker live.
-pub(crate) struct ShortSightArc {
-    pub(crate) positions: [Pos; 4],
-    pub(crate) len: usize,
+pub struct ShortSightArc {
+    pub positions: [Pos; 4],
+    pub len: usize,
 }
 
 impl ShortSightArc {
-    pub(crate) fn interior(&self) -> &[Pos] {
+    #[inline]
+    pub fn interior(&self) -> &[Pos] {
         &self.positions[1..self.len.saturating_sub(1).max(1)]
     }
 }
@@ -331,7 +332,7 @@ impl CachedRow {
 }
 
 /// One target's cached distance row; see [`Sphere::cached_row_to`].
-pub(crate) struct RowTo<'a> {
+pub struct RowTo<'a> {
     sphere: &'a Sphere,
     row: &'a CachedRow,
 }
@@ -342,7 +343,7 @@ impl RowTo<'_> {
     /// The rows are exact and distances symmetric, so this is the value
     /// `distance` returns from either endpoint's row or a search.
     #[inline]
-    pub(crate) fn distance_from(&self, from: Pos) -> Option<i32> {
+    pub fn distance_from(&self, from: Pos) -> Option<i32> {
         self.sphere
             .index_of(from)
             .map(|index| i32::from(self.row.at(index)))
@@ -573,7 +574,7 @@ impl RecentRows {
 /// The local table handles the common small radii. A caller that walks farther
 /// outward keeps this search's frontier and visited table, instead of
 /// reconstructing every inner disk for each next radius.
-pub(crate) struct SphereRingSearch<'a> {
+pub struct SphereRingSearch<'a> {
     sphere: &'a Sphere,
     from: u32,
     radius: i32,
@@ -656,22 +657,27 @@ impl Sphere {
         (10 * frequency * frequency + 2) as usize
     }
 
+    #[inline]
     pub fn width(&self) -> i32 {
         self.width
     }
 
+    #[inline]
     pub fn height(&self) -> i32 {
         self.height
     }
 
+    #[inline]
     pub fn cells(&self) -> &[Cell] {
         &self.cells
     }
 
+    #[inline]
     pub fn len(&self) -> usize {
         self.pos.len()
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.pos.is_empty()
     }
@@ -691,6 +697,7 @@ impl Sphere {
         self.index_of(pos).map(|index| &self.cells[index as usize])
     }
 
+    #[inline]
     pub fn contains(&self, pos: Pos) -> bool {
         self.index_of(pos).is_some()
     }
@@ -698,7 +705,7 @@ impl Sphere {
     /// Reuse exactly the original ordered geometry for the common sight and
     /// ranged-fire distances. No height, ownership, unit or visibility state
     /// is retained here. Longer rays and oversized globes remain scalar.
-    pub(crate) fn short_sight_arc(
+    pub fn short_sight_arc(
         &self,
         from: Pos,
         to: Pos,
@@ -763,7 +770,7 @@ impl Sphere {
     }
 
     /// Start a consecutive outward ring walk from `center`.
-    pub(crate) fn outward_ring_search(&self, center: Pos) -> Option<SphereRingSearch<'_>> {
+    pub fn outward_ring_search(&self, center: Pos) -> Option<SphereRingSearch<'_>> {
         self.index_of(center).map(|from| SphereRingSearch {
             sphere: self,
             from,
@@ -775,6 +782,7 @@ impl Sphere {
 
     /// How many neighbours a tile has: five at the twelve pentagons, six
     /// everywhere else.
+    #[inline]
     pub fn degree(&self, pos: Pos) -> usize {
         self.index_of(pos)
             .map_or(0, |index| self.degree[index as usize] as usize)
@@ -818,6 +826,7 @@ impl Sphere {
     /// Which of `from`'s edges faces `to`, or `None` when they do not touch.
     /// This is the index river and cliff segments are stored under, so it has
     /// to agree with [`Sphere::neighbors`].
+    #[inline]
     pub fn direction_to(&self, from: Pos, to: Pos) -> Option<usize> {
         let index = self.index_of(from)? as usize;
         self.around[index][..self.degree[index] as usize]
@@ -826,12 +835,14 @@ impl Sphere {
     }
 
     /// Latitude in radians, negative south of the equator.
+    #[inline]
     pub fn latitude(&self, pos: Pos) -> f64 {
         self.cell(pos)
             .map_or(0.0, |cell| trig::asin(cell.center[2]))
     }
 
     /// Longitude in radians, zero on the prime meridian.
+    #[inline]
     pub fn longitude(&self, pos: Pos) -> f64 {
         self.cell(pos)
             .map_or(0.0, |cell| trig::atan2(cell.center[1], cell.center[0]))
@@ -839,6 +850,7 @@ impl Sphere {
 
     /// Steps along the tile graph between two tiles. Exact: within
     /// [`RING_RADIUS`] it is a table lookup, and past it the map is searched.
+    #[inline]
     pub fn distance(&self, a: Pos, b: Pos) -> i32 {
         let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
             return hex::wdistance(a, b, self.width);
@@ -901,6 +913,7 @@ impl Sphere {
     /// than a few tiles away. Inside the precomputed ring that takes a binary
     /// search; past it, the landmark bound settles nearly every remaining pair
     /// without a row or a search.
+    #[inline]
     pub fn distance_capped(&self, a: Pos, b: Pos, cap: i32) -> i32 {
         let beyond = cap.saturating_add(1);
         let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
@@ -931,13 +944,14 @@ impl Sphere {
     /// compare a known anchor with most of the world. Unlike [`Sphere::distance`]
     /// this does not consume a slot in the shared opportunistic cache; callers
     /// keep the row only for the bulk pass that asked for it.
-    pub(crate) fn distance_row(&self, from: Pos) -> Box<[u16]> {
+    pub fn distance_row(&self, from: Pos) -> Box<[u16]> {
         self.index_of(from)
             .map(|index| self.search_all(index))
             .unwrap_or_default()
     }
 
-    pub(crate) fn row_distance(&self, row: &[u16], to: Pos) -> i32 {
+    #[inline]
+    pub fn row_distance(&self, row: &[u16], to: Pos) -> i32 {
         self.index_of(to)
             .and_then(|index| row.get(index as usize))
             .copied()
@@ -947,7 +961,7 @@ impl Sphere {
     /// Exact distances to a known target set. The search stops when the last
     /// target is reached, which is much cheaper than a full row when all
     /// targets occupy one small map region.
-    pub(crate) fn distances_to(&self, from: Pos, targets: &[Pos]) -> Vec<i32> {
+    pub fn distances_to(&self, from: Pos, targets: &[Pos]) -> Vec<i32> {
         let Some(source) = self.index_of(from) else {
             return vec![i32::MAX; targets.len()];
         };
@@ -1032,11 +1046,13 @@ impl Sphere {
     }
 
     /// The middle of a tile, as a unit vector.
+    #[inline]
     pub fn center(&self, pos: Pos) -> Option<[f64; 3]> {
         self.cell(pos).map(|cell| cell.center)
     }
 
     /// A tile's outline, counter-clockwise seen from outside the globe.
+    #[inline]
     pub fn corners(&self, pos: Pos) -> &[[f64; 3]] {
         self.cell(pos).map_or(&[], |cell| &cell.corners)
     }
@@ -1114,19 +1130,14 @@ impl Sphere {
     /// retain or sort the answer. Hot rule queries usually consume each tile
     /// immediately, though, and allocating a short-lived vector for every
     /// firing origin was pure transport cost.
-    pub(crate) fn for_each_disk(&self, center: Pos, radius: i32, mut visit: impl FnMut(Pos)) {
+    pub fn for_each_disk(&self, center: Pos, radius: i32, mut visit: impl FnMut(Pos)) {
         self.for_each_disk_with_distance(center, radius, |pos, _| visit(pos));
     }
 
     /// Test the cached disk first. Beyond it, a membership test can take
     /// each additional ring in discovery order and stop at the first hit.
     /// As in [`Self::disk`], every cell belongs to at most one ring.
-    pub(crate) fn disk_any(
-        &self,
-        center: Pos,
-        radius: i32,
-        mut wanted: impl FnMut(Pos) -> bool,
-    ) -> bool {
+    pub fn disk_any(&self, center: Pos, radius: i32, mut wanted: impl FnMut(Pos) -> bool) -> bool {
         let Some(from) = self.index_of(center) else {
             return false;
         };
@@ -1164,7 +1175,7 @@ impl Sphere {
     /// ring-by-ring frontier expansion beyond it. The distances are the same
     /// exact distances [`Sphere::distance`] answers, so a caller can use them
     /// instead of asking again.
-    pub(crate) fn for_each_disk_with_distance(
+    pub fn for_each_disk_with_distance(
         &self,
         center: Pos,
         radius: i32,
@@ -1244,7 +1255,7 @@ impl Sphere {
     /// that target; with the row in hand each measure is one read, where
     /// [`Self::distance`] looked the target up again every time. Reading a
     /// row changes nothing in the table: no hit is counted, no row is made.
-    pub(crate) fn cached_row_to(&self, to: Pos) -> Option<RowTo<'_>> {
+    pub fn cached_row_to(&self, to: Pos) -> Option<RowTo<'_>> {
         let target = self.index_of(to)?;
         let row = self.distance_rows[target as usize].get()?;
         Some(RowTo { sphere: self, row })
@@ -1414,7 +1425,7 @@ impl Sphere {
     /// it is the sum. So the tile with the lowest floor is measured with one
     /// search, and the next only while its floor is still below the best
     /// sum found. Weights must not be negative, or a floor is not a floor.
-    pub(crate) fn nearest_to_all(&self, sample: &[(Pos, i64)], among: &[Pos]) -> Option<Pos> {
+    pub fn nearest_to_all(&self, sample: &[(Pos, i64)], among: &[Pos]) -> Option<Pos> {
         debug_assert!(sample.iter().all(|(_, weight)| *weight >= 0));
         let bearings = |pos: Pos| self.index_of(pos).map(|at| &self.bearings[at as usize]);
         let seen_from: Vec<(&[u16; BEARINGS], i64)> = sample
@@ -1508,7 +1519,7 @@ impl SphereRingSearch<'_> {
     /// Visit each tile at the next radius once, in unspecified order. Return
     /// the number visited, including any rejected by the caller. The ordered
     /// single-radius query remains [`Sphere::ring`].
-    pub(crate) fn visit_next_ring(&mut self, mut visit: impl FnMut(Pos)) -> usize {
+    pub fn visit_next_ring(&mut self, mut visit: impl FnMut(Pos)) -> usize {
         if self.done {
             return 0;
         }
@@ -2837,9 +2848,23 @@ mod tests {
             }
         }
         // Discovered, never listed: a new module joins this check by existing.
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // Walk the workspace root's `src/` as well as every workspace member
+        // crate under `crates/*/src/`.
+        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(std::path::Path::parent)
+            .expect("civvis-foundation lives under crates/<name>");
         let mut files = Vec::new();
-        walk(&root, &mut files);
+        walk(&workspace.join("src"), &mut files);
+        let crates_dir = workspace.join("crates");
+        if crates_dir.is_dir() {
+            for entry in std::fs::read_dir(&crates_dir).expect("crates/ is readable") {
+                let crate_src = entry.expect("a readable crate entry").path().join("src");
+                if crate_src.is_dir() {
+                    walk(&crate_src, &mut files);
+                }
+            }
+        }
         files.sort();
         assert!(files.len() > 20, "the source walk found almost nothing");
 
@@ -2861,8 +2886,8 @@ mod tests {
                 let code = line.split_once("//").map_or(line, |(before, _)| before);
                 for call in &platform {
                     if code.contains(call.as_str()) {
-                        let name = file.strip_prefix(&root).unwrap_or(file).display();
-                        offences.push(format!("src/{}:{} {}", name, number + 1, code.trim()));
+                        let name = file.strip_prefix(workspace).unwrap_or(file).display();
+                        offences.push(format!("{}:{} {}", name, number + 1, code.trim()));
                     }
                 }
             }

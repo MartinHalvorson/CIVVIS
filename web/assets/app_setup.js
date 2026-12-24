@@ -5591,7 +5591,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
     if (whole) painted = planetGpuMapPaintFaces(gl, map, bake, frame, painter);
-    else {
+    else if (typeof workerGroundBakeApply === "function" &&
+             workerGroundBakeApply(gl, map, bake, frame)) {
+      painted = 1;
+    } else {
       if (!sameState) painted = planetGpuMapPaintChanges(gl, map, bake, frame, painter);
       for (const square of waiting) { planetGpuMapPaintSquare(gl, map, bake, square, painter); painted++; }
     }
@@ -6289,3 +6292,671 @@ function writeListRows(el, rows) {
 // its first await, and it then waits for every script of the page to have
 // run: `pageScriptsRan`, declared in app_palette.js).
 initAdvancedSettings();
+
+// ---- Opt-in OffscreenCanvas worker ground-patch bake (?worker-bake=1) -------
+// Stage 1 of docs/VIEWER_SMOOTHNESS.md: paint per-turn dirty globe ground
+// patches on a dedicated Web Worker (`ground_bake_worker.js`) using the shared
+// pure painters (`ground_bake_shared.js`), transfer `ImageBitmap` back for
+// `texSubImage2D`, and hold presenting the new turn and acknowledging
+// `paintedQuery()` until the matching generation/sequence returns so every
+// turn remains a complete frame. Default OFF unless `?worker-bake=1` is set.
+const WORKER_GROUND_BAKE_SCRIPT = "/assets/ground_bake_worker.js";
+const WORKER_GROUND_BAKE_SHARED = "/assets/ground_bake_shared.js";
+const WORKER_GROUND_BAKE_TIMEOUT_MS = 8000;
+
+var WORKER_GROUND_BAKE = {
+  worker: null,
+  failed: false,
+  failReason: "",
+  worldGen: 0,
+  syncedWorldGen: -1,
+  syncedPlanet: null,
+  syncedSeed: null,
+  syncedTiles: null,
+  bakeSeq: 0,
+  pending: null,
+  ready: null,
+  commitScheduled: false,
+  stats: {
+    dispatched: 0,
+    completed: 0,
+    droppedStale: 0,
+    fallbacks: 0,
+    resets: 0,
+    uploadedPatches: 0,
+  },
+};
+
+function workerGroundBakeFlag() {
+  try {
+    return typeof location !== "undefined" &&
+      new URL(location.href).searchParams.get("worker-bake") === "1";
+  } catch (e) {
+    return false;
+  }
+}
+
+function workerGroundBakeEnabled() {
+  return Boolean(WORKER_GROUND_BAKE && !WORKER_GROUND_BAKE.failed) &&
+    workerGroundBakeFlag() &&
+    typeof Worker === "function" &&
+    typeof OffscreenCanvas === "function" &&
+    typeof globalThis.CIVVIS_GROUND_BAKE === "object";
+}
+
+function workerGroundBakePending() {
+  return Boolean(WORKER_GROUND_BAKE && (WORKER_GROUND_BAKE.pending || WORKER_GROUND_BAKE.ready));
+}
+
+function workerGroundBakeCloseBitmaps(bitmaps) {
+  if (!Array.isArray(bitmaps)) return;
+  for (let i = 0; i < bitmaps.length; i++) {
+    const bm = bitmaps[i];
+    if (bm && typeof bm.close === "function") {
+      try { bm.close(); } catch (e) {}
+    }
+  }
+}
+
+function workerGroundBakeDropReady() {
+  if (!WORKER_GROUND_BAKE.ready) return;
+  workerGroundBakeCloseBitmaps(WORKER_GROUND_BAKE.ready.bitmaps);
+  WORKER_GROUND_BAKE.ready = null;
+}
+
+function workerGroundBakeCancelPending() {
+  const pending = WORKER_GROUND_BAKE.pending;
+  if (!pending) return;
+  if (pending.timer) clearTimeout(pending.timer);
+  WORKER_GROUND_BAKE.pending = null;
+  WORKER_GROUND_BAKE.bakeSeq++;
+}
+
+function workerGroundBakeReset() {
+  const wb = WORKER_GROUND_BAKE;
+  workerGroundBakeCancelPending();
+  workerGroundBakeDropReady();
+  wb.worldGen++;
+  wb.syncedWorldGen = -1;
+  wb.syncedPlanet = null;
+  wb.syncedSeed = null;
+  wb.syncedTiles = null;
+  wb.stats.resets++;
+  if (wb.worker) {
+    try { wb.worker.postMessage({type: "resetWorld", worldGen: wb.worldGen}); }
+    catch (e) { workerGroundBakeFail("reset post failed"); }
+  }
+}
+
+function workerGroundBakeFail(reason) {
+  const wb = WORKER_GROUND_BAKE;
+  const held = wb.pending;
+  if (held && held.timer) clearTimeout(held.timer);
+  wb.pending = null;
+  workerGroundBakeDropReady();
+  wb.failed = true;
+  wb.failReason = String(reason || "worker error");
+  wb.stats.fallbacks++;
+  if (wb.worker) {
+    try { wb.worker.terminate(); } catch (e) {}
+    wb.worker = null;
+  }
+  wb.syncedWorldGen = -1;
+  wb.syncedPlanet = null;
+  wb.syncedSeed = null;
+  wb.syncedTiles = null;
+  if (held) workerGroundBakeCommitState(held.st, held.recordChronicle, held.acceptingSupervisedSuccessor);
+}
+
+function workerGroundBakeResolveUrl(assetPath) {
+  try {
+    if (typeof location !== "undefined" && location.href)
+      return new URL(assetPath, location.href).href;
+  } catch (e) {}
+  return assetPath;
+}
+
+function workerGroundBakeEnsure() {
+  const wb = WORKER_GROUND_BAKE;
+  if (wb.failed) return null;
+  if (wb.worker) return wb.worker;
+  try {
+    const worker = new Worker(workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SCRIPT));
+    worker.onmessage = workerGroundBakeOnMessage;
+    worker.onerror = event => workerGroundBakeFail(event && event.message ? event.message : "worker onerror");
+    worker.onmessageerror = () => workerGroundBakeFail("worker messageerror");
+    worker.postMessage({type: "init", sharedUrl: workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED)});
+    wb.worker = worker;
+    return worker;
+  } catch (err) {
+    workerGroundBakeFail(err && err.message ? err.message : err);
+    return null;
+  }
+}
+
+function workerGroundBakeCommitState(st, recordChronicle, acceptingSupervisedSuccessor) {
+  const began = performance.now();
+  const prevMapFirst = mapFirst;
+  mapFirst = typeof SPEC === "boolean" && SPEC && typeof turnTakesTwoPictures === "function" && turnTakesTwoPictures();
+  try {
+    render(st, recordChronicle, acceptingSupervisedSuccessor);
+  } catch (e) {
+    tileStore = null;
+    if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
+    return;
+  } finally {
+    mapFirst = prevMapFirst;
+    // Never retain unconsumed ImageBitmaps if render declined GPU globe or camera changed.
+    if (WORKER_GROUND_BAKE.ready && WORKER_GROUND_BAKE.ready.st === st)
+      workerGroundBakeDropReady();
+  }
+  turnCost = performance.now() - began;
+  if (panelsOwed || workerGroundBakePending()) return;
+  if (turnCost > 3 * drawCost) lastIdleDraw = began;
+  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
+  if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
+}
+
+function workerGroundBakeScheduleCommit() {
+  const wb = WORKER_GROUND_BAKE;
+  if (wb.commitScheduled) return;
+  wb.commitScheduled = true;
+  const run = () => {
+    wb.commitScheduled = false;
+    const ready = wb.ready;
+    if (!ready || ready.worldGen !== wb.worldGen) {
+      if (ready) workerGroundBakeDropReady();
+      return;
+    }
+    workerGroundBakeCommitState(ready.st, ready.recordChronicle, ready.acceptingSupervisedSuccessor);
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  else setTimeout(run, 0);
+}
+
+function workerGroundBakeOnMessage(event) {
+  const msg = event && event.data;
+  if (!msg || typeof msg.type !== "string") return;
+  const wb = WORKER_GROUND_BAKE;
+  if (msg.type === "error") {
+    workerGroundBakeFail(msg.message || "worker paint error");
+    return;
+  }
+  if (msg.type !== "baked") return;
+  const pending = wb.pending;
+  if (!pending || msg.worldGen !== wb.worldGen || msg.bakeSeq !== pending.bakeSeq) {
+    workerGroundBakeCloseBitmaps(msg.bitmaps);
+    wb.stats.droppedStale++;
+    return;
+  }
+  if (pending.timer) clearTimeout(pending.timer);
+  wb.pending = null;
+  wb.stats.completed++;
+  workerGroundBakeDropReady();
+  wb.ready = {
+    st: pending.st,
+    worldGen: msg.worldGen,
+    bakeSeq: msg.bakeSeq,
+    bitmaps: msg.bitmaps || [],
+    placements: msg.placements || [],
+    whole: Boolean(msg.whole),
+    plan: pending.plan,
+    recordChronicle: pending.recordChronicle,
+    acceptingSupervisedSuccessor: pending.acceptingSupervisedSuccessor,
+  };
+  workerGroundBakeScheduleCommit();
+}
+
+function workerGroundBakeNextTmap(tiles) {
+  const lined = typeof tilesBefore === "function" && state?.map?.tiles
+    ? tilesBefore(state.map.tiles, tiles) : null;
+  if (lined && !tiles._added && Array.isArray(tiles._changedIndices) && typeof TMAP !== "undefined") {
+    const changed = new Map();
+    for (let i = 0; i < tiles._changedIndices.length; i++) {
+      const idx = tiles._changedIndices[i];
+      const tile = tiles[idx], old = lined[idx];
+      if (old && (!tile || old.pos[0] !== tile.pos[0] || old.pos[1] !== tile.pos[1]))
+        changed.set(key(old.pos), undefined);
+      if (tile) changed.set(key(tile.pos), tile);
+    }
+    return tileKey => changed.has(tileKey) ? changed.get(tileKey) : TMAP.get(tileKey);
+  }
+  const map = new Map();
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    if (tile && tile.pos) map.set(key(tile.pos), tile);
+  }
+  return tileKey => map.get(tileKey);
+}
+
+function workerGroundBakeDirtyCells(map, bake, st, getTile, spectator, nextVisible) {
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const tiles = st.map.tiles;
+  const exact = Boolean(map.soft) || (typeof leanEffects === "function" && leanEffects());
+  const dirty = new Set();
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  const touch = (tileKey, tile, old) => {
+    const index = map.cellIndex.get(tileKey);
+    if (index === undefined) return;
+    const all = !tile || !old || planetGpuMapTerrainChanged(tile, old);
+    const border = !all && tile.owner !== old.owner;
+    const road = !all && hasRoad(tile) !== hasRoad(old);
+    if (!all && !border && !road) return;
+    dirty.add(index);
+    for (const neighbour of map.cells[index].nbrs) {
+      if (!all) {
+        const across = getTile(neighbour);
+        const sharesBorder = border && !exact && across?.owner != null &&
+          (across.owner === tile.owner || across.owner === old.owner);
+        if (!sharesBorder && !(road && hasRoad(across))) continue;
+      }
+      const other = map.cellIndex.get(neighbour);
+      if (other !== undefined) dirty.add(other);
+    }
+  };
+  const found = (tile, tileKey) => {
+    const index = map.cellIndex.get(tileKey);
+    if (index === undefined) return;
+    dirty.add(index);
+    for (const neighbour of map.cells[index].nbrs) {
+      if (planetGpuMapFoundShows(tile, getTile(neighbour))) {
+        const other = map.cellIndex.get(neighbour);
+        if (other !== undefined) dirty.add(other);
+      }
+    }
+  };
+  if (bake.held !== held) {
+    for (const tileKey of bake.held || []) if (!held.has(tileKey)) touch(tileKey);
+    for (const tileKey of held) if (!bake.held?.has(tileKey)) touch(tileKey);
+  }
+  const lined = tilesBefore(bake.tiles, tiles);
+  if (lined) {
+    const fallout = new Set();
+    for (let i = 0; i < lined.length; i++) if (lined[i]?.fallout_until) fallout.add(i);
+    for (const index of tiles._changedIndices) {
+      const tile = tiles[index], old = lined[index];
+      if (tile?.fallout_until) fallout.add(index); else fallout.delete(index);
+      if (tile?.fallout_until &&
+          api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
+        touch(key(tile.pos));
+      if (tile === old) continue;
+      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1])
+        touch(key(tile.pos), tile, old);
+      else if (tile && !old) found(tile, key(tile.pos));
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
+    }
+    for (const index of fallout) {
+      const tile = tiles[index];
+      if (!tile?.fallout_until) continue;
+      if (api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
+        touch(key(tile.pos));
+    }
+  } else {
+    const before = bake.tiles.length !== tiles.length
+      ? new Map(bake.tiles.map(t => [key(t.pos), t])) : null;
+    for (let index = 0; index < tiles.length; index++) {
+      const tile = tiles[index];
+      const pos = before && key(tile.pos), old = before ? before.get(pos) : bake.tiles[index];
+      if (before) before.delete(pos);
+      if (tile?.fallout_until &&
+          api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
+        touch(key(tile.pos));
+      if (tile === old) continue;
+      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1])
+        touch(key(tile.pos), tile, old);
+      else if (before && tile) found(tile, pos);
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
+    }
+    if (before) for (const tileKey of before.keys()) touch(tileKey);
+  }
+  if (!spectator && nextVisible && bake.visible !== nextVisible) {
+    const sightShows = (tileKey, cell) => {
+      const tile = getTile(tileKey);
+      if (!tile) return false;
+      if (hasRoad(tile) || tile.feature === "ice" || tile.feature === "volcanic_soil" || tile.fallout_until)
+        return true;
+      if (tile.river_edges?.some(Boolean) || tile.cliff_edges?.some(Boolean)) return true;
+      return !isWater(tile) && cell.nbrs.some(n => { const a = getTile(n); return a && isWater(a); });
+    };
+    for (const tileKey of sightMoved(bake.visible, nextVisible)) {
+      const index = map.cellIndex.get(tileKey), cell = map.cells[index];
+      if (index === undefined || !sightShows(tileKey, cell)) continue;
+      dirty.add(index);
+      getTile(tileKey).cliff_edges?.forEach((cliff, side) => {
+        const foot = cliff ? map.cellIndex.get(cell.nbrs[side]) : undefined;
+        if (foot !== undefined) dirty.add(foot);
+      });
+    }
+  }
+  return dirty;
+}
+
+function workerGroundBakeBuildPalette(st) {
+  const palette = {};
+  const players = st && st.players;
+  if (!Array.isArray(players)) return palette;
+  const prevState = state;
+  state = st;
+  try {
+    for (let id = 0; id < players.length; id++) {
+      if (!players[id]) continue;
+      palette[id] = {
+        col: pcol(id),
+        lanes: jerseyLanes(id),
+        cs: ownerIsCityState(id),
+      };
+    }
+  } finally {
+    state = prevState;
+  }
+  return palette;
+}
+
+function workerGroundBakePlan(st) {
+  if (!state || !st || !st.map || !Array.isArray(st.map.tiles)) return null;
+  if (st.seed !== state.seed || st.turn < state.turn || st.view_player !== state.view_player) return null;
+  if (typeof gameFinished === "function" && gameFinished(st)) return null;
+  if (st.nuclear_strikes?.length || st.blasts?.length) return null;
+  if (!PLANET_GPU_MAP || typeof planetMap !== "function" || !planetMap()) return null;
+  if (typeof planetReady !== "function" || !planetReady()) return null;
+  if (typeof tetraNetIsOpen === "function" && tetraNetIsOpen()) return null;
+  const gpu = PLANET_GPU;
+  if (!gpu || gpu.lost || gpu.soft || !gpu.map) return null;
+  const map = gpu.map, bake = map.bake;
+  if (!bake || map.planet !== PLANET || map.closeOn) return null;
+  const camera = planetCamera();
+  if (planetGpuMapDeclines(camera)) return null;
+  const scale = cam.scale, radius = camera.radius * scale;
+  const [centerX, centerY] = planetEarthCenter(radius);
+  if (!skyOnCanvas({x: centerX, y: centerY, r: radius})) return null;
+  const spectator = !Number.isInteger(st.view_player);
+  const basis = planetViewBasis(camera);
+  const reach = camera.chart ? planetStageReach(centerX, centerY) : 0;
+  const nextVisible = spectator
+    ? null
+    : new Set((st.turn_visible || st.visible || []).map(key));
+  const frame = {
+    scale, radius, visible: nextVisible, spectator, centerX, centerY, basis, lens: "",
+    sheet: reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null,
+  };
+  const worldKey = [st.seed, DPR].join("|");
+  const groundKey = [worldKey, spectator, st.view_player ?? ""].join("|");
+  const signature = [groundKey, scale > PLANET_STRATEGIC_DETAIL_SCALE, radius >= SKY_MARKERS].join("|");
+  const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
+  const sharp = planetGpuMapFaceSize(radius);
+  const far = sharp > most;
+  if (far || bake.ground !== groundKey || bake.signature !== signature) return null;
+  const settling = planetGpuMapSettling(map);
+  const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const drift = radius / bake.radius;
+  const renew = settling
+    ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1)
+    : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize;
+  if (renew || drift > PLANET_GPU_MAP_MOVING_STRETCH || drift * PLANET_GPU_MAP_MOVING_SHRINK < 1) return null;
+
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  const isCurrent = bake.tiles === st.map.tiles && bake.turn === st.turn && bake.held === held &&
+    (spectator || bake.visible === nextVisible);
+  const getTile = workerGroundBakeNextTmap(st.map.tiles);
+  const dirty = isCurrent ? new Set() : workerGroundBakeDirtyCells(map, bake, st, getTile, spectator, nextVisible);
+
+  // Compute owed deferral without mutating bake.owed until commit.
+  const nextOwed = new Set();
+  const out = frame.basis?.out;
+  const away = planetGpuMapDueAt(map, frame) - PLANET_GPU_MAP_NEARLY_DUE;
+  if (out && away > -1) {
+    if (bake.owed) for (const idx of bake.owed) dirty.add(idx);
+    for (const idx of [...dirty]) {
+      if (planetGpuMapFacing(map, idx, out) < away) {
+        nextOwed.add(idx);
+        dirty.delete(idx);
+      }
+    }
+  } else if (bake.owed) {
+    for (const idx of bake.owed) dirty.add(idx);
+  }
+
+  const size = bake.faceSize;
+  const k = 2 * size / (Math.PI * bake.radius);
+  const patches = [];
+  const addedPending = [];
+  const clearedPending = [];
+
+  if (dirty.size) {
+    for (let face = 0; face < 6; face++) {
+      const squares = planetGpuMapSquares(size).filter(sq => sq.face === face && !bake.pending.has(sq));
+      if (!squares.length) continue;
+      const geometry = planetGpuMapFaceGeometry(map, bake, face);
+      const rects = planetGpuMapDirtyRects(geometry, dirty, size, k);
+      if (rects[0] !== null) {
+        for (const rect of rects) patches.push({face, rect});
+        continue;
+      }
+      const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+      const boxes = [];
+      for (const idx of dirty) { const entry = geometry.byIndex.get(idx); if (entry) boxes.push(entry.box); }
+      for (const square of squares) {
+        const rect = planetGpuMapSquareRect(square, size);
+        if (!boxes.some(box => size / 2 + (box[2] + pad) * k > rect.x0 && size / 2 + (box[0] - pad) * k < rect.x1 &&
+                               size / 2 + (box[3] + pad) * k > rect.y0 && size / 2 + (box[1] - pad) * k < rect.y1)) continue;
+        if (planetGpuMapSquareShows(square, frame)) patches.push({face, rect});
+        else addedPending.push(square);
+      }
+    }
+  }
+  for (const square of bake.pending) {
+    if (planetGpuMapSquareShows(square, frame)) {
+      patches.push({face: square.face, rect: planetGpuMapSquareRect(square, size)});
+      clearedPending.push(square);
+    }
+  }
+  if (!patches.length) return null;
+
+  const painter = planetGpuMapPainterFrame(bake, frame);
+  return {
+    st,
+    map,
+    worldKey,
+    groundKey,
+    signature,
+    faceSize: size,
+    radius: bake.radius,
+    k,
+    painter,
+    patches,
+    nextOwed,
+    addedPending,
+    clearedPending,
+    tiles: st.map.tiles,
+    turn: st.turn,
+    held,
+    spectator,
+    visibleList: spectator ? null : [...nextVisible],
+  };
+}
+
+function workerGroundBakeTileDelta(tiles) {
+  const wb = WORKER_GROUND_BAKE;
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const lined = wb.syncedTiles ? tilesBefore(wb.syncedTiles, tiles) : null;
+  if (lined && Array.isArray(tiles._changedIndices)) {
+    const delta = [];
+    for (let i = 0; i < tiles._changedIndices.length; i++) {
+      const idx = tiles._changedIndices[i];
+      const tile = tiles[idx], old = lined[idx];
+      if (old && (!tile || old.pos[0] !== tile.pos[0] || old.pos[1] !== tile.pos[1]))
+        delta.push([key(old.pos), null]);
+      if (tile) delta.push([key(tile.pos), api.slimTile(tile)]);
+    }
+    return {tileDelta: delta, fullTiles: null};
+  }
+  return {tileDelta: null, fullTiles: tiles.map(api.slimTile)};
+}
+
+function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor) {
+  if (!workerGroundBakeEnabled()) return false;
+  const wb = WORKER_GROUND_BAKE;
+  const newWorld = !state || !st || st.seed !== state.seed || st.turn < state.turn;
+  if (newWorld) {
+    if (wb.worker || wb.pending || wb.ready) workerGroundBakeReset();
+    return false;
+  }
+  if (wb.ready && wb.ready.st === st && wb.ready.worldGen === wb.worldGen)
+    return false;
+  if (wb.ready) workerGroundBakeDropReady();
+
+  const plan = workerGroundBakePlan(st);
+  if (!plan) {
+    if (wb.pending) workerGroundBakeCancelPending();
+    return false;
+  }
+
+  const worker = workerGroundBakeEnsure();
+  if (!worker) return false;
+  if (wb.pending) workerGroundBakeCancelPending();
+
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const map = plan.map;
+  let tileDelta = null, fullTiles = null;
+  if (wb.syncedWorldGen !== wb.worldGen || wb.syncedPlanet !== PLANET || wb.syncedSeed !== st.seed) {
+    const volcanoFeatures = [];
+    if (typeof RULES !== "undefined" && RULES && RULES.features) {
+      for (const [fname, fspec] of Object.entries(RULES.features))
+        if (fspec && fspec.volcano) volcanoFeatures.push(fname);
+    }
+    worker.postMessage({
+      type: "initWorld",
+      worldGen: wb.worldGen,
+      seed: st.seed,
+      cells: map.cells.map(c => ({pos: c.pos, center: c.center, ids: c.ids, nbrs: c.nbrs})),
+      corners: new Float64Array(PLANET.corners),
+      cellKeys: map.cellKeys,
+      trueArea: new Float64Array(map.trueArea),
+      trueInradius: new Float64Array(map.trueInradius),
+      faceCells: map.faceCells,
+      tiles: st.map.tiles.map(api.slimTile),
+      volcanoFeatures,
+    });
+    wb.syncedWorldGen = wb.worldGen;
+    wb.syncedPlanet = PLANET;
+    wb.syncedSeed = st.seed;
+    wb.syncedTiles = st.map.tiles;
+  } else {
+    ({tileDelta, fullTiles} = workerGroundBakeTileDelta(st.map.tiles));
+    wb.syncedTiles = st.map.tiles;
+  }
+
+  const bakeSeq = ++wb.bakeSeq;
+  const worldGen = wb.worldGen;
+  const timer = setTimeout(() => {
+    if (wb.pending && wb.pending.bakeSeq === bakeSeq && wb.pending.worldGen === worldGen)
+      workerGroundBakeFail("worker bake timeout");
+  }, WORKER_GROUND_BAKE_TIMEOUT_MS);
+
+  wb.pending = {
+    st,
+    recordChronicle,
+    acceptingSupervisedSuccessor,
+    worldGen,
+    bakeSeq,
+    plan,
+    timer,
+  };
+  wb.stats.dispatched++;
+
+  try {
+    worker.postMessage({
+      type: "bakePatches",
+      worldGen,
+      bakeSeq,
+      turn: st.turn,
+      seed: st.seed,
+      tileDelta,
+      fullTiles,
+      palette: workerGroundBakeBuildPalette(st),
+      env: {
+        scale: plan.painter.scale,
+        radius: plan.painter.radius,
+        turn: st.turn || 0,
+        spectator: plan.spectator,
+        visible: plan.visibleList,
+        empireLens: mapLens === "empire",
+        roadProminence: roadProminence(),
+        falloutHeld: plan.held && plan.held.size ? [...plan.held] : null,
+      },
+      size: plan.faceSize,
+      k: plan.k,
+      whole: false,
+      patches: plan.patches,
+    });
+  } catch (err) {
+    workerGroundBakeFail(err && err.message ? err.message : err);
+    return false;
+  }
+  return true;
+}
+
+function workerGroundBakeApply(gl, map, bake, frame) {
+  const wb = WORKER_GROUND_BAKE;
+  const ready = wb.ready;
+  if (!ready || ready.st !== state || ready.worldGen !== wb.worldGen) return false;
+  const plan = ready.plan;
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  if (plan.faceSize !== bake.faceSize || plan.radius !== bake.radius ||
+      plan.signature !== bake.signature || plan.tiles !== state.map.tiles ||
+      plan.turn !== state.turn || plan.held !== held ||
+      plan.spectator !== Boolean(frame.spectator)) {
+    workerGroundBakeDropReady();
+    return false;
+  }
+  try {
+    if (map.readOut) {
+      const canvas = map.patchCanvas, g = map.patchContext;
+      for (let i = 0; i < ready.placements.length; i++) {
+        const {face, rect, x, y, width, height, wholeFace, bitmapIndex} = ready.placements[i];
+        const bitmap = ready.bitmaps[bitmapIndex || 0];
+        const target = gl.TEXTURE_CUBE_MAP_POSITIVE_X + face;
+        if (wholeFace) {
+          gl.texImage2D(target, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+          continue;
+        }
+        if (canvas.width < width || canvas.height < height) {
+          canvas.width = Math.max(canvas.width, width);
+          canvas.height = Math.max(canvas.height, height);
+        }
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, width, height);
+        g.drawImage(bitmap, x, y, width, height, 0, 0, width, height);
+        gl.texSubImage2D(target, 0, rect.x0, rect.y0, gl.RGBA, gl.UNSIGNED_BYTE,
+                         g.getImageData(0, 0, width, height));
+      }
+    } else {
+      for (let i = 0; i < ready.placements.length; i++) {
+        const {face, rect, x, y, width, height, wholeFace, bitmapIndex} = ready.placements[i];
+        const bitmap = ready.bitmaps[bitmapIndex || 0];
+        const target = gl.TEXTURE_CUBE_MAP_POSITIVE_X + face;
+        if (wholeFace) {
+          gl.texImage2D(target, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+          continue;
+        }
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+        gl.texSubImage2D(target, 0, rect.x0, rect.y0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      }
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    }
+    bake.owed = plan.nextOwed;
+    for (const square of plan.addedPending) bake.pending.add(square);
+    for (const square of plan.clearedPending) bake.pending.delete(square);
+    bake.tiles = state.map.tiles;
+    bake.turn = state.turn;
+    bake.held = held;
+    bake.visible = frame.visible;
+    wb.stats.uploadedPatches += ready.placements.length;
+    return true;
+  } finally {
+    workerGroundBakeDropReady();
+  }
+}

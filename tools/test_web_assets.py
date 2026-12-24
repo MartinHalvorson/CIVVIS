@@ -62,6 +62,21 @@ def page_scripts() -> list[str]:
     return re.findall(r'<script (?:src|data-lazy-script)="/assets/([A-Za-z0-9_.-]+\.js)"', html)
 
 
+def worker_scripts() -> list[str]:
+    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts."""
+    found: set[str] = set()
+    for name in page_scripts():
+        path = ASSETS / name
+        if path.is_file():
+            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_worker\.js)"',
+                                    path.read_text(encoding="utf-8")))
+    return sorted(found)
+
+
+def all_client_scripts() -> list[str]:
+    return [*page_scripts(), *(name for name in worker_scripts() if name not in set(page_scripts()))]
+
+
 def embedded_scripts() -> set[str]:
     text = SERVER.read_text(encoding="utf-8")
     return set(re.findall(r'include_str!\("\.\./web/assets/([A-Za-z0-9_.-]+\.js)"\)', text))
@@ -87,27 +102,27 @@ class TheScriptChainAgrees(unittest.TestCase):
         self.assertIn("app.js", scripts, "the page stopped loading the renderer")
 
     def test_every_script_the_page_loads_exists_on_disk(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             self.assertTrue(
                 (ASSETS / name).is_file(),
-                f"index.html loads /assets/{name}, which is not in web/assets/",
+                f"client references /assets/{name}, which is not in web/assets/",
             )
 
     def test_every_script_the_page_loads_is_embedded_in_the_binary(self):
-        missing = [n for n in page_scripts() if n not in embedded_scripts()]
+        missing = [n for n in all_client_scripts() if n not in embedded_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs does not include_str! them, "
+            f"client references {missing} but server.rs does not include_str! them, "
             f"so a published build ships a page that cannot find its own script.",
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in page_scripts() if n not in served_scripts()]
+        missing = [n for n in all_client_scripts() if n not in served_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs has no "
+            f"client references {missing} but server.rs has no "
             f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
             f"paints without them.",
         )
@@ -120,11 +135,11 @@ class TheScriptChainAgrees(unittest.TestCase):
     def test_nothing_is_embedded_that_the_page_never_loads(self):
         # Dead weight in the binary, and a sign a script was removed from the
         # page without being removed from the server.
-        orphans = sorted(embedded_scripts() - set(page_scripts()))
+        orphans = sorted(embedded_scripts() - set(all_client_scripts()))
         self.assertEqual(
             orphans,
             [],
-            f"server.rs embeds {orphans}, which index.html never loads",
+            f"server.rs embeds {orphans}, which neither index.html nor any client script loads",
         )
 
 
@@ -258,7 +273,7 @@ class EveryScriptParses(unittest.TestCase):
     """`node --check` is the cheapest real check this client has ever had."""
 
     def test_each_script_the_page_loads_parses(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             done = subprocess.run(
                 [NODE, "--check", str(ASSETS / name)],
                 capture_output=True,

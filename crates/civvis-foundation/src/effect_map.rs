@@ -108,14 +108,17 @@ pub struct EffectMap {
 }
 
 impl EffectMap {
+    #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[inline]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -173,11 +176,13 @@ impl EffectMap {
         Some(self.entries.remove(index).1)
     }
 
+    #[inline]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&String, &f64)> + ExactSizeIterator {
         self.entries.iter().map(|(key, value)| (key, value))
     }
 
     /// Every entry by its interned key, in key order.
+    #[inline]
     pub fn iter_named(&self) -> impl Iterator<Item = (Name, f64)> + '_ {
         self.names
             .iter()
@@ -185,10 +190,12 @@ impl EffectMap {
             .map(|(name, (_, value))| (*name, *value))
     }
 
+    #[inline]
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &String> + ExactSizeIterator {
         self.entries.iter().map(|(key, _)| key)
     }
 
+    #[inline]
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &f64> + ExactSizeIterator {
         self.entries.iter().map(|(_, value)| value)
     }
@@ -233,6 +240,7 @@ impl Extend<(String, f64)> for EffectMap {
 impl std::ops::Index<&str> for EffectMap {
     type Output = f64;
 
+    #[inline]
     fn index(&self, key: &str) -> &f64 {
         self.get(key)
             .unwrap_or_else(|| panic!("no effect named {key}"))
