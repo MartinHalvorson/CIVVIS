@@ -56,9 +56,7 @@ impl AdvancedAi {
             || !self.conquest_or_score_seat(g)
             || plan.strategy == GrandStrategy::Recovery
             || g.max_turns.saturating_sub(g.turn) <= 12
-            || g.players.iter().any(|p| {
-                p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -460,13 +458,7 @@ impl AdvancedAi {
             return None;
         }
         let counts = self.counts(g, pid);
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         // ★★★ ONE SCOPE FOR THE WHOLE PASS, BECAUSE EVERY CITY ASKS THE SAME
         // EMPIRE-WIDE QUESTION. `backlog_builder_item` reaches
         // `worked_backlog_builder`, which counts the unimproved worked tiles
