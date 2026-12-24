@@ -98,14 +98,18 @@ stderr, and never costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
+import itertools
 import json
 import os
 import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="self-play-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("self-play-data")
 
 REPORTS = pathlib.Path("docs/gene_screens")
 LEDGER = pathlib.Path("docs/gene_ledger.json")
@@ -120,11 +124,19 @@ SCREEN_AT_LEAST = 20
 VICTORIES = ("science", "culture", "diplomatic", "religious", "domination", "score")
 
 #: The lanes a seat can be dealt (`--target-mix`), in the order the lane
-#: table lists them; `civvis` is the unassigned seat that picks its own.
-LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "civvis")
+#: table lists them; `civvis` is the unassigned seat that picks its own, and
+#: `production` plays ProdMaxxer's plan (dealt since 2026-12-24).
+LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "production", "civvis")
 
 #: How many of the newest batches the lanes' win rates are counted over.
 LANE_BATCHES = 6
+#: How far apart two batches' endings are when they were not played the same
+#: way: some victory's share of the games of one set of victories, both dealt
+#: `ALIKE_GAMES` or more of it. A batch's share of a set is known to 0.9 of a
+#: point. Of the 152 steps from one batch to the next between December 11 and
+#: 24, 2026, six passed this, the three changes the site tells of among them,
+#: and the others were 9 points at most.
+ALIKE, ALIKE_GAMES = 0.10, 1000
 
 DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.*)$")
 #: A continuous batch's id, the moment it began: `20261204T233309Z-96c6`.
@@ -446,9 +458,33 @@ def _added(rows: list) -> dict:
     return out
 
 
+def alike(one: dict, other: dict) -> bool:
+    """Whether two reports' games ended alike, set of victories by set.
+
+    ⭐ WHY (2026-12-24). A change to how the simulator is played moves who
+    wins from one batch to the next: with the World Congress votes left where
+    they are cast (#9112), games that allow every victory went from 91% ended
+    by a Diplomatic victory to 33%, and seats aiming for one from 18% won to
+    32%. Added up with the five batches before it, the newest read 21%."""
+    def shares(report: dict) -> dict:
+        found = {}
+        for mask, rows in ((report.get("endings") or {}).get("by_mask_target") or {}).items():
+            won: dict = {}
+            for row in rows.values() if isinstance(rows, dict) else ():
+                for kind, count in won_by(row) if isinstance(row, dict) else ():
+                    won[kind] = won.get(kind, 0) + count
+            if sum(won.values()) >= ALIKE_GAMES:
+                found[mask] = {kind: won.get(kind, 0) / sum(won.values()) for kind in VICTORIES}
+        return found
+
+    here, there = shares(one), shares(other)
+    return all(abs(here[mask][kind] - there[mask][kind]) < ALIKE for mask in here.keys() & there.keys() for kind in VICTORIES)
+
+
 def newest_lanes(pairs: list[tuple[dict, dict]]) -> dict | None:
     """Who wins, by the lane a seat was dealt, over the newest `LANE_BATCHES`
-    batches of one kind, or `None` with no batch that counts them.
+    batches of one kind, or `None` with no batch that counts them. It stops
+    at a batch whose games ended another way (`alike`).
 
     WHY SEVERAL (2026-12-24): a cell of one batch is some 2,900 seats, 1.4
     points either way, so a lane's mark came and went with the batch: seats
@@ -462,7 +498,8 @@ def newest_lanes(pairs: list[tuple[dict, dict]]) -> dict | None:
     def kind(row: dict) -> tuple:
         return (row["design"], row["scope"], row["map"], row["players"], row["turns"], row["level"], tuple(sorted(row["lane_masks"])))
 
-    used = [(row, report) for row, report in counted if kind(row) == kind(last)][-LANE_BATCHES:]
+    same = [(row, report) for row, report in counted if kind(row) == kind(last)][-LANE_BATCHES:]
+    used = list(itertools.takewhile(lambda pair: alike(pair[1], same[-1][1]), reversed(same)))[::-1]
     census = [report["endings"] for _, report in used]
     masks = {mask: found for mask in sorted(last["lane_masks"])
              if (found := lanes(_added([(one.get("by_mask_target") or {}).get(mask) for one in census])))}
@@ -664,12 +701,8 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return {**data, "tournaments": trimmed}
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

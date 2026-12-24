@@ -5027,7 +5027,7 @@ class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
     def test_wait_returns_zero_when_absent_or_expired_and_waits_until_clear(self):
         import io
         from contextlib import redirect_stdout
-        import self_play_hour
+        import self_play_hold
 
         with tempfile.TemporaryDirectory() as tmp:
             hold = Path(tmp) / "reserved.json"
@@ -5037,20 +5037,20 @@ class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
             )
 
             # Expired hold fails open immediately.
-            self_play_hour.acquire_hold(hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+            self_play_hold.acquire_hold(hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
             self.assertEqual(
                 climb.wait_for_reserved_self_play_hold(hold, poll_s=0.1, sleep=lambda _s: None),
                 0,
             )
 
             # Live hold waits until released without raising or touching Civ VI.
-            self_play_hour.acquire_hold(hold, ttl_seconds=600.0, pid=os.getpid())
+            self_play_hold.acquire_hold(hold, ttl_seconds=600.0, pid=os.getpid())
             sleeps = []
 
             def fake_sleep(seconds: float) -> None:
                 sleeps.append(seconds)
                 if len(sleeps) >= 3:
-                    self_play_hour.release_hold(hold)
+                    self_play_hold.release_hold(hold)
 
             with redirect_stdout(io.StringIO()) as out:
                 waited = climb.wait_for_reserved_self_play_hold(hold, poll_s=12.0, sleep=fake_sleep)

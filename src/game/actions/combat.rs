@@ -123,8 +123,11 @@ impl Game {
     /// Siege Cannon: +30 Ranged Strength against cities and Encampments, and
     /// those attacks are fully effective against walls rather than half.
     pub(in crate::game) fn gdr_siege_bonus(&self, unit: &Unit) -> f64 {
-        if unit.kind == "giant_death_robot" {
+        if unit.kind == "giant_death_robot"
+            && self.unit_modifier_grants_promotion(unit, "gdr_siege_laser")
+        {
             self.tree_effect(unit.owner, "gdr_ranged_vs_district")
+                .max(30.0)
         } else {
             0.0
         }
@@ -148,7 +151,9 @@ impl Game {
 
     pub(in crate::game) fn gdr_full_wall_damage(&self, unit: &Unit) -> bool {
         unit.kind == "giant_death_robot"
-            && self.tree_effect(unit.owner, "gdr_full_wall_damage") > 0.0
+            && self.unit_modifier_grants_promotion(unit, "gdr_siege_laser")
+            && (self.tree_effect(unit.owner, "gdr_full_wall_damage") > 0.0
+                || !self.players[unit.owner].attached_modifiers.is_empty())
     }
 
     /// The part of [`Game::matchup_bonus`] that asks only whose the opponent
@@ -396,6 +401,7 @@ impl Game {
                     self.one_time_yield(strength * war_pct / 100.0);
             }
         }
+        self.pay_varangian_kill(attacker, strength);
         if self.rules.units[defeated.kind].domain.as_deref() == Some("sea") {
             let pct = self.promotion_effect(attacker, crate::name!("gold_from_naval_kill_pct"));
             if pct > 0.0 {
@@ -413,6 +419,7 @@ impl Game {
                 unit.hp = (unit.hp + heal).min(100);
             }
         }
+        self.shake_city_with_a_kill(attacker.owner, defeated.pos);
         let pressure = self.promotion_effect(attacker, crate::name!("religious_pressure_on_kill"));
         if pressure > 0.0 {
             if let Some(religion) = attacker.religion.as_ref() {
@@ -467,12 +474,12 @@ impl Game {
     /// Barbarians and 38 of 45 on city-states.
     pub(in crate::game) fn flanking_support_unlocked(&self, owner: usize) -> bool {
         let has = |player: usize| self.tree_effect(player, "flanking_support") > 0.0;
-        if !self.players[owner].is_barbarian && !self.players[owner].is_minor {
+        if self.players[owner].is_major() {
             return has(owner);
         }
         let (mut known, mut with) = (0, 0);
         for major in &self.players {
-            if !major.is_minor && !major.is_barbarian && !major.civics.is_empty() {
+            if major.is_major() && !major.civics.is_empty() {
                 known += 1;
                 with += usize::from(has(major.id));
             }
@@ -914,6 +921,7 @@ impl Game {
                 self.note_underdog_kill(pid, &attacker, &d);
                 self.note_great_person_assisted_kill(pid, &attacker);
                 self.record_kill(pid, Some(&attacker.kind), &d);
+                self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &d);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
@@ -1195,6 +1203,7 @@ impl Game {
                 self.note_underdog_kill(pid, &attacker, &defender);
                 self.note_great_person_assisted_kill(pid, &attacker);
                 self.record_kill(pid, Some(&attacker.kind), &defender);
+                self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &defender);
                 if self.has_ability(pid, "killer_of_cyrus") {
                     if let Some(attacker) = self.units.get_mut(&uid) {
@@ -2109,8 +2118,7 @@ impl Game {
             .iter()
             .filter(|player| {
                 player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && player.id != attacker
                     && !strike.victims.contains(&player.id)
             })
@@ -2221,7 +2229,7 @@ impl Game {
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);
         if !defender_dead {
-            self.award_xp(did, 2.0);
+            self.award_district_fire_xp(did);
         } else {
             self.record_kill(pid, None, &d);
             let downer = self.units[&did].owner;

@@ -19,8 +19,7 @@
 //! Climate: CO2 emissions and climate points, the climate phase
 //! (`apply_climate_phase`, the live mirror's `mirror_set_climate_phase`),
 //! coastal lowlands, barriers, flooding and submerging them, and the
-//! turn's `process_climate`. Reactor accidents: the risk, an accident, and
-//! the turn's `process_reactors`.
+//! turn's `process_climate`. Reactor accidents are in `disasters/reactors.rs`.
 //!
 //! The damage methods moved first; the rest moved verbatim out of the main
 //! `impl Game` block in `game.rs` later the same day.
@@ -721,10 +720,14 @@ impl Game {
             // the Food and keep its Forest, or lose its Forest and take nothing.
             if can_leave_soil && fertilized {
                 let tile = self.map.tiles.get_mut(&position).unwrap();
+                let buried = tile.feature;
                 // Volcanic Soil ships both ValidWonderPlacement and
                 // ValidDistrictPlacement, so an eruption may deposit it under
                 // either kind of built site.
                 tile.feature = Some(crate::name!("volcanic_soil"));
+                if let Some(buried) = buried {
+                    self.drop_improvement_off_its_ground(position, buried);
+                }
             }
         }
         self.tally_disaster("volcanic_eruption");
@@ -1051,6 +1054,61 @@ impl Game {
         }
     }
 
+    /// Take what the sea has made impossible out of a city's queue: work on
+    /// the drowned tile itself, and a building whose District stood there and
+    /// has no other of its kind left in the city. Called once the District is
+    /// off the city's books.
+    fn drop_drowned_work(&mut self, city_id: u32, position: Pos, foundation: Option<Name>) {
+        let city = &self.cities[&city_id];
+        let mut drowned: Vec<Item> = city
+            .queue
+            .iter()
+            .filter(|item| match item {
+                Item::District { pos, .. }
+                | Item::Wonder { pos, .. }
+                | Item::Repair { pos, .. } => *pos == position,
+                Item::Building { building } => self
+                    .rules
+                    .buildings
+                    .get(building)
+                    .and_then(|spec| spec.district)
+                    .is_some_and(|home| !self.city_has_district_family(city, home)),
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        // Once the land is gone, a parked foundation is not paid work that can
+        // resume. A retained one would make district_sites offer the old land
+        // district on Coast and reserve a slot.
+        if let Some(district) = foundation {
+            let parked = Item::District {
+                district,
+                pos: position,
+            };
+            if !drowned.contains(&parked) {
+                drowned.push(parked);
+            }
+        }
+        let city = self.cities.get_mut(&city_id).unwrap();
+        let active = city
+            .queue
+            .first()
+            .is_some_and(|item| drowned.contains(item));
+        city.queue.retain(|item| !drowned.contains(item));
+        for item in &drowned {
+            city.production_progress
+                .remove(&Self::item_progress_key(item));
+        }
+        if active {
+            // No overflow from drowned work. The next item keeps only its own
+            // banked production.
+            city.production = match city.queue.first().cloned() {
+                Some(next) => Self::take_saved_item_progress(city, &next),
+                None => 0.0,
+            };
+        }
+    }
+
     fn submerge_lowland_band(&mut self, band: u8) {
         let positions: Vec<Pos> = self
             .map
@@ -1081,28 +1139,6 @@ impl Game {
                 .as_ref()
                 .map(|foundation| foundation.district);
             if let Some(city_id) = owner_city {
-                if let Some(district) = foundation {
-                    // Once the land is gone, this is not paid work that can
-                    // resume. A retained foundation would make district_sites
-                    // offer the old land district on Coast and reserve a slot.
-                    let drowned = Item::District {
-                        district,
-                        pos: position,
-                    };
-                    let city = self.cities.get_mut(&city_id).unwrap();
-                    let active = city.queue.first() == Some(&drowned);
-                    city.queue.retain(|item| *item != drowned);
-                    city.production_progress
-                        .remove(&Self::item_progress_key(&drowned));
-                    if active {
-                        // No overflow from drowned work. The next item keeps
-                        // only its own banked production.
-                        city.production = match city.queue.first().cloned() {
-                            Some(next) => Self::take_saved_item_progress(city, &next),
-                            None => 0.0,
-                        };
-                    }
-                }
                 if let Some(district) = district.as_deref() {
                     let removed_buildings: Vec<Name> = self.cities[&city_id]
                         .buildings
@@ -1130,7 +1166,10 @@ impl Game {
                         .unwrap()
                         .wonders
                         .remove(&Name::new(&wonder));
+                    // The card in the place the Wonder gave goes with it.
+                    self.trim_policies_to_slots(self.cities[&city_id].owner);
                 }
+                self.drop_drowned_work(city_id, position, foundation);
             }
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
@@ -1209,84 +1248,9 @@ impl Game {
             self.apply_climate_phase(self.climate_phase);
         }
     }
-
-    /// Per-turn accident probability for an active Nuclear Power Plant. The
-    /// first ten turns are safe; risk then rises with reactor age until the
-    /// city recommissions the plant.
-    pub fn reactor_accident_risk(&self, city_id: u32) -> f64 {
-        let Some(city) = self.cities.get(&city_id) else {
-            return 0.0;
-        };
-        if self.city_building_effect(city, crate::name!("reactor_accident_risk")) <= 0.0
-            || city.reactor_age <= 10
-        {
-            return 0.0;
-        }
-        ((city.reactor_age - 10) as f64 * 0.0005).min(0.05)
-    }
-
-    /// Resolve one of Gathering Storm's three reactor-accident severities.
-    /// The plant is pillaged, nearby tiles receive fallout and disaster
-    /// damage, and the owning city can lose population at higher severity.
-    pub fn resolve_reactor_accident(&mut self, city_id: u32, severity: u8) {
-        let Some(city) = self.cities.get(&city_id) else {
-            return;
-        };
-        if !city
-            .buildings
-            .iter()
-            .any(|building| building == "nuclear_power_plant")
-        {
-            return;
-        }
-        let severity = severity.clamp(1, 3);
-        let owner = city.owner;
-        let center = self
-            .city_district_family_position(city, crate::name!("industrial_zone"))
-            .unwrap_or(city.pos);
-        for position in self.wdisk(center, severity as i32 - 1) {
-            if let Some(tile) = self.map.tiles.get_mut(&position) {
-                tile.fallout_until = tile
-                    .fallout_until
-                    .max(self.turn.saturating_add(10 * severity as u32));
-            }
-            self.damage_disaster_tile(position, 20 * severity as i32);
-        }
-        let city = self.cities.get_mut(&city_id).unwrap();
-        city.pillaged_buildings
-            .insert(crate::name!("nuclear_power_plant"));
-        city.pop = (city.pop - severity.saturating_sub(1) as i32).max(1);
-        *self.players[owner]
-            .counters
-            .entry(format!("reactor_accident:{severity}"))
-            .or_insert(0) += 1;
-    }
-
-    pub(super) fn process_reactors(&mut self, pid: usize) {
-        let reactors: Vec<u32> = self
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|city_id| {
-                self.city_building_effect(
-                    &self.cities[city_id],
-                    crate::name!("reactor_accident_risk"),
-                ) > 0.0
-            })
-            .collect();
-        for city_id in reactors {
-            self.cities.get_mut(&city_id).unwrap().reactor_age += 1;
-            let risk = self.reactor_accident_risk(city_id);
-            if risk > 0.0 && self.rng.chance(risk) {
-                let age = self.cities[&city_id].reactor_age;
-                let severity = if age >= 50 {
-                    3
-                } else if age >= 30 {
-                    2
-                } else {
-                    1
-                };
-                self.resolve_reactor_accident(city_id, severity);
-            }
-        }
-    }
 }
+
+mod reactors;
+
+#[cfg(test)]
+mod drowned_work_tests;

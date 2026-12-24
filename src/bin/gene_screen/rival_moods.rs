@@ -49,7 +49,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use civvis::game::{Action, Game};
 use serde::{Deserialize, Serialize};
 
-use super::rival_war_pace::{keyed_roll, reach};
+use super::rival_war_pace::{keyed_roll, reach, NEAR_CITY_TILES};
 
 /// [`keyed_roll`] salts: a state change, an answer, and the two normal draws
 /// behind the opinion.
@@ -533,6 +533,10 @@ pub struct Contact {
     /// The turn the two first stood as declared friends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub friends: Option<u32>,
+    /// The first turn a city of its that our seat has seen stood within
+    /// [`NEAR_CITY_TILES`] of one of our cities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<u32>,
 }
 
 /// The relationship census of the measured seats, for any `--rival-mod` field:
@@ -583,11 +587,15 @@ impl Census {
                     rival: chair,
                     opinion: None,
                     friends: None,
+                    near: None,
                 });
                 contacts.len() - 1
             });
             let before = self.before.insert((seat, chair), state.clone());
             let contact = &mut contacts[at];
+            if contact.near.is_none() && neighbors(g, seat, chair) {
+                contact.near = Some(g.turn);
+            }
             if g.are_friends(chair, seat) {
                 contact.friends.get_or_insert(g.turn);
             } else if known.is_none()
@@ -637,6 +645,15 @@ impl Census {
     }
 }
 
+/// Whether a city of `chair` that `seat` has seen stands within
+/// [`NEAR_CITY_TILES`] of a city of `seat`.
+fn neighbors(g: &Game, seat: usize, chair: usize) -> bool {
+    let of = |owner: usize| g.cities.values().filter(move |city| city.owner == owner);
+    of(chair)
+        .filter(|city| g.players[seat].explored.contains(&city.pos))
+        .any(|city| of(seat).any(|ours| g.wdist(ours.pos, city.pos) <= NEAR_CITY_TILES))
+}
+
 /// The most land fighters `chair` has within six tiles of one city of `seat`:
 /// where RHAI's readiness test counts them (`RH_H2.GATHER_RADIUS`).
 fn gathered(g: &Game, chair: usize, seat: usize, seen_only: bool) -> u32 {
@@ -679,6 +696,22 @@ mod tests {
         g
     }
 
+    /// Both majors found their first city.
+    fn settled(turn: u32) -> Game {
+        let mut g = pair(turn);
+        for pid in [0, 1] {
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind == "settler")
+                .expect("fixture: a settler");
+            g.current = pid;
+            g.apply(pid, &Action::FoundCity { unit: settler })
+                .expect("fixture: a city");
+        }
+        g
+    }
+
     fn ask_friendship(g: &mut Game) {
         g.current = 0;
         g.apply(
@@ -686,6 +719,7 @@ mod tests {
             &Action::ProposeDeal {
                 player: 1,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -848,17 +882,7 @@ mod tests {
 
     #[test]
     fn a_friend_opens_no_war_and_a_denouncer_opens_twice_an_unfriendly_ones() {
-        let mut g = pair(60);
-        for pid in [0, 1] {
-            let settler = g
-                .player_unit_ids(pid)
-                .into_iter()
-                .find(|uid| g.units[uid].kind == "settler")
-                .expect("fixture: a settler");
-            g.current = pid;
-            g.apply(pid, &Action::FoundCity { unit: settler })
-                .expect("fixture: a city");
-        }
+        let g = settled(60);
         let chance = |mood| turn_chance(&g, 1, 0, mood, 100);
         assert_eq!(chance(Mood::DeclaredFriend), None);
         assert_eq!(chance(Mood::Allied), None);
@@ -880,6 +904,34 @@ mod tests {
         g.turn = 60 + DENOUNCED_TURNS;
         moods.begin(&mut g, 1, &[0], 7);
         assert_eq!(moods.toward(0), Mood::Unfriendly);
+    }
+
+    #[test]
+    fn a_contact_notes_when_the_rival_became_a_neighbor() {
+        let mut g = settled(30);
+        let (ours, theirs) = (g.player_city_ids(0)[0], g.player_city_ids(1)[0]);
+        let home = g.cities[&ours].pos;
+        let at = |g: &Game, away: i32| {
+            let tiles = g.map.tiles.keys().copied();
+            let mut ring = tiles.filter(|&pos| g.wdist(pos, home) == away);
+            ring.next().expect("fixture: a tile that far away")
+        };
+        let mut census = Census::default();
+        let mut near = |g: &mut Game, turn: u32, away: i32, seen: bool| {
+            let pos = at(g, away);
+            g.cities.get_mut(&theirs).expect("fixture: a city").pos = pos;
+            g.players[0].explored.remove(&pos);
+            if seen {
+                g.players[0].explored.insert(pos);
+            }
+            g.turn = turn;
+            census.note(g, 0, std::iter::once(1));
+            census.contacts[&0][0].near
+        };
+        assert_eq!(near(&mut g, 30, NEAR_CITY_TILES + 1, true), None);
+        assert_eq!(near(&mut g, 34, NEAR_CITY_TILES, false), None, "not seen");
+        assert_eq!(near(&mut g, 36, NEAR_CITY_TILES, true), Some(36));
+        assert_eq!(near(&mut g, 50, NEAR_CITY_TILES, true), Some(36));
     }
 
     #[test]

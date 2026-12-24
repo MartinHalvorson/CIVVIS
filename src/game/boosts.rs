@@ -828,6 +828,15 @@ impl Game {
                 .counters
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+            if technology {
+                let titles = self.leader_governor_titles(pid, node);
+                if titles > 0 {
+                    *self.players[pid]
+                        .counters
+                        .entry("district_governor_titles".to_string())
+                        .or_insert(0) += titles;
+                }
+            }
             let points = effects
                 .get("diplomatic_victory_points")
                 .copied()
@@ -862,6 +871,9 @@ impl Game {
         self.players[pid].diplomatic_favor += favor;
         if self.players[pid].dvp >= DIPLOMATIC_VICTORY_POINTS {
             self.set_winner(pid, "diplomatic");
+        }
+        if technology && first && node == "pottery" {
+            self.grant_nihithaw_trader(pid);
         }
     }
 
@@ -1041,11 +1053,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1625,11 +1633,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),

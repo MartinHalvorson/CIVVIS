@@ -129,6 +129,10 @@ class WholeGames(unittest.TestCase):
             self.assertGreater(play.play(content)["orders"]["build"], 1000)
             for name, right, wrong in (
                     ("CivvisReport.lua", "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
+                    # Work the game's own AI has begun, and a religion that exists.
+                    ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
+                     "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
+                    ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1)
@@ -137,10 +141,70 @@ class WholeGames(unittest.TestCase):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
 
+    def test_rules_that_disagree_about_a_city_show(self) -> None:
+        some, right = play.games, "        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end\n"
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            script = workshop.build_item(Path(stage) / "content") / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count(right), 1)
+            for wants, unless, fault in (
+                    # One rule for the even turns, another for the odd ones.
+                    ('Game.GetCurrentGameTurn() % 2 == 0 and "BUILDING_GRANARY" or "BUILDING_MONUMENT"', "current ~= row.Hash and ",
+                     "a city goes back to what it was just taken off: BUILDING_"),
+                    ('"BUILDING_GRANARY"', "", "an order for what the city builds already: BUILDING_GRANARY")):
+                script.write_text(text.replace(right, f"""        local row = GameInfo.Buildings[{wants}]
+        if not taken[city:GetID()] and {unless}canMake(queue, row) then order = buildOrder(row, "BUILDING") end
+""" + right), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, fault):
+                    play.play(script.parent)
+
+    def test_the_mod_plays_where_it_should_and_nowhere_else(self) -> None:
+        every = play.games
+
+        def some(*given, **more):
+            jobs = every(*given, **more)
+            return jobs[::50] + jobs[-33:]
+
+        with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
+            content = workshop.build_item(Path(stage) / "content")
+            self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
+            for right, wrong, fault in (
+                    (' and lineup ~= "firaxis"\n', "\n", "original AI got an order.*, firaxis,"),
+                    ("local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
+                    ("local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
+                     "CIVVIS rival got no strategy"),
+                    # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
+                    ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
+                     "the game stopped: .*IsHotseat"),
+                    ("    return split[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
+                for name, text in kept.items():
+                    self.assertEqual(text.count(right), 1)
+                    (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, fault):
+                    play.play(content)
+                for name, text in kept.items():
+                    (content / name).write_text(text, encoding="utf-8")
+
+    def test_the_first_turns_of_the_build_count_beside_older_saves(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            script = new / "CivvisRivals.lua"
+            text = script.read_text(encoding="utf-8")
+            start = "local function directResearch(player, choice, enabled, mode)\n"
+            self.assertEqual(text.count(start), 1)
+            script.write_text(text.replace(start, start + 'assert(Game.GetCurrentGameTurn() > 1, "the first turn")\n'),
+                              encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "the first turn"):
+                play.play(new, before=old)
+
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games
         with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given, **more: some(*given, **more)[1:80:2]):
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[1::20]):
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
             self.assertGreater(play.play(new, before=old)["orders"]["reload"], 10)
             script = new / "CivvisRivals.lua"

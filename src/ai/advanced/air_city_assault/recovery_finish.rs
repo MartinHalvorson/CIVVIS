@@ -47,8 +47,7 @@ impl AdvancedAi {
         let (cid, target) = (city.id, city.pos);
         if plan.target_player != Some(city.owner)
             || city.owner == pid
-            || g.players[city.owner].is_minor
-            || g.players[city.owner].is_barbarian
+            || !g.players[city.owner].is_major()
             || !g.is_at_war(pid, city.owner)
             || city.wall_hp > 0
             || city.hp > RECOVERY_CITY_HP

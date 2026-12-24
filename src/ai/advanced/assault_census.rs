@@ -64,7 +64,7 @@ impl AdvancedAi {
         let force: Vec<u32> = g
             .player_unit_ids(pid)
             .into_iter()
-            .filter(|uid| Self::holdable_land_soldier(g, &g.units[uid]))
+            .filter(|uid| g.rules.units[g.units[uid].kind].is_land_soldier())
             .collect();
         let recruits: Vec<Recruit> = recruits
             .iter()

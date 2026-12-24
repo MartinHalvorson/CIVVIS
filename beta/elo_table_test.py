@@ -643,8 +643,8 @@ class Drawn(unittest.TestCase):
                                             *[[row[0], str(int(row[1]) + 1) if row[1] else "", *row[2:]] for row in read["rows"][1:]]])
         self.assertIn("Centaur: a person opens, a CIVVIS AI strategy closes the game out", centaurs["titles"][1][1])
         self.assertIn("Dev to turn 54 (counted at Online speed), then HolyRoller", centaurs["titles"][1][1])
-        self.assertIn("never beaten there, so at least this", centaurs["titles"][1][4])
-        self.assertEqual(centaurs["key"], [margin, "≥ unbeaten there, so at least this", unrated])
+        self.assertIn("never beaten there, so it could be far higher", centaurs["titles"][1][4])
+        self.assertEqual(centaurs["key"], [margin, "≥ unbeaten there, so it could be far higher", unrated])
         # Its margin, ±290, is over 200 as well: white.
         self.assertEqual([at for at, wide in enumerate(centaurs["wide"][1]) if wide], [4])
         # The centaurs alone, with the scale's two unchecked.
@@ -738,8 +738,8 @@ class Drawn(unittest.TestCase):
             read = self.dev.evaluate(self.FAIR_READ)
             self.assertEqual(read["rows"][0], ["is-agent", "1", "HolyRoller Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
             self.assertEqual(read["titles"][0][4], "HolyRoller · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
-                                                   "self-play tables; Lv 4 Prince won none there, so at least this")
-            self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 Prince won no table there, so at least this",
+                                                   "self-play tables; Lv 4 Prince won none there, so it could be far higher")
+            self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 Prince won no table there, so it could be far higher",
                                            "– not rated there"])
             self.assertNotIn("beaten there", json.dumps(read["titles"], ensure_ascii=False))
 

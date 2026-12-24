@@ -1003,11 +1003,13 @@ struct AmenityNames {
     governor_amenity: Name,
     regional_industry_all: Name,
     industrial_zone: Name,
+    factory: Name,
     water_park: Name,
     regional_faith: Name,
     regional_faith_range: Name,
     cinnamon: Name,
     cloves: Name,
+    perfume: Name,
     lake: Name,
     camp: Name,
     pasture: Name,
@@ -1050,17 +1052,25 @@ impl AmenityNames {
             governor_amenity: Name::new("governor_amenity"),
             regional_industry_all: Name::new("regional_industry_all"),
             industrial_zone: Name::new("industrial_zone"),
+            factory: Name::new("factory"),
             water_park: Name::new("water_park"),
             regional_faith: Name::new("regional_faith"),
             regional_faith_range: Name::new("regional_faith_range"),
             cinnamon: crate::name!("cinnamon"),
             cloves: crate::name!("cloves"),
+            perfume: crate::name!("perfume"),
             lake: Name::new("lake"),
             camp: Name::new("camp"),
             pasture: Name::new("pasture"),
             plantation: Name::new("plantation"),
             encampment: Name::new("encampment"),
         })
+    }
+
+    /// `Resources.Happiness` is 6 on these three rows and 4 on every other
+    /// luxury.
+    fn serves_six_cities(&self, luxury: Name) -> bool {
+        luxury == self.cinnamon || luxury == self.cloves || luxury == self.perfume
     }
 }
 
@@ -1163,7 +1173,8 @@ struct EmpireLocalAmenityCtx {
     policy_at_3_districts: f64,
     policy_governor_amenity: f64,
     gov_effects: crate::rules::GovEffects,
-    war_weariness_loss: i64,
+    /// By city, for the cities that pay any.
+    war_weariness_losses: Vec<(u32, i64)>,
     has_governors: bool,
     regional_slots: Arc<Vec<RegionalSlot>>,
     /// Lazily memoized `city_is_powered` state per `regional_slots[i]` (`0`=unknown, `1`=false, `2`=true).
@@ -1305,12 +1316,6 @@ impl Game {
         (2.0 * shared / theirs.len() as f64) - 1.0
     }
 
-    /// Shipped `WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS`: every 400 points cost
-    /// one Amenity, in every city the civilization owns.
-    pub fn war_weariness_amenity_loss(&self, pid: usize) -> i64 {
-        (self.players[pid].war_weariness / 400.0).floor() as i64
-    }
-
     pub(super) fn city_governor_active(&self, pid: usize, cid: u32) -> bool {
         self.players[pid].governors.contains(&cid)
             && self.players[pid]
@@ -1346,6 +1351,11 @@ impl Game {
             .get_or_init(|| AmenityRuleTables::build(&self.rules));
         let names = AmenityNames::get();
         let mut mexico_city_regional_range: Option<bool> = None;
+        // A city with its own Factory takes the better of that one, with
+        // Watt's 2, and the best other in reach, without them. Khmer's
+        // cities in civvis-20261223T060358Z were paid 6 with no Power of
+        // their own, max(3 + 2, 6), and 5 when no powered one was in reach.
+        let watt = self.great_person_bonus(pid, "great_person:factory_production");
         let mut slots = Vec::new();
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
@@ -1407,6 +1417,12 @@ impl Game {
                         range: range + i32::from(reach),
                         production: f64::from(production),
                         amenity: f64::from(amenity),
+                        at_home: if watt != 0.0 && self.building_is_family(*building, names.factory)
+                        {
+                            watt
+                        } else {
+                            0.0
+                        },
                     });
                 }
             }
@@ -1620,6 +1636,9 @@ impl Game {
             if slot.production != 0.0 {
                 source_yields.production += self.regional_gift_reaching(city, slot);
             }
+            if slot.source == city.id {
+                source_yields.production += slot.at_home;
+            }
             let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
                     self.governor_effect(city.owner, city.id, names.regional_industry_all) > 0.0
@@ -1740,6 +1759,9 @@ impl Game {
             let source_amenity = source_amenity + slot.amenity;
             if slot.production != 0.0 {
                 source_yields.production += self.regional_gift_reaching(city, slot);
+            }
+            if slot.source == city.id {
+                source_yields.production += slot.at_home;
             }
             let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
@@ -1917,7 +1939,15 @@ impl Game {
     }
 
     fn empire_luxury_names_arc(&self, pid: usize) -> Arc<BTreeSet<Name>> {
-        let on_board = self.empire_luxury_names_on_board(pid);
+        let mut on_board = self.empire_luxury_names_on_board(pid);
+        // Outside the kept answer, whose key is the tiles and the deals.
+        for (luxury, copies) in self.merchant_luxuries(pid) {
+            if !on_board.contains(&luxury)
+                && copies + self.resource_trade_balance(pid, luxury.as_str()) > 0
+            {
+                Arc::make_mut(&mut on_board).insert(luxury);
+            }
+        }
         match &self.client_luxuries {
             Some((seat, names)) if *seat == pid && !names.is_subset(&on_board) => {
                 Arc::new(on_board.union(names).copied().collect())
@@ -1939,10 +1969,7 @@ impl Game {
         let mut clients_overflow: Vec<usize> = Vec::new();
         if can_cs && (!owner_player.envoys.is_empty() || !owner_player.governor_roster.is_empty()) {
             for player in self.players.iter() {
-                if player.is_minor
-                    && !player.is_barbarian
-                    && self.suzerain_of(player.id) == Some(pid)
-                {
+                if player.is_city_state() && self.suzerain_of(player.id) == Some(pid) {
                     if clients_overflow.is_empty() && clients_len < clients_stack.len() {
                         clients_stack[clients_len] = player.id;
                         clients_len += 1;
@@ -2699,7 +2726,7 @@ impl Game {
             policy_at_3_districts: pols[6],
             policy_governor_amenity: pols[7],
             gov_effects: self.gov_effects(pid),
-            war_weariness_loss: self.war_weariness_amenity_loss(pid),
+            war_weariness_losses: self.war_weariness_losses(pid, cities.iter().copied()),
             has_governors: !player.governors.is_empty(),
             regional_slots: self.regional_slots(pid),
             regional_slot_powered: [const { Cell::new(0) }; 32],
@@ -3255,12 +3282,14 @@ impl Game {
                 Some(c) if !c.tracing_policies => c.policy_governor_amenity != 0.0,
                 _ => true,
             };
-        let governor_active = if !need_gov_check || ctx.is_some_and(|c| !c.has_governors) {
-            false
+        // Established, and with two titles for Civil Prestige: see
+        // `city_housing_sources_uncached`.
+        let governor_titles = if !need_gov_check || ctx.is_some_and(|c| !c.has_governors) {
+            0
         } else {
-            self.city_governor_active(pid, city.id)
+            self.city_governor_titles(city)
         };
-        if governor_active && gov_building_amenity != 0.0 {
+        if governor_titles >= 1 && gov_building_amenity != 0.0 {
             supply += gov_building_amenity;
         }
         // Scan owned tiles once, accumulating feature, geothermal, improvement,
@@ -3389,18 +3418,16 @@ impl Game {
                 _ => self.policy_effect(pid, names.amenity_at_3_districts),
             };
         }
-        if governor_active {
+        if governor_titles >= 2 {
             supply += match ctx {
                 Some(c) if !c.tracing_policies => c.policy_governor_amenity,
                 _ => self.policy_effect(pid, names.governor_amenity),
             };
         }
-        // War Weariness "is applied to every city you own as a negative
-        // Amenity" — it is empire-wide, not a property of the cities doing
-        // the fighting.
-        let war_weariness_loss = ctx
-            .map(|c| c.war_weariness_loss)
-            .unwrap_or_else(|| self.war_weariness_amenity_loss(pid));
+        let war_weariness_loss = match ctx {
+            Some(ctx) => war_weariness::loss_of(&ctx.war_weariness_losses, city.id),
+            None => self.war_weariness_city_loss(city),
+        };
         supply.round() as i64 - war_weariness_loss
     }
 
@@ -3568,7 +3595,7 @@ impl Game {
         let has_alliances = !player.alliances.is_empty();
         let mut cs_candidate_mask = 0u8;
         for p in &self.players {
-            if p.is_minor && !p.is_barbarian {
+            if p.is_city_state() {
                 let suz = self.suzerain_of(p.id);
                 let suz_u = suz.unwrap_or(usize::MAX) as u64;
                 other_sig = (other_sig
@@ -3636,6 +3663,7 @@ impl Game {
         other_sig ^= other_sig >> 29;
 
         let leader_amenities = self.has_leader_amenities(pid);
+        let minority_amenity = any_amenity_religion && self.gains_every_follower_belief(pid);
         let mut oc = cities.len() as u64;
         for &c in cities {
             if leader_amenities {
@@ -3696,23 +3724,21 @@ impl Game {
             for ruin in &c.ruined {
                 oc = (oc ^ (1u64 << 63) ^ u64::from(ruin.id())).key_mix();
             }
-            // Amenities a Great Person left here for good, and the reach and
-            // Amenities one gave this city's entertainment buildings.
-            let kept = &c.keepsakes;
-            if !kept.is_empty() {
-                for part in [
-                    kept.amenities,
-                    kept.entertainment_amenities,
-                    kept.entertainment_reach,
-                ] {
-                    oc = (oc ^ (part as u64)).key_mix();
-                }
+            // What Great People left here for good: Amenities, luxuries, and
+            // the reach of this city's entertainment buildings.
+            if !c.keepsakes.is_empty() {
+                oc = (oc ^ c.keepsakes.stamp()).key_mix();
             }
             if any_amenity_religion && !c.pressure.is_empty() {
                 if let Some(rel) = self.city_religion(c) {
                     mix_str(&mut oc, rel);
                 } else {
                     oc = oc.key_mix();
+                }
+                if minority_amenity {
+                    let effect = AmenityNames::get().amenity_two_specialty;
+                    let gained = self.minority_follower_belief_effect(c, effect);
+                    oc = (oc ^ gained.to_bits()).key_mix();
                 }
             }
         }
@@ -3890,8 +3916,7 @@ impl Game {
                         let owners_mask = if self.players.len() <= 64 {
                             let mut m = 1u64 << pid;
                             for op in &self.players {
-                                if op.is_minor
-                                    && !op.is_barbarian
+                                if op.is_city_state()
                                     && (self.suzerain_of(op.id) == Some(pid)
                                         || (has_roster && op.alive))
                                 {
@@ -3922,8 +3947,7 @@ impl Game {
                                         return false;
                                     }
                                     let op = &self.players[owner];
-                                    if op.is_minor
-                                        && !op.is_barbarian
+                                    if op.is_city_state()
                                         && (self.suzerain_of(owner) == Some(pid)
                                             || (has_roster && op.alive))
                                     {
@@ -4054,8 +4078,6 @@ impl Game {
         let mut reaches_len = 0usize;
         let mut reaches_overflow: Vec<usize> = Vec::new();
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
-        let cinnamon = names.cinnamon;
-        let cloves = names.cloves;
         self.with_empire_luxury_names(pid, |luxuries| {
             for &luxury in luxuries {
                 if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
@@ -4067,10 +4089,10 @@ impl Game {
                     } else {
                         1_usize
                     };
-                // Cinnamon and Cloves each provide six Amenities. The Aztec
+                // Cinnamon, Cloves and Perfume each provide six Amenities. The Aztec
                 // ability independently raises every ordinary Luxury to the same
                 // six-city reach.
-                let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
+                let reach = if names.serves_six_cities(luxury) || tlatoani {
                     6
                 } else {
                     4
@@ -4475,7 +4497,7 @@ impl Game {
                 supply += self.policy_effect(pid, names.garrison_amenity);
             }
         }
-        let new_local = supply.round() as i64 - self.war_weariness_amenity_loss(pid);
+        let new_local = supply.round() as i64 - self.war_weariness_new_city_loss(pid);
 
         let existing_count = self.cities.with_ids_for_owner(pid, |cids| cids.len());
         let new_count = existing_count + 1;
@@ -4483,13 +4505,11 @@ impl Game {
             self.with_empire_luxury_names(pid, |set| set.len() as i64)
         } else {
             let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
-            let cinnamon = names.cinnamon;
-            let cloves = names.cloves;
             let mut reaches = Vec::new();
             self.with_empire_luxury_names(pid, |luxuries| {
                 reaches.reserve(luxuries.len());
                 for &luxury in luxuries {
-                    let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
+                    let reach = if names.serves_six_cities(luxury) || tlatoani {
                         6
                     } else {
                         4
@@ -4725,8 +4745,12 @@ impl Game {
             self.amani_city_state_for_effect(pid, "luxury_resources")
                 .map(|(_, minor)| minor)
         };
+        let mut own = self.connected_resource_census(pid);
+        for (luxury, copies) in self.merchant_luxuries(pid) {
+            *own.entry(luxury).or_insert(0) += copies;
+        }
         LuxuryHoldings {
-            own: self.connected_resource_census(pid),
+            own,
             clients: clients
                 .iter()
                 .map(|minor| self.connected_resource_census(*minor))
@@ -4761,7 +4785,14 @@ impl Game {
                 .floor()
                 .max(0.0) as i32,
             _ => {
+                let merchants: i32 = self
+                    .merchant_luxuries(pid)
+                    .into_iter()
+                    .filter(|(luxury, _)| luxury.as_str() == res)
+                    .map(|(_, copies)| copies)
+                    .sum();
                 let ordinary = self.controlled_resource_count(pid, res)
+                    + merchants
                     + self.resource_trade_balance(pid, res);
                 let amani = self
                     .amani_city_state_for_effect(pid, "luxury_resources")

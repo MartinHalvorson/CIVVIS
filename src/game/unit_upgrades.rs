@@ -17,7 +17,7 @@ use super::*;
 impl Game {
     pub fn upgrade_costs(&self, pid: usize, gold: f64, resources: f64) -> (f64, f64) {
         // `MINOR_CIV_GOLD_MILITARY_UPGRADE`: a city-state upgrades for no Gold.
-        if self.players[pid].is_minor && !self.players[pid].is_barbarian {
+        if self.players[pid].is_city_state() {
             return (
                 0.0,
                 resources
@@ -428,6 +428,7 @@ impl Game {
         let pos = unit.pos;
         let unit = self.units.get_mut(&uid).unwrap();
         unit.kind = Name::new(&target);
+        unit.xp_bonus_pct += super::experience::UPGRADE_REMAINDER_PCT;
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();

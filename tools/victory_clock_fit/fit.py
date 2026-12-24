@@ -44,6 +44,12 @@ records (`host_runs.py`).
 and that no game of the fit has (teams of unequal size, a turn limit several times the
 speed's own). They are kept out of every fit and read by the one the gate names for them
 (`unseen_values`): the record of whether what is published there bears out.
+
+`--conquest FILE...` (with `--played-games`) are games of the engine's own that only conquest
+can win: `clock_export --players 2 --victories domination`, or `domination,score`. The
+Domination regime is fitted on them apart from every other fit (`conquest`,
+`CONQUEST_MODELS`) and published for such games at the tables whose games read closer by it
+(`CONQUEST_TABLES`). No other fit is made on them.
 """
 import argparse
 import itertools
@@ -70,7 +76,7 @@ RUST_PATH = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "cl
 HIDDEN = {
     "science_flight": 0, "science_build": 8, "culture": 8, "religion": 8,
     "religion_open": 4, "diplomacy": 8, "diplomacy_open": 4, "domination": 4,
-    "science_unseen": 0,
+    "science_unseen": 0, "science_unmet": 0,
 }
 # A regime with fewer winners' rows than this, or with winners from fewer games, keeps the
 # forecaster's own clock.
@@ -88,7 +94,8 @@ WEIGHTS = {"science_flight": 0.02, "science_build": 0.02, "culture": 0.05, "reli
 # A regime read since those were chosen takes its road's: a Science road read from no city
 # of the seat's (`science_unseen`) counts a seat that did not win by it as the Science
 # regimes do.
-LATER_WEIGHTS = {"science_unseen": WEIGHTS["science_build"]}
+LATER_WEIGHTS = {"science_unseen": WEIGHTS["science_build"],
+                 "science_unmet": WEIGHTS["science_build"]}
 # A mirrored game's rivals are seen through a handful of published figures and there are a
 # hundred and some games of them: a straight line for every regime.
 MIRROR_HIDDEN = {regime: 0 for regime in HIDDEN}
@@ -429,7 +436,8 @@ def loss(measured):
 
 
 ROAD_REGIMES = {
-    "science": ["science_flight", "science_build", "science_unseen"], "culture": ["culture"],
+    "science": ["science_flight", "science_build", "science_unseen", "science_unmet"],
+    "culture": ["culture"],
     "religious": ["religion", "religion_open"], "diplomatic": ["diplomacy", "diplomacy_open"],
     "domination": ["domination"],
 }
@@ -625,13 +633,20 @@ def study(corpus, mine, weight, hidden, log, jobs=1, pairs=False, without=()):
 # at and on clocks made without each game's part, the table's soonest clock is the closer for
 # it by the whole 95% interval, and the clocks it gives the seats that went on to win by the
 # road are no further out than the forecaster's are on that road where it has one.
-FILLING = ("science_unseen",)
+#
+# `science_unmet` reads the same road of a rival the mirror has not met, of whom the game
+# reports nothing: its only readings are the turn and the table, so its clock is when a rival
+# at this table has gone on to win by Science from here. They are judged in this order, each
+# with the ones before it in place and the ones after it left out: a regime that reads
+# something of the rival is not held against one that reads nothing.
+FILLING = ("science_unseen", "science_unmet")
 
 
-def filling(corpus, part, apart, regime, log):
+def filling(corpus, part, apart, regime, log, left_out=()):
     """What a regime of `FILLING` is worth to a fit (`part`, as `study` returns it, with the
     held-out clocks `apart`): the games at the tables published to with its clocks and with
-    the road left empty where it alone reads it."""
+    the road left empty where it alone reads it. The regimes of `left_out` give no clock on
+    either side."""
     road = C.ROAD[C.REGIME_ROAD[regime]]
     game_of = corpus.sample["game"]
     shapes = {tuple(shape) for shape in part["tables"]["published"]}
@@ -639,6 +654,9 @@ def filling(corpus, part, apart, regime, log):
                          in shapes for game in corpus.games]) & ~corpus.own_limit
     rows = at_table[game_of]
     sid = corpus.rows[regime]["sample"]
+    apart = apart.copy()
+    for other in left_out:
+        apart[corpus.rows[other]["sample"], C.ROAD[C.REGIME_ROAD[other]]] = np.nan
     without = apart.copy()
     without[sid, road] = np.nan
     out = {"games": int(at_table.sum()), "rows": int(rows[sid].sum()),
@@ -654,6 +672,13 @@ def filling(corpus, part, apart, regime, log):
                       "mean": float(np.abs(miss).mean()) if miss.size else float("nan"),
                       "bias": float(np.median(miss)) if miss.size else float("nan"),
                       "forecaster": forecaster}
+    # When in a game it is the seat that wins the regime reads: of the road's winners'
+    # readings in each part of the game, how many are its own.
+    won = rows & s["alive"] & (s["turn"] < s["end"]) & s["won"] & (corpus.victory[game_of] == road)
+    out["winners"]["phases"] = {
+        f"t{lo}-{hi if hi < 10_000 else 'end'}": [int((given & (s["turn"] >= lo) & (s["turn"] < hi)).sum()),
+                                                 int((won & (s["turn"] >= lo) & (s["turn"] < hi)).sum())]
+        for lo, hi in score.PHASES}
     low = out["interval"]["soonest_mean"]["gain"][0]
     out["kept"] = bool(out["games"] >= FEWEST_GAMES and low > 0
                        and out["winners"]["rows"] > 0 and out["winners"]["mean"] <= forecaster)
@@ -901,6 +926,288 @@ def closer(held):
                 and any(a < b for b, a in pairs))
 
 
+# Shares of the turns left to the limit a road was tried held from (`score.held`'s `near`).
+NEAR_THE_LIMIT = (0.05, 0.1, 0.2)
+
+
+def last_turn(corpus, sets, groups, log):
+    """What the two rules of the game's last turn (`last_turn::hold`, `score.held`) take off
+    the clocks the standings show: no clock past the turn limit, and the Score clock for the
+    top score of the table. `sets` is the clocks by who reads them (the forecaster, a fit)
+    and `groups` the games by name. Each group and reader: the two headline means and how
+    much of the winner's road has a clock, as read and as held; the winner's own clock on
+    the readings that had one either way, which is the holding alone; the winner's
+    readings in the games the limit ended, with the share of them that had no Score clock;
+    and the two means with a road that reads just inside the limit held to it as well
+    (`near_the_limit`, by the share of the turns left: the rule the standings do not have).
+    Every game is dated as the standings date it (`score.dated`)."""
+    on_time = score.dated(corpus)
+    game_of = corpus.sample["game"]
+    ran_out = np.array([game["end"] >= game["limit"] for game in corpus.games])
+
+    def told(measured):
+        crowned = measured["roads"]["score"]
+        return {"winner": measured["winner_mean"], "unpriced": measured["winner_unpriced"],
+                "soonest": measured["phases"]["all"]["mean"],
+                "score_winner": {"readings": crowned["n"], "unpriced": crowned["unpriced"]}}
+
+    out = {}
+    for name, games in groups:
+        if not games.any():
+            continue
+        rows = games[game_of]
+        entry = out[name] = {"games": int(games.sum()),
+                             "on_the_limit": int((games & ran_out).sum()), "by": {}}
+        for reader, clocks in sets.items():
+            shown = score.held(corpus, clocks)
+            before = score.measure(on_time, clocks, rows)
+            after = score.measure(on_time, shown, rows)
+            both = score.same_readings(on_time, clocks, shown, rows).get("all")
+            entry["by"][reader] = {
+                "past_the_last_turn": score.past_the_last_turn(on_time, clocks, rows),
+                "before": told(before), "after": told(after),
+                "same_readings": both and {key: both[key] for key in ("both", "before", "after")},
+                "near_the_limit": {},
+            }
+            for share in NEAR_THE_LIMIT:
+                nearer = score.measure(on_time, score.held(corpus, clocks, share), rows)
+                entry["by"][reader]["near_the_limit"][str(share)] = {
+                    "winner": nearer["winner_mean"], "soonest": nearer["phases"]["all"]["mean"]}
+            log(f"  {name} ({entry['games']} games, {entry['on_the_limit']} on the limit), {reader}: "
+                f"winner's clock {before['winner_mean']:.2f} to {after['winner_mean']:.2f} "
+                f"(none for {before['winner_unpriced']:.0%} to {after['winner_unpriced']:.0%}), "
+                f"soonest {before['phases']['all']['mean']:.2f} to {after['phases']['all']['mean']:.2f}"
+                + (f", on the same readings {both['before']:.2f} to {both['after']:.2f}" if both else "")
+                + "; a road near the limit held too: " + ", ".join(
+                    f"{share} {near['winner']:.2f} and {near['soonest']:.2f}"
+                    for share, near in entry["by"][reader]["near_the_limit"].items()))
+    return out
+
+
+# A record made without a game only conquest can win: no fit of conquests, and the Domination
+# road is the forecaster's everywhere.
+NO_CONQUEST = {"kept": False, "models": {}, "checks": [],
+               "tables": {"published": [], "seats": [], "speeds": [], "difficulties": []}}
+
+# The victories that have to be off for Domination to be the one road a game is won by. Score
+# may be on or off: it is the turn limit's verdict, not a road a seat plays for.
+ROADS_BESIDE_CONQUEST = {"science", "culture", "religious", "diplomatic"}
+
+
+def only_conquest(game):
+    """Whether Domination is the one road a game can be won by, Score on the turn limit aside."""
+    off = set(game["off"].split("-"))
+    return "domination" not in off and ROADS_BESIDE_CONQUEST <= off
+
+
+def conquest_kinds(corpus):
+    """The engine's own games set up as dealt, by their seats and by whether only conquest
+    can win them: each kind's games, how many of them ended by conquest and whether the
+    Domination road is fitted for it. A kind is fitted when only conquest can win it and
+    enough of its games ended so (`FEWEST_WINNING_GAMES`); with another road open it never
+    is, however a game of it ended. Returns the kinds as the record keeps them, each kind's
+    games, and the games of the fitted kinds together."""
+    seats = np.array([game["players"] for game in corpus.games])
+    alone = np.array([only_conquest(game) for game in corpus.games])
+    dealt = (corpus.pool == "site") & ~corpus.own_limit & ~corpus.own_setup
+    won = dealt & (corpus.victory == C.ROAD["domination"])
+    kinds, games_of, mine = {}, {}, np.zeros(len(corpus.games), bool)
+    for size in sorted(set(seats[dealt])):
+        for only in (True, False):
+            games = dealt & (seats == size) & (alone == only)
+            if not games.any():
+                continue
+            name = f"seats {size}, {'only conquest' if only else 'another road open'}"
+            games_of[name] = games
+            kinds[name] = {"seats": int(size), "only_conquest": only,
+                           "games": int(games.sum()), "won": int((games & won).sum()),
+                           "fitted": bool(only and (games & won).sum() >= FEWEST_WINNING_GAMES)}
+            if kinds[name]["fitted"]:
+                mine |= games
+    return kinds, games_of, mine
+
+
+def conquest(corpus, record, log, jobs=1):
+    """The Domination road, fitted where it is won.
+
+    The roster's agents do not conquer a table while anything else can be won there: of
+    the games the fit of the engine's own games was made on, one ended by conquest, and
+    the Domination regime has never had the games for a fit. They do conquer where nothing
+    else wins, at a table small enough. `corpus` is the engine's own games set up as
+    dealt, the ones that fit was made on and games played with Domination the one road
+    open (Score on the limit aside). The games only conquest can win, of a size enough of
+    them ended by conquest at, have the regime fitted for them (`conquest_kinds`); every
+    such game is read by a fit made without its part.
+
+    The fitted clock stands in for the forecaster's conquest clock where the forecaster has
+    one, and nowhere else: a seat the forecaster reads no conquest for is given none (the
+    clocks it would get are scored too, `everywhere`, and say why). It is kept when the
+    whole 95% interval of what it takes off both headline means is above zero, and carried
+    to the speeds and difficulties whose games then read closer (`carried`: enough games,
+    the soonest clock closer and the winner's own no further). The kinds it is not fitted
+    for are read by the fit of all the games it is, which saw none of them, to say what
+    carrying it there would do. The games with another road open are also read with no
+    conquest clock at all (`another_road_open`): what the forecaster's is worth there.
+
+    Every other road is as the standings show it, by the fit of the engine's own games;
+    clocks are scored as the standings show them (`score.held`) and games dated as the
+    standings date them (`score.dated`)."""
+    weight = dict(LATER_WEIGHTS, **record["censored_weight"])
+    road = C.ROAD["domination"]
+    game_of = corpus.sample["game"]
+    dealt = (corpus.pool == "site") & ~corpus.own_limit & ~corpus.own_setup
+    won = dealt & (corpus.victory == road)
+    kinds, games_of, mine = conquest_kinds(corpus)
+    out = {"games": int(dealt.sum()), "won": int(won.sum()), "kinds": kinds,
+           "fewest_winning_games": FEWEST_WINNING_GAMES, "fewest_games": FEWEST_GAMES,
+           "kept": False, "models": {}, "checks": [],
+           "tables": {"published": [], "seats": [], "speeds": [], "difficulties": []}}
+    for name, entry in kinds.items():
+        if entry["only_conquest"] or entry["won"]:
+            log(f"  {name}: {entry['games']} games, {entry['won']} ended by conquest"
+                + (": fitted" if entry["fitted"] else ""))
+    if not mine.any():
+        return out
+    part = C.fold(corpus.seed, FOLDS)
+    parts, whole = fit_parts(corpus, mine, part, weight, HIDDEN, ["domination"], jobs, log)
+    model = whole["domination"]
+    turns = np.full(len(game_of), np.nan)
+    for k, trained in enumerate(parts):
+        sid, left = predicted(corpus, trained["domination"], "domination", (mine & (part == k))[game_of])
+        turns[sid] = left
+    # The kinds it is not fitted for, by the fit of all the games it is.
+    sid, left = predicted(corpus, model, "domination", (dealt & ~mine)[game_of])
+    turns[sid] = left
+    # Every other road as the standings show it: by the fit of the engine's own games.
+    shown = clocks(corpus, record["models"])
+    read = np.isfinite(turns)
+    priced = read & np.isfinite(shown[:, road])
+    on_time = score.dated(corpus)
+    before = score.held(corpus, shown)
+    apart = shown.copy()
+    apart[priced, road] = turns[priced]
+    after = score.held(corpus, apart)
+    wide = shown.copy()
+    wide[read, road] = turns[read]
+    everywhere = score.held(corpus, wide)
+
+    def told(games):
+        rows = games[game_of]
+        arms = {"before": score.measure(on_time, before, rows), "after": score.measure(on_time, after, rows),
+                "everywhere": score.measure(on_time, everywhere, rows)}
+        scores = {"games": int(games.sum()), "won": int((games & won).sum())}
+        for arm, measured in arms.items():
+            conquerors, others = measured["roads"]["domination"], measured["losers"].get("domination")
+            scores[arm] = dict(brief(measured), conqueror={
+                "readings": conquerors["n"], "unpriced": conquerors["unpriced"], "mean": conquerors["mean"]},
+                run_out=others and {"clocks": others["n"], "early": others["early"]})
+        scores["interval"] = score.intervals(on_time, before, after, rows)
+        return scores
+
+    def show(name, scores):
+        gain = scores["interval"]
+        log(f"  {name} ({scores['games']} games, {scores['won']} by conquest): winner's clock "
+            f"{scores['before']['winner']:.2f} to {scores['after']['winner']:.2f} "
+            f"(95% taken off {gain['winner_mean']['gain'][0]:+.2f} to {gain['winner_mean']['gain'][1]:+.2f}), "
+            f"soonest {scores['before']['soonest']:.2f} to {scores['after']['soonest']:.2f} "
+            f"({gain['soonest_mean']['gain'][0]:+.2f} to {gain['soonest_mean']['gain'][1]:+.2f}); "
+            f"given wherever it reads, {scores['everywhere']['winner']:.2f} and {scores['everywhere']['soonest']:.2f}")
+
+    out["held_out"] = told(mine)
+    show("the kinds fitted, each game read without its part", out["held_out"])
+    gain = out["held_out"]["interval"]
+    out["kept"] = bool(gain["winner_mean"]["gain"][0] > 0 and gain["soonest_mean"]["gain"][0] > 0)
+    out["by_kind"] = {}
+    for name, games in games_of.items():
+        if kinds[name]["only_conquest"] or kinds[name]["won"] or kinds[name]["seats"] <= 3:
+            out["by_kind"][name] = told(games)
+            show(name + ("" if kinds[name]["fitted"] else ", never fitted on"), out["by_kind"][name])
+    out["by_axis"] = {}
+    for axis in ("speed", "difficulty", "map"):
+        values = np.array([AXES[axis](game) for game in corpus.games])
+        out["by_axis"][axis] = {}
+        for value in sorted(set(values[mine])):
+            scores = out["by_axis"][axis][value] = told(mine & (values == value))
+            scores["carried"] = bool(scores["games"] >= FEWEST_GAMES
+                                     and scores["after"]["winner"] <= scores["before"]["winner"]
+                                     and scores["after"]["soonest"] < scores["before"]["soonest"])
+            show(f"{axis} {value}" + (": carried" if scores["carried"] else ""), scores)
+    # With another road open nobody conquers: what the forecaster's conquest clock is worth
+    # there, the clocks as shown against the same with no conquest clock at all.
+    elsewhere = np.zeros(len(corpus.games), bool)
+    for name, games in games_of.items():
+        if not kinds[name]["only_conquest"]:
+            elsewhere |= games
+    rows = elsewhere[game_of]
+    bare = shown.copy()
+    bare[:, road] = np.inf
+    without = score.held(corpus, bare)
+    out["another_road_open"] = {
+        "games": int(elsewhere.sum()), "won": int((elsewhere & won).sum()),
+        "priced": float(np.isfinite(shown[rows, road]).mean()),
+        "before": brief(score.measure(on_time, before, rows)),
+        "without": brief(score.measure(on_time, without, rows)),
+        "interval": score.intervals(on_time, before, without, rows)}
+    told_open = out["another_road_open"]
+    log(f"  another road open ({told_open['games']} games, {told_open['won']} by conquest): the forecaster's "
+        f"conquest clock on {told_open['priced']:.1%} of seat readings; with none at all the winner's clock "
+        f"{told_open['before']['winner']:.2f} to {told_open['without']['winner']:.2f}, soonest "
+        f"{told_open['before']['soonest']:.2f} to {told_open['without']['soonest']:.2f} (95% taken off "
+        f"{told_open['interval']['soonest_mean']['gain'][0]:+.3f} to "
+        f"{told_open['interval']['soonest_mean']['gain'][1]:+.3f})")
+    limits = {game["speed"]: int(game["pace"]) for game in corpus.games}
+    rule = out["tables"]
+    rule["seats"] = sorted({entry["seats"] for entry in out["kinds"].values() if entry["fitted"]})
+    rule["speeds"] = [speed for speed in sorted(limits, key=limits.get)
+                      if out["by_axis"]["speed"].get(speed, {}).get("carried")]
+    rule["difficulties"] = [level for level in C.LEVELS
+                            if out["by_axis"]["difficulty"].get(level, {}).get("carried")]
+    if out["kept"]:
+        rule["published"] = sorted([size, limits[speed], C.LEVELS.index(level)] for size in rule["seats"]
+                                   for speed in rule["speeds"] for level in rule["difficulties"])
+        if rule["published"]:
+            out["models"] = {"domination": model}
+            out["checks"] = checks(corpus, out["models"])
+    out["censored_weight"] = weight["domination"]
+    out["hidden"] = HIDDEN["domination"]
+    log(f"  the Domination clock: {'kept' if out['kept'] else 'left to the forecaster'}; seats {rule['seats']}, "
+        f"speeds {rule['speeds']}, difficulties {rule['difficulties']}: {len(rule['published'])} tables")
+    return out
+
+
+def conquest_lent(host, made, log):
+    """The recorded duels of Civilization VI by the fit of conquests, which was made on none
+    of them: its clock where the forecaster has a conquest clock, as in the engine's own
+    games. Whether they read closer so, by the whole 95% interval on both headline means,
+    is `closer`; the engine lends a mirror nothing either way, and this says what lending
+    would do."""
+    model = made["models"]["domination"]
+    road = C.ROAD["domination"]
+    game_of = host.sample["game"]
+    duels = np.array([game["players"] in made["tables"]["seats"] for game in host.games])
+    rows = duels[game_of]
+    sid, left = predicted(host, model, "domination", rows)
+    shown = host.published.copy()
+    priced = np.isfinite(shown[sid, road])
+    shown[sid[priced], road] = left[priced]
+    on_time = score.dated(host)
+    before, after = score.held(host, host.published), score.held(host, shown)
+    out = {"games": int(duels.sum()),
+           "won": int((duels & (host.victory == road)).sum()),
+           "before": brief(score.measure(on_time, before, rows)),
+           "after": brief(score.measure(on_time, after, rows)),
+           "interval": score.intervals(on_time, before, after, rows)}
+    gain = out["interval"]
+    out["closer"] = bool(gain["winner_mean"]["gain"][0] > 0 and gain["soonest_mean"]["gain"][0] > 0)
+    log(f"  the recorded duels by the fit of conquests ({out['games']} games, {out['won']} by conquest): "
+        f"winner's clock {out['before']['winner']:.2f} to {out['after']['winner']:.2f} "
+        f"(95% taken off {gain['winner_mean']['gain'][0]:+.2f} to {gain['winner_mean']['gain'][1]:+.2f}), "
+        f"soonest {out['before']['soonest']:.2f} to {out['after']['soonest']:.2f} "
+        f"({gain['soonest_mean']['gain'][0]:+.2f} to {gain['soonest_mean']['gain'][1]:+.2f}): "
+        f"{'closer' if out['closer'] else 'no closer, and a mirror keeps the forecaster on the road'}")
+    return out
+
+
 def both_means(measured):
     """The two headline means together: what two readers of the same games are told apart by."""
     return measured["winner_mean"] + measured["phases"]["all"]["mean"]
@@ -1138,6 +1445,25 @@ def set_up(corpus, record, log, jobs, kept=None):
     out["other_tables"]["at_once"] = there
     readers["together_elsewhere"] = there["carried"]
     readers["together_elsewhere_where_priced"] = there["where_priced"]["carried"]
+    # The game's last turn: what holding the clocks to it takes off, by the forecaster's
+    # clocks and by this fit's, the games as dealt and the ones a limit or a count of
+    # victories of the player's own makes end on it.
+    log("  the last turn:")
+    alone_at_stock = {}
+    for kind in ("shorter_turn_limit", "required_victories"):
+        for value in sorted({kinds[0][1] for kinds, stock in zip(found, corpus.stock)
+                             if stock and len(kinds) == 1 and kinds[0][0] == kind}):
+            alone_at_stock[f"{kind} {value}"] = np.array(
+                [stock and kinds == [(kind, value)] for kinds, stock in zip(found, corpus.stock)])
+    ran_out = np.array([game["end"] >= game["limit"] for game in corpus.games])
+    shorter = np.array([any(kind == "shorter_turn_limit" for kind, _ in kinds) for kinds in found])
+    out["last_turn"] = last_turn(
+        corpus, {"forecaster": corpus.published, "fit": apart},
+        [("every game", every), ("ended on the limit", ran_out), ("ended before it", ~ran_out),
+         ("as dealt", np.array([not setups_of(game) for game in corpus.games])),
+         ("a shorter turn limit, whatever else is set", shorter),
+         ("... ended on it", shorter & ran_out), ("... ended before it", shorter & ~ran_out)]
+        + list(alone_at_stock.items()), log)
     log(f"  read by the fit of the engine's own games: {readers['played']}")
     log(f"  read by the fit that reads the setup: {readers['set_up']}, {readers['together']} at once, "
         f"{'at every table' if readers['every_table'] else 'at the stock table'}; at another "
@@ -1314,6 +1640,10 @@ def main():
     parser.add_argument("--values-unseen", nargs="+", default=[],
                         help="clock_export JSON lines of games with values of a setting the fit "
                              "was made on no game of, kept out of it: what it reads them as")
+    parser.add_argument("--conquest", nargs="+", default=[],
+                        help="with --played-games, clock_export JSON lines of games only conquest "
+                             "can win (--victories domination, or domination,score): the Domination "
+                             "road is fitted on them and that record's games together")
     parser.add_argument("--keep-set-up",
                         help="a file the fits that read the setup are left in, and taken from "
                              "when it is there: the same games scored again without the fits")
@@ -1336,6 +1666,7 @@ def main():
         # And one from before a regime was read: its fits have no model of it, and none of
         # their games was won by it.
         names.setdefault("science_unseen", C.UNSEEN + C.SHAPE + C.SETUP)
+        names.setdefault("science_unmet", C.UNMET + C.SHAPE + C.SETUP)
         record["regimes"] = emit.REGIMES
         for part in (record, record.get("set_up", {})):
             if "won_at_size" in part:
@@ -1416,6 +1747,15 @@ def main():
                             "mercy_rule": {"games": 0, "same": 0, "carried": False}}
         record["setups"]["readers"] = readers_without(record)
     record.setdefault("set_up", dict(NO_SET_UP))
+    record["conquest"] = dict(NO_CONQUEST)
+    if args.conquest:
+        if not args.played_games:
+            raise SystemExit("--conquest takes --played-games: the games the record's fit was made on")
+        log("== the Domination road, where only conquest can win")
+        dealt = C.load(args.played_games + args.conquest)
+        if dealt.names != names:
+            raise SystemExit("the games only conquest can win were exported by another build: the readings differ")
+        record["conquest"] = conquest(dealt, record, log, args.jobs)
     record["mirror"] = {"models": {}, "checks": [], "tables": {"published": []}}
     if args.mirror:
         log("== the mirrored games of Civilization VI")
@@ -1429,12 +1769,16 @@ def main():
         record["mirror"], apart = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs)
         # A regime that fills a road in is judged by what it adds (`filling`), and the fit is
         # made again without one that adds nothing.
-        filled = {regime: filling(host, record["mirror"], apart, regime, log)
-                  for regime in FILLING if regime in record["mirror"]["models"]}
-        dropped = tuple(regime for regime, held in filled.items() if not held["kept"])
+        made = [regime for regime in FILLING if regime in record["mirror"]["models"]]
+        filled, dropped = {}, ()
+        for at, regime in enumerate(made):
+            filled[regime] = filling(host, record["mirror"], apart, regime, log,
+                                     left_out=tuple(made[at + 1:]) + dropped)
+            if not filled[regime]["kept"]:
+                dropped += (regime,)
         if dropped:
-            record["mirror"], _ = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs,
-                                        without=dropped)
+            record["mirror"], apart = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs,
+                                            without=dropped)
         record["mirror"]["filling"] = filled
         record["mirror"]["corpus"]["own_turn_limit"] = int(host.own_limit.sum())
         record["mirror"]["corpus"]["without_readings"] = host.unread
@@ -1444,6 +1788,22 @@ def main():
             host, clocks(host, record["models"]), every,
             "mirrored games, by the fit of the engine's own games", log)
         record["mirror"]["borrowed"] = borrowed(host, every, record, log)
+        if record["conquest"]["models"]:
+            record["conquest"]["mirrored"] = conquest_lent(host, record["conquest"], log)
+        # The game's last turn, on every mirrored game: the ones with a turn limit of their
+        # own too, which no fit is published for and the forecaster reads.
+        log("  the last turn:")
+        ran_out = np.array([game["end"] >= game["limit"] for game in host.games])
+        tables = sorted({(game["players"], game["difficulty"], bool(own))
+                         for game, own in zip(host.games, host.own_limit)})
+        record["mirror"]["last_turn"] = last_turn(
+            host, {"forecaster": host.published, "fit": apart},
+            [("every game", np.ones(len(host.games), bool)), ("ended on the limit", ran_out),
+             ("ended before it", ~ran_out)]
+            + [(f"{seats} seats, {level}" + (", a turn limit of its own" if own else ""),
+                np.array([(game["players"], game["difficulty"], bool(limit)) == (seats, level, own)
+                          for game, limit in zip(host.games, host.own_limit)]))
+               for seats, level, own in tables], log)
     if args.write:
         emit.write(record, JSON_PATH, RUST_PATH)
         log(f"wrote {JSON_PATH} and {RUST_PATH}")

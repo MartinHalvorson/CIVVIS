@@ -99,8 +99,7 @@ impl AdvancedAi {
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && !g.shares_the_win(pid, rival.id)
                 && g.has_met(pid, rival.id)
                 && Self::science_denial_stages(g, rival.id) == lead
@@ -155,8 +154,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && !g.shares_the_win(pid, rival.id)
             })
             .map(|rival| Self::science_denial_stages(g, rival.id))
@@ -168,8 +166,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && Self::science_denial_stages(g, rival.id) == lead

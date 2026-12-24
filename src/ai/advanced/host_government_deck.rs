@@ -150,7 +150,7 @@ impl AdvancedAi {
             w.pol_growth = w.pol_food * DECK_GROWTH_FOOD_SHARE;
         }
         let income = self.base.deck_reads_player_income;
-        let at_major_war = Self::at_war_with_a_major(g, pid);
+        let at_major_war = g.at_war_with_a_major(pid);
         let bill = g.modeled_unit_maintenance(pid);
         let now = empire_reading(g, pid, &w, true, income);
         let mut best: Option<(f64, Name)> = None;

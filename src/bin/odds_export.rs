@@ -29,7 +29,7 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
     let leading_score = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| game.team_score_rank_key(player.id).0)
         .max()
         .unwrap_or(0);

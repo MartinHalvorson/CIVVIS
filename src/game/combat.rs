@@ -5,10 +5,10 @@
 //! flood-fill cache), how many attacks a unit has and whether siege can
 //! attack after moving, ranged attack strength and the government,
 //! governor and ranged defence bonuses, city strikes and city damage, the
-//! mass driver, combat XP, combat weariness, and emergency combat records.
+//! mass driver, combat weariness, and emergency combat records.
 //!
-//! Experience and promotions: the XP a unit earns, scaled by difficulty
-//! (`modified_xp`, `handicap_xp_pct`, `award_xp`), the threshold and
+//! Promotions: difficulty's share of experience (`handicap_xp_pct`; the rest
+//! of what a unit earns is in `experience.rs`), the threshold and
 //! pending promotion, the promotions a unit may take and the offer key the
 //! host uses, a promotion's or unit ability's effect (`promotion_effect`,
 //! `unit_effect`), the Rock Band's any-promotion rule, the
@@ -315,30 +315,6 @@ impl Game {
             - self.enemy_beside_penalty(unit)
     }
 
-    /// Charge one bout of fighting. `WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS`
-    /// is 2 and `_IN_ALLIED_LANDS` is 1; fighting on your own soil is the
-    /// cheapest case. Policy and government reductions apply here, which is
-    /// what makes `war_weariness_multiplier` mean anything.
-    /// `foe` is what the side fought against makes of it, 1.0 as a rule.
-    pub(super) fn accrue_combat_weariness(&mut self, pid: usize, at: Pos, foe: f64) {
-        if !self.at_war_with_any_civilization(pid) {
-            return;
-        }
-        let owner = self
-            .map
-            .get(at)
-            .and_then(|tile| tile.owner_city)
-            .and_then(|cid| self.cities.get(&cid))
-            .map(|city| city.owner);
-        let home = owner == Some(pid);
-        let points = match owner {
-            Some(other) if other == pid => 1.0,
-            Some(other) if self.are_allied(pid, other) || self.same_team(pid, other) => 1.0,
-            _ => 2.0,
-        };
-        self.add_war_weariness(pid, points * foe * self.war_weariness_multiplier(pid, home));
-    }
-
     /// Whether a siege unit may still attack after moving this turn.
     /// Civilization VI's data gives every siege unit "Cannot move and attack
     /// in the same turn" (`ABILITY_NO_MOVE_AND_SHOOT`), lifted by Expert Crew.
@@ -368,63 +344,6 @@ impl Game {
             .get(&uid)
             .map(|unit| 1 + self.promotion_effect(unit, crate::name!("extra_attacks")) as i32)
             .unwrap_or(1)
-    }
-
-    /// Kabul doubles experience from every battle the unit initiates,
-    /// including attacks on City Centers and Encampments. Unit-vs-unit
-    /// combat applies its strength-sensitive award separately below.
-    pub(super) fn award_initiated_combat_xp(&mut self, uid: u32, amount: f64) {
-        let multiplier = if self
-            .units
-            .get(&uid)
-            .is_some_and(|unit| self.grants_city_state_unique_bonus(unit.owner, "Kabul"))
-        {
-            2.0
-        } else {
-            1.0
-        };
-        self.award_xp(uid, amount * multiplier);
-    }
-
-    /// Unit-vs-unit XP is based on relative base Combat Strength. Kills
-    /// double that component. The final, modified award is capped at 8 XP.
-    pub(super) fn award_unit_combat_xp(
-        &mut self,
-        uid: u32,
-        opponent: &Unit,
-        ranged: bool,
-        attacking: bool,
-        killed_opponent: bool,
-    ) {
-        let Some(unit) = self.units.get(&uid) else {
-            return;
-        };
-        if !self.rules.units[unit.kind].earns_xp {
-            return;
-        }
-        if self.promotion_pending(uid) {
-            return;
-        }
-        if self.players[opponent.owner].is_barbarian && unit.level >= 2 {
-            // Once a unit has its first promotion, combat with Barbarians and
-            // Free Cities grants exactly 1 XP regardless of other modifiers.
-            self.units.get_mut(&uid).unwrap().xp += 1;
-            return;
-        }
-        let own = self.rules.units[unit.kind].strength.max(1.0);
-        let other = self.rules.units[opponent.kind].strength.max(1.0);
-        let mut relative = other / own;
-        if killed_opponent {
-            relative *= 2.0;
-        }
-        let mut amount =
-            relative + if ranged { 1.0 } else { 2.0 } + if attacking { 1.0 } else { 0.0 };
-        if attacking && self.grants_city_state_unique_bonus(unit.owner, "Kabul") {
-            amount *= 2.0;
-        }
-        // The shipped cap on experience from one combat (8 since Rise and Fall).
-        let gained = self.modified_xp(uid, amount).min(8);
-        self.units.get_mut(&uid).unwrap().xp += gained;
     }
 
     /// Whether this unit's domain lets it melee that tile at all -- the check
@@ -480,7 +399,13 @@ impl Game {
             Some("fascism") if !attacking => 0.0,
             _ => bonus,
         };
-        government + self.oligarchic_legacy_strength(u)
+        government
+            + self.oligarchic_legacy_strength(u)
+            + if attacking {
+                self.fascist_legacy_strength(u.owner)
+            } else {
+                0.0
+            }
     }
 
     /// Garrison Commander: +5 for the owner's units in a fight inside the
@@ -799,7 +724,7 @@ impl Game {
         }
         // Throwing rocks at people from orbit is not free at home either,
         // though it is nothing like the price of a detonation.
-        self.add_war_weariness(pid, 2.0);
+        self.weary_of_slug(pid);
         self.lost_among(stood);
         Ok(())
     }
@@ -1112,7 +1037,7 @@ impl Game {
                                     i32::from(height_cache.blocker_val[idx])
                                 } else {
                                     let computed =
-                                        self.blocker_height_at(idx, &tiles[idx], see_through_woods);
+                                        self.blocker_height_at(&tiles[idx], see_through_woods);
                                     height_cache.blocker_gen[idx] = height_gen;
                                     height_cache.blocker_val[idx] = computed as i8;
                                     computed
@@ -1154,7 +1079,7 @@ impl Game {
                                 let h = if idx == usize::MAX {
                                     0
                                 } else {
-                                    self.blocker_height_at(idx, &tiles[idx], see_through_woods)
+                                    self.blocker_height_at(&tiles[idx], see_through_woods)
                                 };
                                 ring1_blocker[k] = h;
                                 h
@@ -1753,43 +1678,6 @@ impl Game {
         self.policy_effect(pid, crate::name!("rock_band_any_promotion")) > 0.0
     }
 
-    /// Apply unit-specific experience modifiers, then round to the nearest
-    /// integer (with .5 rounding upward) as Civ VI does.
-    pub(super) fn modified_xp(&self, uid: u32, amt: f64) -> i64 {
-        let (owner, kind, trained_bonus) = match self.units.get(&uid) {
-            Some(u) => (u.owner, u.kind, u.xp_bonus_pct),
-            None => return 0,
-        };
-        let spec = &self.rules.units[kind];
-        let mut multiplier = 1.0 + self.handicap_xp_pct(owner) / 100.0;
-        if self.players[owner].government.as_deref() == Some("oligarchy") {
-            multiplier += 0.2;
-        }
-        if spec.promotion_class == "recon" {
-            multiplier += self.policy_effect(owner, crate::name!("recon_xp_pct")) / 100.0;
-        }
-        multiplier += self.policy_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
-        multiplier += trained_bonus / 100.0;
-        if spec.promotion_class == "ranged" && self.has_ability(owner, "ta_seti") {
-            multiplier += 0.5;
-        }
-        multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
-        // `IMPI_FASTER_COMBAT_XP`, `MUSTANG_MORE_EXPERIENCE`.
-        multiplier += spec
-            .effects
-            .get_name(crate::name!("unit_xp_pct"))
-            .unwrap_or(0.0)
-            / 100.0;
-        // `COMMEMORATION_AERONAUTICAL_GA_AIR`.
-        if spec.domain.as_deref() == Some("air")
-            && !self.players[owner].dedications.is_empty()
-            && self.dedication_active(owner, "sky_and_stars")
-        {
-            multiplier += 1.0;
-        }
-        (amt * multiplier).round() as i64
-    }
-
     pub(super) fn promotion_threshold(level: i32) -> i64 {
         (15 * level as i64 * (level as i64 + 1)) / 2
     }
@@ -1995,23 +1883,6 @@ impl Game {
         }
     }
 
-    pub(super) fn award_xp(&mut self, uid: u32, amt: f64) {
-        if self
-            .units
-            .get(&uid)
-            .is_none_or(|unit| !self.rules.units[unit.kind].earns_xp)
-        {
-            return;
-        }
-        if self.promotion_pending(uid) {
-            return; // XP gain pauses until the pending promotion is selected.
-        }
-        let gained = self.modified_xp(uid, amt);
-        if let Some(unit) = self.units.get_mut(&uid) {
-            unit.xp += gained;
-        }
-    }
-
     /// What a player's units have against another player: Discipline's +5
     /// against barbarians, a Military Alliance's +5 against a common enemy, and
     /// a leader's own trait.
@@ -2022,6 +1893,7 @@ impl Game {
     fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
+                + self.caesar_strength_against_barbarians(owner)
         } else if self.players[owner]
             .alliances
             .iter()

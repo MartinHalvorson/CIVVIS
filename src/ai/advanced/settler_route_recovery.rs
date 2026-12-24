@@ -41,7 +41,7 @@ impl AdvancedAi {
             || !self.settler_routing_recovery_on()
             || next == target
             || self.settler_targets.get(&uid) != Some(&target)
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
         {
             return RaiderLeg::Ordinary;
         }

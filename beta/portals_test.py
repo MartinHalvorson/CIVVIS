@@ -26,19 +26,28 @@ class Portals(unittest.TestCase):
             function("app_camera.js", "drawPortalZones"),
         ]) + r"""
 const assert = require("node:assert/strict");
-const fields = {maptype:{value:"portals"}, mapshape:{value:"planet"}};
+const option = value => ({value, disabled:false});
+const fields = {
+  maptype:{value:"islands"},
+  mapshape:{value:"portals", options:["flat", "planet", "portals"].map(option)},
+};
 const document = {getElementById:id => fields[id]};
-for (const type of ["earth", "continents"]) {
-  fields.maptype.value = "portals";
-  fields.mapshape.value = "planet";
-  syncEarthShape();
-  assert.equal(fields.mapshape.value, "flat");
-  assert.equal(fields.mapshape.disabled, true);
+const offered = () => fields.mapshape.options.filter(o => !o.disabled).map(o => o.value);
+// Portals is a world shape, and the map under it is the player's to choose.
+for (const type of ["islands", "earth", "continents"]) {
   fields.maptype.value = type;
   syncEarthShape();
-  assert.equal(fields.mapshape.disabled, false);
-  assert.equal(fields.mapshape.title, "");
+  assert.equal(fields.mapshape.value, "portals");
+  assert.deepEqual(offered(), ["flat", "planet", "portals"]);
 }
+// True Start Earth has one homeland for each civilization, not one zone.
+fields.maptype.value = "true_start_earth";
+syncEarthShape();
+assert.equal(fields.mapshape.value, "planet");
+assert.deepEqual(offered(), ["flat", "planet"]);
+fields.maptype.value = "continents";
+syncEarthShape();
+assert.deepEqual(offered(), ["flat", "planet", "portals"]);
 
 const zones = Array.from({length:6}, (_, i) => {
   const x = i%3*32-32, y = i<3 ? -16 : 16;

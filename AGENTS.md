@@ -67,7 +67,7 @@ whether it is armed live. `--turn` prints the order an AI seat plays its turn.
 It reads the source each time and writes no file, so it cannot be stale.
 Every shipping Rust module opens with a `//!` line saying what it is for, and
 `tools/test_codemap.py` fails when one does not. For what live games actually
-did, `python3 tools/civ6_events.py kinds|failures|noops|strikes|plots|stalls` reads
+did, `python3 tools/civ6_events.py kinds|failures|noops|strikes|plots|stalls|steps` reads
 their event logs and `tools/civ6_agent_errors.py` adds up the Lua errors the
 agent caught.
 
@@ -208,6 +208,12 @@ green; something simply asserts a fact that nothing verifies.
   instructions is not worth its lines, however good the argument for it: seven
   that had merged on the argument alone save 0.2% between them (#8148,
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
+- **A change to the live decider that should not change play is replayed.**
+  Build `civvis_orders` before and after it and run
+  `python3 tools/compare_deciders.py OLD NEW`: both decide the same recorded
+  live turns, and every reply must be the same byte for byte. It takes about a
+  minute on a fleet Mac. Name what the changed code writes in the note with
+  `--reach`, or a turn that never got there passes for proof.
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s
