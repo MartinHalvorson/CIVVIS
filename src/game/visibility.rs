@@ -14,6 +14,8 @@
 use std::sync::OnceLock;
 
 use super::*;
+
+mod first_meeting;
 use crate::shared_sort::SharedSort;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
@@ -4978,7 +4980,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
         true
     }
@@ -5294,7 +5296,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -5392,7 +5394,7 @@ impl Game {
             }
         }
         for other in (0..seats).filter(|other| found[*other]) {
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
