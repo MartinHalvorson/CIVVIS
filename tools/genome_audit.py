@@ -22,6 +22,9 @@ Reports four classes of genome and force-list health findings:
    genes not armed anywhere.
 4. Unknown, retired, or unforceable tags lingering in any deploy force list.
 
+It also marks the rules the operator asked for (``OPERATOR_REQUESTS``) and says
+which of them nothing arms.
+
 Usage::
 
     python3 tools/genome_audit.py
@@ -55,6 +58,26 @@ RANKING_MD = Path("GENE_HEURISTIC_RANKING.md")
 LIVE_FORCE = Path("deploy/live-force-on.txt")
 HOTSEAT_FORCE = Path("deploy/hotseat-force-on.txt")
 LANE_FORCE_DIR = Path("deploy/lane-force-on")
+
+#: Rules the operator asked for in so many words that only a deploy list turns
+#: on: the day, and what was asked. A screen reads many of them as costly, so a
+#: prune by ranking takes them for deadweight: ``monument-first`` went that way
+#: on 2026-12-13 (#7531) and again, with ``no-city-limit``, on 2026-12-24
+#: (#9045), though its registry comment said to keep it. Taking one off is the
+#: operator's decision. Ask first, then write the answer in ``OPERATOR_REQUESTS_OFF``.
+OPERATOR_REQUESTS: dict[str, tuple[str, str]] = {
+    "army-edge-raids-the-neighbour": ("2026-12-08", "be more aggressive: scout out and disrupt our neighbors"),
+    "camp-tile-buyout": ("2026-08-25", "buy the tile a barbarian outpost stands on"),
+    "good-land-lifts-the-city-target": ("2026-11-09", "raise our city target up to 12 cities, on good land only"),
+    "monument-first": ("2026-12-12", "a Monument sooner, and as a new city's first build"),
+    "no-city-limit": ("2026-11-11", "remove the civvis city limit; go wide"),
+    "quest-production": ("2026-08-26", "play the city-state quests for the Envoy they pay"),
+    "ranged-hp-reserve": ("2026-09-10", "damage with archers while not taking fatal hits"),
+}
+#: The ones that are off, and why: the operator's answer, or that it is awaited.
+OPERATOR_REQUESTS_OFF: dict[str, str] = {
+    "monument-first": "off since #9045 (2026-12-24); the operator has been asked whether it returns",
+}
 
 _UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 _ME_BASES_RE = re.compile(
@@ -444,6 +467,7 @@ def audit_repo(
                         "batches": list(r.batches),
                         "kind": row.kind,
                         "in_lanes": lanes_by_tag.get(tag, []),
+                        "operator_request": OPERATOR_REQUESTS.get(tag, (None,))[0],
                         "collides_with_default_on": (
                             live_dep_cross_map.get(tag)
                             if source == "deploy/live-force-on.txt"
@@ -594,6 +618,11 @@ def audit_repo(
             "deployment_cross": deployment_cross,
         },
         "negative_forced_off": negative_forced_off,
+        "operator_requests_unarmed": sorted(
+            tag
+            for tag in OPERATOR_REQUESTS
+            if tag in by_tag and tag not in deployment_genome and tag not in armed_anywhere
+        ),
         "drift": {
             "live_already_default_on": live_already_default_on,
             "missing_default_on": missing_default_on,
@@ -739,6 +768,8 @@ def format_report(report: dict[str, Any], *, top: int = 25) -> str:
             extra.append(f"collides:{item['collides_with_default_on']}")
         if item["in_lanes"]:
             extra.append(f"lanes:{','.join(item['in_lanes'])}")
+        if item["operator_request"]:
+            extra.append(f"the operator asked for it on {item['operator_request']}: ask before removing it")
         suffix = f"  [{'; '.join(extra)}]" if extra else ""
         lines.append(
             f"  {item['tag']:46s} diff={item['diff_pp']:+6.2f}%  P(>0)={p_txt}  "
@@ -746,6 +777,13 @@ def format_report(report: dict[str, Any], *, top: int = 25) -> str:
         )
     if len(neg) > top:
         lines.append(f"  ... ({len(neg) - top} more)")
+
+    for tag in report["operator_requests_unarmed"]:
+        day, words = OPERATOR_REQUESTS[tag]
+        lines.append(
+            f"  NOT ARMED: {tag}, asked for by the operator on {day} ({words}): "
+            f"{OPERATOR_REQUESTS_OFF.get(tag, 'nobody wrote down why')}"
+        )
 
     # 3. Drift & Unarmed Opportunities
     leaks = report["drift"]["lane_leaks_in_live"]
