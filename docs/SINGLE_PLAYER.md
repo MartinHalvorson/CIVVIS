@@ -85,8 +85,9 @@ Travel cannot be built on `move_to`: `path_to` seeds its search with the
 unit's *remaining* movement, so anything further is `"unreachable"`. `/route`
 exposes `Game::route_step`, the long-range router the AI has always used —
 it plans across future turns around mountains and choke points and returns the
-first step, and the client sends a normal Move for that step, so the engine
-stays the authority on whether the move is legal now.
+first step. `/travel` walks every unit under such an order in one request, giving
+each step as a normal Move, so the engine stays the authority on whether the move
+is legal now.
 
 A refused step does not end a journey. A unit with one movement point left
 cannot enter a two-cost forest, and next turn it can; giving up on the first
