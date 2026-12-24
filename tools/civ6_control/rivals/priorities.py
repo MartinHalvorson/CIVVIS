@@ -262,6 +262,18 @@ INSERT INTO ModifierArguments (ModifierId, Name, Value)
 SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM Leaders, CivvisFear WHERE InheritFrom = 'LEADER_DEFAULT';
 DROP TABLE CivvisFear;"""
 
+# Civ VI has a plan of its own for a religious win: Faith +75, Missionaries and Apostles
+# +50, converting other empires +100. Nearly every computer seat takes it up, whatever
+# its opening. In 41 recorded games at Prince the rivals that play for conquest, culture
+# and diplomacy followed it for 76 to 89 of the first 100 turns, and the diplomatic one
+# built more Holy Sites than Campuses. So a seat of ours whose plan is another one is kept
+# out of it, by the kind of condition Firaxis uses in its Poland and Vikings scenarios.
+# A strategy takes one such condition: a trial build beside the published one shares it
+# (each answers for its own seats), and another mod's row must not stop this file.
+ONE_RELIGIOUS_PLAN = """INSERT OR IGNORE INTO StrategyConditions (StrategyType, ConditionFunction, StringValue, Disqualifier)
+SELECT StrategyType, 'Call Lua Function', 'CivvisElsewhere', 1 FROM Strategies
+WHERE StrategyType = 'VICTORY_STRATEGY_RELIGIOUS_VICTORY';"""
+
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
@@ -329,5 +341,6 @@ DROP TABLE CivvisItems;""")
     parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
               "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
+    parts.append(ONE_RELIGIOUS_PLAN)
     parts.append(FEARS)
     return "\n\n".join(parts) + "\n"

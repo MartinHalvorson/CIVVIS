@@ -502,7 +502,8 @@ class RivalsBuild(unittest.TestCase):
         shared = {name for payload in (published,) for text in payload.values()
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK"}, "one lineup setting reaches both")
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisElsewhere"},
+                         "one lineup setting reaches both, and both answer for their own seats")
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")
 
@@ -511,7 +512,8 @@ class NativeLists(unittest.TestCase):
     TABLES = """
         CREATE TABLE Types(Type PRIMARY KEY, Kind);
         CREATE TABLE Strategies(StrategyType PRIMARY KEY, NumConditionsNeeded);
-        CREATE TABLE StrategyConditions(StrategyType PRIMARY KEY, ConditionFunction, StringValue, ThresholdValue);
+        CREATE TABLE StrategyConditions(StrategyType, ConditionFunction, StringValue, ThresholdValue DEFAULT 0,
+            Disqualifier DEFAULT 0, Exclusive DEFAULT 0, PRIMARY KEY(StrategyType, ConditionFunction, Exclusive));
         CREATE TABLE AiListTypes(ListType PRIMARY KEY);
         CREATE TABLE AiLists(ListType PRIMARY KEY, System, LeaderType);
         CREATE TABLE Strategy_Priorities(StrategyType, ListType PRIMARY KEY);
@@ -554,6 +556,26 @@ class NativeLists(unittest.TestCase):
                     SELECT LeaderType, System, Item, Favored FROM AiLists JOIN AiListTypes USING(ListType)
                     JOIN AiFavoredItems USING(ListType) WHERE ListType = ? ORDER BY Item""", (name + "_LEADER_VOTES",)).fetchall(),
                     [("TRAIT_LEADER_MAJOR_CIV", "Resolutions", "WC_RES_" + item, 0) for item in ("DIPLOVICTORY", "WORLD_RELIGION")])
+
+    def test_the_religious_plan_of_the_game_asks_first(self):
+        plan = "VICTORY_STRATEGY_RELIGIOUS_VICTORY"
+        for other in (None, "AnotherMod"):
+            with self.subTest(other=other), closing(sqlite3.connect(":memory:")) as db:
+                db.executescript(self.TABLES)
+                db.execute("INSERT INTO Strategies VALUES (?, 2)", (plan,))
+                db.execute("INSERT INTO StrategyConditions(StrategyType, ConditionFunction) VALUES (?, 'Founded Religion')", (plan,))
+                if other:
+                    db.execute("INSERT INTO StrategyConditions(StrategyType, ConditionFunction, StringValue) "
+                               "VALUES (?, 'Call Lua Function', ?)", (plan, other))
+                # A trial build's rows go in beside the published ones, and share this one.
+                db.executescript(priorities.sql())
+                db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
+                self.assertEqual(db.execute("""SELECT ConditionFunction, StringValue, Disqualifier FROM StrategyConditions
+                    WHERE StrategyType = ? ORDER BY 1""", (plan,)).fetchall(),
+                    [("Call Lua Function", other or "CivvisElsewhere", 0 if other else 1), ("Founded Religion", None, 0)])
+                self.assertEqual(db.execute("SELECT NumConditionsNeeded FROM Strategies WHERE StrategyType = ?", (plan,)).fetchone(), (2,))
+                self.assertEqual(db.execute("SELECT count(*) FROM Strategies WHERE StrategyType GLOB 'CIVVIS_*'").fetchone(),
+                                 (len(priorities.PRIORITIES),), "the rest of the file goes in either way")
 
     def test_a_ruleset_gets_no_list_without_an_item(self):
         with closing(sqlite3.connect(":memory:")) as db:

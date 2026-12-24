@@ -562,7 +562,7 @@ local game = setmetatable({
 -- Loading a saved game starts the scripts afresh. Only properties are kept.
 local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
-    for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
+    for _, name in ipairs({"CivvisRivalsActive", "CivvisElsewhere", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
         local context = setmetatable({}, {__index = game})
         if name == "CivvisReport" then
@@ -616,6 +616,7 @@ for current = 1, options.turns do
         if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
         playing = i
         local wants
+        local own = events.CivvisElsewhere(i, 0)
         for condition = 1, #options.conditions do
             wants = events.CivvisRivalsActive(i, options.conditions[condition]) or wants
         end
@@ -623,9 +624,11 @@ for current = 1, options.turns do
         playing = nil
         if leftAlone(i) then
             count("quiet")
-            if wants or next(me.kept) then problem("a rival of the original AI got a strategy") end
+            if wants or own or next(me.kept) then problem("a rival of the original AI got a strategy") end
         elseif not me.memory and not (options.before and turn < options.reload) then
             problem("a CIVVIS rival got no strategy")
+        elseif me.memory and (own or false) ~= (me.memory:match("^%a+|(%a+)|") ~= "holy") then
+            problem("only a religious rival follows the religious plan of Civ VI")
         end
         for _, city in ipairs(me.cities) do
             if city.making == 0 then city:choose() end

@@ -108,7 +108,7 @@ local function world(mode, multiplayer, hotseat)
         print=function(...) error(table.concat({...}," ")) end}, {__index=_G})
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
-        env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
+        env.GameEvents={CivvisRivalsActive=signal(), CivvisElsewhere=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
         local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose", "CivvisRivals.lua"))
         setfenv(run,env)
         self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose = run()
@@ -118,6 +118,7 @@ local function world(mode, multiplayer, hotseat)
         if enabled then reached[key] = true end
         return enabled
     end
+    function h:elsewhere(id) return env.GameEvents.CivvisElsewhere(id, 0) end
     function h:start(id) env.GameEvents.PlayerTurnStartComplete(id) end
     function h:next() self.turn = self.turn + 1 self:start(1) end
     function h:addCity(queue)
@@ -137,6 +138,7 @@ for i,key in ipairs(h.conditions) do assert(ids[key] == i) end
 for _, id in ipairs({0,6,9}) do
     h:start(id)
     for key in pairs(ids) do assert(not h:active(id,key), "human, minor or unknown") end
+    assert(h:elsewhere(id) == nil, "Civ VI's own religious plan is theirs to follow")
 end
 assert(not h:active(1,"GUARD"))
 assert(not h.env.GameEvents.CivvisRivalsActive(1,999))
@@ -152,6 +154,7 @@ for id=1,5 do
     end
     assert(active==1, "one primary objective before founding")
     assert(h:active(id,"WORKS"), "production comes first under every plan")
+    assert(h:elsewhere(id) == not h:active(id,"FOUND"), "Civ VI's own religious plan is for the religious opponent")
 end
 assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER)
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
@@ -168,6 +171,7 @@ local function checkHotSeat()
                 row:start(id)
                 local expected = hotseat and id >= 2 and (mode == "mixed" or (mode == "split" and id % 2 == 0))
                 assert(row:active(id, "WORKS") == expected)
+                assert((row:elsewhere(id) ~= nil) == expected, "a seat that is not ours gets no answer")
                 assert((next(row.players[id].properties) ~= nil) == expected)
             end
         end
@@ -322,6 +326,7 @@ city.GetReligion=constant({GetMajorityReligion=constant(1)})
 holy.p.districts={{GetType=constant(2)}}
 holy:next()
 assert(holy:active(1,"SPREAD") and holy:active(1,"DENY_FAITH"), "its own city lost: more of the units that win it back")
+assert(holy:elsewhere(1) == false, "it keeps Civ VI's own religious plan too")
 city.GetReligion=constant({GetMajorityReligion=constant(2)})
 holy:next()
 assert(holy:active(1,"SPREAD") and not holy:active(1,"DENY_FAITH"), "safe at home, it spreads")

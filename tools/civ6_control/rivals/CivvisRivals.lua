@@ -194,6 +194,14 @@ local function active(id, threshold)
     return yes
 end
 
+-- Whether a rival of ours plays for something else than religion. Civ VI's own plan for a
+-- religious win asks, and leaves it alone then (ONE_RELIGIOUS_PLAN in priorities.py).
+-- No answer for anybody else's seat: another build may be asked the same thing.
+local function elsewhere(id)
+    local choice = current(id)
+    if choice then return choice.lane ~= "holy" end
+end
+
 if civvisGame then
     if ExposedMembers then
         -- Never expose a seat ID, the number of opponents or their decisions.
@@ -203,6 +211,7 @@ if civvisGame then
         ExposedMembers.CivvisAiFixBuild = build
     end
     GameEvents.CivvisRivalsActive.Add(active)
+    GameEvents.CivvisElsewhere.Add(elsewhere)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
         local choice, player, turn = current(id), Players[id], Game.GetCurrentGameTurn()
         local entry = cache[id]
