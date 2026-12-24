@@ -145,6 +145,9 @@ fn among_city_states(id: &str) -> (Game, Vec<usize>) {
         }
         let at = game.cities[&game.player_city_ids(minor)[0]].pos;
         game.players[0].explored.insert(at);
+        game.record_contact(0, minor);
+        // Without the Envoy the first to meet a city-state gets.
+        game.players[0].envoys.clear();
     }
     assert_eq!(minors.len(), 2);
     (game, minors)
