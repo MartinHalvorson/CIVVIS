@@ -20434,8 +20434,73 @@ impl AdvancedAi {
         self.production_value_with_ctx(g, pid, cid, item, plan, counts, &ctx)
     }
 
+    /// Experiment only: the class of build an item belongs to.
+    fn gift_item_class(g: &Game, item: &Item) -> &'static str {
+        let district = |family: &str| match family {
+            "campus" => "campus",
+            "theater_square" => "culture",
+            "commercial_hub" | "harbor" => "gold",
+            "industrial_zone" => "industry",
+            "holy_site" => "faith",
+            "entertainment_complex" | "water_park" => "amenity",
+            "aqueduct" | "neighborhood" | "dam" => "growth",
+            "government_plaza" | "diplomatic_quarter" => "government",
+            "encampment" => "army",
+            _ => "",
+        };
+        match item {
+            Item::Unit { unit } | Item::Formation { unit, .. } => match unit.as_str() {
+                "settler" => "settler",
+                "builder" => "builder",
+                "trader" => "trader",
+                _ if g.rules.units[*unit].class == "military" => "army",
+                _ => "",
+            },
+            Item::Building { building } => match building.as_str() {
+                "monument" => "culture",
+                "granary" | "water_mill" | "sewer" | "palgum" => "growth",
+                "walls" | "medieval_walls" | "renaissance_walls" | "tsikhe" => "walls",
+                _ => match g.rules.buildings[*building].district {
+                    Some(home) if home.as_str() == "campus" => "school",
+                    Some(home) => district(home.as_str()),
+                    None => "",
+                },
+            },
+            Item::District { district: name, .. } => district(g.district_family(*name).as_str()),
+            Item::Wonder { .. } => "wonder",
+            Item::Project { project } if !Game::is_space_race_project(project.as_str()) => {
+                "project"
+            }
+            _ => "",
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn production_value_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        plan: &StrategicPlan,
+        counts: &EmpireCounts,
+        ctx: &ProductionCityContext,
+    ) -> f64 {
+        let value = self.production_value_priced(g, pid, cid, item, plan, counts, ctx);
+        let Some(gift) = crate::game::seat_gift()
+            .filter(|gift| !gift.value.is_empty() && value > 0.0 && g.is_handicap_exempt(pid))
+        else {
+            return value;
+        };
+        let class = Self::gift_item_class(g, item);
+        gift.value
+            .iter()
+            .filter(|(from, to, name, _)| (*from..*to).contains(&g.turn) && name == class)
+            .fold(value, |value, (_, _, _, factor)| value * factor)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn production_value_priced(
         &self,
         g: &Game,
         pid: usize,

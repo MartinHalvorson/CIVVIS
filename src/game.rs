@@ -1403,6 +1403,7 @@ pub(crate) struct SeatGift {
     pub space: f64,
     /// Factors on what the seat's own AI thinks a yield is worth, and on its
     /// citizens' weights, by turn window.
+    pub value: Vec<(u32, u32, String, f64)>,
     pub price: Vec<(u32, u32, Yields)>,
     pub citizen: Vec<(u32, u32, Yields)>,
     pub no_god_king: bool,
@@ -1422,7 +1423,10 @@ pub(crate) struct SeatGift {
 /// The product of every window of `list` that holds `turn`.
 pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yields> {
     let mut out: Option<Yields> = None;
-    for (_, _, y) in list.iter().filter(|(from, to, _)| (*from..*to).contains(&turn)) {
+    for (_, _, y) in list
+        .iter()
+        .filter(|(from, to, _)| (*from..*to).contains(&turn))
+    {
         let o = out.get_or_insert(Yields {
             food: 1.0,
             production: 1.0,
@@ -1452,6 +1456,10 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
             let (key, window) = key.split_once('@').unwrap_or((key, "0-999"));
             let (from, to) = window.split_once('-').expect("window is from-to");
             let (from, to) = (from.parse().expect("turn"), to.parse().expect("turn"));
+            if let Some(class) = key.strip_prefix("value_") {
+                gift.value.push((from, to, class.to_string(), value));
+                continue;
+            }
             let mut yields = Yields::default();
             if let Some((list, name)) = key
                 .strip_prefix("price_")
@@ -14525,7 +14533,10 @@ impl Game {
                 if from == 0 || self.turn < from || (self.turn - from) % 10 != 0 {
                     continue;
                 }
-                let Some(home) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos)
+                let Some(home) = self
+                    .player_city_ids(pid)
+                    .first()
+                    .map(|cid| self.cities[cid].pos)
                 else {
                     continue;
                 };
@@ -14581,7 +14592,11 @@ impl Game {
         }) else {
             return;
         };
-        if let Some(pos) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos) {
+        if let Some(pos) = self
+            .player_city_ids(pid)
+            .first()
+            .map(|cid| self.cities[cid].pos)
+        {
             for _ in 0..count {
                 self.spawn_unit("builder", pid, pos);
             }
