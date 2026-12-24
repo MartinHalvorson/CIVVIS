@@ -1698,23 +1698,15 @@ def missing_live_game_citation(
     return [LIVE_GAME_CITATION_NOTICE.format(why=why)]
 
 
-def check_pr_action(event_path: Path, token: str, repository: str) -> int:
-    # A sibling in tools/, which is sys.path[0] whenever this script runs from
-    # the repository. Not at module level: see the note below the imports.
-    import commit_identity
+#: What two pull requests are compared on: for each other one that shares a
+#: path with this one, the lines it rewrites, and the numbers it coordinates with.
+OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
 
-    event = json.loads(event_path.read_text(encoding="utf-8"))
-    if "pull_request" not in event:
-        print("collaboration policy: non-PR event, nothing to validate")
-        return 0
 
-    current = dict(event["pull_request"])
-    current["headRefName"] = current.get("head", {}).get("ref", "")
-    current["isDraft"] = current.get("draft", False)
-    number = int(current["number"])
-    ranges = pr_file_ranges(repository, number, token)
-    files = sorted(ranges)
-    subjects = pr_commit_subjects(repository, number, token)
+def edits_of_other_prs(
+    repository: str, number: int, files: Sequence[str], token: str
+) -> OtherEdits:
+    """The open pull requests that share a path with `number`'s `files`."""
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
@@ -1740,6 +1732,27 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
             other_coordination[other_number] = split_coordination(
                 other_claims.get("coordinated", "")
             )
+    return other_ranges, other_coordination
+
+
+def check_pr_action(event_path: Path, token: str, repository: str) -> int:
+    # A sibling in tools/, which is sys.path[0] whenever this script runs from
+    # the repository. Not at module level: see the note below the imports.
+    import commit_identity
+
+    event = json.loads(event_path.read_text(encoding="utf-8"))
+    if "pull_request" not in event:
+        print("collaboration policy: non-PR event, nothing to validate")
+        return 0
+
+    current = dict(event["pull_request"])
+    current["headRefName"] = current.get("head", {}).get("ref", "")
+    current["isDraft"] = current.get("draft", False)
+    number = int(current["number"])
+    ranges = pr_file_ranges(repository, number, token)
+    files = sorted(ranges)
+    subjects = pr_commit_subjects(repository, number, token)
+    other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
     errors = validate_pr(
         current,
@@ -2310,6 +2323,68 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def branch_file_rows(repo: Path) -> List[Dict[str, Any]]:
+    """What this branch changes, as GitHub lists a pull request's files: a
+    name, and the patch from its first `@@` (none for a binary file)."""
+    text = git(repo, "-c", "core.quotepath=off", "-c", "diff.noprefix=false",
+               "-c", "diff.mnemonicPrefix=false", "diff", "-M", "--no-color", "--no-ext-diff",
+               "--unified=3", "origin/main...HEAD")
+    rows: List[Dict[str, Any]] = []
+    in_patch = False
+    for line in text.split("\n"):
+        if line.startswith("diff --git a/"):
+            # Until a line below says better: a new mode or a binary has none.
+            rows.append({"filename": line.rsplit(" b/", 1)[-1], "patch": None})
+            in_patch = False
+        elif not rows:
+            continue
+        elif in_patch or line.startswith("@@ "):
+            in_patch = True
+            rows[-1]["patch"] = line if rows[-1]["patch"] is None else rows[-1]["patch"] + "\n" + line
+    return rows
+
+
+def what_github_knows(repo: Path, pr: Dict[str, Any]) -> Dict[str, Any]:
+    """The rest of what `validate_pr` compares: this branch's lines, and those
+    of the other open pull requests that share a file with it.
+
+    ★ THE ONE QUESTION `ship` LEFT TO THE CHECK WAS THE ONE THAT STOPPED THE
+    MOST. In the 48 hours to 2026-12-24 12:55Z the ownership check refused a
+    pull request already marked ready 60 times, and 57 of those were only
+    this: "edits collide with PR #N on the same lines", on 51 pull requests.
+    The answer is one number in the description, and from the red check to the
+    next green one took 23 minutes on average and 8 at the median, because
+    `ship` had exited and its author was elsewhere. Asked here it takes three
+    or four seconds and some ten requests, with the author at hand.
+
+    A file whose patch GitHub does not give (too large) is compared whole by
+    the check, so it is here. When GitHub cannot be asked this is empty, and
+    the check is what says it.
+    """
+    try:
+        token = (run(("gh", "auth", "token"), cwd=repo, check=False).stdout or "").strip()
+        rows = branch_file_rows(repo)
+        if not token or not rows:
+            return {}
+        number = int(pr["number"])
+        ranges = file_ranges_of(rows)
+        for row in pr_file_rows(REPOSITORY, number, token):
+            if not row.get("patch") and str(row["filename"]) in ranges:
+                ranges[str(row["filename"])] = None
+        other_ranges, other_coordination = edits_of_other_prs(
+            REPOSITORY, number, sorted(ranges), token)
+    except Exception as exc:  # noqa: BLE001 - asking must never be what stops a ship
+        print(f"note: could not ask whose lines this task shares ({exc}); the check will",
+              file=sys.stderr)
+        return {}
+    return {
+        "ranges": ranges,
+        "other_ranges": other_ranges,
+        "other_coordination": other_coordination,
+        "added_lines": {str(row["filename"]): patch_added_lines(row["patch"] or "") for row in rows},
+    }
+
+
 def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     """What the required check would refuse about this pull request as a
     finished one, as far as this worktree can know it.
@@ -2331,9 +2406,8 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     commits' subjects. Asked as a pull request that is ready, because that is
     what `ship` is about to make it.
 
-    What the check knows and this does not is left to the check: the other
-    open pull requests' lines (the overlap rule), and who GitHub would credit
-    for the commits.
+    That includes the other open pull requests' lines (`what_github_knows`).
+    Who GitHub would credit for the commits is left to the check.
     """
     files = git(repo, "diff", "--name-only", "-M", "origin/main...HEAD").splitlines()
     subjects = git(repo, "log", "--format=%s", "origin/main..HEAD").splitlines()
@@ -2341,6 +2415,7 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
         {**pr, "isDraft": False},
         files=[name for name in files if name],
         commit_subjects=[subject for subject in subjects if subject],
+        **what_github_knows(repo, pr),
     )
 
 
@@ -3606,11 +3681,6 @@ def ship_task(args: argparse.Namespace) -> int:
     ).returncode == 0:
         raise CommandError("the task has no file changes relative to main")
 
-    pr = current_pr(root)
-    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
-    if errors:
-        raise CommandError("; ".join(errors))
-
     budget = max(1.0, args.timeout_seconds)
     deadline = time.monotonic() + budget
     last_deadline = time.monotonic() + max(budget, SHIP_WATCH_LIMIT_SECONDS)
@@ -3638,6 +3708,11 @@ def ship_task(args: argparse.Namespace) -> int:
             time.sleep(LIMIT_WAIT_SECONDS)
             # Time in which nothing could be seen is not time the checks took.
             deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
+
+    pr = look()
+    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
+    if errors:
+        raise CommandError("; ".join(errors))
 
     def rest(names: List[str]) -> None:
         """Leave the checks being waited for alone until the next look."""

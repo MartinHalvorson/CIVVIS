@@ -3792,6 +3792,30 @@ one after another.
 `travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
 to the walk the page used to ask for.
 
+## The panels blurred black for every picture (2026-12-24)
+
+The standings, the tracker and the map controls had a `backdrop-filter` on every page that is
+not lean. The browser draws such a blur again for each picture of the map, paused or not. The
+map is fitted into the room the panels leave, so on the exhibition the two large ones blurred
+the black round it; the controls blurred terrain under a ground 91% opaque.
+
+They have no blur now, on any page. Their ground is 97% opaque instead of 91-93%, so nothing
+shows through sharp where a viewer has dragged one over the map. Old and new pictures of one
+page differ by at most 5 levels of 255 in the two panels, and by at most 14 in the controls
+with terrain close under them.
+
+The graphics process, 1366 x 768, `?fx=full`, medians of six to eight by turns:
+
+| | before | after |
+|---|---|---|
+| front page paused, the globe turning | 219 ms/s | 154 ms/s |
+| Doctor Strange paused | 47 ms/s | 26 ms/s |
+| front page running, turns 20 to 90 | 19.6 ms a turn | 16.1 ms a turn |
+
+The build tag keeps its blur: it is small, 74% opaque, and leaving it out saved nothing that
+could be measured. Boxes that come and go keep theirs. `beta/lean_page_test.py` holds the
+three to no blur and a dense ground.
+
 ## A new window size was painted four times (2026-12-24)
 
 One step of dragging the window's edge painted the map and its chart four

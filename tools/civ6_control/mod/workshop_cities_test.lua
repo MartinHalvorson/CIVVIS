@@ -69,7 +69,8 @@ local info = {
         {Row = 2, ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_FOREST"}}),
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
-    Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}}),
+    Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"},
+        {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}}),
     Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}}),
     Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
     GreatPersonIndividuals = {},
@@ -177,6 +178,7 @@ local function direct(cities, options)
         GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
         Players = {[1] = player}, GlobalParameters = {DIPLOMATIC_VICTORY_POINTS_REQUIRED = 20},
         Game = {GetCurrentGameTurn = constant(options.turn or 60), IsVictoryEnabled = function(name)
+                if name == "VICTORY_TECHNOLOGY" then return options.space ~= false end
                 assert(name == "VICTORY_DIPLOMATIC")
                 return options.votes ~= false
             end,
@@ -235,9 +237,15 @@ local function direct(cities, options)
                 orders[town:GetID()] = name
             end},
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
-    local run = assert(loadstring(text .. "return directCities"))
-    setfenv(run, env)
-    run()(1, options.lane or "moonshot", options.job, options.support)
+    -- Turns that share a `match` share what the script remembers between them.
+    local match = options.match or {}
+    match.env = env
+    if not match.run then
+        local script = assert(loadstring(text .. "return directCities"))
+        setfenv(script, setmetatable({}, {__index = function(_, name) return match.env[name] end}))
+        match.run = script()
+    end
+    match.run(1, options.lane or "moonshot", options.job, options.support)
     return orders
 end
 local function gets(spec, options, want)
@@ -577,6 +585,50 @@ race({{now = BUILDER, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}},
 race({{can = {BUILDER, LIBRARY}, land = {FIELD, FIELD}}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {}, {BUILDER, LIBRARY})
 -- The city that races for space is not sent for one.
 race({{has = {PORT}, can = {EARTH, BUILDER}, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {job = "LAUNCH"}, {EARTH, BUILDER})
+
+-- From Apprenticeship until Rocketry the city that is to launch gets its Workshop, Factory,
+-- power plant and Industrial Zone before work that can wait, after the schools.
+local SHOP, FACTORY, PLANT, ZONE = "BUILDING_WORKSHOP", "BUILDING_FACTORY", "BUILDING_COAL_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"
+local function early(more)
+    more = more or {}
+    more.count, more.lane = more.count or 5, more.lane or "holy"
+    more.knows = more.knows or {TECH_APPRENTICESHIP = true}
+    return more
+end
+local strong, weak = {now = "UNIT_WARRIOR", can = {SHOP}, pace = 30}, {now = "UNIT_WARRIOR", can = {SHOP}, pace = 20}
+for _, lane in ipairs({"holy", "tourist", "swing", "siege", "score", "moonshot"}) do
+    race({weak, strong}, early({lane = lane}), {nil, lane ~= "siege" and SHOP or nil})
+end
+race({strong, weak}, early(), {SHOP, nil})
+gets({now = "UNIT_WARRIOR", can = {FACTORY, PLANT}}, early(), FACTORY)
+gets({now = "UNIT_WARRIOR", can = {PLANT}}, early(), PLANT)
+gets({now = "UNIT_WARRIOR", can = {ZONE}, tiles = {1, 2, 4}}, early(), ZONE .. " 2")
+gets({now = "UNIT_WARRIOR", can = {LIBRARY, SHOP}}, early(), LIBRARY)
+gets({now = UNIVERSITY, can = {SHOP}}, early(), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({war = 2}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({support = "GUARD"}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({count = 3, turn = 44}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({space = false}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({knows = {}}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({knows = {TECH_APPRENTICESHIP = true, TECH_ROCKETRY = true}}), nil)
+-- An Industrial Zone counts a quarter more.
+race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 24}, {now = "UNIT_WARRIOR", can = {FACTORY}, has = {ZONE}, pace = 20}}, early(), {nil, FACTORY})
+race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 26}, {now = "UNIT_WARRIOR", can = {FACTORY}, has = {ZONE}, pace = 20}}, early(), {SHOP, nil})
+-- The others train the Builders, and one it has begun makes way, but only for such work.
+race({{can = {BUILDER, SHOP}, land = bare, pace = 30}, {can = {BUILDER, LIBRARY}, land = bare}}, early(), {SHOP, BUILDER})
+gets({now = BUILDER, can = {SHOP}}, early(), SHOP)
+gets({now = BUILDER, can = {WALLS}}, early(), nil)
+gets({now = BUILDER, can = {SHOP}}, early({knows = {}}), nil)
+-- It stays the one until another makes half as much again, or it is lost.
+local match = {}
+local function later(first, second, want)
+    race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = first}, {now = "UNIT_WARRIOR", can = {SHOP}, pace = second}}, early({match = match}), want)
+end
+later(30, 20, {SHOP, nil})
+later(20, 30, {SHOP, nil})
+later(20, 31, {nil, SHOP})
+later(29, 20, {nil, SHOP})
+race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 5}}, early({match = match}), {SHOP})
 
 -- In the space race a city with nothing better to do earns Great People: Scientists
 -- where it has a Campus, and otherwise Engineers, but only those who help a launch.
