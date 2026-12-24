@@ -2054,7 +2054,7 @@ class RulesPinCollisionTests(unittest.TestCase):
     """Two changes to the rules data both move one pinned line. That is not
     two writers on the same work, and it is not reported as a collision."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
 
     def ranges(self, patch: str, path: str = FILE):
         rows = [{"filename": path, "patch": patch}]
@@ -2151,7 +2151,7 @@ class RulesPinCollisionTests(unittest.TestCase):
             advisories = []
             errors = collab.validate_pr(
                 pr("agent/render-win-02/codex-47/re-pin-20261213T000000Z-abcd",
-                   body(paths="`src/rules/tests.rs`"), draft=False),
+                   body(paths=f"`{self.FILE}`"), draft=False),
                 files=[self.FILE], commit_subjects=["Re-pin"], ranges=ours,
                 other_ranges={41: others}, advisories=advisories,
             )
@@ -2166,7 +2166,7 @@ class RulesPinCollisionTests(unittest.TestCase):
         plain = {self.FILE: collab.patch_base_ranges(rules_pin_patch("Mine."))}
         errors, _ = refusals(plain, plain)
         self.assertEqual(len(errors), 1)
-        self.assertIn("edits collide with PR #41 on the same lines of src/rules/tests.rs", errors[0])
+        self.assertIn(f"edits collide with PR #41 on the same lines of {self.FILE}", errors[0])
 
 
 class HunkTests(unittest.TestCase):
@@ -7868,11 +7868,11 @@ class RulesPinSettlementTests(unittest.TestCase):
     `ship` settles it: both entries kept, the value computed from the merged
     data. The repositories here are real ones, merged by Git."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
     TABLE = (
         "pub const DATA_FILES: [(&str, &str); 2] = [\n"
-        '    ("units", include_str!("../data/units.json")),\n'
-        '    ("terrains", include_str!("../data/terrains.json")),\n'
+        '    ("units", include_str!("../../../data/units.json")),\n'
+        '    ("terrains", include_str!("../../../data/terrains.json")),\n'
         "];\n"
     )
     HEAD_OF_FILE = "#[test]\nfn an_older_test() {\n    check(1);\n}\n\n"
@@ -7914,9 +7914,9 @@ class RulesPinSettlementTests(unittest.TestCase):
         self.git(root.parent, "init", "--initial-branch=main", str(root))
         self.git(root, "config", "user.email", "merge@example.invalid")
         self.git(root, "config", "user.name", "Merge Test")
-        (root / "src" / "rules").mkdir(parents=True)
+        (root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)
         (root / "data").mkdir()
-        (root / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
+        (root / "crates" / "civvis-rules" / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
         (root / "data" / "units.json").write_text('{"warrior": {"cost": 40}}\n', encoding="utf-8")
         (root / "data" / "terrains.json").write_text('{"grass": {"food": 2}}\n', encoding="utf-8")
         self.seed = self.pinned_file(root)

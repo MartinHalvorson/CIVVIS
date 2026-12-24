@@ -375,6 +375,23 @@ def what_changed(root: Path) -> tuple[str, list[Path]]:
 
 #: What is between two double quotes on one line of Rust.
 QUOTED = re.compile(rb'"([^"\\\n]+)"')
+#: `[package]` `name = "..."` inside a workspace member's `Cargo.toml`.
+PACKAGE_NAME = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.MULTILINE)
+
+
+def workspace_crates(root: Path) -> list[tuple[str, Path]]:
+    """Every workspace member crate under `crates/*/Cargo.toml`, sorted by path."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[tuple[str, Path]] = []
+    for manifest in sorted(crates_dir.glob("*/Cargo.toml")):
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+        package_section = text.split("[dependencies]", 1)[0].split("[dev-dependencies]", 1)[0]
+        matched = PACKAGE_NAME.search(package_section)
+        if matched:
+            found.append((matched.group(1), manifest.parent))
+    return found
 
 
 def changed_outside(root: Path, base: str) -> list[str]:
@@ -385,22 +402,14 @@ def changed_outside(root: Path, base: str) -> list[str]:
     return sorted(name for name in names if name and not name.startswith("src/"))
 
 
-def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dict[Path, list[str]]:
-    """The library's files that read one of `outside` (files of the tree by
-    their paths from the root), each with the ones it reads; `but` are left
-    out. A file reads another when a string in it is that file's path: from
-    the directory the Rust file is in, which is how `include_str!` and
-    `include_bytes!` name a file, or from the root (with or without a
-    leading `/`), which is how a test that opens a file names it.
-
-    A file that is gone still counts: what took it in no longer builds, and
-    that is worth a minute to learn."""
+def _files_reading(root: Path, paths: Sequence[Path], outside: Sequence[str],
+                   but: Sequence[Path] = ()) -> dict[Path, list[str]]:
     last = {name: name.rsplit("/", 1)[-1].encode() for name in outside}
     if not last:
         return {}
     endings = tuple(set(last.values()))
     found: dict[Path, list[str]] = {}
-    for path in library_sources(root):
+    for path in paths:
         if path in but:
             continue
         data = path.read_bytes()
@@ -418,6 +427,40 @@ def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dic
         if read:
             found[path] = read
     return found
+
+
+def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dict[Path, list[str]]:
+    """The library's files that read one of `outside` (files of the tree by
+    their paths from the root), each with the ones it reads; `but` are left
+    out. A file reads another when a string in it is that file's path: from
+    the directory the Rust file is in, which is how `include_str!` and
+    `include_bytes!` name a file, or from the root (with or without a
+    leading `/`), which is how a test that opens a file names it.
+
+    A file that is gone still counts: what took it in no longer builds, and
+    that is worth a minute to learn."""
+    return _files_reading(root, library_sources(root), outside, but=but)
+
+
+def changed_workspace_crates(root: Path, outside: Sequence[str]) -> list[tuple[str, list[str]]]:
+    """Workspace crates under `crates/` whose own files changed, or whose
+    Rust sources read a file changed outside `src/` (such as `data/*.json`,
+    `mods/`, `web/`, or `beta/`)."""
+    selected: list[tuple[str, list[str]]] = []
+    for pkg, crate_dir in workspace_crates(root):
+        prefix = crate_dir.relative_to(root).as_posix() + "/"
+        own_changed = [name for name in outside if name.startswith(prefix)]
+        other_outside = [name for name in outside if not name.startswith(prefix)]
+        sources = sorted(
+            path for sub in ("src", "tests") if (crate_dir / sub).is_dir()
+            for path in (crate_dir / sub).rglob("*.rs")
+        )
+        read_map = _files_reading(root, sources, other_outside)
+        read_outside = sorted({name for names in read_map.values() for name in names})
+        reasons = own_changed + read_outside
+        if reasons:
+            selected.append((pkg, reasons))
+    return selected
 
 
 def with_their_tests(readers: Sequence[Path]) -> list[Path]:
@@ -627,6 +670,29 @@ USAGE = """usage: harness_share.py --changed [-- COMMAND [ARGUMENT ...]]
        harness_share.py K/N -- COMMAND [ARGUMENT ...]"""
 
 
+def run_workspace_crate_tests(
+    crates: Sequence[tuple[str, list[str]]],
+    command: Sequence[str],
+    out: BinaryIO,
+    env: dict[str, str],
+) -> int:
+    """Run unit tests for workspace member crates affected by `--changed`."""
+    cargo = command[0] if command else the_gates_command(env)[0]
+    worst = 0
+    for pkg, reasons in crates:
+        preview = ", ".join(reasons[:4]) + (", ..." if len(reasons) > 4 else "")
+        say(f"changed: workspace crate {pkg} ({preview})")
+        cmd = [cargo, "test", "-p", pkg, "--profile", "ci", "--locked", "--no-fail-fast"]
+        try:
+            status, _reports, _ran = run_and_count(cmd, out, env)
+        except FileNotFoundError:
+            print(f"harness_share: there is no {cargo!r} to run", file=sys.stderr)
+            return 2
+        if status and not worst:
+            worst = status
+    return worst
+
+
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["--undo"]:
@@ -649,15 +715,22 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     def stop(signum, _frame):
         raise Stopped(signum)
 
+    ws_status = 0
     try:
         if by_change:
             what = "changed"
             base, changed_files = what_changed(root)
-            readers = reading(root, changed_outside(root, base), but=changed_files)
-            if not changed_files and not readers:
+            outside = changed_outside(root, base)
+            readers = reading(root, outside, but=changed_files)
+            ws_crates = changed_workspace_crates(root, outside)
+            if not changed_files and not readers and not ws_crates:
                 say(f"changed: no file of the library differs from where this branch left "
                     f"main ({base[:10]}): there is nothing to build")
                 return 0
+            if ws_crates:
+                ws_status = run_workspace_crate_tests(ws_crates, command, out, env)
+            if not changed_files and not readers:
+                return ws_status
             near = beside(root, changed_files)
             here = changed_files + near  # built already, or under a directory that is
             also = [path for path in with_their_tests(list(readers))
@@ -679,9 +752,10 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
                     f"({', '.join(read[:4])}{', ...' if len(read) > 4 else ''}), with its tests: "
                     + " ".join(str(path.relative_to(root)) for path in also))
             if not sum(tests_in(path) for path in changed_files + near + also):
-                say("changed: no test is in those files: there is nothing to build. Name "
-                    "what to run with --only.")
-                return 0
+                if not ws_crates:
+                    say("changed: no test is in those files: there is nothing to build. Name "
+                        "what to run with --only.")
+                return ws_status
         if only:
             what = what if by_change else "only " + ", ".join(asked[1:])
             applied = plan(root, the_files(root, asked[1:]))
@@ -743,7 +817,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     say(f"{what}: ran {ran} of the {kept} tests it kept in {run_seconds:.0f} s "
         f"(exit {status})")
     if only:
-        return status
+        return status or ws_status
     if status == 0 and not reports:
         say(f"::error::{what}: the command passed and the test harness reported "
             "nothing, so nothing is known to have run.")

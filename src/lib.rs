@@ -51,24 +51,66 @@ pub use civvis_foundation::{
     effect_map, explored_set, fractal, hex, idmap, name, reasoning, rng, shared_sort, specmap,
     sphere, think, Pos,
 };
+pub use civvis_rules::{
+    city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, validate,
+};
+
+impl civvis_rules::rules::RuleTile for crate::world::Tile {
+    #[inline(always)]
+    fn terrain(&self) -> crate::name::Name {
+        self.terrain
+    }
+
+    #[inline(always)]
+    fn hills(&self) -> bool {
+        self.hills
+    }
+
+    #[inline(always)]
+    fn feature(&self) -> Option<crate::name::Name> {
+        self.feature
+    }
+
+    #[inline(always)]
+    fn resource(&self) -> Option<crate::name::Name> {
+        self.resource
+    }
+
+    #[inline(always)]
+    fn improvement(&self) -> Option<crate::name::Name> {
+        self.improvement
+    }
+
+    #[inline(always)]
+    fn assumed_traversable(&self) -> bool {
+        self.assumed_traversable
+    }
+}
+
+impl civvis_rules::setup::WorldTopology for crate::world::WorldMap {
+    #[inline(always)]
+    fn map_topology(&self) -> crate::setup::MapTopology {
+        match self.topology {
+            crate::world::Topology::Mobius => crate::setup::MapTopology::Mobius,
+            crate::world::Topology::Portals { .. } => crate::setup::MapTopology::Portals,
+            _ => crate::setup::MapTopology::of_solid(self.sphere().map(|sphere| sphere.solid())),
+        }
+    }
+}
 
 pub mod action_space;
 pub mod actionlog;
 pub mod ai;
 pub mod belief;
 pub mod chaos_monkey;
-pub mod city_states;
-pub mod civ6;
 pub mod doctrine;
 pub mod elo;
 pub mod evolve;
 pub mod game;
-pub mod historical_scenarios;
 pub mod historical_terrain;
 /// Rival chairs that fight like the live host: the harness switch
 /// `--rival-host-tactics` and the census that reads any opponent's tactics.
 pub mod host_tactics;
-pub mod leader_roster;
 pub mod mapgen;
 pub mod mirror;
 pub mod obs;
@@ -78,22 +120,66 @@ pub mod protocol;
 pub mod routes;
 #[rustfmt::skip]
 pub mod obs_tensor;
-pub mod mods;
-pub mod pedia;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod pools;
-pub mod rules;
 pub mod server;
-pub mod setup;
 pub mod simultaneous;
 pub mod skirmish;
 pub mod strategic;
 pub mod strategies;
 pub mod trade_decider;
 pub mod trafalgar;
-pub mod validate;
 pub mod valuenet;
 pub mod world;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
+    // This is the game-data type inventory rather than a hand-picked list
+    // of common Builder actions. Use the actual native board translator:
+    // an alias listed only in this test can pass while the live board drops it.
+    let type_names: Vec<String> =
+        serde_json::from_str(include_str!("../data/civ6_type_names.json")).unwrap();
+    let improvement_types: Vec<_> = type_names
+        .iter()
+        .filter(|name| name.starts_with("IMPROVEMENT_"))
+        .collect();
+    assert_eq!(
+        improvement_types.len(),
+        72,
+        "the audited Firaxis type inventory changed"
+    );
+
+    let rules = rules::Rules::embedded();
+    for type_name in improvement_types {
+        let improvement = mirror::civvis_improvement_name(type_name);
+        assert!(
+            rules.improvements.contains_key(improvement.as_str()),
+            "{type_name} has no CIVVIS improvement entry ({improvement})"
+        );
+    }
+
+    // The scenario and Secret Society markers are real serialized map
+    // objects, but must not leak into the ordinary Builder menu.
+    for improvement in [
+        "ancient_tower_defense",
+        "ancient_trap_defense",
+        "buried_treasure",
+        "floating_treasure",
+        "grieving_gift",
+        "improvised_trap",
+        "modern_tower_defense",
+        "modern_trap_defense",
+        "popped_goody",
+        "supply_drop",
+        "vampire_castle",
+    ] {
+        assert!(
+            rules.improvements[improvement].unbuildable,
+            "scenario-only {improvement} must not become a standard Builder action"
+        );
+    }
+}
