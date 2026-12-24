@@ -581,12 +581,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Service opens every kind (`DiplomaticActions`).
     // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
     // Navigation School pays no Harbor adjacency.
+    // 2026-12-24: the notes of Persia, Scotland and Australia say what their
+    // leaders gain in the first ten turns of a war.
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6eef08e8426ff258"
+        "fnv1a64:2515cf1691524f99"
     );
 }
 

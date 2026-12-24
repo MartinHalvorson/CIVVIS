@@ -28,7 +28,7 @@ local env = setmetatable({
 	resolveType=function(_, name) if name=="BELIEF_MOSQUE" then return mosque, name end end,
 	OP={UNITOPERATION_EVANGELIZE_BELIEF=301},
 	operate=function(_, hash) calls[#calls+1]={operate=hash}; return started end,
-	currentBlocker=function() return standing end,
+	CivvisPromptStands=function(_, name) return standing=="belief" and name=="ENDTURN_BLOCKING_BELIEF" end,
 	blockerName=function(id) if id=="belief" then return "ENDTURN_BLOCKING_BELIEF" end; return tostring(id) end,
 	emit=function(kind, payload) emitted[#emitted+1]={kind=kind, payload=payload} end,
 	PlayerOperations={PARAM_BELIEF_TYPE="belief", PARAM_INSERT_MODE="insert", VALUE_EXCLUSIVE=1, ADD_BELIEF="add_belief"},

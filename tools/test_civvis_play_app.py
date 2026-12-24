@@ -26,6 +26,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "civ6_control"))
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 import civvis_hotseat_app as app  # noqa: E402
 import civvis_play_app as window  # noqa: E402
 import package_hotseat  # noqa: E402
@@ -33,6 +34,8 @@ from civ6_control import launcher  # noqa: E402
 
 SOURCE = (HERE / "civvis_play_app.py").read_text(encoding="utf-8")
 HARNESS_SOURCE = (HERE / "civ6_hotseat.py").read_text(encoding="utf-8")
+HARNESS_PARSER = hotseat_options.build_parser(hotseat.__doc__, hotseat.SCREEN_FREE_FLAG)
+HARNESS_FLAGS = {flag for option in HARNESS_PARSER._actions for flag in option.option_strings}
 
 
 class FakeChild:
@@ -226,15 +229,13 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(window.STEAM_URL, f"steam://rungameid/{launcher.STEAM_APP_ID}")
 
     def test_every_option_becomes_flags_the_harness_takes(self):
-        known = set(re.findall(r'ap\.add_argument\("(--[a-z-]+)"', HARNESS_SOURCE))
-        known.add(hotseat.SCREEN_FREE_FLAG)
         for opponents, _label, agents in window.OPPONENTS:
             for wait, _ in window.WAITS:
                 for sound, _ in window.SOUNDS:
                     for fast in (False, True):
                         flags = window.Options(opponents, wait, sound, fast).flags()
                         named = [flag for flag in flags if flag.startswith("--")]
-                        self.assertLessEqual(set(named), known, flags)
+                        self.assertLessEqual(set(named), HARNESS_FLAGS, flags)
                         # Your own map is the harness's default; only the
                         # dark cover is asked for by name.
                         self.assertNotIn("--see-through", flags)
@@ -249,7 +250,7 @@ class HarnessWordsTest(unittest.TestCase):
                 self.assertLessEqual(set(listed), set(hotseat.AGENT_LANES) | {hotseat.STRONGEST})
                 self.assertEqual(len(listed), len(hotseat.MANUAL_SEATS),
                                  "one agent for each seat the install can play")
-        self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
+        self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat_options.COVER_SOUNDS)
         self.assertEqual(window.Options().sound, hotseat.COVER_SOUND)
         # Owner 2026-12-03: by default the player keeps their own map during
         # the other seats' turns.
@@ -278,7 +279,7 @@ class HarnessWordsTest(unittest.TestCase):
         mine = window.Options(setup="mine").flags()
         self.assertEqual(mine[0], window.FRONT_LOBBY)
         self.assertNotIn(window.QUICK_GAME, mine)
-        self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
+        self.assertIn(window.QUICK_GAME, HARNESS_FLAGS)
         self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "single", "mine", "resume"])
         labels = dict(window.SETUPS)
         self.assertIn("starts by itself", labels["quick"])
@@ -290,7 +291,7 @@ class HarnessWordsTest(unittest.TestCase):
             self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
         # The table's words are the harness's, which the window spells out so
         # it can start without importing the harness.
-        self.assertIn(hotseat.QUICK_TABLE_WORDS, window.QUICK_NOTE)
+        self.assertIn(hotseat_options.QUICK_TABLE_WORDS, window.QUICK_NOTE)
         with tempfile.TemporaryDirectory() as temporary:
             saved = Path(temporary) / "options.json"
             window.Options(setup="mine").save(saved)
@@ -629,7 +630,7 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(window.extra_flags({window.EXTRA_FLAGS_ENV: "--auto-human gated --turns 8"}),
                          ["--auto-human", "gated", "--turns", "8"])
         for flag in ("--auto-human", "--turns"):
-            self.assertIn(f'ap.add_argument("{flag}"', HARNESS_SOURCE)
+            self.assertIn(flag, HARNESS_FLAGS)
 
     def test_a_check_game_can_have_the_screens_written_down(self):
         with tempfile.TemporaryDirectory() as temporary:

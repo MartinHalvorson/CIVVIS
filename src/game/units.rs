@@ -191,6 +191,7 @@ impl Game {
             air_patrol: false,
             air_patrol_pos: None,
             bonus_moves: 0.0,
+            wonder_lore: 0,
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
@@ -223,6 +224,7 @@ impl Game {
         let sight = spec.sight;
         self.occ.push(&self.map.tiles, pos, id);
         self.units.insert(id, u);
+        self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
         id
@@ -433,6 +435,7 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);
             self.reveal(owner, pos, sight);
