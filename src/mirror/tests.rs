@@ -6666,7 +6666,8 @@ fn the_hosts_climate_level_is_one_above_the_boards_phase_and_floods_the_bands_it
 /// City facts and climate must be in place before host-to-model yield
 /// calibration. A fresh rebuild initially gives the first planted city the
 /// Palace, while the host can name a later city as capital; the same rebuild
-/// can flood a lowland city centre when it applies the host climate phase.
+/// floods the lowland beside it when it applies the host climate phase, and
+/// leaves the City Center on lowland dry, as the host does.
 #[test]
 fn city_yield_calibration_follows_capital_and_climate_state() {
     let mut first = plot(5, 4, "TERRAIN_PLAINS");
@@ -6674,12 +6675,15 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     let mut capital = plot(8, 4, "TERRAIN_PLAINS");
     capital.o = 0;
     capital.cl = 0;
+    let mut shore = plot(9, 4, "TERRAIN_PLAINS");
+    shore.o = 0;
+    shore.cl = 0;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 30,
         width: 20,
         height: 20,
         chunk: 1,
-        plots: vec![first, capital],
+        plots: vec![first, capital, shore],
     }]);
     let host_yields = crate::rules::Yields {
         food: 7.0,
@@ -6730,10 +6734,20 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
         .find(|city| city.name == "Moved Palace")
         .expect("the moved capital is mirrored");
     assert!(city.is_capital);
-    assert!(
-        recon.game.map.get(city.pos).unwrap().flooded,
+    let flooded: Vec<_> = recon
+        .game
+        .map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| tile.flooded)
+        .map(|(pos, _)| *pos)
+        .collect();
+    assert_eq!(
+        flooded.len(),
+        1,
         "the host climate phase is applied before calibration"
     );
+    assert_ne!(flooded[0], city.pos, "the sea spares the City Center");
     assert_eq!(recon.game.city_yields(city.id), host_yields);
 }
 
@@ -14652,12 +14666,11 @@ fn top_level_host_state_effects(source: &str, signature: &str, indent: usize) ->
 /// therefore never reached the board at all: not in `dropped_units`, not in
 /// `unmapped`, simply absent.
 ///
-/// A unit the mirror cannot see is a unit no veto can refuse to shoot.
-/// Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck the plot
-/// Bologna's TRADER stood on and `civvis-20260829T022207Z` t66 the plot
-/// Kumasi's did — both a surprise war on the host, neither visible to
-/// `Game::peaceful_foreign_unit_at`. `rebuild_from_state` has always planted
-/// minors through the same `plant_unit` as rivals; `sync` was the odd one out.
+/// `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER stood on and
+/// `civvis-20260829T022207Z` t66 the plot Kumasi's did, and neither Trader was
+/// on our board. (Neither blow touched them or began a war: the host hit the
+/// enemy soldier.) `rebuild_from_state` has always planted minors through the
+/// same `plant_unit` as rivals; `sync` was the odd one out.
 #[test]
 fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -14739,8 +14752,8 @@ fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
         "and we are at peace with its owner"
     );
     assert!(
-        mirror.game.peaceful_foreign_unit_at(0, pos),
-        "so the strike veto can see it"
+        !mirror.game.peaceful_foreign_unit_at(0, pos),
+        "a blow there still falls on the barbarian"
     );
 }
 

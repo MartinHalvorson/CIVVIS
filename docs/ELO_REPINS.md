@@ -3280,3 +3280,61 @@ The engine before this change measures **17,093 decisions /
 `0x590d_9876_9bd5_d718`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v98 (2026-12-24) — floods enrich their floodplains
+
+A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
+leaves permanent Food and Production on its floodplains at the odds the game
+gives each of the three kinds, half of them behind a Dam or the Great Bath. From
+the fourth sea-level rise floods and storms leave none. The live gains are in
+`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+
+The engine before this change measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v99 (2026-12-24) — seven groups of rules read from the live game
+
+Rules corrections, landed as one because each moves the anchor. The rows and the
+counts from live games are in `docs/FIDELITY.md`, under the names given here.
+
+- "What a step costs": an Ancient road no longer bridges a river, and a City
+  Center waives the crossing at its edge and costs 1 on Hills.
+- "What scales with the game speed, and how": costs follow
+  `GameSpeeds.CostMultiplier`, durations their own rows, an age's bases
+  `SCALING_SLIGHT`. Every civilization opens with its start era's Gold.
+- "What a city-state asks, and when": one quest a world era, in the player's era.
+- "Who may declare which war, and how long agreements last".
+- "What a city gets when it is founded and when it builds": a finished Wonder
+  moves its border by two tiles, and a Culture Bomb takes owned land.
+- "How far a Trade Route reaches": as far as its Trader can walk.
+- Changing policy cards between civics costs Gold (`src/game/policy_unlock.rs`).
+  A seat with no named host window changes its cards free on a civic's turn or
+  while a slot is empty. The controllers do not pay, so the anchor's seats wait
+  for a free turn.
+
+The engine before this change measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v100 (2026-12-24) — combat, religion and research rules taken from their own rows
+
+`docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
+combat and unit rules, among them how Corps form, where allied land heals and
+what Battlecry counts against. "A blow passes over a peaceful civilian". "The
+last city is the end": a Settler no longer keeps a civilization that has lost its
+last city. "Culture and religion rules taken from their own rows": eighteen more,
+among them contact for the Writing Eureka, a Pantheon before a Religion, unspent
+Apostles, and a technology or civic that may be left for another and keeps its
+progress. "Four leaders' missing rows": Canada and surprise wars, Catherine's
+Spies, Mali's districts and the line of the Great Wall.
+
+The engine before this change measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The corrected engine measures
+**17,212 decisions / `0xc2e2_e121_32aa_c5a6`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.

@@ -345,6 +345,9 @@ fn spy_production_purchase_maintenance_and_promotion_rules_execute() {
 #[test]
 fn every_targeted_spy_operation_has_an_executable_effect() {
     let (mut game, _, target, commercial) = game_with_spy_cities(774_263);
+    // The second seat is Egypt, whose land takes no damage from a flood: a
+    // breached dam would leave the Farm below standing.
+    game.players[1].civ = "Greece".to_string();
     game.turn = 20;
     game.world_era = 6;
     let campus = install_spy_district(&mut game, target, "campus");
@@ -483,17 +486,19 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     game.apply_spy_mission_effect(spy_id, &mission("neutralize_governor", target_center), true);
     // Shipped ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS is a flat 6; unlike
     // Foment Unrest and Fabricate Scandal it ships no per-level row.
-    assert_eq!(
-        game.players[1].governor_roster["pingala"].disabled_until,
-        game.turn + game.standard_duration(6)
-    );
+    let pingala = &game.players[1].governor_roster["pingala"];
+    assert_eq!(pingala.disabled_until, game.turn + 6);
+    assert_eq!(pingala.city, None, "he has to be sent back");
     game.cities.get_mut(&target).unwrap().queue = vec![Item::Project {
         project: crate::name!("launch_earth_satellite"),
     }];
     game.cities.get_mut(&target).unwrap().production = 100.0;
     game.apply_spy_mission_effect(spy_id, &mission("disrupt_rocketry", spaceport), true);
     assert!(game.map.tiles[&spaceport].pillaged);
-    assert_eq!(game.cities[&target].production, 0.0);
+    assert_eq!(
+        game.cities[&target].production, 100.0,
+        "the mission pillages; the project keeps its Production"
+    );
     game.apply_spy_mission_effect(spy_id, &mission("breach_dam", dam), true);
     assert!(game.map.tiles[&dam].pillaged);
     // The flood is the worst one: what it reaches is pillaged or destroyed.

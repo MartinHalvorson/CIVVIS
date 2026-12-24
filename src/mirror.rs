@@ -10617,11 +10617,9 @@ impl LiveMirror {
                 // rivals second with NO guard, so the board could see a major's
                 // Trader stacked on a barbarian and never the city-state's.
                 //
-                // A unit the mirror cannot see is a unit no veto can refuse to
-                // shoot. Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck
-                // the plot Bologna's TRADER stood on and `civvis-20260829T022207Z`
-                // t66 the plot Kumasi's did — both invisible on our own board, both
-                // a surprise war on the host. `rebuild_from_state` has always
+                // `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER
+                // stood on and `civvis-20260829T022207Z` t66 the plot Kumasi's did,
+                // both invisible on our own board. `rebuild_from_state` has always
                 // planted minors through the same `plant_unit` as rivals, with no
                 // such guard; `sync` was the odd one out. See
                 // `Game::peaceful_foreign_unit_at`.

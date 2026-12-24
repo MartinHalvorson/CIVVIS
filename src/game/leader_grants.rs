@@ -1,5 +1,6 @@
 //! What China, Phoenicia, Sweden, Byzantium and Lincoln are given for what they
-//! build and whom they recruit.
+//! build and whom they recruit, and what a new city has from its founder
+//! (`Game::new_city_gifts`).
 //!
 //! - **China**, `TRAIT_(CIVIC|TECHNOLOGY)_BOOST_WONDER_ERA`: a random Eureka and
 //!   Inspiration of a Wonder's era when it is finished.
@@ -14,6 +15,11 @@
 //!   Holy Site.
 //! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, and a melee unit
 //!   with the Industrial Zone and with each building in it.
+//! - **Catherine de Medici**, `FLYING_SQUADRON_TRAIT`: one level of visibility
+//!   more with everybody she has met, a Spy and a place for it with Castles,
+//!   and a promotion for every new Spy.
+//! - **Canada**, `TRAIT_EMERGENCY_FAVOR_MODIFIER`: twice the Favor of an
+//!   Emergency or a scored competition.
 //!
 //! `docs/FIDELITY.md`, "What five more civilizations are given".
 
@@ -23,6 +29,11 @@ use super::*;
 const NOBEL_FAVOR: f64 = 50.0;
 /// `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY`.
 const INDUSTRIAL_ZONE_LOYALTY: f64 = 3.0;
+
+/// `REQUIRES_OBJECT_6_TILES_FROM_CAPITAL_NOT_CAPITAL`.
+const SIX_SKY_TILES: i32 = 6;
+/// `TRADE_ROUTE_BASE_RANGE`.
+const TRADE_ROUTE_RANGE: i32 = 15;
 
 /// The places of the classes in `GP_KIND_NAMES`.
 const ENGINEER: usize = 2;
@@ -38,13 +49,13 @@ pub(super) enum PrizePoints {
 
 impl Game {
     /// A live board: the host hands out what is due by itself.
-    fn host_gives_to(&self, pid: usize) -> bool {
+    pub(super) fn host_gives_to(&self, pid: usize) -> bool {
         pid == MIRRORED_SEAT && !self.host_observed.is_empty()
     }
 
     /// `leader` plays `pid`, or nobody was seen to and the civilization's first
     /// leader, as `data/civs.json` has it, is this one.
-    fn led_by_default(&self, pid: usize, civ: &str, leader: &str) -> bool {
+    pub(super) fn led_by_default(&self, pid: usize, civ: &str, leader: &str) -> bool {
         self.owns_civ_unique(pid, civ)
             && self
                 .observed_leader_types
@@ -52,11 +63,78 @@ impl Game {
                 .is_none_or(|observed| observed == leader)
     }
 
+    /// Catherine de Medici leads `pid`: neither Eleanor's France nor the
+    /// Magnificence persona has the trait.
+    pub(super) fn has_flying_squadron(&self, pid: usize) -> bool {
+        self.led_by_default(pid, "France", "LEADER_CATHERINE_DE_MEDICI")
+    }
+
+    /// The Spies a civilization's own modifiers make room for. France's row is
+    /// Catherine's (`UNIQUE_LEADER_ADD_SPY_CAPACITY`), not Eleanor's.
+    pub(super) fn leader_spy_capacity(&self, pid: usize) -> f64 {
+        if self.owns_civ_unique(pid, "France") && !self.has_flying_squadron(pid) {
+            return 0.0;
+        }
+        self.civ_contextual_modifier_effect(pid, "spy_capacity")
+    }
+
+    /// `UNIQUE_LEADER_ADD_SPY_UNIT`: "Receives a free Spy (and extra spy
+    /// capacity) with the Castles technology", in her Capital.
+    pub(super) fn castles_bring_a_spy(&mut self, pid: usize) {
+        if !self.has_flying_squadron(pid) || self.host_gives_to(pid) {
+            return;
+        }
+        if let Some(capital) = self.home_capital(pid).map(|city| city.id) {
+            self.grant_spy(pid, capital);
+        }
+    }
+
+    /// What an Emergency or a scored competition pays `pid` for `favor`.
+    /// Canada: "Receive +100% Diplomatic Favor from successfully completing an
+    /// Emergency or Scored Competition."
+    pub(super) fn emergency_favor(&self, pid: usize, favor: f64) -> f64 {
+        if self.owns_civ_unique(pid, "Canada") {
+            favor * 2.0
+        } else {
+            favor
+        }
+    }
+
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {
         if self.owns_civ_unique(pid, "China") && !self.host_gives_to(pid) {
             let era = self.wonder_era(wonder);
             self.grant_boosts_in_eras(pid, 1, true, [era, era]);
             self.grant_boosts_in_eras(pid, 1, false, [era, era]);
+        }
+    }
+
+    /// What a city has from its first turn, by who founded it: a Builder for
+    /// Lady Six Sky within six tiles of the Capital
+    /// (`TRAIT_LEADER_NEARBY_CITIES_GAIN_BUILDER`) and for Philip II off the
+    /// Capital's continent (`TRAIT_INTERCONTINENTAL_BUILDER`), and for Rome a
+    /// road to the Capital (`TRAIT_FREE_ROADS_TO_CAPITAL`) if a Trade Route
+    /// could reach it.
+    pub(super) fn new_city_gifts(&mut self, pid: usize, cid: u32) {
+        if self.host_gives_to(pid) {
+            return;
+        }
+        let at = self.cities[&cid].pos;
+        let Some(capital) = self.home_capital(pid).map(|city| city.pos) else {
+            return;
+        };
+        if capital == at {
+            return;
+        }
+        let near = self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
+            && self.wdist(at, capital) <= SIX_SKY_TILES;
+        let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
+            && !self.same_continent(capital, at);
+        if near || overseas {
+            self.place_new_unit("builder", pid, at);
+        }
+        if self.owns_civ_unique(pid, "Rome") && self.wdist(at, capital) <= TRADE_ROUTE_RANGE {
+            let level = self.road_level_for(pid);
+            self.build_road(at, capital, level);
         }
     }
 
