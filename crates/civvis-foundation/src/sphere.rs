@@ -1278,7 +1278,7 @@ impl Sphere {
         }
         let observe = |index: u32| {
             self.distance_hits[index as usize]
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |hits| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |hits| {
                     (hits != u16::MAX).then_some(hits.saturating_add(1))
                 })
                 .unwrap_or(u16::MAX)
@@ -1306,7 +1306,7 @@ impl Sphere {
         }
         let reserved =
             self.distance_row_count
-                .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
+                .try_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
                     (count < self.distance_row_capacity()).then_some(count + 1)
                 });
         if reserved.is_err() {

@@ -1113,3 +1113,37 @@ the mixed tables are counted in. Three players were not played here.
 A free seat that chose Diplomacy keeps `production-first`; one assigned
 Diplomacy still stands aside. Over all the tables above a chosen one won 66 of
 199 with it and 60 of 181 without.
+
+### A team opens too, and shares the work (2026-12-24)
+
+The opening rule passed over every game with teams, so a team seat had no
+victory in mind until `production-first` turned it to Science at turn 120. The
+default genome with each team's plan drawn at random (games won of games played
+against a team on another plan, every victory open, Prince unless it says
+otherwise):
+
+| Plan of the whole team | 3 v 3 | 2 v 2 | 2 v 2, Immortal | 2 v 2 v 2 |
+|---|---:|---:|---:|---:|
+| Science at turn 120 (the old rule) | 14 of 47 | 10 of 81 | 4 of 35 | 17 of 81 |
+| Science | 6 of 36 | | | |
+| Culture | | | | 21 of 81 |
+| Diplomacy | | | | 33 of 91 |
+| Religion | 23 of 44 | 38 of 79 | 12 of 28 | |
+| Religion, all but one leaving a contested race | 28 of 37 | 50 of 103 | | 30 of 92 |
+| One founder, the others Science | **34 of 46** | | | |
+| One founder, the others Culture | | **62 of 95** | **24 of 32** | **42 of 84** |
+| One founder, the others Diplomacy | | 71 of 104 | 30 of 45 | |
+
+Bold is the rule now. An even share is a half, and a third with three teams.
+
+A team wins by Religion when each opponent follows any faith of its members, so
+against a team that does not found, three founders win most: 79 of 104 with
+three a side. Against one that does, they block each other. One founder is
+enough for the block, and the others are free for the race the team wins on.
+At tables where every team founded, one founder with two on Science won 25 of
+40, two with one 18 of 34, and three 10 of 32.
+
+With Religion closed the founder joins the others. With only Science and Culture
+to win by, three a side, Science from the first turn won 14 of 20 and the old
+rule 8 of 16. A person on the team is never counted on to found. Teams of four
+were not played.
