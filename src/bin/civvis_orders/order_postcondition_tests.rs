@@ -1164,6 +1164,48 @@ fn a_friendship_is_verified_by_the_hosts_own_friendship_turn() {
 }
 
 #[test]
+fn renewal_needs_a_declared_friendship_even_when_the_turn_matches() {
+    // civvis-20261224T012700Z: Macedon's friendship expired before the
+    // t72 request. The host already reported 72 while the rival was Neutral.
+    let rival = |state: &str| StateRival {
+        player: 1,
+        friendship_turn: Some(72),
+        diplomatic_state: Some(state.into()),
+        ..StateRival::default()
+    };
+    let mut before = frame(72);
+    before.rivals = vec![rival("DIPLO_STATE_NEUTRAL")];
+    let mut after = frame(73);
+    let friendship = order("friendship", Some(1), Some("DECLARE_FRIEND"), None);
+    let alliance = order("alliance", Some(1), Some("ALLIANCE_RESEARCH"), None);
+
+    for state in [
+        "DIPLO_STATE_UNFRIENDLY",
+        "DIPLO_STATE_NEUTRAL",
+        "DIPLO_STATE_FRIENDLY",
+    ] {
+        after.rivals = vec![rival(state)];
+        assert_eq!(
+            check(&friendship, &before, &after, &[]),
+            failed("not_friends")
+        );
+        assert_eq!(check(&alliance, &before, &after, &[]), failed("not_allied"));
+    }
+    // A successful renewal can keep that very same date too.
+    for state in ["DIPLO_STATE_DECLARED_FRIEND", "DIPLO_STATE_ALLIED"] {
+        after.rivals = vec![rival(state)];
+        assert_eq!(check(&friendship, &before, &after, &[]), Verdict::Verified);
+        assert_eq!(check(&alliance, &before, &after, &[]), Verdict::Verified);
+    }
+    after.rivals[0].diplomatic_state = None;
+    after.rivals[0].at_war = true;
+    assert_eq!(
+        check(&friendship, &before, &after, &[]),
+        failed("not_friends")
+    );
+}
+
+#[test]
 fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
     let rival = |at_war: bool| StateRival {
         player: 2,
