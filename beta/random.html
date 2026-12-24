@@ -695,6 +695,20 @@
   .rnd-civs .car-axis span { position: absolute; left: var(--at); transform: translateX(-50%); white-space: nowrap; }
   .rnd-civs .car-row .scr-track i.is-all { width: 0; border-left: 1px dashed var(--gold); background: none; opacity: 0.8; }
   .rnd-civs .car-value { color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .rnd-civs .road-row { display: grid; grid-template-columns: minmax(84px, 116px) repeat(11, minmax(0, 1fr)) 58px; gap: 3px; align-items: stretch; margin-top: 3px; }
+  .rnd-civs .road-row.is-head { align-items: end; margin-top: 10px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .rnd-civs .road-row.is-few { opacity: 0.5; }
+  .rnd-civs .road-name { align-self: center; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .rnd-civs .is-head .road-name { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .rnd-civs .road-name small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .rnd-civs .road-end { text-align: center; }
+  .rnd-civs .road-cell { display: grid; place-items: center; min-height: 34px; border-radius: 3px; background: color-mix(in srgb, #3987e5 calc(6% + 86% * var(--full)), var(--panel)); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .rnd-civs .road-cell.is-median { box-shadow: inset 0 0 0 2px #fff; }
+  .rnd-civs .road-row .is-nine { position: relative; }
+  .rnd-civs .road-row .is-nine::before { content: ""; position: absolute; top: -3px; bottom: 0; left: -2.5px; width: 2px; background: var(--gold); }
+  .rnd-civs .road-part { align-self: center; color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .rnd-civs .is-head .road-part { color: var(--gold); font-size: 11.5px; font-weight: 600; }
+  @media (max-width: 520px) { .rnd-civs .road-row { grid-template-columns: 52px repeat(11, minmax(0, 1fr)) 36px; gap: 2px; } .rnd-civs .road-row.is-head { font-size: 10px; } .rnd-civs .road-cell { font-size: 10.5px; } .rnd-civs .road-name small { font-size: 10px; letter-spacing: -0.01em; white-space: nowrap; } .rnd-civs .road-part { font-size: 13px; } .rnd-civs .road-row .is-nine::before { left: -2px; } }
   .rnd-civs .car-row.is-better, .rnd-civs .sci-row .is-better { --ink: #7fb8f5; }
   .rnd-civs .car-row.is-worse, .rnd-civs .sci-row .is-worse { --ink: #e8906a; }
   .rnd-civs .sci-row { display: grid; grid-template-columns: minmax(130px, 170px) minmax(0, 1fr) 40px minmax(0, 1fr) 40px; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
@@ -1516,13 +1530,33 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Our cities are the turn-100 economy mark&#8217;s; a game with no turn-100 mark is left out. The bars pool every week at the level and under the Diplomatic pick.
-              Why: from November 16 to December 4 at Deity with the Diplomatic victory off, the Religious seat won none of its 49 games under six cities at turn 100 and 19 of 48 with eight or more; the Science seat won none of 90 under eight and 3 of 95 with eight or more, and with the Diplomatic victory on, 11% under six against 41% with eight or nine. Our citizens a city stay near six at every count, so it is the cities that grow the economy, and the weekly share says how often we get there.
-              Only games against Firaxis&#8217; own AI count here, as everywhere on this page: T12&#8217;s games against AI mods are left out, and the ELO Rankings rate the mods.
-              From turn 50 to turn 100: of the games no one had invaded by turn 50 (a game invaded earlier is left out of that panel), by our cities at turn 50, the share holding eight or more at turn 100, apart for the games first invaded in turns 50 to 99. Both seats count together. From November 16 to December 4 at Deity, 57% of the games with four cities at turn 50 got to eight against 25% with three; invaded in turns 50 to 99, those with four got there half as often (34% against 68%). Getting to four cities by turn 50 and keeping the next fifty turns free of an invasion are the two halves of the expansion this section measures.
-              A week of under ten games is counted with the week before it, and a bar over fewer is faint; Days does not apply.
+              Our cities are those held at turn 100; a game with no record there is left out. The bars pool every week, and one over fewer than ten games is faint.
+              Citizens a city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
+              Only games against Firaxis&#8217; own AI count here; the ELO Rankings rate the AI mods.
+              A week of under ten games is counted with the week before it. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
+          </details>
+        </section>
+        <!-- Where the cities are lost. An agent drew it on 2026-12-23: nine
+             cities by turn 100 is the biggest lever at Deity (Civ
+             Analytics), and nothing showed whether games fall short of it
+             in the first 50 turns or the next. It took over the panel of
+             "How many cities win" that said how often eight were reached.
+             -->
+        <section class="res-section" id="civ-road" aria-labelledby="civ-road-title">
+          <h3 class="rank-title" id="civ-road-title">The road to nine cities</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-road-says"></b> A row&#8217;s games by where they stood at turn 100, in percent. Outlined: the median.</p>
+          <div id="civ-road-rows"></div>
+          <p class="civ-none" id="civ-road-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Every game with our cities on record at turns 50 and 100 counts, whatever victory it aimed for. A city lost in between is off the count at turn 100.
+              The cost of an invasion sets the games first invaded in turns 50 to 99 against those not invaded by turn 100, begun the same week with the same victories on, aimed for the same one and holding as many cities at turn 50. It is told once it is clear of its 95% margin.
+              No game was dealt its start, so a good site may give both an early city and a later one. Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-road-figures"></div>
           </details>
         </section>
         <section class="res-section" id="civ-districts" aria-labelledby="civ-districts-title">
@@ -4105,11 +4139,11 @@
 
     // ---- How many cities win: for the Science and Religious seats, the win
     // rate by our cities at turn 100 (`cities100`, every week pooled), and
-    // each week's share of games holding eight or more, at the level and
-    // under the Diplomatic pick.
+    // each week's share of games holding nine or more, Civ Analytics'
+    // biggest lever, at the level and under the Diplomatic pick.
     const CITY_BANDS = [["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]];
-    const ENOUGH = 8;
-    const FIFTY_BANDS = [["Up to 2", 0, 3], ["3", 3, 4], ["4", 4, 5], ["5 or more", 5, Infinity]];
+    const WIN_BANDS = [["Under 5", 0, 5], ["5–6", 5, 7], ["7–8", 7, 9], ["9 or more", 9, Infinity]];
+    const ENOUGH = 9, SHORT_OF = 5, NUMBERS = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     const cities = () => {
       const grid = document.getElementById("civ-cities-grid");
       const none = document.getElementById("civ-cities-none");
@@ -4125,7 +4159,7 @@
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
       const seats = [["Science", SCI], ["Religious", REL]].map(([seat, lane]) => {
         const rs = rows.filter((r) => r[VICTORY] === lane);
-        return { seat, lane, rs, bands: CITY_BANDS.map(([label, lo, hi]) => {
+        return { seat, lane, rs, bands: WIN_BANDS.map(([label, lo, hi]) => {
           const held = rs.filter((r) => r[CITIES100] >= lo && r[CITIES100] < hi);
           return { label, held, share: wonShare(held) };
         }) };
@@ -4147,34 +4181,19 @@
       });
       const pct = (v) => Math.round(v) + "%";
       const inks = { Science: CIVVIS_INK, Religious: AMENITY_INK };
-      // The answer: each seat's wins with enough cities and with under six.
-      const told = seats.map((s) => [s.seat, share(s.rs.filter((r) => r[CITIES100] >= ENOUGH), (r) => r[WON]), share(s.rs.filter((r) => r[CITIES100] < 6), (r) => r[WON])])
+      // The answer: each seat's wins with enough cities and with under five.
+      const told = seats.map((s) => [s.seat, share(s.rs.filter((r) => r[CITIES100] >= ENOUGH), (r) => r[WON]), share(s.rs.filter((r) => r[CITIES100] < SHORT_OF), (r) => r[WON])])
         .filter(([, wide, narrow]) => wide && narrow && wide[1] >= FEW && narrow[1] >= FEW);
       if (told.length) {
-        says.textContent = "With " + ENOUGH + " or more cities at turn 100, " + told.map(([seat, wide]) => "the " + seat + " seat won " + pct(wide[0])).join(" and ")
-          + "; with under six, " + told.map(([, , narrow]) => pct(narrow[0])).join(" and ") + ".";
+        says.textContent = "With " + NUMBERS[ENOUGH] + " or more cities at turn 100, " + told.map(([seat, wide]) => "the " + seat + " seat won " + pct(wide[0])).join(" and ")
+          + "; with under " + NUMBERS[SHORT_OF] + ", " + told.map(([, , narrow]) => pct(narrow[0])).join(" and ") + ".";
       }
-      // From turn 50 to turn 100, both seats: of the games no one had
-      // invaded by turn 50, by our cities then, the share holding eight or
-      // more at turn 100 when no one invaded us in turns 50-99, and when
-      // someone did.
-      const fifty = (r) => r[CITIES] >= 0 && r[INVADED] >= 0 && (r[INVADED] === 0 || r[INVADED] >= 50);
-      const midInvaded = (r) => r[INVADED] >= 50 && r[INVADED] < 100;
-      const reached = (r) => r[CITIES100] >= ENOUGH;
-      const starts = FIFTY_BANDS.map(([label, lo, hi]) => {
-        const open = rows.filter((r) => fifty(r) && r[CITIES] >= lo && r[CITIES] < hi);
-        const held = open.filter((r) => !midInvaded(r)), hit = open.filter(midInvaded);
-        return { label, open, held, hit, shares: [share(held, reached), share(hit, reached)] };
-      });
       // The two seats' bars stand on one scale, so they can be compared.
       const top = shareTop(seats.flatMap((s) => s.bands.flatMap(({ share }) => (share ? [share, [share[1] < FEW ? 0 : share.par, 0]] : []))));
       grid.replaceChildren(
         ...seats.map((s) => bars("The " + s.seat + " seat's wins, by our cities at turn 100", "Every week", s.bands, inks[s.seat],
           (v) => pct(v) + " won", (b) => b.label.toLowerCase() + " cities at turn 100", top)),
-        bars("Reaching " + ENOUGH + " cities by turn 100, by our cities at turn 50", ["Not invaded in turns 50 to 99", "Invaded in turns 50 to 99"],
-          starts, [CIVVIS_INK, RIVAL_INK], (v) => pct(v) + " reached " + ENOUGH,
-          (b, j) => b.label.toLowerCase() + " cities at turn 50, " + (j ? "invaded" : "not invaded") + " in turns 50 to 99"),
-        shares("Games with " + ENOUGH + " or more cities at turn 100", weeks, seats.map((s) => ["The " + s.seat + " seat", inks[s.seat], s.seat]),
+        shares("Games with " + NUMBERS[ENOUGH] + " or more cities at turn 100", weeks, seats.map((s) => ["The " + s.seat + " seat", inks[s.seat], s.seat]),
           (v) => pct(v) + " of the games"),
       );
       // The figures: each seat's bands, then the weeks, newest first.
@@ -4202,12 +4221,108 @@
         table(["Seat", "Cities at t100", "Games", "Won", "Win rate"],
           seats.flatMap((s) => s.bands.map((b) => [s.seat, b.label, fmt(b.held.length),
             fmt(b.held.filter((r) => r[WON]).length), b.share ? pct(b.share[0]) : "–"]))),
-        table(["Cities at t50", "Not invaded by t50", "Not invaded t50–99: " + ENOUGH + "+ at t100", "Invaded t50–99: " + ENOUGH + "+ at t100", "Won"],
-          starts.map((b) => [b.label, fmt(b.open.length), cell(b.shares[0]), cell(b.shares[1]),
-            b.open.length ? pct(100 * b.open.filter((r) => r[WON]).length / b.open.length) : "–"])),
         table(["Week of", ...seats.map((s) => s.seat + " seat, " + ENOUGH + "+ cities")],
           [...weeks].reverse().map((w) => [w.label, ...seats.map((s) => cell(w[s.seat]))])),
       );
+    };
+
+    // ---- The road to nine cities: of the games holding so many cities at
+    // turn 50, the share at each count at turn 100, as a row of shades. The
+    // counts under three and over eleven are a column each.
+    const STARTS = [["6+", 6, Infinity], ["5", 5, 6], ["4", 4, 5], ["3", 3, 4], ["≤2", 0, 3]];
+    const ENDS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    // How much more of `valueOf` the games `sideOf` puts at 1 hold than those
+    // it puts at 0, each kind of game apart and the kinds averaged by their
+    // games, with its 95% margin. Null under ten games on a side.
+    const apart = (games, sideOf, valueOf, keyOf) => {
+      const kinds = new Map();
+      for (const r of games) {
+        const side = sideOf(r);
+        if (side === null) continue;
+        const kind = keyOf(r);
+        if (!kinds.has(kind)) kinds.set(kind, [[], []]);
+        kinds.get(kind)[side].push(valueOf(r));
+      }
+      let sum = 0, weight = 0, off = 0, free = 0;
+      const counted = [0, 0];
+      for (const sides of kinds.values()) {
+        if (!sides[0].length || !sides[1].length) continue;
+        const [less, more] = sides.map((xs) => xs.reduce((a, b) => a + b, 0) / xs.length);
+        const w = sides[0].length * sides[1].length / (sides[0].length + sides[1].length);
+        sum += w * (more - less);
+        weight += w;
+        for (const [i, mean] of [less, more].entries()) {
+          counted[i] += sides[i].length;
+          free += sides[i].length - 1;
+          for (const x of sides[i]) off += (x - mean) ** 2;
+        }
+      }
+      return counted.some((n) => n < FEW) || free < 1 ? null : { value: sum / weight, margin: 1.96 * Math.sqrt(off / free / weight) };
+    };
+    const road = () => {
+      const at = (id) => document.getElementById("civ-road-" + id);
+      const rows = CITIES100 < 0 || CITIES < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === Number(pick.games) && r[CITIES] >= 0 && r[CITIES100] >= 0).filter(allowed);
+      const percent = (v) => Math.round(100 * v) + "%";
+      const part = (rs) => rs.filter((r) => r[CITIES100] >= ENOUGH).length / rs.length;
+      const late = (r) => (r[INVADED] === 0 || r[INVADED] >= 100 ? 0 : r[INVADED] >= 50 ? 1 : null);
+      const starts = STARTS.map(([label, lo, hi]) => {
+        const rs = rows.filter((r) => r[CITIES] >= lo && r[CITIES] < hi).sort((a, b) => a[CITIES100] - b[CITIES100]);
+        return { label, rs, middle: rs.length ? rs[(rs.length - 1) >> 1][CITIES100] : null };
+      }).filter((s) => s.rs.length);
+      at("none").hidden = starts.length > 0;
+      at("none").textContent = starts.length ? "" : "No game holds our cities at turns 50 and 100 for this pick.";
+      at("says").textContent = "";
+      at("rows").replaceChildren();
+      at("figures").replaceChildren();
+      if (!starts.length) return;
+      // The answer: the start most games have beside the next one up, what
+      // the games add in between, and what an invasion then takes.
+      const read = starts.filter((s) => s.rs.length >= FEW && s.label.length === 1);
+      const usual = read.reduce((a, s) => (!a || s.rs.length > a.rs.length ? s : a), null), better = usual && read.find((s) => Number(s.label) === Number(usual.label) + 1);
+      const added = rows.map((r) => r[CITIES100] - r[CITIES]).sort((a, b) => a - b)[(rows.length - 1) >> 1];
+      const hit = INVADED < 0 ? null : apart(rows, (r) => (r[INVADED] < 0 ? null : late(r)), (r) => r[CITIES100], (r) => sameWeek(r) + "/" + r[VICTORY] + "/" + r[CITIES]);
+      if (usual) {
+        at("says").textContent = "From " + NUMBERS[usual.label] + " cities at turn 50, " + percent(part(usual.rs)) + " of games reached " + NUMBERS[ENOUGH] + " by turn 100"
+          + (better ? "; from " + NUMBERS[better.label] + ", " + percent(part(better.rs)) : "") + "."
+          + (added > 0 && added < NUMBERS.length ? " The median game adds " + NUMBERS[added] + " in between" + (hit && hit.value + hit.margin < 0 ? "; an invasion then costs " + (-hit.value).toFixed(1) : "") + "." : "");
+      }
+      const line = (name, cells, last, cls = "") => {
+        const row = el("div", "road-row" + cls);
+        row.append(name, ...cells, last);
+        return row;
+      };
+      const head = line(el("span", "road-name", "At turn 50"), ENDS.map((n, i) => el("span", "road-end" + (n === ENOUGH ? " is-nine" : ""), i === 0 ? "≤" + n : i === ENDS.length - 1 ? n + "+" : String(n))),
+        el("span", "road-part", NUMBERS[ENOUGH][0].toUpperCase() + NUMBERS[ENOUGH].slice(1) + "+"), " is-head");
+      const most = Math.max(...starts.filter((s) => s.rs.length >= FEW).flatMap((s) => ENDS.map((n) => s.rs.filter((r) => Math.min(12, Math.max(2, r[CITIES100])) === n).length / s.rs.length)), 0.01);
+      at("rows").replaceChildren(head, ...starts.map((s) => {
+        const name = el("span", "road-name", s.label);
+        name.append(el("small", "", plural(s.rs.length, "game", "games")));
+        const cells = ENDS.map((n, i) => {
+          const held = s.rs.filter((r) => Math.min(12, Math.max(2, r[CITIES100])) === n).length, share = held / s.rs.length;
+          const cell = el("span", "road-cell" + (n === ENOUGH ? " is-nine" : "") + (Math.min(12, Math.max(2, s.middle)) === n ? " is-median" : ""), share >= 0.005 ? String(Math.round(100 * share)) : "");
+          cell.style.setProperty("--full", Math.min(1, share / most).toFixed(3));
+          cell.dataset.tipValue = percent(share);
+          cell.dataset.tipText = plural(held, "game", "games") + " of " + fmt(s.rs.length) + " with " + s.label.replace("+", " or more").replace("≤2", "two or fewer") + " at turn 50 held " + (i === 0 ? n + " or fewer" : i === ENDS.length - 1 ? n + " or more" : n) + " at turn 100";
+          return cell;
+        });
+        return line(name, cells, el("span", "road-part", percent(part(s.rs))), s.rs.length < FEW ? " is-few" : "");
+      }));
+      const table = el("table", "civ-gap-table"), thead = el("thead"), tbody = el("tbody"), titles = el("tr");
+      for (const h of ["Cities at t50", "Games", "Median at t100", "9+ at t100", "9+, not invaded by t100", "9+, first invaded t50–99", "Won"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        titles.append(th);
+      }
+      thead.append(titles);
+      const of = (rs) => (rs.length ? percent(part(rs)) + " of " + fmt(rs.length) : "–");
+      for (const s of starts) {
+        const tr = el("tr");
+        for (const text of [s.label, fmt(s.rs.length), String(s.middle), percent(part(s.rs)), of(s.rs.filter((r) => r[INVADED] >= 0 && late(r) === 0)), of(s.rs.filter((r) => late(r) === 1)),
+          percent(s.rs.filter((r) => r[WON]).length / s.rs.length)]) tr.append(el("td", "", text));
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      at("figures").replaceChildren(table);
     };
 
     // ---- What goes with winning: each lead a game's summary holds, cut in
@@ -4780,7 +4895,7 @@
       const aimed = targeted(c.victory, c.par);
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
       list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
-      // Only `#civ-victories` above depends on `pick.days`; the fourteen
+      // Only `#civ-victories` above depends on `pick.days`; the fifteen
       // sections below ignore `days`, so skip rebuilding ~55 SVGs
       // when only the `Days` toggle changed.
       if (changedKey !== "days") {
@@ -4796,6 +4911,7 @@
         volume();
         ends();
         cities();
+        road();
         districts();
         screens();
       }

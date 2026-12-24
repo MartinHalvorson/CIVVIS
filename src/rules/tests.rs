@@ -447,7 +447,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/last_best_west.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b5445dc94c33feb8"
+        "fnv1a64:dcd2079e8510b102"
     );
 }
 

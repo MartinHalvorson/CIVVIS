@@ -2088,6 +2088,7 @@ impl AdvancedAi {
                 }
             }
         }
+        value += self.final_war_tech_bonus(g, pid, tech);
         // One-step lookahead prevents cheap prerequisites from being ignored.
         // Only units this civilization can field count: another
         // civilization's unique unit is no unlock here, and with the whole
