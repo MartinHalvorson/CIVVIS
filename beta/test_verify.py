@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Focused contracts for the published browser verifier."""
 
+import dataclasses
 import gzip
+import hashlib
 import json
 import os
 import pathlib
@@ -516,6 +518,78 @@ class RestFileTests(unittest.TestCase):
             self.assertIn("is empty", verify.rest_problem(lane, pages))
             details.write_text('{"genes":[]}', encoding="utf-8")
             self.assertIsNone(verify.rest_problem(lane, pages))
+
+
+class LaneTests(unittest.TestCase):
+    """The checks of a lane's files, each on a lane that holds what it reads."""
+
+    def lane(self, *, page="", shim="", build=None, pages=(), files=None) -> verify.Lane:
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="civvis-lane-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        for name, held in (files or {}).items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(held.encode("utf-8"))
+        return verify.Lane("", folder, build or {"short": "0123456789"}, list(pages), page, shim)
+
+    def refused(self, check, *given) -> tuple:
+        with self.assertRaises(verify.Refused) as raised:
+            check(*given)
+        return raised.exception.args
+
+    def test_a_file_is_asked_for_by_the_version_its_bytes_have(self):
+        lane = self.lane(files={"worker.js": "work"})
+        asks = lambda version: (f'"worker.js?v={version}"', r'"worker\.js\?v=([0-9a-f]+)"', "worker.js", "worker")
+        lane.require_version(*asks(lane.digest("worker.js")))
+        self.assertIn("gives worker version 00, but its bytes are", self.refused(lane.require_version, *asks("00"))[0])
+        self.assertEqual(self.refused(lane.require_version, "", *asks("00")[1:]),
+                         ("the published viewer has no content-versioned worker",))
+
+    def test_a_picture_is_there_by_its_version_or_refused(self):
+        lane = self.lane(files={"assets/a.webp": "a", "home/assets/b.webp": "b"})
+        a, b = (f"assets/{name}.webp?v={hashlib.sha256(name.encode()).hexdigest()}" for name in "ab")
+        self.assertTrue(lane.holds_picture(a) and lane.holds_picture(b, "home/"))
+        for asked in (b, a[:-1] + "x", "assets/a.webp", a.replace("a.webp", "gone.webp")):
+            self.assertFalse(lane.holds_picture(asked), asked)
+
+    def test_a_table_the_shim_does_not_state_once_is_refused(self):
+        self.assertEqual(self.lane(shim="const T = {a: 1};").shim_table("T", "no table"), {"a": 1})
+        self.assertEqual(self.refused(self.lane(shim="").shim_table, "T", "no table"), ("no table",))
+        self.assertEqual(self.refused(self.lane(shim="const T = 1; const T = 2;").shim_table, "T", "no table"), ("no table",))
+        unread, said = self.refused(self.lane(shim="const T = make();").shim_table, "T", "no table")
+        self.assertIn("T is not a table written out", unread)
+        self.assertEqual(said, "no table")
+
+    def test_a_lane_published_without_differences_or_worlds_has_no_files_of_them(self):
+        shim = "const ENGINE_DELTAS = null; const OPENING_BANK = null;"
+        verify.check_engine_deltas(self.lane(shim=shim))
+        self.assertEqual(verify.check_openings(self.lane(shim=shim)), verify.Openings())
+        left = self.lane(shim=shim, files={"assets/engine-deltas/0.bin.gz": "x", "assets/openings/0.json.gz": "x"})
+        self.assertEqual(self.refused(verify.check_engine_deltas, left),
+                         ("the lane carries engine differences its shim does not name",))
+        self.assertEqual(self.refused(verify.check_openings, left),
+                         ("the lane carries baked openings its shim does not name",))
+
+    def test_every_download_the_page_links_that_no_job_builds_is_named(self):
+        links = lambda *names: {"download/index.html": "".join(f'"releases/latest/download/{name}"' for name in names)}
+        lane = self.lane(pages=["download"], files=links("toaster.zip", "kettle.zip"))
+        self.assertEqual(self.refused(verify.check_downloads, lane), tuple(
+            f"the download page links {name}.zip, which no release job builds" for name in ("kettle", "toaster")))
+        self.assertEqual(self.refused(verify.check_downloads, self.lane(pages=["download"], files=links())),
+                         ("the download page links no release assets at all",))
+
+    def test_the_marker_says_the_commit_its_age_the_builds_and_the_size_in_that_order(self):
+        lane = self.lane(page="formatBuildSize server_artifact_bytes buildmark-size", shim="download_bytes",
+                         build={"short": "0123456789", "wasm_bytes": 9 << 20, "download_bytes": 3 << 20})
+        parts = ["0123456", "Commit is 1h old", "Build is 2m old", "Build 3.0 MiB"]
+        self.assertEqual(verify.marker_problems(lane, " ".join(parts)), [])
+        self.assertIn("order is not commit, commit age, build age, build size",
+                      verify.marker_problems(lane, " ".join(parts[::-1]))[0])
+        unsized = verify.marker_problems(lane, " ".join(parts[:3]))
+        self.assertEqual(len(unsized), 2)
+        self.assertIn("does not show 'Build 3.0 MiB'", unsized[0])
+        # A shim from before the manifest counted the download shows the engine's own size.
+        older = dataclasses.replace(lane, shim="")
+        self.assertEqual(verify.marker_problems(older, " ".join([*parts[:3], "Build 9.0 MiB"])), [])
 
 
 class BankCopiesTests(unittest.TestCase):
