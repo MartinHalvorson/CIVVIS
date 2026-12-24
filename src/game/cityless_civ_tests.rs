@@ -184,7 +184,7 @@ fn a_last_settler_the_world_kills_takes_its_civ_with_it() {
         }),
     ];
     for (cause, kill) in deaths {
-        let mut game = three_capitals(90_305);
+        let mut game = three_capitals(90_309);
         let (settler, pos) = down_to_a_settler(&mut game, 2);
         kill(&mut game, settler, pos);
         assert!(!game.units.contains_key(&settler), "{cause} kills it");

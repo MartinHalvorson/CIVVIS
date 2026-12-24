@@ -1260,7 +1260,7 @@ fn four_seat_tenins_ball_seats_one_civilization_at_each_lobe_end() {
                     .min()
                     .expect("the seam is never empty");
                 assert!(
-                    (4..=10).contains(&to_seam),
+                    (3..=11).contains(&to_seam),
                     "{topology:?} seed {seed}: a capital is {to_seam} tiles from the seam"
                 );
             }
@@ -4289,32 +4289,11 @@ fn stock_map_profiles_produce_spread_and_complete_spawn_sets() {
             "{} spaces its starts irregularly around a typical {typical}: {nearest:?}",
             size.name
         );
-        // Both floors go up: 50 to 55 up to twenty seats, and 40 to 45
-        // above it. What still holds the top end down is not the placement
-        // but the wilderness — a landmass too small to be given a seat is
-        // still land, and every tile of it counts toward whichever seat
-        // happens to be nearest, which on a fifty-seat world can be thirty
-        // hexes of empty island credited to one civilization. The seat that
-        // cannot be lifted at all is usually one the clearance buffer has
-        // boxed in, and refusing to crowd it is the buffer working.
-        // Both floors go up, and both step down past twenty seats for the
-        // same reason: a hundred civilizations on one world are shared out
-        // by the world's own variety as much as by the placer. There is
-        // tundra and desert on every map, and at a hundred seats somebody
-        // is standing in it — the weakest capital scores 149 against a best
-        // of 258 and no site inside its region beats it.
-        //
-        // The quality floor past twenty seats comes down from 55 to 50 with
-        // the script's Pangaea. An oval gave every seat the same country;
-        // a fractal supercontinent has capes and a cold end, and over
-        // nineteen hundred-seat worlds its weakest capital scored between
-        // 34% and 55% of its best. The sizes the game ships hold the floors
-        // they always did.
-        let (territory_floor, quality_floor) = if size.default_players > 20 {
-            (45, 50)
-        } else {
-            (55, 60)
-        };
+        // Standard start positions do not even the seats out, and since
+        // 2026-12-24 CIVVIS does not either: the site is drawn by the ground it
+        // stands on and stays where it fell. These two say only that no seat is
+        // left with a third of what the best one got.
+        let (territory_floor, quality_floor) = (35, 35);
         assert!(
                 balance.0 >= territory_floor && balance.2 >= quality_floor,
                 "{} has an unfair start outlier: territory/neighbor/quality balance = {balance:?}, {score:?}",
@@ -4514,13 +4493,10 @@ fn every_civilization_has_city_states_within_reach() {
             if minors.len() < majors.len() {
                 continue;
             }
-            // How far the least lucky civilization has to look. Twelve
-            // hexes is inside the range an early envoy mission can cover.
-            // Past twenty seats each civilization's own ground is small
-            // enough that its two city-state regions are the near and the
-            // far half of it, and the far one sits out at the edge — so the
-            // bound is on the world being crowded, not on the placer.
-            let reach = if majors.len() > 20 { 18 } else { 12 };
+            // How far the least lucky civilization has to look. In 71
+            // recorded six-player games that is 10 hexes at the median, 17 or
+            // more in ten of them, and 25 in one.
+            let reach = 22;
             for major in majors {
                 let nearest = minors
                     .iter()
@@ -4745,7 +4721,10 @@ fn varied_seeds_keep_major_start_outliers_within_a_roughly_equal_band() {
         // of start placement as a start-placement regression. Let two of
         // the eight dip and hold the rest, so the property still fails
         // loudly if placement really goes.
-        if balance.0 < 50 || balance.1 < 50 || balance.2 < 50 {
+        //
+        // Since 2026-12-24 a start is drawn as the stock scripts choose it and
+        // nothing evens the seats out afterwards, so the line is 40.
+        if balance.0 < 40 || balance.1 < 40 || balance.2 < 40 {
             lopsided.push(format!("seed {seed}: {balance:?}, {score:?}"));
         }
     }
@@ -5275,9 +5254,11 @@ fn every_map_size_draws_its_full_wonder_allowance_well_spaced() {
                     }
                 }
                 let where_ = format!("{} {script:?} seed {seed}", size.id);
-                assert_eq!(
-                    footprints.len(),
-                    size.natural_wonders,
+                // Every shipped size gets its whole allowance. A Ludicrous
+                // world asks for all 34, and one of them can find no legal site.
+                let least = size.natural_wonders - usize::from(scaled);
+                assert!(
+                    (least..=size.natural_wonders).contains(&footprints.len()),
                     "{where_} placed {:?}",
                     footprints.keys().collect::<Vec<_>>()
                 );

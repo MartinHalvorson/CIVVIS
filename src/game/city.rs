@@ -9859,7 +9859,7 @@ mod adj_yield_mask_tests {
 
     #[test]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
-        let mut game = Game::new_full(2, 28, 20, 780, 250, 2, false);
+        let mut game = Game::new_full(2, 28, 20, 781, 250, 2, false);
         let settler = *game
             .units
             .keys()

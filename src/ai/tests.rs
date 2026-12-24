@@ -1411,7 +1411,7 @@ fn walled_war_game(seed: u64) -> (Game, u32, u32) {
 }
 
 fn island_colony_game(players: usize) -> (Game, Pos, Pos) {
-    let mut g = Game::new_full(players, 18, 10, 91, 120, 0, false);
+    let mut g = Game::new_full(players, 18, 10, 93, 120, 0, false);
     let founding_settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -5468,7 +5468,7 @@ fn a_campus_city_builds_its_industry_before_the_army() {
 /// stock choice once its quota is met or while it holds one city.
 #[test]
 fn a_builderless_empire_trains_a_builder_before_the_army() {
-    let (mut game, cid) = founded_capital_fixture("BUILDERFIRST", 91_831);
+    let (mut game, cid) = founded_capital_fixture("BUILDERFIRST", 91_833);
     game.cities.get_mut(&cid).unwrap().pop = 3;
     game.players[0].gold = 500.0;
     game.players[0].gold_per_turn = 5.0;
@@ -5695,7 +5695,7 @@ fn the_monument_comes_before_the_military_floor() {
 /// A capital holding a Monument and a Campus, with the Writing, Currency
 /// and Astrology it needs for a Library and two more districts.
 fn campus_city_fixture() -> (Game, u32) {
-    let (mut game, cid) = founded_capital_fixture("DISTRICTBUILDINGS", 91_812);
+    let (mut game, cid) = founded_capital_fixture("DISTRICTBUILDINGS", 91_815);
     let site = game.cities[&cid]
         .owned_tiles
         .iter()

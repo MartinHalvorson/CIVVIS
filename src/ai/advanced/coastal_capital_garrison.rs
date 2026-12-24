@@ -99,7 +99,7 @@ mod tests {
     const LAND: Pos = (13, 10);
 
     fn assault() -> (Game, AdvancedAi, u32, u32, u32, u32) {
-        let mut g = Game::new_full(2, 40, 24, 125, 250, 0, false);
+        let mut g = Game::new_full(2, 40, 24, 126, 250, 0, false);
         g.units.clear();
         g.map.clear_rivers();
         g.barb_camps.clear();

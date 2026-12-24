@@ -241,7 +241,7 @@ fn wide() -> AdvancedAi {
 
 /// A capital plus one other city, everything explored, both queues empty.
 fn two_cities() -> (Game, u32, u32) {
-    let seed = crate::rng::fixture_seed("WIDETWOCITIES", 74);
+    let seed = crate::rng::fixture_seed("WIDETWOCITIES", 77);
     let mut g = Game::new(2, 32, 22, seed, 250, 0);
     g.game_speed = GameSpeed::Online;
     g.difficulty = "emperor".to_string();

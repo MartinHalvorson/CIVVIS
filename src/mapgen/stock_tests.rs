@@ -336,8 +336,13 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
                 }
                 if world.has_cliff_edge(*pos, neighbor) {
                     cliffs += 1;
+                    // The one other cliff the game cuts is along the shore of
+                    // a wonder its script lays out (`SetNaturalCliff`).
+                    let scripted_wonder = tile
+                        .feature
+                        .is_some_and(|name| rules.features[name].placement.shape.is_custom());
                     assert!(
-                        table_hills && beside_sea && !beside_ice,
+                        table_hills && beside_sea && !beside_ice || scripted_wonder,
                         "{script:?}: a cliff at {pos:?} on ground the rule does not cliff"
                     );
                 } else if table_hills && beside_sea && !beside_ice && cliffed_landmass.contains(pos)

@@ -2467,7 +2467,7 @@ pub fn generate_with_script_and_leader_starts(
     // sector of it and seats that sector's reflections.
     if let Some(symmetry) = symmetry {
         let symmetry = &mirror_world::best_sector(&wm, rules, symmetry);
-        mirror_world::reflect_world(&mut wm, symmetry);
+        mirror_world::reflect_world(rules, &mut wm, symmetry);
         let spawns = mirror_world::seat(
             &mut wm,
             rules,
