@@ -1435,9 +1435,9 @@ its abilities to every combat unit all the same: Menelik's Hills bonus is one.
 Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it
 is for soldiers too.
 
-Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
-the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
-declaring a surprise, territorial or liberation war.
+Not in the simulator: 1 for a ship that has entered the Bermuda Triangle. The 2
+that Cyrus, Chandragupta and Robert the Bruce get after declaring a war of their
+kind are in "The first ten turns of a leader's war".
 
 ## What a unit brings against a city (2026-12-23)
 
@@ -4059,11 +4059,36 @@ Two honest boundaries around it:
   `fertility_chance` and `fertility_production_chance` now carry the
   shipped odds per severity, rolled apart, and an eruption's Volcanic Soil
   settles on the plots the eruption actually enriched — which is what
-  `ReplaceFeature="true"` means on those same rows. The one departure is
-  `river_flood`: the table rates its three Floodplains features apart
-  (Plains Floodplains take Food most readily, Grassland Floodplains
-  Production) and `DisasterSpec` carries one rate per severity, so the
-  three are averaged. Tornado and Drought have no rows and stay at zero.
+  `ReplaceFeature="true"` means on those same rows. Tornado and Drought
+  have no rows and stay at zero.
+- **Floods enrich their floodplains (2026-12-24).** Until this date the
+  ruleset held one averaged flood rate and no flood read it:
+  `resolve_flood` applied the damage and stopped, so a simulated river
+  only took. Each of the three Floodplains features now carries its own
+  rows (`fertility_by_feature`). In 60 logged games of 2026-12-22 the
+  unimproved floodplains our seats saw gained, from every cause together:
+
+  | Floodplains | Plots | Food | Production | Food per Production |
+  |---|---|---|---|---|
+  | Desert | 55 | 26 | 13 | 2.0 |
+  | Grassland | 737 | 225 | 222 | 1.0 |
+  | Plains | 485 | 339 | 68 | 5.0 |
+
+  The rows give 2.9, 1.3 and 6.3 at the Moderate setting's own mix of
+  severities, and less Food per Production as a warmer climate makes
+  floods worse. A Dam and the Great Bath stop the damage and halve the
+  chances (`RandomEvents.MitigatedYieldReduction` is 50); Egypt's Iteru
+  and Liang's Reinforced Materials stop the damage alone. No sheltered
+  city loses citizens to a flood.
+- **A warm world ends it.** From the fourth sea-level rise floods and
+  storms leave no fertility (`HaltsFloodFertility`,
+  `HaltsStormFertility`). Not modelled: from the fifth, storms and
+  droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
+  and 45); the rows do not say how much of it.
+- **Not modelled: Science and Culture from a volcano.** A Catastrophic
+  eruption also leaves Science on 10% of its plots and a Megacolossal one
+  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. A tile here
+  holds only Food, Production and Faith.
 
 **Tenth wave (the fires):** forest and jungle fires break out, spread and
 regrow (`src/game/fires.rs`). Like the meteor shower they are **not** a game
@@ -4765,7 +4790,7 @@ is `co2_ours`; the rest sits on
 `Game::observed_climate`, whose `co2_total` `Game::global_co2_emissions` now
 prefers — the board only ever summed our own seat's emissions, since no
 rival's cross. Who reads it: the Flood Barrier's price
-(`cost_per_coastal_lowland × (1 + phase/2)`) and maintenance in `game.rs`,
+(`cost_per_coastal_lowland × (1 + phase)`, since 2026-12-24) and maintenance,
 the power-plant and Carbon Recapture valuations in `AdvancedAi`
 (`climate_phase × clean_value`, `450 + 260 × phase + co2/500`), and
 `tile.flooded` in the workable-tile and improvement-legality checks. Not
@@ -5587,8 +5612,8 @@ the Appeal line is read from the game's text, which files it with the adjacency
 lines, and is not confirmed by a host reading.
 
 Not covered: the settlement scan does not count Appeal when it rates a site for
-Australia, and Australia's Production from being attacked or liberating a city is
-still missing.
+Australia. Curtin's Production from being attacked and from liberating a city is
+in "The first ten turns of a leader's war".
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 
@@ -6267,9 +6292,8 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion, the
-experience a Mapuche Governor gives new units, and Cyrus's Movement after a
-Surprise War.
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
+experience a Mapuche Governor gives new units.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -6331,8 +6355,8 @@ brought none.
 Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
 Market or Lighthouse.
 
-Not modelled: the experience Mapuche units get from a Governor, Ibrahim, and
-Cyrus's Movement after a surprise war. The AI's own forecast of what a captured
+Not modelled: the experience Mapuche units get from a Governor, and Ibrahim. The
+AI's own forecast of what a captured
 city will weigh still takes a quarter of its Citizens off for the Ottomans.
 
 ## Macedon's conquests and Arabia's Prophet
@@ -6709,6 +6733,45 @@ What is left is in the reading, or known:
   luxury serves is not settled either: no order of ties that we tried matches more than
   73% of cities. The live game's own totals correct both before the AI plans.
 
+## The first ten turns of a leader's war (2026-12-24)
+
+`game/leader_wars.rs`. Four leaders gain something for ten turns after a war of
+theirs begins, at any game speed (`TurnsActive` 10):
+
+| Leader | After | For ten turns |
+|---|---|---|
+| Cyrus | he declares a Surprise War | 2 Movement for every unit |
+| Chandragupta | he declares a War of Territorial Expansion | 2 Movement for every unit, 5 Strength |
+| Robert the Bruce | he declares a War of Liberation | 2 Movement for every unit, twice the Production |
+| John Curtin | somebody declares war on him, or he frees a city | twice the Production |
+
+**What 86 logged games of the four show:**
+
+- **Movement**, from the turn after the declaration through the tenth: all five
+  of Cyrus's Surprise Wars and both of Chandragupta's Territorial ones. It is for
+  Builders, Traders, Spies, Settlers, ships and embarked units too. In the turn
+  of the declaration a unit that has moved keeps the old figure.
+- **Nothing** after Chandragupta's two Surprise Wars, Cyrus's one Territorial War
+  and his two attacks on city-states.
+- **Production** in all of Curtin's cities, over a dozen times, from the turn of
+  the attack through the tenth after it. The host lists it as +100% beside the
+  other percentages, on the same base: 21, less 10% for Amenities, plus 21 is
+  the 39.9 it shows. Three attackers in one turn bring it once
+  (`civvis-20261031T151509Z-cont1`, t163). City-states that join the attacker later do not make it
+  longer, and a war he starts himself brings nothing, unless an ally answers for
+  the one he attacks (once, in `civvis-20261102T065458Z` on t177).
+
+**From the rows alone:** Chandragupta's 5 Strength, everything of Robert's (no
+game logged a War of Liberation), and Curtin's freed city.
+
+**Not explained:** Curtin's cities had the +100% from t196 to t205 of
+`civvis-t12-20261214T043318Z` with no attack on him and no freed city in the log.
+
+A second event while the ten turns run makes them end later and adds nothing on
+top. Both rows of a leader can hold only once in the game's table, and no log has
+a second attack on Curtin inside the ten turns by another major civilization, so the later end
+is our reading.
+
 ## What Natural Wonders give the units that visit them (2026-12-24)
 
 `game/wonder_visits.rs`. Seven Natural Wonders have a `GameModifiers` row for
@@ -6746,3 +6809,22 @@ unit has learned.
 the ocean, and gives a ship 1 Movement for good. None of our units entered it in
 the 14 games that had one, so where it sends a ship is not known. A live board
 knows only the units that stand beside a wonder now, not those that did before.
+
+## What the sea spares, and what a Flood Barrier costs (2026-12-24)
+
+Read from 60 ladder games of 2026-12-22 and four Single Player games of
+2026-12-24 with three CIVVIS computer seats each.
+
+| | Civ VI | the engine before |
+|---|---|---|
+| City Center on lowland, past its flood level | dry, 35 of 35 (29 without a barrier) | flooded, and a Citizen lost |
+| price per lowland tile, Online | 40 × the sea level, 1 to 8 | 40 × (1 + phase / 2) |
+| tiles charged for | all, the sunk ones and the City Center included | those not sunk |
+| upkeep per tile | the sea level: 8 Gold at level 8 and above | 1 + phase / 2 |
+
+The price is read from 101 offers at levels 1 and 7 to 20; levels 2 to 6 are the
+line between them, not measured. The upkeep is the step in the seat's building
+upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gold
+more on the other two.
+
+The one City Center seen flooded was founded on ground already under water.

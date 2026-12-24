@@ -499,6 +499,9 @@ impl Game {
         let conflict = self.allocate_conflict_id();
         let joint_war_until = (profile.id == "joint_war")
             .then(|| self.turn + self.standard_duration(STANDARD_DEAL_TURNS));
+        // Whom another civilization declared war on: the target's side, and a
+        // declarer whom the target's ally answers.
+        let mut received = BTreeSet::new();
         for attacker in attackers {
             for defender in defenders.iter().copied() {
                 if attacker == defender || self.same_team(attacker, defender) {
@@ -525,6 +528,11 @@ impl Game {
                         .retain(|(minor, _)| *minor != defender);
                 }
                 if opened {
+                    received.insert(if initial_defenders.contains(&defender) {
+                        defender
+                    } else {
+                        attacker
+                    });
                     // Only the agreed signatories' fronts against the named
                     // target carry the Joint War's 30-turn commitment. A
                     // defensive-pact responder is a real belligerent, but it
@@ -548,6 +556,14 @@ impl Game {
                     );
                 }
             }
+        }
+        if !self.players[other].is_minor {
+            for declarer in &declared_principals {
+                self.leader_declared_war(*declarer, profile.id);
+            }
+        }
+        for player in received {
+            self.leader_war_received(player);
         }
         self.sync_war_log();
         if military_aid_request {

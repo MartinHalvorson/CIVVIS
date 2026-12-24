@@ -589,6 +589,9 @@ mod leader_reach;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
+/// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
+/// after a war begins. See `game/leader_wars.rs`.
+mod leader_wars;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
@@ -3067,8 +3070,8 @@ pub struct PolicyReadSet {
     effect_slot_bits: [u64; 4],
     /// Cards the sweep named to [`Game::has_policy`].
     cards: PolicyCardReadSet,
-    /// The traced seat carries a runtime modifier attachment. Those are
-    /// matched against the whole deck by name in
+    /// A runtime modifier attachment of the traced seat requires a card. Those
+    /// are matched against the whole deck by name in
     /// [`crate::rules::ModifierRequirements`] rather than by effect key, so a
     /// trace taken on such a seat can rule nothing inert.
     opaque: bool,
@@ -3079,7 +3082,7 @@ impl PolicyReadSet {
     /// number the traced sweep produced bit-for-bit identical.
     ///
     /// Conservative in one direction only. An unknown card, an effect key the
-    /// sweep did ask for, or a seat carrying an attachment all answer `false`,
+    /// sweep did ask for, or an attachment that requires a card all answer `false`,
     /// which costs the caller exactly the sweep it would have run anyway.
     pub fn card_is_inert(&self, rules: &Rules, card: Name) -> bool {
         if self.opaque || self.cards.contains(&card) {
@@ -9175,6 +9178,8 @@ const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
 /// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
 /// they move, look around or fight.
 const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
+/// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
+const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9185,7 +9190,8 @@ const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
     | RULE_HOT_GP_STRAT_ROUTE
     | RULE_HOT_EMERG_ROUTE
     | RULE_HOT_TRADING_POST
-    | RULE_HOT_GREAT_WORK;
+    | RULE_HOT_GREAT_WORK
+    | RULE_HOT_LEADER_WAR;
 
 #[inline]
 fn rule_hot_bit(key: &str) -> u16 {
@@ -9193,6 +9199,7 @@ fn rule_hot_bit(key: &str) -> u16 {
     match bytes.first().copied() {
         Some(b'w') if key == "warlords_throne_until" => RULE_HOT_WARLORDS_THRONE,
         Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
+        Some(b'l') if key.starts_with("leader_war_") => RULE_HOT_LEADER_WAR,
         Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,
         Some(b't') => {
             if bytes.starts_with(b"trading_post_city:") {
@@ -9362,6 +9369,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
+    }
+
+    /// True if a leader's war ever earned this seat ten turns of its trait.
+    #[inline]
+    pub(crate) fn has_leader_war(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_LEADER_WAR) != 0
     }
 
     /// True if any `great_work:*` rule counter may exist.

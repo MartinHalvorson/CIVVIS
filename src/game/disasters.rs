@@ -30,6 +30,22 @@
 
 use super::*;
 
+/// The climate phase from which floods and storms leave no more fertility: the
+/// fourth sea-level rise is the first whose `RandomEvents` row carries
+/// `HaltsFloodFertility` and `HaltsStormFertility`.
+const FERTILITY_ENDS_AT_PHASE: u8 = 4;
+
+/// What keeps a flood from damaging a floodplain. See `Game::flood_shelter`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FloodShelter {
+    /// The wonder: the damage, half the fertility, and Faith for the tile.
+    GreatBath,
+    /// A Dam: the damage and half the fertility.
+    Dam,
+    /// Egypt's Iteru or Liang's Reinforced Materials: the damage alone.
+    Unharmed,
+}
+
 impl Game {
     pub(super) fn damage_disaster_tile(&mut self, position: Pos, unit_damage: i32) {
         let stood = self.owners_of(&self.units_at(position));
@@ -288,6 +304,14 @@ impl Game {
         *held += 1.0;
     }
 
+    /// Whether the climate still lets floods and storms enrich the ground. The
+    /// fourth sea-level rise and every later one carry
+    /// `RandomEvents.HaltsFloodFertility` and `HaltsStormFertility`; a volcano
+    /// has no such row and goes on.
+    fn water_and_wind_leave_fertility(&self) -> bool {
+        self.climate_phase < FERTILITY_ENDS_AT_PHASE
+    }
+
     /// Damage everything under a storm's footprint and leave the marker the
     /// clients draw.
     pub(super) fn strike_storm(&mut self, storm: &Storm, spec: &DisasterSpec) {
@@ -295,7 +319,11 @@ impl Game {
             self.disaster_rng(&storm.kind, storm.pos.0 as u64 ^ (storm.pos.1 as u64) << 8);
         for position in self.wdisk(storm.pos, spec.radius(storm.severity)) {
             self.map.tiles.get_mut(&position).unwrap().storm = Some(Name::new(&storm.kind));
-            self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
+            if self.water_and_wind_leave_fertility() {
+                self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
+            } else if !self.disaster_immune(position, None) {
+                self.strike_tile_by_rows(position, spec.damage(storm.severity), &mut rng);
+            }
             self.disaster_population_loss(position, spec.population_loss(storm.severity));
         }
     }
@@ -323,16 +351,40 @@ impl Game {
             || self.city_district_effect(city, district_effect) > 0.0
     }
 
-    /// Resolve a flood over the supplied river floodplain tiles. Dams and
-    /// Great Bath prevent damage; every Great Bath-mitigated flood permanently
-    /// adds its data-defined Faith to each affected floodplain tile.
+    /// What stands between a floodplain and the river. `None` on unclaimed
+    /// ground and in a city with no protection.
+    fn flood_shelter(&self, position: Pos) -> Option<FloodShelter> {
+        let city = &self.cities[&self.map.get(position)?.owner_city?];
+        if self.city_wonder_effect(city, "flood_immunity") > 0.0 {
+            Some(FloodShelter::GreatBath)
+        } else if self.city_district_effect(city, "flood_protection") > 0.0 {
+            Some(FloodShelter::Dam)
+        } else if self.has_ability(city.owner, "iteru")
+            || self.governor_effect(city.owner, city.id, crate::name!("disaster_immunity")) > 0.0
+        {
+            Some(FloodShelter::Unharmed)
+        } else {
+            None
+        }
+    }
+
+    /// Resolve a flood over the supplied river floodplain tiles. A Dam, the
+    /// Great Bath, Egypt's Iteru and Liang's Reinforced Materials prevent the
+    /// damage; every Great Bath-mitigated flood permanently adds its
+    /// data-defined Faith to each affected floodplain tile.
+    ///
+    /// The water leaves its silt either way, at the odds `RandomEvent_Yields`
+    /// gives each of the three Floodplains. A Dam and the Great Bath halve them
+    /// ("yields from flooding drop by 50%"); the other two hold no water back.
     pub fn resolve_flood(&mut self, positions: &[Pos], severity: u8, rng: &mut Rng) {
-        let rows = self
+        let spec = self
             .rules
             .disasters
             .get("river_flood")
-            .map(|spec| spec.damage(severity))
+            .cloned()
             .unwrap_or_default();
+        let rows = spec.damage(severity);
+        let silt = self.water_and_wind_leave_fertility();
         let mut protected_by_infrastructure = BTreeSet::new();
         for position in positions.iter().copied() {
             let Some(tile) = self.map.get(position) else {
@@ -344,27 +396,32 @@ impl Game {
             ) {
                 continue;
             }
-            let Some(city_id) = tile.owner_city else {
-                self.strike_tile_by_rows(position, rows, rng);
-                continue;
-            };
-            let city = &self.cities[&city_id];
-            let great_bath = self.city_wonder_effect(city, "flood_immunity") > 0.0;
-            let district_protection = self.city_district_effect(city, "flood_protection") > 0.0;
-            let protected = great_bath
-                || district_protection
-                || self.governor_effect(city.owner, city.id, crate::name!("disaster_immunity"))
-                    > 0.0;
-            if protected {
-                if great_bath || district_protection {
-                    protected_by_infrastructure.insert(city.owner);
-                }
-                if great_bath {
+            let (food, production) = spec.feature_fertility(tile.feature, severity);
+            let shelter = self.flood_shelter(position);
+            let mitigated = matches!(shelter, Some(FloodShelter::GreatBath | FloodShelter::Dam));
+            if let (true, Some(city_id)) = (mitigated, tile.owner_city) {
+                let city = &self.cities[&city_id];
+                protected_by_infrastructure.insert(city.owner);
+                if shelter == Some(FloodShelter::GreatBath) {
                     let faith = self.city_wonder_effect(city, "mitigated_flood_faith");
                     self.map.tiles.get_mut(&position).unwrap().disaster_faith += faith;
                 }
-            } else {
+            }
+            if shelter.is_none() {
                 self.strike_tile_by_rows(position, rows, rng);
+            }
+            if !silt {
+                continue;
+            }
+            let kept = if mitigated {
+                1.0 - spec.mitigated_fertility_loss
+            } else {
+                1.0
+            };
+            for (kind, chance) in [(Fertility::Food, food), (Fertility::Production, production)] {
+                if rng.chance(chance * kept) {
+                    self.fertilize_tile(position, kind);
+                }
             }
         }
         for owner in protected_by_infrastructure {
@@ -785,7 +842,9 @@ impl Game {
             .collect();
         self.resolve_flood(&reach, severity, rng);
         for position in &reach {
-            self.disaster_population_loss(*position, spec.population_loss(severity));
+            if self.flood_shelter(*position).is_none() {
+                self.disaster_population_loss(*position, spec.population_loss(severity));
+            }
         }
         self.tally_disaster("river_flood");
         self.note_disaster(source, "a river flooded".to_string());
@@ -973,6 +1032,23 @@ impl Game {
             .collect()
     }
 
+    /// What a Flood Barrier in `city` is charged for, to build and to keep:
+    /// each lowland tile times the sea level. The host counts the tiles the sea
+    /// has already taken and the City Center: 40 a tile a level on Online at
+    /// levels 1, 7 and 8 and no more above 8, on 97 of 101 logged offers (the
+    /// other four are one tile less than the board shows).
+    pub(super) fn flood_barrier_units(&self, city: &City) -> f64 {
+        let tiles = city
+            .owned_tiles
+            .iter()
+            .filter(|position| {
+                let tile = &self.map.tiles[position];
+                tile.coastal_lowland > 0 || tile.submerged
+            })
+            .count();
+        tiles as f64 * f64::from(1 + self.climate_phase)
+    }
+
     /// One point of CO2 as the host's climate screen counts it, in our
     /// `co2_emissions`: a small map's first climate point is 750 there and
     /// 750,000 here.
@@ -1028,7 +1104,13 @@ impl Game {
             .map
             .tiles
             .iter()
-            .filter(|(_, tile)| tile.coastal_lowland == band && !tile.submerged)
+            .filter(|(position, tile)| {
+                // The sea leaves a City Center alone: 35 of 35 on lowland stayed
+                // dry past their flood level, 29 of them without a barrier.
+                tile.coastal_lowland == band
+                    && !tile.submerged
+                    && self.city_at(**position).is_none()
+            })
             .map(|(position, _)| *position)
             .collect();
         let mut protected_by_barrier = BTreeSet::new();
@@ -1045,9 +1127,6 @@ impl Game {
             }
             self.map.tiles.get_mut(&position).unwrap().flooded = true;
             self.damage_disaster_tile(position, 20);
-            if let Some(city) = self.city_at(position) {
-                self.cities.get_mut(&city).unwrap().pop = (self.cities[&city].pop - 1).max(1);
-            }
         }
         for owner in protected_by_barrier {
             self.add_historic_moment(owner, "MOMENT_MITIGATED_COASTAL_FLOOD");
@@ -1210,11 +1289,12 @@ impl Game {
             .map
             .tiles
             .iter()
-            .filter(|(_, tile)| {
+            .filter(|(position, tile)| {
                 tile.coastal_lowland > 0
                     && !tile.submerged
                     && !tile.flooded
                     && flooded_bands.contains(&tile.coastal_lowland)
+                    && self.city_at(**position).is_none()
             })
             .map(|(position, _)| *position)
             .collect();
@@ -1254,3 +1334,6 @@ mod reactors;
 
 #[cfg(test)]
 mod drowned_work_tests;
+
+#[cfg(test)]
+mod flood_fertility_tests;
