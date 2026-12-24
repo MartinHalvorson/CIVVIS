@@ -3241,7 +3241,7 @@ counts with its bonus toward every city's Strength, and an aircraft does not
 count. The anchor builds districts and pays the upkeep.
 
 The engine before this change measures **17,041 decisions /
-`0x90cf_3362_1ddf_9607`**. The corrected engine measures **@@N decisions /
-`@@F`**. The legacy planning configuration and the five anchor
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
