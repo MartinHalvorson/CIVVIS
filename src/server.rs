@@ -4072,7 +4072,7 @@ fn viewer_path(path: &str) -> bool {
 /// did not carry the key at all. A key present with an empty value reads as
 /// `Some("")`: the page announces itself as a viewer on its very first poll,
 /// before it has painted anything to report.
-fn query_value<'a>(target: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn query_value<'a>(target: &'a str, key: &str) -> Option<&'a str> {
     let (_, query) = target.split_once('?')?;
     query.split('&').find_map(|pair| {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -5908,6 +5908,12 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("GET", "/map-search-buildings") => {
             let session = lock_or_recover(&sh.session);
             let answer = crate::routes::map_search_buildings(&session);
+            drop(session);
+            respond_json(stream, &answer);
+        }
+        ("GET", "/reasoning") => {
+            let session = lock_or_recover(&sh.session);
+            let answer = crate::routes::reasoning(&session, &request_target);
             drop(session);
             respond_json(stream, &answer);
         }

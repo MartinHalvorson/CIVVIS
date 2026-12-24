@@ -111,8 +111,11 @@ window.Worker = class {
         seed: w.seed, turn: w.turn, frame_sequence: w.sequence, spectate: true,
         paused: w.paused, pace: w.pace, winner: null, finished: false,
         frame_budget_ms: 0, stepped, asked: message.path,
-        ai_reasoning: { cursor: w.cursor, thoughts: [] },
+        ...(/[?&]think=/.test(message.path) ? { ai_reasoning: { cursor: w.cursor, thoughts: [] } } : {}),
       };
+    } else if (message.path.startsWith("/reasoning")) {
+      const w = window.world;
+      answer = { seed: w.seed, view_player: null, ai_reasoning: { cursor: w.cursor, thoughts: [] } };
     } else if (message.path.startsWith("/state") && message.path.includes("seat=1")) {
       answer = { seed: 9, turn: 42, winner: null, spectate: false, difficulty: "king",
         players: [{ civ: "Rome" }] };
@@ -280,40 +283,56 @@ def check_read_ahead(dev) -> None:
 
     # At Lightning the opening read is followed at once by the request for the
     # frame after it — the page's own next request, before the page makes it.
+    # The reasoning panel is folded on nearly every visit, so the page will name
+    # no thought, whatever the opening read named.
     dev.evaluate("window.world.pace = 0, true")
     opening = read("/state?painted=&viewer=watch&think=0")
     assert opening["turn"] == 1, opening
-    assert settle(1) == ["/state?have=11:1:0:0&think=0"], steps()
+    assert settle(1) == ["/state?have=11:1:0:0"], steps()
 
     # The page asks, in the words the viewer uses, and is handed that frame.
     # The engine was not asked twice for it, and exactly one more is asked for.
-    asks = "/state?painted=1&world=11&finished=0&frame=0&viewer=watch&have=11:1:0:0&think=0"
-    second = read(asks)
-    assert second["turn"] == 2 and second["stepped"] is True, second
-    assert second["asked"] == "/state?have=11:1:0:0&think=0", second
+    second = read("/state?painted=1&world=11&finished=0&frame=0&viewer=watch&have=11:1:0:0")
+    assert second["turn"] == 2 and second["stepped"] is True and "ai_reasoning" not in second, second
+    assert second["asked"] == "/state?have=11:1:0:0", second
     assert report() == {"hits": 1, "misses": 0}, report()
-    assert settle(2)[1] == "/state?have=11:2:0:1&think=5", steps()
+    assert settle(2)[1] == "/state?have=11:2:0:1", steps()
 
-    # A read that names no frame — the globe's geometry — and the heartbeat
-    # that restates the pause the page already has leave it standing.
+    # A read that names no frame — the globe's geometry, the reasoning a panel
+    # asks for as it opens — and the heartbeat that restates the pause the page
+    # already has leave it standing.
     read("/state?planet=1&viewer=watch")
+    read("/reasoning?think=0")
     post("/spectator-status", "{paused:false}")
-    third = read("/state?painted=2&viewer=watch&have=11:2:0:1&think=5")
-    assert third["turn"] == 3 and third["asked"] == "/state?have=11:2:0:1&think=5", third
+    third = read("/state?painted=2&viewer=watch&have=11:2:0:1")
+    assert third["turn"] == 3 and third["asked"] == "/state?have=11:2:0:1", third
     assert report() == {"hits": 2, "misses": 0}, report()
     settle(3)
+
+    # The panel is open now, and the page names the last thought it holds. That
+    # is a miss once, for the frame was asked for without, and then the guess.
+    asks = "/state?painted=3&viewer=watch&have=11:3:0:2&think=10"
+    opened = read(asks)
+    assert opened["asked"] == asks and opened["ai_reasoning"]["cursor"] == 15, opened
+    assert opened["turn"] == 4 and opened["stepped"] is False, opened
+    assert report() == {"hits": 2, "misses": 1}, report()
+    assert settle(5)[-1] == "/state?have=11:4:0:3&think=15", steps()
+    fifth = read("/state?painted=4&viewer=watch&have=11:4:0:3&think=15")
+    assert fifth["turn"] == 5 and fifth["asked"] == "/state?have=11:4:0:3&think=15", fifth
+    assert report() == {"hits": 3, "misses": 1}, report()
+    settle(6)
 
     # A pause changes what a state says, so the frame asked for before it is
     # not shown after it. The page's request goes to the engine as written and
     # is answered with the world as it stands: held, and already one frame on.
     post("/pace", "{paused:true}")
-    asks = "/state?painted=3&viewer=watch&have=11:3:0:2&think=10"
+    asks = "/state?painted=5&viewer=watch&have=11:5:0:4&think=20"
     held = read(asks)
     assert held["asked"] == asks and held["paused"] is True, held
-    assert held["turn"] == 4 and held["stepped"] is False, held
-    assert report() == {"hits": 2, "misses": 1}, report()
+    assert held["turn"] == 6 and held["stepped"] is False, held
+    assert report() == {"hits": 3, "misses": 2}, report()
     # Nothing is read ahead while the world is held.
-    settle(4)
+    settle(7)
 
     # And the page's request for the turn after a held one is itself held, as
     # a socket server holds it: for a second, or until the engine is asked for
@@ -321,7 +340,7 @@ def check_read_ahead(dev) -> None:
     # answered every 150 ms and the page drew the same turn again each time.
     # (The stage's `performance.now` is a stand-in, so the wall clock times
     # it; `have=held` names no frame, so the counts above and below stand.)
-    waiting = "/state?painted=3&viewer=watch&have=held&think=10"
+    waiting = "/state?painted=5&viewer=watch&have=held&think=20"
     waited = dev.evaluate(
         "(async () => { const from = Date.now();"
         f" await fetch({waiting!r}).then(r => r.json()); return Date.now() - from; }})()"
@@ -343,13 +362,13 @@ def check_read_ahead(dev) -> None:
     )
     assert let_go["early"] == [] and let_go["paused"] is True, let_go
     assert let_go["asked"] == ["/spectator-status", waiting], let_go
-    settle(4)
+    settle(7)
 
     # Resumed, the page asks for the next frame and the read-ahead resumes.
     post("/pace", "{paused:false}")
-    resumed = read("/state?painted=4&viewer=watch&have=11:4:0:3&think=15")
-    assert resumed["turn"] == 5 and resumed["stepped"] is True, resumed
-    assert settle(6)[-1] == "/state?have=11:5:0:4&think=20", steps()
+    resumed = read("/state?painted=6&viewer=watch&have=11:6:0:5&think=25")
+    assert resumed["turn"] == 7 and resumed["stepped"] is True, resumed
+    assert settle(9)[-1] == "/state?have=11:7:0:6&think=30", steps()
 
     # A page that has not taken in the reasoning it was handed — the viewer
     # does that only when it repaints its side panel — names an older thought.
@@ -359,15 +378,15 @@ def check_read_ahead(dev) -> None:
     # that.
     w = dev.evaluate("window.world")
     stale = w["cursor"] - 10
-    asks = f"/state?painted=5&viewer=watch&have=11:5:0:4&think={stale}"
+    asks = f"/state?painted=7&viewer=watch&have=11:7:0:6&think={stale}"
     lagging = read(asks)
-    assert lagging["asked"] == asks and lagging["turn"] == 6, lagging
-    assert report() == {"hits": 2, "misses": 2}, report()
-    assert settle(8)[-1] == f"/state?have=11:6:0:5&think={stale}", steps()
-    repeated = read(f"/state?painted=6&viewer=watch&have=11:6:0:5&think={stale}")
-    assert repeated["turn"] == 7 and repeated["stepped"] is True, repeated
-    assert report() == {"hits": 3, "misses": 2}, report()
-    assert settle(9)[-1] == f"/state?have=11:7:0:6&think={stale}", steps()
+    assert lagging["asked"] == asks and lagging["turn"] == 8, lagging
+    assert report() == {"hits": 3, "misses": 3}, report()
+    assert settle(11)[-1] == f"/state?have=11:8:0:7&think={stale}", steps()
+    repeated = read(f"/state?painted=8&viewer=watch&have=11:8:0:7&think={stale}")
+    assert repeated["turn"] == 9 and repeated["stepped"] is True, repeated
+    assert report() == {"hits": 4, "misses": 3}, report()
+    assert settle(12)[-1] == f"/state?have=11:9:0:8&think={stale}", steps()
 
     # A page that asks for something else is answered by the engine, not by
     # the guess: each time the request goes through as written. Three such in
@@ -383,7 +402,7 @@ def check_read_ahead(dev) -> None:
         assert answer["asked"] == asks and answer["stepped"] is False, answer
         # The forwarded request, and — until the third miss — a fresh guess.
         settle(before + (2 if miss < 2 else 1))
-    assert report() == {"hits": 3, "misses": 5}, report()
+    assert report() == {"hits": 4, "misses": 6}, report()
     w = dev.evaluate("window.world")
     asks = f"/state?painted=0&viewer=watch&have=11:{w['turn']}:0:{w['sequence']}&think={w['cursor']}"
     before = len(steps())
@@ -768,12 +787,11 @@ EYES_AT = "0e1f2a3b4c5d-"
 def engine_frame(turn: int) -> dict:
     """The harness engine's answer for the frame that follows turn `turn` of
     the baked world, asked for as the read-ahead asks (`readAhead`, shim.js)."""
-    have, think = f"{STILL_SEED}:{turn}:0:{turn - 1}", str(5 * (turn - 1))
+    have = f"{STILL_SEED}:{turn}:0:{turn - 1}"
     return {
         "seed": STILL_SEED, "turn": turn + 1, "frame_sequence": turn, "spectate": True,
         "paused": False, "pace": 0, "winner": None, "finished": False,
-        "frame_budget_ms": 0, "stepped": True, "asked": f"/state?have={have}&think={think}",
-        "ai_reasoning": {"cursor": 5 * turn, "thoughts": []},
+        "frame_budget_ms": 0, "stepped": True, "asked": f"/state?have={have}",
     }
 
 
@@ -862,7 +880,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
         viewer writes it. Made once: a page asks for a frame and waits."""
         dev.evaluate(
             f"window.frameAsked = fetch('/state?painted={turn}&world={STILL_SEED}&finished=0&frame={turn - 1}"
-            f"&viewer=watch&have={STILL_SEED}:{turn}:0:{turn - 1}&think={5 * (turn - 1)}').then(r => r.json()), true")
+            f"&viewer=watch&have={STILL_SEED}:{turn}:0:{turn - 1}').then(r => r.json()), true")
 
     def frame_within(wait_ms: int = 3000):
         """The answer to the request last made, or `None` if nothing has

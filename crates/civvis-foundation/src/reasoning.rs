@@ -28,6 +28,10 @@
 //!   memory flat, and a separate per-turn budget stops one pathological turn
 //!   from evicting every other civilization's reasoning out of the window the
 //!   observer is reading.
+//! - **A civilization says a thing once a turn.** An agent asks the same
+//!   question for every unit it moves, and used to write the same answer down
+//!   each time: from turn 120 of a site game 4 notes in 5 were repeats, and
+//!   the ring reached back 9 turns (2026-12-24).
 //!
 //! Measured 2026-07-27, interleaved best-of-three on a box at load 30 (single
 //! measurements on this machine swing by half, so anything not interleaved is
@@ -45,9 +49,11 @@
 //! median of 27 thoughts a turn and a worst turn of 70, about 270 bytes each.
 //! That is the few kilobytes per turn the `/state` delta was designed around.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::hash::{BuildHasher, BuildHasherDefault};
 use std::sync::{Arc, Mutex};
 
+use crate::fast_map::FastHasher;
 use crate::Pos;
 
 /// How deep in the decision hierarchy a thought sits. The observer filters on
@@ -207,6 +213,9 @@ struct Log {
     spent_this_turn: usize,
     /// Whether this turn has already been counted against `truncated_turns`.
     truncated: bool,
+    /// The hash of every thought of this turn. Only ever asked whether it
+    /// holds one: its order is nobody's to read.
+    said: HashSet<u64, BuildHasherDefault<FastHasher>>,
     ceiling: Level,
     thoughts: VecDeque<Thought>,
 }
@@ -237,6 +246,7 @@ impl Default for Log {
             truncated_turns: 0,
             spent_this_turn: 0,
             truncated: false,
+            said: HashSet::default(),
             ceiling: Level::Detail,
             thoughts: VecDeque::new(),
         }
@@ -316,11 +326,13 @@ impl Journal {
                 log.player = player;
                 log.spent_this_turn = 0;
                 log.truncated = false;
+                log.said.clear();
             }
         }
     }
 
-    /// Record a thought. Prefer the [`think!`](crate::think) macro, which keeps the
+    /// Record a thought, once a turn however often the civilization comes back
+    /// to it. Prefer the [`think!`](crate::think) macro, which keeps the
     /// formatting out of a game that is not being watched.
     pub fn note(
         &self,
@@ -333,6 +345,11 @@ impl Journal {
         let Some(log) = &self.0 else { return };
         let Ok(mut log) = log.lock() else { return };
         if level > log.ceiling || !log.within_budget() {
+            return;
+        }
+        let words = (&headline, &detail, topic.as_str(), level.as_str(), focus);
+        let hash = log.said.hasher().hash_one(words);
+        if !log.said.insert(hash) {
             return;
         }
         log.spent_this_turn += 1;
@@ -543,8 +560,8 @@ mod tests {
         let journal = Journal::recording();
         for turn in 0..(RING_CAPACITY / TURN_BUDGET + 2) {
             journal.begin_turn(turn as u32, 0);
-            for _ in 0..TURN_BUDGET {
-                think!(journal, Cities, Detail, "a thought");
+            for thought in 0..TURN_BUDGET {
+                think!(journal, Cities, Detail, "thought {thought}");
             }
         }
         assert_eq!(journal.len(), RING_CAPACITY);
@@ -555,8 +572,8 @@ mod tests {
     fn one_turn_cannot_spend_the_whole_ring() {
         let journal = Journal::recording();
         journal.begin_turn(1, 0);
-        for _ in 0..(TURN_BUDGET * 3) {
-            think!(journal, Military, Detail, "a very busy turn");
+        for order in 0..(TURN_BUDGET * 3) {
+            think!(journal, Military, Detail, "order {order} of a very busy turn");
         }
         assert_eq!(journal.len(), TURN_BUDGET);
         assert_eq!(journal.since(0).truncated_turns, 1);
@@ -564,6 +581,28 @@ mod tests {
         journal.begin_turn(1, 1);
         think!(journal, Strategy, Strategy, "the next seat still thinks");
         assert_eq!(journal.len(), TURN_BUDGET + 1);
+    }
+
+    #[test]
+    fn a_civilization_says_a_thing_once_a_turn() {
+        let journal = Journal::recording();
+        journal.begin_turn(1, 0);
+        for _ in 0..(TURN_BUDGET * 3) {
+            think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it already follows us");
+        }
+        assert_eq!(journal.len(), 1);
+        assert_eq!(journal.since(0).truncated_turns, 0, "repeats spend no budget");
+        // Another reason, another place and another depth are other thoughts.
+        think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it is ours");
+        think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it is ours"; (1, 2));
+        think!(journal, Faith, Decision, "Ostia needs no foreign spread"; "it is ours");
+        assert_eq!(journal.len(), 4);
+        // The next civilization says it for itself, and the first one again a turn later.
+        for (turn, player) in [(1, 1), (2, 0)] {
+            journal.begin_turn(turn, player);
+            think!(journal, Faith, Detail, "Ostia needs no foreign spread"; "it already follows us");
+        }
+        assert_eq!(journal.len(), 6);
     }
 
     #[test]
