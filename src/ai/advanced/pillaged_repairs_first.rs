@@ -140,13 +140,7 @@ impl AdvancedAi {
         if !self.pillaged_districts_repair_first {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         for cid in g.player_city_ids(pid) {
             let Some(repair) = self.pillaged_repair_item(g, pid, cid) else {
                 continue;

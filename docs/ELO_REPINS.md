@@ -3098,3 +3098,118 @@ The engine before this change measures **16,328 decisions /
 `0x03f0_3ee0_669d_e95d`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v86 (2026-12-24) — borders and fire take what stood on the tile
+
+A rules correction (`src/game/swallowed_sites.rs`). A Tribal Village or a
+Barbarian Outpost goes when a city's borders reach it, and pays the owner. A
+Lumber Mill, a village or an Outpost goes with the woods it stood on when they
+burn or are buried. The anchor's cities grow over the same map and lose mills to
+the same fires.
+
+The engine before this change measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The corrected engine measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v87 (2026-12-24) — experience rounds up twice and stops at the promotion
+
+An award of experience rounds up before and after its bonuses, a kill doubles it
+for the attacker only, and nothing is kept past the next promotion
+(`src/game/experience.rs`). A Scout also learns from a village and from a natural
+wonder, Scripture strengthens spread by pressure, and Alfred Nobel pays Great
+Person points. Every seat plays by them, the anchor's included.
+
+The engine before this change measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The corrected engine measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v88 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v89 (2026-12-24) — Barbarian camps are as sparse as in live games
+
+A rules correction (`src/game/barbarians.rs`): a try for a new camp draws two
+plots and gives up when neither can hold one, one Scout's report raises one
+party, and a camp that lost its Scout raises another. The counts behind it are
+in `docs/FIDELITY.md`. The anchor's seats meet fewer Barbarians.
+
+The engine before this change measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v90 (2026-12-24) — closed borders and embarked units move as live ones do
+
+A rules correction (`src/game/movement.rs`). Closing borders move a unit to the
+nearest plot it may stand on, not home first, and Mathematics speeds up ships
+only, not embarked land units. The anchor's units cross the same borders and
+seas.
+
+The engine before this change measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The corrected engine measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v91 (2026-12-24) — a Barbarian raid ends
+
+A rules correction (`src/game/barbarians/raids.rs`, `camp_recruits.rs`). A
+raiding party gathers once, marches, pillages for ten turns and goes home, and a
+camp raids again only when it is bold enough. Between raids a camp raises a spare
+soldier on its tribe's clock. A try for a new camp draws six plots rather than
+two, and a lost Scout is replaced one turn in five rather than eight. The counts
+behind it are in `docs/FIDELITY.md`. The anchor's seats meet shorter raids.
+
+The engine before this change measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The corrected engine measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v92 (2026-12-24) — units move as in Civ VI
+
+Rules corrections found by comparing each unit's Movement with live games
+(`src/game/movement.rs`, `src/game/turn.rs`). The Logistics card counts the land
+of a city-state the seat leads. Heavy Chariots, Tanks and their like start fast
+from any city and not from Marsh. Vietnam's land units, the Longship, the
+Berserker and Phoenicia's Settlers have their bonuses, and a Supply Convoy no
+longer speeds up ships. A Barbarian camp does not raise a Scout on top of
+another player's unit, and a policy card goes with the slot that a drowned
+Wonder, a given-up city or a World Ideology lent. The anchor holds the card and builds the units.
+
+The engine before this change measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The corrected engine measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v93 (2026-12-24) — a Governor governs once established
+
+Rules corrections found by comparing each city's yields with live games on the
+same turn. Theocracy's Faith and Communism's Production for each Citizen, the
+Audience Chamber and the Casa de Contratación wait for an established Governor,
+and Civil Prestige for one with two titles. James Watt's 2 Production stay in
+the Factory's own city, Johannesburg leaves out the resource under the City
+Center, and Hildegard of Bingen's Holy Site pays Science for its Faith
+adjacency. The anchor appoints Governors and takes the governments.
+
+The engine before this change measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The corrected engine measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

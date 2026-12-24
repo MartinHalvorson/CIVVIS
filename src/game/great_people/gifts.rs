@@ -182,6 +182,9 @@ impl Game {
                     .count() as i64;
                 return reached + if sends { 1_000 } else { 0 };
             }
+            if keeps.holy_site_science != 0 {
+                return self.holy_site_faith_adjacency(city).round() as i64;
+            }
             if keeps.loyalty != 0 {
                 return -(city.loyalty.round() as i64);
             }
@@ -207,6 +210,18 @@ impl Game {
                 })
             })
             .max_by_key(|&city| (need(city), self.cities[&city].pop, Reverse(city)))
+    }
+
+    /// The luxuries Great Merchants left in this player's cities, city by city.
+    pub(in crate::game) fn merchant_luxuries(&self, pid: usize) -> Vec<(Name, i32)> {
+        self.cities.with_ids_for_owner(pid, |cities| {
+            cities
+                .iter()
+                .map(|city| &self.cities[city].keepsakes)
+                .filter(|kept| !kept.is_empty())
+                .flat_map(CityKeepsakes::luxuries)
+                .collect()
+        })
     }
 
     /// Give a live seat's cities what the people used in them left there. Set,

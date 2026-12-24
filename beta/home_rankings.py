@@ -69,6 +69,7 @@ it has. So does a clone that has never fetched the `ledger` branch.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -77,6 +78,7 @@ import re
 import subprocess
 import sys
 
+import page_slot
 import performance_page
 
 #: How many civs the table shows: the ones that have won, best win rate first.
@@ -127,9 +129,7 @@ MARGIN_Z = 1.96
 
 CIV6_RUNGS = ["settler", "chieftain", "warlord", "prince", "king", "emperor", "immortal", "deity"]
 
-SLOT = re.compile(
-    r'(<script type="application/json" id="rankings-data">)(.*?)(</script>)', re.S
-)
+SLOT = page_slot.named("rankings-data")
 
 
 def roster(source: pathlib.Path) -> dict[str, dict[str, str]]:
@@ -776,9 +776,7 @@ def for_page(page: str, data: dict) -> dict:
 
 
 #: The home page's own slot: the videos of its six that follow a record.
-VIDEOS_SLOT = re.compile(
-    r'(<script type="application/json" id="home-videos">)(.*?)(</script>)', re.S
-)
+VIDEOS_SLOT = page_slot.named("home-videos")
 
 
 def videos(source: pathlib.Path) -> dict | None:
@@ -809,9 +807,7 @@ def videos(source: pathlib.Path) -> dict | None:
 
 
 #: The home page's slot for the Firaxis Civ 6 AI benchmark, over its videos.
-BENCHMARK_SLOT = re.compile(
-    r'(<script type="application/json" id="home-benchmark">)(.*?)(</script>)', re.S
-)
+BENCHMARK_SLOT = page_slot.named("home-benchmark")
 
 
 def _fill_cache_key(source: pathlib.Path, name: str) -> pathlib.Path | None:
@@ -868,9 +864,7 @@ def benchmark(source: pathlib.Path) -> dict | None:
 
 #: Tournaments' slot for our win rate against each AI mod, under the
 #: Firaxis benchmark.
-MOD_BENCHMARK_SLOT = re.compile(
-    r'(<script type="application/json" id="mod-benchmark">)(.*?)(</script>)', re.S
-)
+MOD_BENCHMARK_SLOT = page_slot.named("mod-benchmark")
 
 
 def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict | None:
@@ -918,12 +912,8 @@ def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict 
     }
 
 
-def fill(page: str, data: dict | None, slot: re.Pattern[str] = SLOT) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = slot.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
@@ -948,19 +938,19 @@ def main(argv: list[str]) -> int:
     # The home page's fastest game, on the page that has its slot.
     if VIDEOS_SLOT.search(text):
         records = videos(source)
-        text = fill(text, records, VIDEOS_SLOT)
+        text = page_slot.fill(VIDEOS_SLOT, text, records)
         shown.append("the fastest game's video" if records else "no video")
     # The home page's Firaxis Civ 6 AI benchmark, on the page that has its
     # slot.
     if BENCHMARK_SLOT.search(text):
         rates = benchmark(source)
-        text = fill(text, rates, BENCHMARK_SLOT)
+        text = page_slot.fill(BENCHMARK_SLOT, text, rates)
         shown.append("the Firaxis AI benchmark" if rates else "no Firaxis AI benchmark")
     # Under it on Tournaments, our win rate against each AI mod, on the page
     # that has its slot.
     if MOD_BENCHMARK_SLOT.search(text):
         mods = mod_benchmark(source)
-        text = fill(text, mods, MOD_BENCHMARK_SLOT)
+        text = page_slot.fill(MOD_BENCHMARK_SLOT, text, mods)
         shown.append("the AI mods' win rates" if mods else "no AI mod win rates")
     if not shown:
         # A page with none of the slots: nothing to fill.

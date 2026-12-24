@@ -254,7 +254,11 @@ impl AdvancedAi {
                 direct += (effect("apostles")
                     + effect("gurus")
                     + effect("religious_spread_charges")
-                    + effect("apostles_gain_martyr"))
+                    + if g.wonder_grants_promotion(spec, "martyr") {
+                        1.0
+                    } else {
+                        0.0
+                    })
                     * STRATEGIC_WONDER_FREE_UNIT;
                 direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
                 direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
@@ -1182,13 +1186,7 @@ impl AdvancedAi {
         if let Some(claim) = self.claim_native_duel_capital_wall(g, pid) {
             return Some(claim);
         }
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
@@ -1427,13 +1425,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         broad_wartime_only: bool,
     ) {
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.amenity_project_preemption_on() || plan.strategy == GrandStrategy::Recovery {
             return;
         }

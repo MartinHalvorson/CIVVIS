@@ -323,7 +323,7 @@ fn global_block(g: &Game, pid: usize, vis: &BTreeSet<Pos>) -> (Vec<f32>, Vec<Str
     let rivals: Vec<usize> = g
         .players
         .iter()
-        .filter(|o| o.id != pid && !o.is_minor && !o.is_barbarian)
+        .filter(|o| o.id != pid && o.is_major())
         .map(|o| o.id)
         .collect();
     let mut rival_slots = vec![usize::MAX; g.players.len()];

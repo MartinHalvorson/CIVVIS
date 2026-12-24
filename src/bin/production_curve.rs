@@ -347,7 +347,7 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
         .players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(Scripted {
                     ai: BasicAi::new(),
                     until,

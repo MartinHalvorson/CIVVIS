@@ -69,13 +69,10 @@ impl AdvancedAi {
         {
             return None;
         }
-        let mut rivals = g.players.iter().filter(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-        });
+        let mut rivals = g
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major());
         let rival = match (rivals.next(), rivals.next()) {
             (Some(rival), None) => rival.id,
             _ => return None,

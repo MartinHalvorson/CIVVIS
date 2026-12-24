@@ -47,9 +47,7 @@ impl AdvancedAi {
             || !g.players.iter().any(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && g.is_at_war(pid, rival.id)
                     && g.military_power(rival.id) >= our_power * MIN_RIVAL_POWER_RATIO
             })

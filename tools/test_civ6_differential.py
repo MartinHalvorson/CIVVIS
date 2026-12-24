@@ -258,6 +258,7 @@ class CliTest(unittest.TestCase):
         corpora = check_differential_golden.discover_corpora()
         labels = [label for label, _, _, _ in corpora]
         self.assertIn("default", labels)
+        self.assertIn("live_mirror", labels)
         self.assertIn("multi_turn", labels)
         self.assertEqual(check_differential_golden.main(), 0)
 

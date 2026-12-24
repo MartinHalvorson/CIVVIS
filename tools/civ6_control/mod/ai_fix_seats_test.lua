@@ -275,7 +275,7 @@ end
 -- survived until the next turn row, once, on each side of a private trial.
 do
 	local code = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-function CivvisSelfPlay%.turnRow%(%)%s*.-\nend\n)"))
-	local calls, sampled, tick, deck, envoys, suzerain = {}, {}, 20, {0, -1, 7}, 0, 1
+	local calls, sampled, tick, deck, gov, anarchy, envoys, suzerain = {}, {}, 20, {0, -1, 7}, 0, false, 0, 1
 	local function minor(id)
 		return { GetID = function() return id end, GetInfluence = function()
 			assert(id ~= 12, "a city-state the player has not met")
@@ -295,6 +295,8 @@ do
 				return {
 					GetNumPolicySlots = function() return #deck end,
 					GetSlotPolicy = function(_, i) return deck[i+1] end,
+					GetCurrentGovernment = function() return gov end,
+					IsInAnarchy = function() return anarchy end,
 				}
 			end,
 			GetInfluence = function() return { GetTokensToGive = function() return envoys end } end,
@@ -307,7 +309,16 @@ do
 		cfg = { FiraxisSelfPlay = true, AiFixTrial = true, AiFixSeats = "1" },
 		Players = { [0] = player(0), player(1), player(2), player(3), player(4) },
 		PlayerManager = { GetAliveMinors = function() return {minor(10), minor(11), minor(12)} end },
-		GameInfo = { Policies = { [0] = { PolicyType = "POLICY_RAJ" }, [7] = { PolicyType = "POLICY_LIMES" } } },
+		GameInfo = {
+			Policies = { [0] = { PolicyType = "POLICY_RAJ" }, [7] = { PolicyType = "POLICY_LIMES" } },
+			Governments = {
+				[0] = { GovernmentType = "GOVERNMENT_CHIEFDOM" },
+				[3] = { GovernmentType = "GOVERNMENT_CLASSICAL_REPUBLIC" },
+				[6] = { GovernmentType = "GOVERNMENT_MERCHANT_REPUBLIC" },
+				[8] = { GovernmentType = "GOVERNMENT_COMMUNISM" },
+				[12] = { GovernmentType = "GOVERNMENT_SYNTHETIC_TECHNOCRACY" },
+			},
+		},
 		Game = { GetCurrentGameTurn = function() return tick end, GetLocalPlayer = function() return 0 end },
 		turnsPlayed = 0,
 		CivvisSelfPlay = { seat = 0, lastTurn = 0, majors = function()
@@ -329,29 +340,57 @@ do
 	end
 	local first = sample()
 	assert(first.fix_cards == "POLICY_RAJ,-,POLICY_LIMES", "the active slots, including a vacancy and policy ID zero")
+	assert(first.fix_gov == "GOVERNMENT_CHIEFDOM" and first.fix_anarchy == false, "government ID zero and non-anarchy")
 	assert(first.fix_envoys == 0 and first.fix_suzerains == 1, "the rival has spent its Envoys")
-	assert(out[4].fix_suzerains == 1 and out[4].fix_cards == first.fix_cards, "comparison seats too")
+	assert(out[4].fix_suzerains == 1 and out[4].fix_cards == first.fix_cards
+		and out[4].fix_gov == "GOVERNMENT_CHIEFDOM" and out[4].fix_anarchy == false, "comparison seats too")
 	assert(not calls[0] and not sampled[2] and not sampled[4] and sampled[1] == 1 and sampled[3] == 1)
 	for _, i in ipairs({1, 3, 5}) do
-		assert(out[i].fix_cards == nil and out[i].fix_envoys == nil and out[i].fix_suzerains == nil)
+		assert(out[i].fix_cards == nil and out[i].fix_gov == nil and out[i].fix_anarchy == nil
+			and out[i].fix_envoys == nil and out[i].fix_suzerains == nil)
 	end
-	deck, envoys, suzerain = {7}, 2, -1
-	local nextTurn = sample()
-	assert(nextTurn.fix_cards == "POLICY_LIMES" and nextTurn.fix_envoys == 2 and nextTurn.fix_suzerains == 0)
-	deck, envoys, suzerain = {0, 99}, nil, nil
+	-- Track Tier 0 -> 1 -> 2 -> 3 -> 4 upgrades cleanly without Anarchy.
+	for _, tier in ipairs({{3, "GOVERNMENT_CLASSICAL_REPUBLIC"}, {6, "GOVERNMENT_MERCHANT_REPUBLIC"},
+		{8, "GOVERNMENT_COMMUNISM"}, {12, "GOVERNMENT_SYNTHETIC_TECHNOCRACY"}}) do
+		gov, anarchy = tier[1], false
+		local upgraded = sample()
+		assert(upgraded.fix_gov == tier[2] and upgraded.fix_anarchy == false, "active government " .. tier[2])
+	end
+	-- Anarchy reports "-" for active government (-1) and true for fix_anarchy.
+	deck, gov, anarchy, envoys, suzerain = {7}, -1, true, 2, -1
+	local inAnarchy = sample()
+	assert(inAnarchy.fix_cards == "POLICY_LIMES" and inAnarchy.fix_gov == "-" and inAnarchy.fix_anarchy == true
+		and inAnarchy.fix_envoys == 2 and inAnarchy.fix_suzerains == 0)
+	-- No active government without Anarchy still reports "-" and false.
+	gov, anarchy = -1, false
+	local noGov = sample()
+	assert(noGov.fix_gov == "-" and noGov.fix_anarchy == false)
+	-- Unknown government index and non-boolean/nil anarchy are omitted without breaking other fields.
+	deck, gov, anarchy, envoys, suzerain = {0, 99}, 99, nil, nil, nil
 	local unknown = sample()
-	assert(unknown.fix_cards == nil and unknown.fix_envoys == nil and unknown.fix_suzerains == nil,
-		"omit incomplete decks and unavailable counts")
-	deck, envoys = {7, -1}, -1
+	assert(unknown.fix_cards == nil and unknown.fix_gov == nil and unknown.fix_anarchy == nil
+		and unknown.fix_envoys == nil and unknown.fix_suzerains == nil,
+		"omit incomplete decks, unknown governments and unavailable counts")
+	deck, gov, anarchy, envoys = {7, -1}, 8, "bad", -1
 	local partial = sample()
-	assert(partial.fix_cards == "POLICY_LIMES,-" and partial.fix_envoys == nil and partial.fix_suzerains == nil,
+	assert(partial.fix_cards == "POLICY_LIMES,-" and partial.fix_gov == "GOVERNMENT_COMMUNISM"
+		and partial.fix_anarchy == nil and partial.fix_envoys == nil and partial.fix_suzerains == nil,
 		"each reading stands on its own")
-	deck, envoys, suzerain = {0}, 0, 1
+	deck, gov, anarchy = {0, 99}, 3, false
+	local govOnly = sample()
+	assert(govOnly.fix_cards == nil and govOnly.fix_gov == "GOVERNMENT_CLASSICAL_REPUBLIC"
+		and govOnly.fix_anarchy == false, "failed deck read does not discard government read")
+	-- Outside a private self-play trial, none of the trial telemetry runs.
+	deck, gov, anarchy, envoys, suzerain = {0}, 0, false, 0, 1
 	calls, sampled = {}, {}
 	context.cfg.AiFixTrial = nil
-	assert(sample().fix_cards == nil and not next(calls), "downloaded build comparison")
+	local off = sample()
+	assert(off.fix_cards == nil and off.fix_gov == nil and off.fix_anarchy == nil and not next(calls),
+		"downloaded build comparison")
 	context.cfg.AiFixTrial, context.cfg.FiraxisSelfPlay = true, false
-	assert(sample().fix_cards == nil and not next(calls), "ordinary game")
+	local normal = sample()
+	assert(normal.fix_cards == nil and normal.fix_gov == nil and normal.fix_anarchy == nil and not next(calls),
+		"ordinary game")
 end
 
 print("AI fix seat checks passed")

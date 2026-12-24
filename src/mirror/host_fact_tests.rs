@@ -16,6 +16,7 @@ fn host_grass(x: i32, y: i32) -> Plot {
         fw: None,
         im: None,
         rv: 0,
+        cf: 0,
         ri: false,
         ct: None,
         cl: -1,
@@ -1066,6 +1067,54 @@ fn used_governments_reach_the_planners_history() {
     let bare: StateSnapshot =
         serde_json::from_str(r#"{"turn": 3}"#).expect("an absent field parses");
     assert!(bare.used_governments.is_empty());
+}
+
+/// civvis-20261223T054123Z, turn 138: the Potala Palace had just given a
+/// seventh place. The rebuilt board, still without a city, counted six and
+/// threw out Scripture, Wars of Religion and Raj.
+#[test]
+fn a_rebuilt_board_keeps_the_card_in_the_place_a_wonder_gives() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 138,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(5, 4), host_grass(6, 4)],
+    }]);
+    let deck = [
+        "CONSCRIPTION",
+        "WARS_OF_RELIGION",
+        "CIVIL_PRESTIGE",
+        "LIBERALISM",
+        "MERCHANT_CONFEDERATION",
+        "SCRIPTURE",
+        "RAJ",
+    ];
+    let state = StateSnapshot {
+        turn: 138,
+        government: Some("GOVERNMENT_THEOCRACY".to_string()),
+        policies: deck.iter().map(|card| format!("POLICY_{card}")).collect(),
+        cities: vec![StateCity {
+            id: 10,
+            name: "Yaroslavl".to_string(),
+            x: 5,
+            y: 4,
+            pop: 6,
+            loyalty: 100.0,
+            wonders: vec![StateWonder {
+                kind: "BUILDING_POTALA_PALACE".to_string(),
+                x: 6,
+                y: 4,
+            }],
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let game = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0).game;
+    assert_eq!(game.players[0].policies.len(), deck.len());
+    let slots = game.gov_slots(0);
+    let places = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+    assert_eq!(places, 7);
 }
 
 /// A host offer's class does not tell us the infrastructure it needs.

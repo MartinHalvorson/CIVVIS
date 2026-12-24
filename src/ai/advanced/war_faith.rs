@@ -45,13 +45,7 @@ impl AdvancedAi {
                 plan.strategy,
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
-            && g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            && g.at_war_with_a_major(pid)
     }
 
     /// The Faith a war purchase leaves in the bank: the inquisition's reserve

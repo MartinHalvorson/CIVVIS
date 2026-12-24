@@ -133,7 +133,7 @@ impl AdvancedAi {
         let rival = g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian && player.id != pid)
+            .filter(|player| player.is_major() && player.id != pid)
             .map(|player| g.envoys_at(player.id, minor))
             .max()
             .unwrap_or(0);

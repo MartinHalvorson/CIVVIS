@@ -23,8 +23,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 
-# The tooling suite in collaboration-policy.yml covers every ``tools/test_*.py``
-# file, and cargo-test still runs its repository-integrity ratchets for this
+# The tooling suite in repository-ratchets covers every ``tools/test_*.py``
+# file, and that job still runs the repository-integrity ratchets for this
 # lane.  These are therefore safe *candidates* for omitting only Rust's clean
 # compilation and nextest run.  Everything outside this small set is fail-closed
 # into the Rust suite.

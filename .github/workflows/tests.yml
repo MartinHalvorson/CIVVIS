@@ -207,6 +207,16 @@ jobs:
       # run below builds with the same settings and finds the build fresh.
       RUSTFLAGS: --cap-lints allow
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -216,6 +226,8 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       # Which changes need the Rust suite is decided in
       # `.github/actions/rust-gate-scope`, shared with the other Rust jobs.
       #
@@ -309,11 +321,10 @@ jobs:
       # test is in one share and only one, and
       # `tools/test_harness_share.py` checks that on the tree.
       #
-      # Two and not three: `paired-cost` is required too and takes a median
-      # 509 s, so a third share would shorten this job and not the gate. And
-      # runners: in the busiest three hours of 2026-12-14 the account ran 39
-      # jobs at once at the peak, of the 40 it may; a second job to every
-      # run puts 3% of those hours at 38 or more, a third 7%.
+      # Two, though these jobs decide what a pull request waits for: four
+      # took 85 s off the gate and held runners half as long again, and
+      # runners are short most of the day (tried and taken back on
+      # 2026-12-24; `tools/harness_share.py` has the figures).
       - name: Run the library's unit tests
         if: steps.scope.outputs.rust_gate == 'true'
         run: python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast
@@ -408,6 +419,16 @@ jobs:
       CARGO_PROFILE_CI_LTO: "off"
       RUSTFLAGS: --cap-lints allow
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -417,6 +438,8 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Decide whether this change needs Rust validation
         id: scope
         uses: ./.github/actions/rust-gate-scope
@@ -456,6 +479,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence nobody opens: `tools/checkout_reports.py` says which.
@@ -465,16 +498,44 @@ jobs:
             !/docs/gene_screens/*-standard-continuous-*.json
             !/docs/eval/**/*.xz
             !/docs/eval/**/*.gz
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
+      # `tools/test_no_personal_information.py` holds a pull request to the
+      # rules for the files it changes, not for the whole tree: a violation
+      # that reached `main` through another pull request would otherwise fail
+      # every pull request in the repository at once. The checkout is the
+      # merge commit, whose first parent is `main` as it was merged with; one
+      # more shallow fetch makes the two comparable. If the fetch fails the
+      # list is not written, and the check answers for the whole tree.
+      - name: List what this pull request changes
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)"
+          if [ -n "$base" ] && git fetch --no-tags --depth=1 origin "$base"; then
+            git diff --name-only -z --diff-filter=d "$base" HEAD > "$RUNNER_TEMP/changed-files"
+            echo "CIVVIS_CHANGED_FILES=$RUNNER_TEMP/changed-files" >> "$GITHUB_ENV"
+            echo "this pull request changes $(tr -cd '\0' < "$RUNNER_TEMP/changed-files" | wc -c | tr -d ' ') files"
+          else
+            echo "::warning::could not fetch the base commit; the personal-information check answers for the whole tree"
+          fi
+      # The reports the tests read, and the ones this pull request changes. With
+      # no list of those (a push, or the fetch above failed) the
+      # personal-information check answers for the whole tree, so it is given
+      # the whole tree.
       - name: Bring the evidence the checks read
-        run: python3 tools/checkout_reports.py
+        run: python3 tools/checkout_reports.py $([ -n "$CIVVIS_CHANGED_FILES" ] || echo --all)
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
         # from the ledger's clean, independently verifiable source commits.
-        # Without their blobs, as in collaboration-policy.yml: each commit's
-        # tree holds some 550 MB of evidence archives that HEAD no longer
-        # shares with it, and the check reads a few source files, which Git
-        # fetches on demand.
+        #
+        # ⚠ Without their blobs. `genes.py` reads one to three source files at
+        # each commit, and Git fetches those on demand. A plain `--depth=1`
+        # fetch brings the commit's whole tree, evidence archives included.
+        # While the archives at those commits were the ones at HEAD that cost
+        # nothing; since 2026-12-11 (#6961 rewrote all 572) they are not, and
+        # each of the four fetches brought its commit's archives again: about
+        # 2.2 GB a run that nothing read.
         run: |
           python3 - <<'PY'
           import json
@@ -583,6 +644,44 @@ jobs:
       # one by hand, or re-enters a source without regenerating, fails here.
       - name: The gene ledger, the verdict block and the ranking are current
         run: python3 tools/genes.py check
+      # ★ LAST, AND ALSO WHEN A CHECK ABOVE FAILED: one run says everything that
+      # is wrong. It was a step of `collaboration-policy`, which starts again at
+      # every edit of a description, until 2026-12-24 (that file has the count).
+      #
+      # ⚠ DISCOVERED, NOT LISTED — THE LIST WAS THE BUG.
+      #
+      # This step named six suites by hand, so the other twenty-five in
+      # `tools/` were run by nobody. Four had been red for days when anyone
+      # finally ran them: `test_civ6_production.py` pinned two building names
+      # Civilization VI has never had, `test_civ6_launcher.py` reached for an
+      # install that only exists on a play host, `test_civ6_play.py` could not
+      # even be collected, and `test_update_readme_rankings.py` raised on a
+      # README a human had shortened. Every one of them is a check that exists
+      # precisely to catch a regression, quietly not catching regressions.
+      #
+      # `test_civvis_desktop_apps.py` is the precedent for the shape of the
+      # answer: it was added here in #1349 after three days red, and its
+      # macOS-only cases carry `skipUnless` so they skip on this runner rather
+      # than fail. A suite that cannot run on ubuntu belongs behind that same
+      # guard — it does not belong outside the gate.
+      #
+      # 647 tests, ~17s. Adding a suite now costs nothing and forgetting to
+      # register one is no longer possible.
+      #
+      # That was then. By 2026-12-13 it was 6,466 tests and 3.8 of this job's
+      # 4.5 minutes, one file after another on a runner with four cores.
+      # `tools/run_tool_tests.py` collects the same files the same way and
+      # runs them side by side, each still through `unittest discover`: about
+      # 50 seconds, measured five times on one commit beside the serial
+      # command, with the same 6,486 tests and 383 skips every time. A file
+      # that fails is run again by itself and that verdict is the one that
+      # counts, so two files that collide over a path or a port show up as a
+      # warning here and not as a red check on somebody else's pull request.
+      - name: Test the repository tooling
+        if: success() || failure()
+        run: python3 tools/run_tool_tests.py
+      - name: Check generated evaluation status
+        run: python3 tools/eval_manifest.py --check
 
   # The three jobs below are the rest of the Rust gate: see the note above
   # `scope`. Each compiles with the environment `cargo-test` compiles with.
@@ -607,6 +706,16 @@ jobs:
       # jobs above, and `paired-cost` plays games with a build at 3.
       CARGO_PROFILE_CI_OPT_LEVEL: "0"
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -616,6 +725,8 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Decide whether this change needs Rust validation
         id: scope
         uses: ./.github/actions/rust-gate-scope
@@ -683,6 +794,16 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -692,6 +813,8 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Decide whether this change needs Rust validation
         id: scope
         uses: ./.github/actions/rust-gate-scope
@@ -763,6 +886,16 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -772,6 +905,8 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       # The browser's build of the library is Rust like the rest of it: a
       # change that needs no Rust suite cannot break it, and compiling it was
       # 37-52 s of this job, which is the last to finish on such a change and
@@ -827,6 +962,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -836,6 +981,8 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       # ⚠⚠ 5.1 SPECIFICALLY, NOT "SOME LUA". Civilization VI's script runtime is
       # Lua 5.1, and the gap is not academic: `goto`/labels arrived in 5.2, so a
       # `goto continue` passes `luac5.4 -p` cleanly and then silently refuses to

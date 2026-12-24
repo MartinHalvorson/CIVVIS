@@ -35,6 +35,14 @@ quitting, and writing the result.
 were eliminated from, one the harness conceded early and one somebody stopped
 all end sooner than a game does, and would read as speed.
 
+**Games against an AI mod** are apart (`mods`), with days and a reading of
+their own: the mod decides how long Civilization VI takes over the other seats.
+Like for like on the 705 games of 2026-12-06 to 12-24 a turn against RHAI v5.222
+ran 35 to 58% longer than against Civilization VI's own AI, against RHAI v3.2.8
+4 to 13%, Real Strategy 1 to 9%, and AI+ no longer. From 2026-12-13 nearly every
+game is one, so a record without them had stopped. Those that count are against
+one mod the ELO Rankings rate (`elo_page.MODS`).
+
 **A busy computer.** A game that shared its computer with too much other work
 (`BUSY`) times that work and not CIVVIS. It is on the chart, apart (`busy`),
 and in none of the figures.
@@ -188,11 +196,34 @@ def busy_games(source: pathlib.Path) -> frozenset[str]:
         return frozenset()
 
 
+def game_key(row: dict) -> str | None:
+    """The game a result line belongs to: its tag, without the `-contN` of a
+    game that was reloaded."""
+    name = row.get("game") or row.get("tag")
+    return re.sub(r"-cont\d+$", "", name) if isinstance(name, str) else None
+
+
+def mods_faced(rows: list[dict], told: dict[str, list]) -> dict[str, str]:
+    """The games against one AI mod the ELO Rankings rate, each with that mod,
+    off the result lines and what each run's summary names (`told`, by tag)."""
+    import elo_page
+
+    faced: dict[str, set[str]] = collections.defaultdict(set)
+    for row in rows:
+        key = game_key(row)
+        if key:
+            faced[key].update(row.get("rival_mods") or (), told.get(row.get("tag")) or ())
+    return {key: next(iter(mods)) for key, mods in faced.items() if len(mods) == 1 and mods <= set(elo_page.MODS)}
+
+
 def game_times(
-    rows: list[dict], *, modded_tags: frozenset[str] = frozenset(), busy: frozenset[str] = frozenset()
+    rows: list[dict], *, modded_tags: frozenset[str] = frozenset(), busy: frozenset[str] = frozenset(),
+    against: dict[str, str] | None = None,
 ) -> tuple[list[dict], int]:
     """Every game played to a victory with a time, oldest first, and how many
-    such games have none (reloaded games from before the clock).
+    such games have none (reloaded games from before the clock). Against
+    Civilization VI's own AI, or, given `against` (`mods_faced`), those games
+    and no other.
 
     A game is `day` (the UTC day it ended), `seconds` end to end, `turns` (the
     turn it ended on, or `None`), `level`, `players`, `clocked` (timed by the
@@ -203,26 +234,22 @@ def game_times(
     """
     games: dict[str, list[dict]] = collections.defaultdict(list)
     for row in rows:
-        raw_key = row.get("game") or row.get("tag")
-        key = re.sub(r"-cont\d+$", "", raw_key) if isinstance(raw_key, str) else None
+        key = game_key(row)
         if key and row.get("utc"):
             games[key].append(row)
     out, untimed = [], 0
     for key, runs in games.items():
         runs.sort(key=lambda row: str(row["utc"]))
         # Scope computer-control speed strictly to standard 6-player Continents
-        # full-length single-seat games against unmodded AI when those fields
-        # are recorded, so 2P duels, AI mods, hotseat tables, or short turn-limit
-        # tests never skew the daily benchmark.
-        if any(
-            row.get("rival_mods")
-            or row.get("tag") in modded_tags
-            or row.get("game") in modded_tags
-            or key in modded_tags
-            or row.get("mode") == "hotseat"
-            or "+" in str(row.get("civ") or "")
-            for row in runs
-        ):
+        # full-length single-seat games when those fields are recorded, so 2P
+        # duels, hotseat tables, or short turn-limit tests never skew the
+        # daily benchmark. A game against an AI mod is never among the rest.
+        modded = any(
+            row.get("rival_mods") or row.get("tag") in modded_tags or row.get("game") in modded_tags or key in modded_tags for row in runs
+        )
+        if modded if against is None else key not in against:
+            continue
+        if any(row.get("mode") == "hotseat" or "+" in str(row.get("civ") or "") for row in runs):
             continue
         if any(isinstance(row.get("players"), int) and not isinstance(row.get("players"), bool) and row["players"] != 6 for row in runs):
             continue
@@ -368,12 +395,38 @@ def by_hand(source: pathlib.Path) -> float | None:
         return None
 
 
+def by_day(games: list[dict]) -> dict[str, list[dict]]:
+    held: dict[str, list[dict]] = collections.defaultdict(list)
+    for game in games:
+        held[game["day"]].append(game)
+    return held
+
+
+def window(games: list[dict]) -> dict:
+    """The `summary` of some games under the days they span."""
+    return {"from": games[0]["day"], "to": games[-1]["day"], **summary(games)}
+
+
+def days_of(games: list[dict], least: int = MIN_GAMES) -> list[dict]:
+    """The days with `least` games or more, oldest first: each a `summary`
+    with the benchmark's reading as it stood (`record`'s `lately`)."""
+    def lately(day: str) -> list:
+        held = reading(games, day)
+        read = summary(held)
+        spans = (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(held[0]["day"])).days + 1
+        return [read["games"], read["p"][1], read["a_turn"][1] if read["a_turn"] else None, spans]
+
+    return [{"day": day, **summary(played), "lately": lately(day)}
+            for day, played in sorted(by_day(games).items()) if len(played) >= least]
+
+
 def record(
     rows: list[dict],
     hand: float | None = None,
     *,
     modded_tags: frozenset[str] = frozenset(),
     busy: frozenset[str] = frozenset(),
+    against: dict[str, str] | None = None,
 ) -> dict | None:
     """The record the page draws, from the result lines: `None` when no game
     played to a victory has a time.
@@ -389,46 +442,29 @@ def record(
     (`untimed`). `by_hand` is the seconds of a game
     played by hand, for the multiplier. The games on a busy computer are in
     none of these: `busy` is the days that had any, each a `summary` of them.
+    Nor are the games `against` an AI mod: `mods` is their own `days` and
+    `week`, `None` under `MIN_GAMES` of them. The page draws their reading and
+    not their days, so every day with such a game is there, and the line ends
+    on the week's figure.
     """
     timed, untimed = game_times(rows, modded_tags=modded_tags, busy=busy)
     games = [game for game in timed if not game["busy"]]
     if not games:
         return None
 
-    def daily(played: list[dict]) -> dict[str, list[dict]]:
-        held: dict[str, list[dict]] = collections.defaultdict(list)
-        for game in played:
-            held[game["day"]].append(game)
-        return held
-
-    by_day = daily(games)
+    faced = [game for game in game_times(rows, busy=busy, against=against)[0] if not game["busy"]] if against else []
     oldest, newest = games[0]["day"], games[-1]["day"]
     span = datetime.timedelta(days=WINDOW_DAYS - 1)
-
-    def lately(day: str) -> list:
-        held = reading(games, day)
-        read = summary(held)
-        spans = (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(held[0]["day"])).days + 1
-        return [read["games"], read["p"][1], read["a_turn"][1] if read["a_turn"] else None, spans]
-
-    days = [
-        {"day": day, **summary(played), "lately": lately(day)}
-        for day, played in sorted(by_day.items())
-        if len(played) >= MIN_GAMES
-    ]
     until = (datetime.date.fromisoformat(oldest) + span).isoformat()
-
-    def window(held: list[dict]) -> dict:
-        return {"from": held[0]["day"], "to": held[-1]["day"], **summary(held)}
-
     return {
         "percentiles": PERCENTILES,
         "min_games": MIN_GAMES,
         "window_days": WINDOW_DAYS,
         "window_games": WINDOW_GAMES,
         "by_hand": hand,
-        "days": days,
-        "busy": [{"day": day, **summary(played)} for day, played in sorted(daily([game for game in timed if game["busy"]]).items())],
+        "days": days_of(games),
+        "mods": {"days": days_of(faced, 1), "week": window(reading(faced, faced[-1]["day"]))} if len(faced) >= MIN_GAMES else None,
+        "busy": [{"day": day, **summary(played)} for day, played in sorted(by_day([game for game in timed if game["busy"]]).items())],
         "week": window(reading(games, newest)),
         "first": window([game for game in games if game["day"] <= until]),
         "still": {
@@ -439,17 +475,25 @@ def record(
     }
 
 
+def rivals(source: pathlib.Path, rows: list[dict]) -> tuple[frozenset[str], dict[str, str]]:
+    """The runs whose rivals played an AI mod, by tag, and the games of them
+    against one the ELO Rankings rate (`mods_faced`)."""
+    import home_rankings
+    import research_page
+
+    tags = sorted({str(row["tag"]) for row in rows if isinstance(row.get("tag"), str)})
+    modded_tags = home_rankings._modded_run_tags(source, tags)
+    return modded_tags, mods_faced(rows, research_page.summaries(source, sorted(modded_tags), lambda summary: summary.get("rival_mods")))
+
+
 def control(source: pathlib.Path) -> dict | None:
     """The record for a source tree, or `None` when its clone holds no
     ledger or the ledger no timed game."""
     rows = results(source)
     if rows is None:
         return None
-    import home_rankings
-
-    tags = sorted({str(row["tag"]) for row in rows if isinstance(row.get("tag"), str)})
-    modded_tags = home_rankings._modded_run_tags(source, tags)
-    return record(rows, by_hand(source), modded_tags=modded_tags, busy=busy_games(source))
+    modded_tags, against = rivals(source, rows)
+    return record(rows, by_hand(source), modded_tags=modded_tags, busy=busy_games(source), against=against)
 
 
 def main(argv: list[str]) -> int:

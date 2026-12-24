@@ -234,13 +234,7 @@ impl AdvancedAi {
         let priced = g
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .map(|player| player.id)
             .filter(|rival| {
                 !g.is_at_war(pid, *rival)

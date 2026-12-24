@@ -104,6 +104,7 @@ struct ImpTourismRow {
     tourism: f64,
     after_flight: f64,
     faith_after_flight: f64,
+    food_after_flight: f64,
     adjacent_reef: f64,
     power: f64,
     is_national_park: bool,
@@ -266,6 +267,8 @@ impl TourismRuleTables {
                 .get("faith_tourism_after_flight")
                 .copied()
                 .unwrap_or(0.0);
+            // `TOURISMSOURCE_FOOD`: the Kampung, and nothing else.
+            let food_after_flight = eff.get("food_tourism_after_flight").copied().unwrap_or(0.0);
             let adjacent_reef = eff.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
             let power = eff.get("power").copied().unwrap_or(0.0);
             let is_national_park = s == "national_park";
@@ -279,6 +282,7 @@ impl TourismRuleTables {
                 || tourism != 0.0
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
+                || food_after_flight != 0.0
                 || (is_seastead && adjacent_reef != 0.0)
                 || is_national_park;
             let is_mine = s == "mine";
@@ -295,6 +299,7 @@ impl TourismRuleTables {
                             tourism,
                             after_flight,
                             faith_after_flight,
+                            food_after_flight,
                             adjacent_reef,
                             power,
                             is_national_park,
@@ -663,7 +668,7 @@ impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count()
     }
 
@@ -678,10 +683,8 @@ impl Game {
             || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
-            || self.players[source].is_minor
-            || self.players[source].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[source].is_major()
+            || !self.players[target].is_major()
         {
             return 0;
         }
@@ -2352,7 +2355,7 @@ impl Game {
                             let mut improvement_tourism = irow.tourism + appeal_tourism;
                             if has_flight {
                                 improvement_tourism += irow.after_flight;
-                                if irow.faith_after_flight != 0.0 {
+                                if irow.faith_after_flight != 0.0 || irow.food_after_flight != 0.0 {
                                     let improved = self.player_tile_yields(pid, pos, tile);
                                     let mut bare = *tile;
                                     bare.improvement = None;
@@ -2360,7 +2363,9 @@ impl Game {
                                     cached_imp_yields = Some((improved, unimproved));
                                     improvement_tourism += (improved.faith - unimproved.faith)
                                         .max(0.0)
-                                        * irow.faith_after_flight;
+                                        * irow.faith_after_flight
+                                        + (improved.food - unimproved.food).max(0.0)
+                                            * irow.food_after_flight;
                                 }
                             }
                             if irow.is_seastead && irow.adjacent_reef != 0.0 {

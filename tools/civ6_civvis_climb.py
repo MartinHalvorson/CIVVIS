@@ -82,6 +82,7 @@ from civ6_control import (game_speed, gamelock, host_health, install, launcher, 
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
+from civ6_env import pid_alive as process_running  # noqa: E402
 import computer_control as desktop_control  # noqa: E402
 # The objective list is not restated here. This launcher's `--victory` is
 # forwarded verbatim to `civ6_play.py --civvis-victory`, which forwards it
@@ -116,7 +117,7 @@ import civ6_native_log_snapshot  # noqa: E402
 import civ6_save_snapshot  # noqa: E402
 import genes  # noqa: E402
 import live_screen  # noqa: E402
-import self_play_hour  # noqa: E402
+import self_play_hold  # noqa: E402
 
 #: Poll interval while waiting for retired helper processes (mirror / popup
 #: clearer) to exit after SIGTERM. Tighter than 0.25s so fast exits do not
@@ -1269,19 +1270,6 @@ def owned_mirror_pids() -> list[int]:
     return pids
 
 
-def process_running(pid: int) -> bool:
-    """Whether a process we previously found has not exited yet."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # It is still there; the normal signal path will name the permission
-        # problem rather than treating a live stale mirror as gone.
-        return True
-    return True
-
-
 def retire_mirror() -> list[int]:
     """Stop the old follower *and* its detached visible server.
 
@@ -1452,8 +1440,8 @@ def _tree_fingerprint(root: Path) -> str:
 
 def reserved_self_play_hold_description(path: Path | None = None) -> str | None:
     """Human-readable active reserved self-play hour hold, or None when clear."""
-    held = self_play_hour.active_hold(path)
-    return self_play_hour.describe_hold(held) if held is not None else None
+    held = self_play_hold.active_hold(path)
+    return self_play_hold.describe_hold(held) if held is not None else None
 
 
 def wait_for_reserved_self_play_hold(

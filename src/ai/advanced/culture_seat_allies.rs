@@ -101,11 +101,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && g.has_met(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && g.has_met(pid, rival.id)
             })
             .map(|rival| rival.id)
             .collect();

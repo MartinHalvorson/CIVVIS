@@ -71,7 +71,7 @@ impl AdvancedAi {
         let card = crate::name!("bastions");
         if (!g.players[pid].policies.contains(&card) && !g.policy_available(pid, card))
             || (!g.host_observed.is_empty() && g.host_policy_change_window(pid) != Some(true))
-            || !Self::at_war_with_a_major(g, pid)
+            || !g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -88,9 +88,7 @@ impl AdvancedAi {
                 let enemy = &g.players[u.owner];
                 u.owner != pid
                     && enemy.alive
-                    && !enemy.is_minor
-                    && !enemy.is_free_city
-                    && !enemy.is_barbarian
+                    && enemy.is_major()
                     && g.is_at_war(pid, u.owner)
                     && g.wdist_capped(city.pos, u.pos, 3) <= 3
                     && g.sees(vision, u.pos)

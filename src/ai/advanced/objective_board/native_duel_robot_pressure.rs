@@ -47,9 +47,7 @@ impl AdvancedAi {
             unit.kind == "giant_death_robot"
                 && unit.owner != pid
                 && g.players[unit.owner].alive
-                && !g.players[unit.owner].is_minor
-                && !g.players[unit.owner].is_barbarian
-                && !g.players[unit.owner].is_free_city
+                && g.players[unit.owner].is_major()
                 && g.is_at_war(pid, unit.owner)
         }) {
             let distance = g.wdist_capped(unit.pos, city.pos, APPROACH);

@@ -687,12 +687,9 @@ impl Game {
         // Reaching for a seat mutably copies it, so ask before taking.
         // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
         // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
-        let major = |player: &Player| !player.is_minor && !player.is_barbarian;
-        let living_major = |player: &Player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        };
-        let major_civilization =
-            |player: &Player| !player.is_minor && !player.is_barbarian && !player.is_free_city;
+        let major = |player: &Player| player.is_major();
+        let living_major = |player: &Player| player.alive && player.is_major();
+        let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
@@ -760,11 +757,7 @@ impl Game {
             return;
         }
         let outstanding = self.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !self.has_met(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
         });
         if outstanding {
             return;
@@ -3628,7 +3621,7 @@ impl Game {
             && self
                 .players
                 .get(pid)
-                .is_some_and(|player| !player.is_minor && !player.is_barbarian);
+                .is_some_and(|player| player.is_major());
         if keeps_observation_memory {
             self.memory_world_stamp()
         } else {
@@ -4144,8 +4137,7 @@ impl Game {
         if self.visibility_suppressed {
             return;
         }
-        let keeps_memory =
-            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
         if !keeps_memory {
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
@@ -4298,8 +4290,7 @@ impl Game {
         if !self.track_fog_memory
             || pid != self.current
             || pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+            || !self.players[pid].is_major()
         {
             return (None, false);
         }
@@ -5568,7 +5559,7 @@ impl Game {
         // civilizations, and the browser refuses to view a minor seat at all.
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
-        let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let observed_seat = self.players[pid].is_major();
         let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
@@ -5854,8 +5845,7 @@ impl Game {
                 .extend(newly_explored.iter().map(|&(_, pos)| pos));
         }
 
-        if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
-        {
+        if newly_explored.is_empty() || !self.players[pid].is_major() {
             if newly_explored.capacity() > 0 {
                 newly_explored.clear();
                 NEWLY_EXPLORED_SCRATCH.with(|cell| {
@@ -5870,11 +5860,11 @@ impl Game {
 
         let mut continent_mask: u64 = 0;
         let mut continent_overflow: Option<BTreeSet<usize>> = None;
-        let mut wonders: Vec<Name> = Vec::new();
+        let mut wonders: Vec<(Name, Pos)> = Vec::new();
         {
             let grid_tiles = self.map.tiles.values().as_slice();
             let unit_vis = UnitVisionTable::get(&self.rules);
-            for &(index, _) in &newly_explored {
+            for &(index, pos) in &newly_explored {
                 let tile = &grid_tiles[index as usize];
                 if let Some(continent) = tile.continent {
                     if continent < 64 {
@@ -5887,7 +5877,7 @@ impl Game {
                 }
                 if let Some(feature) = tile.feature {
                     if unit_vis.is_natural_wonder(feature) {
-                        wonders.push(feature);
+                        wonders.push((feature, pos));
                     }
                 }
             }
@@ -5963,8 +5953,8 @@ impl Game {
 
         if !wonders.is_empty() {
             wonders.sort_unstable();
-            wonders.dedup();
-            for wonder in wonders {
+            wonders.dedup_by_key(|(wonder, _)| *wonder);
+            for (wonder, tile) in wonders {
                 if !self.players[pid].discovered_natural_wonders.insert(wonder) {
                     continue;
                 }
@@ -5979,6 +5969,7 @@ impl Game {
                         "MOMENT_FIND_NATURAL_WONDER"
                     },
                 );
+                self.award_natural_wonder_xp(pid, tile);
                 self.dedication_trigger(pid, "continent_or_wonder", 1);
                 if self.grants_city_state_unique_bonus(pid, "Kandy") {
                     let era = self.world_era;
