@@ -507,21 +507,21 @@ impl Game {
         // The native chooser's CanStartRoute offers account for extended
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the search of `trade_routes/range.rs`.
-        if !self.observed_route_options.contains_key(&(origin, dest))
-            && !self.trade_route_reaches(pid, origin_city.pos, dc.pos)
-        {
-            return Err("destination out of range".into());
-        }
-        // `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES`: Portugal trades abroad from
-        // shore to shore, and a Harbor is a shore.
-        if dc.owner != pid
-            && self.owns_civ_unique(pid, "Portugal")
-            && ![origin_city, dc].into_iter().all(|city| {
-                self.embarkation_facility_at(city.pos)
-                    || self.city_has_district_family(city, crate::name!("harbor"))
-            })
-        {
-            return Err("Portugal trades abroad between coastal cities only".into());
+        if !self.observed_route_options.contains_key(&(origin, dest)) {
+            if !self.trade_route_reaches(pid, origin_city.pos, dc.pos) {
+                return Err("destination out of range".into());
+            }
+            // `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES`: Portugal trades abroad
+            // from shore to shore, and a Harbor is a shore.
+            if dc.owner != pid
+                && self.owns_civ_unique(pid, "Portugal")
+                && ![origin_city, dc].into_iter().all(|city| {
+                    self.embarkation_facility_at(city.pos)
+                        || self.city_has_district_family(city, crate::name!("harbor"))
+                })
+            {
+                return Err("Portugal trades abroad between coastal cities only".into());
+            }
         }
         // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
         // city pair. Firaxis offers a destination already served from a

@@ -76,7 +76,9 @@ fn a_post_in_our_own_city_starts_the_count_again() {
     game.establish_trading_post(0, midway);
     assert!(reaches(&game, home, far));
     // Another player's city, with a post of ours in it, does not.
-    game.players[0].counters.clear();
+    game.players[0]
+        .counters
+        .remove(&format!("trading_post_city:{midway}"));
     let theirs = game.place_city(1, at(24), None);
     game.establish_trading_post(0, theirs);
     game.cities.get_mut(&midway).unwrap().owner = 1;
