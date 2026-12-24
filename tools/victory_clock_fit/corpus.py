@@ -20,6 +20,7 @@ REGIME_ROAD = {
     "diplomacy": "diplomatic", "diplomacy_open": "diplomatic",
     "domination": "domination",
     "science_unseen": "science",
+    "science_unmet": "science",
 }
 # The speed every clock is fitted at; see FITTED_TURN_LIMIT in learned_clock.rs.
 FITTED_TURN_LIMIT = 250.0
@@ -50,6 +51,8 @@ DOMINATION = ["frac", "left", "cities", "score_share", "held", "remaining", "tra
 # learned_clock.rs), for games a build exported before it read them: they have no row of it.
 UNSEEN = ["frac", "left", "cities_reported", "score_share", "science", "known", "science_growth",
           "done", "research_flat", "research_grown", "tree_flat", "tree_grown"]
+# ... and of a rival a mirror has not met (`unmet_science`): the turn, and nothing of the rival.
+UNMET = ["frac", "left"]
 # `Game::standard_duration(20)` at each speed: the turns the planner allows a capital.
 CAPITAL_TURNS = {"online": 14, "quick": 18, "standard": 20, "epic": 25, "marathon": 40}
 MAX_CLOCK_TURNS = 10_000.0
@@ -136,6 +139,10 @@ class Corpus:
         self.unread = 0          # mirrored games left out for having no reading at all
 
     def add_file(self, path):
+        # A replay writes each game as it finishes, several at a time, so the order of its
+        # lines is the order of that run. Mirrored games are read in the order of their
+        # names instead: the same games make the same record however they were replayed.
+        mirrored = []
         with open(path) as handle:
             for line in handle:
                 line = line.strip()
@@ -145,7 +152,12 @@ class Corpus:
                     game = json.loads(line)
                 except json.JSONDecodeError:
                     continue            # a game cut short by a stopped export
-                self.add_game(game)
+                if game.get("source") == "host-replay":
+                    mirrored.append(game)
+                else:
+                    self.add_game(game)
+        for game in sorted(mirrored, key=lambda game: str(game.get("run", ""))):
+            self.add_game(game)
 
     def add_game(self, game):
         # A mirrored game is read as one set up as dealt, whatever its board: no fit reads a
@@ -184,6 +196,9 @@ class Corpus:
         # the board has no row of that regime.
         if "science_unseen" not in names:
             names = dict(names, science_unseen=UNSEEN + SHAPE)
+        # ... and one from before a rival not met was read at all has no row of that one.
+        if "science_unmet" not in names:
+            names = dict(names, science_unmet=UNMET + SHAPE)
         names = {regime: listed + SETUP for regime, listed in names.items()}
         if self.names is None:
             self.names = names

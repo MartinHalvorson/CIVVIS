@@ -80,30 +80,4 @@ impl Game {
             1.0
         }
     }
-
-    /// The same for a blow `pid` is about to strike at `target`. Ask before
-    /// the blow lands: it may leave no one there to tell who was fought.
-    pub(super) fn leader_target_weariness(&self, pid: usize, target: Pos) -> f64 {
-        let Some(foe) = self
-            .players
-            .iter()
-            .map(|player| player.id)
-            .find(|&foe| foe != pid && self.satyagraha(foe) && self.is_at_war(pid, foe))
-        else {
-            return 1.0;
-        };
-        let stands = self
-            .unit_ids_at(target)
-            .iter()
-            .any(|unit| self.units[unit].owner == foe);
-        let holds = self.cities.values().any(|city| {
-            city.owner == foe
-                && (city.pos == target || city.districts.iter().any(|(_, pos)| *pos == target))
-        });
-        if stands || holds {
-            self.leader_enemy_weariness(foe)
-        } else {
-            1.0
-        }
-    }
 }

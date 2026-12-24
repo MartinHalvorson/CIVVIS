@@ -27,7 +27,9 @@ else: it is the job that decides for a pull request what a push never has
 to ask, and the jobs it decides about are held to a pass there regardless.
 `tools/test_ci_gate.py` holds the workflow to the names passed here.
 
-A `--site-lane` job is the site's own check, `published-build`. With
+A `--site-lane` job is the site's own check, `published-build`. On a pull
+request without Rust its tests run in this job instead, which then reads what
+they left (`--site-here`, `with_the_site_read`) as that job's verdict. With
 `--site-gate true` it is waited for and held to a pass like any other job,
 with one way out: a failure that `main` has too. The run names the commit of
 `main` it was merged with (`--tested-main`), that commit has a run of its own,
@@ -62,6 +64,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 
 PASSED = "passed"
 PENDING = "pending"
@@ -269,6 +272,40 @@ def job_on_main(
 SITE_TESTS_FAILED = "site tests failed"
 
 
+#: The step that runs the site's tests, under one name in both jobs that have
+#: it, so that a failure here can be set beside one on `main`.
+SITE_STEP = "The publish pipeline's own tests"
+
+
+def with_the_site_read(jobs: Iterable[dict], site_lane: Sequence[str], here: str) -> list[dict]:
+    """`jobs`, with what the site's tests said wherever they ran.
+
+    On a pull request without Rust they run in this job, which would otherwise
+    hold a runner to wait for them, and the site's job stands down. `here` is
+    then the file they left (`beta/run_tests.py --said`), and it is read as the
+    site job's verdict, so that everything said of that job holds: a failure
+    `main` has too is not the change's. No file, or one that cannot be read, is
+    a run that ended before its verdict, which is a failure.
+
+    With no `here` the site's job must have run them. One that passed because
+    it stood down, in a run where this job did not take them on, has checked
+    nothing, and is not a pass.
+    """
+    if here:
+        try:
+            scripts = json.loads(Path(here).read_text(encoding="utf-8"))["failed"]
+        except (OSError, ValueError, KeyError, TypeError):
+            scripts = None
+        said = "success" if scripts == [] else "failure"
+        return [*(job for job in jobs if job.get("name") not in site_lane),
+                *({"name": name, "status": "completed", "conclusion": said, "scripts": scripts,
+                   "steps": [{"name": SITE_STEP, "conclusion": said}]} for name in site_lane)]
+    return [{**job, "conclusion": "it stood down, and no job ran the site's tests"}
+            if job.get("name") in site_lane and str(job.get("conclusion") or "").lower() == "success"
+            and any(step.get("name") == SITE_STEP and step.get("conclusion") == "skipped" for step in job.get("steps") or [])
+            else job for job in jobs]
+
+
 def failed_steps(job: dict) -> set[str]:
     """The steps of `job` that failed, by name."""
     return {str(step.get("name") or "") for step in job.get("steps") or []
@@ -281,6 +318,8 @@ def failed_site_tests(job: dict, token: str, fetch: Callable[[str, str], object]
     from before the scripts were named, or GitHub will not show its
     annotations to this token. A read that fails some other way (the API is
     briefly down) is raised, for `wait` to ask again."""
+    if job.get("scripts"):
+        return set(job["scripts"])
     url = str(job.get("check_run_url") or "")
     if not url:
         return None
@@ -406,6 +445,9 @@ def main(argv: list[str] | None = None) -> int:
                              "tested main too; not read otherwise")
     parser.add_argument("--site-gate", choices=("true", "false"), default="true",
                         help="whether this change is held to the `--site-lane` jobs")
+    parser.add_argument("--site-here", default="", metavar="FILE",
+                        help="what the site's tests said when this job ran them "
+                             "itself, in place of the `--site-lane` job")
     parser.add_argument("--tested-main", default="", metavar="SHA",
                         help="the commit of main this run was merged with")
     parser.add_argument("--timeout-minutes", type=float, default=40.0)
@@ -437,7 +479,9 @@ def main(argv: list[str] | None = None) -> int:
         return beyond_main(here, seen_on_main.get(name, ("", {}))[1], token)
 
     passed = wait(
-        lambda: run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], token),
+        lambda: with_the_site_read(
+            run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], token),
+            args.site_lane if args.site_gate == "true" else (), args.site_here),
         lambda jobs: verdict(
             jobs,
             own=env["GITHUB_JOB"],
