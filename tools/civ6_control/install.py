@@ -409,6 +409,18 @@ HOTSEAT_EXPANSION_INTRO = """		<!-- Hotseat only (install.py): Gathering Storm's
 """
 
 
+#: Hotseat only: the repair of Civ VI's notification list, which writes into
+#: freed memory after a change of the local player (the file says how). The
+#: shipped panel loads it by its name (NotificationPanel.lua:1896), and
+#: `ImportFiles` puts it where that include looks.
+HOTSEAT_NOTIFICATIONS = "NotificationPanel_Civvis"
+HOTSEAT_NOTIFICATIONS_ACTION = f"""		<!-- Hotseat only (install.py): Civ VI's notification list, emptied whole. -->
+		<ImportFiles id="CivvisHotseatNotifications">
+			<File>{HOTSEAT_NOTIFICATIONS}.lua</File>
+		</ImportFiles>
+"""
+
+
 #: Hotseat with a person at the Mac only: the cover over every turn that is not
 #: theirs, and the view kept across those turns (CivvisHotseatCover.lua). A
 #: context of its own, so the screen it draws sits in the popup queue rather
@@ -685,6 +697,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                      for name in names + ([HOTSEAT_COVER] if cover else [])
                      + ([HOTSEAT_WATCH] if watch else [])
                      + ([HOTSEAT_PERSON_BOARD] if person_board else []))
+    listed += f"\t\t<File>{HOTSEAT_NOTIFICATIONS}.lua</File>\n"
     if see_through:
         listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n\t\t<File>{HOTSEAT_VIEW}.lua</File>\n"
     if handicap:
@@ -695,6 +708,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     text = hotseat_load_order(text)
     view_actions = hotseat_view_actions(city_banner_high_order=city_banner_high_order)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
+               + HOTSEAT_NOTIFICATIONS_ACTION
                + (HOTSEAT_COVER_ACTION if cover else "")
                + (HOTSEAT_OBSERVER_ACTION + view_actions if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
@@ -1039,10 +1053,10 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 #: opens and closes those seats' turns, and its interface half.
 SOLO_SEAT, SOLO_TURNS, SOLO_MARK = "CivvisSoloSeat", "CivvisSolo", "CivvisSoloMark"
 SOLO_LIVE = "CivvisSoloLive"
-#: The repair of Civ VI's notification list, which our End Turn breaks. The shipped
-#: panel loads it by its name (NotificationPanel.lua:1896).
-SOLO_NOTIFICATIONS = "NotificationPanel_Civvis"
-SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK, SOLO_LIVE, SOLO_NOTIFICATIONS)
+#: The repair of Civ VI's notification list, which our End Turn breaks: the Hot
+#: Seat one, so in every install and not among `SOLO_FILES`.
+SOLO_NOTIFICATIONS = HOTSEAT_NOTIFICATIONS
+SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK, SOLO_LIVE)
 SOLO_AGENT = "CivvisSoloAgent{seat}"
 #: What a rival's seat plays by: a Hot Seat seat's settings, in a game where
 #: every CIVVIS seat is out for itself and only seat 0 is a person's.

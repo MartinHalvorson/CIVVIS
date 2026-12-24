@@ -59,6 +59,16 @@ class TheCheckerReadsLua(unittest.TestCase):
         joined = "-- Ships in one file with Other.lua\nlocal x = Thing.y;\n"
         self.assertEqual(scope.unexplained_globals(joined, {"Other": "Thing = {};\n"}), set())
 
+    def test_a_wrapped_function_of_the_games_is_no_slip(self):
+        wrap = "local base = OnClose;\nfunction OnClose()\n\tbase();\nend\n"
+        self.assertEqual(scope.slip_names(wrap), [])
+        # A local function used above its own line is nil there.
+        self.assertEqual(scope.slip_names(wrap.replace("\nfunction", "\nlocal function")),
+                         [(1, "OnClose")])
+        # Only the bare name is the game's: a call of it is not a wrap.
+        self.assertEqual(scope.slip_names(wrap.replace("OnClose;", "OnClose();", 1)),
+                         [(1, "OnClose")])
+
     def test_a_function_defined_twice_is_named_with_both_lines(self):
         text = "T.go = function() end\nlocal x = 1;\nT.go = function() end\n"
         self.assertEqual(scope.duplicate_definitions(text), {"T.go": [1, 3]})

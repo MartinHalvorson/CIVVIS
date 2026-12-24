@@ -10,7 +10,7 @@
 -- of single-20261224T140811Z. A refresh comes with every change of the local player, so
 -- with every turn a CIVVIS rival ends (CivvisSolo.lua, `CivvisSoloPress`).
 local clear = ClearNotifications;
-ClearNotifications = function()
+function ClearNotifications()
 	-- Each pass takes out half of what is left: enough for 4,095 of one kind.
 	for _ = 1, 12 do clear(); end
 end
