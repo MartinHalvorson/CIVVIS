@@ -402,7 +402,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Flying Squadron (Catherine): one level of visibility more with everybody she has met, a Spy and a place for it with Castles, and a promotion for every new Spy. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
     "contextual_modifiers": [
       "unique_leader_add_spy_capacity"
     ],
@@ -420,7 +420,7 @@
     "effects": {
       "naval_formation_civic_mercantilism": 1
     },
-    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses",
+    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses. El Escorial: Inquisitors have one more charge and remove all of the other religions",
     "traits": [
       "religious_major_civ"
     ],
@@ -528,7 +528,7 @@
       "levied_unit_combat_strength": 5,
       "levied_unit_movement": 2
     },
-    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength.",
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 Envoys.",
     "traits": [
       "aggressive_military"
     ],
@@ -838,7 +838,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen",
     "traits": [
       "aggressive_military"
     ],
@@ -891,7 +891,7 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses. Glory of the World, Kingdom and Faith: a unit's kill pays Faith worth 50% of the dead unit's strength",
     "traits": [
       "religious_major_civ"
     ]
@@ -1311,7 +1311,7 @@
     "leader": "Wilfrid Laurier",
     "ability": "last_best_west",
     "agenda": "honest_broker",
-    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production",
+    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production. Four Faces of Peace: no surprise war by Canada or on it, and twice the Favor from Emergencies and scored competitions",
     "traits": [
       "pursue_diplomatic_victory"
     ],
@@ -1440,7 +1440,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
+    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; he starts with Sailing and Shipbuilding, and units on a Pa heal after acting",
     "traits": [
       "cultural_major_civ"
     ]

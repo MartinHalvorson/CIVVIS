@@ -2588,8 +2588,7 @@ they follow it; no log shows them.
 
 Paid in full, as before: Favor, experience, Envoys and Governor titles, which
 carry no speed marker. Initiation Rites' 50 Faith carries none either, and no
-logged seat of ours has held it. Not modelled: Julius Caesar's 300 to 700 Gold
-for a captured city and Gorgo's Culture for kills.
+logged seat of ours has held it.
 
 ## Closed: Barbarian camps belong to their tribes
 
@@ -6648,10 +6647,9 @@ Sixteen places where the engine had a rule narrower or wider than its row:
 | Air strikes | 3 experience on a district; a kill pays what any kill pays | neither |
 | An ally's land | heals like one's own: 15 on land, 20 at sea | 5 and 0 |
 | Norway's melee ships | `MELEE_SHIP_HEAL_NEUTRAL`, 10 | 0 |
-| The Maori in a Pa | `TRAIT_MAORI_PA` heals a unit that moved or fought | not modelled |
 | Walls of an Encampment | open to Basil's cavalry and Akkad's infantry as a city's are | a Ram only |
 | Barbary Corsair | `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0 | 3 |
-| Janissary | `PrereqPopulation` 2, and a Citizen of a city its owner founded | free |
+| Janissary | `PrereqPopulation` 2: a city of one trains none | trained anywhere |
 | Minas Geraes | `AntiAirCombat` 95 | none |
 | Polder | `MovementChange` 2 | entered for 1 |
 | Oppidum | `PlunderType` none | the Industrial Zone's 25 Science |
@@ -6716,6 +6714,41 @@ Open: which work a Great Work Heist takes (the victim's newest of that kind
 here), who chooses the Holy City, an Artifact's era and origin, theological
 combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
 cards Twilight Valor and Letters of Marque.
+
+## A blow passes over a peaceful civilian (2026-12-24)
+
+A blow is aimed at a plot. We refused any plot a unit we were at peace with
+stood on, for fear the host would pick that unit and start a war. In the live
+games of August 24 to October 15, 2026 our blows fell some 200 times on a plot
+that a Trader, Builder, Settler or religious unit at peace with us shared with
+an enemy soldier. The soldier took every one. No bystander lost a hit point,
+and each war that followed was one we or a rival declared for its own reasons.
+
+- A peaceful civilian or religious unit no longer spares an enemy soldier on
+  its plot; it still spares the plot when no enemy soldier is there.
+- A peaceful soldier on the plot still spares it. We have three such blows on
+  record, too few to say whom the host hits.
+- A melee winner does not move onto a tile a unit at peace still holds.
+
+## Four leaders' missing rows (2026-12-24)
+
+`game/leader_grants.rs`, and where the last column says.
+
+| row | what it does | live | in |
+|---|---|---|---|
+| `TRAIT_NO_SUPRISE_WAR_FOR_CANADA`, `TRAIT_NO_SUPRISE_WAR_ON_CANADA` | Canada declares no surprise war, city-states included, and none is declared on it | no war allowed on 17,059 of 17,059 turns with a rival nobody had denounced, in 27 games as Canada; 1,400 of 1,400 facing Canada | `surprise_war_allowed` |
+| `TRAIT_EMERGENCY_FAVOR_MODIFIER` 100 | Canada: twice the Favor of an Emergency won as a member or a scored competition | not seen | |
+| `UNIQUE_LEADER_ADD_VISIBILITY` 1 | Catherine: one level of visibility more with everybody she has met | 76 of 81 rivals stood at one on the turn they met; at none for 103 of 131 of Eleanor's | `diplomatic_visibility` |
+| `UNIQUE_LEADER_ADD_SPY_UNIT`, `_ADD_SPY_CAPACITY` | Catherine: a Spy and a place for it with Castles | the place on that turn, 5 of 5 games; the Spy too in the 2 that had none yet | |
+| `UNIQUE_LEADER_SPIES_START_PROMOTED` | Catherine: a promotion for every new Spy | offered on the first turn, 5 of 5; to Eleanor's never, 4 of 4 | `grant_spy` |
+| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `district_purchase_cost` |
+| `Improvements.BuildInLine`, `BuildOnFrontier` | China: the Great Wall stands at the edge of the owner's land, in a line | 276 of 280 segments of 57 games on the edge when first seen; none with more than two others beside it, and those two never side by side | `wall_may_stand` |
+
+The Spy capacity was given to Eleanor's France as well.
+
+Open: Hojo's units take no damage from a Hurricane, and those of civilizations at
+war with him twice the damage in his land (`TRAIT_HURRICANE_PREVENTION_CAT_4`,
+`_DOUBLE_DAMAGE_CAT_4` and the same for `_CAT_5`).
 
 ## The last city is the end (2026-12-24)
 
@@ -6898,6 +6931,46 @@ Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
 that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
 played as him (12 of 12), but the engine keeps no unit for a General.
+
+## The rest of eight leaders' abilities (2026-12-24)
+
+`game/leader_remainders.rs`. Each of these was missing, or given to the wrong
+leader, while the rest of the same trait was in.
+
+| Row | What it does | Seen in |
+|---|---|---|
+| `TRAIT_LEADER_FAITH_KILLS` 50 | Tamar: Faith for half the Strength of what a unit of hers kills | 12 games: 215 kills by units paid, 20 by cities paid nothing |
+| `LEVY_MILITARY_TWO_FREE_ENVOYS` 2 | Matthias: two Envoys with the city-state he levies | 8 of 9 levies; the ninth added none |
+| `LEVY_UNITUPGRADEDISCOUNT` 75 | Matthias: a levied unit upgrades for a quarter | 15 levied units in 60 games |
+| `TRAIT_ADJUST_INQUISITOR_CHARGES` 1 | Philip II: four charges, not three | 6 of 6: 4, and 5 from a city with a Mosque |
+| `JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES` -1 | Suleiman: a Janissary costs its city a citizen | 47 of 47 in cities of three or more |
+| `TRAIT_EARLY_OCEAN_NAVIGATION` | Norway: Ocean with Shipbuilding for embarked units too, not only ships | 4 games |
+| (Sailing and Shipbuilding) | Kupe starts with both | 9 of 9 first turns |
+| `TRAJANS_COLUMN_TRAIT` | The free Monument is Trajan's, not Rome's | 5 games of Trajan with it, 5 of Caesar without |
+
+**The upgrade share comes after everything else.** A Field Cannon Corps costs
+Matthias 430 Gold, or 105 levied. An Army costs 645, 320 with Force
+Modernization, and 80 levied with the card. So the quarter multiplies what the
+card left. Resources are cut the same way and rounded *down*, where an ordinary
+bill rounds up: 10 Niter becomes 2, 5 becomes 1, 1 becomes none.
+
+**A city of two keeps both citizens.** All five Janissaries that such a city
+trained or bought left it at two. The rows do not say so. An upgrade into a
+Janissary costs nobody (6 of 6).
+
+**Every civilization's Inquisitors had too few charges.** A Mosque gives them one
+more and a golden Exodus of the Evangelists two, as it does Missionaries and
+Apostles: the shipped rows name all three. Of 90 Inquisitors in 44 games, Philip's
+left out, 86 had 3 with neither, 4 with a Mosque, 5 with the dedication and 6 with
+both; the other four, all Peter's, are unexplained. Ours always had 3, because the
+bonus asked for a unit that spreads. Hagia Sophia's charge comes from its row;
+none of those games had it.
+
+**From the rows and the text alone:** Gorgo's Culture for kills
+(`UNIQUE_LEADER_CULTURE_KILLS`, the same effect as Tamar's); that Philip's
+Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EVICT`
+25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
+city-state is Pericles's and not Gorgo's.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 

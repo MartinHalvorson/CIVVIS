@@ -6558,6 +6558,7 @@ fn pending_prophet_after_preferred_beliefs_are_taken() -> Game {
         .unwrap()
         .districts
         .insert(crate::name!("holy_site"), holy_site);
+    game.players[2].pantheon = Some("god_of_the_open_sky".into());
     game.players[2].prophet_pending = true;
     game.current = 2;
     game
@@ -11244,6 +11245,26 @@ fn city_states_invest_surplus_gold_without_abandoning_their_reserve() {
     assert!(g.cities[&cid].buildings.iter().any(|b| b == "monument"));
 }
 
+/// A land tile and five land neighbours of it, all walkable and empty.
+pub(crate) fn six_open_tiles(g: &Game) -> Vec<Pos> {
+    let open = |pos: &Pos| {
+        g.map
+            .get(*pos)
+            .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+            && g.unit_ids_at(*pos).is_empty()
+    };
+    g.map
+        .tiles
+        .keys()
+        .filter(|pos| open(pos))
+        .find_map(|pos| {
+            let mut tiles = vec![*pos];
+            tiles.extend(g.nbrs(*pos).into_iter().filter(open));
+            (tiles.len() >= 6).then(|| tiles[..6].to_vec())
+        })
+        .expect("a map with six open tiles together")
+}
+
 #[test]
 fn headless_ai_spends_promotions_and_forms_unlocked_corps() {
     let mut g = Game::new_full(1, 20, 14, 33, 30, 0, false);
@@ -11264,16 +11285,7 @@ fn headless_ai_spends_promotions_and_forms_unlocked_corps() {
     assert_eq!(g.units[&veteran].level, 2);
     assert_eq!(g.units[&veteran].promotions.len(), 1);
 
-    let pos = g
-        .map
-        .tiles
-        .iter()
-        .find(|(pos, tile)| {
-            g.rules.is_passable(tile) && !g.rules.is_water(tile) && g.unit_ids_at(**pos).is_empty()
-        })
-        .map(|(pos, _)| *pos)
-        .unwrap();
-    for _ in 0..6 {
+    for pos in six_open_tiles(&g) {
         g.spawn_test_unit("warrior", 0, pos);
     }
     g.players[0].civics.insert(crate::name!("nationalism"));

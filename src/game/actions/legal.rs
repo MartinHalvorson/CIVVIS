@@ -1511,7 +1511,7 @@ impl Game {
             // The host's purchase menu prices a district too, when present.
             let priced = |currency: &str| match self.host_purchase_price(cid, item, currency) {
                 Some(host) => host,
-                None => Some(self.district_purchase_cost(pid, district, currency)),
+                None => Some(self.district_purchase_cost(pid, cid, district, currency)),
             };
             if faith_districts && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
             {
@@ -3607,7 +3607,7 @@ impl Game {
                         && !self.are_friends(pid, o.id)
                         && !self.are_allied(pid, o.id)
                     {
-                        if self.host_war_type_permission(pid, o.id, "surprise_war") != Some(false) {
+                        if self.surprise_war_allowed(pid, o.id) {
                             acts.push(Action::DeclareWar { player: o.id });
                         }
                         for casus_belli in [
@@ -3713,6 +3713,7 @@ impl Game {
                     && !self.are_friends(pid, o.id)
                     && !self.are_allied(pid, o.id)
                     && self.peace_treaty_until(pid, o.id).is_none()
+                    && self.surprise_war_allowed(pid, o.id)
                 {
                     acts.push(Action::DeclareWar { player: o.id });
                 }

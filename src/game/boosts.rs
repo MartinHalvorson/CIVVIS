@@ -836,6 +836,9 @@ impl Game {
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
             if technology {
+                if node == "castles" {
+                    self.castles_bring_a_spy(pid);
+                }
                 let titles = self.leader_governor_titles(pid, node);
                 if titles > 0 {
                     *self.players[pid]

@@ -56,7 +56,7 @@ impl Game {
                         let priced =
                             |currency: &str| match self.host_purchase_price(cid, item, currency) {
                                 Some(host) => host,
-                                None => Some(self.district_purchase_cost(pid, district, currency)),
+                                None => Some(self.district_purchase_cost(pid, cid, district, currency)),
                             };
                         if faith_districts
                             && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)

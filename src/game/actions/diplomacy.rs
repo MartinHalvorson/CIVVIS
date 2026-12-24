@@ -616,15 +616,29 @@ impl Game {
             })
     }
 
+    /// Whether `pid` may open a war on `other` without a casus belli, as far as
+    /// their identities go. Canada declares none (`TRAIT_NO_SUPRISE_WAR_FOR_CANADA`),
+    /// which shuts it out of war on city-states altogether, and no full
+    /// civilization declares one on Canada (`TRAIT_NO_SUPRISE_WAR_ON_CANADA`).
+    /// The host's own answer comes first where it gave one.
+    pub(crate) fn surprise_war_allowed(&self, pid: usize, other: usize) -> bool {
+        self.host_war_type_permission(pid, other, "surprise_war")
+            .unwrap_or_else(|| {
+                !self.owns_civ_unique(pid, "Canada")
+                    && !(self.owns_civ_unique(other, "Canada") && self.players[pid].is_major())
+            })
+    }
+
     pub(in crate::game) fn do_declare_war(
         &mut self,
         pid: usize,
         other: usize,
     ) -> Result<(), String> {
-        if self.host_blocks_war(pid, other)
-            || self.host_war_type_permission(pid, other, "surprise_war") == Some(false)
-        {
+        if self.host_blocks_war(pid, other) {
             return Err("host forbids declaring war this turn".into());
+        }
+        if !self.surprise_war_allowed(pid, other) {
+            return Err("no surprise war may be declared between these two".into());
         }
         self.start_war(
             pid,

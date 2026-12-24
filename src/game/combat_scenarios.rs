@@ -4540,11 +4540,14 @@ fn norway_and_maori_use_their_stock_early_ocean_rules() {
     );
     g.remove_unit(longship);
 
+    // `TRAIT_EARLY_OCEAN_NAVIGATION` is over every unit of the player's. Two
+    // logged games as each Harald had embarked units on Ocean, Warriors,
+    // Settlers and Traders among them, with Shipbuilding and no Cartography.
     let warrior = g.spawn_unit("warrior", 0, land);
     g.relocate(warrior, coast);
     assert!(
-        !g.can_move(warrior, ocean),
-        "Knarr's early Ocean access is restricted to naval units"
+        g.can_move(warrior, ocean),
+        "Knarr takes embarked units across too"
     );
     g.remove_unit(warrior);
 
@@ -5603,80 +5606,54 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
-/// ★★★★★ A STRIKE IS ADDRESSED TO A PLOT AND THE HOST PICKS THE DEFENDER.
-///
-/// `civvis_orders` emits `Attack` and `RANGE_ATTACK` as bare coordinates, so
-/// the legality gates here are the only place a bystander can be spared. They
-/// were all existential (`.any()`): one at-war military unit made the plot
-/// legal and the unit beside it never got a vote — and when Civ 6 resolved
-/// the blow against THAT unit it started a war nobody declared, at 150
-/// grievances.
-///
-/// Measured 2026-08-29 over 95 live runs: of 3,832 deduped plot-addressed
-/// strikes, 24 were aimed at a plot whose own state frame showed a foreign
-/// unit we were at peace with, every one of them a civilian stacked with a
-/// barbarian — `civvis-20260827T183146Z` t53 at (56,35), a Brazilian
-/// MISSIONARY on a barbarian WARRIOR; `civvis-20260828T142735Z` t58 at
-/// (70,23), a Mongolian TRADER on a barbarian WARRIOR.
+/// The host resolves a blow at the enemy soldier on the plot, and a peaceful
+/// civilian beside it is neither hurt nor brought into a war. See
+/// `Game::peaceful_foreign_unit_at` for the live count.
 #[test]
-fn a_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
+fn a_blow_passes_over_the_peaceful_civilian_beside_an_enemy_soldier() {
     let (mut g, target, ring) = controlled_game_of(3, 3181);
     g.players[1].is_barbarian = true;
     g.barb_pid = Some(1);
-    g.spawn_unit("warrior", 1, target);
+    let barbarian = g.spawn_unit("warrior", 1, target);
     let bystander = g.spawn_unit("builder", 2, target);
-    assert!(
-        g.is_at_war(0, 1),
-        "the barbarian seat is at war with everyone"
-    );
-    assert!(!g.is_at_war(0, 2), "and Player 2 is not");
-    assert_eq!(g.units[&bystander].pos, target);
+    assert!(g.is_at_war(0, 1));
+    assert!(!g.is_at_war(0, 2));
 
     let archer = g.spawn_unit("archer", 0, ring[0]);
     let warrior = g.spawn_unit("warrior", 0, ring[1]);
-    let offered = |g: &Game| {
-        g.legal_actions(0).into_iter().any(|action| {
-            matches!(action, Action::Ranged { target: to, .. } | Action::Attack { target: to, .. }
-                if to == target)
-        })
+    let shot = Action::Ranged {
+        unit: archer,
+        target,
     };
-
-    assert!(
-        g.peaceful_foreign_unit_at(0, target),
-        "the Builder's owner is at peace with us"
-    );
-    assert!(
-        !offered(&g),
-        "no strike is offered at the barbarian while a Builder we are at peace with shares its plot"
-    );
-    assert!(!g.melee_order_is_legal(0, warrior, target));
-    assert_eq!(
-        g.apply(
-            0,
-            &Action::Ranged {
-                unit: archer,
-                target,
-            },
-        )
-        .unwrap_err(),
-        "a unit we are at peace with stands there",
-        "and the shot the picker did not propose is refused if it is sent anyway"
-    );
-
-    // The same plot and the same two defenders, with the Builder's owner at
-    // war: there is no bystander left to surprise.
-    g.at_war.insert(pair(0, 2));
     assert!(!g.peaceful_foreign_unit_at(0, target));
-    assert!(offered(&g));
+    assert!(g.legal_actions(0).contains(&shot));
     assert!(g.melee_order_is_legal(0, warrior, target));
+    g.apply(0, &shot).unwrap();
+    assert!(g.units[&barbarian].hp < 100);
+    assert_eq!(g.units[&bystander].hp, 100);
+    assert!(!g.is_at_war(0, 2), "nobody declared a war");
+
+    // The Builder still holds the tile, so the winner stays where it was.
+    g.units.get_mut(&barbarian).unwrap().hp = 1;
     g.apply(
         0,
-        &Action::Ranged {
-            unit: archer,
+        &Action::Attack {
+            unit: warrior,
             target,
         },
     )
     .unwrap();
+    assert!(!g.units.contains_key(&barbarian));
+    assert_eq!(g.units[&warrior].pos, ring[1]);
+    assert_eq!(g.units[&bystander].owner, 2);
+
+    // Alone, or beside a soldier we are at peace with, it is spared.
+    assert!(g.peaceful_foreign_unit_at(0, target));
+    assert!(!g.melee_order_is_legal(0, warrior, target));
+    g.remove_unit(bystander);
+    g.spawn_unit("warrior", 1, target);
+    g.spawn_unit("warrior", 2, target);
+    assert!(g.peaceful_foreign_unit_at(0, target));
 }
 
 /// The same veto on the other plot-addressed strike: a city's ranged attack

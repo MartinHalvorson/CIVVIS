@@ -586,6 +586,9 @@ mod leader_production;
 /// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
 /// other civilizations' cities. See `game/leader_reach.rs`.
 mod leader_reach;
+/// The parts of eight leaders' traits that were still missing. See
+/// `game/leader_remainders.rs`.
+mod leader_remainders;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
@@ -14170,6 +14173,7 @@ impl Game {
             }
         }
         g.open_in_start_era();
+        g.maori_know_the_sea();
         g.open_age_thresholds();
         g.pay_start_era();
         // Each side of an arena is studying something from its first turn:
@@ -16816,9 +16820,10 @@ impl Game {
             .city_at(inquisitor.pos)
             .filter(|cid| self.cities[cid].owner == pid)
             .ok_or_else(|| "Remove Heresy requires a friendly City Center".to_string())?;
+        let left = self.heresy_left(pid);
         for (name, pressure) in self.cities.get_mut(&cid).unwrap().pressure.iter_mut() {
             if *name != religion {
-                *pressure *= 0.25;
+                *pressure *= left;
             }
         }
         let unit = self.units.get_mut(&uid).unwrap();
@@ -18848,19 +18853,9 @@ impl Game {
         unit == crate::name!("settler")
             || self.rules.units.get_interned(unit).is_some_and(|spec| {
                 spec.effects
-                    .get_name(crate::name!("costs_a_citizen_of_founded_cities"))
-                    .is_some_and(|citizens| citizens > 0.0)
+                    .get_name(crate::name!("needs_two_citizens"))
+                    .is_some_and(|needs| needs > 0.0)
             })
-    }
-
-    /// Whether training `unit` here takes a Citizen: any Settler without
-    /// Magnus's Provision, and a Janissary in a city its owner founded
-    /// (`JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES`).
-    fn unit_takes_a_citizen(&self, pid: usize, cid: u32, unit: Name) -> bool {
-        if unit == crate::name!("settler") {
-            return self.settler_consumes_population(pid, cid);
-        }
-        self.unit_needs_two_citizens(unit) && self.cities[&cid].original_owner == pid
     }
 
     fn sync_governor_cities(&mut self, pid: usize) {
@@ -19216,7 +19211,7 @@ impl Game {
                     .get(member)
                     .is_some_and(|points| *points > 0)
             }) {
-                self.players[*member].diplomatic_favor += 100.0;
+                self.players[*member].diplomatic_favor += self.emergency_favor(*member, 100.0);
                 let key = if emergency.kind == "city_state" {
                     "emergency_gold_per_envoy".to_string()
                 } else {

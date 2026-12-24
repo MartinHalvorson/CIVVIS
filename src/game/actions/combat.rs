@@ -481,6 +481,7 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        self.pay_leader_for_a_kill(attacker.owner, strength);
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
@@ -987,7 +988,9 @@ impl Game {
                         Some(cid) => self.cities.get(&cid).map(|c| c.hp > 0).unwrap_or(false),
                         None => false,
                     };
-                    if !city_blocks {
+                    // A unit we are at peace with may still hold the tile: the
+                    // winner stays where it struck from.
+                    if !city_blocks && self.can_stop(uid, target) {
                         self.enter_tile(uid, target);
                     }
                 }
