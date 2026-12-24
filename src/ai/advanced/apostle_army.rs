@@ -329,7 +329,7 @@ impl AdvancedAi {
             return false;
         };
         let threats = self.theological_threats(g, pid, uid);
-        let soldiers = self.condemners_near(g, pid, uid);
+        let soldiers = self.condemners_of(g, pid, uid, false);
         let rank = |pos: Pos| {
             (
                 Self::religious_tile_in_reach(g, pid, pos, &soldiers),
@@ -454,11 +454,25 @@ impl AdvancedAi {
     /// 120557Z, at war with Canada from turn 155: eight Missionaries and
     /// Apostles bought at home from turn 182 to 188 each embarked beside the
     /// five Battleships off St. Petersburg and were gone the next turn.
+    ///
+    /// The soldiers of the last rival left to convert are not among them
+    /// while a wave of ours stands beside it (`apostle_army/last_rival.rs`).
     pub(super) fn condemners_near(
         &self,
         g: &Game,
         pid: usize,
         uid: u32,
+    ) -> Vec<BarbarianCaptureThreat> {
+        self.condemners_of(g, pid, uid, true)
+    }
+
+    /// [`Self::condemners_near`]; `press` leaves out the last rival's.
+    pub(super) fn condemners_of(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        press: bool,
     ) -> Vec<BarbarianCaptureThreat> {
         if !self.corps_comes_home_alive {
             return Vec::new();
@@ -466,7 +480,8 @@ impl AdvancedAi {
         let Some(origin) = g.units.get(&uid).map(|unit| unit.pos) else {
             return Vec::new();
         };
-        g.units
+        let mut soldiers: Vec<&crate::game::Unit> = g
+            .units
             .values()
             .filter(|soldier| {
                 soldier.owner != pid
@@ -480,6 +495,18 @@ impl AdvancedAi {
                 let spec = &g.rules.units[soldier.kind];
                 spec.class == "military" && spec.domain.as_deref() != Some("air")
             })
+            .collect();
+        if press && !soldiers.is_empty() {
+            if let Some(last) = self.last_rival_to_press(g, pid) {
+                soldiers.retain(|soldier| soldier.owner != last);
+                think!(self.journal(), Faith, Detail,
+                    "{} {} presses the last rival", g.units[&uid].kind, uid;
+                    "corps-comes-home-alive: only civilization {} is left to convert, it is at war with us, and the spreaders beside it hold the charges its majority asks twice over",
+                    last);
+            }
+        }
+        soldiers
+            .into_iter()
             .map(|soldier| {
                 let mut capture_tiles = g.threat_reach(soldier.id);
                 capture_tiles.push(soldier.pos);
@@ -705,6 +732,8 @@ impl AdvancedAi {
         Some(home.is_some_and(|home| self.religious_step_toward_range(g, pid, uid, home, 1)))
     }
 }
+
+mod last_rival;
 
 #[cfg(test)]
 mod tests;

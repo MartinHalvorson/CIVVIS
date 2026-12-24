@@ -1921,11 +1921,12 @@ impl Game {
     /// source separate is necessary because Enlightenment reduces only these
     /// sources and Cristo Redentor cancels exactly that reduction.
     pub(super) fn religious_tourism_components_per_turn(&self, pid: usize) -> (f64, f64) {
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, "tourism_pct")
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, "tourism_pct")
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         let mut holy_city_tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         for city_id in self
@@ -2495,11 +2496,12 @@ impl Game {
                     8.0 * self.city_building_effect(city, names.modern_civ_tourism_pct) / 100.0;
             }
         }
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, names.tourism_pct)
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, names.tourism_pct)
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         if let Some(sources) = by_tile.as_mut() {
             for amount in sources.values_mut() {
                 *amount *= global_multiplier;

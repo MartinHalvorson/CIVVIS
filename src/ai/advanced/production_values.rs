@@ -167,9 +167,7 @@ impl AdvancedAi {
                         .players
                         .iter()
                         .filter(|minor| {
-                            minor.is_minor
-                                && !minor.is_barbarian
-                                && g.suzerain_of(minor.id) == Some(pid)
+                            minor.is_city_state() && g.suzerain_of(minor.id) == Some(pid)
                         })
                         .count() as f64;
                     direct += suzerain_favor_pct / 100.0
