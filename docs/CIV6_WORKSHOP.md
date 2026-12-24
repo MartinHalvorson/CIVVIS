@@ -245,12 +245,14 @@ are saved and loaded again on the way. A script error, a name a ruleset lacks,
 an order its rules refuse or a rival that forgets its opening stops the release.
 So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
 rival that belongs to the original AI: in an online game, in a game set to Firaxis
-and in every second slot of a mixed one.
-The pace is invented, so it says nothing about strength.
+and in every second slot of a mixed one. In every other game a city needs as long as
+its work costs. There, two rules that disagree show as a city sent back to what it was
+just taken off. The pace is invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build
-and continue it with OUT.
+and continue it with OUT. Step 3 below names the revision that builds it: check that
+out in a worktree of its own and run `workshop.py build BUILD` there.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
@@ -260,8 +262,10 @@ and continue it with OUT.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item. For version 8 (build
-   `1a364a4ff708`), use the merged revision of
-   [the version 8 release](https://civvis.ai/github/pull/9199).
+   `a9829bfa8524`), use
+   [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
+   the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
+   Build `1a364a4ff708` of the version 8 pull request was never published.
    For version 7 (build
    `4c0ddfffedc8`), use the merged revision of
    [the version 7 release](https://civvis.ai/github/pull/9005).
