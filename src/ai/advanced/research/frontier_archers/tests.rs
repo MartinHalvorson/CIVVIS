@@ -90,7 +90,7 @@ fn ready() -> (Game, AdvancedAi, u32) {
 
 #[test]
 fn prepare_the_ranged_upgrade_through_a_legal_prerequisite_in_peace() {
-    let (mut g, mut ai, _) = ready();
+    let (mut g, ai, _) = ready();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,
