@@ -97,7 +97,7 @@ impl Game {
             .map(|spec| {
                 let own = match spec.replaces {
                     Some(base) if spec.unique_to.is_some() => {
-                        self.rules.districts.get(&base).map_or(0, slot)
+                        self.rules.districts.get(base).map_or(0, slot)
                     }
                     _ => 0,
                 };
