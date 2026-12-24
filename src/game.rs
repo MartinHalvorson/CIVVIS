@@ -11409,8 +11409,9 @@ pub struct HostMirror {
     /// Civilization VI stacks one civilian per plot and a Great Person is a
     /// civilian, so a Builder or Settler cannot end a move on one — exactly as
     /// this engine treats a plot holding a friendly unit of the same class — and
-    /// a foreign Great Person blocks every unit, at war or not (Firaxis
-    /// captures no Great Person; live King civvis-20261004T160213Z). On
+    /// a foreign Great Person blocks every unit but a religious one, at war or
+    /// not (Firaxis captures no Great Person; live King
+    /// civvis-20261004T160213Z). Religious units hold a layer of their own. On
     /// run `civvis-20260816T003229Z` the founded, zero-charge Prophet stood on
     /// (7,25) beside the capital from turn 73 to the end; a Builder with two
     /// charges left was ordered `MOVE_TO (7,25)` on 25 consecutive turns

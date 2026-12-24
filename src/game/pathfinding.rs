@@ -7414,6 +7414,7 @@ impl Game {
                 return true;
             }
             if has_great_person_plots
+                && !unit_is_religious
                 && self
                     .great_person_plots
                     .get(&pos)
