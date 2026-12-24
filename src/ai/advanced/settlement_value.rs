@@ -20,7 +20,9 @@
 
 use super::*;
 use crate::game::adjacency::PlotAdjacencies;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
 /// Lady Six Sky's nearby noncapital cities gain 10% yields and a free
 /// Builder, while cities seven or more tiles away lose 15% yields. In
@@ -97,12 +99,8 @@ where
     }
 }
 
-/// Cached per-rules lookup tables for settlement valuation and wonder-site
-/// scans, kept in a 4-slot MRU TLS ring so alternating world `Rules` and
-/// `player_decision_view`'s `rules_with_unknown_terrain()` never thrash.
+/// Per-`Rules` lookup tables for settlement valuation and wonder-site scans.
 pub(super) struct SettlementRulesTable {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_flags: Vec<u8>,
     feature_impassable: Vec<bool>,
     feature_is_natural_wonder: Vec<bool>,
@@ -113,7 +111,7 @@ pub(super) struct SettlementRulesTable {
 }
 
 impl SettlementRulesTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut terrain_flags = Vec::new();
         for (name, spec) in &rules.terrains {
             let id = name.id() as usize;
@@ -171,8 +169,6 @@ impl SettlementRulesTable {
             };
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             terrain_flags,
             feature_impassable,
             feature_is_natural_wonder,
@@ -185,40 +181,9 @@ impl SettlementRulesTable {
 
     pub(super) fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static TABLES: std::cell::RefCell<[Option<SettlementRulesTable>; 4]> =
-                const { std::cell::RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<SettlementRulesTable>> = const { PerRules::new() };
         }
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        TABLES.with(|cell| {
-            if let Ok(slots) = cell.try_borrow() {
-                for slot in slots.iter() {
-                    if let Some(cached) = slot.as_ref() {
-                        if cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0 {
-                            return f(cached);
-                        }
-                    }
-                }
-            }
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0]
-                .as_ref()
-                .expect("settlement rules table initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]

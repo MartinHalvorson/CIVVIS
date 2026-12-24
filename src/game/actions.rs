@@ -11,7 +11,9 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
 /// Combat actions: attack, ranged, air, WMD and city strikes, pillage. See
 /// `game/actions/combat.rs`.
@@ -2032,92 +2034,55 @@ impl Game {
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {
         struct TileDefenseRules {
-            rules_ptr: usize,
-            rules_weak: std::sync::Weak<crate::rules::Rules>,
-            feature_defense: Box<[f64]>,
-            wonder_defense: Box<[f64]>,
-            improvement_defense: Box<[f64]>,
+            feature: Vec<f64>,
+            wonder: Vec<f64>,
+            improvement: Vec<f64>,
         }
         thread_local! {
-            static TILE_DEFENSE_RULES_TLS: std::cell::RefCell<Box<[Option<TileDefenseRules>; 4]>> =
-                std::cell::RefCell::new(Box::new([None, None, None, None]));
+            static TABLES: PerRules<Rc<TileDefenseRules>> = const { PerRules::new() };
+        }
+        /// What each name adds, by its id, as far as the last that adds any.
+        fn by_id(defenses: impl Iterator<Item = (Name, f64)>) -> Vec<f64> {
+            let mut table = Vec::new();
+            for (name, defense) in defenses.filter(|(_, defense)| *defense != 0.0) {
+                let id = name.id() as usize;
+                if id >= table.len() {
+                    table.resize(id + 1, 0.0);
+                }
+                table[id] = defense;
+            }
+            table
         }
         let t = &self.map.tiles[&pos];
         let mut bonus = if t.hills { 3.0 } else { 0.0 };
         let imp = if t.pillaged { None } else { t.improvement };
         if t.feature.is_some() || t.wonder.is_some() || imp.is_some() {
-            let ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
-            let (feat_def, wonder_def, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let slot_idx = if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.rules_ptr == ptr && e.rules_weak.strong_count() > 0)
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    0
-                } else {
-                    let mut feature_defense = Vec::new();
-                    for (&name, spec) in &self.rules.features {
-                        if spec.defense != 0.0 {
-                            let id = name.id() as usize;
-                            if id >= feature_defense.len() {
-                                feature_defense.resize(id + 1, 0.0);
-                            }
-                            feature_defense[id] = spec.defense;
-                        }
-                    }
-                    let mut wonder_defense = Vec::new();
-                    for (&name, spec) in &self.rules.wonders {
-                        if let Some(val) = spec.effects.get_name(crate::name!("defense")) {
-                            let id = name.id() as usize;
-                            if id >= wonder_defense.len() {
-                                wonder_defense.resize(id + 1, 0.0);
-                            }
-                            wonder_defense[id] = val;
-                        }
-                    }
-                    let mut improvement_defense = Vec::new();
-                    for (&name, spec) in &self.rules.improvements {
-                        if let Some(&val) = spec.effects.get("defense") {
-                            if val != 0.0 {
-                                let id = name.id() as usize;
-                                if id >= improvement_defense.len() {
-                                    improvement_defense.resize(id + 1, 0.0);
-                                }
-                                improvement_defense[id] = val;
-                            }
-                        }
-                    }
-                    slots.rotate_right(1);
-                    slots[0] = Some(TileDefenseRules {
-                        rules_ptr: ptr,
-                        rules_weak: std::sync::Arc::downgrade(&self.rules),
-                        feature_defense: feature_defense.into_boxed_slice(),
-                        wonder_defense: wonder_defense.into_boxed_slice(),
-                        improvement_defense: improvement_defense.into_boxed_slice(),
-                    });
-                    0
-                };
-                let tbl = slots[slot_idx].as_ref().unwrap();
-                let feat_def = t
-                    .feature
-                    .and_then(|f| tbl.feature_defense.get(f.id() as usize).copied())
-                    .unwrap_or(0.0);
-                let wonder_def = t
-                    .wonder
-                    .and_then(|w| tbl.wonder_defense.get(w.id() as usize).copied())
-                    .unwrap_or(0.0);
-                let imp_def = imp
-                    .and_then(|i| tbl.improvement_defense.get(i.id() as usize).copied())
-                    .unwrap_or(0.0);
-                (feat_def, wonder_def, imp_def)
-            });
-            bonus += feat_def;
+            let table =
+                TABLES.with(|kept| {
+                    kept.get(&self.rules, |rules| {
+                        let wonder = crate::name!("defense");
+                        Rc::new(TileDefenseRules {
+                            feature: by_id(rules.features.iter().map(|(n, s)| (*n, s.defense))),
+                            wonder: by_id(
+                                rules
+                                    .wonders
+                                    .iter()
+                                    .map(|(n, s)| (*n, s.effects.get_name(wonder).unwrap_or(0.0))),
+                            ),
+                            improvement: by_id(rules.improvements.iter().map(|(n, s)| {
+                                (*n, s.effects.get("defense").copied().unwrap_or(0.0))
+                            })),
+                        })
+                    })
+                });
+            let of = |table: &[f64], name: Option<Name>| {
+                name.and_then(|name| table.get(name.id() as usize).copied())
+                    .unwrap_or(0.0)
+            };
+            bonus += of(&table.feature, t.feature);
             // The Alhambra and Mont St. Michel serve as Forts.
-            bonus += wonder_def;
-            bonus += imp_def;
+            bonus += of(&table.wonder, t.wonder);
+            bonus += of(&table.improvement, imp);
         }
         #[cfg(debug_assertions)]
         {
