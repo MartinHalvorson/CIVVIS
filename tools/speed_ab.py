@@ -104,7 +104,7 @@ def play(job):
         for at in X.get("marks", (50, 75, 100, 125)):
             x = next((x for x in tr if x["turn"] >= at), None)
             if x:
-                row.update({f"{k}_t{at}": round(x.get(k) or 0, 1) for k in ("science", "culture", "production", "cities", "population", "techs", "districts")})
+                row.update({f"{k}_t{at}": round(x.get(k) or 0, 1) for k in ("science", "culture", "production", "cities", "population", "techs", "civics", "districts", "wonders", "tourism", "foreign")})
         if X.get("books"):
             for x in tr:
                 if x["turn"] in X["books"] and x.get("books"):
