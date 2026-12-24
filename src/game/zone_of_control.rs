@@ -619,6 +619,22 @@ impl Game {
         });
     }
 
+    /// Whether a zone of control on `to` would take all the Movement `uid` has
+    /// left: the unit cannot open a fight ([`Self::stop_unit_by_zoc`]) and the
+    /// tile is in a zone it answers to. Says nothing about whether the step is
+    /// legal or what the terrain costs.
+    pub(crate) fn zone_spends_all_movement_at(&self, uid: u32, to: Pos) -> bool {
+        self.units.get(&uid).is_some_and(|unit| {
+            zoc_tables(&self.rules)
+                .unit_flags
+                .get(unit.kind.id() as usize)
+                .copied()
+                .unwrap_or(0)
+                & ZOC_U_SPENT
+                != 0
+        }) && self.formation_enters_enemy_zoc(uid, to)
+    }
+
     pub(super) fn noncombat_action_blocked_by_zoc(&self, uid: u32) -> bool {
         self.units.get(&uid).is_some_and(|unit| {
             unit.zoc_stopped
