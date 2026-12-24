@@ -1378,6 +1378,10 @@ fn cube_round(q: f64, r: f64, s: f64) -> Pos {
     (rq as i32, rr as i32)
 }
 
+/// EXPERIMENT ONLY (one game per process): rival cities the tested seat has not seen.
+pub(crate) static HIDDEN_RIVAL_CITIES: std::sync::Mutex<Vec<(usize, Pos)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// EXPERIMENT ONLY, never merged: free advantages for the measured seat
 /// (`handicap_exempt`), read once from `CIVVIS_SEAT_GIFT`: a comma list such as
 /// `production@60-120=15,amenities=1` (yields in percent, `@from-to` in turns).
@@ -1479,6 +1483,8 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "sight" => gift.sight = value as u32,
                 "sightland" => gift.sight_land = value as u32,
                 "sightsea" => gift.sight_sea = value as u32,
+                // Read by `contact_ship_trial_goal` itself.
+                "shipgoal" | "shiproute" | "spreadroute" => {}
                 "holymoves" => gift.holy_moves = value,
                 "theology" => gift.theology = value,
                 "spread" => gift.spread = value,
@@ -14499,6 +14505,16 @@ impl Game {
                     }
                 }
             }
+            *HIDDEN_RIVAL_CITIES.lock().unwrap() = self
+                .cities
+                .values()
+                .filter(|city| {
+                    let owner = &self.players[city.owner];
+                    city.owner != pid && owner.alive && !owner.is_minor && !owner.is_barbarian
+                })
+                .filter(|city| !self.players[pid].explored.contains(&city.pos))
+                .map(|city| (city.owner, city.pos))
+                .collect();
             // Rival cities on our capital's landmass (`true`) or off it.
             for (from, ours) in [(gift.sight_land, true), (gift.sight_sea, false)] {
                 if from == 0 || self.turn < from || (self.turn - from) % 10 != 0 {

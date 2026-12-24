@@ -380,6 +380,95 @@ impl AdvancedAi {
             && (!careful || self.queue_claim_open(g, SEA_SCOUT_CLAIM, cid))
     }
 
+    /// EXPERIMENT ONLY: every second turn, what stands between the seat and a
+    /// ship that looks for the rivals it has not found.
+    fn seat_contact_log(&self, g: &Game, pid: usize, plan: &StrategicPlan) {
+        if !g.is_handicap_exempt(pid)
+            || g.turn % 2 != 0
+            || std::env::var("CIVVIS_SEA_LOG").is_err()
+        {
+            return;
+        }
+        let (unmet, unlocated) = BasicAi::contact_fleet_missing_majors(g, pid);
+        let cities = g.player_city_ids(pid);
+        let coastal = cities.iter().filter(|cid| BasicAi::city_is_coastal(g, **cid)).count();
+        let hulls = cities
+            .iter()
+            .filter(|cid| self.base.best_naval_recon(g, pid, **cid).is_some())
+            .count();
+        let claim = cities.iter().filter(|cid| self.sea_scout_may_claim(g, plan, **cid)).count();
+        let queued = cities
+            .iter()
+            .filter(|cid| {
+                g.cities[cid].queue.first().is_some_and(|item| {
+                    matches!(item, Item::Unit { unit }
+                        if g.rules.units[*unit].domain.as_deref() == Some("sea"))
+                })
+            })
+            .count();
+        let ships_at: Vec<Pos> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.units[&uid])
+            .filter(|unit| {
+                g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                    && g.rules.units[unit.kind].class == "military"
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        let ships: Vec<String> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.units[&uid])
+            .filter(|unit| {
+                g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                    && g.rules.units[unit.kind].class == "military"
+            })
+            .map(|unit| {
+                let goal = self.base.exploration_goal_for_log(g, pid, unit.id);
+                format!(
+                    "{}:{}@{},{}:{}:{}:{}",
+                    unit.id,
+                    unit.kind,
+                    unit.pos.0,
+                    unit.pos.1,
+                    unit.hp,
+                    u8::from(unit.linked_to.is_some()),
+                    goal.map_or("none".into(), |goal| format!("{}", g.wdist(unit.pos, goal)))
+                )
+            })
+            .collect();
+        let hidden = crate::game::HIDDEN_RIVAL_CITIES.lock().unwrap().clone();
+        let explored = &g.players[pid].explored;
+        let rivals: Vec<String> = g
+            .players
+            .iter()
+            .filter(|rival| rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city)
+            .map(|rival| {
+                let border = g.map.tiles.values().filter(|tile| {
+                    explored.contains(&tile.pos)
+                        && tile.owner_city.and_then(|cid| g.cities.get(&cid)).is_some_and(|city| city.owner == rival.id)
+                }).count();
+                let near = ships_at.iter().flat_map(|ship| hidden.iter().filter(|(owner, _)| *owner == rival.id).map(move |(_, city)| g.wdist(*ship, *city))).min().unwrap_or(-1);
+                format!("{}:{}:{}:{}:{border}:{near}", rival.id, u8::from(g.has_met(pid, rival.id)), BasicAi::rival_cities_known(g, pid, rival.id), hidden.iter().filter(|(owner, _)| *owner == rival.id).count())
+            })
+            .collect();
+        eprintln!("RIVALS t{} charted {} [{}]", g.turn, explored.len(), rivals.join(" "));
+        eprintln!(
+            "SEAT t{} unmet {unmet} unlocated {unlocated} under {} cities {} coastal {coastal} hulls {hulls} claim {claim} queued {queued} cross {} early {} gap {} missing {} yields {} war {} ships [{}]",
+            g.turn,
+            BasicAi::under_charted_majors(g, pid),
+            cities.len(),
+            u8::from(BasicAi::naval_recon_can_cross_ocean(g, pid)),
+            u8::from(self.religion_seat_hull_before_cartography(g, pid)),
+            u8::from(self.base.contact_gap_open(g, pid)),
+            u8::from(self.base.naval_recon_is_the_missing_arm(g, pid)),
+            u8::from(self.base.naval_recon_yields_to_land_recon(g, pid)),
+            u8::from(self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))),
+            ships.join(" ")
+        );
+    }
+
     /// `sea-scout-claims-the-queue`: lay down the sea scout the contact gap is
     /// waiting on, in the city that finishes it soonest, instead of waiting for
     /// a queue to fall idle. Fires only once a hull can cross Ocean (a
@@ -394,6 +483,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
+        self.seat_contact_log(g, pid, plan);
         if !(self.sea_scout_claims_the_queue || self.sea_scout_claims_the_queue_2)
             || !self.base.contact_fleet
             // `religion-seat-charts-the-rivals`: a Religion founder lays the

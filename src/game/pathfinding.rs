@@ -1309,7 +1309,7 @@ impl Game {
             .map(|(step, _)| step)
     }
 
-    fn route_step_and_len(&self, uid: u32, to: Pos, stop_range: i32) -> Option<(Pos, usize)> {
+    pub(crate) fn route_step_and_len(&self, uid: u32, to: Pos, stop_range: i32) -> Option<(Pos, usize)> {
         self.route_step_and_len_with_unreachable(uid, to, stop_range, None)
     }
 

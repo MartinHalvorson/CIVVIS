@@ -7351,6 +7351,23 @@ impl BasicAi {
             })
     }
 
+    /// EXPERIMENT ONLY: `CIVVIS_SEAT_GIFT` holds `shiproute=1` (sea explorers) or
+    /// `spreadroute=1` (religious units): take the route's step before the
+    /// geometrically nearer one.
+    pub(crate) fn follows_the_route(g: &Game, pid: usize, uid: u32) -> bool {
+        static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+        let (ships, spreaders) = *MODE.get_or_init(|| {
+            let gift = std::env::var("CIVVIS_SEAT_GIFT").unwrap_or_default();
+            (gift.contains("shiproute=1"), gift.contains("spreadroute=1"))
+        });
+        if !(ships || spreaders) || !g.is_handicap_exempt(pid) {
+            return false;
+        }
+        let unit = &g.units[&uid];
+        (ships && g.rules.units[unit.kind].domain.as_deref() == Some("sea"))
+            || (spreaders && unit.religion.is_some() && matches!(unit.kind.as_str(), "missionary" | "apostle"))
+    }
+
     /// Move toward a target without insisting on entering its tile. Religious
     /// units spread from an adjacent hex, so routing them to range zero makes
     /// the pathfinder reject foreign city centers and can strand an entire
@@ -7369,6 +7386,15 @@ impl BasicAi {
         let cur = g.units[&uid].pos;
         if g.wdist(cur, target) <= stop_range {
             return false;
+        }
+        if Self::follows_the_route(g, pid, uid) {
+            if let Some(next) =
+                g.route_step(uid, target, stop_range).filter(|next| g.can_move(uid, *next))
+            {
+                if self.path_move_inner(g, pid, uid, next, true) {
+                    return true;
+                }
+            }
         }
         // Replaying t152 of civvis-t11-20261206T010515Z plans two steps
         // from (69,19). The next frame finds the Missionary only one step
