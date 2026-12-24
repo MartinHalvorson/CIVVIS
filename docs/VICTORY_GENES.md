@@ -1279,3 +1279,9 @@ With both Diplomacy and Religion closed the seats all play for Culture, now at
 every difficulty; above Prince that was Science. From a Renaissance start on with
 Diplomacy closed, tables of four or more still open on nothing, since no split
 did better there.
+
+The split is for tables of our own players. On a live Civilization VI board the
+other seats are the host's, so a live seat with no assigned victory keeps the
+order from before: at Deity with four or more civilizations Diplomacy where it
+is open, and Science otherwise. For its first hours the split reached that seat
+too and opened it on Culture.
