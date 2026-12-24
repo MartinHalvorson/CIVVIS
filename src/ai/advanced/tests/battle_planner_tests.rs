@@ -7308,10 +7308,8 @@ fn camp_tile_buyout_is_a_registered_reversible_opt_in() {
     assert!(!ai.camp_tile_buyout);
 }
 
-/// Ground under an outpost no soldier of ours can walk into is a hole in the
-/// border with a deed attached. Civilization VI disperses an outpost on entry
-/// (`Improvements.xml`: `RemoveOnEntry="true"`), so reach is the whole
-/// question.
+/// The gene asks for a soldier within reach. A purchase removes the outpost
+/// without one, so this pins the gene's own caution, not a rule of the game.
 #[test]
 fn an_outpost_no_soldier_can_reach_is_not_bought() {
     let (mut game, city, target, _) = capital_beside_an_outpost();
@@ -7438,9 +7436,8 @@ fn the_spender_buys_the_outposts_ground_only_with_the_gene_on() {
         "the outpost's hex is annexed"
     );
     assert!(
-        on_game.barb_camps.contains_key(&target),
-        "and the outpost is still standing on it: Civilization VI disperses \
-         a camp on entry, never because the deed changed hands"
+        !on_game.barb_camps.contains_key(&target),
+        "and the outpost goes with the purchase, as in 9 of 9 live ones"
     );
 }
 

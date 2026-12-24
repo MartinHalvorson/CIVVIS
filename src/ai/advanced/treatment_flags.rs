@@ -1543,9 +1543,8 @@ impl AdvancedAi {
         base.quest_camp_errand => enable_quest_camp_errand, disable_quest_camp_errand;
         /// Buy the plot a Barbarian Outpost stands on for the city inside whose
         /// three rings it sits, when being rid of the outpost is worth more than
-        /// the plot's quote. The outpost must be one we can see and one a soldier
-        /// of ours can reach and disperse — Civilization VI removes an outpost on
-        /// entry, never because the ground changed hands. See
+        /// the plot's quote. The outpost must be one we can see, with a soldier
+        /// of ours in reach. The purchase removes it. See
         /// [`AdvancedAi::camp_buyout_clearance`]. Opt-in gene `camp-tile-buyout`.
         /// Filed above the markers: the append-point check reads a method line's
         /// first identifier.
