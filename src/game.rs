@@ -14580,7 +14580,7 @@ impl Game {
                 .unwrap_or(99)
         };
         let (mut near3, mut near5, mut scouts) = (0, 0, 0);
-        let seen = self.player_vision_now(pid);
+        let seen = self.player_vision(&mut self.height_field(), pid);
         let mut bodies: Vec<(u32, String, i32, i32, char, u8, i32)> = Vec::new();
         let camps: Vec<(i32, u8)> = self
             .barb_camps
