@@ -9,6 +9,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 import civ6_hotseat as hotseat
+import hotseat_options
 from civ6_control import install
 from test_civ6_hotseat import game_args
 
@@ -38,9 +39,9 @@ class HandicapTest(unittest.TestCase):
             hotseat.seat_cheat_levels(game_args(agent_cheat_level=[4, 0, 1]), [1, 2])
         for value in ("-1", "7", "4,,0", "deity"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
-                hotseat.read_agent_cheat_levels(value)
+                hotseat_options.read_agent_cheat_levels(value)
         # The scale runs two steps past Deity: 5 is Lv 9, 6 is Lv 10.
-        self.assertEqual(hotseat.read_agent_cheat_levels("5,6"), [5, 6])
+        self.assertEqual(hotseat_options.read_agent_cheat_levels("5,6"), [5, 6])
         self.assertEqual(hotseat.seat_cheat_levels(game_args(agent_cheat_level=[5, 6]), [1, 2]),
                          {"1": 5, "2": 6})
         self.assertEqual(hotseat.TOP_CHEAT_LEVEL, 6)

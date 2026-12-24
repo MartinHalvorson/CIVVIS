@@ -476,6 +476,7 @@ impl Game {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
             + self.ability_strength(u)
+            + self.wonder_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self

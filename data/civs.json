@@ -576,7 +576,7 @@
       "happy_campus_scientist_gpp": 1,
       "happy_industrial_engineer_gpp": 1
     },
-    "note": "Scottish Enlightenment: Happy cities receive +5% science and production, +1 Great Scientist point per Campus and +1 Great Engineer point per Industrial Zone; Ecstatic cities double all of these amounts",
+    "note": "Scottish Enlightenment: Happy cities receive +5% science and production, +1 Great Scientist point per Campus and +1 Great Engineer point per Industrial Zone; Ecstatic cities double all of these amounts. Bannockburn (Robert): 2 more Movement and twice the Production for 10 turns after he declares a War of Liberation",
     "traits": [
       "science_major_civ"
     ]
@@ -767,7 +767,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better. Fall of Babylon (Cyrus): 2 more Movement for 10 turns after he declares a Surprise War",
     "traits": [
       "expansionist"
     ]
@@ -1419,7 +1419,7 @@
     "leader": "John Curtin",
     "ability": "outback_stations",
     "agenda": "citadel_of_civilisation",
-    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Its Production from being attacked and from liberating is not modelled yet",
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Citadel of Civilization (Curtin): twice the Production for 10 turns after another civilization declares war on him or he liberates a city",
     "traits": [
       "expansionist"
     ],
