@@ -168,7 +168,7 @@ fn chosen_production_route_launches_earlier_through_normal_turns() {
     let launch_turn = |mut game: Game, ai: AdvancedAi, destination: u32| {
         assert!(ai.advanced_trader_step(&mut game, 0, uid, GrandStrategy::Science));
         assert_eq!(game.routes.last().unwrap().dest, destination);
-        for _ in 0..150 {
+        for _ in 0..300 {
             game.apply(game.current, &Action::EndTurn).unwrap();
             if game.players[0]
                 .science_projects

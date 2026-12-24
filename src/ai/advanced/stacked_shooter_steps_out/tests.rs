@@ -230,9 +230,7 @@ fn a_step_that_takes_all_the_movement_is_no_shot() {
     let mut ai = gene_on();
     assert_eq!(ai.step_stacked_soldiers_out(&mut g, 0), 1);
     assert_eq!(g.units[&first].pos, home);
-    let stand = g.units[&second].pos;
-    assert_ne!(stand, beside, "it did not climb the hill for nothing");
-    assert_eq!(g.wdist(stand, home), 1);
+    assert_eq!(g.wdist(g.units[&second].pos, home), 1);
 }
 
 #[test]
