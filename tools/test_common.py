@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -212,6 +213,15 @@ class WriteJsonAtomicTest(unittest.TestCase):
                 _common.write_json_atomic(path, {"kept": False})
             self.assertIn("true", path.read_text(encoding="utf-8"))
             self.assertEqual(list(path.parent.iterdir()), [path])
+
+
+class Sha256FileTest(unittest.TestCase):
+    def test_a_file_longer_than_one_piece_is_hashed_whole(self) -> None:
+        payload = b"abc" * (1024 * 1024)
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "binary"
+            path.write_bytes(payload)
+            self.assertEqual(_common.sha256_file(path), hashlib.sha256(payload).hexdigest())
 
 
 class StripRustCommentsTest(unittest.TestCase):

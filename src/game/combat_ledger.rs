@@ -271,7 +271,7 @@ impl Game {
                 seat.is_minor && !seat.is_barbarian,
             )
         };
-        let major = !self.players[killer].is_minor && !self.players[killer].is_barbarian;
+        let major = self.players[killer].is_major();
         if military {
             self.players[killer].combat_ledger.units_killed += 1;
             let lost = &mut self.players[owner].combat_ledger;
@@ -407,7 +407,7 @@ mod tests {
             ledger.units_lost_to_barbarians += 1;
         } else if seat.is_minor && !seat.is_barbarian {
             ledger.units_lost_to_city_states += 1;
-        } else if !seat.is_minor && !seat.is_barbarian {
+        } else if seat.is_major() {
             ledger.units_lost_to_majors += 1;
         }
     }

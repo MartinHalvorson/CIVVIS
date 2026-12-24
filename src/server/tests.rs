@@ -991,7 +991,7 @@ fn blitz_frames_follow_major_city_state_barbarian_turn_order() {
         .iter()
         .map(|pid| {
             let player = &session.game.players[*pid];
-            if !player.is_minor && !player.is_barbarian {
+            if player.is_major() {
                 "major"
             } else if player.is_minor && !player.is_barbarian {
                 "city-state"
@@ -3023,7 +3023,7 @@ fn the_viewer_and_the_shim_agree_with_the_home_page_on_what_opens() {
 fn the_browser_build_prices_every_frame_for_the_shims_clock() {
     let router = include_str!("../wasm.rs");
     // The router prices with the stepper's own arithmetic, not a copy.
-    assert!(router.contains("seat_delay_ms(pace, majors, minors, p.is_minor || p.is_barbarian)"));
+    assert!(router.contains("seat_delay_ms(pace, majors, minors, !p.is_major())"));
     assert!(
         router.contains("== TurnStructure::Simultaneous"),
         "a simultaneous step is the whole round and spends the whole budget"
@@ -5588,7 +5588,7 @@ fn new_game_takes_a_difficulty_and_a_leader_and_refuses_nonsense() {
         .game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.civ.as_str())
         .collect();
     assert_eq!(majors.len(), 4);
@@ -6007,7 +6007,7 @@ fn leader_pool_defaults_to_civ6_and_normalizes_legacy_expanded_to_historical() {
         .game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .all(|player| CIV6_LEADER_POOL.contains(&player.civ.as_str())));
 }
 
@@ -13543,7 +13543,7 @@ fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_p
         .game
         .players
         .iter()
-        .filter(|seat| !seat.is_minor && !seat.is_barbarian && seat.alive)
+        .filter(|seat| seat.is_major() && seat.alive)
         .count();
     // On a map this small no road has a clock on it thirty turns in: at
     // today's science the race is more than the planner's ten thousand turns
@@ -13913,7 +13913,7 @@ fn spectator_view_rejects_non_major_and_unknown_players() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor || player.is_barbarian)
+        .find(|player| !player.is_major())
         .unwrap()
         .id;
 
@@ -14894,44 +14894,51 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
         EMBEDDED_INDEX.contains("class=\"primary winner-again\" onclick=\"startNewSimulation()\"")
     );
     assert!(EMBEDDED_INDEX.contains("id=\"respawn\" role=\"timer\""));
-    // A simulation victory has its count and Pause over the table and its
-    // plain answers, Charts and One more turn, in one row under it, while a
-    // person at the keyboard retains the fuller three-way continuation. A
-    // draw has no victor/result to play on past and offers the next battle.
+    // A simulation victory has its count over the table and its menu in one
+    // row under it (operator 2026-12-24: "one more turn, charts, new game,
+    // pause, between game countdown dropdown"), while a person at the
+    // keyboard retains the fuller three-way continuation. A draw has no
+    // victor/result to play on past and offers the next battle.
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
     // One more turn says under itself that the game goes on (operator
     // 2026-12-23), and the title that it does to its last civilization.
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n            title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
     // A result that already left one civilization has nothing to play on to.
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
     // Pause is the simulation's own pause, which already holds a result and
-    // its countdown. It is the card's gold button and stands with the count
-    // (operator 2026-12-23: "we can drop "new game" and have pause / unpause
-    // be the gold box").
+    // its countdown. It is always gold (operator 2026-12-24: "pause can always
+    // be gold as that is always an option for us"), beside whichever of New
+    // game and One more turn comes next if nobody chooses.
     assert!(EMBEDDED_INDEX.contains(
-        "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. The next game waits until you unpause.\">Pause</button>"
+        "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. Nothing happens next until you unpause.\">Pause</button>"
     ));
-    assert!(EMBEDDED_INDEX.contains("? `${gameStatsButton(st)}${oneMoreTurn}`"));
+    assert!(
+        EMBEDDED_INDEX.contains("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)")
+    );
+    assert!(EMBEDDED_INDEX.contains(
+        "<button class=\"winner-again${playsOnByItself(st) ? \"\" : \" primary\"}\" id=\"finale-new-game\" onclick=\"startNewSimulation()\""
+    ));
     // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
         .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
-    // The row takes as many answers as are on offer, one or two.
+    // The row takes as many answers as are on offer, and wraps.
     assert!(EMBEDDED_INDEX.contains(
-        "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px);"
+        "display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center;"
     ));
-    // The mirror beside a live Civilization VI game has its own pause.
+    // The mirror beside a live Civilization VI game has its own pause and its
+    // own new game.
     assert!(EMBEDDED_INDEX.contains("body.live-pause-available #finale-pause,"));
+    assert!(EMBEDDED_INDEX.contains("body.live-pause-available #finale-new-game,"));
     // A hold on a result is not a wish for the next world to open
     // stopped: a restart from a paused result starts a game that plays.
     assert!(EMBEDDED_INDEX.contains("const wasPaused = specPaused && !gameFinished(state);"));
-    assert!(!EMBEDDED_INDEX.contains("finale-new-game"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-look-around\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-next-victory\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-indefinite\""));
@@ -15371,7 +15378,7 @@ fn a_played_table_keeps_the_house_fleet_and_the_flat_prior() {
     assert!(arena.spectate && arena.map_script.is_battlefield());
     let arena = Session::new(arena);
     for (seat, player) in arena.game.players.iter().enumerate() {
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             assert_eq!(arena.seated_strategy_name(seat), Some("advanced"));
         }
     }
@@ -18085,7 +18092,7 @@ fn the_strategy_panel_names_the_agent_the_site_seats() {
     params.spectate = true;
     let session = Session::new(params);
     for (seat, player) in session.game.players.iter().enumerate() {
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             let name = session.seated_strategy_name(seat).expect("a seated agent");
             let row = crate::strategies::find(name).expect("a roster row");
             assert!(matches!(
@@ -18113,7 +18120,7 @@ fn every_site_major_plays_the_site_deployment() {
     let game = Game::new_with(crate::game::GameOptions::new(3, 32, 20, 90_912, 25, 1));
     let mut site = Session::ai_fleet(&game);
     for (player, ai) in game.players.iter().zip(&site) {
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             assert!(
                 !ai.uses_player_observation(),
                 "a site major plans on the authoritative board"
@@ -18124,7 +18131,7 @@ fn every_site_major_plays_the_site_deployment() {
         .players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(BasicAi::new())
             } else {
                 let mut ai = AdvancedAi::new();
@@ -18889,7 +18896,7 @@ fn a_table_plays_fog_honest_until_the_route_says_otherwise() {
         .game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .count();
     assert!(session.fog_honest(), "a new world opens fog-honest");
     assert_eq!(

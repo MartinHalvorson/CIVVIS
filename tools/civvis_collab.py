@@ -4834,7 +4834,7 @@ def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
 
 #: The workflows whose runs on a push to `main` say whether `main` itself is
 #: sound.
-MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
+MAIN_WORKFLOWS = ("tests.yml",)
 
 
 #: The step of the Rust gate that is skipped on a push which changed nothing

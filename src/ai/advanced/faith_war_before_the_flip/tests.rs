@@ -91,6 +91,7 @@ fn the_founders_peace_offer_is_refused_while_converting() {
         &Action::ProposeDeal {
             player: 0,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: 0.0,
             open_borders: false,
             friendship: false,
@@ -708,6 +709,7 @@ fn a_small_world_refuses_the_founders_peace_while_the_race_holds() {
             &Action::ProposeDeal {
                 player: 0,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,

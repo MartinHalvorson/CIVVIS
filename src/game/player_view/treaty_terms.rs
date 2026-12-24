@@ -30,8 +30,7 @@ impl Game {
         pid: usize,
     ) -> Option<(usize, BTreeMap<usize, TreatyTerms>)> {
         let player = &self.players[pid];
-        if player.is_minor
-            || player.is_barbarian
+        if !player.is_major()
             || !self.host_observed.is_empty()
             || self.tree_effect(pid, "open_borders") <= 0.0
         {
@@ -41,11 +40,7 @@ impl Game {
             .players
             .iter()
             .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && self.has_met(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && self.has_met(pid, other.id)
             })
             .map(|other| {
                 let alliance = self.can_ally(pid, other.id);

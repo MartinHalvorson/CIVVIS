@@ -68,6 +68,9 @@ SUBSYSTEM_ORDER = [
     "city_production", "empire_gold_delta", "empire_faith_delta",
     "empire_favor_delta", "city_loyalty", "city_religion", "tourism",
     "unit_movement", "combat_damage", "deal_outcome",
+    # The same board read by both, with no turn played in between.
+    "board_science", "board_culture", "board_gold", "board_faith",
+    "board_food", "board_production",
 ]
 
 

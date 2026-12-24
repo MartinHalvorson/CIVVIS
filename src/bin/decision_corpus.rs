@@ -434,7 +434,7 @@ fn seat0_score_ratio(g: &Game) -> f64 {
     let best_rival = g
         .players
         .iter()
-        .filter(|p| p.id != 0 && p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.id != 0 && p.alive && p.is_major())
         .map(|p| g.score(p.id).max(0) as f64)
         .fold(0.0_f64, f64::max);
     if best_rival <= 0.0 {
