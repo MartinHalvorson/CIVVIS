@@ -512,11 +512,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
     // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
     // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
     // 2026-12-24: Scripture presses 25% harder again once its founder has
     // Printing, and Alfred Nobel pays 100 points toward every Great Person.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c7793cbb76ed366a"
+        "fnv1a64:3ac68575887e2239"
     );
 }
 

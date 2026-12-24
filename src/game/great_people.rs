@@ -15,6 +15,8 @@ use super::*;
 mod gifts;
 mod great_library;
 #[cfg(test)]
+mod market_price_tests;
+#[cfg(test)]
 mod space_race;
 
 pub(super) const GP_KIND_NAMES: [&str; 9] = [
@@ -817,26 +819,27 @@ impl Game {
         }
     }
 
-    /// Standard-speed base price plus the stock ahead-of-era surcharge. Art
-    /// people and Prophets use their listed price without that surcharge.
+    /// What a named person asks on entering the market: the price of their era
+    /// at the game's speed, and for one `n` eras ahead of the world
+    /// `(1 + 0.3 n)^n` times that, rounded down to a multiple of 5 after the
+    /// speed. Two offers go without the surcharge: a Prophet, and everybody
+    /// while the world is in the Ancient era, so a game opens with its Medieval
+    /// Engineer at 60 points Online and its Industrial Musician at 210.
+    ///
+    /// Read from 240 live games (docs/FIDELITY.md, "What a Great Person costs
+    /// ahead of the era"): all 906 offers made ahead of a later world era stood
+    /// at this price, 107 Writers, Artists and Musicians among them, and all 31
+    /// made in the Ancient era at the bare one.
     fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
-        let standard = if matches!(
-            person.kind.as_str(),
-            "writer" | "artist" | "musician" | "prophet"
-        ) {
-            person.cost
-        } else {
-            let difference = person.era.saturating_sub(self.world_era);
-            if difference == 0 {
-                person.cost
-            } else {
-                (person.cost
-                    * (1.0 + 0.3 * difference as f64)
-                        .powi(difference.try_into().unwrap_or(i32::MAX)))
-                .floor()
-            }
-        };
-        self.game_speed.scale(standard)
+        let ahead = person.era.saturating_sub(self.world_era);
+        if ahead == 0 || self.world_era == 0 || person.kind == "prophet" {
+            return self.game_speed.scale(person.cost);
+        }
+        let step = 1.0 + 0.3 * ahead as f64;
+        let surcharged = person.cost * step.powi(ahead.try_into().unwrap_or(i32::MAX));
+        // The nudge keeps a price that is a whole multiple of 5 from falling
+        // to the one below it.
+        (self.game_speed.scale(surcharged) / 5.0 + 1e-9).floor() * 5.0
     }
 
     /// Record the price of every currently exposed class offer. Existing

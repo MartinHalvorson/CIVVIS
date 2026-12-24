@@ -350,14 +350,6 @@ fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
         .unwrap()
         .building_eras
         .insert(crate::name!("research_lab"), game.world_era);
-    // Charles Darwin is the Industrial Scientist the roster had no entry for,
-    // and grants what Newton does: the University is already standing, so only
-    // the permanent +2 Science to Universities lands.
-    let before_darwin = game.city_yields(city).science;
-    skip_to_great_person(&mut game, "charles_darwin");
-    assert_eq!(recruit_current_scientist(&mut game), "charles_darwin");
-    assert!((game.city_yields(city).science - before_darwin - 2.0).abs() < 1e-9);
-
     let before_einstein = game.city_yields(city).science;
     let boosts_before_einstein = game.players[0].boosted_techs.clone();
 
@@ -1087,17 +1079,22 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
         assert_eq!((person.era, person.cost), (era, cost));
     }
 
-    // Classical non-art people are one era ahead of an Ancient world.
-    assert_eq!(game.gp_cost(0, "scientist"), 78.0);
-    // Imhotep is two eras ahead: floor(120 * 1.6^2) = 307.
-    assert_eq!(game.gp_cost(0, "engineer"), 307.0);
-    // Art people and Prophets never receive the ahead-of-era multiplier.
+    // Nobody ahead of an Ancient world costs more for it.
+    assert_eq!(game.gp_cost(0, "scientist"), 60.0);
+    assert_eq!(game.gp_cost(0, "engineer"), 120.0);
     assert_eq!(game.gp_cost(0, "writer"), 60.0);
     assert_eq!(game.gp_cost(0, "artist"), 240.0);
     assert_eq!(game.gp_cost(0, "musician"), 420.0);
     assert_eq!(game.gp_cost(0, "prophet"), 60.0);
 
+    // The first Engineer entering a Classical world is one era ahead of it: 120
+    // x 1.3 is 156, down to 155. An offer keeps its price as the eras turn.
+    let engineer = game.current_great_person("engineer").unwrap().0.to_string();
+    assert!(game.great_person_offer_costs.remove(&engineer).is_some());
+    game.world_era = 1;
+    game.refresh_great_person_offers();
     let locked_engineer_cost = game.gp_cost(0, "engineer");
+    assert_eq!(locked_engineer_cost, 155.0);
     game.world_era = 2;
     assert_eq!(game.gp_cost(0, "engineer"), locked_engineer_cost);
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
@@ -1130,17 +1127,17 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
     let (mut patronage, _, _) = scientist_game(95_008);
     assert_eq!(
         patronage.great_person_patronage_price(0, "scientist", "gold"),
-        Some(1_370.0)
+        Some(1_100.0)
     );
     assert_eq!(
         patronage.great_person_patronage_price(0, "scientist", "faith"),
-        Some(930.0)
+        Some(750.0)
     );
-    patronage.players[0].gold = 1_369.0;
+    patronage.players[0].gold = 1_099.0;
     assert!(patronage
         .claim_great_person(0, "scientist", Some("gold"))
         .is_err());
-    patronage.players[0].gold = 1_370.0;
+    patronage.players[0].gold = 1_100.0;
     patronage
         .claim_great_person(0, "scientist", Some("gold"))
         .unwrap();
@@ -1211,6 +1208,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "science",
         "science_per_adjacent_mountain",
         "science_per_artifact",
+        "science_per_natural_wonder",
         "science_per_rainforest",
         "space_race_production",
         "space_race_production_pct",

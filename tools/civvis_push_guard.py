@@ -318,6 +318,28 @@ def personal_mailbox_notes(commits: Iterable[Commit], mine: Iterable[str]) -> Li
     ]
 
 
+def layout_note() -> str:
+    """What the gate will refuse in the layout of the Rust being pushed.
+
+    A note, not a refusal: work that is not finished may go to its draft. It
+    is asked of `tools/rust_quality.py` in the worktree the push comes from,
+    like the names above, and says nothing where it cannot look.
+    """
+    try:
+        import importlib.util
+        from pathlib import Path
+
+        top = subprocess.run(("git", "rev-parse", "--show-toplevel"),
+                             capture_output=True, text=True, check=True).stdout.strip()
+        spec = importlib.util.spec_from_file_location(
+            "civvis_rust_quality", Path(top) / "tools" / "rust_quality.py")
+        quality = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(quality)
+        return quality.layout_advice(Path(top))
+    except Exception:  # noqa: BLE001 - a hook must not stop a push over a note
+        return ""
+
+
 def commit_exists(sha: str) -> bool:
     result = subprocess.run(
         ("git", "cat-file", "-e", f"{sha}^{{commit}}"),
@@ -412,6 +434,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if violations or identity_violations:
         print("Do not bypass this guard with --no-verify.", file=sys.stderr)
         return 1
+    if seen and (note := layout_note()):
+        print(f"NOTE, the push goes on: {note}", file=sys.stderr)
     return 0
 
 
