@@ -219,11 +219,20 @@ impl Game {
         self.lost_among(stood);
     }
 
-    /// The Movement a policy adds for the land a unit starts its turn on.
+    /// The Movement a policy adds for the land a unit starts its turn on. A
+    /// city-state counts as home for its suzerain: with the Logistics card held,
+    /// units starting there had the extra point 1,141 times in 24 live games,
+    /// and 0 of 3,501 did on a rival's land at peace.
     #[inline]
     fn start_territory_movement(&self, pid: usize, tile: &Tile, friendly: f64, enemy: f64) -> f64 {
         match tile.owner_city.and_then(|city| self.cities.get(&city)) {
-            Some(city) if city.owner == pid => friendly,
+            Some(city)
+                if city.owner == pid
+                    || (self.players[city.owner].is_minor
+                        && self.suzerain_of(city.owner) == Some(pid)) =>
+            {
+                friendly
+            }
             Some(_) => enemy,
             None => 0.0,
         }
@@ -245,7 +254,7 @@ impl Game {
     }
 
     #[inline(never)]
-    fn reset_player_units_for_turn(&mut self, pid: usize) {
+    pub(super) fn reset_player_units_for_turn(&mut self, pid: usize) {
         let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         updates.clear();
         {
