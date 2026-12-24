@@ -49,7 +49,7 @@ KNOWN_GLOBALS = {
     # Civilization VI
     "Automation", "CityCommandTypes", "CityManager", "CityOperationTypes",
     "Controls", "DB", "DiplomacyManager", "Events", "ExposedMembers", "Game",
-    "GameConfiguration", "GameEffects", "GameInfo", "GameplayEvents", "Input",
+    "GameConfiguration", "GameEffects", "GameEvents", "GameInfo", "GameplayEvents", "Input",
     "Locale", "LuaEvents", "Map", "MapConfiguration", "MapLayers", "ModUserData",
     "NotificationManager", "PlayerConfigurations", "PlayerManager", "Players",
     "PlayersVisibility",
@@ -72,7 +72,7 @@ KNOWN_GLOBALS = {
     "GameClimate", "GlobalParameters", "MilitaryFormationTypes", "Options",
     "OperationResultsTypes", "PopupPriority", "PromiseTypes", "TerrainManager", "UIManager",
     "UnitCommandResults", "UnitOperationMoveModifiers", "UnitOperationResults",
-    "UserConfiguration",
+    "UserConfiguration", "WarTypes",
 }
 
 # Globals of the shipped screens `CivvisControlAutoClose.lua` is loaded into.
@@ -295,8 +295,10 @@ def defined_globals(text: str) -> set[str]:
 
 
 def included_modules(text: str) -> set[str]:
-    """Stems this script pulls in with `include("X")`."""
-    return set(re.findall(r"""\binclude\s*\(\s*["']([\w.]+)["']\s*\)""", text))
+    """Stems this script pulls in with `include("X")`, or ships in one file with
+    (a comment line of its own: `-- Ships in one file with X.lua`)."""
+    return (set(re.findall(r"""\binclude\s*\(\s*["']([\w.]+)["']\s*\)""", text))
+            | set(re.findall(r"^-- Ships in one file with (\w+)\.lua", text, re.M)))
 
 
 def unexplained_globals(text: str, siblings: dict[str, str] | None = None) -> set[str]:

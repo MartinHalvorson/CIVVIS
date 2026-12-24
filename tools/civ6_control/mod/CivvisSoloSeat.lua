@@ -1,5 +1,6 @@
 -- >>> CivvisSoloSeat: put in front of an agent copy that plays a COMPUTER
 -- rival's seat in a Single Player game (install.py, `SoloSeats`).
+-- Ships in one file with CivvisControlAgent.lua
 --
 -- The agent was written for the local player: `Game.GetLocalPlayer()` says
 -- whose turn it plays, `LocalPlayerTurnBegin` starts it and `ACTION_ENDTURN`

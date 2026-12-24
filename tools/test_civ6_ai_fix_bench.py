@@ -452,11 +452,12 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
                 self.assertFalse(rival_mods.sync(dlc, [], own=True), "two copies of one mod")
 
     def test_the_stamp_names_the_files(self) -> None:
-        payload = rivals.files()
+        payload = rivals.own_ai()  # not the app's half: the benchmarks never run it
         stamp = rivals.build_id(payload)
         self.assertRegex(stamp, r"^[0-9a-f]{12}$")
         self.assertTrue(payload["CivvisRivals.lua"].startswith(f'local build = "{stamp}"\n'))
         self.assertNotEqual(stamp, rivals.build_id({**payload, "CivvisSetup.sql": "changed"}))
+        self.assertEqual(rivals.files()["CivvisRivals.lua"], payload["CivvisRivals.lua"])
 
 
 if __name__ == "__main__":

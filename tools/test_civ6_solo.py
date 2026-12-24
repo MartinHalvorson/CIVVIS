@@ -35,7 +35,11 @@ class Command(unittest.TestCase):
         self.assertNotIn("--civvis-decides", self.command())
         with tempfile.NamedTemporaryFile() as binary:
             command = self.command("--seat0-engine", "--bin", binary.name)
+            args = solo.parser().parse_args(["--seat0-engine", "--bin", binary.name])
+            armed = solo.play_command(args, "solo-t", Path("/runs/solo-t/orders.sqlite"), ["a-rule", "b-rule"])
         self.assertIn("--civvis-decides", command)
+        self.assertEqual(armed[len(command):], ["--civvis-with", "a-rule", "--civvis-with", "b-rule"],
+                         "it plays by the rivals' own rules")
 
     def test_further_arguments_go_to_the_game(self) -> None:
         self.assertEqual(self.command("--seats", "1", "--", "--speed", "x")[-2:], ["--speed", "x"])

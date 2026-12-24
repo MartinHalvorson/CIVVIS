@@ -9,12 +9,17 @@ What that rests on, held here so a later change cannot quietly undo it:
   game for a move (`UI.Request...`, `...Manager.Request...`); the game's own
   rules accept or refuse each one. Only a gameplay script can change the
   game, and the mod as written runs none.
-* The installer can add two, and no third. The observer says whose fog the
+* The installer can add three, and no fourth. The observer says whose fog the
   screen draws while a person waits (a picture, no game state). The handicap
   gives a seat the AI bonuses Civilization VI gives its own AI, only in a
   game that asked for them by name (`--agent-cheat-level`,
   `--firaxis-cheat-level`), and such a seat is a starred row of its own on
-  the scoreboard (`beta/elo_page.py`, `side`).
+  the scoreboard (`beta/elo_page.py`, `side`). The turn script opens and ends
+  the turns of the computer rivals the engine plays in a Single Player game
+  (`tools/civ6_solo.py`), and declares a war its agent asked for once the game
+  has said that war may be declared. Those rivals keep the bonuses the chosen
+  difficulty gives every computer player and get nothing else; their games are
+  never filed as results of ours.
 * Nothing else the mod ships gives a seat anything: no gold, unit, boost,
   sight, movement or healing.
 * The live seat's AI plans on what its civilization can see, not on the
@@ -84,14 +89,32 @@ class FairPlay(unittest.TestCase):
         self.assertEqual(tree.findall(".//AddGameplayScripts"), [])
         source = Path(install.__file__).read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'<AddGameplayScripts id="(\w+)"', source),
-                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript"],
+                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript", "CivvisSoloTurns"],
                          "the installer adds a gameplay script this test has not read")
 
-    def test_the_two_gameplay_scripts_change_only_what_they_say(self):
+    def test_the_gameplay_scripts_change_only_what_they_say(self):
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatObserver.lua")))),
                          ["PlayerManager.SetLocalObserverTo"])
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatHandicap.lua")))),
                          ["UnitManager.InitUnitValidAdjacentHex", "player:AttachModifierByID", "player:SetProperty"])
+        turns = code(MOD / "CivvisSolo.lua")
+        # Moves are only ever taken away, at the end of the seat's turn.
+        self.assertEqual(sorted(set(CHANGES.findall(turns))),
+                         ["PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves"])
+
+    def test_a_rival_declares_only_a_war_the_game_allows(self):
+        turns = code(MOD / "CivvisSolo.lua")
+        self.assertEqual(turns.count("DeclareWarOn("), 2, "the question and the declaration")
+        self.assertLess(turns.index("not diplomacy:CanDeclareWarOn(target) then return false"),
+                        turns.index("diplomacy:DeclareWarOn(target, war, true)"))
+
+    def test_a_rival_makes_a_deal_alone_only_with_a_rival_whose_engine_agreed(self):
+        # ACCEPTED settles a deal whatever the other side says, so it answers the mailbox
+        # alone; what a rival wants from the person is PROPOSED, for them to answer.
+        mark = code(MOD / "CivvisSoloMark.lua")
+        self.assertEqual(re.findall(r"DealProposalAction\.(\w+), ([\w.]+)", mark),
+                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "ask.seat")])
+        self.assertIn("local ask = nextAsk(open, false);", mark, "never one meant for the person")
 
     def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
         tables = {

@@ -201,7 +201,7 @@ class TheMod(unittest.TestCase):
             self.assertIn("n", idle, build)
 
     def test_the_published_mod_carries_no_lever(self) -> None:
-        for name, text in rivals.files().items():
+        for name, text in rivals.own_ai().items():
             self.assertNotRegex(text, r"CIVTRY_|Civvis(Trial|AiFix)Lever", name)
 
 

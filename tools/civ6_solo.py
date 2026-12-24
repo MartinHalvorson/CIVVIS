@@ -122,13 +122,17 @@ def off_the_record(run_dir: Path) -> None:
         {"label": "CIVVIS engine in the computer rivals' seats (civ6_solo.py)"}))
 
 
-def play_command(args: argparse.Namespace, tag: str, orders_db: Path) -> list[str]:
+def play_command(args: argparse.Namespace, tag: str, orders_db: Path, genes: list[str] = ()) -> list[str]:
     command = [sys.executable, str(HERE / "civ6_play.py"), "--tag", tag, "--solo-seats", args.seats,
                "--solo-settings", str(orders_db.with_name("solo-settings.json")),
                "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
                "--orders-db", str(orders_db)]
     if args.seat0_engine:
+        # The rivals' own rules, or the seat without a bonus is also the weaker player
+        # (12 forced genes against 453, solo-20261224T083032Z).
         command += ["--civvis-decides", "--civvis-bin", str(engine(args.bin))]
+        for gene in genes:
+            command += ["--civvis-with", gene]
     return command + list(args.play)
 
 
@@ -347,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     brains = hotseat.Brains(run_dir, tag, seats, orders_db, binary, args.victory, log,
                             genes, 0.01, prewarm=True, explain=False)
     brains.lane_treatments = lanes
-    child = subprocess.Popen(play_command(args, tag, orders_db), cwd=HERE.parent)
+    child = subprocess.Popen(play_command(args, tag, orders_db, genes), cwd=HERE.parent)
 
     def stop(_signum, _frame):
         child.terminate()

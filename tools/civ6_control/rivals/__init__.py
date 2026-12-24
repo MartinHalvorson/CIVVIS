@@ -98,8 +98,8 @@ def build_id(payload: dict[str, str]) -> str:
     return digest.hexdigest()[:12]
 
 
-def files() -> dict[str, str]:
-    """The exact portable payload, with the SQL condition IDs and Lua in lockstep."""
+def own_ai() -> dict[str, str]:
+    """The item's own AI, which needs no app, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
         return (SOURCE / name).read_text(encoding="utf-8")
 
@@ -124,10 +124,14 @@ def files() -> dict[str, str]:
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
     payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + payload["CivvisRivals.lua"]
-    # The full engine's half (`civ6_control/solo.py`): asleep unless the CIVVIS app runs
-    # beside the game, and then this item's own AI leaves the engine's seats alone. After
-    # the stamp, which names the AI that needs no app.
-    payload.update(solo.payload())
+    return payload
+
+
+def files() -> dict[str, str]:
+    """The exact portable payload: the item's own AI, and the full engine's half
+    (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the game. Then the
+    item's own AI leaves the engine's seats alone."""
+    payload = {**own_ai(), **solo.payload()}
     payload[MANIFEST] = payload[MANIFEST].replace(
         "  </InGameActions>\n", solo.actions() + "  </InGameActions>\n").replace(
         "  </Files>\n", solo.listed() + "  </Files>\n")
@@ -161,12 +165,10 @@ def trial_files() -> dict[str, str]:
     build and the published build are one build in the report. It has no setup
     screen of its own.
     """
-    engine = solo.payload()
-    payload = {trial_names(name): trial_names(text) for name, text in files().items()
-               if name != "CivvisSetup.sql" and name not in engine}
+    # Without the engine's seats, which are one mod's alone: two would each open every turn.
+    payload = {trial_names(name): trial_names(text) for name, text in own_ai().items()
+               if name != "CivvisSetup.sql"}
     manifest = trial_names(MANIFEST)
-    # The engine's seats are one mod's alone: two copies would each open every turn.
-    payload[manifest] = payload[manifest].replace(solo.actions(), "").replace(solo.listed(), "")
     info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(
         f"<Name>{NAME}</Name>", f"<Name>{NAME} (trial build)</Name>")
     info = re.sub(r"  <FrontEndActions>.*?</FrontEndActions>\n", "", info, flags=re.S)

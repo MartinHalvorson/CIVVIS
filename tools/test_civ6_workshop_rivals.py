@@ -516,9 +516,8 @@ class RivalsBuild(unittest.TestCase):
         rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
 
     def test_a_trial_build_is_the_same_mod_and_shares_no_name(self):
-        engine = solo.payload()  # not in a trial, and its agent knows both builds' names
-        published = {name: text for name, text in rivals.files().items() if name not in engine}
-        trial = rivals.trial_files()
+        # Without the app's half, which no trial has and whose agent knows both builds' names.
+        published, trial = rivals.own_ai(), rivals.trial_files()
         self.assertNotIn(rivals.MOD_ID, "".join(trial.values()))
         self.assertFalse(published.keys() & trial.keys())
         quoted = re.compile(r"""["'](C(?:IVVIS|ivvis|IVTRY)[A-Za-z0-9_]*)["']|ExposedMembers\.(\w+)|GameEvents\.(Civvis\w+)""")
