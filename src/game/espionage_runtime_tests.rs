@@ -1214,3 +1214,96 @@ fn a_city_may_keep_the_spy_it_queued_in_the_last_free_slot() {
         "the only free slot is already claimed by the first city's queue"
     );
 }
+
+/// 1,246 live Online trips: 3 turns to a city with no way in but its City
+/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+#[test]
+fn a_spy_travels_by_the_destinations_best_way_in() {
+    let (mut game, home, target, hub) = game_with_spy_cities(774_290);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let turns = |game: &mut Game, promotion: &str, from: u32, to: u32| {
+        let spy = spy_with(game, 0, from, promotion);
+        game.apply(0, &Action::AssignSpy { spy, city: to }).unwrap();
+        let turns = game.spies[&spy].ready_turn - game.turn;
+        game.spies.remove(&spy);
+        turns
+    };
+    assert_eq!(turns(&mut game, "", home, target), 2);
+    game.map.tiles.get_mut(&hub).unwrap().pillaged = true;
+    assert_eq!(turns(&mut game, "", home, target), 3);
+    assert_eq!(turns(&mut game, "disguise", home, target), 1);
+    install_spy_district(&mut game, target, "aerodrome");
+    assert_eq!(turns(&mut game, "", home, target), 1);
+    // The way back to one's own city needs no settling in.
+    assert_eq!(turns(&mut game, "", target, home), 2);
+}
+
+#[test]
+fn siphoned_gold_is_the_citys_income_over_the_missions_turns() {
+    let (mut game, _, target, district) = game_with_spy_cities(774_291);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[1].gold = 10_000.0;
+    let income = game.city_yields(target).gold.floor();
+    assert!(income > 0.0);
+    let spy = spy_with(&mut game, 0, target, "");
+    for turns in [4, 3] {
+        let before = game.players[0].gold;
+        let mission = SpyMission {
+            kind: "siphon_funds".to_string(),
+            city: target,
+            target: district,
+            started: game.turn,
+            ends: game.turn + turns,
+        };
+        game.apply_spy_mission_effect(spy, &mission, true);
+        assert_eq!(game.players[0].gold - before, income * f64::from(turns));
+    }
+}
+
+/// Every way a mission can end, with what it leaves behind.
+#[test]
+fn only_a_spy_lost_in_peacetime_brings_grievances() {
+    for war in [false, true] {
+        let (mut game, home, target, district) = game_with_spy_cities(774_292);
+        if war {
+            game.at_war.insert((0, 1));
+        }
+        let (mut kept, mut home_again, mut captured, mut killed) = (0, 0, 0, 0);
+        for _ in 0..400 {
+            let spy = spy_with(&mut game, 0, target, "");
+            game.players[1].grievances.clear();
+            game.spies.get_mut(&spy).unwrap().mission = Some(SpyMission {
+                kind: "sabotage_production".to_string(),
+                city: target,
+                target: district,
+                started: game.turn,
+                ends: game.turn,
+            });
+            game.resolve_spy_mission(spy);
+            let lost = match game.spies.get(&spy) {
+                None => {
+                    killed += 1;
+                    true
+                }
+                Some(agent) if agent.captured_by == Some(1) => {
+                    captured += 1;
+                    true
+                }
+                Some(agent) if agent.city == Some(home) => {
+                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    home_again += 1;
+                    false
+                }
+                Some(agent) => {
+                    assert_eq!(agent.city, Some(target));
+                    kept += 1;
+                    false
+                }
+            };
+            let held = game.players[1].grievances.get(&0).copied().unwrap_or(0.0);
+            assert_eq!(held, if lost && !war { 25.0 } else { 0.0 });
+            game.spies.remove(&spy);
+        }
+        assert!(kept > 0 && home_again > 0 && captured > 0 && killed > 0);
+    }
+}
