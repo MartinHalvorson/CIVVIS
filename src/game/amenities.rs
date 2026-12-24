@@ -1917,6 +1917,17 @@ impl Game {
     }
 
     fn empire_luxury_names_arc(&self, pid: usize) -> Arc<BTreeSet<Name>> {
+        let on_board = self.empire_luxury_names_on_board(pid);
+        match &self.client_luxuries {
+            Some((seat, names)) if *seat == pid && !names.is_subset(&on_board) => {
+                Arc::new(on_board.union(names).copied().collect())
+            }
+            _ => on_board,
+        }
+    }
+
+    /// The same names from the tiles, clients and deals this board carries.
+    pub(super) fn empire_luxury_names_on_board(&self, pid: usize) -> Arc<BTreeSet<Name>> {
         // Which city-states this player is suzerain of, and whether an Amani
         // is sharing their luxuries, are the same for every luxury in the
         // ruleset; deciding them per resource meant re-deriving every
@@ -3493,6 +3504,15 @@ impl Game {
         for (&pcid, &pwr) in &player.city_power {
             player_sig = (player_sig ^ ((u64::from(pcid) << 32) ^ pwr.to_bits())).key_mix();
         }
+        if let Some((_, names)) = self
+            .client_luxuries
+            .as_ref()
+            .filter(|(seat, _)| *seat == pid)
+        {
+            for name in names.iter() {
+                player_sig = (player_sig ^ u64::from(name.id())).key_mix();
+            }
+        }
         player_sig ^= player_sig >> 29;
         let mut wdp = (self.wars.len() as u64)
             .key_mix()
@@ -3675,6 +3695,18 @@ impl Game {
             }
             for ruin in &c.ruined {
                 oc = (oc ^ (1u64 << 63) ^ u64::from(ruin.id())).key_mix();
+            }
+            // Amenities a Great Person left here for good, and the reach and
+            // Amenities one gave this city's entertainment buildings.
+            let kept = &c.keepsakes;
+            if !kept.is_empty() {
+                for part in [
+                    kept.amenities,
+                    kept.entertainment_amenities,
+                    kept.entertainment_reach,
+                ] {
+                    oc = (oc ^ (part as u64)).key_mix();
+                }
             }
             if any_amenity_religion && !c.pressure.is_empty() {
                 if let Some(rel) = self.city_religion(c) {
