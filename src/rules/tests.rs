@@ -461,9 +461,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // from tree_effects.json.
     // 2026-12-23: Kongo's and Poland's notes say what their Great Works, policy
     // slots and borders now do; the rules are in `game/leader_great_works.rs`.
+    // 2026-12-24: the Proselytizer's note says 75%, as its text does; the sum
+    // is in `Game::religious_spread_effect`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:099708ed9e9dae6a"
+        "fnv1a64:d903f491978525b9"
     );
 }
 
