@@ -603,3 +603,62 @@ fn a_teams_founder_stays_in_a_contested_race_and_leaves_a_lost_one() {
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }
+
+fn banks(g: &mut Game, pid: usize, lane: VictoryTarget) {
+    g.victories_won
+        .entry(pid)
+        .or_default()
+        .insert(lane.as_str().to_string());
+}
+
+#[test]
+fn a_banked_victory_moves_the_seat_on_to_the_next_open_one() {
+    use VictoryTarget::{Culture, Diplomacy, Science, Score};
+    let mut g = opening(6);
+    g.victory_conditions.score = true;
+    g.required_victory_types = 4;
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(Culture));
+    // Long after the opening, and a rival's bank is not ours.
+    g.turn = 160;
+    banks(&mut g, 1, Culture);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(Culture));
+    for (done, next) in [(Culture, Diplomacy), (Diplomacy, Science), (Science, Score)] {
+        banks(&mut g, 0, done);
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(next));
+    }
+}
+
+#[test]
+fn an_assigned_seat_moves_on_only_when_the_game_takes_several_victories() {
+    let mut g = opening(6);
+    lobby(&mut g, "science,culture,domination");
+    g.turn = 160;
+    banks(&mut g, 0, VictoryTarget::Science);
+    let mut ai = adaptive();
+    ai.retarget(VictoryTarget::Science);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+    g.required_victory_types = 2;
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+    // Nothing else is open: stay.
+    banks(&mut g, 0, VictoryTarget::Culture);
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+}
+
+#[test]
+fn a_teammates_bank_counts_as_ours() {
+    let mut g = teams(4, 2);
+    g.required_victory_types = 2;
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 2);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+    banks(&mut g, 0, VictoryTarget::Culture);
+    ai.choose_early_victory(&g, 2);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
+}
