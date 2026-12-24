@@ -147,16 +147,21 @@ NAMES_JS = """[...document.querySelectorAll('#playerhud [data-hud-col=civ][data-
 
 #: The same table with Byzantium in it, in type as wide as a phone may have:
 #: the live game may hold no long name, and a desk's own type is narrower.
+#: The page fits a name again when the name changes, not when the type does, so
+#: it is asked to: a live game whose first civ was Byzantium already kept the
+#: size fitted to the desk's type, and `main` was red on it (2026-12-24).
 WIDE_JS = """(async () => {
   const before = state, wide = document.createElement('style');
   const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   wide.textContent = '#playerhud .diplomacy-civ { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
   document.head.append(wide);
   render({...state, players: state.players.map((player, seat) => seat ? player : {...player, civ: 'Byzantium'})});
+  scheduleResponsiveType(document.getElementById('playerhud'));
   await settle();
   const rows = %s;
   wide.remove();
   render(before);
+  scheduleResponsiveType(document.getElementById('playerhud'));
   await settle();
   return rows;
 })()""" % NAMES_JS

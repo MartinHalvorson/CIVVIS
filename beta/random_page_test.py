@@ -293,6 +293,19 @@ class TheStatue(unittest.TestCase):
 
 
 
+class TheNotes(unittest.TestCase):
+    def test_a_long_note_is_a_term_a_paragraph(self):
+        # Until 2026-12-24 seven notes were one block of 180 to 240 words.
+        for inner in re.findall(r'<details class="fine">(.*?)</details>', PAGE, flags=re.S):
+            told = [(text, len(re.sub(r"<[^>]+>", " ", text).split()))
+                    for text in re.findall(r"<p\b[^>]*>(.*?)</p>", inner, flags=re.S)]
+            for text, words in told:
+                self.assertLessEqual(words, 140, text.strip()[:80])
+            if sum(words for _, words in told) > 140:
+                for text, _ in told:
+                    self.assertTrue(text.strip().startswith("<b>"), text.strip()[:80])
+
+
 class TheReligiousRace(unittest.TestCase):
     """The religious race, week by week (2026-12-07): drawn off Civ
     Analytics' game rows, so each publish fills it, only for games aimed at

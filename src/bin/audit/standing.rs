@@ -97,6 +97,15 @@ fn audit_buildings(g: &Game, before: &Before, reported: &mut Reported, found: &m
     }
 }
 
+/// Whether a step here can cost less than a point, or the unit sails at a speed
+/// of its own.
+fn fast_ground(g: &Game, pos: Pos) -> bool {
+    g.map
+        .tiles
+        .get(&pos)
+        .is_some_and(|tile| tile.road >= 3 || g.rules.is_water(tile))
+}
+
 /// How far the player's own units came, while a road cannot yet shorten a step.
 fn audit_reach(g: &Game, before: &Before, found: &mut Findings) {
     if g.world_era >= INDUSTRIAL_ERA {
@@ -110,6 +119,17 @@ fn audit_reach(g: &Game, before: &Before, found: &mut Findings) {
         };
         let spec = &g.rules.units[unit.kind];
         if unit.kind == "trader" || spec.domain.as_deref() == Some("air") {
+            continue;
+        }
+        // Closing borders move a unit out, however far the nearest free plot is.
+        if before
+            .landowner(from)
+            .is_some_and(|owner| owner != pid && !g.is_at_war(pid, owner))
+        {
+            continue;
+        }
+        // A player's roads can be ahead of the world's era.
+        if fast_ground(g, from) || fast_ground(g, unit.pos) {
             continue;
         }
         let apart = g.wdist(from, unit.pos);
