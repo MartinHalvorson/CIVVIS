@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
-(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
+(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -701,6 +701,22 @@ into Faith. Where only part of a kit is modelled, the missing part is a row in
 the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
+
+### Four Merchants with a luxury of their own
+
+Read against the game's loaded database on 2026-12-24 (#9249):
+
+| Individual | Shipped rows | Before |
+| --- | --- | --- |
+| John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
+| Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
+| Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
+| Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
+
+`EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
+they are `CityKeepsakes`: they go with the city, can be traded, and serve the
+empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -932,7 +948,8 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
 
 Charles Darwin was on that list until 2026-12-24, paid a free University and +2
 Science on every University. He now pays the shipped 500 Science for each

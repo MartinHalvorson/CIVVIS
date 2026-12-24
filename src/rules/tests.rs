@@ -521,9 +521,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `RequiresUnit`), for villages that borders take.
     // 2026-12-24: Scripture presses 25% harder again once its founder has
     // Printing, and Alfred Nobel pays 100 points toward every Great Person.
+    // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
+    // of them new to the roster.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3527b9d2761b65a1"
+        "fnv1a64:90f7d117ce80185e"
     );
 }
 
