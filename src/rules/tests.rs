@@ -487,9 +487,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     // 2026-12-24: India's note says its cities have every religion's follower
     // belief; the rule is in `game/follower_beliefs.rs`.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:934a580cd16ed15a"
+        "fnv1a64:0c01ba39391bc08e"
     );
 }
 
