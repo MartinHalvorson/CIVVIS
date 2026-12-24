@@ -37,6 +37,7 @@ impl Game {
                     .counters
                     .entry("goody_huts_claimed".to_string())
                     .or_insert(0) += 1;
+                self.award_village_xp(uid);
                 self.roll_goody_reward(owner, uid, pos);
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
             }
@@ -129,7 +130,7 @@ impl Game {
                         self.grant_great_work(owner, "relic", era, "tribal_village");
                     }
                 }
-                "experience" => self.award_xp(uid, *amount),
+                "experience" => self.gain_xp(uid, *amount as i64),
                 "heal" => {
                     if let Some(unit) = self.units.get_mut(&uid) {
                         unit.hp = (unit.hp + *amount as i32).min(100);

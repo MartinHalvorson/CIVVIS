@@ -5556,3 +5556,40 @@ Two things are taken, not measured: the ring around a shown city is seen with
 it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
+
+## Experience: how an award rounds, and where it stops (2026-12-24)
+
+`GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
+`EXPERIENCE_NOT_COMBAT_RANGED` 2, `EXPERIENCE_COMBAT_ATTACKER_BONUS` 1,
+`EXPERIENCE_KILL_BONUS` 2, `EXPERIENCE_MAXIMUM_ONE_COMBAT` 8) and leaves the
+arithmetic to the game's own code. 342 live games log our units' experience every
+turn, with 40,761 turns on which a unit fought once and had no promotion waiting.
+The engine paid the logged amount on 47% of them, and pays it on 75% now
+(`src/game/experience.rs`). Most of the rest are units trained beside a Barracks or
+Lighthouse, whose bonus the log does not record.
+
+| | Live | The engine before |
+|---|---|---|
+| Rounding | up, the base first and then the product with the bonuses | once, to the nearest |
+| Strength compared | the one the attacker used: Ranged Strength for a shot | melee Strength on both sides |
+| A kill doubles the Strength part | for the attacker | for both sides |
+| Surviving a city's shot | 2, whatever the unit's bonuses | 2 with the bonuses |
+| Experience past the next promotion | lost: 5,159 of 5,159 stopped exactly on it | kept |
+| A scout entering a tribal village | 5, no bonus | nothing |
+| A scout revealing a natural wonder | 10, no bonus | nothing |
+| A unit that has been upgraded | the next whole number, even when the award is whole | as any other |
+
+The last row is odd and well attested. Of 5,814 fights by upgraded units, 69% to
+74% paid exactly one more than the table says, against 5% to 7% for units that
+were trained as they are. It is not a percentage: under Oligarchy a base of 4
+(4.8) pays both kinds 5, while a base of 5 (6.0) pays a trained unit 6 and an
+upgraded one 7. A second or third upgrade adds nothing. That is what a tiny
+remainder in the unit's bonus would do before the game rounds up, so the engine
+keeps one (`UPGRADE_REMAINDER_PCT`).
+
+Healing was measured over the same games and needed no change: 5, 10, 15 and 20
+in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
+and nothing for a unit that moved.
+
+Not measured: whether Kabul's double award joins the other bonuses or multiplies
+them, and how a rival's difficulty bonus rounds.

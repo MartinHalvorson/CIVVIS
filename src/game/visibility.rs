@@ -5869,11 +5869,11 @@ impl Game {
 
         let mut continent_mask: u64 = 0;
         let mut continent_overflow: Option<BTreeSet<usize>> = None;
-        let mut wonders: Vec<Name> = Vec::new();
+        let mut wonders: Vec<(Name, Pos)> = Vec::new();
         {
             let grid_tiles = self.map.tiles.values().as_slice();
             let unit_vis = UnitVisionTable::get(&self.rules);
-            for &(index, _) in &newly_explored {
+            for &(index, pos) in &newly_explored {
                 let tile = &grid_tiles[index as usize];
                 if let Some(continent) = tile.continent {
                     if continent < 64 {
@@ -5886,7 +5886,7 @@ impl Game {
                 }
                 if let Some(feature) = tile.feature {
                     if unit_vis.is_natural_wonder(feature) {
-                        wonders.push(feature);
+                        wonders.push((feature, pos));
                     }
                 }
             }
@@ -5962,8 +5962,8 @@ impl Game {
 
         if !wonders.is_empty() {
             wonders.sort_unstable();
-            wonders.dedup();
-            for wonder in wonders {
+            wonders.dedup_by_key(|(wonder, _)| *wonder);
+            for (wonder, tile) in wonders {
                 if !self.players[pid].discovered_natural_wonders.insert(wonder) {
                     continue;
                 }
@@ -5978,6 +5978,7 @@ impl Game {
                         "MOMENT_FIND_NATURAL_WONDER"
                     },
                 );
+                self.award_natural_wonder_xp(pid, tile);
                 self.dedication_trigger(pid, "continent_or_wonder", 1);
                 if self.grants_city_state_unique_bonus(pid, "Kandy") {
                     let era = self.world_era;

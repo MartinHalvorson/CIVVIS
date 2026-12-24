@@ -2758,7 +2758,7 @@ fn a_unit_stays_on_the_menu_until_its_upgrade_can_be_paid_for() {
 fn a_promotion_the_host_refused_is_never_asked_for_again() {
     let (mut game, center, _ring) = controlled_game(31_435);
     let warrior = game.spawn_unit("warrior", 0, center);
-    game.award_xp(warrior, 20.0);
+    game.gain_xp(warrior, 20);
     let offers = game.available_promotions(warrior);
     assert!(
         offers.len() >= 2,
@@ -2815,7 +2815,7 @@ fn hybrid_units_offer_both_attacks_and_can_capture_cities() {
     game.players[0].civics.insert(crate::name!("nationalism"));
     let second_robot = game.spawn_unit("giant_death_robot", 0, ring[1]);
     assert_eq!(game.can_combine_units(0, robot, second_robot), None);
-    game.award_xp(robot, 20.0);
+    game.gain_xp(robot, 20);
     assert_eq!(game.units[&robot].xp, 0);
     assert!(game.available_promotions(robot).is_empty());
     let legal = game.legal_actions(0);
@@ -3613,19 +3613,21 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         },
     )
     .unwrap();
+    // 20 / 25 + 2 rounds up to 3, and Nubia's half more makes 4.5.
     assert_eq!(g.units[&archer].xp, 5);
-    assert_eq!(g.units[&defender].xp, 2);
-    assert_eq!(g.modified_xp(defender, 2.49), 2);
+    // 25 / 20 + 1 rounds up to 3.
+    assert_eq!(g.units[&defender].xp, 3);
+    assert_eq!(g.modified_xp(defender, 2.0), 2);
     assert_eq!(
-        g.modified_xp(defender, 2.50),
+        g.modified_xp(defender, 2.01),
         3,
-        "half an XP rounds upward, while smaller fractions do not"
+        "any fraction of an XP rounds upward"
     );
 
     g.players[0].government = Some("oligarchy".to_string());
     assert_eq!(
         g.modified_xp(archer, 3.0),
-        5,
+        6,
         "Nubia's 50% and Oligarchy's 20% XP modifiers stack"
     );
 

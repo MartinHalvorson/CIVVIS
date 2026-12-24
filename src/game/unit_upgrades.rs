@@ -428,6 +428,7 @@ impl Game {
         let pos = unit.pos;
         let unit = self.units.get_mut(&uid).unwrap();
         unit.kind = Name::new(&target);
+        unit.xp_bonus_pct += super::experience::UPGRADE_REMAINDER_PCT;
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();

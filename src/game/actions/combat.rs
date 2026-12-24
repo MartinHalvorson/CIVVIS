@@ -2221,7 +2221,7 @@ impl Game {
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);
         if !defender_dead {
-            self.award_xp(did, 2.0);
+            self.award_district_fire_xp(did);
         } else {
             self.record_kill(pid, None, &d);
             let downer = self.units[&did].owner;
