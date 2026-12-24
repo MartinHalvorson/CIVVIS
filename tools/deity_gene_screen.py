@@ -31,7 +31,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 import datetime as dt
 import json
 import math
@@ -186,6 +186,29 @@ ALL_METRIC_KEYS: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
+class LiveMark:
+    """One thing the live games a field stands for do, a game: mean, spread, games."""
+
+    label: str
+    mean: float
+    sd: float
+    games: int
+
+
+#: The baseline is off the live record when it is this many standard errors away.
+FIELD_DRIFT_Z = 2.5
+
+#: 36 live Deity games against RHAI v5.222 followed from turn 1 (2026-12-20..23,
+#: 6P Continents, Online), read off the seat's own event log.
+RHAI_LIVE_MARKS = {
+    "wars_100": LiveMark("wars opened on us by t100", 1.97, 1.23, 36),
+    "war_by_45": LiveMark("at war by t45", 0.42, 0.50, 36),
+    "met_100": LiveMark("rivals met by t100", 3.72, 0.94, 36),
+    "alive_100": LiveMark("alive at t100", 0.67, 0.48, 36),
+}
+
+
+@dataclass(frozen=True)
 class Profile:
     """Named Deity-calibrated `gene_screen` evaluation profile."""
 
@@ -195,6 +218,7 @@ class Profile:
     primary_metrics: tuple[str, ...]
     default_turns: int
     reference_note: str
+    live_reference: dict[str, LiveMark] | None = None
 
 
 PROFILES: dict[str, Profile] = {
@@ -211,7 +235,7 @@ PROFILES: dict[str, Profile] = {
             "--rival-chairs", "5",
             "--rival-host-tactics",
             "--rival-mod", "rhai-5-live",
-            "--rival-war-pace", "1200",
+            "--rival-war-pace", "800",
             "--turns", "120",
             "--trace",
         ),
@@ -224,9 +248,10 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=120,
         reference_note=(
-            "Matches live RHAI v5.222 survival at turn 100 (61-62% sim vs 64% live; "
-            "docs/CHEAT_SCALE.md)."
+            "War rate refitted 2026-12-24 to 36 live games against RHAI v5.222 "
+            "(docs/CHEAT_SCALE.md)."
         ),
+        live_reference=RHAI_LIVE_MARKS,
     ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",
@@ -336,6 +361,8 @@ class GameRecord:
     rival_win_turn: int | None
     death_turn: int | None
     metrics: dict[str, float]
+    #: The marks of `Profile.live_reference` this game has a reading for.
+    field: dict[str, float] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -677,6 +704,42 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
+def _field_marks(row: dict[str, Any], recorded: set[str]) -> dict[str, float]:
+    """What the field did to the measured seat, for `field_check`. A game with
+    no war on us, or no rival met, leaves the list out of its row, so a list is
+    missing only when no row of the file carries it (`recorded`)."""
+    marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
+    if "war_starts" in recorded:
+        wars = row.get("war_starts") or []
+        marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))
+        marks["war_by_45"] = 1.0 if any(turn <= 45 for turn in wars) else 0.0
+    if "rival_contacts" in recorded:
+        marks["met_100"] = float(sum(1 for c in row.get("rival_contacts") or [] if c["turn"] <= 100))
+    return marks
+
+
+def field_check(profile: Profile, records: Sequence[GameRecord]) -> list[dict[str, Any]]:
+    """The baseline's games beside the live games its field stands for.
+
+    A rule can only be judged on a field that treats the seat as live rivals
+    do, and a change to how the chairs play moves the field without touching
+    the profile: between the builds of 2026-12-23 and 12-24, which gave them
+    Scouts among other changes, seats at war by turn 45 went from 64% to 89% on
+    the same maps, against 42% live."""
+    out = []
+    for key, live in (profile.live_reference or {}).items():
+        values = [record.field[key] for record in records if key in record.field]
+        if not values:
+            continue
+        mean = math.fsum(values) / len(values)
+        error = math.sqrt(_sample_variance(values, mean) / len(values) + live.sd ** 2 / live.games)
+        z = (mean - live.mean) / error if error > 0 else 0.0
+        out.append({"mark": key, "label": live.label, "field": mean, "live": live.mean,
+                    "games": len(values), "live_games": live.games, "z": z,
+                    "off": abs(z) >= FIELD_DRIFT_Z})
+    return out
+
+
 def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     """Read a `gene_screen` JSONL file and extract per-game `GameRecord`s for measured seats."""
     header: dict[str, Any] | None = None
@@ -697,6 +760,8 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     if header is None:
         raise ValueError(f"missing header record in {path}")
     turn_limit = int(header.get("turns", 250))
+    recorded = {key for rows in grouped.values() for row in rows if row.get("kind") == "game"
+                for key in ("war_starts", "rival_contacts") if key in row}
     records: list[GameRecord] = []
     for (seed, arm) in sorted(grouped):
         rows = grouped[(seed, arm)]
@@ -765,6 +830,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                     rival_win_turn=rival_win_turn,
                     death_turn=death,
                     metrics=metric_values,
+                    field=_field_marks(m, recorded),
                 )
             )
     return header, records
@@ -915,8 +981,9 @@ def unpaired_metric_delta(
     )
 
 
-def summarize_records(records: Sequence[GameRecord]) -> dict[str, Any]:
-    """Aggregate summary stats for one arm (baseline or treated)."""
+def summarize_records(records: Sequence[GameRecord], profile: Profile | None = None) -> dict[str, Any]:
+    """Aggregate summary stats for one arm (baseline or treated); with its
+    `profile`, also how the field compares with live games."""
     n = len(records)
     if n == 0:
         return {"games": 0}
@@ -951,6 +1018,7 @@ def summarize_records(records: Sequence[GameRecord]) -> dict[str, Any]:
         "rival_science_turn_median": _median_int(rival_sci_turns),
         "our_wins_by_victory": dict(sorted(our_by_vic.items())),
         "rival_wins_by_victory": dict(sorted(rival_by_vic.items())),
+        "field_check": field_check(profile, records) if profile else [],
     }
 
 
@@ -1502,6 +1570,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"turn margin {bm['turn_margin']:+.1f}t, "
             f"captures {bm['cities_taken']:.2f}, t100 prod {bm['t100_production']:.1f}"
         )
+    checks = (report.get("baseline_summary") or {}).get("field_check") or []
+    if checks:
+        lines.append("- **Field v live games:** " + ", ".join(
+            f"{c['label']} {c['field']:.2f} (live {c['live']:.2f}{', **off**' if c['off'] else ''})" for c in checks))
+        if any(c["off"] for c in checks):
+            lines.append("- ⚠ **This field no longer treats the seat as live rivals do.** Refit it before "
+                         "arming or dropping a rule on these numbers (docs/CHEAT_SCALE.md).")
     if meta.get("design"):
         lines.append(f"- **Block design:** `{meta['design']}`")
     rho = report["summary"].get("spearman_rho_prince_vs_deity")
@@ -1884,7 +1959,7 @@ def analyze_manifest(
     if mode in ("paired", "bundle"):
         base_header, base_records = extract_game_records(Path(manifest["baseline_jsonl"]))
         build_info = base_header.get("build")
-        baseline_summary = summarize_records(base_records)
+        baseline_summary = summarize_records(base_records, profile)
         for idx, arm in enumerate(manifest["arms"]):
             _, arm_records = extract_game_records(Path(arm["jsonl"]))
             results.append(
@@ -1911,7 +1986,7 @@ def analyze_manifest(
             all_recs.extend(recs_a)
             all_recs.extend(recs_b)
             block_pairs.append((set(blk["genome_a"]), recs_a, set(blk["genome_b"]), recs_b))
-        baseline_summary = summarize_records(all_recs)
+        baseline_summary = summarize_records(all_recs, profile)
         results = evaluate_paired_random_blocks(
             profile=profile,
             tags=manifest["genes"],
@@ -1925,7 +2000,7 @@ def analyze_manifest(
     elif mode == "random":
         hdr, recs = extract_game_records(Path(manifest["random_jsonl"]))
         build_info = hdr.get("build")
-        baseline_summary = summarize_records(recs)
+        baseline_summary = summarize_records(recs, profile)
         results = evaluate_random_screen(
             profile=profile,
             header=hdr,
@@ -2026,7 +2101,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
                 "start_seed": hdr.get("start_seed"),
                 "build": hdr.get("build"),
             },
-            "baseline_summary": summarize_records(all_recs),
+            "baseline_summary": summarize_records(all_recs, profile),
             "summary": {
                 "spearman_rho_prince_vs_deity": summary["spearman_rho_prince_vs_deity"],
                 "inversion_count": summary["inversion_count"],

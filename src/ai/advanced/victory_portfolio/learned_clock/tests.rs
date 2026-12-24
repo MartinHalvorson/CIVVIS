@@ -416,7 +416,9 @@ impl Own {
         if self.limit > 250 {
             own.push((Setting::LongerTurnLimit, 1));
         } else if self.limit < 250 {
-            own.push((Setting::ShorterTurnLimit, 1));
+            // The tenths of 250 it is short by, rounded up.
+            let short = (250 - self.limit) as usize;
+            own.push((Setting::ShorterTurnLimit, short.div_ceil(25)));
         }
         if self.needed > 1 {
             own.push((Setting::VictoriesNeeded, self.needed));
@@ -433,7 +435,9 @@ impl Own {
 /// closest; otherwise by the fit that reads the setup, as far as each thing
 /// set is carried and as many at once as games played so read closer: on
 /// every road, or, with more at once, on the roads the forecaster has a
-/// clock for; at another table as many as games played there bore out.
+/// clock for; at another table as many as games played there bore out; and
+/// never with two things set that games played with both read no closer by.
+/// A turn limit short of the speed's own counts by the tenths it is short.
 /// Never on a mirror, where none was recorded.
 #[test]
 fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
@@ -493,6 +497,23 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             .as_bool()
             .expect("the Mercy Rule or not")
     );
+    // Two things kept apart: the record's pairs.
+    let apart: Vec<(Setting, Setting)> = readers["apart"]
+        .as_array()
+        .expect("the pairs kept apart")
+        .iter()
+        .map(|pair| {
+            let named = |name: &Value| {
+                let name = name.as_str().expect("a setting's name");
+                Setting::ALL
+                    .into_iter()
+                    .find(|setting| setting.name() == name)
+                    .expect("a setting this build knows")
+            };
+            (named(&pair[0]), named(&pair[1]))
+        })
+        .collect();
+    assert_eq!(SET_UP_APART.to_vec(), apart);
     let wanted = |own: &[(Setting, usize)], stock: bool| match own {
         [] => Some(Fit::Played),
         [only] if PLAYED_READS.contains(only) => Some(Fit::Played),
@@ -502,16 +523,36 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             } else {
                 SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED
             };
-            (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
-                .then_some(Fit::SetUp)
+            let set = |kind: Setting| own.iter().any(|(setting, _)| *setting == kind);
+            (own.len() <= at_once
+                && own.iter().all(|setting| SET_UP_READS.contains(setting))
+                && !apart.iter().any(|&(one, other)| set(one) && set(other)))
+            .then_some(Fit::SetUp)
         }
     };
+    // A turn limit short of the speed's own, in the tenths it is short by.
+    for (limit, own, tenths) in [
+        (249, 250, 1),
+        (225, 250, 1),
+        (224, 250, 2),
+        (200, 250, 2),
+        (190, 250, 3),
+        (175, 250, 3),
+        (174, 250, 4),
+        (150, 250, 4),
+        (400, 500, 2),
+        (1350, 1500, 1),
+    ] {
+        assert_eq!(tenths_short(limit, own), tenths, "{limit} of {own}");
+    }
     let none = Own::NONE;
     let mut games = vec![none];
     // Each thing by itself, as far as it can be set.
     games.extend((1..=crate::setup::last_start_era()).map(|era| Own { era, ..none }));
     games.extend([-1, 1, 2, 3].map(|step| Own { step, ..none }));
-    games.extend([120, 400].map(|limit| Own { limit, ..none }));
+    games.extend(
+        [120, 150, 174, 175, 190, 200, 224, 225, 249, 400].map(|limit| Own { limit, ..none }),
+    );
     games.extend((2..=5).map(|needed| Own { needed, ..none }));
     games.push(Own {
         teams: true,
@@ -525,6 +566,10 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             (250, 2, 2, false),
             (250, 0, 3, true),
             (120, 1, 1, false),
+            (200, 1, 1, false),
+            (225, -1, 1, true),
+            (200, 0, 2, false),
+            (175, 2, 2, true),
         ] {
             games.push(Own {
                 era,

@@ -129,6 +129,10 @@ class WholeGames(unittest.TestCase):
             self.assertGreater(play.play(content)["orders"]["build"], 1000)
             for name, right, wrong in (
                     ("CivvisReport.lua", "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
+                    # Work the game's own AI has begun, and a religion that exists.
+                    ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
+                     "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
+                    ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1)
@@ -136,6 +140,20 @@ class WholeGames(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "faults in"):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
+
+    def test_the_first_turns_of_the_build_count_beside_older_saves(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            script = new / "CivvisRivals.lua"
+            text = script.read_text(encoding="utf-8")
+            start = "local function directResearch(player, choice, enabled, mode)\n"
+            self.assertEqual(text.count(start), 1)
+            script.write_text(text.replace(start, start + 'assert(Game.GetCurrentGameTurn() > 1, "the first turn")\n'),
+                              encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "the first turn"):
+                play.play(new, before=old)
 
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games
