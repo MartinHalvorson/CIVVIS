@@ -2588,29 +2588,27 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
     after.units = before.units.clone();
+    // Some kinds are answered from a part of the board that a bare frame lacks:
+    // the dedications, the hotseat deals, and a plot the host has shown again.
+    after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
+    after.deals = Some(serde_json::json!({ "v": 1 }));
+    let shown_again: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn": 2, "width": 4, "height": 4,
+        "plots": [{ "x": 1, "y": 1, "vis": true, "o": 0, "oc": 1 }]
+    }))
+    .expect("a readable plot");
+    let tiles = Snapshot::from_chunks(&[shown_again]);
     for kind in kinds {
         if VERDICT_ROW_KINDS.contains(&kind) {
             continue;
         }
-        let probe = if kind == "unit" {
-            order("unit", Some(1), Some("MOVE_TO"), Some((1, 1)))
-        } else if kind == "dedication" {
-            order(
-                kind,
-                Some(1),
-                Some("COMMEMORATION_SCIENTIFIC"),
-                Some((1, 1)),
-            )
-        } else {
-            order(kind, Some(1), Some(""), Some((1, 1)))
+        let verb = match kind {
+            "unit" => "MOVE_TO",
+            "dedication" => "COMMEMORATION_SCIENTIFIC",
+            _ => "",
         };
-        let verdict = if kind == "dedication" {
-            let mut dedication_after = after.clone();
-            dedication_after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
-            check(&probe, &before, &dedication_after, &[])
-        } else {
-            check(&probe, &before, &after, &[])
-        };
+        let probe = order(kind, Some(1), Some(verb), Some((1, 1)));
+        let verdict = verify_order(&probe, before.turn, &before, &after, &tiles, &[]);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_kind(kind),
             "order kind {kind:?} is neither checked by `verify_order` nor listed in \
