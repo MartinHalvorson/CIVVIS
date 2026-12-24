@@ -3194,3 +3194,18 @@ The engine before this change measures **15,861 decisions /
 `0xe37d_a7c7_dbfe_d2fd`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v93 (2026-12-24) — a disaster takes the citizen working the tile
+
+A rules correction (`src/game/disasters.rs`, `src/game/fires.rs`,
+`data/disasters.json`). Each struck tile loses the citizen working it at the
+odds of the game's `POPULATION_LOSS` row, not a fixed number at a struck City
+Center, and floods and eruptions wound a City Center and its walls. The live
+counts are in `docs/FIDELITY.md`. The anchor's cities lose citizens on other
+turns.
+
+The engine before this change measures **16,071 decisions /
+`0xe37d_a7c7_dbfe_d2fd`**. The corrected engine measures **15,915 decisions /
+`0xba10_a4e0_56aa_d8d6`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
