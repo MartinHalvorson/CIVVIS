@@ -465,11 +465,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
+    // rule is in `game/great_people/great_library.rs`.
     // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
     // and war now do; the rules are in `game/leader_india.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:09f9ca26745d8098"
+        "fnv1a64:b418dd05b26fd644"
     );
 }
 

@@ -254,9 +254,11 @@ def durations(played: list) -> tuple[str, str]:
 
     The wall time runs from the first game's start to the last game's end.
     The run time adds up each game's clocked play seconds (`seconds`) where
-    recorded, falling back to start-to-end span for older rows without a clock."""
+    recorded, falling back to start-to-end span for older rows without a clock.
+    It is `""` where no game of the series could be timed: a game was played,
+    so its time is not known, and is not 0."""
     spans = []
-    run_seconds = 0.0
+    run_seconds, timed = 0.0, 0
     for key, result in played:
         start, end = began(key), ended(result)
         if not (start and end and end >= start):
@@ -265,16 +267,18 @@ def durations(played: list) -> tuple[str, str]:
         clocked = result.get("seconds")
         if isinstance(clocked, (int, float)) and not isinstance(clocked, bool) and clocked > 0:
             run_seconds += float(clocked)
+            timed += 1
         else:
             span = (end - start).total_seconds()
             # Unclocked multi-run (-cont) tags spanning > 4h include crash/reload
             # downtime rather than play time, so only count them in wall time.
             if "-cont" not in str(result.get("tag") or "") or span <= 4 * 3600:
                 run_seconds += span
+                timed += 1
     if not spans:
         return "", ""
     wall = max(end for _, end in spans) - min(start for start, _ in spans)
-    return lasted(wall.total_seconds()), lasted(run_seconds)
+    return lasted(wall.total_seconds()), lasted(run_seconds) if timed else ""
 
 
 def ending(row: dict) -> tuple[bool, str]:

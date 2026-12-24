@@ -144,7 +144,8 @@
       "writer": 1
     },
     "effects": {
-      "ancient_classical_tech_boosts": 1
+      "ancient_classical_tech_boosts": 1,
+      "rival_scientist_tech_boosts": 1
     }
   },
   "great_lighthouse": {
