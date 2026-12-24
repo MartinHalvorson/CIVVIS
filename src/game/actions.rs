@@ -1987,8 +1987,35 @@ impl Game {
         }
         self.maybe_clear_camp(uid);
         self.maybe_goody_hut(uid);
+        self.collect_pilgrim_charges(uid);
         self.record_move_step_adjacent(pid, uid, from, to);
         Ok(())
+    }
+
+    /// Pilgrim: "Gains 3 extra spreads when moving adjacent to a natural
+    /// wonder for the first time." Until then the promotion is worth nothing.
+    fn collect_pilgrim_charges(&mut self, uid: u32) {
+        let Some(unit) = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.religion.is_some() && !unit.promotions.is_empty())
+        else {
+            return;
+        };
+        let charges = self.promotion_effect(unit, crate::name!("natural_wonder_charges"));
+        if charges <= 0.0
+            || !self
+                .nbrs(unit.pos)
+                .into_iter()
+                .filter_map(|pos| self.map.get(pos))
+                .any(|tile| self.tile_is_natural_wonder(tile))
+        {
+            return;
+        }
+        let (owner, key) = (unit.owner, format!("pilgrim_charges:{uid}"));
+        if self.players[owner].counters.insert(key, 1).is_none() {
+            self.units.get_mut(&uid).unwrap().charges += charges as i32;
+        }
     }
 
     /// Chain one executed step onto the walked-route ledger. Consecutive steps
@@ -3994,6 +4021,28 @@ impl Game {
                 self.add_targeted_tourism(pid, target, tourism * nearby_pct);
             }
         }
+        // Flower Power: `EFFECT_ADJUST_UNIT_ROCK_BAND_TOURISM_BOMB_VALUE_PEACE`.
+        // Every civilization the band's owner is at peace with receives half
+        // the concert's Tourism as well.
+        let peace_pct =
+            self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct")) / 100.0;
+        if peace_pct > 0.0 && tourism > 0.0 {
+            let at_peace: Vec<usize> = self
+                .players
+                .iter()
+                .filter(|other| {
+                    other.id != pid
+                        && other.id != host
+                        && other.alive
+                        && other.is_major()
+                        && !self.is_at_war(pid, other.id)
+                })
+                .map(|other| other.id)
+                .collect();
+            for target in at_peace {
+                self.add_targeted_tourism(pid, target, tourism * peace_pct);
+            }
+        }
         self.players[pid].gold +=
             tourism * self.promotion_effect(&band, crate::name!("rock_gold_pct")) / 100.0;
         let loyalty_loss = self.promotion_effect(&band, crate::name!("rock_loyalty_loss"));
@@ -5228,12 +5277,8 @@ impl Game {
             // `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
             // and Apostles, not Inquisitors or Gurus.
             if matches!(unit, "missionary" | "apostle") {
-                if let Some(religion) = self.city_religion(city) {
-                    purchase_discount += self.religion_belief_effect(
-                        religion,
-                        crate::name!("religious_unit_faith_discount_pct"),
-                    );
-                }
+                purchase_discount += self
+                    .own_religion_effect(pid, crate::name!("religious_unit_faith_discount_pct"));
             }
             if unit == "guru" && self.cities.player_has_any_wonder(pid) {
                 purchase_discount +=
@@ -6016,26 +6061,37 @@ impl Game {
         if self.is_arena() {
             return Err("an arena researches on its own".into());
         }
-        if self.players[pid].research.is_some() {
+        let current = self.players[pid].research.as_deref().map(Name::new);
+        if current.is_some() && self.host_research_quotes.contains_key(&pid) {
             return self.switch_host_research(pid, tech);
+        }
+        if current.is_some_and(|current| current == tech) {
+            return Err("already researching this technology".into());
         }
         if !self.available_techs(pid).iter().any(|t| t == tech) {
             return Err("tech unavailable".into());
+        }
+        if let Some(current) = current {
+            // "Any research progress on a technology is not lost": it waits on
+            // the node (TechTree.lua:1114 reads GetResearchProgress for each).
+            let player = &mut self.players[pid];
+            let worked = std::mem::take(&mut player.research_progress);
+            player.banked_eurekas.insert(current, worked);
         }
         self.begin_research(pid, tech);
         Ok(())
     }
 
     /// Put a technology under study: banked overflow and any eureka the
-    /// side has earned go on the new node. The caller has checked that
-    /// nothing is being studied and that the technology is open.
+    /// side has earned go on the new node. The caller has banked what was
+    /// under study and checked that the technology is open.
     pub(super) fn begin_research(&mut self, pid: usize, tech: &str) {
         let node = Name::new(tech);
         // TechTree.lua:1114 includes both partial research and earned
         // Eurekas, even when no node is currently under study.
         let progress = self
             .host_research_progress(pid, node)
-            .unwrap_or_else(|| self.eureka_progress(pid, node));
+            .unwrap_or_else(|| self.banked_science(pid, node));
         let p = &mut self.players[pid];
         p.banked_eurekas.remove(&node);
         p.research = Some(tech.to_string());
@@ -6048,14 +6104,21 @@ impl Game {
         if self.is_arena() {
             return Err("an arena has no civics tree".into());
         }
-        if self.players[pid].civic.is_some() {
-            return Err("already working a civic".into());
+        let current = self.players[pid].civic.as_deref().map(Name::new);
+        if current.is_some_and(|current| current == civic) {
+            return Err("already working on this civic".into());
         }
         if !self.available_civics(pid).iter().any(|c| c == civic) {
             return Err("civic unavailable".into());
         }
+        if let Some(current) = current {
+            // CivicsTree.lua:1289 reads GetCulturalProgress for each node.
+            let player = &mut self.players[pid];
+            let worked = std::mem::take(&mut player.civic_progress);
+            player.banked_inspirations.insert(current, worked);
+        }
         let node = Name::new(civic);
-        let progress = self.inspiration_progress(pid, node);
+        let progress = self.banked_culture(pid, node);
         let p = &mut self.players[pid];
         p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());
@@ -6224,12 +6287,7 @@ impl Game {
             .effects
             .get("religious_charges")
             .copied()
-            .unwrap_or(0.0)
-            + self.rules.promotions[promotion]
-                .effects
-                .get("natural_wonder_charges")
-                .copied()
-                .unwrap_or(0.0);
+            .unwrap_or(0.0);
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
@@ -7757,8 +7815,7 @@ impl Game {
             .map(|building| {
                 let base = self.rules.buildings[building].maintenance;
                 if *building == flood_barrier {
-                    base * self.coastal_lowland_tiles(city).len() as f64
-                        * (1 + self.climate_phase / 2) as f64
+                    base * self.flood_barrier_units(city)
                 } else {
                     base
                 }

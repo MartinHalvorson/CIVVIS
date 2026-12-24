@@ -583,12 +583,18 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Navigation School pays no Harbor adjacency.
     // 2026-12-24: the notes of Persia, Scotland and Australia say what their
     // leaders gain in the first ten turns of a war.
+    // 2026-12-24: a flood's fertility is rated for each of the three
+    // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
+    // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     // 2026-12-24: a Janissary costs its city a Citizen, a Barbary Corsair raids
     // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
     // plunder and a Polder slows whoever enters it.
+    // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
+    // pays three times a Relic and not four, the Inquisition card launches for
+    // one charge, and Sky and Stars scores Aerodrome buildings.
     // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
     // gives fresh water give it here, and the ones its script lays out in a
     // shape of their own name that shape.
@@ -596,7 +602,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2091b512a877e3d1"
+        "fnv1a64:44f61e801316a333"
     );
 }
 
