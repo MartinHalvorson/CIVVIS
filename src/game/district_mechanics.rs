@@ -3515,9 +3515,9 @@ fn dark_to_golden_threshold_creates_a_three_dedication_heroic_age() {
         .techs
         .insert(crate::name!("horseback_riding"));
     // Half the majors reaching Classical starts the ten-turn warning.
-    game.turn = 40;
+    game.turn = 41;
     game.process_eras();
-    game.turn = 50;
+    game.turn = 51;
     game.process_eras();
     assert_eq!(game.players[0].age, "heroic");
     assert_eq!(game.players[0].dedication_choices, 3);

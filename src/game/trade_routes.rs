@@ -638,7 +638,7 @@ impl Game {
     /// Lay a road of the given route level along a greedy shortest walk
     /// between two cities (traders build roads as they go in Civ 6, and a
     /// later-era route upgrades whatever it passes over, never downgrades).
-    fn build_road(&mut self, from: Pos, to: Pos, level: u8) {
+    pub(super) fn build_road(&mut self, from: Pos, to: Pos, level: u8) {
         let mut cur = from;
         for _ in 0..40 {
             if self

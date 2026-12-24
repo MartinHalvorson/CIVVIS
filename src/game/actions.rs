@@ -2479,6 +2479,7 @@ impl Game {
         {
             self.place_new_unit("builder", pid, self.cities[&cid].pos);
         }
+        self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
         self.grant_nihithaw_trader(pid);
         Ok(())
@@ -3073,7 +3074,7 @@ impl Game {
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
-                self.culture_bomb(cid, improvement_position);
+                self.culture_bomb(cid, improvement_position, imp != "mine");
             }
         }
         if first_mahavihara {
@@ -4731,6 +4732,11 @@ impl Game {
         }
         city.queue = vec![item.clone()];
         Ok(())
+    }
+
+    /// What a Delegation or an Embassy costs at this game's speed, in fives.
+    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+        Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
     /// `GlobalParameters.PURCHASE_DIVISOR = 5`: unit purchases round down to
@@ -6754,11 +6760,16 @@ impl Game {
         }
     }
 
-    pub(super) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
+    /// A denouncement ends on the denouncer's own turn, so whoever moves before
+    /// them sees it for one turn more (`iPlayerOrderAdjustment`,
+    /// `DiplomacyActionView.lua:1489-1500`).
+    pub(crate) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
         self.players
             .get(denouncer)
             .and_then(|player| player.denounced_until.get(&target))
-            .is_some_and(|until| *until > self.turn)
+            .is_some_and(|until| {
+                *until > self.turn || (*until == self.turn && denouncer > self.current)
+            })
     }
 
     pub(super) fn valid_promise_kind(kind: &str) -> bool {
@@ -7175,9 +7186,9 @@ impl Game {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
         let (cost, permitted) = match kind {
-            "delegation" => (DELEGATION_GOLD, true),
+            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
             "embassy" => (
-                EMBASSY_GOLD,
+                self.diplomatic_mission_gold(EMBASSY_GOLD),
                 self.players[pid]
                     .civics
                     .contains(&crate::name!("diplomatic_service")),
@@ -8629,7 +8640,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
+                ends: self.turn + self.diplomatic_deal_turns(),
             });
         }
         *self.players[from]
