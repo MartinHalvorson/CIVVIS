@@ -4734,6 +4734,11 @@ impl Game {
         Ok(())
     }
 
+    /// What a Delegation or an Embassy costs at this game's speed, in fives.
+    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+        Self::round_purchase_cost(self.game_speed.scale(standard))
+    }
+
     /// `GlobalParameters.PURCHASE_DIVISOR = 5`: unit purchases round down to
     /// a multiple of five after conversion and discounts.
     pub(super) fn round_purchase_cost(cost: f64) -> f64 {
@@ -6755,11 +6760,16 @@ impl Game {
         }
     }
 
-    pub(super) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
+    /// A denouncement ends on the denouncer's own turn, so whoever moves before
+    /// them sees it for one turn more (`iPlayerOrderAdjustment`,
+    /// `DiplomacyActionView.lua:1489-1500`).
+    pub(crate) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
         self.players
             .get(denouncer)
             .and_then(|player| player.denounced_until.get(&target))
-            .is_some_and(|until| *until > self.turn)
+            .is_some_and(|until| {
+                *until > self.turn || (*until == self.turn && denouncer > self.current)
+            })
     }
 
     pub(super) fn valid_promise_kind(kind: &str) -> bool {
@@ -7176,9 +7186,9 @@ impl Game {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
         let (cost, permitted) = match kind {
-            "delegation" => (DELEGATION_GOLD, true),
+            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
             "embassy" => (
-                EMBASSY_GOLD,
+                self.diplomatic_mission_gold(EMBASSY_GOLD),
                 self.players[pid]
                     .civics
                     .contains(&crate::name!("diplomatic_service")),
@@ -8630,7 +8640,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
+                ends: self.turn + self.diplomatic_deal_turns(),
             });
         }
         *self.players[from]

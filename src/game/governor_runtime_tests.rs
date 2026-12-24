@@ -205,7 +205,7 @@ fn online_victor_still_needs_three_turns_and_an_ordinary_governor_five() {
         game.game_speed = speed;
         assert_eq!(
             game.governor_establishment_turns(game.rules.governors["victor"].establish_turns),
-            game.standard_duration(3)
+            3
         );
     }
 }

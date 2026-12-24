@@ -3229,3 +3229,17 @@ The engine before this change measures **15,879 decisions /
 `0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v95 (2026-12-24) — a step costs what the real game charges
+
+A rules correction (`src/game/movement.rs`). An Ancient road no longer bridges a
+river, a City Center waives the crossing at its edge and costs 1 on Hills, and
+Ranger, Alpine and Missionary Zeal lift the ground they name but never the river.
+The counts from live games are in `docs/FIDELITY.md`, "What a step costs". The
+anchor's units leave and enter riverside cities sooner.
+
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
