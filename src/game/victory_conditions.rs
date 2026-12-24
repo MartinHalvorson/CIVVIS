@@ -4842,6 +4842,7 @@ fn a_mirrored_competition_pays_nothing_natively() {
         ends: game.turn + 20,
         ours: 40.0,
         leader: 40.0,
+        rival: None,
     }]);
     assert!(
         game.host_competition(0, "EMERGENCY_WORLDS_FAIR").is_some(),

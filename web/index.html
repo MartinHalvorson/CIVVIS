@@ -3214,6 +3214,10 @@
     font-weight: 800; text-overflow: ellipsis; vertical-align: middle;
   }
   .final-standings td.final-player { max-width: 15em; overflow: hidden; color: #f3e5bd; text-overflow: ellipsis; }
+  /* The level and the maker over the AI and its version, as in the masthead:
+     on one line the column cut every name off before the AI's. */
+  .final-standings .player-line { display: block; overflow: hidden; line-height: 1.2; text-overflow: ellipsis; }
+  .final-standings .player-level { color: #b3bdb8; font-size: .8em; }
   /* Each figure wears its column's colour as it does in the masthead, and the
      highest of a column stands in the masthead's tile: dark, ringed in that
      colour. */
@@ -3282,8 +3286,8 @@
   @media (max-width: 760px) {
     .final-standings .final-player { display: none; }
     .final-name {
-      display: block; max-width: 9em; margin-top: 3px; overflow: hidden;
-      color: #f3e5bd; font-size: .92em; font-weight: 600; text-overflow: ellipsis;
+      display: block; max-width: 17em; margin-top: 3px; overflow: hidden;
+      color: #f3e5bd; font-size: .8em; font-weight: 600; text-overflow: ellipsis;
     }
     .final-standings thead th { vertical-align: bottom; }
     .final-standings thead .final-closest { white-space: normal; }
@@ -5283,8 +5287,13 @@
     min-width: 0; min-height: 0; display: grid; place-content: center;
     margin: 0; padding: 0 3px; border: 0; border-radius: 0; box-shadow: none;
     color: inherit; background: none; font: inherit; text-align: center;
-    cursor: pointer; transform: none; transition: background .12s ease;
+    cursor: pointer; transform: none; transition: none;
   }
+  /* The fade is the pointer's. Without one over the standings a cell only
+     changes ground because the lead of its column does, and in play some
+     column's lead does nearly every turn: with ten turns a second something
+     here was fading in every picture, each one styled and painted again. */
+  #playerhud:hover .ribbon-stat { transition: background .12s ease; }
   #playerhud .ribbon-stat:hover, #playerhud .ribbon-stat:focus-visible {
     background: #ffffff0a; transform: none;
   }

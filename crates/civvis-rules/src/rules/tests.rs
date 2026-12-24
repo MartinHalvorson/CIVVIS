@@ -575,11 +575,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
+    // more below Warlord and 3 less from Emperor up.
     // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
     // Navigation School pays no Harbor adjacency.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:942ab3e4f37060ce"
+        "fnv1a64:c17c2660126b7bdc"
     );
 }
 
