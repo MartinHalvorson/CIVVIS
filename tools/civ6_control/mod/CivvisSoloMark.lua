@@ -269,7 +269,7 @@ end
 -- told, in a line of this context's own: `Events.StatusMessage` raised from here froze
 -- the game both times it was tried (single-20261224T112551Z t15, single-20261224T112914Z t15).
 local told = nil;
-local function stuck(open)
+local function warn(open)
 	local who = Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription());
 	Controls.NoticeText:SetText("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.");
 	Controls.Notice:SetHide(false);
@@ -308,7 +308,7 @@ local function finish(open, dt)
 	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
 	X.CivvisSoloPress();
 	open.ending = -0.35;
-	if open.presses == 120 then pcall(stuck, open); end
+	if open.presses == 120 then pcall(warn, open); end
 end
 
 -- A leader's screen that opens in the middle of a rival's turn (it met the person, or
