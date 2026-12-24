@@ -799,6 +799,7 @@ impl Game {
     pub(super) fn receive_great_prophet(&mut self, pid: usize) {
         self.players[pid].prophet_pending = true;
         self.retire_class_policies("prophet");
+        self.send_last_prophet();
     }
 
     fn retire_class_policies(&mut self, kind: &str) {

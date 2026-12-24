@@ -301,3 +301,18 @@ fn peters_routes_pay_for_the_lead_of_the_civilization_they_reach() {
     led_by(&mut g, 0, "LEADER_SOMEONE_ELSE");
     assert_eq!(extra(&g, home, abroad), Yields::default());
 }
+
+#[test]
+fn persia_has_a_route_more_with_political_philosophy_and_better_roads() {
+    let gained = |civ: &str| {
+        let (mut g, ..) = three_cities(civ);
+        let before = g.trade_capacity(0);
+        g.players[0]
+            .civics
+            .insert(crate::name!("political_philosophy"));
+        (g.trade_capacity(0) - before, g.road_level_for(0))
+    };
+    let (persia, rome) = (gained("Persia"), gained("Rome"));
+    assert_eq!((persia.0, rome.0), (1, 0));
+    assert_eq!(persia.1, rome.1 + 1);
+}

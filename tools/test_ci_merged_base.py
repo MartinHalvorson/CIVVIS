@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ci_merged_base  # noqa: E402
 import ci_scope  # noqa: E402
+import engine_change  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 RUST_SCOPE = REPO / ".github/actions/rust-gate-scope/action.yml"
@@ -400,11 +401,10 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
         self.assertIn('baseline="$(python3 tools/ci_merged_base.py', cost)
         self.assertIn('git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"', cost)
         self.assertIn('echo "sha=$baseline" >> "$GITHUB_OUTPUT"', cost)
-        measure = script_of(COST_SCOPE, "scope")
-        self.assertIn('git diff --name-only --no-renames "$BASELINE" HEAD', measure)
+        measure = COST_SCOPE.read_text(encoding="utf-8").split("      id: scope\n", 1)[1].split("\n    - ", 1)[0]
+        self.assertIn('run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"\n', measure)
         self.assertNotIn("CIVVIS_BASE_SHA", measure)
-        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}",
-                      COST_SCOPE.read_text(encoding="utf-8"))
+        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}", measure)
 
     def test_a_failed_lookup_stops_the_step(self):
         """`base="$(...)"` must not carry on with an empty base.
@@ -468,8 +468,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
 
     def test_a_change_to_the_tool_is_measured(self):
         """It picks the baseline, so it is part of the harness."""
-        self.assertIn(r"tools/ci_merged_base\.py$",
-                      script_of(COST_SCOPE, "scope"))
+        self.assertTrue(engine_change.is_measured("tools/ci_merged_base.py"))
 
 
 if __name__ == "__main__":
