@@ -153,7 +153,7 @@ impl Game {
         let city_states = self
             .players
             .iter()
-            .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_city_state())
             .filter_map(|player| {
                 self.suzerain_of(player.id)
                     .map(|suzerain| (player.id, suzerain))
@@ -406,7 +406,7 @@ impl Game {
         let city_states = self
             .players
             .iter()
-            .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_city_state())
             .filter_map(|player| {
                 self.suzerain_of(player.id)
                     .map(|suzerain| (player.id, suzerain))

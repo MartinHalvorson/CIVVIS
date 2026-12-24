@@ -150,6 +150,7 @@ fn profile(recipe: &Recipe) -> Profile {
         rival_late_science: None,
         rival_live_yields: false,
         rival_space_floor: None,
+        rival_luxury_sales: None,
         rival_war_pace: recipe.rival_war_pace,
         rival_walls: None,
         rival_host_tactics: true,
