@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arms: ["every-second ai not-ai every-third", "every-second ai-first ai-last not-ai-first not-ai-last"]
+        arms: ["every-second every-fourth ai-first every-second", "every-fourth every-second not-ai-last every-fourth"]
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
@@ -66,6 +66,7 @@ jobs:
             case "$arm" in
               every-second) choice=(1/2) ;;
               every-third) choice=(1/3) ;;
+              every-fourth) choice=(1/4) ;;
               *) mapfile -t names < "$RUNNER_TEMP/groups/$arm"; choice=(--only "${names[@]}") ;;
             esac
             rm -rf target
