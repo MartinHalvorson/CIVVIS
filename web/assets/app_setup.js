@@ -3440,7 +3440,7 @@ const settleNear = {
 };
 function settleTooNearCity(pos) {
   if (settleNear.state !== state) {
-    const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(), MOBIUS_H,
+    const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(),
                                   state.cities.map(city => city.pos)]);
     if (about !== settleNear.about) { settleNear.about = about; settleNear.tiles.clear(); }
     settleNear.state = state;
@@ -4106,11 +4106,11 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
 // backends (Skia/D3D11, Metal, Cairo, CoreGraphics) while cutting draw calls
 // ~40x, and flat movement tails pre-filter once per turn and batch on lean pages.
 const FLAT_HEX_BATCH_CHUNK = 48;
-function collectFlatOnscreenTiles(halfW, topY, botY, fallbackSheet) {
+function collectFlatOnscreenTiles(halfW, topY, botY) {
   const onscreen = [];
   const w = state.map?.width || 0, h = state.map?.height || 0;
   const total = state.map?.tiles?.length || 0;
-  if (!MOBIUS_H && w > 0 && h > 0 && TMAP.size > 0) {
+  if (w > 0 && h > 0 && TMAP.size > 0) {
     const invYS = 1 / YS;
     const vx0 = -halfW, vx1 = halfW, vy0 = topY * invYS, vy1 = botY * invYS;
     let minCol = Infinity, maxCol = -Infinity, minRow = Infinity, maxRow = -Infinity;
@@ -4151,7 +4151,7 @@ function collectFlatOnscreenTiles(halfW, topY, botY, fallbackSheet) {
       return onscreen;
     }
   }
-  const sheet = fallbackSheet ? fallbackSheet() : mobiusSheetTiles(state.map.tiles);
+  const sheet = state.map.tiles;
   for (let i = 0; i < sheet.length; i++) {
     const t = sheet[i], q = t.pos[0], r = t.pos[1];
     const wx = wrapX(S * SQ3 * (q + r / 2)) - cam.x;

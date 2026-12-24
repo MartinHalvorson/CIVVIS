@@ -822,10 +822,9 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         assert_eq!(MapTopology::of_solid(spec.topology.solid()), spec.topology);
     }
     // A Möbius strip is a sheet, not a lattice: it has an edge. Every size
-    // has a strip of its own: the flat map a little wider and a little
-    // shorter, closing east to west, with the odd number of rows that lets
-    // its top be its bottom turned over, about as many tiles as the flat
-    // map, and recognised for the size it is.
+    // has a strip of its own: both sides of the band end to end, half as wide
+    // again as the flat map, about as many tiles, half its columns to a side,
+    // an odd number of rows, and recognised for the size it is.
     assert!(!MapTopology::Mobius.is_globe());
     assert_eq!(
         MapScript::MobiusStrip.fixed_topology(),
@@ -835,9 +834,13 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
     for size in CIV6_MAP_SIZES {
         let (width, height) = size.dimensions(MapTopology::Mobius);
         assert_eq!((width, height), size.strip_dimensions());
-        assert_eq!(height % 2, 1, "{}", size.id);
+        assert_eq!((width % 2, height % 2), (0, 1), "{}", size.id);
+        // Half as wide again as the flat map, to the nearest even number, and
+        // each side longer than it is tall.
         assert!(
-            width > size.width && height < size.height && width > height,
+            (width * 2 - size.width * 3).abs() <= 2
+                && height < size.height
+                && width / 2 > height,
             "{}: {width}x{height}",
             size.id
         );

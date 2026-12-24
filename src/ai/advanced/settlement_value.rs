@@ -3110,9 +3110,8 @@ impl AdvancedAi {
             && g.map.tiles.is_complete_dense()
             && slots.len() == (w as usize) * (h as usize);
         let wraps_ew = topology == crate::world::Topology::Cylinder;
-        let direct_disk = has_sphere
-            || (!topology.wraps_east_west() && topology != crate::world::Topology::Mobius)
-            || w > 2 * FOREIGN_BORDER_RADIUS;
+        let direct_disk =
+            has_sphere || !topology.wraps_east_west() || w > 2 * FOREIGN_BORDER_RADIUS;
         // `FOREIGN_BORDER_RADIUS == 3` => at most 37 hexes per disk (never
         // saturates `u8`), so `+1`/`-1` disk updates are bit-identical to a
         // fresh full-map accumulation.
