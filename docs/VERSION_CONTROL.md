@@ -694,7 +694,8 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-and `rust-unit-tests-second` run the library's unit tests, half each (below);
+and `rust-unit-tests-second` run the library's unit tests, half each (below;
+on `main`, `cargo-test` runs them all);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
@@ -712,7 +713,8 @@ locally, in one process (a process to each took half as long
 again); one `main` commit in sixteen also runs them a process each, which is
 where each test's time is printed.
 
-The gate builds the unit tests in two shares, and only the gate does. One
+The gate builds a pull request's unit tests in two shares, and nothing else
+does. One
 harness with every test in it was the gate's longest build and its largest
 (442 s and 10.6 GB of a runner's 15.6 GB on 2026-12-15, the memory growing
 about 0.2 GB a day), and what a harness's tests do not reach is not
@@ -721,7 +723,10 @@ and 8.3 GB. So `cargo-test` builds the odd tests and `rust-unit-tests-second`
 the even ones, counted in the order of their files and lines:
 `tools/harness_share.py` switches the other share's tests off for the length
 of the build (`#[test]` becomes `#[cfg(any())]` on the same line), puts the
-sources back, and runs what it built. Every test is in exactly one share;
+sources back, and runs what it built. `main` builds them all in one job:
+nobody waits for that run and its jobs do wait for runners, and one build
+costs a third less runner time than two (717 s against 1,034, #9388; 10.2 GB
+on 2026-12-24). Every test is in exactly one share;
 `tools/test_harness_share.py` checks that on the tree, and fails on a
 `#[cfg(any())]` line anywhere in `src`, so a share cannot be committed. What
 this asks of a change:
