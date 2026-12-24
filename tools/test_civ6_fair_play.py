@@ -140,14 +140,18 @@ class FairPlay(unittest.TestCase):
         helper = re.search(r"fn through_fog\(mut ai: AdvancedAi\) -> AdvancedAi \{\n(.*?)\n\}\n", roster, re.S)
         self.assertIsNotNone(helper, "through_fog moved")
         self.assertIn("Ai::set_fog_honest(&mut ai, true);", helper.group(1))
+        seated = re.search(r"fn seated\(mut ai: AdvancedAi\) -> AdvancedAi \{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(seated, "seated moved")
+        self.assertEqual([line.strip() for line in seated.group(1).splitlines()], ["ai.enable_tournament_ballots();", "through_fog(ai)"],
+                         "a planner is seated some other way; say how it reads the board")
         build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(build, "PlayerStrategy::build moved")
         made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
-        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "through_fog(ai)"],
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "seated(ai)"],
                          "a roster row is built some other way; say how it reads the board")
         planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(planner, "Named::planner moved")
-        self.assertIn("Ok(through_fog(ai))", planner.group(1))
+        self.assertIn("Ok(seated(ai))", planner.group(1))
         seat = (ROOT / "src" / "ai" / "player" / "scripted.rs").read_text(encoding="utf-8")
         self.assertIn("fog_honest: true,", seat, "the scripted player is no longer seated through fog")
         elo = (ROOT / "src" / "bin" / "strategy_elo.rs").read_text(encoding="utf-8")
