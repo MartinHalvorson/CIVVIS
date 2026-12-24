@@ -6350,3 +6350,48 @@ any other Hills (32% v 47%). The engine had it the other way round: a Harbor
 opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
+
+## What is in sight (2026-12-24)
+
+Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
+and never compared with the game. The live export marks every known plot as in
+sight or not, so 60 live Deity games of December 20 to 24 give 4.59 million
+readings to compare with what the engine derives from the same board:
+
+| | Before | After |
+|---|---:|---:|
+| in sight in Civ VI, not in the engine | 1.62% | 0.04% |
+| in sight in the engine, not in Civ VI | 0.39% | 0.10% |
+
+Terrain, distance, cover and Alliances were right. Three rules were not.
+
+**A Suzerain sees exactly what its city-state sees.** The engine showed it the
+three tiles around the centre. By distance from the city-state's land and from
+its nearest unit:
+
+| Plot | Readings | Civ VI | Engine before |
+|---|---:|---:|---:|
+| its land | 14,991 | 100% | 92% |
+| the ring beyond | 21,002 | 100% | 90% |
+| two past its land, a unit of its next to it | 3,535 | 100% | 56% |
+| two past its land, a unit two tiles away | 7,118 | 88% | 45% |
+| two past its land, no unit within three | 10,694 | 0.2% | 8% |
+
+**Except one it first met at war.** Over 314 spells in complete games there is no
+exception either way: a city-state that was at war with us at first contact never
+shared its sight, not after the peace and not 200 turns later (0 of 32 spells as
+its Suzerain), and every other one always did, whatever wars came between (282 of
+282). `Player::met_at_war` keeps the mark. On a live board the export does not
+date the meeting, so the centre being out of sight sets it; the agreement in that
+one case is therefore taken from the host, not predicted.
+
+**A City Center is a viewpoint, not cover.** It lifted flat ground to a Hill's
+height for a viewer on it, which is right, and it also hid what is behind it,
+which is not: past a City Center on flat ground Civ VI showed 99.8 to 100% of the
+plots, the engine none. On Hills it hides what the Hill hides. Nor does it add to
+Hills: from a Hills city no plot behind a Mountain or a wooded Hill was seen (0
+of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
+105). An Encampment is treated alike, which is not measured.
+
+The largest piece of what is left is water seen in Civ VI with no unit of ours
+near. It is not explained.
