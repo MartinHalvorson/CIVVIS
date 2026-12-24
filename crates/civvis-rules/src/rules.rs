@@ -131,6 +131,7 @@ pub struct Yields {
 
 impl Yields {
     /// Multiply every yield by one factor.
+    #[inline]
     pub fn scale(&mut self, factor: f64) {
         self.food *= factor;
         self.production *= factor;
@@ -140,6 +141,7 @@ impl Yields {
         self.faith *= factor;
     }
 
+    #[inline]
     pub fn add(&mut self, o: Yields) {
         self.food += o.food;
         self.production += o.production;
@@ -148,10 +150,13 @@ impl Yields {
         self.culture += o.culture;
         self.faith += o.faith;
     }
+
+    #[inline]
     pub fn total(&self) -> f64 {
         self.food + self.production + self.gold + self.science + self.culture + self.faith
     }
 
+    #[inline]
     pub fn add_scaled(&mut self, other: Yields, scale: f64) {
         self.food += other.food * scale;
         self.production += other.production * scale;
@@ -449,6 +454,7 @@ pub struct ResourceIndustryEffects {
 }
 
 impl ResourceIndustryEffects {
+    #[inline]
     pub fn add_scaled(&mut self, other: Self, scale: f64) {
         self.city_yield_pct.add_scaled(other.city_yield_pct, scale);
         self.growth_pct += other.growth_pct * scale;
@@ -726,6 +732,7 @@ pub struct UnitSpec {
 }
 
 impl UnitSpec {
+    #[inline]
     pub fn ranged_attack_strength(&self) -> f64 {
         self.ranged_strength.max(self.bombard_strength)
     }
@@ -733,15 +740,18 @@ impl UnitSpec {
     /// `ABILITY_NO_MOVE_AND_SHOOT` (`CLASS_SIEGE_SETUP`, `CLASS_FIELD_SETUP`):
     /// a turn it moved is a turn it cannot fire, unless something lifts it
     /// (`Game::siege_may_attack_after_moving`).
+    #[inline]
     pub fn sets_up(&self) -> bool {
         self.siege || self.field_setup
     }
 
+    #[inline]
     pub fn has_ranged_attack(&self) -> bool {
         self.can_ranged
             .unwrap_or_else(|| self.ranged_attack_strength() > 0.0)
     }
 
+    #[inline]
     pub fn is_melee_capable(&self) -> bool {
         self.can_melee.unwrap_or_else(|| {
             self.class == "military"
@@ -751,6 +761,7 @@ impl UnitSpec {
     }
 
     /// A land unit that can fight and is not a scout.
+    #[inline]
     pub fn is_land_soldier(&self) -> bool {
         self.class == "military"
             && self.domain.as_deref().is_none_or(|domain| domain == "land")
@@ -834,6 +845,7 @@ impl DistrictSpec {
     /// The districts Vietnam must place on Woods, Rainforest or Marsh. The
     /// shipped text of Nine Dragon River Delta says "all land specialty
     /// districts", so a Harbor or a Water Park goes on the open coast.
+    #[inline]
     pub fn is_land_specialty(&self) -> bool {
         self.specialty && !self.water
     }
@@ -1100,10 +1112,12 @@ impl CityKeepsakes {
         .map(|(luxury, copies)| (luxury, i32::from(copies)))
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 
+    #[inline]
     pub fn add(&mut self, other: &Self) {
         self.housing += other.housing;
         self.amenities += other.amenities;
@@ -1122,6 +1136,7 @@ impl CityKeepsakes {
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.
+    #[inline]
     pub fn stamp(&self) -> u64 {
         if self.is_empty() {
             return 0;
@@ -1851,6 +1866,7 @@ pub struct ModifierRequirements {
 }
 
 impl ModifierRequirements {
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.all.is_empty() && self.any.is_empty() && self.none.is_empty()
     }
@@ -1865,6 +1881,7 @@ impl ModifierRequirements {
         Ok(())
     }
 
+    #[inline]
     pub fn matches(&self, context: &ModifierContext<'_>) -> bool {
         self.all
             .iter()
@@ -2249,12 +2266,19 @@ fn dstandard_turns() -> u32 {
     500
 }
 
+struct AnyCacheEntry {
+    type_id: std::any::TypeId,
+    value: Box<dyn std::any::Any + Send + Sync>,
+}
+
 /// Type-erased `OnceLock` cache carried directly on [`Rules`] for derived
 /// tables owned by downstream engine/AI modules (avoiding TLS lookups,
-/// `RefCell` borrows, and `Arc::strong_count` refcount guards). Cloned
-/// rulesets start empty so `Arc::make_mut` edits cannot inherit stale derived
-/// data.
-pub struct DerivedAnyCache(std::sync::OnceLock<Box<dyn std::any::Any + Send + Sync>>);
+/// `RefCell` borrows, and `Arc::strong_count` refcount guards). Stores the
+/// concrete [`std::any::TypeId`] beside the boxed value so hot-path reads check
+/// the type inline without an indirect `dyn Any::type_id()` vtable call.
+/// Cloned rulesets start empty so `Arc::make_mut` edits cannot inherit stale
+/// derived data.
+pub struct DerivedAnyCache(std::sync::OnceLock<AnyCacheEntry>);
 
 impl Default for DerivedAnyCache {
     #[inline]
@@ -2271,12 +2295,29 @@ impl Clone for DerivedAnyCache {
 }
 
 impl DerivedAnyCache {
-    #[inline]
+    #[inline(always)]
     pub fn get_or_init<T: Send + Sync + 'static>(&self, init: impl FnOnce() -> T) -> &T {
-        self.0
-            .get_or_init(|| Box::new(init()))
-            .downcast_ref::<T>()
-            .expect("DerivedAnyCache type mismatch")
+        let entry = match self.0.get() {
+            Some(entry) => entry,
+            None => self.init_slow(init),
+        };
+        assert!(
+            entry.type_id == std::any::TypeId::of::<T>(),
+            "DerivedAnyCache type mismatch"
+        );
+        // SAFETY: `entry.type_id == TypeId::of::<T>()` guarantees `entry.value`
+        // was constructed via `Box::new::<T>(...)`, so its data pointer points
+        // to a valid, initialized `T` borrowed for the lifetime of `&self`.
+        unsafe { &*(&*entry.value as *const dyn std::any::Any as *const T) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn init_slow<T: Send + Sync + 'static>(&self, init: impl FnOnce() -> T) -> &AnyCacheEntry {
+        self.0.get_or_init(|| AnyCacheEntry {
+            type_id: std::any::TypeId::of::<T>(),
+            value: Box::new(init()),
+        })
     }
 
     #[inline]

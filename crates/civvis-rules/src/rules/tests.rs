@@ -3,6 +3,41 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 #[test]
+fn derived_any_cache_initializes_once_clears_and_resets_on_clone() {
+    let mut cache = DerivedAnyCache::default();
+    let mut calls = 0usize;
+    assert_eq!(
+        *cache.get_or_init(|| {
+            calls += 1;
+            42u64
+        }),
+        42
+    );
+    assert_eq!(
+        *cache.get_or_init(|| {
+            calls += 1;
+            99u64
+        }),
+        42
+    );
+    assert_eq!(calls, 1);
+
+    let cloned = cache.clone();
+    assert_eq!(*cloned.get_or_init(|| 7u64), 7);
+
+    cache.clear();
+    assert_eq!(*cache.get_or_init(|| 123u64), 123);
+}
+
+#[test]
+#[should_panic(expected = "DerivedAnyCache type mismatch")]
+fn derived_any_cache_panics_on_type_mismatch() {
+    let cache = DerivedAnyCache::default();
+    let _ = cache.get_or_init(|| 42u64);
+    let _ = cache.get_or_init(|| "wrong");
+}
+
+#[test]
 fn a_policy_may_retire_one_card_or_several_and_both_shapes_parse() {
     // Civilization VI's `ObsoletePolicies` is keyed by the PREDECESSOR, so a
     // successor appears once per card it retires — and three of them retire two
