@@ -1,0 +1,11 @@
+[package]
+name = "civvis-foundation"
+version = "0.6.0"
+edition = "2021"
+description = "CIVVIS foundation primitives: spherical and hex geometry, deterministic RNG, fractals, interned names, deterministic maps, and reasoning journal"
+license = "MIT"
+
+[dependencies]
+libm = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

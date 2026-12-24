@@ -118,8 +118,17 @@ def whose_fault(problem: str | None, changes: bool | None) -> str:
 
 def locked_crates() -> list[tuple[str, str]]:
     lock = (ROOT / "Cargo.lock").read_text(encoding="utf-8")
-    found = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"', lock)
-    return [(name, version) for name, version in found if name != "civvis"]
+    found = []
+    for block in lock.split("[[package]]\n")[1:]:
+        body = block.split("\n[[", 1)[0]
+        # Local workspace members (civvis and crates/*) have no `source =`.
+        if "\nsource = " not in body:
+            continue
+        name = re.search(r'^name = "([^"]+)"$', body, re.M)
+        version = re.search(r'^version = "([^"]+)"$', body, re.M)
+        if name and version:
+            found.append((name.group(1), version.group(1)))
+    return found
 
 
 class Licence(unittest.TestCase):
@@ -128,8 +137,13 @@ class Licence(unittest.TestCase):
         self.assertTrue(licence.startswith("MIT License\n\nCopyright (c) 2026 The CIVVIS authors\n"))
         self.assertIn("Permission is hereby granted, free of charge, to any person obtaining a copy", licence)
         self.assertIn('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND', licence)
-        package = (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("\n[", 1)[0]
-        self.assertIn('\nlicense = "MIT"\n', package)
+        manifests = [ROOT / "Cargo.toml"]
+        if (ROOT / "crates").is_dir():
+            manifests.extend(sorted((ROOT / "crates").glob("*/Cargo.toml")))
+        for manifest in manifests:
+            with self.subTest(manifest=manifest.relative_to(ROOT).as_posix()):
+                package = manifest.read_text(encoding="utf-8").split("\n[", 1)[0]
+                self.assertIn('\nlicense = "MIT"\n', package)
 
 
 class Notices(unittest.TestCase):

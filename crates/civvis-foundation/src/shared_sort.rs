@@ -397,17 +397,37 @@ mod tests {
 
     #[test]
     fn shipping_code_sorts_through_the_shared_instantiation() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("civvis-foundation lives under crates/<name>");
+        let mut roots = vec![workspace.join("src")];
+        let crates_dir = workspace.join("crates");
+        if crates_dir.is_dir() {
+            for entry in std::fs::read_dir(&crates_dir).expect("crates/ is readable") {
+                let crate_src = entry.expect("crate directory entry").path().join("src");
+                if crate_src.is_dir() {
+                    roots.push(crate_src);
+                }
+            }
+        }
+        roots.sort();
         let mut files = Vec::new();
-        rust_files(&src, &mut files);
+        for root in &roots {
+            let mut found = Vec::new();
+            rust_files(root, &mut found);
+            for path in found {
+                files.push((root.clone(), path));
+            }
+        }
         assert!(
             files.len() > 100,
             "the walk found only {} Rust files",
             files.len()
         );
         let mut offenders = Vec::new();
-        for path in files {
-            let relative = path.strip_prefix(&src).expect("under src/");
+        for (root, path) in files {
+            let relative = path.strip_prefix(&root).expect("under crate src/");
             // The native binaries (`main.rs`, `bin/`) never reach the
             // browser build, so std's sorts cost them nothing.
             if relative.starts_with("bin")
@@ -422,12 +442,13 @@ mod tests {
             let text = std::fs::read_to_string(&path).expect("source is UTF-8");
             let shipping = blank_test_items(blank_literals(&text));
             let shipping = String::from_utf8_lossy(&shipping);
+            let display_path = path.strip_prefix(workspace).unwrap_or(&path);
             for (number, line) in shipping.lines().enumerate() {
                 if STD_COMPARATOR_SORTS
                     .iter()
                     .any(|method| line.contains(method))
                 {
-                    offenders.push(format!("src/{}:{}", relative.display(), number + 1));
+                    offenders.push(format!("{}:{}", display_path.display(), number + 1));
                 }
             }
         }

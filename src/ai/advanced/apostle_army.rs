@@ -5,7 +5,7 @@
 //! of the 74 were at 60 hit points or less when the killing blow landed, and
 //! only 4 died from full health: a unit hit once kept spreading beside the
 //! Apostle that hit it and died to the next blow. Every death hands the
-//! winner's faith 250 pressure in each city within ten tiles and takes 250
+//! winner's faith 250 pressure in each city within six tiles and takes 250
 //! from ours. Over the same games our Apostles started 56 fights against 231
 //! received, because an Apostle walks to a city, spends its three charges and
 //! is gone; it fights only when a rival happens to stand beside it.
@@ -78,7 +78,7 @@ const HEALED: i32 = 90;
 pub(super) const ROLL_MARGIN: f64 = 1.25;
 
 /// How far a hunter looks for prey: two turns of Apostle movement and the
-/// ten tiles a kill's pressure carries.
+/// six tiles a kill's pressure carries.
 const HUNT_RADIUS: i32 = 10;
 
 /// This turn's reach for an Apostle on open ground.
@@ -732,7 +732,7 @@ impl AdvancedAi {
                 if fought {
                     think!(self.journal(), Faith, Decision,
                         "Apostle {} strikes the heretic", uid;
-                        "last-charge-joins-the-army: the exchange wins, and a kill moves 250 pressure to our faith in every city within ten tiles";
+                        "last-charge-joins-the-army: the exchange wins, and a kill moves 250 pressure to our faith in every city within six tiles";
                         prey);
                 }
                 return Some(fought);

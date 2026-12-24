@@ -2158,9 +2158,10 @@ class Page(unittest.TestCase):
         # first. 2nd is 6P Continents Online, Diplo Off". The big note of the
         # 1/6 par (operator 2026-11-24: "add a big note to firaxis civ 6
         # benchmark that expected win rate for a 6P game is 1/6 or 16.7%")
-        # is gone, rule and all; nothing stands between the benchmark's head
-        # and its two tables, and each table's title ends with the games it
-        # counts. The par still shades every cell (the test after this one).
+        # is gone, rule and all. Between the benchmark's head and its two
+        # tables stands one line and no more: what the tables say (operator
+        # 2026-12-24, asked whether a one-line answer may stand there: "sure").
+        # Each table's title ends with the games it counts. The par still shades every cell (the test after this one).
         # Later that day the titles became only those games: "remove the
         # diplo vicotry alloewd and diplo vicotry off parts of the title.
         # leave diplo off at the end of the second". The third table, from
@@ -2169,7 +2170,7 @@ class Page(unittest.TestCase):
         side = PAGE.index('<section class="res-block" id="res-side-tourney" aria-labelledby="res-title-tourney">')
         block = PAGE[side : PAGE.index("</section>", side)]
         between = block[block.index("</header>") + len("</header>") : block.index('<div class="res-bench-pair">')]
-        self.assertEqual(re.sub(r"<!--.*?-->", "", between, flags=re.S).strip(), "")
+        self.assertEqual(re.sub(r"<!--.*?-->", "", between, flags=re.S).strip(), '<p class="res-say" id="res-say-tourney" hidden></p>')
         for gone in ("res-bench-par", "Expected win rate", "beats the Firaxis AI", "Diplomatic victory allowed ·", "Diplomatic victory off ·"):
             self.assertNotIn(gone, PAGE)
         for name, title in (

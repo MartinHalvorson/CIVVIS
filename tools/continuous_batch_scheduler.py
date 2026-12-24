@@ -229,7 +229,7 @@ PREBUILD_NICENESS = 10
 # before 2026-12-11T16:00Z, 42 of 61 merges to main touched a build input,
 # and a random 25-minute window held none of them about 3 times in 4.
 BUILD_INPUT_FILES = ("Cargo.toml", "Cargo.lock", "build.rs")
-BUILD_INPUT_PREFIXES = ("src/", "data/", ".cargo/", "rust-toolchain")
+BUILD_INPUT_PREFIXES = ("src/", "crates/", "data/", ".cargo/", "rust-toolchain")
 _INCLUDE_ANY = re.compile(r"include_(?:str|bytes)!\s*\(")
 _INCLUDE_RELATIVE = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
 _INCLUDE_FROM_MANIFEST = re.compile(
