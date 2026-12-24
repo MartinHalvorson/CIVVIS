@@ -3091,7 +3091,7 @@ burn or are buried. The anchor's cities grow over the same map and lose mills to
 the same fires.
 
 The engine before this change measures **16,328 decisions /
-`0xb18c_3726_bb76_5732`**. The corrected engine measures **@@N decisions /
-`@@F`**. The legacy planning configuration and the five anchor
+`0xb18c_3726_bb76_5732`**. The corrected engine measures **16,202 decisions /
+`0x5993_8da6_1e95_78e8`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
