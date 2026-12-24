@@ -40,6 +40,7 @@ function inClosedSidebarSection(element) {
 }
 function drawOpenedSidebarSection(section) {
   if (!state || !section.open) return;
+  if (section.id === "strategysec") readReasoning();
   if (section.id === "strategysec") drawReasoning();
   if (section.id === "strategysec") drawStrategyPanel();
   else if (section.id === "warsec") drawWarLog();
@@ -8059,9 +8060,11 @@ function paintedQuery() {
     ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}&sight=tiles` : "";
   const who = `&viewer=${VIEWER_ID}`;
   // The last thought this page holds. Naming it is what asks for the AI
-  // reasoning delta and what keeps it to the handful of lines recorded since,
-  // rather than the whole ring on every turn.
-  const thinking = `&think=${reasoningLog.cursor}`;
+  // reasoning delta and what keeps it to the lines recorded since, rather than
+  // the whole ring on every turn. A turn without it is a third shorter late in
+  // a game, so it is named while its panel is open. The opening read always
+  // names one: the site finds that read's baked answer by it.
+  const thinking = paintedFrame === null || reasoningIsRead() ? `&think=${reasoningLog.cursor}` : "";
   return (paintedFrame === null ? "?painted="
     : `?painted=${paintedFrame.turn}&world=${paintedFrame.seed}` +
       `&finished=${paintedFrame.finished ? 1 : 0}&frame=${paintedFrame.sequence}`) +
@@ -33016,13 +33019,36 @@ function absorbReasoning(st) {
   // an already-absorbed delta must not be appended a second time.
   if (delta.cursor <= reasoningLog.cursor && !delta.reset) return;
   if (delta.reset) reasoningLog.thoughts = [];
+  // A turn asked for before the panel's own read came back begins where that did.
+  const held = delta.reset ? -1 : reasoningLog.cursor;
   reasoningLog.cursor = delta.cursor;
   reasoningLog.dropped = delta.dropped || 0;
   reasoningLog.truncatedTurns = delta.truncated_turns || 0;
-  for (const thought of delta.thoughts) reasoningLog.thoughts.push(thought);
+  for (const thought of delta.thoughts) if (!(thought.id <= held)) reasoningLog.thoughts.push(thought);
   if (reasoningLog.thoughts.length > REASON_KEEP) {
     reasoningLog.thoughts.splice(0, reasoningLog.thoughts.length - REASON_KEEP);
   }
+}
+
+// Nobody reads the reasoning while its panel is folded, and then no turn brings
+// it (`paintedQuery`). The engine holds as many thoughts as this page would
+// (`REASON_KEEP`), so nothing is lost: an opened panel asks for what was
+// recorded since, at once, for a paused or a finished game plays no turn that
+// would bring it.
+let reasoningAwaited = null;
+function reasoningIsRead() {
+  return Boolean(document.getElementById("strategysec")?.open);
+}
+function readReasoning() {
+  if (!SPEC || !state) return;
+  const asked = reasoningAwaited = fetchJSON(`/reasoning?think=${reasoningLog.cursor}`).then(answer => {
+    if (asked !== reasoningAwaited) return;
+    reasoningAwaited = null;
+    if (state && answer.seed === state.seed && (answer.view_player ?? null) === (state.view_player ?? null)) absorbReasoning(answer);
+    drawReasoning();
+  }).catch(() => {
+    if (asked === reasoningAwaited) { reasoningAwaited = null; drawReasoning(); }   // the next turn brings it
+  });
 }
 
 // ------------------------------------------------ the three logs' civ filter
@@ -33223,11 +33249,11 @@ function drawReasoning() {
   }
   const last = thoughts.length ? thoughts[thoughts.length - 1] : null;
   const signature = `${newest ? newest.id : 0}|${last ? last.id : 0}|${player}|${civ ? civ.civ : (state?.spectate ? 1 : 0)}|` +
-    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}`;
+    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}|${reasoningAwaited && !reasoningLog.thoughts.length ? 1 : 0}`;
   if (el._sig === signature) return;
   el._sig = signature;
   if (!thoughts.length) {
-    el.innerHTML = `<div class="empty-state">${civ
+    el.innerHTML = `<div class="empty-state">${reasoningAwaited && !reasoningLog.thoughts.length ? "Reading the decision factors…" : civ
       ? `No decision factors recorded for ${reasonEscape(civ.civ)} yet.`
       : (state?.spectate
         ? "No civilization has published a strategy yet."
