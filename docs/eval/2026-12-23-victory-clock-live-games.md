@@ -87,7 +87,9 @@ fitted to them.
 **Conquest.** 108 games with conquest the only road, or conquest and Score:
 at two, three, four, six and eight majors, Prince to Deity. Then 798 more,
 753 of them duels at every difficulty and speed and 45 at three majors
-(`fit.py --conquest`).
+(`fit.py --conquest`); and 2,070 after those, 120 at three majors and 1,950
+duels with a setup of the player's own, which are read by the fit and never
+fitted on.
 
 **The table's age.** The 360 games played after the last refit, on main at
 `b5e98ceb66`, read by the shipped clocks with each regime's level moved to
@@ -1277,16 +1279,19 @@ The roster's agents take a table by arms in one kind of game: a duel that
 nothing else can win. Of 777 duels played with Domination the one road open
 (Score on the turn limit aside), at every difficulty and every speed,
 321 ended by conquest. With another road open 1 of 107 duels did, and
-1 of the 3,922 games of every size; where only conquest can win, 7 of 57
+1 of the 3,922 games of every size; where only conquest can win, 30 of 177
 at three majors and 0 of 72 at four to eight.
 
 So the Domination regime has a fit at last, for the games it is won in
 (`fit.py --conquest`, `Fit::Conquest`):
 
-- **Fitted for a kind of game enough of whose games ended by conquest**
-  (twenty, as any regime asks): a kind is a size of table that only conquest
-  can win at. Duels are the one such kind. A game with another road open is
-  never one, however it ended.
+- **A fit is tried on a kind of game enough of whose games ended by
+  conquest** (twenty, as any regime asks): a kind is a size of table that
+  only conquest can win at. A game with another road open is never one,
+  however it ended. **A kind is carried when its own games then read closer**
+  on both headline means by the whole 95% interval, each game read by a fit
+  made without its fifth of the games; a kind that does not is left out of
+  the fit that ships. Duels are carried. Three majors are not (below).
 - **The fitted clock stands in for the forecaster's conquest clock, and
   nowhere else.** A seat the forecaster reads no conquest for is given none.
   The seat that goes on to conquer has the forecaster's clock on 38% of
@@ -1295,12 +1300,12 @@ So the Domination regime has a fit at last, for the games it is won in
   at 83.7 turns out, and the table's soonest clock would be 94.6 out
   where it is 89.4 given so: early in a duel nothing on the board says who
   will fall.
-- **Kept when both headline means are closer by the whole 95% interval**, each
-  game read by a fit made without its fifth of the games, and carried to the
-  speeds and difficulties whose own games (forty at least) then read closer.
+- **Carried to the speeds and difficulties** whose own games (forty at
+  least) read closer, and **to a setup of the player's own** as far as games
+  played so read closer (below).
 - Every other road of the game is read as before, by the fit of the engine's
-  own games. A mirrored game, a setup of the player's own and a game under the
-  Mercy Rule keep the forecaster on the road: the fit saw none.
+  own games. A mirrored game keeps the forecaster on the road: the fit saw
+  none.
 
 | Duels only conquest can win, each read without its fifth | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off | Carried |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1334,7 +1339,6 @@ one of the two measures; the rule is the same at every speed.
 |---|---|---|---|---|---|---|---|---|
 | Duels, another road open | 107 | 1 | 26.8 | 26.8 | +0.0 to +0.0 | 27.8 | 28.5 | -1.8 to +0.2 |
 | Three majors, another road open | 108 | 0 | 20.5 | 20.5 | +0.0 to +0.0 | 28.9 | 28.2 | +0.0 to +1.6 |
-| Three majors, only conquest can win | 57 | 7 | 9.1 | 10.2 | -8.4 to +6.0 | 5.5 | 12.6 | -8.8 to -5.3 |
 | Four majors, only conquest can win | 24 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 3.9 | -6.7 to -1.7 |
 | Six majors, only conquest can win | 36 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 1.9 | -3.4 to -0.8 |
 | Eight majors, only conquest can win | 12 | 0 | 0.0 | 0.0 |  | 0.0 | 4.8 | -7.9 to -2.0 |
@@ -1346,12 +1350,100 @@ there, and the forecaster's conquest clock is seldom the soonest on the
 table. At three majors with another road open the soonest clock is 0.7 of a
 turn closer and the winner's own does not move: none of those games ended by
 conquest, and a kind of game is carried on its conquests. Where only
-conquest can win at three majors and more the soonest clock is further out
+conquest can win at four majors and more the soonest clock is further out
 by it: the table is not taken, and a clock made on duels that are says it
 will be. The recorded duels of Civilization VI, 27 of 46 of them ended by
 conquest, read closer for the seat that wins (4.0 to 2.0) and no closer on
 the soonest clock (40.9 to 41.7): the game's own rival does not conquer as
 the engine's agents do, and a mirror keeps the forecaster on the road.
+
+**Three majors, tried.** 30 of 177 games only conquest can win at three
+majors ended by conquest, enough for a fit, and it does not carry:
+
+| Three majors, only conquest can win | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off |
+|---|---|---|---|---|---|---|---|---|
+| Fitted together with the duels, each game read without its fifth | 177 | 30 | 18.3 | 13.1 | +1.5 to +9.4 | 6.1 | 7.4 | -2.0 to -0.7 |
+| Fitted on their own games alone, the same | 177 | 30 | 18.3 | 13.5 | +0.7 to +9.0 | 6.1 | 7.0 | -1.5 to -0.3 |
+| Read by the fit of the duels, which saw none | 177 | 30 | 18.3 | 16.1 | -3.6 to +8.5 | 6.1 | 12.9 | -7.9 to -5.7 |
+
+Either way the seat that wins is read closer and the table's soonest clock
+further out, both beyond chance: most of these games run to the turn limit,
+where the forecaster's soonest clock already sits. The kind keeps the
+forecaster, and the fit that ships is made on the duels alone.
+
+**A setup of the player's own.** Duels only conquest can win with one thing
+set by the player, forty-five games a value, read by the fit as it ships
+(which saw none of them), where the forecaster has a conquest clock. A value
+is closer when the table's soonest clock is and the winner's own is no
+further out; the fit speaks for a setting as far as every value on the way
+was closer:
+
+| Duels only conquest can win, one thing set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
+|---|---|---|---|---|---|---|---|---|
+| Starts 1 era later | 45 | 23 | 31.4 | 20.3 | 36.1 | 32.9 | +1.1 to +5.3 | yes |
+| Starts 2 eras later | 45 | 23 | 29.5 | 14.3 | 31.9 | 28.2 | +2.0 to +5.5 | yes |
+| Starts 3 eras later | 45 | 27 | 31.4 | 19.9 | 41.1 | 39.6 | +0.2 to +2.7 | yes |
+| Starts 4 eras later | 45 | 25 | 29.0 | 20.4 | 34.5 | 34.1 | -1.4 to +2.1 | yes |
+| Starts 5 eras later | 45 | 24 | 29.8 | 17.3 | 30.8 | 29.1 | -0.2 to +3.6 | yes |
+| Starts 6 eras later | 45 | 31 | 27.3 | 16.0 | 40.6 | 39.2 | +0.0 to +2.8 | yes |
+| Starts 7 eras later | 45 | 25 | 33.6 | 18.2 | 41.7 | 42.1 | -2.6 to +1.7 | no |
+| Starts 8 eras later | 45 | 16 | 34.6 | 16.8 | 24.1 | 25.9 | -3.5 to -0.2 | no |
+| Turn limit 1 tenth short | 45 | 22 | 30.3 | 20.7 | 22.7 | 20.8 | +0.1 to +3.8 | yes |
+| Turn limit 2 tenths short | 45 | 19 | 23.1 | 13.5 | 14.9 | 11.7 | +2.0 to +4.6 | yes |
+| Turn limit 3 tenths short | 45 | 9 | 22.6 | 20.6 | 7.9 | 4.5 | +2.0 to +5.0 | yes |
+| Turn limit 4 tenths short | 45 | 0 | none | none | 1.8 | 0.1 | +0.9 to +2.7 | yes |
+| Turn limit 5 tenths short | 45 | 0 | none | none | 0.7 | 0.0 | +0.3 to +1.1 | yes |
+| Turn limit 6 tenths short | 45 | 1 | none | none | 0.1 | 0.0 | +0.0 to +0.3 | yes |
+| Turn limit 7 tenths short | 45 | 0 | none | none | 0.0 | 0.0 | +0.0 to +0.0 | no |
+| Turn limit 8 tenths short | 45 | 0 | none | none | 0.0 | 0.0 | +0.0 to +0.0 | no |
+| Turn limit 9 tenths short | 45 | 0 | none | none | 0.0 | 0.0 | +0.0 to +0.0 | no |
+| Map 1 size larger | 45 | 19 | 26.4 | 14.6 | 21.6 | 20.7 | -0.9 to +2.7 | yes |
+| Map 2 sizes larger | 45 | 10 | 29.8 | 16.8 | 14.9 | 15.0 | -1.6 to +1.6 | no |
+| Map 3 sizes larger | 45 | 7 | 24.6 | 17.9 | 10.5 | 12.1 | -3.5 to +0.4 | no |
+| The Mercy Rule | 45 | 17 | 31.5 | 18.7 | 39.6 | 36.2 | +2.1 to +4.8 | yes |
+
+Carried to a start up to 6 eras later, to a turn limit up to 6 tenths short, to a map up to 1 size larger, and under the Mercy Rule (`CONQUEST_READS`, `CONQUEST_MERCY_RULE`). With the limit cut further every game runs to it and both clocks, held to it, read it to the turn: nothing is left to be closer.
+
+**Several set at once**, each no further than the fit is carried to it
+alone. First every value beside something else, on the games of every
+combination that set it so, by the same rule:
+
+| Duels only conquest can win, several things set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
+|---|---|---|---|---|---|---|---|---|
+| Starts 1 era later, beside something else | 105 | 26 | 30.8 | 15.6 | 27.0 | 23.2 | +2.5 to +5.1 | yes |
+| Starts 2 eras later, beside something else | 105 | 32 | 26.2 | 18.9 | 24.6 | 21.7 | +1.9 to +4.0 | yes |
+| Starts 3 eras later, beside something else | 105 | 19 | 29.8 | 12.8 | 27.3 | 26.1 | +0.0 to +2.2 | yes |
+| Starts 4 eras later, beside something else | 105 | 24 | 22.2 | 14.8 | 26.3 | 25.2 | +0.3 to +1.9 | yes |
+| Starts 5 eras later, beside something else | 105 | 8 | 26.5 | 16.1 | 22.7 | 22.3 | -0.4 to +1.1 | yes |
+| Starts 6 eras later, beside something else | 165 | 20 | 24.2 | 15.8 | 17.7 | 17.5 | -0.4 to +0.7 | yes |
+| Turn limit 1 tenth short, beside something else | 105 | 25 | 30.4 | 16.4 | 22.2 | 18.6 | +2.5 to +4.8 | yes |
+| Turn limit 2 tenths short, beside something else | 105 | 21 | 23.4 | 20.0 | 14.7 | 11.7 | +2.0 to +4.0 | yes |
+| Turn limit 3 tenths short, beside something else | 165 | 31 | 17.2 | 11.1 | 9.8 | 8.8 | +0.6 to +1.4 | yes |
+| Turn limit 4 tenths short, beside something else | 105 | 1 | 0.0 | 0.0 | 3.7 | 3.4 | +0.1 to +0.6 | yes |
+| Turn limit 5 tenths short, beside something else | 105 | 0 | none | none | 3.2 | 2.9 | +0.1 to +0.5 | yes |
+| Turn limit 6 tenths short, beside something else | 105 | 0 | none | none | 1.8 | 1.8 | -0.0 to +0.1 | yes |
+| Map 1 size larger, beside something else | 615 | 92 | 26.6 | 14.7 | 18.7 | 17.4 | +0.9 to +1.7 | yes |
+| The Mercy Rule, beside something else | 615 | 66 | 29.3 | 17.4 | 25.2 | 23.5 | +1.3 to +2.1 | yes |
+
+Beside others each thing is carried as far as it is alone (`CONQUEST_READS_BESIDE`, `CONQUEST_MERCY_RULE_BESIDE`).
+
+Then every combination of the four kinds, each thing no further than that:
+
+| Duels only conquest can win, several things set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
+|---|---|---|---|---|---|---|---|---|
+| A larger map, the Mercy Rule | 45 | 4 | 30.9 | 10.4 | 30.0 | 27.8 | +0.6 to +4.0 | yes |
+| A larger map, a shorter turn limit | 90 | 10 | 21.2 | 10.8 | 6.2 | 4.6 | +0.6 to +2.6 | yes |
+| A larger map, a later start | 90 | 40 | 28.6 | 13.5 | 28.2 | 27.2 | -0.4 to +2.2 | yes |
+| The Mercy Rule, a shorter turn limit | 90 | 7 | 24.3 | 18.8 | 12.1 | 10.2 | +1.1 to +2.7 | yes |
+| The Mercy Rule, a later start | 90 | 21 | 30.6 | 19.5 | 49.3 | 47.0 | +1.4 to +3.3 | yes |
+| A shorter turn limit, a later start | 105 | 27 | 21.3 | 12.9 | 9.8 | 7.5 | +1.5 to +3.2 | yes |
+| A larger map, the Mercy Rule, a shorter turn limit | 90 | 6 | 23.2 | 11.4 | 8.3 | 7.4 | +0.3 to +1.5 | yes |
+| A larger map, the Mercy Rule, a later start | 90 | 13 | 28.9 | 17.1 | 37.8 | 36.5 | +0.0 to +2.5 | yes |
+| A larger map, a shorter turn limit, a later start | 105 | 13 | 22.5 | 19.7 | 5.6 | 4.4 | +0.3 to +2.2 | yes |
+| The Mercy Rule, a shorter turn limit, a later start | 105 | 9 | 35.1 | 20.7 | 21.5 | 19.2 | +1.1 to +3.6 | yes |
+| A larger map, the Mercy Rule, a shorter turn limit, a later start | 105 | 6 | 26.8 | 20.7 | 12.7 | 11.5 | +0.5 to +2.0 | yes |
+
+Every combination reads closer: the fit speaks for all four at once (`CONQUEST_TOGETHER`).
 
 Nor is there anything to take away where another road is open. The
 forecaster's own conquest clock is on 1.0% of seat readings in those 3,922
@@ -1359,21 +1451,21 @@ games, and with no conquest clock at all the table reads the same: the
 soonest clock 13.53 turns out with it and 13.53 without (95% of what taking
 it away takes off: -0.01 to +0.04), the winner's own 12.77 either way.
 
-**A build against its record.** A build of this change played 43 games.
-In 22 duels only conquest can win, at eight tables (Online speed at Settler,
-Prince, Immortal and Deity, Quick, Standard at King, Epic and Marathon, with
-and without Score), every conquest clock it shows is the record's fitted one
-on the build's own readings, to 0.005 of a turn: 635 of them, and 1,916
-readings of a seat the forecaster read no conquest for left without one.
-In the 15 games the fit of conquests does not speak for (five duels with
-another road open, two games at three majors and two at six, two under the
-Mercy Rule, two with a turn limit of its own, two with a later start) the
-road shows the forecaster's clock or none, and every other road what it
-showed before; so do six games at six majors with every road open (two as
-dealt, two with a turn limit three tenths short, two with two victory types
-needed). No clock wrong in the 43. The 433 recorded games of Civilization VI
-that replay show what they showed before the change: 38,107 fitted clocks
-and 3,171 of the forecaster's, none wrong.
+**A build against its record.** A build of this change played 75 games.
+In 54 duels only conquest can win, as dealt and with the setups of the
+player's own the fit now speaks for (a start one to six eras later, a turn
+limit one to six tenths short, a map one size larger, the Mercy Rule, and
+two, three and four of them at once), every conquest clock it shows is the
+record's fitted one on the build's own readings, to 0.005 of a turn: 554 of
+them, and 3,138 readings of a seat the forecaster read no conquest for left
+without one. In the 21 games the fit of conquests does not speak for (duels
+with a map two to four sizes larger, with a start seven or eight eras later,
+with a later start beside a map two sizes larger, and with another road
+open; games at three majors and at six) the road shows the forecaster's
+clock or none, and every other road what it showed before. No clock wrong in
+the 75. The 433 recorded games of Civilization VI that replay show what they
+showed before the change: 38,107 fitted clocks and 3,171 of the
+forecaster's, none wrong.
 
 ### The stock table's age
 
@@ -1624,6 +1716,15 @@ games' spread allows for chance.
   as before. The same clock reads no closer with another road open, at
   three majors or more, or on the recorded duels of Civilization VI, and is
   not given there.
+- **A kind of game is carried by its own games.** A fit is tried on a kind
+  once twenty of its games ended by conquest, and the kind is carried when
+  its own games read closer on both headline means beyond chance. Three
+  majors, tried on thirty conquests, are not: the fit that ships is the
+  duels'.
+- **The fit of conquests speaks for a duel with a setup of the player's
+  own** as far as duels played so read closer by it: a start up to six eras
+  later, a turn limit up to six tenths short, a map one size larger, the
+  Mercy Rule, and any of them together.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **An early clock is not drawn toward the table's usual end.** In the
   first fifty turns the fit's soonest clock reads no closer than the turn a
@@ -1662,11 +1763,15 @@ Open, and why:
   closer than the forecaster does (thirteen at Deity, eight at Immortal),
   on too few games for the rule.
 - Domination away from the duels only conquest can win has no fit: with
-  another road open one game of 3,922 ended by conquest, and at three majors
-  or more the table is not taken (seven of 57 games at three, none of 72 at
-  four to eight). The recorded duels of Civilization VI end by conquest more
-  often than not, forty-six of them; a clock fitted on them and the clock
-  fitted on the engine's duels both leave the soonest clock no closer.
+  another road open one game of 3,922 ended by conquest; at three majors
+  thirty of 177 did, and a fit made on them reads the table's soonest clock
+  further out; at four to eight none of 72 did. The recorded duels of
+  Civilization VI end by conquest more often than not, forty-six of them; a
+  clock fitted on them and the clock fitted on the engine's duels both
+  leave the soonest clock no closer.
+- A conquest duel begun seven or eight eras late, or on a map two or three
+  sizes larger, keeps the forecaster: the fitted clock reads the seat that
+  wins closer there and the table's soonest clock no closer.
 - In a game the limit ends, a road read as finishing inside the limit that
   does not is what is left: the table's soonest clock is 1.4 turns out by
   the fit over the 152 games with a shorter limit that ended on it. Reading
@@ -1727,4 +1832,9 @@ Open, and why:
   20270107000000 to 20270107020011 (every difficulty, every speed, Continents,
   conquest and Score) and 20270108000000 to 20270108005011 (more at Settler,
   Immortal, Epic and Marathon).
+- Three majors and conquest duels with a setup of the player's own: seeds
+  20270110000000 to 20270110119014 (120 games at three majors; 945 duels
+  with a later start, a shorter turn limit, a larger map or the Mercy Rule,
+  each alone at every value; 1,005 with two to four of them together, every
+  combination at seven depths of start and limit).
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).

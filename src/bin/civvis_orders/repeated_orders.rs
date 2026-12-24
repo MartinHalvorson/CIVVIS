@@ -27,7 +27,7 @@ pub(super) fn drop_repeated_orders(
         dropped("asks_sent_this_turn", asks, "; ");
     }
     if ai.fortify_waits_a_turn_enabled() {
-        let units = drop_fortify_after_a_move(state, orders);
+        let units = drop_fortify_after_a_move(state, &refusals.same_turn_moved_units, orders);
         dropped("fortify_after_move_dropped", units, ", ");
     }
     if ai.attack_goes_once_a_turn_enabled() {
@@ -50,18 +50,27 @@ pub(super) fn drop_repeated_orders(
 }
 
 /// Drop every FORTIFY for a unit that has moved this turn, and return those
-/// units. The board's `moves` counts only when the seat trusts it.
+/// units. Checks same-frame orders, earlier-frame moves recorded in
+/// `same_turn_moved_units` (handling intermediate frames where `moves` still
+/// reads full while `activity` is `operation`), and the board's `moves` when
+/// the seat trusts it.
 fn drop_fortify_after_a_move(
     state: &mirror::StateSnapshot,
+    same_turn_moved_units: &std::collections::BTreeMap<i64, u32>,
     orders: &mut Vec<Order>,
 ) -> Vec<String> {
-    let short_of_moves: std::collections::BTreeSet<i64> = state
+    let mut short_of_moves: std::collections::BTreeSet<i64> = state
         .units
         .iter()
         .filter(|_| state.seat.moves_at_turn_start)
         .filter(|unit| unit.max_moves.is_some_and(|full| unit.moves + 1e-9 < full))
         .map(|unit| unit.id)
         .collect();
+    short_of_moves.extend(
+        same_turn_moved_units
+            .iter()
+            .filter_map(|(&unit, &first_frame)| (first_frame < state.frame).then_some(unit)),
+    );
     let (places, rows): (Vec<usize>, Vec<(i64, &str)>) = orders
         .iter()
         .enumerate()

@@ -1497,7 +1497,7 @@
       if (!players.length) return null;
       const table = el("table", "tour-bench");
       const head = el("tr");
-      ["Player", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
+      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
       const thead = el("thead");
       thead.append(head);
       const tbody = el("tbody");
@@ -2269,7 +2269,7 @@
     const laneBox = box.querySelector("[data-lanes]");
     if (dealt && list(dealt.all).length && laneBox) {
       const LANE = { science: "Science", culture: "Culture", religious: "Religious", diplomatic: "Diplomatic",
-        domination: "Domination", score: "Score", civvis: "Its own choice" };
+        domination: "Domination", score: "Score", production: "Production", civvis: "Its own choice" };
       const MASK = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
       const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
       const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
@@ -2383,7 +2383,7 @@
       for (const [, , , came] of open) for (const [kind, n] of list(came)) counts[kind] = (counts[kind] || 0) + n;
       const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
       let elsewhere = 0, anyway = 0;
-      for (const [lane, , , came] of open) if (lane !== top && lane !== "civvis") for (const [kind, n] of list(came)) { elsewhere += n; if (kind === top) anyway += n; }
+      for (const [lane, , , came] of open) if (![top, "civvis", "production"].includes(lane)) for (const [kind, n] of list(came)) { elsewhere += n; if (kind === top) anyway += n; }
       // The title's own answer first: the aims above an even share in every
       // column, and the ones below it, a cell whose aim is off never counted.
       // Then the best with every victory allowed, where it stands clear of
