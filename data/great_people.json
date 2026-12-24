@@ -50,7 +50,7 @@
   "antonin_dvorak": {"name":"Antonin Dvorak","kind":"musician","era":6,"cost":960,"effects":{"great_work_music":2}},
   "gauhar_jaan": {"name":"Gauhar Jaan","kind":"musician","era":7,"cost":1320,"effects":{"great_work_music":2}},
   "omar_khayyam": {"name":"Omar Khayyam","kind":"scientist","era":2,"cost":120,"effects":{"tech_boosts":2},"boost_targets":{"eras":[2,3],"inspirations":1}},
-  "charles_darwin": {"name":"Charles Darwin","kind":"scientist","era":4,"cost":420,"effects":{"science_per_natural_wonder":500}},
+  "charles_darwin": {"name":"Charles Darwin","kind":"scientist","era":4,"cost":420,"effects":{"science_per_natural_wonder":500},"gifts":{}},
   "erwin_schrodinger": {"name":"Erwin Schrodinger","kind":"scientist","era":6,"cost":960,"effects":{"tech_boosts":3},"boost_targets":{"eras":[6,7]}},
   "carl_sagan": {"name":"Carl Sagan","kind":"scientist","era":7,"cost":1320,"effects":{"space_race_production":3000},"gifts":{"district":"spaceport"}},
   "stephanie_kwolek": {"name":"Stephanie Kwolek","kind":"scientist","era":7,"cost":1320,"effects":{"space_race_production_pct":100}},

@@ -505,7 +505,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // free University was a stand-in.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:323319fd2edb353f"
+        "fnv1a64:458bd83d57d241c2"
     );
 }
 
