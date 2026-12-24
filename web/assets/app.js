@@ -40,7 +40,8 @@ function inClosedSidebarSection(element) {
 }
 function drawOpenedSidebarSection(section) {
   if (!state || !section.open) return;
-  if (section.id === "strategysec") { readReasoning(); drawReasoning(); }
+  if (section.id === "strategysec") readReasoning();
+  if (section.id === "strategysec") drawReasoning();
   if (section.id === "strategysec") drawStrategyPanel();
   else if (section.id === "warsec") drawWarLog();
   else if (section.id === "eventsec") drawEvents();

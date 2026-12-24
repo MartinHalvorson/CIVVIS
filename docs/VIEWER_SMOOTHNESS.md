@@ -4004,6 +4004,41 @@ less than half of them could be patched at all, and the boxes were 18% of the
 picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
 as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
 
+## The AIs' notes come when their panel is open (2026-12-24)
+
+Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
+AI strategy panel. The panel is folded unless somebody opens it, and the notes had grown from 57 KB
+a turn to 173 of the 488 between turns 60 and 140 (250 at the busiest): written by the engine,
+copied, parsed, and 6,000 of them kept by the page, every turn.
+
+- **A folded panel asks for none.** `paintedQuery` names the last note the page holds (`&think=`)
+  only while the panel is open, and the engine leaves them out of an answer to a page that names
+  none, as it always did. Nothing is lost: the engine holds the last 6,000 notes itself, as many as
+  the page would.
+- **An opened panel reads them at once**, by `GET /reasoning?think=N`: 240 rows 28 ms after the
+  press at full speed. A paused or a finished game plays no turn that would bring them. A turn
+  already on its way may bring the same notes again; the page takes each once, by its number.
+- **The look-ahead asks as the page last did** (`readAhead`, `beta/shim.js`), so opening or
+  folding the panel costs it one guess. ⚠ The opening read still says `think=0`: the site finds
+  that read's baked answer by it, and without it every visit would wait for its engine.
+- **A civilization notes a thing once a turn** (`Journal::note`). One line, "Ostia needs no
+  foreign spread", was written for every Missionary and every city, up to 900 times a turn. From
+  turn 120 on, 4 notes in 5 were repeats, and the panel reached back 9 turns. It now reaches back
+  over 20. The journal is not read by the game, which plays the same.
+
+Both versions at the same moment, each in its own browser, quarter speed, turns 90 to 170 of one
+game, 9 rounds: the page's work a turn 3.4% less (89.9 to 86.6 ms, less in 9 of 9) and 1.5% more
+turns a second (more in 8 of 9). One after the other the same change could not be told from the
+host's own load. Held by `beta/reasoning_panel_test.py`, `beta/shim_test.py` and the journal's tests.
+
+**Looked at and left (the same day):**
+
+- The graphics process holds 450 MB for the page, but 435 for `/performance` too while that is
+  being drawn, and 50 when it rests: Chrome's own, on a Mac. The page asks for 22.
+- The page's process has 60 MB of system font tables, one copy for each size of text: Mac Chrome.
+- The longest waits on the front page (110 ms at a sixth of the speed) are a game's first and last
+  turn, drawn in one picture on purpose (`render`).
+
 ## The unknown was looked up by a key in words (2026-12-24)
 
 Under the veil a flat map lays blank chart over the whole frame and known ground over
