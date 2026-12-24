@@ -10,7 +10,12 @@
 -- all the same, and going back to one it has had costs three turns of Anarchy. Then
 -- it is free to take the next modern one. A rival that lives by war keeps its own
 -- choices. A list of earlier goals cost our test rivals 13% of their Culture.
--- Before Ideology there is only one exception, for a founder under pressure.
+-- Before Ideology there are two exceptions, for a founder under pressure and for the
+-- first government with six cards instead of four. In 32 test games its civic, mostly
+-- Divine Right for Monarchy, was open to 94 rivals for 27 turns on average before they
+-- had any such government, for two to four turns of Culture. Our own AI mostly had it
+-- between turns 70 and 90 of the same games. Nothing leads a rival to it: it takes the
+-- civic once that is the next step, whatever its specialty.
 --
 -- This is the choice a player makes on the civics screen: only a civic the chooser
 -- offers this rival now (`CanProgress`), and nothing is given. That question exists
@@ -55,10 +60,21 @@ local function civicTree()
     end
 end
 
-local function civicOrder(id, culture, space, lastPoint, theology)
+-- The cheapest civic open now that brings a second government, until the rival has one.
+local function secondGovernment(id, culture)
+    local best
+    for _, name in ipairs({"CIVIC_DIVINE_RIGHT", "CIVIC_EXPLORATION", "CIVIC_REFORMED_CHURCH"}) do
+        local info = GameInfo.Civics[name]
+        if info and culture:HasCivic(info.Index) then return nil end
+        if info and civicOpen(id, info.Index) and (not best or info.Cost < best.Cost) then best = info end
+    end
+    return best
+end
+
+local function civicOrder(id, culture, space, lastPoint, early)
     local now = culture:GetProgressingCivic()
     -- Finish what is a turn away. Never guess how much work is left.
-    if theology and now and now >= 0 and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return nil end
+    if early and now and now >= 0 and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return nil end
     -- CIVIC_MITIGATION_GRANT_DIPLOVP gives one point on completion.
     local point = lastPoint and GameInfo.Civics.CIVIC_GLOBAL_WARMING_MITIGATION
     if point and not culture:HasCivic(point.Index) then
@@ -67,7 +83,7 @@ local function civicOrder(id, culture, space, lastPoint, theology)
     end
     civicTree()
     local current = now and now >= 0 and GameInfo.Civics[now]
-    local goal, wanted = theology or governmentGoal(culture, space), {}
+    local goal, wanted = early or governmentGoal(culture, space), {}
     local function need(name)
         local info = GameInfo.Civics[name]
         if not info or wanted[info.Index] then return end
@@ -100,14 +116,14 @@ local function directCivics(player, choice)
     if not (culture and culture.HasCivic and culture.GetProgressingCivic and culture.SetProgressingCivic
         and ideology and GameInfo.CivicPrereqs and GameInfo.Governments) then return end
     local lane = choice and choice.lane
-    if not lane or lane == "siege" then return end
-    local theology
+    if not lane then return end
+    local early
     if not culture:HasCivic(ideology.Index) then
-        if not choice.needsTheology then return end
-        local feudalism = GameInfo.Civics.CIVIC_FEUDALISM
-        theology = GameInfo.Civics.CIVIC_THEOLOGY
-        if not (feudalism and culture:HasCivic(feudalism.Index) and theology and not culture:HasCivic(theology.Index)) then return end
-    end
-    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, theology)
+        local feudalism, theology = GameInfo.Civics.CIVIC_FEUDALISM, GameInfo.Civics.CIVIC_THEOLOGY
+        early = choice.needsTheology and lane ~= "siege" and feudalism and culture:HasCivic(feudalism.Index)
+            and theology and not culture:HasCivic(theology.Index) and theology or secondGovernment(player:GetID(), culture)
+        if not early then return end
+    elseif lane == "siege" then return end
+    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, early)
     if order then culture:SetProgressingCivic(order) end
 end
