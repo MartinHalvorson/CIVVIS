@@ -2310,6 +2310,10 @@ struct Row {
     city_two_turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     city_three_turn: Option<u32>,
+    /// This seat's road to a religion, as game turns: its first finished Holy
+    /// Site, its Great Prophet, its religion founded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    religion_marks: Option<[Option<u32>; 3]>,
     /// This seat's road to the Statue of Liberty, as game turns: Civil
     /// Engineering learned, its first Harbor, the first turn one of its cities
     /// held Production in the Statue, and the turn it held the finished
@@ -4050,6 +4054,7 @@ fn play_game_with_target(
     // The turns each seat founded its second and third city. See
     // `note_city_milestones`.
     let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
+    let mut religion_marks: Vec<[Option<u32>; 3]> = vec![[None; 3]; world.players.len()];
     // Every major's road to the Statue, the pinned live seat's included. See
     // `note_statue_marks`.
     let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
@@ -4190,6 +4195,25 @@ fn play_game_with_target(
         }
         if techs_at_live_pace.is_none() && g.turn >= LIVE_PACE_GAME_TURN {
             techs_at_live_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
+        }
+        for (pid, marks) in religion_marks.iter_mut().enumerate() {
+            let player = &g.players[pid];
+            if marks[2].is_some() || player.is_minor || player.is_barbarian {
+                continue;
+            }
+            let site = g.cities.values().any(|city| {
+                city.owner == pid && g.city_has_district_family(city, civvis::name!("holy_site"))
+            });
+            let reached = [
+                site,
+                player.prophet_pending || player.religion.is_some(),
+                player.religion.is_some(),
+            ];
+            for (mark, reached) in marks.iter_mut().zip(reached) {
+                if reached && mark.is_none() {
+                    *mark = Some(g.turn);
+                }
+            }
         }
         note_city_milestones(
             &mut city_milestones,
@@ -4375,6 +4399,7 @@ fn play_game_with_target(
             // with an unfinished one.
             row.cities_at_game_turn_60 = cities_at_live_band.as_ref().map(|counts| counts[seat]);
             [row.city_two_turn, row.city_three_turn] = city_milestones[seat];
+            row.religion_marks = Some(religion_marks[seat]);
             [
                 row.statue_civic_turn,
                 row.statue_harbor_turn,
@@ -4684,6 +4709,7 @@ fn row_for_seat(
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
+        religion_marks: None,
         statue_civic_turn: None,
         statue_harbor_turn: None,
         statue_started_turn: None,
@@ -10837,6 +10863,7 @@ mod tests {
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
+            religion_marks: None,
             statue_civic_turn: None,
             statue_harbor_turn: None,
             statue_started_turn: None,
