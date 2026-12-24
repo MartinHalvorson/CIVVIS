@@ -759,6 +759,15 @@ impl Game {
                     return true;
                 }
                 let spec = self.rules.projects[project].clone();
+                if spec.resource_cost > 0.0 {
+                    // Spent when the project was opened; the next one of a
+                    // repeatable project pays again.
+                    self.cities
+                        .get_mut(&cid)
+                        .unwrap()
+                        .strategic_resource_commitments
+                        .remove(&Self::item_progress_key(item));
+                }
                 // The score the project declares only means something while a
                 // competition CIVVIS runs itself is open; a mirrored one is
                 // counted by the host and must not be counted twice.
