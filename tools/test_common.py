@@ -224,6 +224,21 @@ class Sha256FileTest(unittest.TestCase):
             self.assertEqual(_common.sha256_file(path), hashlib.sha256(payload).hexdigest())
 
 
+class PullRequestFilesTest(unittest.TestCase):
+    def test_the_list_is_read_whole_and_no_list_is_not_an_empty_one(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            listing = Path(scratch) / "changed"
+            listing.write_bytes(b"docs/a.md\0tools/b c.py\0")
+            self.assertEqual(_common.pull_request_files(str(listing)), {"docs/a.md", "tools/b c.py"})
+            with mock.patch.dict("os.environ", {"CIVVIS_CHANGED_FILES": str(listing)}):
+                self.assertEqual(_common.pull_request_files(), {"docs/a.md", "tools/b c.py"})
+            listing.write_bytes(b"")
+            self.assertEqual(_common.pull_request_files(str(listing)), set())
+            self.assertIsNone(_common.pull_request_files(str(Path(scratch) / "absent")))
+        with mock.patch.dict("os.environ", {"CIVVIS_CHANGED_FILES": ""}):
+            self.assertIsNone(_common.pull_request_files())
+
+
 class StripRustCommentsTest(unittest.TestCase):
     def test_line_and_block_comments_go_and_code_stays(self) -> None:
         self.assertEqual(_common.strip_rust_comments("a /* x\ny */ b // c\nd"), "a  b \nd")

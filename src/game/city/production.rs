@@ -1523,6 +1523,15 @@ impl Game {
         }
     }
 
+    /// Whether Mercenary Companies prices `spec`: every combat and support
+    /// unit. While the resolution halved Production, the menus of the logged
+    /// games asked 16 for a Battering Ram, 25 for a Siege Tower and 60 for an
+    /// Observation Balloon (2026-12-24, 40 games), and the full price for a
+    /// Builder, a Settler, a Trader and a Spy.
+    pub(in crate::game) fn mercenary_companies_price(spec: &crate::rules::UnitSpec) -> bool {
+        matches!(spec.class.as_str(), "military" | "support")
+    }
+
     /// City-sensitive production cost. Flood Barriers scale with the number
     /// of Coastal Lowland tiles they must protect; all other items retain the
     /// civilization-wide cost rules above.
@@ -1608,17 +1617,18 @@ impl Game {
             }
             _ => self.item_cost_for(pid, item),
         };
-        let military = match item {
+        let for_hire = match item {
             Item::Unit { unit } | Item::Formation { unit, .. } => {
-                self.rules.units[unit].class == "military"
+                Self::mercenary_companies_price(&self.rules.units[unit])
             }
             _ => false,
         };
-        if military {
+        if for_hire {
             if self.congress_effect_active("mercenary_companies", "A", "production") {
                 cost *= 2.0;
             } else if self.congress_effect_active("mercenary_companies", "B", "production") {
-                cost *= 0.5;
+                // A half is rounded up: 15 becomes 8, 45 becomes 23.
+                cost = (cost * 0.5).round();
             }
         }
         if let Item::Building { building } = item {

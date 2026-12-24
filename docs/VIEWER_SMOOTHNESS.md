@@ -1479,6 +1479,11 @@ the newest one. A record says how often and never what, so the games are the
 same; a function that changed since it was made is compiled as it always was.
 With no record, or one another compiler made, the engine is built without.
 
+⚠ Which is what happened on 2026-12-24, when Rust 1.101 came to the publish job: from 14:30 UTC the
+same revision's engine was 19.5 MB in place of 13.6, and 4.28 MB in place of 3.66 to download, and
+nothing said so. A publish whose compiler has no record now makes the first one itself, before it
+builds (`to-test-auto-30`, "A new compiler's first record of a game").
+
 Played in Node to turn 165 of the front page's world, both engines at once so
 that the host's load fell on both, three games twice (none of them a game the
 record was made of), the middle difference:
@@ -4004,6 +4009,41 @@ less than half of them could be patched at all, and the boxes were 18% of the
 picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
 as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
 
+## The AIs' notes come when their panel is open (2026-12-24)
+
+Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
+AI strategy panel. The panel is folded unless somebody opens it, and the notes had grown from 57 KB
+a turn to 173 of the 488 between turns 60 and 140 (250 at the busiest): written by the engine,
+copied, parsed, and 6,000 of them kept by the page, every turn.
+
+- **A folded panel asks for none.** `paintedQuery` names the last note the page holds (`&think=`)
+  only while the panel is open, and the engine leaves them out of an answer to a page that names
+  none, as it always did. Nothing is lost: the engine holds the last 6,000 notes itself, as many as
+  the page would.
+- **An opened panel reads them at once**, by `GET /reasoning?think=N`: 240 rows 28 ms after the
+  press at full speed. A paused or a finished game plays no turn that would bring them. A turn
+  already on its way may bring the same notes again; the page takes each once, by its number.
+- **The look-ahead asks as the page last did** (`readAhead`, `beta/shim.js`), so opening or
+  folding the panel costs it one guess. ⚠ The opening read still says `think=0`: the site finds
+  that read's baked answer by it, and without it every visit would wait for its engine.
+- **A civilization notes a thing once a turn** (`Journal::note`). One line, "Ostia needs no
+  foreign spread", was written for every Missionary and every city, up to 900 times a turn. From
+  turn 120 on, 4 notes in 5 were repeats, and the panel reached back 9 turns. It now reaches back
+  over 20. The journal is not read by the game, which plays the same.
+
+Both versions at the same moment, each in its own browser, quarter speed, turns 90 to 170 of one
+game, 9 rounds: the page's work a turn 3.4% less (89.9 to 86.6 ms, less in 9 of 9) and 1.5% more
+turns a second (more in 8 of 9). One after the other the same change could not be told from the
+host's own load. Held by `beta/reasoning_panel_test.py`, `beta/shim_test.py` and the journal's tests.
+
+**Looked at and left (the same day):**
+
+- The graphics process holds 450 MB for the page, but 435 for `/performance` too while that is
+  being drawn, and 50 when it rests: Chrome's own, on a Mac. The page asks for 22.
+- The page's process has 60 MB of system font tables, one copy for each size of text: Mac Chrome.
+- The longest waits on the front page (110 ms at a sixth of the speed) are a game's first and last
+  turn, drawn in one picture on purpose (`render`).
+
 ## The unknown was looked up by a key in words (2026-12-24)
 
 Under the veil a flat map lays blank chart over the whole frame and known ground over
@@ -4213,3 +4253,27 @@ are fetched after the first turn that could use them; `index.html` does not name
 other, and the turn to its order. Checked live too, in Chromium: the ground read back from the
 graphics card every second or so, on the globe and zoomed in, against one painted afresh, is as
 true with the worker as without. Not measured: a real slow computer.
+
+## The canvas was asked for its scale for every city and bar (2026-12-24)
+
+A city's badge and a unit's health bar have to know how many device pixels a unit of the canvas
+is. `cityBadgeStamp` and `healthFigureLegible` asked it (`getTransform`), once a badge and once a
+bar, on every picture. The answer is always `DPR`: the globe and the minimap set that outright at
+the start of their paint, and all that comes after is a chart's tilt, which changes heights only,
+or a turn. Now they hand it on, and a painter that does not know its scale still asks
+(`canvasScale`).
+
+Counted in Node on a lean page watching a game (turns 60 to 90 before, 60 to 72 after):
+
+| `getTransform` calls | before | after |
+| --- | --- | --- |
+| a turn | 134 | 0 |
+| a picture of the globe turned a little | 58 | 0 |
+
+An ask took 1.6 to 2.3 us in Edge on a Snapdragon laptop with 4 GB, so this is about a tenth of
+a millisecond a picture. What it leaves behind is the larger part: each answer is an object in
+the browser's own heap, 0.9 KB measured with 60,000 of them kept, so about 50 KB a picture.
+
+Not measured: the page's memory with and without it. A bare page asking 40 times a frame was
+cleared up at about 7 MB, so this alone does not explain a tab whose browser heap was seen at
+233 MB.

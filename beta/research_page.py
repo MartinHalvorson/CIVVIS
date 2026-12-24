@@ -1837,7 +1837,50 @@ def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(cache_dir) / f"research_record_{h}.json"
 
 
-def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[dict[int, dict[str, dict]], dict[int, list[tuple[str, str | None]]]]:
+def against_mods(source: pathlib.Path, rows: list[dict]) -> list[dict]:
+    """The rows of the games whose rivals played one AI mod of those the ELO
+    Rankings rate (`elo_page.MODS`), without the mod's name: what counts the
+    games against Civilization VI's own AI counts these too.
+
+    ⭐ WHY (2026-12-24). From December 13 nearly every game in Civilization VI
+    is against a mod, and the charts of Win Analytics had none of them: at
+    Deity they ended on December 22. A mod is named by the game's row or its
+    run's summary; one Civ Analytics draws under the same pick
+    (`civs_page.game_rows`) is one drawn here."""
+    import elo_page  # which reads this module's tables
+
+    tags: dict[str, set] = {}
+    met: dict[str, set] = {}
+    for row in rows:
+        key = ranks.game_key(row)
+        if key:
+            tags.setdefault(key, set()).add(row.get("tag") or key)
+            met.setdefault(key, set()).update(row.get("rival_mods") or ())
+    named = summaries(source, sorted(set().union(*tags.values())) if tags else [], lambda s: tuple(s.get("rival_mods") or ()))
+    for key, played in tags.items():
+        met[key].update(*(named.get(tag) or () for tag in played))
+    kept = {key for key, mods in met.items() if len(mods) == 1 and mods <= elo_page.MODS.keys()}
+    return [{name: value for name, value in row.items() if name != "rival_mods"} for row in rows if ranks.game_key(row) in kept]
+
+
+def levels_played(source: pathlib.Path, rows: list[dict], name: str, limit, mods: bool = False) -> dict[str, dict]:
+    """The games against the AI as the page reads them, a kind a level under
+    the level's number, with each level's sets of victories allowed."""
+    out = {}
+    allowed, losses = level_allowed_and_losses(source, rows, mods)
+    for level, groups in level_groups(rows, limit).items():
+        games = kind(name.format(level_name(level)), groups)
+        if games:
+            _attach_other_losses(games["windows"], losses.get(level) or [])
+            if level in allowed:
+                for mask, windows in allowed[level].items():
+                    _attach_other_losses(windows, losses.get(level) or [], mask, games["windows"]["all"]["to"])
+                games["allowed"] = allowed[level]
+            out[str(level)] = games
+    return out
+
+
+def level_allowed_and_losses(source: pathlib.Path, rows: list[dict], mods: bool = False) -> tuple[dict[int, dict[str, dict]], dict[int, list[tuple[str, str | None]]]]:
     """Split full-length single-seat Civ 6 victory games by victory-ruleset mask
     (`"none"`, `"diplomatic"`, `"diplomatic+religious"`) and collect full-length
     non-victory losses (`defeat` / `abandoned`) per level so Win Analytics can
@@ -1847,7 +1890,10 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     one with every game does, not from the set's own (2026-12-24):
     the last 30 days with Diplomatic and Religious off ended on Dec 16 here
     and on Dec 22 in the table, and had 318 games to its 229. The tables hold
-    the tournaments' games alone, so the two may still differ."""
+    the tournaments' games alone, so the two may still differ.
+
+    A run whose summary names an AI mod is left out, but with `mods`: the
+    rows are `against_mods` then."""
     games: dict[str, list[dict]] = {}
     modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     for row in rows:
@@ -1871,7 +1917,7 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     meta = summaries(
         source,
         tags,
-        lambda s: None if s.get("rival_mods") else (s.get("speed"), s.get("max_turns"), diplomatic(s), religious(s)),
+        lambda s: None if s.get("rival_mods") and not mods else (s.get("speed"), s.get("max_turns"), diplomatic(s), religious(s)),
     )
     by_level_mask: dict[int, dict[str, dict[str, dict]]] = {}
     losses_by_level: dict[int, list[tuple[str, str | None]]] = {}
@@ -1984,20 +2030,20 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
     out["levels"] = {}
     rows = ranks.results(source)
     try:
-        played = level_groups(rows, lambda tags: unmodded_limits(source, tags)) if rows else {}
-        ai_allowed, ai_losses = level_allowed_and_losses(source, rows) if rows else ({}, {})
-        for level, groups in played.items():
-            games = kind(f"CIVVIS vs {level_name(level)} AI", groups)
-            if games:
-                _attach_other_losses(games["windows"], ai_losses.get(level) or [])
-                if level in ai_allowed:
-                    for mask, m_windows in ai_allowed[level].items():
-                        _attach_other_losses(m_windows, ai_losses.get(level) or [], mask, games["windows"]["all"]["to"])
-                    games["allowed"] = ai_allowed[level]
-                out["levels"][str(level)] = games
+        if rows:
+            out["levels"] = levels_played(source, rows, "CIVVIS vs {} AI", lambda tags: unmodded_limits(source, tags))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no figures against the game's AI ({error})", file=sys.stderr)
         out["levels"] = {}
+    # And the games whose rivals played an AI mod, which nothing else here
+    # counts.
+    out["modded_levels"] = {}
+    try:
+        modded = against_mods(source, rows) if rows else []
+        if modded:
+            out["modded_levels"] = levels_played(source, modded, "CIVVIS vs {} AI mods", lambda tags: limits(source, tags), mods=True)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"research_page: no figures against AI mods ({error})", file=sys.stderr)
     # The win rate at each level over the tournaments' games, off the same
     # result lines and the definitions the Tournaments page reads, each
     # game in the table of its own Diplomatic and Religious switches.
@@ -2348,6 +2394,9 @@ BUILD_TREE = 'id="res-builds"'
 #: The simulator's levels beside the real ones: Unreviewed Gen AI Charts'.
 LEVELS_BESIDE = 'id="elo-levels"'
 
+#: The pick between Civilization VI's own AI and AI mods, as a page carries it.
+MODS_PICK = 'id="res-rivals"'
+
 
 def for_page(page: str, data: dict | None) -> dict | None:
     """The record in the shape this page reads.
@@ -2367,6 +2416,8 @@ def for_page(page: str, data: dict | None) -> dict | None:
     # And the benchmark's: 200 KB that Unreviewed was sent and never read.
     if any("allowed" in level for level in (data.get("levels") or {}).values()) and 'id="res-allowed-ai"' not in page:
         data = {**data, "levels": {name: {key: value for key, value in level.items() if key != "allowed"} for name, level in data["levels"].items()}}
+    if MODS_PICK not in page and "modded_levels" in data:
+        data = {key: value for key, value in data.items() if key != "modded_levels"}
     if LEVELS_BESIDE not in page and "simulated_levels" in data:
         data = {key: value for key, value in data.items() if key != "simulated_levels"}
     if LEVEL_PICKER in page:
