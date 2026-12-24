@@ -89,7 +89,7 @@ pub fn movement_pairs(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<Pair> {
             turn: state.turn,
             key: format!("{} at ({}, {})", unit.kind, unit.x, unit.y),
             live,
-            sim: mirror.game.unit_max_moves_model(*uid),
+            sim: mirror.game.unit_turn_moves_model(*uid),
         });
     }
     out
@@ -1046,8 +1046,7 @@ mod tests {
             plots,
         }]);
         let unit = |id: i64, kind: &str, x: i32, moves: f64, full: Option<f64>| {
-            let mut unit =
-                serde_json::json!({"id": id, "kind": kind, "x": x, "y": 3, "moves": moves, "hp": 100});
+            let mut unit = serde_json::json!({"id": id, "kind": kind, "x": x, "y": 3, "moves": moves, "hp": 100});
             if let Some(full) = full {
                 unit["max_moves"] = serde_json::json!(full);
             }
