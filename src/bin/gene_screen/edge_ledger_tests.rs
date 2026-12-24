@@ -151,6 +151,7 @@ fn profile(lane: &Lane, setting: &Setting) -> Profile {
         rival_space_floor: None,
         rival_luxury_sales: None,
         rival_war_pace: setting.rival_war_pace,
+        rival_peace_rate: None,
         rival_walls: None,
         rival_host_tactics: true,
         rival_mod: None,

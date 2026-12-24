@@ -289,6 +289,8 @@ class Lanes(unittest.TestCase):
         # The serving shell, one per deployment.
         (beta / "_worker.js").write_text(f"// shell of {revision}\n", encoding="utf-8")
         (beta / "404.html").write_text(f"<!-- shell of {revision} -->\n", encoding="utf-8")
+        for name in ("_routes.json", "_redirects", "_headers"):
+            (beta / name).write_text(f"{name} of {revision} for __CIVVIS_REPOSITORY__\n", encoding="utf-8")
         # What a lane is.
         # Main's shim can make a build's engine out of the one a browser
         # holds (`ENGINE_DELTAS`, beta/engine_delta.mjs); a revision promoted
@@ -826,6 +828,8 @@ class Lanes(unittest.TestCase):
         for lane in (self.stable, self.test):
             self.assertEqual(self.read(lane, "_worker.js"), "// shell of main\n")
             self.assertEqual(self.read(lane, "404.html"), "<!-- shell of main -->\n")
+            for name in ("_routes.json", "_headers"):
+                self.assertEqual(self.read(lane, name), f"{name} of main for __CIVVIS_REPOSITORY__\n")
 
 
 class Script(unittest.TestCase):
@@ -857,6 +861,9 @@ class Script(unittest.TestCase):
             taken,
             [
                 "beta/404.html",
+                "beta/_headers",
+                "beta/_redirects",
+                "beta/_routes.json",
                 "beta/_worker.js",
                 "beta/bake_openings.mjs",
                 "beta/cache_bust.py",
