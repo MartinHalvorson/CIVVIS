@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import signal
 import subprocess
 import sys
@@ -53,9 +54,40 @@ STATUS = "single-player.json"
 #: Between two looks at the process table.
 GAME_LOOK_S = 3.0
 #: "Choose AI" (rivals/CivvisSetup.sql) -> the lane every CIVVIS seat plays; any
-#: other choice plays `--victory`, by default the one each seat picks itself.
+#: other choice plays `--victory`, by default a goal for each seat (`share_out`).
 LINEUP_LANES = {"holy": "religious", "tourist": "culture", "moonshot": "science",
                 "siege": "domination", "swing": "diplomatic"}
+#: The game's names of the victories a rival can race for -> their lanes.
+RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
+         "technology": "science"}
+
+
+def share_out(seats: list[int], event: dict) -> dict[int, str]:
+    """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
+    others for strangers and opens on Diplomacy, where several only take each other's
+    votes: at Deity the first of six won at t141, and at t119 with the races shared out
+    (docs/CIV6_COMPUTER_CONTROL.md). One seat plays for Diplomacy, one for Religion and
+    the others for Culture and Science, as the engine deals them among its own players
+    (src/ai/advanced/adaptive_early_victory.rs, `split_opening`). Which seat has which
+    is drawn from the game's seed: another game differs, a loaded save does not."""
+    if len(seats) < 2:
+        return {seat: "civvis" for seat in seats}
+    races = {RACES[name] for name in event.get("open", RACES) if name in RACES}
+    left = sorted(seats)
+    random.Random(f"races {event.get('seed')}").shuffle(left)
+    goals: dict[int, str] = {}
+    # One faith cannot carry a table where Firaxis' own players found theirs.
+    scarce = ["diplomatic"] + (["religious"] if event.get("lineup") != "split" else [])
+    if len(seats) <= 3:
+        scarce.reverse()
+    for lane in scarce:
+        able = [seat for seat in left if lane != "religious" or seat not in event.get("no_religion", ())]
+        if lane in races and able:
+            goals[able[0]] = lane
+            left.remove(able[0])
+    rest = [lane for lane in ("culture", "science") if lane in races] or ["civvis"]
+    goals.update({seat: rest[place % len(rest)] for place, seat in enumerate(left)})
+    return dict(sorted(goals.items()))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -63,7 +95,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--seats", default="1,2,3,4,5", help="the rivals' seats CIVVIS plays")
     ap.add_argument("--difficulty", default="DIFFICULTY_DEITY")
     ap.add_argument("--max-turns", type=int, default=250)
-    ap.add_argument("--victory", default="civvis", help="the lane every engine seat plays")
+    ap.add_argument("--victory", default="civvis", help="the lane every engine seat plays; civvis shares the races out")
     ap.add_argument("--bin", type=Path, default=None, help="the civvis_orders binary")
     ap.add_argument("--tag", default=None)
     ap.add_argument("--with", dest="treatments", action="append", default=[], metavar="GENE")
@@ -223,8 +255,9 @@ class Table:
                      f"{event.get('lineup') or 'not set'})")
             return seats
         lane = LINEUP_LANES.get(str(event.get("lineup")), self.victory)
+        goals = share_out(seats, event) if lane == "civvis" else lane
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
-                                     lane, self.log, self.genes, 0.01, wake_stdin=True,
+                                     goals, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)
         self.brains.lane_treatments = self.lanes
         self.brains.start_all()
@@ -354,7 +387,8 @@ def main(argv: list[str] | None = None) -> int:
     log = hotseat.Log(run_dir / "solo.log")
     settings, genes, lanes = seat_settings(args, tag, orders_db, binary, run_dir, log)
     orders_db.with_name("solo-settings.json").write_text(json.dumps(settings, indent=1, default=str))
-    brains = hotseat.Brains(run_dir, tag, seats, orders_db, binary, args.victory, log,
+    goals = share_out(seats, {"seed": tag}) if args.victory == "civvis" else args.victory
+    brains = hotseat.Brains(run_dir, tag, seats, orders_db, binary, goals, log,
                             genes, 0.01, prewarm=True, explain=False)
     brains.lane_treatments = lanes
     child = subprocess.Popen(play_command(args, tag, orders_db, genes), cwd=HERE.parent)
