@@ -6590,6 +6590,26 @@ here), who chooses the Holy City, an Artifact's era and origin, theological
 combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
 cards Twilight Valor and Letters of Marque.
 
+## Four leaders' missing rows (2026-12-24)
+
+`game/leader_grants.rs`, and where the last column says.
+
+| row | what it does | live | in |
+|---|---|---|---|
+| `TRAIT_NO_SUPRISE_WAR_FOR_CANADA`, `TRAIT_NO_SUPRISE_WAR_ON_CANADA` | Canada declares no surprise war, city-states included, and none is declared on it | no war allowed on 17,059 of 17,059 turns with a rival nobody had denounced, in 27 games as Canada; 1,400 of 1,400 facing Canada | `surprise_war_allowed` |
+| `TRAIT_EMERGENCY_FAVOR_MODIFIER` 100 | Canada: twice the Favor of an Emergency won as a member or a scored competition | not seen | |
+| `UNIQUE_LEADER_ADD_VISIBILITY` 1 | Catherine: one level of visibility more with everybody she has met | 76 of 81 rivals stood at one on the turn they met; at none for 103 of 131 of Eleanor's | `diplomatic_visibility` |
+| `UNIQUE_LEADER_ADD_SPY_UNIT`, `_ADD_SPY_CAPACITY` | Catherine: a Spy and a place for it with Castles | the place on that turn, 5 of 5 games; the Spy too in the 2 that had none yet | |
+| `UNIQUE_LEADER_SPIES_START_PROMOTED` | Catherine: a promotion for every new Spy | offered on the first turn, 5 of 5; to Eleanor's never, 4 of 4 | `grant_spy` |
+| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `district_purchase_cost` |
+| `Improvements.BuildInLine`, `BuildOnFrontier` | China: the Great Wall stands at the edge of the owner's land, in a line | 276 of 280 segments of 57 games on the edge when first seen; none with more than two others beside it, and those two never side by side | `wall_may_stand` |
+
+The Spy capacity was given to Eleanor's France as well.
+
+Open: Hojo's units take no damage from a Hurricane, and those of civilizations at
+war with him twice the damage in his land (`TRAIT_HURRICANE_PREVENTION_CAT_4`,
+`_DOUBLE_DAMAGE_CAT_4` and the same for `_CAT_5`).
+
 ## The last city is the end (2026-12-24)
 
 A civilization is out when its last city falls, with a Settler elsewhere or not. The

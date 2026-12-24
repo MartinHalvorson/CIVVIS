@@ -5370,8 +5370,11 @@ impl Game {
                 }
             }
             Action::BuyDistrict {
-                district, currency, ..
-            } => Some(self.district_purchase_cost(pid, district, currency)),
+                city,
+                district,
+                currency,
+                ..
+            } => Some(self.district_purchase_cost(pid, *city, district, currency)),
             Action::BuyPlot { cost, .. } => Some(*cost),
             _ => None,
         }
@@ -5951,13 +5954,22 @@ impl Game {
     /// What a whole district costs in `currency`, the same for the menu, the
     /// quote and the purchase. `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as
     /// for a unit, and `GetDistrictPurchaseCost` ends on a multiple of
-    /// `PURCHASE_DIVISOR`.
-    pub(super) fn district_purchase_cost(&self, pid: usize, district: &str, currency: &str) -> f64 {
-        let (per_production, discount) = if currency == "faith" {
+    /// `PURCHASE_DIVISOR`. A Suguba takes a fifth off here too
+    /// (`SUGUBA_CHEAPER_DISTRICT_PURCHASE`).
+    pub(super) fn district_purchase_cost(
+        &self,
+        pid: usize,
+        cid: u32,
+        district: &str,
+        currency: &str,
+    ) -> f64 {
+        let (per_production, government) = if currency == "faith" {
             (2.0, 0.0)
         } else {
             (4.0, self.gov_effects(pid).gold_purchase_discount_pct)
         };
+        let discount = government
+            + self.city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct");
         Self::round_purchase_cost(
             self.game_speed
                 .scale(self.district_cost_for_placement(pid, district, true))
@@ -5997,7 +6009,7 @@ impl Game {
         if self.map.tiles[&pos].district_foundation.is_some() {
             return Err("a placed district must be completed with production".into());
         }
-        let cost = self.district_purchase_cost(pid, district, currency);
+        let cost = self.district_purchase_cost(pid, cid, district, currency);
         let bank = if currency == "faith" {
             self.players[pid].faith
         } else {

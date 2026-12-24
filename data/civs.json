@@ -410,10 +410,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
-    "contextual_modifiers": [
-      "unique_leader_add_spy_capacity"
-    ],
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Flying Squadron (Catherine): one level of visibility more with everybody she has met, a Spy and a place for it with Castles, and a promotion for every new Spy. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
     "traits": [
       "cultural_major_civ"
     ],
@@ -1326,7 +1323,7 @@
     "leader": "Wilfrid Laurier",
     "ability": "last_best_west",
     "agenda": "honest_broker",
-    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production",
+    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production. Four Faces of Peace: no surprise war by Canada or on it, and twice the Favor from Emergencies and scored competitions",
     "traits": [
       "pursue_diplomatic_victory"
     ],

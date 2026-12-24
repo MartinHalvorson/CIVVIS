@@ -7,7 +7,7 @@
 //!    canonical multi-turn transition traces (`state`, `orders`, `turn`) across
 //!    different transport envelopes and reversed set-field orderings.
 //! 2. Injecting a real rule perturbation into a candidate run (France gaining
-//!    Castles and thus `+1` Spy capacity via `unique_leader_add_spy_capacity`,
+//!    Castles and thus `+1` Spy capacity from Catherine's Flying Squadron,
 //!    or toggling Portugal's `porta_do_cerco_extra_sight`) is caught by
 //!    `tools/civ6_differential.py` with exit code 1 at the exact turn, phase,
 //!    and RFC 6901 JSON pointer.
@@ -282,8 +282,8 @@ fn headless_deterministic_replay_matches_and_localizes_injected_modifier_drift()
     assert!(report["first_divergence"].is_null());
 
     // Fault 1: France unlocks Castles at step 3 (turn 4) -> score moves first
-    // alphabetically, and ignoring /score + /techs pinpoints the imported
-    // `unique_leader_add_spy_capacity` jump at /spy_capacity (0 -> 1).
+    // alphabetically, and ignoring /score + /techs pinpoints the Flying
+    // Squadron's jump at /spy_capacity (0 -> 1).
     let france_fault =
         record_headless_trace("headless-france-fault", true, Fault::FranceCastlesAtTurn3);
     let (code, report) = run_differential_cli(&oracle, &france_fault, "france-raw", &[]);

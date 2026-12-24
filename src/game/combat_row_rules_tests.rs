@@ -166,6 +166,8 @@ fn an_air_strike_earns_experience_and_the_rewards_of_a_kill() {
         .find(|pos| game.wdist(**pos, center) == 5)
         .unwrap();
     let city = game.found_city_for(1, far, None);
+    let lookout = game.nbrs(far)[0];
+    game.spawn_unit("scout", 0, lookout);
     let bomber = game.spawn_unit("bomber", 0, center);
     game.units.get_mut(&bomber).unwrap().hp = 50;
     let strike = |game: &mut Game, unit: u32, target: Pos| {

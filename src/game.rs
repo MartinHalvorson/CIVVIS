@@ -19209,7 +19209,7 @@ impl Game {
                     .get(member)
                     .is_some_and(|points| *points > 0)
             }) {
-                self.players[*member].diplomatic_favor += 100.0;
+                self.players[*member].diplomatic_favor += self.emergency_favor(*member, 100.0);
                 let key = if emergency.kind == "city_state" {
                     "emergency_gold_per_envoy".to_string()
                 } else {

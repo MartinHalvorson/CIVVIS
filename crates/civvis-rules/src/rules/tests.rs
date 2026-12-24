@@ -595,9 +595,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
     // pays three times a Relic and not four, the Inquisition card launches for
     // one charge, and Sky and Stars scores Aerodrome buildings.
+    // 2026-12-24: the notes of France and Canada say what Catherine and the Four
+    // Faces of Peace give, and Catherine's Spy place is hers alone.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9937596ec7fa2af5"
+        "fnv1a64:b6c58a9b89ee3499"
     );
 }
 

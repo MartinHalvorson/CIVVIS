@@ -556,8 +556,9 @@ mod tests {
     }
 
     fn meet(game: &mut Game, pid: usize, city: u32) {
-        let pos = game.cities[&city].pos;
+        let (pos, owner) = (game.cities[&city].pos, game.cities[&city].owner);
         game.players[pid].explored.insert(pos);
+        game.record_contact(pid, owner);
     }
 
     #[test]
