@@ -1072,6 +1072,28 @@ On the genome before `production-first`, the new rule against the old one:
 Staying in a contested race was tried too: on 55 four-player maps the seat won
 31 when it could leave and 27 when it could not.
 
+### An assigned Religion seat may leave too (2026-12-24)
+
+A seat that chose Religion left a lost or contested race and an assigned one
+played it to the end. About 70 in 100 assigned six-player seats at Prince ended
+with fewer than three rivals on their faith, and 1 in 100 of those won. At Prince
+and below, with five or more civilizations, no teams and Culture open, an
+assigned seat now leaves on the same reading, always for Culture.
+
+Each seat drew the rule at random (wins of seats, Prince, lobbies with Religion
+open):
+
+| Table | Stays | May leave |
+|---|---:|---:|
+| 6 players, victories mixed | 29 of 318 | **57 of 295** |
+| 4 players, victories mixed | **67 of 173** | 43 of 152 |
+| 6 players, the default table | 17 of 380 | **61 of 377** |
+| 8 players, victories mixed | 0 of 270 | **32 of 259** |
+
+With four players a crusade still wins often enough to be played out, so those
+seats stay, and so do seats in duels, in teams, above Prince and on a live
+Civilization VI board.
+
 ### The order again, once votes stay where they are cast (2026-12-24)
 
 Until #9112 every seat of a simulated Congress moved its votes after seeing the
