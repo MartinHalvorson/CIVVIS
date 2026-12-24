@@ -14654,8 +14654,8 @@ fn browser_has_a_city_screen_that_can_spend() {
 /// be built on `move_to`: `path_to` seeds its search with the unit's
 /// remaining movement, so anything further is `"unreachable"`. `/route`
 /// exposes the long-range router the AI already uses, one step at a time,
-/// and the client still sends a normal Move for that step — so the engine
-/// stays the authority on whether the move is legal now.
+/// and `/travel` gives each step as a normal Move — so the engine stays the
+/// authority on whether the move is legal now.
 #[test]
 fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     let session = Session::new(current());
@@ -14697,11 +14697,12 @@ fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     // first draft dropped the order on the first refusal and stranded
     // units one tile short of where they were sent.
     assert!(EMBEDDED_INDEX.contains("const TRAVEL_PATIENCE = 3;"));
-    assert!(EMBEDDED_INDEX.contains("break; // too little movement for that step"));
+    assert!(EMBEDDED_INDEX.contains("return held.stalled >= TRAVEL_PATIENCE;"));
 
     // The browser has the order and re-issues it each turn.
     for piece in [
-        "async function resumeTravel(unitId)",
+        "async function walkTravellers(unitIds)",
+        "orderAnswer(\"/travel\"",
         "async function resumeAllTravel()",
         "async function orderTravel(unitId, to)",
         "fetchJSON(\"/route\"",

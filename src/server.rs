@@ -1,7 +1,7 @@
 //! Zero-dependency local HTTP server for the human-vs-AI browser GUI.
 //! Endpoints: GET / (page), GET /state, GET /machine-metrics, GET /save, GET /rules, GET /pedia,
 //! GET /policy-effects,
-//! POST /action, POST /step, POST /autoplay, POST /view,
+//! POST /action, POST /travel, POST /step, POST /autoplay, POST /view,
 //! POST /spectator-status, POST /next-game-settings, POST /new,
 //! POST /supervisor-new.
 use crate::shared_sort::SharedSort;
@@ -5697,6 +5697,14 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("POST", "/route") => {
             let session = lock_or_recover(&sh.session);
             let answer = crate::routes::route_step(&session, &parsed);
+            drop(session);
+            respond_json(stream, &answer);
+        }
+        // Units under standing orders walk as far as this turn lets them, by the
+        // same steps, and the page is answered once.
+        ("POST", "/travel") => {
+            let mut session = lock_or_recover(&sh.session);
+            let answer = crate::routes::travel(&mut session, &parsed, Session::state);
             drop(session);
             respond_json(stream, &answer);
         }
