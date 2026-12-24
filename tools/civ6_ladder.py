@@ -2056,6 +2056,7 @@ def rival_turns_reading(events) -> dict | None:
     boards: dict[int, dict] = {}
     attacks: dict[tuple[int, int], int] = {}
     declared: dict[tuple[int, int], int] = {}
+    leaders: dict[str, str] = {}
 
     def span(turn: int) -> int | None:
         """The turn of `RIVAL_TURNS` whose span holds `turn`."""
@@ -2078,6 +2079,9 @@ def rival_turns_reading(events) -> dict | None:
         elif kind == "state" and "rivals" in event:
             first = turn if first is None else first
             through = turn if through is None else max(through, turn)
+            for rival in event["rivals"] or []:
+                if isinstance(rival, dict) and type(rival.get("player")) is int and rival.get("leader"):
+                    leaders.setdefault(str(rival["player"]), str(rival["leader"]))
             if turn in RIVAL_TURNS:
                 boards.setdefault(turn, event)
         elif span(turn) is None:
@@ -2108,7 +2112,7 @@ def rival_turns_reading(events) -> dict | None:
                          _readable_metric(rival.get("military")),
                          min((tiles for tiles in (_nearest(city, theirs) for city in cities) if tiles is not None), default=None),
                          attacks.get((mark, who), 0), declared.get((mark, who), 0)])
-    return {"from": first, "through": through, "rivals": read}
+    return {"from": first, "through": through, "leaders": leaders, "rivals": read}
 
 
 def rival_turns(events_path: Path) -> dict | None:
@@ -2119,7 +2123,10 @@ def rival_turns(events_path: Path) -> dict | None:
     and the nearest of its we had seen, the turn it first attacked us on our own
     land in the span (`first_invasion`'s rule) and the turn we declared war on
     it, 0 for neither. A span is only whole when `through`, the last turn on
-    record, is past its end.
+    record, is past its end. `leaders` is the leader of each player met by
+    the record's end, which also names the winner of a game a rival won (the
+    `team` of the `outcome`): Canada attacked us in none of 128 such games and
+    Hungary in 36% of 111, and Kongo's Nzinga Mbande won 48% of 69.
 
     ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
     as often as one never invaded, and nothing said which rivals attack. Over

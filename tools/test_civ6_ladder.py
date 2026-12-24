@@ -5121,7 +5121,7 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
         """A board with our cities at (5, 5) and (6, 5) and each rival as
         `(player, state, its army, where its cities are)`."""
         return {"kind": "state", "turn": turn, "military": 100, "cities": [{"x": 5, "y": 5}, {"x": 6, "y": 5}], "rivals": [
-            {"player": player, "diplomatic_state": "DIPLO_STATE_" + state, "at_war": state == "WAR", "military": army, "cities": [{"x": x, "y": y} for x, y in cities]}
+            {"player": player, "leader": f"LEADER_{player}", "diplomatic_state": "DIPLO_STATE_" + state, "at_war": state == "WAR", "military": army, "cities": [{"x": x, "y": y} for x, y in cities]}
             for player, state, army, cities in rivals], **more}
 
     def test_each_rival_is_read_every_twenty_turns_with_the_attack_that_followed(self):
@@ -5137,8 +5137,9 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
             self._attack(34, self.BARBARIANS, (5, 5)), war(30, 2), war(31, self.CHINA, "DECLARE_FRIEND", "friendship"),
             # On the last turn of a span it is that span's.
             self._attack(40, 2, (5, 5)), self._met(40, (self.CHINA, "WAR", 260, [(38, 5)]), (2, "DENOUNCED", 95, [(8, 5)])), self._attack(41, 2, (6, 5)),
-            self._met(130), self._attack(131, self.CHINA, (5, 5))])
-        self.assertEqual(reading, {"from": 1, "through": 130, "rivals": [
+            # Met too late for a reading, and still at the table.
+            self._met(130, (4, "NEUTRAL", 10, [])), self._attack(131, self.CHINA, (5, 5))])
+        self.assertEqual(reading, {"from": 1, "through": 130, "leaders": {str(self.CHINA): f"LEADER_{self.CHINA}", "2": "LEADER_2", "4": "LEADER_4"}, "rivals": [
             [20, self.CHINA, "unfriendly", 100, 250, 7, 29, 0], [20, 2, "declared_friend", 100, 90, None, 40, 30],
             [40, self.CHINA, "war", 100, 260, 7, 0, 0], [40, 2, "denounced", 100, 95, 2, 41, 0]]})
         self.assertIsNone(civ6_ladder.rival_turns_reading([self._board(20)]))
@@ -5149,7 +5150,7 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
             log = Path(tmp) / "events.jsonl"
             log.write_text("".join(json.dumps(event) + "\n" for event in (self._seat(), self._met(20, (self.CHINA, "NEUTRAL", 50, [])))))
             self.assertEqual(civ6_ladder.progress_marks(log)["rival_turns"], {
-                "from": 20, "through": 20, "rivals": [[20, self.CHINA, "neutral", 100, 50, None, 0, 0]]})
+                "from": 20, "through": 20, "leaders": {str(self.CHINA): f"LEADER_{self.CHINA}"}, "rivals": [[20, self.CHINA, "neutral", 100, 50, None, 0, 0]]})
 
     def test_a_fight_past_our_borders_is_not_until_it_crosses_them(self):
         reading = self._read(
