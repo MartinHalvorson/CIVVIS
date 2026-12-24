@@ -4164,18 +4164,11 @@ pub const GENES: &[Gene] = &[
     // Bombers reaching the capital. See
     // `advanced/capital_breach_reads_wing_and_robot.rs`.
     Gene { tag: "capital-breach-reads-wing-and-robot", field: "capital_breach_reads_wing_and_robot", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_breach_reads_wing_and_robot, disable: AdvancedAi::disable_capital_breach_reads_wing_and_robot },
-    // `culture-lane-hands-over-to-a-near-rival`: live T11 6P Deity
-    // 12-08..12, a Culture seat with a major rival's city within ten tiles of
-    // its capital at t40 was eliminated in 7 of 10 games and won none; a
-    // Science seat in the same spot was eliminated in 2 of 15 and won 4. Such
-    // a Culture seat takes Science through live turn 60. See
-    // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-    Gene { tag: "culture-lane-hands-over-to-a-near-rival", field: "culture_lane_hands_over_to_a_near_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_lane_hands_over_to_a_near_rival, disable: AdvancedAi::disable_culture_lane_hands_over_to_a_near_rival },
     // `deity-culture-lane-takes-science`: every live vanilla Deity Small game
     // in the ledger (T11 12-05..16, 223): the Culture lane won 0 of 53 and was
     // eliminated in 13; the Science lane won 26 of 131. At Deity a Culture
     // seat takes Science on its first turn. See
-    // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+    // `advanced/deity_culture_lane_takes_science.rs`.
     Gene { tag: "deity-culture-lane-takes-science", field: "deity_culture_lane_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_deity_culture_lane_takes_science, disable: AdvancedAi::disable_deity_culture_lane_takes_science },
     // ---- append: e-f ------------------------------------------------
     // Live 6P RHAI v5, 2026-12-20..21 (68 games): 266 of 308 first contacts
@@ -6239,7 +6232,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("culture-keeps-every-border-open-2", [Some(5), Some(-7), Some(6)]),
     ("culture-keeps-its-aesthetics", [Some(2), Some(-8), Some(-1)]),
     ("culture-keeps-pingala-home", [Some(-8), Some(1), Some(-10)]),
-    ("culture-lane-hands-over-to-a-near-rival", [Some(-26), Some(-14), Some(-20)]),
     ("culture-reads-the-engine-clock", [Some(15), Some(3), Some(10)]),
     ("culture-road-builds-its-triggers", [Some(0), Some(-1), Some(-12)]),
     ("culture-road-earns-its-inspirations", [Some(-3), Some(6), Some(-4)]),
