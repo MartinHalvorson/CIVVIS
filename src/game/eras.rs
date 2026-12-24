@@ -499,9 +499,9 @@ impl Game {
     /// Ask every player of a new game for the opening era's score.
     pub(super) fn open_age_thresholds(&mut self) {
         let (normal, golden) = Self::age_thresholds(self.game_speed, self.world_era, 1, 0, 0);
-        for player in &mut self.players {
-            player.normal_age_threshold = normal;
-            player.golden_age_threshold = golden;
+        for pid in 0..self.players.len() {
+            self.players[pid].normal_age_threshold = normal;
+            self.players[pid].golden_age_threshold = golden;
         }
     }
 
