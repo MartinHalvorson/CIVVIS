@@ -2229,6 +2229,21 @@ tiles around the plant. The logs cannot settle it yet: the bridge has exported
 fallout only since 2026-12-23, and the yields it exported before do not change on
 contaminated ground. "Destroyed" is read as the plant's own district.
 
+## Closed: who buys soldiers with Faith (2026-12-24)
+
+The base game's Theocracy buys land combat units with Faith. Gathering Storm's
+does not: `Expansion2_RemoveData.xml:354-365` deletes `THEOCRACY_FAITH_PURCHASE`
+and its ten `THEOCRACY_FAITH_PURCHASE_*` unit rows. `Expansion1_Governments.xml`
+puts back only the first, as 15% off every Faith purchase. The unit rows hang on
+the Grand Master's Chapel instead (`GOV_FAITH_PURCHASE_*` on
+`BUILDING_GOV_FAITH`), which works under any government.
+
+CIVVIS let Theocracy do it as well. The logs of 2026-12-23 and 24 hold 36,447
+city purchase menus read in Theocracy, from 26 games, and not one prices a
+soldier in Faith. No other government's menu does without the Chapel. With it,
+`civvis-20261025T112746Z` (Monarchy) was quoted Knights, Crossbowmen,
+Trebuchets and more in Faith from turn 146, the turn its Chapel stood.
+
 ## Closed: ten city rules that name their own plot or city
 
 Each of these had the right amount and the wrong place, buyer or condition. The

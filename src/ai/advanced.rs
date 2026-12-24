@@ -3870,7 +3870,7 @@ pub struct AdvancedAi {
     /// the founders. Natively a seat without a religion has almost no legal
     /// Faith sink: no religious units (the city's majority must be a
     /// religion it can buy for), Builders and Settlers need Monumentality,
-    /// soldiers need Theocracy or a Grand Master's Chapel, and Great Person
+    /// soldiers need a Grand Master's Chapel, and Great Person
     /// patronage (`advanced_great_people`) buys only a person already 85%
     /// earned (60% on its own lane). The Faith expires with the game.
     ///
@@ -16637,7 +16637,7 @@ impl AdvancedAi {
 
     /// A faith-rich empire countering a military or religious victory threat
     /// should convert that otherwise stranded treasury into defenders once
-    /// Theocracy (or another legal faith-purchase source) makes them available.
+    /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;

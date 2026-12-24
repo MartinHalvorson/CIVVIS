@@ -3,10 +3,10 @@
 //!
 //! In the live ruleset only the Government Plaza's Grand Master's Chapel
 //! (`faith_purchase_land_units`) puts land combat units on the host's Faith
-//! menu. Our engine also lets Theocracy do it, but the host does not: in 30
-//! live T11/T12 games of 2026-12-06/07 the cities' purchase menus quoted a
-//! Faith price for no land combat unit except a city-state's Nihang. That
-//! held across 472 Theocracy readings too. Their Faith rows were Missionaries,
+//! menu. Theocracy does not: in 30 live T11/T12 games of 2026-12-06/07 the
+//! cities' purchase menus quoted a Faith price for no land combat unit except
+//! a city-state's Nihang, across 472 Theocracy readings too. (Our engine let
+//! Theocracy do it until 2026-12-24.) Their Faith rows were Missionaries,
 //! Inquisitors, Gurus, Apostles, Naturalists, Rock Bands and Builders.
 //!
 //! The spender is already live. `military_faith_spending` (with
@@ -39,9 +39,8 @@
 //! - the bank holds at least [`CHAPEL_FAITH_BANK`] Faith (the spender's
 //!   modelled floor),
 //! - no land combat unit is on our Faith purchase list: live, only the host's
-//!   own menus count, because the engine's model lets Theocracy buy soldiers
-//!   with Faith and the host never did (a city exported without a menu would
-//!   otherwise answer through the model and hide the gap), and
+//!   own menus count (a city exported without a menu would otherwise answer
+//!   through the engine's model, which can be wrong and hide the gap), and
 //! - no city of ours holds a Grand Master's Chapel or has a Plaza building at
 //!   the head of its queue,
 //!
@@ -82,9 +81,7 @@ pub(crate) const CHAPEL_MAX_STANDARD_TURNS: u32 = 30;
 impl AdvancedAi {
     /// Whether a land combat unit can already be bought with Faith. Live, only
     /// the host's purchase menus count: a city whose export carried no menu
-    /// says nothing, because the engine's model would answer for it, and the
-    /// model lets Theocracy buy soldiers with Faith, which the host never
-    /// quoted (472 Theocracy readings in 30 live games, 2026-12-05..07). With
+    /// says nothing, because the engine's model would answer for it. With
     /// no host menu at all (the simulator) the model's legal purchases answer.
     pub(super) fn faith_buys_a_soldier(&self, g: &Game, pid: usize) -> bool {
         let soldier = |spec: &crate::rules::UnitSpec| {
