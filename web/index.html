@@ -2941,6 +2941,27 @@
   .winner-content > .winner-actions.winner-actions-sim {
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px); justify-content: center;
   }
+  /* Always on, to the right of One more turn (alwaysPlayOnMarkup,
+     app_standings.js). The two answers stay where they stand without it, one
+     each side of the card's centre line: the empty first column is as wide as
+     the box's own while the card has the room, and gives way to it after. */
+  .winner-always {
+    display: inline-flex; align-items: center; align-self: center; justify-self: start; gap: 7px; min-height: 44px; margin: 0;
+    color: #cbd3ce; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-transform: none;
+    white-space: nowrap; cursor: pointer;
+  }
+  .winner-always input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 260px) minmax(0, 260px) minmax(max-content, 1fr);
+  }
+  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: ""; }
+  #winner .winner-actions-sim:has(> #play-on-one-more-turn:first-child) { grid-template-columns: minmax(0, 260px) max-content; }
+  /* No room to centre on a phone: Charts keeps to its word there, and One more
+     turn has what the box leaves. */
+  @media (max-width: 760px) {
+    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) { grid-template-columns: auto minmax(0, 260px) max-content; }
+    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: none; }
+  }
   /* Playing on is quieter than replacing the world, while both continuation
      rules remain equally legible choices. */
   .winner-playon {
@@ -8509,7 +8530,6 @@
   <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
 </div>
 <script src="/assets/app_palette.js"></script>
-<script src="/assets/ground_bake_shared.js"></script>
 <script src="/assets/app_arena.js"></script>
 <script src="/assets/app_launches.js"></script>
 <script src="/assets/app_clock.js"></script>

@@ -196,6 +196,7 @@ impl Game {
                         .players
                         .get(city.original_owner)
                         .is_some_and(|founder| !founder.is_barbarian)
+                    && !self.stays_out(city.original_owner)
                 {
                     actions.push(Action::LiberateCity { city: city.id });
                 }
@@ -5910,6 +5911,7 @@ impl Game {
             return Err("a wounded unit cannot be disbanded".into());
         }
         self.remove_unit(unit);
+        self.on_unit_lost(pid);
         Ok(())
     }
 

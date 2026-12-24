@@ -33,14 +33,21 @@ use super::*;
 
 impl Game {
     pub(super) fn damage_disaster_tile(&mut self, position: Pos, unit_damage: i32) {
+        let stood = self.owners_of(&self.units_at(position));
         self.damage_tile_area(position, unit_damage, None);
+        self.lost_among(stood);
     }
 
     /// One tile under one severity's `RandomEvent_Damages` rows, each rolled
     /// on its own: the improvement is destroyed or pillaged, the district
     /// pillaged, each building pillaged, each civilian drowned and each land
     /// unit or ship wounded, as the rows say.
-    fn strike_tile_by_rows(&mut self, position: Pos, rows: DisasterDamage, rng: &mut Rng) {
+    pub(super) fn strike_tile_by_rows(
+        &mut self,
+        position: Pos,
+        rows: DisasterDamage,
+        rng: &mut Rng,
+    ) {
         let Some(tile) = self.map.get(position) else {
             return;
         };
@@ -99,7 +106,9 @@ impl Game {
                     .extend(pillaged);
             }
         }
-        for unit_id in self.units_at(position) {
+        let units = self.units_at(position);
+        let stood = self.owners_of(&units);
+        for unit_id in units {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
             };
@@ -122,6 +131,7 @@ impl Game {
         if struck {
             self.scatter_aircraft_from(position);
         }
+        self.lost_among(stood);
     }
 
     /// Take `damage` HP from a unit a disaster caught, and remove it when
@@ -1057,9 +1067,12 @@ impl Game {
             if self.lowland_has_barrier(position) {
                 continue;
             }
-            for unit in self.units_at(position) {
+            let units = self.units_at(position);
+            let stood = self.owners_of(&units);
+            for unit in units {
                 self.remove_unit(unit);
             }
+            self.lost_among(stood);
             let owner_city = self.map.tiles[&position].owner_city;
             let district = self.map.tiles[&position].district;
             let wonder = self.map.tiles[&position].wonder;

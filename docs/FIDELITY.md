@@ -698,6 +698,18 @@ boosted target completes outright, including current research. Firaxis
 chooses the actual draws in live games. The simulator models eligibility
 and counts using its own random stream.
 
+### The Great Library hears of a rival's Scientist
+
+The Wonder has two rows. `GREAT_LIBRARY_ANCIENT_CLASSICAL_TECH_BOOSTS` boosts
+the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
+(`Expansion1_Buildings_Major.xml:80`; `EFFECT_GRANT_BOOST_WITH_GREAT_PERSON`,
+class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
+Eureka each time another player recruits a Great Scientist, and was missing
+until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
+Wonder, so whoever takes the city takes the news with it. The row names no era;
+the simulator draws from every technology still to be learned and boosted. On a
+live board the host pays it.
+
 ### Two Information Era merchants grant Tourism
 
 Jamsetji Tata adds 10 Tourism per Campus. Masaru Ibuka adds 10 per
@@ -4972,6 +4984,28 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## Appeal for Australia and Brazil (2026-12-23)
+
+Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
+-1. In the logged Pedro game (`civvis-t12-20261222T201927Z`) every fully seen
+plot beside Rainforest that Brazil owned read 2 more for each such tile, on his
+land and off it, two readings aside. A Rainforest he did not own added
+nothing. So the row follows the owner of the Rainforest, not of the plot judged.
+
+The same game shows the 20% refund on Great People: 24 of 30, 48 of 60 and 96 of
+120 points were taken. A Great Person patronized at 260.3 of 330 left 66.3, so
+the refund is a share of the whole price there too.
+
+Australia's Campus, Commercial Hub, Holy Site and Theater Square earn 1 at Appeal
+2 and 3 at Appeal 4, and a coastal city has 3 more Housing. We have no logged
+Australian game; the amounts are the shipped rows. That an adjacency card doubles
+the Appeal line is read from the game's text, which files it with the adjacency
+lines, and is not confirmed by a host reading.
+
+Not covered: the settlement scan does not count Appeal when it rates a site for
+Australia, and Australia's Production from being attacked or liberating a city is
+still missing.
 
 ## Kongo's and Poland's own traits (2026-12-23)
 

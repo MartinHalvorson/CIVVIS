@@ -178,6 +178,8 @@ async function downloadOnce(wasmUrl, attempt) {
       // again. One that arrived whole and does not compile is.
       if (await whole) throw error;
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
+    } finally {
+      counter.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);

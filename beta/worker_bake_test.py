@@ -859,12 +859,22 @@ console.log("COMPLETE_FRAME_OK");
 
 
 class WorkerBakeAssetWiringTests(unittest.TestCase):
+    def test_only_a_page_asked_to_use_the_worker_fetches_the_painters(self):
+        fetched = lambda address: json.loads(run_node(
+            f"const location = {{href: {json.dumps(address)}}}, asked = [];"
+            "const document = {createElement: tag => ({tag}), head: {append(...given) { asked.push(...given); }}};"
+            + between(SETUP, "const WORKER_GROUND_BAKE_SCRIPT", "function workerGroundBakeEnsure()")
+            + "console.log(JSON.stringify(asked));"))
+        for address in ("https://www.civvis.ai/", "https://www.civvis.ai/test/?worker-bake=0", "https://www.civvis.ai/debugger?seed=4"):
+            self.assertEqual(fetched(address), [], address)
+        self.assertEqual(fetched("https://www.civvis.ai/?worker-bake=1"),
+                         [{"tag": "script", "src": "https://www.civvis.ai/assets/ground_bake_shared.js"}])
+
     def test_server_and_html_and_cache_bust_wire_both_new_assets(self):
         self.assertTrue(SHARED_PATH.is_file())
         self.assertTrue(WORKER_PATH.is_file())
-        self.assertIn('<script src="/assets/ground_bake_shared.js"></script>', INDEX_HTML)
-        self.assertNotIn("ground_bake_worker.js", INDEX_HTML,
-                         "worker script must not be loaded via <script> on default page visits")
+        self.assertNotIn("ground_bake", INDEX_HTML,
+                         "neither script may be named by the page: a visit that did not ask for the worker would download it")
         self.assertIn('include_str!("../web/assets/ground_bake_shared.js")', SERVER_RS)
         self.assertIn('include_str!("../web/assets/ground_bake_worker.js")', SERVER_RS)
         self.assertIn('("GET", "/assets/ground_bake_shared.js")', SERVER_RS)
@@ -893,8 +903,7 @@ class WorkerBakeAssetWiringTests(unittest.TestCase):
             (lane / "assets" / "ground_bake_worker.js").write_text(WORKER_PATH.read_text(encoding="utf-8"), encoding="utf-8")
             (lane / "index.html").write_text(
                 '<head><script src="shim.js"></script></head>'
-                '<body><script src="assets/ground_bake_shared.js"></script>'
-                '<script src="assets/app_setup.js"></script></body>',
+                '<body><script src="assets/app_setup.js"></script></body>',
                 encoding="utf-8",
             )
             cache_bust.version_lane(lane)
