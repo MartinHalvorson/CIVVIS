@@ -3961,3 +3961,6 @@ On about 119 maps a level and setting:
 
 A Religion-seat reading taken on this field before 2026-12-24 has about two
 Deity maps in five on which the seat founded nothing and could hardly win.
+Played out on 90 Deity maps with 17 turns, the Religion seat won 16 where it
+had won 6 (12 maps gained, 2 lost); the Science seat won 3 and 3, and games
+ended on the same turns.
