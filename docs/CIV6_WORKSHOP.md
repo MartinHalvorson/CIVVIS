@@ -26,10 +26,10 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 6 lets rivals prioritize science buildings, choose policy cards
-and move space projects to cities that can finish them sooner. A rival can
-also turn against a civilization nearing victory. Existing saves keep their
-assigned openings. The new decisions can take effect when you resume.
+Version 7 adjusts early production to game speed. After Rocketry,
+rivals can switch to the space race and use several cities to support
+launches. A rival one point from a diplomatic victory can pursue the
+winning technology or civic. Existing saves keep their assigned openings.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -148,19 +148,37 @@ production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
 on launches or lasers as the technology becomes available.
 
-With Science Victory enabled, a rival can select technologies directly.
-It first pursues Shipbuilding, Education, Machinery and Chemistry, in that
-order. These let Settlers cross water and unlock Universities, Crossbowmen
-and Research Labs. Next come Rocketry, Satellites and Nanotechnology.
-At each step the rival can choose the cheapest available prerequisite.
-The base game and Rise and Fall also need Robotics for the Mars
-habitation module and Nuclear Fusion for its reactor. Rivals pursue
-those technologies when the corresponding projects are in the game.
-A rival can interrupt expensive research that its current goal does not need.
-Research still costs science. Civ VI must offer the choice to that player.
-The rival leaves the randomized technology tree in Tech and Civic Shuffle
-alone. Rivals pursuing conquest keep their own research choices.
-These changes can apply when resuming an existing game.
+With **CIVVIS - Mixed AI Strategies** and Science Victory enabled,
+most rivals work toward Shipbuilding, Education, Machinery, Chemistry
+and Rocketry. A rival racing for a Prophet may take Astrology first.
+An opponent focused on conquest leaves research to Civ VI. Picking a
+specialist in **Choose AI** gives opponents goals for that specialty.
+
+After Rocketry, many rivals switch to science. A rival near a religious,
+cultural or diplomatic win can keep pursuing it. A science rival looks
+for Satellites and Nanotechnology. In the base game and Rise and Fall,
+it also needs Robotics and Nuclear Fusion for the Mars projects. In
+Gathering Storm, a rival uses the part of the Future Era tree it can
+see. It can research an available technology to reveal the next step.
+
+A rival can interrupt expensive research for an available prerequisite.
+It still pays the normal science cost. After Ideology, a rival can
+prioritize Class Struggle and, in a space race, Synthetic Technocracy.
+Civ VI chooses whether to adopt a government. Tech and Civic Shuffle
+leaves both research choices to the game.
+
+In Gathering Storm, Seasteads and Global Warming Mitigation each
+award one diplomatic victory point. When an adaptable rival or
+SwingVote is one point short of victory, it can prioritize either
+choice as soon as the game offers it. This requires Diplomatic
+Victory to be enabled.
+
+While one city handles a launch, others can run Campus or Industrial
+Zone projects to earn Great Scientists and Engineers. In Gathering
+Storm, a coastal city can build a Flood Barrier between launches to
+protect a Spaceport. A rival can order repairs to a pillaged
+Spaceport when the city can finish the program more than three turns
+sooner than the other available sites, or when it has no alternative.
 
 After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
@@ -201,7 +219,10 @@ relations. Verify in-game execution separately.
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 6 (build
+   from the revision that built the item. For version 7 (build
+   `4c0ddfffedc8`), use the merged revision of
+   [the release change](https://civvis.ai/github/pull/9005).
+   For version 6 (build
    `bec9c8c8c981`), use a clean checkout of
    [`1ac99b3108`](https://civvis.ai/github/commit/1ac99b3108b812ec62ae6480129219b54457289c).
    The merge into the development branch already included a later Builder
@@ -289,6 +310,30 @@ science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
 paths by CIVVIS strategies in the simulator. The record shows what an unsteered
 AI wins with, not that steering it helps, so Mixed stays the default until the
 strength test says otherwise.
+
+### Mixed opponents against the original AI
+
+We ran 20 private Gathering Storm games on Deity at Online speed with
+development build `17dbde890240`. Each game used a Continents map
+at Small size with every victory enabled. A test controller put the human
+slot on autoplay. One game in each pair had three CIVVIS opponents and two
+Firaxis opponents. The next game reversed the assignments. We rotated
+the slots across pairs. Each side had 50 starts in total. In all 20 games,
+every computer opponent started with five land units and the autoplay
+slot had one.
+
+CIVVIS opponents won 16 games, all by science. Firaxis opponents won
+twice by science, once by diplomacy and once by culture. Of the 16
+CIVVIS winners, seven opened with religion, six with culture and three
+with science. At turn 125, 46 of the 50 CIVVIS opponents were pursuing
+science. We saw 20 religious, 20 cultural and 10 science openings. This
+comparison did not measure the other two openings or human win rates.
+
+The development games predate the Spaceport repair and policy card
+updates. In a separate six-game test with the version 6 subscription,
+CIVVIS opponents won all six games by science. That test used different
+maps and 15 computer starts per side. These samples cannot tell us which
+build is stronger.
 
 ### Single Player check for version 6
 
