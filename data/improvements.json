@@ -789,7 +789,8 @@
   ],
   "effects": {
    "adjacent_pasture_faith": 1,
-   "adjacent_pasture_faith_after_stirrups": 2
+   "adjacent_pasture_faith_after_stirrups": 2,
+   "faith_tourism_after_flight": 1
   }
  },
  "national_park": {
@@ -902,7 +903,7 @@
   ]
  },
  "chateau": {
-  "plunder_type": "culture",
+  "plunder_type": "faith",
   "plunder_amount": 25,
   "civic": "humanism",
   "unique_to": "France",
@@ -935,7 +936,7 @@
   }
  },
  "chemamull": {
-  "plunder_type": "culture",
+  "plunder_type": "faith",
   "plunder_amount": 25,
   "civic": "craftsmanship",
   "unique_to": "Mapuche",
@@ -955,8 +956,6 @@
   }
  },
  "feitoria": {
-  "plunder_type": "gold",
-  "plunder_amount": 50,
   "tech": "cartography",
   "unique_to": "Portugal",
   "same_adjacent_valid": false,
@@ -984,7 +983,7 @@
   }
  },
  "golf_course": {
-  "plunder_type": "gold",
+  "plunder_type": "heal",
   "plunder_amount": 50,
   "civic": "reformed_church",
   "unique_to": "Scotland",
@@ -1006,7 +1005,7 @@
   }
  },
  "hacienda": {
-  "plunder_type": "gold",
+  "plunder_type": "heal",
   "plunder_amount": 50,
   "civic": "mercantilism",
   "unique_to": "Gran Colombia",
@@ -1027,8 +1026,8 @@
   }
  },
  "ice_hockey_rink": {
-  "plunder_type": "culture",
-  "plunder_amount": 25,
+  "plunder_type": "heal",
+  "plunder_amount": 50,
   "civic": "colonialism",
   "unique_to": "Canada",
   "one_per_city": true,
@@ -1064,7 +1063,7 @@
    "adjacent_fishing_boats_food": 1,
    "production_after_civil_engineering": 1,
    "housing_after_civil_engineering": 1,
-   "tourism_after_flight": 1
+   "food_tourism_after_flight": 1
   }
  },
  "mission": {
@@ -1092,7 +1091,7 @@
   }
  },
  "open_air_museum": {
-  "plunder_type": "culture",
+  "plunder_type": "faith",
   "plunder_amount": 25,
   "civic": "nationalism",
   "unique_to": "Sweden",
@@ -1131,8 +1130,8 @@
   }
  },
  "polder": {
-  "plunder_type": "heal",
-  "plunder_amount": 50,
+  "plunder_type": "faith",
+  "plunder_amount": 25,
   "civic": "guilds",
   "unique_to": "Netherlands",
   "water": true,
@@ -1155,8 +1154,6 @@
  },
  "maori_pa": {
   "can_build_outside_territory": true,
-  "plunder_type": "heal",
-  "plunder_amount": 50,
   "unique_to": "Maori",
   "builder_buildable": false,
   "unit_pillageable": false,
@@ -1189,8 +1186,6 @@
  },
  "roman_fort": {
   "can_build_outside_territory": true,
-  "plunder_type": "heal",
-  "plunder_amount": 50,
   "unique_to": "Rome",
   "builder_buildable": false,
   "unit_pillageable": false,
@@ -1284,7 +1279,7 @@
   }
  },
  "mahavihara": {
-  "plunder_type": "science",
+  "plunder_type": "faith",
   "plunder_amount": 25,
   "unique_to": "Nalanda",
   "same_adjacent_valid": false,
@@ -1308,7 +1303,7 @@
   }
  },
  "moai": {
-  "plunder_type": "culture",
+  "plunder_type": "faith",
   "plunder_amount": 25,
   "unique_to": "Rapa Nui",
   "yields": {
