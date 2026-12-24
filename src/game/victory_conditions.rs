@@ -1865,8 +1865,9 @@ fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
     let target = game.found_city_for(0, target_position, Some("Pressured".to_string()));
 
     let with_capital = game.loyalty_change_for_city(0, target).foreign_pressure[&1];
+    // The extra pressure goes with the Palace, so the plain city has none.
     let mut plain = game.clone();
-    plain.cities.get_mut(&rival_capital).unwrap().is_capital = false;
+    std::sync::Arc::make_mut(&mut plain.observed_city_palaces).insert(rival_capital, false);
     let without_capital = plain.loyalty_change_for_city(0, target).foreign_pressure[&1];
 
     // A Citizen exerts a base pressure of 1 and a Capital Citizen 2, and
@@ -4841,6 +4842,7 @@ fn a_mirrored_competition_pays_nothing_natively() {
         ends: game.turn + 20,
         ours: 40.0,
         leader: 40.0,
+        rival: None,
     }]);
     assert!(
         game.host_competition(0, "EMERGENCY_WORLDS_FAIR").is_some(),
