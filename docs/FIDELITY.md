@@ -4631,7 +4631,7 @@ is `co2_ours`; the rest sits on
 `Game::observed_climate`, whose `co2_total` `Game::global_co2_emissions` now
 prefers — the board only ever summed our own seat's emissions, since no
 rival's cross. Who reads it: the Flood Barrier's price
-(`cost_per_coastal_lowland × (1 + phase/2)`) and maintenance in `game.rs`,
+(`cost_per_coastal_lowland × (1 + phase)`, since 2026-12-24) and maintenance,
 the power-plant and Carbon Recapture valuations in `AdvancedAi`
 (`climate_phase × clean_value`, `450 + 260 × phase + co2/500`), and
 `tile.flooded` in the workable-tile and improvement-legality checks. Not
@@ -6484,3 +6484,22 @@ of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
 
 The largest piece of what is left is water seen in Civ VI with no unit of ours
 near. It is not explained.
+
+## What the sea spares, and what a Flood Barrier costs (2026-12-24)
+
+Read from 60 ladder games of 2026-12-22 and four Single Player games of
+2026-12-24 with three CIVVIS computer seats each.
+
+| | Civ VI | the engine before |
+|---|---|---|
+| City Center on lowland, past its flood level | dry, 35 of 35 (29 without a barrier) | flooded, and a Citizen lost |
+| price per lowland tile, Online | 40 × the sea level, 1 to 8 | 40 × (1 + phase / 2) |
+| tiles charged for | all, the sunk ones and the City Center included | those not sunk |
+| upkeep per tile | the sea level: 8 Gold at level 8 and above | 1 + phase / 2 |
+
+The price is read from 101 offers at levels 1 and 7 to 20; levels 2 to 6 are the
+line between them, not measured. The upkeep is the step in the seat's building
+upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gold
+more on the other two.
+
+The one City Center seen flooded was founded on ground already under water.
