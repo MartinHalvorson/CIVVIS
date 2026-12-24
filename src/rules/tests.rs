@@ -512,9 +512,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
     // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
     // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:38c200665ab6a0f5"
+        "fnv1a64:28e4453371eb5adc"
     );
 }
 
