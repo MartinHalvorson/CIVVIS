@@ -57,7 +57,7 @@ GROUPS = [
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
-     ["perf-path-steps", "perf-spans-plot", "perf-batches"]),
+     ["perf-rival-turns", "perf-path-steps", "perf-spans-plot", "perf-batches"]),
 ]
 
 
@@ -1015,13 +1015,13 @@ class LikeWithLike(VictoriesRead):
                   line: middle(line), dot: middle(dot), from: (bar.left - wide.left - 5) / (wide.width - 10), to: (bar.right - wide.left - 5) / (wide.width - 10),
                   inside: dot.left >= wide.left - 0.5 && dot.right <= wide.right + 0.5, cut: Math.max(value.scrollWidth - value.clientWidth, name.scrollWidth - name.clientWidth), share: wide.width / row.getBoundingClientRect().width }; }),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
-        # Draw the first four real series even after a later build arrives.
-        own = {"to": "2026-12-24", "builds": ai_mods.SIDE_BY_SIDE["builds"][:4]}
+        # Keep the first series on screen even after a later build arrives.
+        own = {"to": "2026-12-24", "builds": ai_mods.SIDE_BY_SIDE["builds"][:6]}
         for width in (1280, 390, 320):
             seen = drawn(own, width)
-            self.assertEqual(seen["says"], "Version 7 won all 6 games in its autoplay test on Deity.")
+            self.assertEqual(seen["says"], "Version 8 won 3 of 6 on Deity and 3 of 6 on Prince in autoplay.")
             self.assertLessEqual(seen["wide"], 0, width)
-            for row, share in zip(seen["rows"], (0.5, 0.8, 1, 1), strict=True):
+            for row, share in zip(seen["rows"], (0.5, 0.8, 1, 1, 0.5, 3 / 6), strict=True):
                 self.assertAlmostEqual(row["line"], 0.5, delta=0.01)
                 self.assertAlmostEqual(row["dot"], share, delta=0.01)
                 self.assertTrue(row["inside"], (width, row["name"]))
@@ -1029,17 +1029,26 @@ class LikeWithLike(VictoriesRead):
                 self.assertGreater(row["share"], 0.3, width)
         self.assertEqual(seen["over"], "To Dec 24.")
         self.assertEqual([(row["name"], row["value"], row["look"]) for row in seen["rows"]], [
-            (["Version 4", "10 of 20 won"], "50%", ""), (["Development build", "16 of 20 won"], "80%", "is-better"),
-            (["Version 6", "all 6 won"], "100%", "is-better"), (["Version 7", "all 6 won"], "100%", "is-better")])
-        self.assertEqual(seen["rows"][1]["tip"], "80% (95% range 58\u201392%): Development build of CIVVIS AI fix won 16 of 20 games; Civilization VI\u2019s own AI won 4.")
+            (["Version 4 · Deity", "10 of 20 won"], "50%", ""), (["Development build · Deity", "16 of 20 won"], "80%", "is-better"),
+            (["Version 6 · Deity", "all 6 won"], "100%", "is-better"), (["Version 7 · Deity", "all 6 won"], "100%", "is-better"),
+            (["Version 8 · Deity", "3 of 6 won"], "50%", ""),
+            (["Version 8 · Prince", "3 of 6 won"], "50%", "")])
+        self.assertEqual(seen["rows"][1]["tip"], "80% (95% range 58\u201392%): Development build of CIVVIS AI fix won 16 of 20 games on Deity. Firaxis won 4.")
         self.assertAlmostEqual(seen["rows"][1]["from"], 0.584, delta=0.01)
         self.assertAlmostEqual(seen["rows"][1]["to"], 0.919, delta=0.01)
         self.assertAlmostEqual(seen["rows"][3]["from"], 0.61, delta=0.01)
-        # Describe the newest series on its own, regardless of the result.
-        self.assertEqual(drawn({**own, "builds": own["builds"] + [{"build": "Version 8", "games": 20, "won": 12}]})["says"],
-                         "Version 8 won 12 of 20 games in its autoplay test on Deity.")
-        self.assertEqual(drawn({**own, "builds": [{"build": "Development build", "games": 20, "won": 3}]})["says"],
-                         "The development build won 3 of 20 games in its autoplay test on Deity.")
+        # A future test at two levels, including a win by the unassigned slot.
+        trial = [{"build": "Development build", "difficulty": "Prince", "games": 20, "won": 3, "autoplay": 1},
+                 {"build": "Development build", "difficulty": "King", "games": 6, "won": 6}]
+        shown = drawn({**own, "builds": trial}, 320)
+        self.assertEqual(shown["says"], "The development build won 3 of 20 on Prince and all 6 on King in autoplay.")
+        self.assertTrue(shown["rows"][0]["tip"].endswith("Firaxis won 16. The autoplay slot won 1."))
+        self.assertEqual(drawn({**own, "builds": trial[:1]})["says"], "The development build won 3 of 20 on Prince in autoplay.")
+        newest = {"build": "Next build", "difficulty": "Prince", "games": 20, "won": 12}
+        self.assertEqual(drawn({**own, "builds": own["builds"] + [newest]})["says"], "Next build won 12 of 20 on Prince in autoplay.")
+        earlier = drawn({"to": "2026-12-23", "builds": [{"build": "Version 7", "games": 6, "won": 6}]})
+        self.assertEqual(earlier["says"], "Version 7 won all 6 on Deity in autoplay.")
+        self.assertEqual(earlier["rows"][0]["name"], ["Version 7 · Deity", "all 6 won"])
         self.assertFalse(drawn(None)["shown"])
 
     def test_the_culture_race_says_how_far_both_sides_are_and_what_follows(self):
@@ -2535,6 +2544,45 @@ class GameTimes(InChrome):
                 said = self.dev.evaluate("location.href.endsWith('steps.html') && document.querySelector('.perf-step-count') && document.getElementById('rnd-path-says').textContent")
             time.sleep(0.05)
         self.assertEqual(said, "One-hex moves are 72% of a game\u2019s steps. Taking each unit\u2019s walk as one step would save 30% of them all.")
+
+    def test_what_each_ai_mod_adds_to_a_turn_is_drawn(self):
+        def drawn(name: str, rivals: list) -> list:
+            import performance_page
+            page = self.stage / name
+            page.write_text(performance_page.fill(PAGE, {**self.times(True), "turn": {"rivals": rivals, "rival_turns": 150}}), encoding="utf-8")
+            self.dev.call("Page.navigate", {"url": page.as_uri()})
+            deadline = time.time() + 20
+            while time.time() < deadline:
+                with contextlib.suppress(Exception):  # the page may be between two documents
+                    said = self.dev.evaluate(f"""!location.href.endsWith({json.dumps(name)}) || document.readyState !== 'complete' ? '' : JSON.stringify([
+                        document.getElementById('rnd-perf-rivals').offsetHeight > 0, document.getElementById('rnd-rivals-says').textContent,
+                        [...document.querySelectorAll('#perf-rival-turns .perf-step-name')].map((n) => n.textContent), [...document.querySelectorAll('#perf-rival-turns .perf-step-count')].map((n) => n.textContent),
+                        [...document.querySelectorAll('#perf-rival-turns .perf-step-track')].map((n) => [...n.children].map((i) => i.offsetWidth)), document.getElementById('rnd-rivals-note').textContent,
+                        [...document.querySelectorAll('.rnd-index a, .rnd-toc a')].some((a) => a.hash === '#rnd-perf-rivals')])""")
+                    if said:
+                        return json.loads(said)
+                time.sleep(0.05)
+            self.fail(f"the page never drew ({self.dev.console[-5:]})")
+
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        rival = lambda name, games, *parts: {"name": name, "games": games, "levels": [4, 8], "a_turn": list(parts)}
+        # A phone too: the bars had 8px of 320 beside the names and figures.
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        shown, says, names, counts, bars, note, listed = drawn("rivals.html", [rival("", 49, 2.0, 0.5, 0.3), rival("Quick", 40, 2.1, 0.6, 0.31), rival("Slow", 45, 3.2, 1.0, 0.32)])
+        self.assertTrue(shown and listed)
+        self.assertEqual(says, "A turn against Slow takes 4.5\u00a0s, 61% longer than against Civilization VI’s own AI. CIVVIS decides in 0.30 to 0.32\u00a0s whoever it plays.")
+        # The slowest first, and the mod-less AI beside them to measure from.
+        self.assertEqual((names, counts), (["Slow", "Quick", "Civilization VI’s own AI"], ["4.5\u00a0s+61%", "3.0\u00a0s+8%", "2.8\u00a0sno mod"]))
+        self.assertEqual([len(bar) for bar in bars], [3, 3, 3])
+        self.assertGreater(sum(bars[0]), 1.5 * sum(bars[2]))
+        self.assertGreater(sum(bars[0]), 200)
+        self.assertIn("over turns 1 to 150", note)
+        self.assertIn("each of Lv 4 to 8, the levels counting alike: 45 against Slow, 40 against Quick, 49 against Civilization VI’s own AI.", note)
+        # Mods no slower than it say so, and with none there is no chart.
+        self.assertTrue(drawn("alike.html", [rival("", 49, 2.0, 0.5, 0.3), rival("Quick", 40, 2.05, 0.5, 0.3)])[1]
+                        .startswith("No mod makes a turn much longer than Civilization VI’s own AI does: 2.8\u00a0s. CIVVIS decides in 0.30\u00a0s"))
+        self.assertFalse(drawn("alone.html", [rival("", 49, 2.0, 0.5, 0.3)])[0])
 
     def test_the_chart_runs_on_from_the_last_batch(self):
         # 305 is what a scrollbar that takes room leaves of 320.

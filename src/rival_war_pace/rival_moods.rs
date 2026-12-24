@@ -719,6 +719,7 @@ mod tests {
             &Action::ProposeDeal {
                 player: 1,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,

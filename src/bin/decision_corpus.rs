@@ -442,7 +442,7 @@ fn build_deity_world(
 
     let mut seats = Vec::with_capacity(world.players.len());
     for pid in 0..world.players.len() {
-        if world.players[pid].is_minor || world.players[pid].is_barbarian {
+        if !world.players[pid].is_major() {
             seats.push(HostTacticsSeat::new(
                 PacedSeat::new(AdvancedAi::new(), None),
                 None,
@@ -452,9 +452,7 @@ fn build_deity_world(
         if pid == 0 {
             let mut ai = AdvancedAi::new();
             ai.enable_live_bridge();
-            if let Some(target) = target_for(seed, 0, &seat0_targets) {
-                ai.retarget(target);
-            }
+            target_for(seed, 0, &seat0_targets).give(&mut ai);
             if let Some(ref r) = city_ranker {
                 ai.set_city_site_ranker(Some(Arc::clone(r)));
             }
@@ -499,6 +497,7 @@ fn build_deity_world(
                 own_wars: false,
                 live_army: profile == DeityProfile::Rhai5Live,
                 moods: false,
+                peace_rate: None,
             });
             let rates = if profile == DeityProfile::Rhai5Live {
                 RHAI_RATES
@@ -540,7 +539,7 @@ fn seat0_score_ratio(g: &Game) -> f64 {
     let best_rival = g
         .players
         .iter()
-        .filter(|p| p.id != 0 && p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.id != 0 && p.alive && p.is_major())
         .map(|p| g.score(p.id).max(0) as f64)
         .fold(0.0_f64, f64::max);
     if best_rival <= 0.0 {
@@ -1155,13 +1154,7 @@ fn play_eval_leg(
             world
                 .players
                 .iter()
-                .filter(|p| {
-                    p.id != 0
-                        && p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && world.is_at_war(0, p.id)
-                })
+                .filter(|p| p.id != 0 && p.alive && p.is_major() && world.is_at_war(0, p.id))
                 .map(|p| p.id)
                 .collect()
         } else {
@@ -1172,8 +1165,7 @@ fn play_eval_leg(
             for p in &world.players {
                 if p.id != 0
                     && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
+                    && p.is_major()
                     && world.is_at_war(0, p.id)
                     && !wars_before.contains(&p.id)
                 {

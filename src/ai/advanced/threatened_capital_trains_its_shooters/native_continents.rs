@@ -65,9 +65,7 @@ impl AdvancedAi {
             }
             let other = &g.players[unit.owner];
             if !other.alive
-                || other.is_minor
-                || other.is_barbarian
-                || other.is_free_city
+                || !other.is_major()
                 || !g.is_at_war(pid, unit.owner)
                 || unit.hp < 40
                 || !g.host_observed.contains(&unit.pos)

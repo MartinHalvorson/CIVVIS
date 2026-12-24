@@ -87,18 +87,18 @@ impl Game {
         city_state: usize,
         declarers: &[usize],
     ) {
-        if !self.players.get(city_state).is_some_and(|player| {
-            player.alive && player.is_minor && !player.is_barbarian && !player.is_free_city
-        }) {
+        if !self
+            .players
+            .get(city_state)
+            .is_some_and(|player| player.alive && player.is_city_state())
+        {
             return;
         }
         let suzerain = self.suzerain_of(city_state);
         let witnesses: Vec<(usize, f64)> = self
             .players
             .iter()
-            .filter(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            .filter(|player| player.alive && player.is_major())
             .filter_map(|player| {
                 if Some(player.id) == suzerain {
                     Some((player.id, CITY_STATE_SUZERAIN_WAR_GRIEVANCES))
@@ -269,8 +269,7 @@ impl Game {
                     && waited
                     && self.players.iter().any(|city_state| {
                         city_state.alive
-                            && city_state.is_minor
-                            && !city_state.is_barbarian
+                            && city_state.is_city_state()
                             && self.suzerain_of(city_state.id) == Some(pid)
                             && self.is_at_war(other, city_state.id)
                     })
@@ -288,8 +287,7 @@ impl Game {
                                 .get(city.original_owner)
                                 .is_some_and(|founder| {
                                     founder.alive
-                                        && !founder.is_minor
-                                        && !founder.is_barbarian
+                                        && founder.is_major()
                                         && (self.are_friends(pid, founder.id)
                                             || self.are_allied(pid, founder.id))
                                 })
@@ -393,8 +391,7 @@ impl Game {
                 || partner == other
                 || partner >= self.players.len()
                 || !self.players[partner].alive
-                || self.players[partner].is_minor
-                || self.players[partner].is_barbarian
+                || !self.players[partner].is_major()
                 || !self.has_met(partner, other)
                 || self.is_at_war(partner, other)
                 || self.are_friends(partner, other)
@@ -647,12 +644,52 @@ impl Game {
         Ok(())
     }
 
+    /// Shipped multi-turn deal duration (`STANDARD_DEAL_TURNS` = 30 on
+    /// Standard speed, scaled by game speed; `DiplomacyDealView.lua:84`).
+    pub(crate) fn diplomatic_deal_turns(&self) -> u32 {
+        self.standard_duration(STANDARD_DEAL_TURNS).max(1)
+    }
+
+    /// Net positive Gold per turn `pid` can commit to a new recurring deal
+    /// without going negative, accounting for recurring contracts signed
+    /// earlier on this same turn (prior-turn contracts are already included in
+    /// `players[pid].gold_per_turn` by `settle_gold_budget`).
+    pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
+        let Some(player) = self.players.get(pid) else {
+            return 0.0;
+        };
+        let same_turn_committed: f64 = self
+            .active_trade_deals
+            .iter()
+            .filter(|deal| deal.started == self.turn && deal.ends > self.turn)
+            .map(|deal| {
+                let outgoing = if deal.from == pid {
+                    deal.offer.gold_per_turn
+                } else if deal.to == pid {
+                    deal.request.gold_per_turn
+                } else {
+                    0.0
+                };
+                let incoming = if deal.to == pid {
+                    deal.offer.gold_per_turn
+                } else if deal.from == pid {
+                    deal.request.gold_per_turn
+                } else {
+                    0.0
+                };
+                outgoing - incoming
+            })
+            .sum();
+        (player.gold_per_turn - same_turn_committed).max(0.0)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn do_propose_deal(
         &mut self,
         pid: usize,
         other: usize,
         give_gold: f64,
+        give_gpt: f64,
         request_gold: f64,
         open_borders: bool,
         friendship: bool,
@@ -668,15 +705,19 @@ impl Game {
             || self.players[pid].is_minor
             || self.players[pid].is_barbarian
             || !give_gold.is_finite()
+            || !give_gpt.is_finite()
             || !request_gold.is_finite()
             || give_gold < 0.0
+            || give_gpt < 0.0
             || request_gold < 0.0
-            || give_gold > self.players[pid].gold
+            || give_gold + give_gpt > self.players[pid].gold
+            || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
             || request_gold > self.players[other].gold
             || (peace && !self.is_at_war(pid, other))
             || (peace && self.emergency_war_pair(pid, other))
             || (peace && self.peace_available_at(pid, other).is_some())
-            || ((friendship || open_borders || alliance.is_some()) && self.is_at_war(pid, other))
+            || ((friendship || open_borders || alliance.is_some() || (give_gpt > 0.0 && !peace))
+                && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
             || (friendship
                 && (self.players[pid]
@@ -706,7 +747,7 @@ impl Game {
         // nothing here — see `validate_trade`); one that only asks is a demand
         // and goes through `Action::DemandGold`; an exchange goes through the trade
         // lane, where both sides must gain.
-        let gift = give_gold > 0.0 && request_gold <= 0.0;
+        let gift = (give_gold > 0.0 || give_gpt > 0.0) && request_gold <= 0.0;
         if !open_borders && !friendship && !peace && alliance.is_none() && !gift {
             return Err("economic exchanges must use mutually favorable trade terms".into());
         }
@@ -717,6 +758,7 @@ impl Game {
             from: pid,
             to: other,
             give_gold,
+            give_gpt,
             request_gold,
             open_borders,
             friendship,
@@ -746,7 +788,14 @@ impl Game {
         // not make it vanish simply because a precondition changed.
         let deal = self.pending_deals[index].clone();
         if deal.expires < self.turn
-            || self.players[deal.from].gold < deal.give_gold
+            || !deal.give_gold.is_finite()
+            || !deal.give_gpt.is_finite()
+            || !deal.request_gold.is_finite()
+            || deal.give_gold < 0.0
+            || deal.give_gpt < 0.0
+            || deal.request_gold < 0.0
+            || self.players[deal.from].gold < deal.give_gold + deal.give_gpt
+            || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
             || self.players[deal.to].gold < deal.request_gold
         {
             return Err("deal can no longer be fulfilled".into());
@@ -805,6 +854,15 @@ impl Game {
                 self.civ_name(deal.to)
             ));
         }
+        if deal.give_gpt > 0.0 {
+            peace_terms.push(format!(
+                "{} paid {} Gold/turn for {} turns to {}",
+                self.civ_name(deal.from),
+                deal.give_gpt.round() as i64,
+                self.diplomatic_deal_turns(),
+                self.civ_name(deal.to)
+            ));
+        }
         if deal.request_gold > 0.0 {
             peace_terms.push(format!(
                 "{} paid {} Gold to {}",
@@ -828,6 +886,28 @@ impl Game {
         }
         self.players[deal.from].gold += deal.request_gold - deal.give_gold;
         self.players[deal.to].gold += deal.give_gold - deal.request_gold;
+        if deal.give_gpt > 0.0 {
+            // Mirror `do_trade`: settle the first installment immediately on
+            // signing and track the remaining installments through
+            // `active_trade_deals` for `diplomatic_deal_turns()` total turns,
+            // so war declaration (`cancel_trade_deals_with`) and elimination
+            // cancel the recurring stream automatically.
+            self.transfer_gold(deal.from, deal.to, deal.give_gpt);
+            let id = self.next_deal_id;
+            self.next_deal_id = self.next_deal_id.saturating_add(1);
+            self.active_trade_deals.push(ActiveTradeDeal {
+                id,
+                from: deal.from,
+                to: deal.to,
+                offer: DealItems {
+                    gold_per_turn: deal.give_gpt,
+                    ..DealItems::default()
+                },
+                request: DealItems::default(),
+                started: self.turn,
+                ends: self.turn + self.diplomatic_deal_turns(),
+            });
+        }
         if Self::diplomatic_deal_is_gift(&deal) {
             self.record_gift(deal.from, deal.to);
             self.score_aid_gold_gift(deal.from, deal.to, deal.give_gold);
@@ -979,7 +1059,7 @@ impl Game {
         if !self
             .players
             .get(city_state)
-            .is_some_and(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+            .is_some_and(|player| player.is_city_state())
         {
             return;
         }
@@ -995,7 +1075,7 @@ impl Game {
     /// A diplomatic deal that only hands over Gold: legal as a gift, worth
     /// nothing to the relationship, counted on the ledger.
     pub(in crate::game) fn diplomatic_deal_is_gift(deal: &DiplomaticDeal) -> bool {
-        deal.give_gold > 0.0
+        (deal.give_gold > 0.0 || deal.give_gpt > 0.0)
             && deal.request_gold <= 0.0
             && !deal.open_borders
             && !deal.friendship
@@ -1018,10 +1098,7 @@ impl Game {
     /// A mirrored rival burns nothing on our board, so there the rivals' share
     /// is what the host's world total grew by without us.
     pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let majors = self
-            .players
-            .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian && !player.is_free_city);
+        let majors = self.players.iter().filter(|player| player.is_major());
         let (mut civilizations, mut emitted) = (0, 0.0);
         for player in majors {
             civilizations += 1;
@@ -1225,8 +1302,7 @@ impl Game {
                 && self.players[pid].secret_society == self.players[partner].secret_society;
             let common_enemy = self.players.iter().any(|other| {
                 other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
+                    && other.is_major()
                     && self.is_at_war(pid, other.id)
                     && self.is_at_war(partner, other.id)
             });
@@ -1271,7 +1347,7 @@ impl Game {
             }
         }
 
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let government_favor = self.players[pid]
@@ -1291,7 +1367,7 @@ impl Game {
         let suzerains = self
             .players
             .iter()
-            .filter(|minor| minor.is_minor && !minor.is_barbarian && minor.alive)
+            .filter(|minor| minor.is_city_state() && minor.alive)
             .filter(|minor| self.suzerain_of(minor.id) == Some(pid))
             .count() as f64;
         let alliance_favor = self.players[pid]
@@ -1490,9 +1566,11 @@ impl Game {
             })
             .collect();
         for (former, holder, grievance) in cessions {
-            if self.players.get(former).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            }) {
+            if self
+                .players
+                .get(former)
+                .is_some_and(|player| player.alive && player.is_major())
+            {
                 self.add_grievances(former, holder, grievance);
             }
         }

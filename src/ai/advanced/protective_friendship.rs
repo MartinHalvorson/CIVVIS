@@ -121,11 +121,7 @@ impl AdvancedAi {
             && g.players
                 .iter()
                 .filter(|other| {
-                    other.id != rival
-                        && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
-                        && other.religion.is_some()
+                    other.id != rival && other.alive && other.is_major() && other.religion.is_some()
                 })
                 .all(|other| g.cities_following_religion(other.id) <= following)
     }
@@ -195,8 +191,7 @@ impl AdvancedAi {
         let rival = &g.players[other];
         if other == pid
             || !rival.alive
-            || rival.is_minor
-            || rival.is_barbarian
+            || !rival.is_major()
             || !g.has_met(pid, other)
             || g.same_team(pid, other)
         {
@@ -407,8 +402,7 @@ impl AdvancedAi {
                     .filter(|other| {
                         other.id != pid
                             && other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
+                            && other.is_major()
                             && g.has_met(pid, other.id)
                     })
                     .filter_map(|other| {
@@ -432,6 +426,7 @@ impl AdvancedAi {
                 &Action::ProposeDeal {
                     player: partner,
                     give_gold: 0.0,
+                    give_gpt: 0.0,
                     request_gold: 0.0,
                     open_borders: false,
                     friendship: true,

@@ -493,11 +493,7 @@ impl AdvancedAi {
             .values()
             .filter(|unit| {
                 g.players.get(unit.owner).is_some_and(|owner| {
-                    owner.id != pid
-                        && owner.alive
-                        && !owner.is_minor
-                        && !owner.is_barbarian
-                        && g.is_at_war(pid, owner.id)
+                    owner.id != pid && owner.alive && owner.is_major() && g.is_at_war(pid, owner.id)
                 }) && g.rules.units[unit.kind].is_land_soldier()
                     && g.sees(&visible, unit.pos)
                     && g.unit_visible_to(unit.id, pid)

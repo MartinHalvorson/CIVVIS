@@ -1215,16 +1215,30 @@ def policy_tech_snapshot(found: dict[str, dict], snapshot: dict | None = None) -
     }
 
 
+def against(source: pathlib.Path, rows: list[dict]) -> tuple[list[tuple], dict[str, set]]:
+    """`finished_games` with those against one AI mod that `elo_page.MODS`
+    rates, and the mods each game faced: none against Civilization VI's own
+    AI. A game against several, or against one not rated, is not in it."""
+    # `finished_games` leaves out a game whose ledger row names a mod.
+    games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
+    tagged = {ranks.game_key(row): row["rival_mods"] for row in rows if row.get("rival_mods")}
+    told = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: tuple(summary.get("rival_mods") or ()))
+    faced = {key: {*tagged.get(key, ()), *(mod for tag in tags for mod in told.get(tag) or ())} for key, tags, *_ in games}
+    return [game for game in games if not faced[game[0]] or (len(faced[game[0]]) == 1 and faced[game[0]] <= {*elo_page.MODS})], faced
+
+
 def policy_tech_refresh(source: pathlib.Path, snapshot: dict | None = None) -> dict:
     """The snapshot brought up to the ledger: every finished game at Lv 4 to
     Lv 8 it does not hold, or holds without the cards on offer, read off its
     event logs, unless its runs' summaries carry their reading. A game
-    against AI mods is on no table, and its log is not read."""
+    against AI mods the ELO Rankings do not rate is on no table, and its log
+    is not read."""
     held = {str(game[0]) for game in (snapshot or {}).get("games") or [] if game[4] is None or len(game) > 5}
-    games = [game[:4] for game in finished_games(ranks.results(source) or []) if game[0] not in held]
+    rows = ranks.results(source) or []
+    games, faced = against(source, rows)
+    games = [game[:4] for game in games if game[0] not in held]
     carried = {key for key, game in summary_policy_tech(source, games).items() if not unoffered(game)}
-    modded = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: bool(summary.get("rival_mods")))
-    games = [game for game in games if game[0] not in carried and not any(modded.get(tag) for tag in game[1])]
+    games = [game for game in games if game[0] not in carried]
     return policy_tech_snapshot(read_policy_techs(source, games), snapshot)
 
 
@@ -1448,8 +1462,10 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict], i
     `<level>/<switch>/<days>`; a key whose games are a key's before it reads
     that key (`"same": key`). `None` when no game has a reading.
     `held` and `invaded` (`held_invasions`) are the snapshots, the summaries
-    answering for the games they do not hold."""
-    games = finished_games(rows)
+    answering for the games they do not hold. The games against one mod that
+    `elo_page.MODS` rates have tables of their own, `mods/<level>/...`; one
+    against any other is on no table."""
+    games, faced = against(source, rows)
     if not games:
         return None
     invaded = invaded or {}
@@ -1458,14 +1474,12 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict], i
     meta = research_page.summaries(
         source,
         tags_needed,
-        lambda summary: (research_page.diplomatic(summary), bool(summary.get("rival_mods")), research_page.rate_table(summary), research_page.aimed(summary)),
+        lambda summary: (research_page.diplomatic(summary), research_page.rate_table(summary), research_page.aimed(summary)),
     )
     switched = {tag: on for tag, (on, *_) in meta.items() if on is not None}
-    modded_tags = {tag for tag, (_, modded, *_) in meta.items() if modded}
-    # A game against AI mods is on no table: its log is not read for one.
-    games = [game for game in games if not any(tag in modded_tags for tag in game[1])]
     known = {**summary_policy_tech(source, [game for game in games if game[0] not in held]), **held}
-    unread = sorted((game for game in games if game[3] and (game[0] not in known or unoffered(known[game[0]]))),
+    # Their summaries and the snapshot say it for the games against AI mods.
+    unread = sorted((game for game in games if not faced[game[0]] and game[3] and (game[0] not in known or unoffered(known[game[0]]))),
                     key=lambda game: game[3], reverse=True)
     if unread:
         if len(unread) > POLICY_TECH_READ_AT_PUBLISH:
@@ -1476,16 +1490,17 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict], i
             )
         known.update(read_policy_techs(source, unread[:POLICY_TECH_READ_AT_PUBLISH]))
     tree = tree_places(source)
-    by_level: dict[int, list[dict]] = {}
+    by_level: dict[str, list[dict]] = {}
     finished: dict[str, int] = {}
     for key, tags, won, day, level in games:
-        finished[str(level)] = finished.get(str(level), 0) + 1
+        if not faced[key]:
+            finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
         if not found or not day:
             continue
         on = next((switched[tag] for tag in tags if tag in switched), None)
-        table, aim = (next((meta[tag][at] for tag in tags if tag in meta and meta[tag][at]), None) for at in (2, 3))
-        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day, aim), "invaded": invaded.get(key), **found})
+        table, aim = (next((meta[tag][at] for tag in tags if tag in meta and meta[tag][at]), None) for at in (1, 2))
+        by_level.setdefault(f"mods/{level}" if faced[key] else str(level), []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day, aim), "invaded": invaded.get(key), **found})
     if not by_level:
         return None
     techs = sorted({tech for level in by_level.values() for game in level for tech in game["techs"]}, key=lambda t: (tree.get(t, 999), t))
@@ -2598,9 +2613,11 @@ def split(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
 
 
 #: The file beside the page that holds the games against AI mods, and what in
-#: a page's source says that it asks for them.
+#: a page's source says that it reads them, and that it asks for the file. A
+#: page that reads them and asks for no file has them in its slot.
 MODS_FILE = "mods.json"
 ASKS_FOR_THE_MODS = "GAMES.modded"
+ASKS_FOR_THE_MODS_FILE = "MOD_FILE.rest"
 
 
 def set_apart(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
@@ -2610,11 +2627,17 @@ def set_apart(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
     ⭐ WHY (2026-12-24). They are read by a visitor who picks them, and would
     have been 25 KB of the 258 every visitor of Unreviewed is sent, more each
     day. The slot keeps the file's name (`rest`) and each level's `newest`
-    day, which says that newer games than those shown were played."""
+    day, which says that newer games than those shown were played.
+
+    Civ Analytics reads 20 of their 69 fields, 6 KB, and counts them in the
+    summary it opens on: they stay in its slot, without what they share."""
     games = (data or {}).get("games")
     modded = games.get("modded") if isinstance(games, dict) else None
     if not modded:
         return data, None
+    if ASKS_FOR_THE_MODS_FILE not in page:
+        own = {key: value for key, value in modded.items() if key not in ("names", "screens", "blocks")}
+        return {**data, "games": {**games, "modded": packed({"games": own}, page)["games"]}}, None
     return {**data, "games": {**games, "modded": {"rest": MODS_FILE, "newest": modded["newest"]}}}, packed({"games": modded}, page)["games"]
 
 

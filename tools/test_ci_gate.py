@@ -1248,13 +1248,27 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         # The ownership block is the whole point of a claim, so that is read.
         policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
         self.assertNotRegex(policy, r"(?m)^    if:")
-        self.assertIn("      CLAIM_ONLY: ${{ github.event.action == 'opened' && "
-                      "github.event.pull_request.changed_files == 0 }}\n", policy)
-        steps = policy.split("      - ")[2:]
-        self.assertEqual(len(steps), 6)
-        for step in steps:
-            with self.subTest(step=step.splitlines()[0]):
-                self.assertEqual("env.CLAIM_ONLY != 'true'" in step, "check-pr" not in step)
+
+    def test_an_edited_description_starts_only_what_reads_it(self):
+        """`collaboration-policy` starts again at every edit of a description
+        and when a draft is marked ready, and `ship` does both. While the
+        tooling suite was a step of it, a commit whose suite had passed had it
+        run again: 206 of the 502 runs of the four hours to
+        2026-12-24T17:26Z were of a commit that already had one, and those
+        that reached the suite took 116 s each."""
+        workflows = WORKFLOW.parent
+        policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
+        brings, checks_out, reads = re.sub(r"(?m)^ *#.*\n", "", policy).split("      - ")[1:]
+        self.assertTrue(brings.startswith("id: objects\n"))
+        self.assertTrue(checks_out.startswith("uses: actions/checkout@v4\n"))
+        self.assertTrue(reads.rstrip().endswith("run: python3 tools/civvis_collab.py check-pr"), reads)
+        # The suite is where a commit has it once, and `cargo-test` reads it.
+        ratchets = workflow_jobs()["repository-ratchets"]
+        self.assertIn("        if: success() || failure()\n        run: python3 tools/run_tool_tests.py\n", ratchets)
+        self.assertNotIn("edited", WORKFLOW.read_text(encoding="utf-8").split("\njobs:\n", 1)[0].split("\non:\n", 1)[1])
+        starts_again = sorted(path.name for path in workflows.glob("*.yml")
+                              if re.search(r"(?m)^    types: .*\bedited\b", path.read_text(encoding="utf-8")))
+        self.assertEqual(starts_again, ["collaboration-policy.yml", "overwrite-guard.yml"])
 
     def test_no_job_waits_for_another_to_join_the_queue(self):
         """★ The three Rust jobs had `needs: scope`, so with runners short
@@ -1271,25 +1285,30 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
     # on a push alike.
     NEEDS_RUST = "steps.scope.outputs.rust_gate == 'true'"
 
+    PULL_REQUEST_ONLY = "github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0"
+
     def test_each_rust_job_asks_for_itself_and_every_later_step_heeds_it(self):
         jobs = workflow_jobs()
         gate = re.search(r"(?m)^    if: (.*)$", jobs["cargo-test"]).group(1)
         asked = re.search(r"      - name: Decide whether .*?(?=^      (?:- |#))",
                           jobs["cargo-test"], re.M | re.S).group(0)
-        checkout = re.search(r"      - uses: actions/checkout@v4\n(?:        .*\n)*",
+        checkout = re.search(r"      - id: objects\n(?:        .*\n)*      - uses: actions/checkout@v4\n(?:        .*\n)*",
                              re.sub(r"(?m)^\s*#.*\n", "", jobs["cargo-test"])).group(0)
         for name in gate_arguments("--rust-lane"):
             body = re.sub(r"(?m)^\s*#.*\n", "", jobs[name].rstrip() + "\n")
             with self.subTest(job=name):
-                self.assertEqual(re.findall(r"(?m)^    if: (.*)$", body), [gate])
+                # A share of the tests is a pull request's (`main` has them all
+                # in `cargo-test`); the others run whenever that job does.
+                self.assertEqual(re.findall(r"(?m)^    if: (.*)$", body), [
+                    self.PULL_REQUEST_ONLY if self.builds_a_share(body) else gate])
                 steps = re.split(r"(?m)^(?=      - )", body.split("    steps:\n", 1)[1])[1:]
-                # The same tree `cargo-test` checks out, archives left behind
-                # (`tools/test_ci_checkouts.py`).
-                self.assertEqual(steps[0], checkout)
+                # The same tree `cargo-test` checks out, in the same two
+                # steps, archives left behind (`tools/test_ci_checkouts.py`).
+                self.assertEqual(steps[0] + steps[1], checkout)
                 # The question is put exactly as `cargo-test` puts it, and
                 # its failing is the job's.
-                self.assertEqual(steps[1], asked)
-                for step in steps[2:]:
+                self.assertEqual(steps[2], asked)
+                for step in steps[3:]:
                     with self.subTest(step=step.splitlines()[0]):
                         (condition,) = re.findall(r"(?m)^        if: (.*)$", step)
                         self.assertIn(self.NEEDS_RUST, condition)
@@ -1307,15 +1326,22 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         # The verdict is told what the jobs were told. They are listed on a
         # push whatever the answer, and a job that is skipped there fails it.
         self.assertIn("--rust-gate \"${{ steps.scope.outputs.rust_gate == 'true' }}\"", jobs["cargo-test"])
-        # Every other job is one a push starts, so `scope` is the only job
-        # whose being skipped there the verdict has to be told about.
+        # Every other job is one a push starts, but for the second share of
+        # the unit tests, all of which a push has in `cargo-test`. The verdict
+        # need not be told of that one: it is not asked for on a push.
+        shares = [name for name, body in jobs.items() if name != "cargo-test" and self.builds_a_share(body)]
+        self.assertEqual(shares, ["rust-unit-tests-second"])
+        (asked,) = [step for step in jobs["cargo-test"].split("\n      - ") if "python3 tools/ci_gate.py" in step]
+        self.assertIn("\n        if: github.event_name == 'pull_request'\n", asked)
         for name, body in jobs.items():
             if name == "scope":
                 continue
             with self.subTest(job=name):
-                conditions = re.findall(r"(?m)^    if: (.*)$", body)
-                self.assertEqual(len(conditions), 1)
-                self.assertIn("github.event_name != 'pull_request' || ", conditions[0])
+                (condition,) = re.findall(r"(?m)^    if: (.*)$", body)
+                if name in shares:
+                    self.assertEqual(condition, self.PULL_REQUEST_ONLY)
+                else:
+                    self.assertIn("github.event_name != 'pull_request' || ", condition)
 
     RATCHETS = (
         "python3 tools/civvis_worktree_audit.py --selftest",
@@ -1325,11 +1351,13 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         "python3 tools/civ6_fidelity.py --check --max 0",
         "python3 tools/civ6_trajectory_fidelity.py --check --max 0",
         "python3 tools/genes.py check",
+        "python3 tools/run_tool_tests.py",
+        "python3 tools/eval_manifest.py --check",
     )
 
     def test_the_ratchets_run_beside_the_unit_tests_and_still_bind(self):
         """They were the last steps of `cargo-test`. In a job of their own
-        they answer in a minute and add nothing to the longest job, and they
+        they answer in two minutes and add nothing to the longest job, and they
         still gate a merge only while `cargo-test` waits for that job by name."""
         jobs = workflow_jobs()
         ratchets, gate = jobs["repository-ratchets"], jobs["cargo-test"]
@@ -1346,9 +1374,15 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             with self.subTest(ratchet=command):
                 self.assertEqual((ratchets + "\n").count(f"run: {command}\n"), 1)
                 self.assertNotIn(command, gate, "it would run twice")
-        # No ratchet is conditional or tolerated.
-        steps = ratchets[ratchets.index("    steps:"):]
-        self.assertNotIn("if:", steps)
+        # No ratchet is conditional or tolerated. Of the two conditions here,
+        # one is on a step that checks nothing (it lists a pull request's
+        # files), and the other has the tooling's tests run after a check
+        # above them failed too.
+        steps = re.sub(r"(?m)^ *#.*\n", "", ratchets[ratchets.index("    steps:"):])
+        self.assertEqual(re.findall(r"- name: (.*)\n        if: (.*)\n", steps), [
+            ("List what this pull request changes", "github.event_name == 'pull_request'"),
+            ("Test the repository tooling", "success() || failure()")])
+        self.assertEqual(steps.count("if:"), 2)
         self.assertNotIn("continue-on-error", steps)
         self.assertNotIn("|| true", steps)
         # `genes.py check` reads the commits the ledger names; they are
@@ -1468,9 +1502,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         commands = re.findall(
             r"(?m)^\s+run: (?:python3 tools/harness_share\.py \d+/\d+ -- )?(cargo (?:nextest run|test)\b.*)$",
             workflow)
-        # The unit tests in their two shares, each share again a process to
-        # a test on `main`, the other targets, workspace member crates, the
-        # doc-tests and the tools.
+        # The unit tests in their two shares, all of them in one build and
+        # again a process to a test on `main`, the other targets, workspace
+        # member crates, the doc-tests and the tools.
         self.assertEqual(len(commands), 8, commands)
         for command in commands:
             with self.subTest(command=command):
@@ -1502,7 +1536,12 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertRegex(command, r"\Apython3 tools/harness_share\.py 1/[2-9] -- cargo test ")
         self.assertEqual(self.the_command_a_share_runs(command),
                          "cargo test --profile ci --locked --lib --no-fail-fast")
-        self.assertEqual(condition, "steps.scope.outputs.rust_gate == 'true'")
+        self.assertEqual(condition, "github.event_name == 'pull_request' && steps.scope.outputs.rust_gate == 'true'")
+        # And `main` has all of them by the same command, in one build. The
+        # two conditions between them are "the change needs Rust".
+        self.assertEqual(steps["Run all of the library's unit tests"], (
+            "github.event_name != 'pull_request' && steps.scope.outputs.rust_gate == 'true'",
+            self.the_command_a_share_runs(command)))
 
     @staticmethod
     def the_command_a_share_runs(step: str) -> str:
@@ -1526,10 +1565,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(steps["taiki-e/install-action@nextest"][0], self.SAMPLED)
         order = list(steps)
         self.assertLess(order.index("taiki-e/install-action@nextest"), order.index(again))
-        self.assertLess(order.index("Run the library's unit tests"), order.index(again))
+        self.assertLess(order.index("Run all of the library's unit tests"), order.index(again))
         # Whatever it selects, the verdict's command selects: same profile,
         # same target, the two spellings of one build.
-        verdict = self.the_command_a_share_runs(steps["Run the library's unit tests"][1])
+        verdict = steps["Run all of the library's unit tests"][1]
         self.assertEqual(steps[again][1].replace("nextest run --cargo-profile", "test --profile"), verdict)
         # And nothing else in the job needs nextest, so nothing can run
         # where it was not installed.
@@ -1552,22 +1591,17 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         ending = re.fullmatch(r"endsWith\(github\.sha, '([0-9a-f])'\)", sampled)
         self.assertIsNotNone(ending, sampled)
         # The verdict is never sampled: every commit's tests run once.
-        self.assertNotIn("endsWith", steps["Run the library's unit tests"][0])
-        # The install and the run, in each job that builds a share of the
-        # unit tests: the same sample in all of them, so that a sampled
-        # commit has every test's time and not one share's.
+        self.assertNotIn("endsWith", steps["Run all of the library's unit tests"][0])
+        # The install and the run, in the one job that has `main`'s unit
+        # tests, all of them, so that a sampled commit has every test's time.
         jobs = workflow_jobs()
-        sharing = [name for name, body in jobs.items() if self.builds_a_share(body)]
-        self.assertIn("cargo-test", sharing)
         checks = (ROOT / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
         uncommented = "\n".join([*jobs.values(), checks])
         # The one other sample of the workflow is the site's: the push that
         # plays every page (`beta/changed_paths_test.py`), the same one.
-        self.assertEqual(uncommented.count("endsWith(github.sha"), 2 * len(sharing) + 1)
+        self.assertEqual(uncommented.count("endsWith(github.sha"), 2 + 1)
         self.assertIn(f"!{sampled}", checks)
-        for name in sharing:
-            with self.subTest(job=name):
-                self.assertEqual(jobs[name].count(steps[again][0]), 2)
+        self.assertEqual(jobs["cargo-test"].count(steps[again][0]), 2)
 
     def test_the_two_test_jobs_take_every_test_target(self):
         """`--lib`, every shipping binary and `--test '*'` are everything

@@ -142,6 +142,7 @@ fn an_arena_refuses_the_empire_game_from_every_seat() {
         Action::ProposeDeal {
             player: 1,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: 0.0,
             open_borders: false,
             friendship: false,

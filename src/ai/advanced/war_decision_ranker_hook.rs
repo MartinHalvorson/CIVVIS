@@ -40,8 +40,7 @@ pub(crate) fn legal_major_war_targets(g: &Game, pid: usize) -> Vec<(usize, bool)
                 if let Some(other) = g.players.get(*player) {
                     if other.id != pid
                         && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
+                        && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
                     {
@@ -53,8 +52,7 @@ pub(crate) fn legal_major_war_targets(g: &Game, pid: usize) -> Vec<(usize, bool)
                 if let Some(other) = g.players.get(*player) {
                     if other.id != pid
                         && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
+                        && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
                     {
@@ -100,9 +98,7 @@ fn best_legal_war_action(g: &Game, pid: usize, target: usize) -> Option<Action> 
 fn active_major_wars(g: &Game, pid: usize) -> BTreeSet<usize> {
     g.players
         .iter()
-        .filter(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-        })
+        .filter(|p| p.id != pid && p.alive && p.is_major() && g.is_at_war(pid, p.id))
         .map(|p| p.id)
         .collect()
 }

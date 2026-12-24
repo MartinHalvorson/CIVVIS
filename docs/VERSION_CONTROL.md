@@ -368,7 +368,7 @@ hold:
 
 `ship` then marks the pull request ready as it stands, and waits for the two
 checks that the transition starts again (`collaboration-policy` and
-`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+`overwrite-guard`, each well under a minute) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
 `ship --merge-main` takes the old path regardless. A pull request already
 marked ready is resumed on the head it has, unless a required check failed on
@@ -694,7 +694,8 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-and `rust-unit-tests-second` run the library's unit tests, half each (below);
+and `rust-unit-tests-second` run the library's unit tests, half each (below;
+on `main`, `cargo-test` runs them all);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
@@ -712,7 +713,8 @@ locally, in one process (a process to each took half as long
 again); one `main` commit in sixteen also runs them a process each, which is
 where each test's time is printed.
 
-The gate builds the unit tests in two shares, and only the gate does. One
+The gate builds a pull request's unit tests in two shares, and nothing else
+does. One
 harness with every test in it was the gate's longest build and its largest
 (442 s and 10.6 GB of a runner's 15.6 GB on 2026-12-15, the memory growing
 about 0.2 GB a day), and what a harness's tests do not reach is not
@@ -721,7 +723,10 @@ and 8.3 GB. So `cargo-test` builds the odd tests and `rust-unit-tests-second`
 the even ones, counted in the order of their files and lines:
 `tools/harness_share.py` switches the other share's tests off for the length
 of the build (`#[test]` becomes `#[cfg(any())]` on the same line), puts the
-sources back, and runs what it built. Every test is in exactly one share;
+sources back, and runs what it built. `main` builds them all in one job:
+nobody waits for that run and its jobs do wait for runners, and one build
+costs a third less runner time than two (717 s against 1,034, #9388; 10.2 GB
+on 2026-12-24). Every test is in exactly one share;
 `tools/test_harness_share.py` checks that on the tree, and fails on a
 `#[cfg(any())]` line anywhere in `src`, so a share cannot be committed. What
 this asks of a change:
@@ -758,7 +763,8 @@ checks failed". `why --pr N` answers for another pull request and
 The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
-on every change and answers in about a minute. A new job added to `tests.yml`
+on every change, runs the tooling's own tests last, and answers in about two
+minutes. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
@@ -834,7 +840,7 @@ test and that test is the authority, but it was also the test the gate failed
 on most, 11 branches in ten days, each learning of it at the end of the
 build. `python3 tools/shared_sort_lint.py` reads the same source by the same
 steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
-so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
 baseline while `paired-cost` compiles the candidate (each as one crate with
@@ -903,8 +909,8 @@ merged:
   `Experiment (not for merge): <the question>` and leave it a draft.
 - A pull request that changes nothing else does not start the Rust suite
   (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
-  a tree that holds such a file, so its `collaboration-policy` is red. That is
-  expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  a tree that holds such a file, so its `repository-ratchets` is red, and
+  `cargo-test` with it. That is expected. If the experiment also needs a change outside `docs/` and `tools/`,
   the Rust suite starts as for any pull request; cancel that run by hand when
   it tells you nothing.
 - Use **one runner**, with the arms one after the other on it. Runners differ
@@ -966,8 +972,10 @@ locally at any time:
 python3 tools/civvis_collab.py audit
 ```
 
-`collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it runs six files at a time
+It reads the description, so it starts again at every edit of one, and it does
+nothing else. Every test file under `tools/` runs in `repository-ratchets`, once
+for each commit (until 2026-12-24 at every edit too). Run the same suite
+locally before you push a tooling change; it runs six files at a time
 (every core on a hosted runner), and takes file names or globs when you want
 only part of it:
 

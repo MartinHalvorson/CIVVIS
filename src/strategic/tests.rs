@@ -219,7 +219,7 @@ fn learned_values_are_regularized_toward_score_share() {
     let total: i64 = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| game.score(player.id).max(0))
         .sum();
     let score_share = if total > 0 {

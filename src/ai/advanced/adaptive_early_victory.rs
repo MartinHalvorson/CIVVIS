@@ -72,7 +72,9 @@ impl AdvancedAi {
             }
             return;
         }
-        if g.is_arena() {
+        // ProdMaxxer opens on no race and names its victory later
+        // (`production_first`).
+        if self.plays_industry_first || g.is_arena() {
             return;
         }
         // Use the game's clock. Durations such as a trade agreement scale
@@ -118,9 +120,9 @@ impl AdvancedAi {
     /// The other majors, or `None` in a game this seat has a team in. Only the
     /// public lobby size matters here, never the strength, identity or
     /// location of a civilization we have yet to meet.
-    fn rivals_without_teams(g: &Game, pid: usize) -> Option<usize> {
+    pub(super) fn rivals_without_teams(g: &Game, pid: usize) -> Option<usize> {
         let mut rivals = 0;
-        for player in g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian) {
+        for player in g.players.iter().filter(|p| p.is_major()) {
             if g.same_team(pid, player.id) {
                 return None;
             }
@@ -189,7 +191,7 @@ impl AdvancedAi {
             .players
             .iter()
             .skip(pid + 1)
-            .filter(|p| !p.is_minor && !p.is_barbarian && !g.is_human_seat(p.id))
+            .filter(|p| p.is_major() && !g.is_human_seat(p.id))
             .count();
         // Last seat first. A game that starts with its World Congress open is
         // decided there, so a third seat keeps an opponent from having the
@@ -262,7 +264,7 @@ impl AdvancedAi {
     }
 
     /// No major plays with a difficulty bonus.
-    fn on_level_terms(g: &Game) -> bool {
+    pub(super) fn on_level_terms(g: &Game) -> bool {
         g.difficulty_spec().order <= LEVEL_TERMS_ORDER
     }
 
@@ -396,7 +398,7 @@ impl AdvancedAi {
         for rival in g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
         {
             if follows(rival.id, ours) {
                 return false;

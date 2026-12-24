@@ -1875,7 +1875,7 @@ pub fn minor_actor_assignments<'a>(
     let mut city_state_seats = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id);
     let free_city_seat = game
         .players
@@ -1928,7 +1928,7 @@ fn retire_gone_city_state_seats(
     let open: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .filter(|seat| !assigned.contains(seat))
         .collect();
@@ -8295,16 +8295,11 @@ pub fn rebuild_from_state(
     if let Some(civ6) = &state.government {
         match civvis_node_name(&game.rules.governments, civ6, "GOVERNMENT_") {
             Some(name) => {
-                // ⚠⚠ AND DROP CARDS THE NEW CONSTITUTION CANNOT HOLD. A
-                // government defines the slot SHAPE, and `policies_fit` is
-                // enforced only when a card is SLOTTED — so a deck legal under
-                // the old government survived the change and CIVVIS re-sent it
-                // every turn. See `prune_policies_to_government`.
-                let changed = game.players[0].government.as_ref() != Some(&name);
+                // The cards are the host's own deck, so they fit. Pruning
+                // them here, before any city stands, counted no slot of the
+                // Potala Palace or its like: civvis-20261223T054123Z lost
+                // Scripture, Wars of Religion and Raj from turn 138 on.
                 game.players[0].government = Some(name);
-                if changed {
-                    game.prune_policies_to_government(0);
-                }
             }
             None => {
                 if !unmapped.contains(civ6) {
@@ -9165,15 +9160,38 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .filter(|unit| unit.owner != crate::game::MIRRORED_SEAT)
         .map(|unit| unit.pos)
         .collect();
+    let mut sight_exported = false;
     for (x, y) in snapshot.revealed_positions() {
         if !snapshot.plot((x, y)).is_some_and(|plot| plot.vis) {
             continue;
         }
+        sight_exported = true;
         let pos = crate::hex::offset_to_axial(x, y);
         if game.map.get(pos).is_some() {
             observed.insert(pos);
         }
     }
+    // A city-state met during a war never shows its Suzerain what it sees
+    // (`Player::met_at_war`). The export does not date the meeting, and does
+    // not have to: the centre of a sharing one is always in sight. An export
+    // that marks no plot as in sight says nothing either way.
+    let withheld = game
+        .players
+        .iter()
+        .filter(|seat| seat.is_city_state())
+        .map(|seat| seat.id)
+        .filter(|&seat| {
+            let mut centres = game
+                .cities
+                .values()
+                .filter(|city| city.owner == seat)
+                .peekable();
+            sight_exported
+                && centres.peek().is_some()
+                && centres.all(|city| !observed.contains(&city.pos))
+        })
+        .collect();
+    game.players[crate::game::MIRRORED_SEAT].met_at_war = withheld;
     game.host_observed = Arc::new(observed);
 }
 
@@ -9806,12 +9824,7 @@ impl LiveMirror {
         if let Some(civ6) = &state.government {
             if let Some(name) = civvis_node_name(&self.game.rules.governments, civ6, "GOVERNMENT_")
             {
-                // Same rule on the sync path: see the rebuild path above.
-                let changed = self.game.players[0].government.as_ref() != Some(&name);
                 self.game.players[0].government = Some(name);
-                if changed {
-                    self.game.prune_policies_to_government(0);
-                }
             } else if !self.unmapped.contains(civ6) {
                 self.unmapped.push(civ6.clone());
             }
