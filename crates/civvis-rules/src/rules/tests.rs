@@ -591,7 +591,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // plunder and a Polder slows whoever enters it.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2515cf1691524f99"
+        "fnv1a64:7927efb9b48adb85"
     );
 }
 
