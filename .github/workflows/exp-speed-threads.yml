@@ -1,0 +1,54 @@
+name: exp-speed-threads
+# An experiment, not for merge. `paired-cost` races two programs, so it matters
+# whether reading the crate on four threads changes the program that comes out,
+# and by how much the build is shorter. One runner, each way twice, in turn.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-speed-threads.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build each arm
+        run: |
+          rustc -V; grep -m1 "model name" /proc/cpuinfo
+          T="$RUNNER_TEMP"; mkdir -p "$T/bin"; cp -r tools "$T/tools"
+          printf '#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features=\n' > "$T/threads"; chmod +x "$T/threads"
+          python3 tools/speed_program.py; cargo fetch --locked
+          arm() {
+            name="$1"; rm -rf target
+            if [ "$2" = 1 ]; then unset RUSTC_WORKSPACE_WRAPPER; else export RUSTC_WORKSPACE_WRAPPER="$T/threads"; fi
+            start=$(date +%s); cargo build --profile ci --bin civvis --locked > "$T/$name.log" 2>&1 || { tail -30 "$T/$name.log"; exit 1; }
+            cp target/ci/civvis "$T/bin/$name"
+            echo "ARM $name: $(( $(date +%s) - start )) s, $(stat -c %s "$T/bin/$name") bytes, sha256 $(sha256sum "$T/bin/$name" | cut -c1-16), text $(objcopy -O binary --only-section=.text "$T/bin/$name" /dev/stdout | sha256sum | cut -c1-16)"
+          }
+          arm one-a 1; arm four-a 4; arm one-b 1; arm four-b 4
+      - name: Race them
+        run: |
+          T="$RUNNER_TEMP"; cd "$T"
+          race() {
+            echo "RACE $1 against $2"
+            python3 "$T/tools/speed_ab.py" --baseline "$T/bin/$1" --candidate "$T/bin/$2" --seeds 900001 --games 5 --interleaves 2 \
+              --players 6 --width 74 --height 46 --city-states 9 --turns 120 --speed online --map continents --shape flat --noise-floor 1.0 2>&1 | grep -E "per completed turn|spread|identical|differ" | sed 's/^/RACE /' | head -6 || true
+          }
+          race one-a one-b
+          race one-a four-a
+          race four-a four-b
+          race one-b four-b
