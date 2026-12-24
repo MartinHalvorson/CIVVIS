@@ -3667,15 +3667,9 @@ impl Game {
                             alliance: None,
                         });
                     }
-                    if p.civics.contains(&crate::name!("civil_service"))
-                        && o.civics.contains(&crate::name!("civil_service"))
-                        && !self.are_allied(pid, o.id)
-                    {
+                    if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research"
-                                && (self.tree_effect(pid, "research_agreements") <= 0.0
-                                    || self.tree_effect(o.id, "research_agreements") <= 0.0)
-                            {
+                            if kind == "research" && !self.can_ally_in_research(pid, o.id) {
                                 continue;
                             }
                             acts.push(Action::ProposeDeal {
@@ -3870,6 +3864,9 @@ impl Game {
     pub fn quick_deals(&self, viewer: usize) -> Vec<QuickDeal> {
         if viewer >= self.players.len() || !self.players[viewer].alive {
             return Vec::new();
+        }
+        if let Some(quotes) = self.standing_deal_quotes(viewer) {
+            return quotes;
         }
         let partners: Vec<usize> = self
             .players

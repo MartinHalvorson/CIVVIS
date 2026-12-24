@@ -1319,6 +1319,8 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        view.deal_quotes = self.quoted_deals(pid);
+        view.treaty_terms = self.shown_treaty_terms(pid);
         view
     }
 
@@ -1364,6 +1366,8 @@ impl Game {
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
             client_luxuries: None,
+            deal_quotes: None,
+            treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -8144,6 +8148,9 @@ fn public_city(c: &RememberedCity) -> City {
 mod city_religion;
 mod client_luxuries;
 mod concert_halls;
+mod deal_quotes;
+mod treaty_terms;
+pub(in crate::game) use treaty_terms::TreatyTerms;
 mod route_quotes;
 
 #[cfg(test)]
