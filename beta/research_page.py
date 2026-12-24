@@ -426,6 +426,9 @@ def run_trees(source: pathlib.Path) -> dict[str, str]:
 #: Kept as an allowlist when building `CIVVIS_FILL_CACHE/summary_extracts`
 #: so 349 MB of ledger summaries (and future large debug keys) stay ~18 MB
 #: and are read from git once per lane instead of 15-20 times.
+#: A key a script asks for and this leaves out reads as missing on the
+#: published pages alone, so `research_page_test` reads the scripts and
+#: holds the two to one another.
 _SUMMARY_KEEP_KEYS = frozenset((
     "speed",
     "max_turns",
@@ -452,7 +455,9 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "boosts",
     "reach_marks",
     "raid_marks",
+    "production_spent",
     "forced",
+    "finished_utc",
 ))
 _SUMMARY_EXTRACTS: dict[tuple[str, str, str], dict[str, dict | None]] = {}
 

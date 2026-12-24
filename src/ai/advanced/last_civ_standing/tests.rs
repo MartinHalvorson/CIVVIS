@@ -407,6 +407,65 @@ fn soldiers_the_war_left_behind_march_and_the_front_is_left_alone() {
     assert_eq!(game.units[&front].pos, front_post);
 }
 
+/// Seat 0 with one tank six or more tiles from the last city it does not own,
+/// which it cannot see, and the tank's id.
+fn a_tank_and_a_city_out_of_sight() -> (Game, u32, u32) {
+    let (mut game, near_city, far_city) = three_civs_on_open_ground();
+    play_to_the_last_civ(&mut game);
+    game.cities.get_mut(&near_city).unwrap().owner = 0;
+    let target = game.cities[&far_city].pos;
+    let mut tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    tiles.sort_unstable();
+    let post = tiles
+        .into_iter()
+        .find(|pos| {
+            (6..=9).contains(&game.wdist(*pos, target))
+                && game.city_at(*pos).is_none()
+                && game.unit_ids_at(*pos).is_empty()
+        })
+        .unwrap();
+    let tank = game.spawn_test_unit("modern_armor", 0, post);
+    game.units.get_mut(&tank).unwrap().moves_left = 4.0;
+    (game, tank, far_city)
+}
+
+#[test]
+fn a_city_remembered_under_a_dead_civ_is_looked_at_while_a_rival_lives() {
+    let (mut game, tank, far_city) = a_tank_and_a_city_out_of_sight();
+    let target = game.cities[&far_city].pos;
+    let gap = game.wdist(game.units[&tank].pos, target);
+    // Its owner died, so somebody else holds it now and nobody has seen who.
+    let owner = game.cities[&far_city].owner;
+    game.players[owner].alive = false;
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let mut over = game.clone();
+    let ordered = ai.final_war_march(&mut game, 0, &BTreeSet::new());
+    assert_eq!(ordered, BTreeSet::from([tank]));
+    assert!(game.wdist(game.units[&tank].pos, target) < gap);
+
+    // With no rival left alive there is nobody to look for.
+    for pid in 1..over.players.len() {
+        over.players[pid].alive = false;
+    }
+    assert!(ai
+        .final_war_march(&mut over, 0, &BTreeSet::new())
+        .is_empty());
+}
+
+#[test]
+fn a_rival_nobody_has_found_is_searched_for() {
+    let (mut game, tank, far_city) = a_tank_and_a_city_out_of_sight();
+    // The view a seat plays on leaves out a city it has never seen.
+    game.cities.remove(&far_city);
+    let post = game.units[&tank].pos;
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let ordered = ai.final_war_march(&mut game, 0, &BTreeSet::new());
+    assert_eq!(ordered, BTreeSet::from([tank]));
+    assert_ne!(game.units[&tank].pos, post);
+}
+
 /// Seat 0's capital able to run every nuclear project.
 fn nuclear_capital() -> (Game, u32, AdvancedAi) {
     let mut game = two_capitals_at_war();

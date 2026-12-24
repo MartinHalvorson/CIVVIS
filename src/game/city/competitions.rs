@@ -122,6 +122,9 @@ impl Game {
     /// it holds for as long as the request runs.
     fn leaves_the_aid_request(&self, pid: usize, running: &Competition) -> bool {
         if !self.sends_no_aid_gift(pid)
+            // A field that contests the leader answers every request once the
+            // leader holds twelve points.
+            || self.contests_the_leader(pid, 12)
             || !matches!(
                 running.kind.as_str(),
                 "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"

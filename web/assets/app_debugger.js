@@ -10123,11 +10123,11 @@ function strangePaneHuds(on) {
 // cities, then its units (the settler and its escort). The viewer's own
 // framing (`watchedEmpireSubjects`) takes in the seat's armies too, and at
 // war only the front, and leaves room for panels a box does not have; on a
-// round world or the Möbius strip a world still frames itself that way
+// round world or the 3D Möbius strip a world still frames itself that way
 // (null here).
 function strangeTerritoryGoal() {
   if (!state || !state.map || !Array.isArray(state.map.tiles) || !(MAPW > 0) || !(MAPH > 0)) return null;
-  if ((typeof planetMap === "function" && planetMap()) || (typeof MOBIUS_H !== "undefined" && MOBIUS_H)) return null;
+  if ((typeof planetMap === "function" && planetMap()) || (typeof mobiusMainIsStrip === "function" && mobiusMainIsStrip())) return null;
   const seat = Number.isInteger(state.view_player) ? state.view_player : 0;
   let ground = state.map.tiles.filter(tile => tile.owner === seat);
   if (!ground.length) ground = (state.cities || []).filter(city => city.owner === seat);
@@ -12412,29 +12412,28 @@ if (FRONTS) {
 //
 // A game of four on the Möbius Strip world, played from the first seat like
 // any game under the debugger (Auto-play plays the seat for whoever would
-// sooner watch). The world is the game: off the east side of the map is its
-// west side, upside down, so there is no far end to be safe behind. The page
-// adds a log of who has been over the edge, read off the frames it is sent:
-// a unit last seen in the columns at one end and now in the columns at the
-// other has crossed. Nothing is asked of the engine, and what the seat cannot see
-// is not in the log.
+// sooner watch). The world is the game: the strip has two sides, each with
+// ground of its own, and once round it is the other side. The page adds a log
+// of who has gone round to it, read off the frames it is sent: a unit last seen
+// on one side and now on the other has crossed. Nothing is asked of the engine,
+// and what the seat cannot see is not in the log.
 const WORLDSEND = (() => {
   try { return DEBUG_PANE === null && window.CIVVIS_PAGE_MODE === "worldsend"; }
   catch (_) { return false; }
 })();
 if (WORLDSEND) document.documentElement.classList.add("worldsend");
-// What the log shows and the most it keeps, and how many columns a unit may
-// be from the edge, before and after together, for a move to be a crossing.
+// What the log shows and the most it keeps, and the most columns a unit may
+// have gone between two frames for its way round to be known.
 const WORLDSEND_LINES = 5, WORLDSEND_KEPT = 200, WORLDSEND_REACH = 12;
 const worldsend = {
   world: null,      // the world (seed) everything below was read from
   turn: null,       // the turn last read
   view: undefined,  // the eyes it was read through
   seen: new Map(),  // unit id -> where it last stood
-  wound: new Map(), // unit id -> times over the east edge, less times over the west
+  wound: new Map(), // unit id -> times round to the other side going east, less times going west
   tally: new Map(), // player id -> crossings seen
   lines: [],
-  round: null,      // the first unit seen home again the right way up
+  round: null,      // the first unit seen home again after both sides
   folded: false,
 };
 let worldsendPanel = null;
@@ -12468,13 +12467,14 @@ const WORLDSEND_STYLE = `
   #worldsend .we-none { color: var(--faint, #82958e); }
 `;
 
-// Which way a move went over the edge: 1 off the east side, -1 off the west,
-// and 0 for a move that stayed on the sheet.
+// Which way a move went round to the strip's other side: 1 going east, -1
+// going west, and 0 for a move that stayed on its side. The sheet is one side
+// and then the other, so a side ends at the sheet's middle and at its ends.
 function worldsendCrossing(from, to, columns) {
-  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2);
-  if (a - b > columns / 2 && (columns - a) + b <= WORLDSEND_REACH) return 1;
-  if (b - a > columns / 2 && a + (columns - b) <= WORLDSEND_REACH) return -1;
-  return 0;
+  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2), side = columns / 2;
+  const step = ((b - a + side) % columns + columns) % columns - side;
+  if (Math.abs(step) > WORLDSEND_REACH) return 0;
+  return Math.sign(Math.floor((a + step) / side) - Math.floor(a / side));
 }
 
 function worldsendRead() {
@@ -12500,11 +12500,10 @@ function worldsendRead() {
     worldsend.wound.set(unit.id, wound);
     const whose = `${civPossessive(civName(unit.owner))} ${titleCase(unit.kind || "unit")}`;
     worldsend.lines.push({turn: state.turn, at: unit.pos.slice(0, 2), owner: unit.owner,
-      text: `${whose} went off the ${way > 0 ? "east" : "west"} side of the map and is in the ${way > 0 ? "west" : "east"}, upside down.`});
-    // Once over the edge is the other side of the world. Twice the same way
-    // is home again, the right way up.
+      text: `${whose} went ${way > 0 ? "east" : "west"} round the strip and is on its other side.`});
+    // Twice the same way is home again.
     if (Math.abs(wound) === 2 && !worldsend.round)
-      worldsend.round = {turn: state.turn, text: `${whose} was the first seen twice over the edge: all the way round, and home the right way up.`};
+      worldsend.round = {turn: state.turn, text: `${whose} was the first seen all the way round: over both sides of the strip, and home.`};
   }
   if (worldsend.lines.length > WORLDSEND_KEPT) worldsend.lines.splice(0, worldsend.lines.length - WORLDSEND_KEPT);
   Object.assign(worldsend, {seen, turn: state.turn, view});
@@ -12553,7 +12552,7 @@ function worldsendDraw() {
   const esc = escapeAttr;
   panel.querySelector(".we-tally").innerHTML = frontsMajors().map(player =>
     `<span class="we-civ" style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" ` +
-    `title="Times ${esc(player.civ)} has been seen going over the edge">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
+    `title="Times ${esc(player.civ)} has been seen going round to the other side">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
   const round = panel.querySelector(".we-round");
   round.hidden = !worldsend.round;
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
@@ -12561,7 +12560,7 @@ function worldsendDraw() {
   panel.querySelector(".we-log").innerHTML = lines.length
     ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
         `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
-    : `<div class="we-none">Nobody has been seen going over the edge yet.</div>`;
+    : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }
 
 function worldsendMount() {
@@ -12578,7 +12577,7 @@ function worldsendMount() {
       <button type="button" class="we-strip"></button>
       <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
     <div class="we-body" id="worldsend-body">
-      <p class="we-how">Off the east side of the map is its west side, upside down. Over the edge, as far as this seat has seen:</p>
+      <p class="we-how">The strip has two sides, each with its own ground: once round is the other side, twice is home. Gone round to the other side, as far as this seat has seen:</p>
       <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>
       <div class="we-round" hidden></div>
       <div class="we-log" aria-live="polite"></div>

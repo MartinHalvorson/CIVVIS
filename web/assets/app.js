@@ -4664,7 +4664,7 @@ function loadCameraTilt() {
   catch (_) { return 0; }
 }
 cam.tilt = loadCameraTilt();
-function key(p) { return MOBIUS_W && mobiusOffSheet(p) ? mobiusKey(p) : p[0] + "," + p[1]; }
+function key(p) { return p[0] + "," + p[1]; }
 let jerseyCacheState = null, jerseyCache = [];
 function playerJerseys() {
   if (jerseyCacheState === state) return jerseyCache;
@@ -4895,7 +4895,6 @@ function worldCanonPos(pos) {
   return canonicalOffsetPos(pos, worldWrapsX(), false);
 }
 function canonPos(p) {
-  if (MOBIUS_H) return mobiusFold(p);
   return canonicalOffsetPos(p, mapWrapsX(), mapWrapsY());
 }
 // The tile over an edge. The flat map asks this some twenty thousand times a
@@ -4918,7 +4917,6 @@ function nbrTile(pos, d) {
   return cells[row * width + col];
 }
 function whexDist(a, b) {
-  if (MOBIUS_H) return mobiusDist(a, b);
   if (!state || (!mapWrapsX() && !mapWrapsY())) return hexDist(a, b);
   const cols = mapWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
   const rows = mapWrapsY() ? [-state.map.height, 0, state.map.height] : [0];
@@ -5167,9 +5165,7 @@ function spinAvailable() {
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
-  // The sheet has no ordinary wrap. Only its 3D projection can turn.
-  if (state?.map?.shape === "mobius") return mobiusMainIsStrip();
-  return !state || mapWrapsX();
+  return !state || mapWrapsX() || mobiusMainIsStrip();
 }
 // On civvis.ai a first visit's world is on screen before the engine that will
 // play it has arrived (beta/shim.js, "baked"), and it turned while it waited:
@@ -5204,9 +5200,6 @@ function updateSpinButton() {
     : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
-    : state?.map?.shape === "mobius"
-    ? !available ? "Swap to the 3D strip to spin the world"
-      : WORLD_SPIN ? "Pause the Möbius strip" : "Spin the Möbius strip · two laps return north to the top"
     : !available
     ? "This world does not come back on itself, so it has nothing to turn about"
     : WORLD_SPIN ? "Stop the world turning" : "Let the world turn";
@@ -5268,7 +5261,7 @@ function restoreWorldSpin() {
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
   if (mobiusMainIsStrip()) {
-    cam.x -= mobiusPeriod() * dt / worldSpinPeriodMs;
+    cam.x -= mobiusLap() * dt / worldSpinPeriodMs;
     mobiusSettleCamera();
     return true;
   }
@@ -6143,7 +6136,6 @@ function pixelToHex(sx, sy) {
   // Off the end of an open chart there is ground in the world but none on the
   // sheet, and the copy the arithmetic below would find was never drawn.
   if (!chartCovers(wx)) return null;
-  if (MOBIUS_H && !mobiusCellIsDrawn(axialRound(wx, wy))) return null;
   const pos = canonPos(axialRound(wx, wy));
   return TMAP.has(key(pos)) ? pos : null;
 }
@@ -25920,8 +25912,8 @@ function drawFlatGround(now0) {
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
   const onscreen = typeof collectFlatOnscreenTiles === "function"
-    ? collectFlatOnscreenTiles(halfW, topY, botY, () => mobiusSheetTiles(state.map.tiles))
-    : mobiusSheetTiles(state.map.tiles).reduce((acc, t) => {
+    ? collectFlatOnscreenTiles(halfW, topY, botY)
+    : state.map.tiles.reduce((acc, t) => {
         const [x, y] = hexXY(t.pos[0], t.pos[1]);
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
@@ -26339,7 +26331,7 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
-  for (const c of [...mobiusWithGhosts(state.cities)].sort((a, b) =>
+  for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
     const [x, yy] = hexXY(c.pos[0], c.pos[1]);
@@ -26478,7 +26470,7 @@ function drawFlatOverGround(ground, now0) {
     cx.restore();
   }
   // --- units
-  const sorted = mobiusWithGhosts(drawnUnits).map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
+  const sorted = drawnUnits.map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
     .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
@@ -26491,14 +26483,12 @@ function drawFlatOverGround(ground, now0) {
     let moving = false;
     let moveSample = null, trailPoints = null;
     const mv = anim.moves.get(u.id);
-    const toView = MOBIUS_H && mv ? mobiusUnitView(u, mv, now) : mapPointToView;
-    if (!toView) continue;
     if (mv) {
       moveSample = sampleUnitMove(mv, now);
       const currentPoint = {x:moveSample.x, y:moveSample.y, lift:moveSample.lift};
-      [x, y] = toView(currentPoint);
+      [x, y] = mapPointToView(currentPoint);
       trailPoints = mv.mapPoints.slice(0, moveSample.leg + 1)
-        .map(toView);
+        .map(mapPointToView);
       trailPoints.push([x, y]);
       y -= moveSample.hop;
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
@@ -26645,7 +26635,6 @@ function draw() {
   if (!state) return;
   const started = performance.now();
   drawScene();
-  mobiusVeilSeams();
   recordPerformanceRender(performance.now() - started);
   paintLiveClockWithFrame();
 }
@@ -27839,7 +27828,7 @@ mini.addEventListener("click", ev => {
   if (mobiusMainIsStrip()) {
     const pos = axialRound(S * (clickX - layout.originX) / layout.size,
                            S * (clickY - layout.originY) / layout.size);
-    if (!mobiusOffSheet(pos) && TMAP.has(key(pos))) centerWorld(pos);
+    if (TMAP.has(key(pos))) centerWorld(pos);
     return;
   }
   let x = wrapX(S * (clickX - layout.originX) / layout.size);
@@ -36528,11 +36517,11 @@ function cameraTargetFor(pos, scale = cam.scale) {
     const target = planetCameraTargetFor(pos);
     return target || [cam.x, cam.y];
   }
+  if (mobiusMainIsStrip()) return [mobiusNearX(S * SQ3 * (pos[0] + pos[1] / 2)), S * 1.5 * pos[1]];
   // The copy the map actually drew, which on an open chart is not the one
   // nearest the camera.
   const x = wrapX(S * SQ3 * (pos[0] + pos[1] / 2));
   const y = wrapY(S * 1.5 * pos[1]);
-  if (mobiusMainIsStrip()) return [x, y];
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
@@ -36547,8 +36536,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
-  if (mobiusMainIsStrip()) stopWorldSpin();
-  mobiusCameraCut(pos);
+  if (mobiusMainIsStrip()) { stopWorldSpin(); mobiusFace(S * SQ3 * (pos[0] + pos[1] / 2)); }
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
   // A tile is on the Earth, so going to one is also coming back from the
@@ -36569,7 +36557,7 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   takeCameraControl();
   if (mobiusMainIsStrip()) {
     stopWorldSpin();
-    cam.x += deltaRot * mobiusPeriod() / (2 * Math.PI);
+    cam.x += deltaRot * mobiusLap() / (2 * Math.PI);
     mobiusTilt(mobiusStripPitch - deltaTilt);
     draw(); drawMini(); return;
   }
@@ -36796,7 +36784,6 @@ function advanceUserCameraMotion(now = performance.now()) {
           view.latitude + skyTurn.vlatitude * dt));
       }
       cam.x += cameraInertia.vx * dt; cam.y += cameraInertia.vy * dt;
-      mobiusPanCut();
       if (Math.abs(cameraInertia.vrot) > .00001) setRot(cam.rot + cameraInertia.vrot * dt);
       if (Math.abs(cameraInertia.vtilt) > .00001)
         setTilt(cam.tilt + cameraInertia.vtilt * dt, false);
@@ -37078,7 +37065,6 @@ window.addEventListener("pointermove", ev => {
       [cam.x, cam.y] = holdCameraInBounds(
         dragState.cx - (COSR * dvx + SINR * dvy),
         dragState.cy - (-SINR * dvx + COSR * dvy));
-      mobiusPanCut(dragState);
       const now = performance.now(), dt = Math.max(1, now - dragState.lastT);
       const vx = (cam.x - dragState.lastX) / dt, vy = (cam.y - dragState.lastY) / dt;
       dragState.vx = dragState.vx * .55 + vx * .45;
