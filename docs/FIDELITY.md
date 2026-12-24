@@ -284,6 +284,20 @@ totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
 
+### World's Fair Great People and Inspirations
+
+Gold earns 100 points in every Great Person class
+(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
+random Inspirations among the Industrial to Information civics
+(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and Bronze earns one
+(`WORLD_FAIR_BOTTOM_TIER_CULTURE`, Amount 1). We paid only the Diplomatic Victory
+Point and the Favor until 2026-12-24.
+
+The logged games are all at Online speed, so the speed does not scale the points:
+in 37 of 39 wins at least five classes rose by 100 on the turn of the award, the
+Prophet's among them. On award turns that finished no civic of our own, Gold gained
+two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
+
 ### World Games Tourism
 
 Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
@@ -5247,3 +5261,90 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## Golden Ages that paid too little (2026-12-24)
+
+Four Dedications were missing rows of their Golden half. A Heroic Age pays them
+too, and a Normal or Dark Age does not (`src/game/golden_dedication_tests.rs`).
+
+| Dedication | Shipped row | Pays |
+|---|---|---|
+| Hic Sunt Dracones | `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` 2 | naval units +2 Movement |
+| | `COMMEMORATION_EXPLORATION_GA_EMBARKED_MOVEMENT` 2 | embarked units +2 Movement |
+| Wish You Were Here | `COMMEMORATION_TOURISM_GA_NATIONAL_PARKS` 100 | National Park Tourism doubled |
+| | `COMMEMORATION_TOURISM_GA_WONDERS`, `ScalingFactor` 150 | Wonder Tourism +50% in a city with an established Governor |
+| Sky and Stars | `COMMEMORATION_AERONAUTICAL_GA_ALUMINUM` 2 | +2 Aluminum a turn for each source worked |
+| | `COMMEMORATION_AERONAUTICAL_GA_AIR` 100 | air units earn double experience |
+| Automaton Warfare | `COMMEMORATION_AUTOMATON_GA_FREE_GDR` 1 | a Giant Death Robot in the Capital |
+| | `COMMEMORATION_AUTOMATON_GA_FREE_URANIUM` 3 | +3 Uranium a turn |
+| | `COMMEMORATION_AUTOMATON_GA_URANIUM_MINES` 1 | +1 Uranium a turn for each source worked |
+
+Automaton Warfare also made robots 50% faster to build here. No shipped row does,
+so that is gone.
+
+The logged games show most of it, at Online speed, so none of these amounts
+scales with the speed:
+
+- **Movement.** On the turn the Golden Age began, galleys went from 4 to 6 and
+  from 3 to 5, and embarked units from 2 to 4 and from 4 to 6 (5 games that had the
+  same unit on both turns). An embarked unit gains 2, not one 2 for each row.
+- **Aluminum** income rose by 2 for each mine: 2 to 4, 4 to 8, 7 to 13.
+- **Uranium** income went from 0 to 3, and from 3 to 7 with one mine.
+- **The robot** stood at or beside the Capital in all 28 games that chose the
+  Dedication for the first time. Two games chose it again in a second Golden Age,
+  and both got a second robot.
+
+The Tourism rows and the air experience are read from the tables only; the one
+logged game with Wish You Were Here had no Tourism. How the 150 meets France's 200
+on one Wonder, and the 100 meets the Golden Gate Bridge's 100 on one park, is not
+measured: we add the percentages.
+
+## What a project does while it runs, and what starting it takes (2026-12-24)
+
+**Bread and Circuses** adds a whole point of Loyalty pressure for each Citizen,
+`Projects_XP1.IdentityPerCitizenChange` 1.0, in both the Entertainment Complex and
+the Water Park row. We had 0.5, which is the figure in its Civilopedia text. Over
+the turns the project started or stopped in 44 logged games, 23 changes of Loyalty
+per turn fit 1.0 within 0.05 and none fits 0.5.
+
+**Holy Site Prayers** double the religious pressure their city puts on others,
+`Projects_XP2.ReligiousPressureModifier` 100. We had only the Faith and the
+Prophet points. In the host's pressure lens, on the turn prayers started or
+stopped:
+
+| Source city | Step | Cases |
+|---|---|---|
+| Holy Site city that exerts 4 | 4 | 35 |
+| the same with Moksha established | 4 | 8 |
+| Holy City that exerts 8 | 8 | 8 (4 in 3 more) |
+| the same with Moksha established | 8 | 2 |
+| Holy City that exerts 16, by a belief | 16 | 2 |
+
+So the project adds to the Governor's percentage and multiplies the belief's.
+Whether it also reaches the pressure a Trade Route carries was not measured; that
+is unchanged.
+
+**Three projects take a strategic resource as they start**
+(`Project_ResourceCosts.StartProductionCost`): the Orbital Laser (our
+`lagrange_laser_station`) 30 Aluminum, a Nuclear Device 10 Uranium and a
+Thermonuclear Device 20 Uranium. They cost nothing here. The game speed scales
+the bill as it does a unit's: at Online the Orbital Laser took 15 on the turn it
+began (47 to 32, 24 to 9, 15 to 0), and 15 in stock is enough. No logged game built
+a nuclear device; those two rest on the same column. A project that is set aside
+and taken up again is not charged twice, and the next one of a repeatable project
+pays again.
+
+A pad without the Aluminum builds the Terrestrial station, which has no such row,
+and a city without the Uranium is not offered the device.
+
+## A City-State Emergency gives no Movement and no Strength (2026-12-24)
+
+`EmergencyBuffs` has one row for `EMERGENCY_CAPTURE_CITY_STATE`:
+`EMERGENCY_PREVENT_FREE_CITY_BUFF`, the 20 Loyalty that keeps the taken city from
+rebelling. The member's +1 Movement in the target's land and the target's -2
+Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
+`EMERGENCY_BACKSTAB` with -3 (`*_MEMBER_MOVEMENT_BUFF`,
+`*_MEMBER_COMBAT_STRENGTH_ATTACK`, `*_MEMBER_COMBAT_STRENGTH_DEFEND`). We gave them
+in every Emergency (`Emergency::arms_its_members`). The one logged game with a
+City-State Emergency had a Military one at the same time, so this is read from the
+table only.

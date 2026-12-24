@@ -465,9 +465,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: what a running project does and what starting one takes.
+    // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
+    // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
+    // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
+    // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
+    // names its +2 Aluminum a mine.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:53aedcfaae4981fa"
+        "fnv1a64:89be244cc1a298f3"
     );
 }
 

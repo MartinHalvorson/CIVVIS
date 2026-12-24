@@ -1031,6 +1031,13 @@ pub struct GovernorSpec {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ProjectSpec {
     pub cost: f64,
+    /// `Project_ResourceCosts.ResourceType` and `StartProductionCost`: the
+    /// strategic resource, in Standard-speed units, that starting the project
+    /// takes from the stockpile.
+    #[serde(default)]
+    pub requires_resource: Option<Name>,
+    #[serde(default)]
+    pub resource_cost: f64,
     /// COST_PROGRESSION_GAME_PROGRESS maximum cost as a percentage of the
     /// base cost (1500 means the project grows linearly from 1x to 15x).
     #[serde(default)]
