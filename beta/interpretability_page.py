@@ -410,12 +410,16 @@ def apart(source: pathlib.Path) -> dict | None:
     for path, day in found.items():
         if day < since:
             continue
-        # A report is 3.6 MB and this a seventh of it: only it is parsed, from
-        # where it opens to where it ends, however the file is laid out (it
-        # was indented until 2026-12-17 and is not since).
-        text = path.read_text(encoding="utf-8")
-        opens = PRICED.search(text)
-        sets = json.JSONDecoder().raw_decode(text, opens.end())[0] if opens else None
+        # A report is 3.6 MB and `genes_by_mask` sits near the end (a seventh of
+        # the file): locate its byte offset before decoding UTF-8 so we skip
+        # decoding ~3 MB of unused `genes` rows per report.
+        raw = path.read_bytes()
+        marker = raw.find(b'"genes_by_mask"')
+        if marker < 0:
+            continue
+        tail = raw[marker:].decode("utf-8")
+        opens = PRICED.search(tail)
+        sets = json.JSONDecoder().raw_decode(tail, opens.end())[0] if opens else None
         if not sets or "none" not in sets or not any(mask in sets for mask in order[1:]):
             continue
         days.append(day.isoformat())
