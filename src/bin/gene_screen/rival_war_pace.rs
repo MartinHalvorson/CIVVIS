@@ -1027,6 +1027,57 @@ mod tests {
         g.current = mover;
     }
 
+    /// The turns, counted from the start of its war on the seat, on which a
+    /// chair at `rate` ends it, the seat offering peace on every turn.
+    fn peace_after(rate: u32, seed: u64, turns: u32) -> Option<u32> {
+        let (mut g, mut seat, pace) = bonded(40, true, seed);
+        g.apply(1, &Action::DeclareWar { player: 0 })
+            .expect("fixture: the chair's war");
+        for age in 0..=turns {
+            g.turn = 40 + age;
+            g.pending_deals
+                .retain(|deal| !(deal.peace && deal.from == 0));
+            g.current = 0;
+            let _ = g.apply(
+                0,
+                &Action::ProposeDeal {
+                    player: 1,
+                    give_gold: 0.0,
+                    give_gpt: 0.0,
+                    request_gold: 0.0,
+                    open_borders: false,
+                    friendship: false,
+                    peace: true,
+                    alliance: None,
+                },
+            );
+            g.current = 1;
+            seat.answer_peace(&mut g, 1, &pace, rate);
+            assert!(
+                g.pending_deals.iter().all(|deal| !deal.peace),
+                "an answered offer is off the table"
+            );
+            if !g.is_at_war(0, 1) {
+                return Some(age);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_chair_takes_peace_at_the_rate_and_not_before_rhais_minimum() {
+        let (g, ..) = bonded(40, true, 1);
+        let youngest = g.standard_duration(RHAI_WAR_MIN_TURNS);
+        assert_eq!(peace_after(1_000, 1, youngest + 5), Some(youngest));
+        // One in ten a turn: the war runs a while, and not for ever.
+        let ends: Vec<u32> = (0..200)
+            .filter_map(|seed| peace_after(100, seed, youngest + 9))
+            .collect();
+        assert!(ends.iter().all(|&age| age >= youngest), "{ends:?}");
+        // 1 - 0.9^10 = 65% of the wars.
+        assert!((110..=150).contains(&ends.len()), "{}", ends.len());
+    }
+
     #[test]
     fn a_chair_sees_a_war_open_on_the_seat_once() {
         let mut g = Game::new_full(3, 40, 30, 44_800_000, 250, 0, false);
