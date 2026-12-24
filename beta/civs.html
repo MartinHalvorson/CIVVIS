@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <link rel="expect" href="#intro-read" blocking="render">
-<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Civ Analytics · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS civ analytics: the decisions of a game of Civilization VI in the order it asks them, from the first builds to the victory raced, with CIVVIS's win rate by what it did at each, and as each civilization.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-analytics/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
-  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
+  .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -54,7 +54,7 @@
   }
 
   * { box-sizing: border-box; }
-  html { background: var(--bg); }
+  html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
     min-height: 100vh;
@@ -958,8 +958,11 @@
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
-        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, against the same AI, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. Districts are finished ones, City Centers and wonders not counted. A lead at the same number of cities compares only games that held as many at turn 100. &#8220;Lately&#8221; is the two weeks to the newest game, set against the games before them with the same aim against the same AI; the line is week by week, one scale for all. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
-        <p class="rank-note">Self-play deals every rule of the AI on or off at random, so its rules test a lead: those that add districts, say, against those that do not. One wins more when its 95% range is clear of no change, with the Diplomatic victory off.</p>
+        <p class="rank-note"><b>A lead.</b> How much more often the games with it won than the others begun the same week, against the same AI, with the same victories on and the same one aimed for. It is over finished games against <span id="civ-levers-games"></span>.</p>
+        <p class="rank-note"><b>The four</b> have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. Techs, policy cards, beliefs and openings are judged on their own charts below.</p>
+        <p class="rank-note"><b>The marks.</b> Districts are finished ones, City Centers and wonders not counted. A lead at the same number of cities compares only games that held as many at turn 100.</p>
+        <p class="rank-note"><b>Lately</b> is the two weeks to the newest game, against the games before them; the line is week by week, one scale for all.</p>
+        <p class="rank-note"><b>Self-play</b> deals every rule of the AI on or off at random, so its rules test a lead: those that add districts, say, against those that do not. One wins more when its 95% range is clear of no change, with the Diplomatic victory off.</p>
       </details>
     </section>
 
@@ -1164,10 +1167,10 @@
           <div data-chart></div>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>Order.</b> A tech counts on the first board after it was researched. Its place is among the techs that game researched, and techs of one turn share the middle of their places. A late tech is researched only in games that last, and those are its games.</p>
-            <p class="rank-note"><b>Before the others.</b> How often it came ahead of another tech the same game also researched, a tie counting half.</p>
-            <p class="rank-note"><b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it.</p>
-            <p class="rank-note"><b>Edge when early.</b> How far above par the games that took it early won, less how far the later ones did, with its 95% margin. Early is at its median place or sooner: a place and not a turn, as a fast game has every tech at an early turn. The sentence over the table names a tech only when its edge is clear with every tech compared at once.</p>
+            <p class="rank-note"><b>Order.</b> A tech counts on the first board after it was researched; techs of one turn share the middle of their places. A late tech is researched only in games that last.</p>
+            <p class="rank-note"><b>Before the others.</b> How often it came ahead of another tech of the same game, a tie counting half.</p>
+            <p class="rank-note"><b>Ahead of the tree.</b> How many places sooner it came than its cost puts it.</p>
+            <p class="rank-note"><b>Edge when early.</b> How far above par the games that took it by its median place won, less how far the later ones did, with its 95% margin. A place and not a turn: a fast game has every tech early. The sentence over the table names only a tech that is clear with every tech compared at once.</p>
             <p class="rank-note"><b>Par.</b> The win rate of the games that had the tech, begun the same week with the same victories on and the same one aimed for. Games invaded by the tech&#8217;s middle turn are told from the rest, as an attack brings the military techs forward.</p>
           </details>
         </section>
@@ -1189,10 +1192,10 @@
           <div data-chart></div>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A card.</b> It counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots. Any turn is the games that ever slotted it. One in fewer than ten games is listed under Show all, and one in fewer than five not at all.</p>
-            <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, begun the same week with the same victories on and the same one aimed for: only a game going well unlocks a late card. A game whose log does not say what was on offer is not in the table.</p>
+            <p class="rank-note"><b>A card</b> counts in a span of ten turns when a board of one of them shows it slotted. Any turn is the games that ever slotted it. Under ten games it is listed under Show all; under five, not at all.</p>
+            <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, begun the same week with the same victories on and the same one aimed for: only a game going well unlocks a late card. A game whose log does not say what was on offer is left out.</p>
             <p class="rank-note"><b>A cell.</b> The win rate of the card&#8217;s games, blue over par and orange under, full at 15 points.</p>
-            <p class="rank-note"><b>Edge.</b> The card&#8217;s win rate less its par, averaged over the spans it was in play in by its games in each, with its 95% margin. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once.</p>
+            <p class="rank-note"><b>Edge.</b> Win rate less par, averaged over the card&#8217;s spans by their games, with its 95% margin; the cards stand by what is left past the margin. With this many, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once.</p>
           </details>
         </section>
         <header class="civ-step" id="civ-step-faith">
@@ -1252,14 +1255,14 @@
         <p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once however many runs it took: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
-          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong, and a par does not tell them apart.</p>
+          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once however many runs it took. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
+          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong, and par does not tell them apart.</p>
           <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one seat in six wins, so par is 16.7%.</p>
-          <p class="rank-note"><b>A column.</b> The line through it is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.</p>
-          <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not one it took. Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, beside the most any rival it had met held; a game with no such board on record is not in that chart.</p>
-          <p class="rank-note"><b>Religion.</b> The founder and follower beliefs are the two chosen when the religion was founded, not those added later.</p>
-          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours while it or its attacker stands on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
-          <p class="rank-note"><b>Self-play.</b> A seat records its cities, from November 20, 2026 on, and whether it founded a religion, and nothing else shown here.</p>
+          <p class="rank-note"><b>A column.</b> Its line is the 95% interval; one that fades out runs past the top of the chart. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game going well also founds more cities and keeps up in science.</p>
+          <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not took. Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, beside the most any rival it had met held; a game without that board is left out.</p>
+          <p class="rank-note"><b>Religion.</b> The two beliefs chosen when it was founded, not those added later.</p>
+          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
+          <p class="rank-note"><b>Self-play.</b> A seat records only its cities, from November 20, 2026 on, and whether it founded a religion.</p>
           <p class="rank-note"><span id="civ-left"></span></p>
         </details>
       </section>
@@ -2259,7 +2262,17 @@
         const margin = 1.96 * Math.sqrt(variance);
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
+      // The cards' table is more than half of this page's elements and stands four
+      // screens down, so the page is shown without it. It is drawn when the
+      // page is idle or at the reader's first move, whichever is sooner. An
+      // address that points into the page has it from the start: drawn later,
+      // it would push the parts under it down.
+      let cardsHeld = !location.hash;
+      const drawHeldCards = () => { if (cardsHeld) { cardsHeld = false; cardsChart(); } };
+      addEventListener("load", () => (window.requestIdleCallback ? requestIdleCallback(drawHeldCards, { timeout: 1000 }) : setTimeout(drawHeldCards, 200)), { once: true });
+      for (const move of ["pointerdown", "keydown", "scroll"]) addEventListener(move, drawHeldCards, { once: true, passive: true });
       const cardsChart = () => {
+        if (cardsHeld) return;
         const box = document.getElementById("civ-cards");
         const host = box.querySelector("[data-chart]");
         const sub = box.querySelector("[data-sub]");

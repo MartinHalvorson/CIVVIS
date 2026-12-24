@@ -408,6 +408,18 @@ impl Game {
             }
     }
 
+    /// Rajendra Chola, `ABILITY_CHOLA_NAVAL_COMBAT`: his nation's warships
+    /// have 3 more, whichever way they fight.
+    #[inline]
+    pub(super) fn seafarer_combat_strength(&self, u: &Unit) -> f64 {
+        if !self.players[u.owner].counters.has_seafarer_rules()
+            || self.rules.units[u.kind].domain.as_deref() != Some("sea")
+        {
+            return 0.0;
+        }
+        self.great_person_bonus(u.owner, "great_person:naval_combat_strength")
+    }
+
     /// Garrison Commander: +5 for the owner's units in a fight inside the
     /// city's borders, whichever side they are on.
     pub(super) fn governor_unit_bonus(&self, owner: usize, ground: Pos) -> f64 {
@@ -442,20 +454,35 @@ impl Game {
         }
     }
 
+    /// `GARRISON_PLOT_REQUIREMENTS`: a district, or an improvement with a
+    /// defense of its own (a Fort, a Great Wall), unless it is pillaged. (Ten
+    /// logged shots from a pillaged district went without the Garrison
+    /// promotion, 1,014 from others had it.)
+    pub(super) fn gives_garrison_cover(&self, tile: &crate::world::Tile) -> bool {
+        !tile.pillaged
+            && (tile.district.is_some()
+                || tile.improvement.is_some_and(|improvement| {
+                    self.rules
+                        .improvements
+                        .get_interned(improvement)
+                        .and_then(|spec| spec.effects.get("defense"))
+                        .is_some_and(|defense| *defense > 0.0)
+                }))
+    }
+
     /// What a shooter has of itself: its leader's trait, a general or admiral
-    /// beside it, its own ability, and the Garrison
-    /// promotion while it stands in a district that is not pillaged. (Ten logged
-    /// shots from a pillaged one went without it, 1,014 from others had it.)
+    /// beside it, its own ability, and the Garrison promotion under cover.
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
             + self.ability_strength(u)
+            + self.wonder_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self
                         .map
                         .get(u.pos)
-                        .is_some_and(|tile| tile.district.is_some() && !tile.pillaged))
+                        .is_some_and(|tile| self.gives_garrison_cover(tile)))
             {
                 self.promotion_effect(u, crate::name!("district_defense"))
             } else {
@@ -473,6 +500,7 @@ impl Game {
             // Leaders.xml:1463-1465 adjusts unit combat, with no weapon-class
             // restriction. The same difficulty bonus already reaches melee.
             + self.handicap_combat_strength(u.owner)
+            + self.seafarer_combat_strength(u)
             + self.mongolian_cavalry_strength(u)
             + self.shooter_position_strength(u)
             + self.levied_unit_combat_strength(u)

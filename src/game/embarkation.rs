@@ -1195,7 +1195,8 @@ impl Game {
             } else {
                 0.0
             }
-            + self.handicap_combat_strength_with_tables(u.owner, tables);
+            + self.handicap_combat_strength_with_tables(u.owner, tables)
+            + self.seafarer_combat_strength(u);
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let has_policies = !owner.policies.is_empty();
         let no_attached = owner.attached_modifiers.is_empty();
@@ -1296,6 +1297,7 @@ impl Game {
             s += self.minor_or_levied_combat_strength_bonus(u, owner, tables);
         }
         s += self.leader_unit_strength(u) + self.commander_strength(u) + self.ability_strength(u);
+        s += self.wonder_strength(u);
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
@@ -1332,13 +1334,28 @@ impl Game {
             .clamp(0, 20)
     }
 
-    /// Harbors and coastal City Centers remove the embark/disembark
-    /// surcharge. A pillaged Harbor no longer provides that service.
+    /// Harbors, coastal City Centers, and owned water plots remove the
+    /// embark/disembark surcharge. A pillaged unowned Harbor does not.
+    ///
+    /// Shipped Civ VI (`Base/Assets/Gameplay/Data/GlobalParameters.xml:402`
+    /// `MOVEMENT_EMBARK_COST = 2`, `Districts.xml:43,47,63` `FreeEmbark="true"`,
+    /// and arm64 `GameCore_XP2.dll` `0xaec83c` + `0x82450c` + `0xa8c880`):
+    /// `0x82450c` (`InitializePlotFlags`) sets domain flag bit `0x1` on every
+    /// owned water plot (`Plot::IsWater()` with `HasOwnershipData()`, covering
+    /// Coast, Ocean, Lake, and submerged plots regardless of owner diplomacy),
+    /// causing `0xaec83c` (disembark) to return early with zero surcharge.
+    /// Unowned water lacks ownership data and always pays `+2`. Embarking from
+    /// land into water only queries `embarkation_facility_at` on the land
+    /// origin, so open land -> owned water still pays `+2`.
     pub(super) fn embarkation_facility_at(&self, pos: Pos) -> bool {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return false;
         };
         let tiles = self.map.tiles.values().as_slice();
+        let tile = &tiles[index];
+        if tile.owner_city.is_some() && self.rules.is_water(tile) {
+            return true;
+        }
         if self.city_by_pos.get_index(index).is_some() {
             let tables = embark_unit_tables(&self.rules);
             let fallback_nbrs;
@@ -1353,10 +1370,87 @@ impl Game {
                 .iter()
                 .any(|&neighbor| tables.is_water_terrain(tiles[neighbor as usize].terrain));
         }
-        let tile = &tiles[index];
         !tile.pillaged
             && tile
                 .district
                 .is_some_and(|district| self.district_is_family(district, crate::name!("harbor")))
+    }
+}
+
+#[cfg(test)]
+mod owned_water_disembark_tests {
+    use super::*;
+
+    fn coastal_disembark_game() -> (Game, Pos, Pos, Pos, u32) {
+        let mut game = Game::new_full(2, 24, 18, 42, 250, 0, false);
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        game.map.clear_rivers();
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.owner_city = None;
+            tile.district = None;
+            tile.road = 0;
+            tile.cliff_edges = [false; 6];
+        }
+        game.current = 0;
+        let city_pos = crate::hex::offset_to_axial(6, 6);
+        let land = crate::hex::offset_to_axial(7, 6);
+        let coast = crate::hex::offset_to_axial(8, 6);
+        game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+        let cid = game.place_city(0, city_pos, Some("Port".into()));
+        game.players[0].techs.insert(crate::name!("shipbuilding"));
+        game.players[0].techs.insert(crate::name!("square_rigging"));
+        game.players[1].techs.insert(crate::name!("shipbuilding"));
+        game.players[1].techs.insert(crate::name!("square_rigging"));
+        (game, city_pos, land, coast, cid)
+    }
+
+    #[test]
+    fn owned_water_waives_disembark_surcharge_while_unowned_water_and_open_embark_still_pay() {
+        let (mut game, _city_pos, land, coast, cid) = coastal_disembark_game();
+
+        // Unowned coast still pays the +2 disembark surcharge (1 terrain + 2 = 3).
+        game.map.tiles.get_mut(&coast).unwrap().owner_city = None;
+        let warrior_unowned = game.spawn_test_unit("warrior", 0, coast);
+        assert_eq!(game.unit_step_cost(warrior_unowned, coast, land), 3.0);
+        game.remove_unit(warrior_unowned);
+
+        // Owned coast (own or foreign border) waives the +2 disembark surcharge
+        // (`GameCore_XP2.dll` 0xaec83c + 0x82450c), leaving terrain cost 1.0,
+        // and still pre-clamps moves to land max (`min(3, 2) - 1 = 1.0`).
+        game.map.tiles.get_mut(&coast).unwrap().owner_city = Some(cid);
+        let warrior_own = game.spawn_test_unit("warrior", 0, coast);
+        assert_eq!(game.unit_step_cost(warrior_own, coast, land), 1.0);
+        let reach_rem = game
+            .flow(warrior_own, coast, 3.0)
+            .into_iter()
+            .find(|(pos, _)| *pos == land)
+            .map(|(_, rem)| rem);
+        assert_eq!(reach_rem, Some(1.0));
+        game.apply(
+            0,
+            &Action::MoveTo {
+                unit: warrior_own,
+                to: land,
+            },
+        )
+        .unwrap();
+        assert_eq!(game.units[&warrior_own].moves_left, 1.0);
+
+        // Embarking from open land into owned water still pays +2 (`0xaec6a8`).
+        let open_land = crate::hex::offset_to_axial(8, 5);
+        game.map.tiles.get_mut(&open_land).unwrap().terrain = crate::name!("grassland");
+        let horse = game.spawn_test_unit("horseman", 0, open_land);
+        assert_eq!(game.unit_step_cost(horse, open_land, coast), 3.0);
+
+        // Enemy disembarking from another civ's owned coast also gets the waiver.
+        game.at_war.insert(pair(0, 1));
+        game.remove_unit(warrior_own);
+        let invader = game.spawn_test_unit("warrior", 1, coast);
+        assert_eq!(game.unit_step_cost(invader, coast, land), 1.0);
     }
 }

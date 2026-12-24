@@ -73,6 +73,7 @@ on:
       - tools/fixtures/hotseat_selfcheck_events.jsonl
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
+      - tools/hotseat_options.py
       - tools/civ6_control/install.py
       - tools/civ6_control/watch.py
       - .github/workflows/hotseat-bundle.yml

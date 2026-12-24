@@ -86,7 +86,7 @@ fn a_declared_friend_is_asked_first() {
         assert!(ai.military_alliance_shield_step(
             &mut game,
             0,
-            &plan(GrandStrategy::Science, None),
+            &plan(GrandStrategy::Recovery, None),
             None
         ));
         assert_eq!(asks(&game)[0].0, friend);
@@ -97,21 +97,21 @@ fn a_declared_friend_is_asked_first() {
 /// not asked again inside its bar.
 #[test]
 fn a_refused_partner_waits_out_the_refusal_memory() {
-    let science = plan(GrandStrategy::Science, None);
+    let recovery = plan(GrandStrategy::Recovery, None);
     let mut game = board();
     game.turn = 60;
     power(&mut game, 1, 30.0);
     power(&mut game, 2, 150.0);
     let mut ai = shield();
     ai.enable_alliance_remembers_the_refusal();
-    assert!(ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    assert!(ai.military_alliance_shield_step(&mut game, 0, &recovery, None));
     let id = game.pending_deals.iter().find(|d| d.from == 0).unwrap().id;
     game.current = 2;
     game.apply(2, &Action::RejectDeal { deal: id })
         .expect("refused");
     game.current = 0;
     game.turn = 63;
-    assert!(!ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    assert!(!ai.military_alliance_shield_step(&mut game, 0, &recovery, None));
     assert!(asks(&game).is_empty());
 }
 
@@ -123,8 +123,8 @@ fn shield_2() -> AdvancedAi {
 
 /// A seat aiming at Religion never offers a Religious alliance (allies take
 /// no religious pressure from each other); another seat does, once the other
-/// kinds are taken. (The plan is Science so the border does not wait for a
-/// Religious lane ask of the stock desk's own.)
+/// kinds are taken. (The plan is Recovery, whose own kind is Military, so the
+/// border does not wait for an ask of the stock desk's own.)
 #[test]
 fn a_religion_lane_never_offers_a_religious_alliance() {
     let taken = |kind: &str| AllianceState {
@@ -146,13 +146,13 @@ fn a_religion_lane_never_offers_a_religious_alliance() {
     assert!(!religious_seat.military_alliance_shield_step(
         &mut religion,
         0,
-        &plan(GrandStrategy::Science, None),
+        &plan(GrandStrategy::Recovery, None),
         None
     ));
     assert!(shield_2().military_alliance_shield_step(
         &mut game,
         0,
-        &plan(GrandStrategy::Science, None),
+        &plan(GrandStrategy::Recovery, None),
         None
     ));
     assert_eq!(asks(&game), vec![(1, Some("religious".to_string()), true)]);

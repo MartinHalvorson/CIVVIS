@@ -236,12 +236,13 @@ import datetime
 import functools
 import json
 import math
-import os
 import pathlib
+import re
 import statistics
 import subprocess
 import sys
 
+import fill_cache
 import home_rankings as ranks
 import page_slot
 import research_page
@@ -393,12 +394,20 @@ MODS = {
     "real-strategy": "Real Strategy v2.3.1",
     "rhai": "RHAI v3.2.8",
     "rhai-5": "RHAI v5.222 Beta",
+    "rhai-fair": "RHAI v3.2.8 Fair",
+    "rhai-5-fair": "RHAI v5.222 Fair",
     "ai-plus": "AI+ (2019-03-15)",
 }
 #: The mods with a row at every level, rated yet or not (operator: "the top
 #: civ strategy mods (rhai and real strategy at least) tested at cheat lv
 #: 0-4", and 2026-12-13: both RHAI v3.2.8 and RHAI v5.222 Beta up).
 MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
+#: The mods with a row at Prince, rated yet or not, and elsewhere where rated:
+#: both RHAI versions with what they hand only their AI players taken out
+#: (operator 2026-12-24: "yes non cheating RHAI should be on the table";
+#: `tools/civ6_control/rival_fair.py`). At Prince nobody has a bonus, so these are
+#: the RHAI rows of the Non-cheating table.
+MODS_AT_PRINCE = ("rhai-fair", "rhai-5-fair")
 #: Scale of Cheating levels (0–6, `docs/CHEAT_SCALE.md`) for AI mods that grant
 #: AI-only rules changes on top of Civilization VI's difficulty ladder. Any mod
 #: or level absent here uses the game's own rung (`level - BASELINE_LEVEL`).
@@ -410,32 +419,17 @@ MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
 #: - AI+ (`ai-plus`, +0 steps -> 0–4): no AI-only yield/unit/combat bonuses
 #:   (shared diplomacy/warmonger threshold tweaks in `diplomacy.xml` apply to all
 #:   players, plus AI behavior trees in `core.xml`).
-#: - RHAI v3.2.8 (`rhai`, +1 step -> 1–5): AI-only SQL cheats active from Prince
-#:   (`LAI_Main2/3/4.sql`, `Strategics.sql`, `Various_Bugfix.sql`,
-#:   `Internal_Strat.sql`, `Rise_and_Fall.sql`): +1 Luxury Amenity, free per-city
-#:   strategics (+1/+2 scaling with tech + Future Tech Alum/Uran), -1/-2/-4 unit
-#:   maintenance, 35% gold & resource upgrade discounts, -20% strategic unit
-#:   cost, free Rationalism at Ideology, +30–40% Aqueduct/Spaceport/Canal
-#:   production, +10 captured Loyalty, +1 Builder movement, AI-only policy/belief
-#:   yield boosts, free Spaceport AA Guns & late-tech capital AA/SAM; plus King–
-#:   Deity Classical strategics, Immortal 2nd Luxury Amenity, tech Builders and
-#:   Spaceport Supply Convoys, and Deity building/project AA/SAM spawns.
-#: - RHAI v5.222 Beta (`rhai-5`, +2 steps -> 2–6): RHAI SQL base plus default-on
-#:   single-player Lua & SQL cheats (`RH_Parameter_Setup.sql`: `MP_COMPAT=0`,
-#:   `LATE_STRATEGICS=1`, `SIEGE_MOVE_SHOOT=1`): `RH_m023.lua` unit gold
-#:   discounts (50%/65% Settlers, 65–80% Builders, 30%/50% off all bought units
-#:   Medieval+/Modern+, 94–97% off AA/SAM, 90–95% off Nuclear Subs, anytime Faith
-#:   Settlers/Builders, 70% hidden gold vault, instant remote improvements and
-#:   buildings), 45% gold / 35% resource upgrade discounts (+50%/+50% with
-#:   military cards, up to 95%/85% off), ~25–40% Corps/Army discounts, Siege
-#:   Move-and-Shoot, +1–3 spy levels, +2 spy escape & +1 permanent Diplomatic
-#:   Visibility (+3 CS), auto-theming, 0%-interest Encampment/Barracks/Armory
-#:   credit-buying, Monumentality free Settler; plus King–Deity +8–42% Tourism,
-#:   Emperor early free Builders, and Immortal/Deity Gov Plaza/DQ free Settlers &
-#:   IZ/CH/Harbor free Builders (draining only unvaulted gold).
+#: - RHAI v3.2.8 and v5.222 Beta (`rhai`, `rhai-5`, +1 step each -> 1–5): both
+#:   hand their AI players bonuses from Prince up, on top of the difficulty's.
+#:   Counted in Gold a turn against what one difficulty step is worth to the same
+#:   rivals in our real games, v3 comes to about half a step to one, v5 to about
+#:   two thirds of one to one and a quarter (`docs/CHEAT_SCALE.md`, "How a mod's
+#:   steps are counted"). Until 2026-12-24 v5 stood at +2, by judgement.
+#: - The same two without those bonuses (`rhai-fair`, `rhai-5-fair`, +0 steps ->
+#:   0–4): `tools/rival_mod_audit.py` finds no AI-only bonus left in either.
 MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
     "rhai": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5},
-    "rhai-5": {4: 2, 5: 3, 6: 4, 7: 5, 8: 6},
+    "rhai-5": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5},
 }
 #: Short Firaxis difficulty handicap summary per rung (Lv 4–8), used in mod
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
@@ -464,20 +458,30 @@ MOD_CHEAT_NOTES: dict[str, dict[int, str]] = {
         8: f"{_FIRAXIS_RUNG_HINTS[8]}. AI+ adds no extra AI-only bonuses; shared diplomacy/warmonger threshold tweaks apply to all players.",
     },
     "rhai": {
-        4: "Prince (0) + 1 mod step. RHAI v3.2.8 AI-only rules changes: +1 extra Amenity per Luxury, free per-city strategics (+1/t all, +2 Niter, scaling with tech + 12 Alum/4 Uran at Future Tech), -1/-2/-4 unit maintenance, 35% gold & resource upgrade discounts, -20% strategic unit cost, free permanent Rationalism at Ideology, +30% Aqueduct/Spaceport & +40% Canal production, +10 captured-city Loyalty, +1 Builder movement, AI-only policy/belief city yield boosts (+2–8/city), Gandhi AI Production boost, 2 free AA Guns per Spaceport, and free capital AA Gun/SAM at late techs (plus shared diplomacy/fuel tweaks).",
-        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 1 mod step. RHAI v3.2.8 base AI cheats (+1 Luxury Amenity, free strategics, 35% upgrade & -1/-2/-4 maintenance discounts, free Rationalism, policy/belief yields, Spaceport AA Guns) plus Classical +2 Oil/city (+10 cap) and +1 extra AA Gun per Spaceport.",
-        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 1 mod step. RHAI v3.2.8 base AI cheats plus Classical +1–2/city all strategics (+20 cap) and +4 extra AA Guns per Spaceport.",
-        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 1 mod step. RHAI v3.2.8 base AI cheats plus 2nd extra Luxury Amenity at Economics, Classical +3–7/city all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport.",
+        4: "Prince (0) + 1 mod step. RHAI v3.2.8 AI-only rules changes: units cost 1 less Gold a turn to keep (2 less from Feudalism, 4 from Cold War), 35% off upgrades in Gold and resources, -20% strategic unit cost, each Luxury serves 1 more city, +1 a turn from each strategic source (+2 Niter; more with later techs), free permanent Rationalism at Ideology, +30% Aqueduct/Spaceport & +40% Canal production, +10 captured-city Loyalty, +1 Builder movement, small policy and belief yields, 2 free AA Guns per Spaceport, and free capital AA Gun/SAM at late techs (plus shared diplomacy/fuel tweaks).",
+        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 1 mod step. RHAI v3.2.8 base AI cheats (cheaper upkeep and upgrades, Luxuries that serve 1 more city, extra strategics, free Rationalism, policy/belief yields, Spaceport AA Guns) plus +2 Oil a source from the Classical era (+10 cap) and +1 extra AA Gun per Spaceport.",
+        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 1 mod step. RHAI v3.2.8 base AI cheats plus +1–2 a strategic source from the Classical era (+20 cap) and +4 extra AA Guns per Spaceport.",
+        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 1 mod step. RHAI v3.2.8 base AI cheats plus Luxuries that serve a 2nd extra city at Economics, +3–7 a strategic source from the Classical era (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport.",
         8: f"{_FIRAXIS_RUNG_HINTS[8]} + 1 mod step. RHAI v3.2.8 Immortal cheats plus extra Apprenticeship free Builder, +7 extra AA Guns & +2 Supply Convoys per Spaceport, and free AA Gun/SAM on late buildings/projects.",
     },
     "rhai-5": {
-        4: "Prince (0) + 2 mod steps. RHAI v5.222 Beta AI-only rules changes: Lua unit gold discounts (50%/65% Settlers, 65–80% Builders, 30% off Medieval–Industrial & 50% off Modern+ bought units, 94–97% off AA/SAM, 90–95% off Nuclear Subs, anytime Faith Settlers/Builders, 70% hidden gold vault, instant remote improvements/buildings), 45% gold / 35% resource upgrade discounts (+50%/+50% with military cards, up to 95%/85% off), -1/-2/-4 unit maintenance, -20% strategic unit cost, ~25–40% Corps/Army discounts, +30–100% Aqueduct/Spaceport/Canal/Nuclear production, +1 Luxury Amenity, free per-city strategics, Siege Move-and-Shoot, +1–3 spy levels, +2 spy escape & +1 permanent Diplomatic Visibility (+3 CS), free permanent Rationalism, auto-themed museums/wonders, +10 captured Loyalty, +1 Builder move, 0%-interest Encampment/Barracks/Armory credit-buying, and free Monumentality Settler.",
-        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 2 mod steps. RHAI v5.222 Beta base AI cheats (Lua unit/Settler/Builder discounts, up to 95% upgrade & -1/-2/-4 maintenance discounts, Siege Move-and-Shoot, +1 Luxury Amenity, free strategics, spy boosts/+3 CS visibility, free Rationalism, Corps/Army discounts) plus +8% Tourism and Classical +2 Oil/city (+10 cap).",
-        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 2 mod steps. RHAI v5.222 Beta base AI cheats plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders, 2 free tech Builders, and +2 Military Engineer charges.",
-        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 2 mod steps. RHAI v5.222 Beta base AI cheats plus free Settlers on Gov Plaza / Diplomatic Quarter buildings and free Builders on IZ / Commercial Hub / Harbor buildings (draining only unvaulted gold), 2nd extra Luxury Amenity at Economics, +34% Tourism, Classical +3–7/city all strategics (+70 cap), and +1 Supply Convoy per Spaceport.",
-        8: f"{_FIRAXIS_RUNG_HINTS[8]} + 2 mod steps. RHAI v5.222 Beta Immortal cheats plus +42% Tourism, extra Apprenticeship free Builder, and +2 Supply Convoys per Spaceport.",
+        4: "Prince (0) + 1 mod step. RHAI v5.222 Beta AI-only rules changes: units cost 1 less Gold a turn to keep (2 less from Feudalism, 4 from Cold War), cheaper bought units (30% off from Medieval, 50% from Modern, 35–50% off Settlers, 20–35% off Builders, 75% off to replace a lost unit), 45% off upgrades in Gold and 35% in resources (up to 95%/85% with military cards), -20% strategic unit cost, ~25–40% Corps/Army discounts, +30–100% Aqueduct/Spaceport/Canal/Nuclear production, each Luxury serves 1 more city, +1 a turn from each strategic source (+2 Niter; more with later techs), Siege Move-and-Shoot, +1–3 spy levels & +2 spy escape, free permanent Rationalism, auto-themed museums/wonders, +10 captured Loyalty, +1 Builder move, Encampment buildings on credit, and a free Monumentality Settler.",
+        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 1 mod step. RHAI v5.222 Beta base AI cheats (cheaper units, upgrades and upkeep, Siege Move-and-Shoot, Luxuries that serve 1 more city, extra strategics, spy boosts, free Rationalism, Corps/Army discounts) plus +8% Tourism and +2 Oil a source from the Classical era (+10 cap).",
+        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 1 mod step. RHAI v5.222 Beta base AI cheats plus +16% Tourism, +1–2 a strategic source from the Classical era (+20 cap), early building-triggered Builders, 2 free tech Builders, and +2 Military Engineer charges.",
+        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 1 mod step. RHAI v5.222 Beta base AI cheats plus Settlers from Gov Plaza / Diplomatic Quarter buildings and Builders from IZ / Commercial Hub / Harbor buildings (paid for out of the unvaulted Gold), Luxuries that serve a 2nd extra city at Economics, +34% Tourism, +3–7 a strategic source from the Classical era (+70 cap), and +1 Supply Convoy per Spaceport.",
+        8: f"{_FIRAXIS_RUNG_HINTS[8]} + 1 mod step. RHAI v5.222 Beta Immortal cheats plus +42% Tourism, extra Apprenticeship free Builder, and +2 Supply Convoys per Spaceport.",
     },
 }
+
+#: What the bonus-free RHAI builds are, said once and used at every level.
+_FAIR_NOTES: dict[str, str] = {
+    "rhai-fair": "RHAI v3.2.8 with everything it hands only its AI players taken out (cheaper upkeep and upgrades, extra strategics and Amenities, free Builders, policy and belief yields). Its AI plans and preferences are as published.",
+    "rhai-5-fair": "RHAI v5.222 Beta with everything it hands only its AI players taken out, and its own Multiplayer Mode at \"Safe: + AI planning\", where no script moves Gold, units or buildings for the AI. That also leaves out its scripted buying and settling, so it loses more than its bonuses.",
+}
+MOD_CHEAT_NOTES.update({
+    mod: {level: f"{hint}. {_FAIR_NOTES[mod]}" for level, hint in _FIRAXIS_RUNG_HINTS.items()}
+    for mod in MODS_AT_PRINCE
+})
 
 
 def mod_cheat(mod: str, level: int) -> int:
@@ -591,6 +595,33 @@ def online_turn(turn: object, speed: object = None) -> int | None:
     if turn < 0 or not percent:
         return None
     return max(1, int(turn * SPEED_COST_PERCENT[ONLINE] / percent + 0.5)) if turn else 0
+
+
+def level_name(level: int) -> str:
+    """Civilization VI's level as a player's name says it, `Lv 8 (Deity)`, and
+    the two steps past Deity as `Lv 9 (Deity+1)`: `strategies::level_name`."""
+    top = len(ranks.CIV6_RUNGS)
+    rung = ranks.CIV6_RUNGS[level - 1].title() if 1 <= level <= top else f"{ranks.CIV6_RUNGS[-1].title()}+{level - top}"
+    return f"Lv {level} ({rung})"
+
+
+def player_name(level: int, who: str, version: str | None = None) -> str:
+    """How every player is named (operator 2026-12-24: "lets standardize the
+    player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince)
+    RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all players.
+    so it is easily apparent what cheat level each player gets, who made the
+    AI, and anything else relevant"): the level whose AI bonuses it gets
+    (Prince's for none), who made it and which AI it is, and its version."""
+    return " ".join(part for part in (level_name(level), who, version) if part)
+
+
+def version(at: object) -> str | None:
+    """A day as CIVVIS's version, `26-12-24`, and January 5, 2027 as `27-1-5`
+    (operator 2026-12-24: "maybe we should version civvis too ... We can just
+    use the date format. Jan can be simply 1 rather than 01"): a time, or a
+    text that begins with one. `strategies::version_date` in the viewer."""
+    day = re.match(r"(\d{4})-(\d\d)-(\d\d)", at.isoformat() if hasattr(at, "isoformat") else str(at or ""))
+    return f"{int(day[1]) % 100}-{int(day[2])}-{int(day[3])}" if day else None
 
 
 def centaur_name(person: str, turn: int | None, agent: str) -> str:
@@ -1401,9 +1432,23 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
         fitted = fit_verified(mine, cross_people=other_people) or {
             "levels": [], "agents": [], "boosted": [], "mods": [], "people": [], "centaurs": [], "tables": 0,
         }
+        # The newest game behind each rating: the version of CIVVIS it was
+        # last rated on, which the scoreboard names it by. A person's games
+        # place the person and move no agent, so they date none.
+        last: dict[tuple, datetime.datetime] = {}
+        for g in mine:
+            seated = [player for player, _ in table_of(g)[0]]
+            peopled = any(player[0] in ("person", "centaur") for player in seated)
+            for player in seated:
+                if player[0] == "centaur" or not peopled:
+                    last[player] = max(last.get(player, g["at"]), g["at"])
         for agent in [*fitted["agents"], *fitted["boosted"], *fitted["centaurs"]]:
             shown = (names or {}).get(agent["id"], {"name": agent["id"], "tilt": ""})
             agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
+            sat = (("centaur", agent["person"], agent.get("turn"), agent["id"]) if "person" in agent
+                   else ("agent", agent["id"], int(agent.get("cheat") or 0)))
+            if sat in last:
+                agent["last"] = last[sat].strftime("%Y-%m-%d")
         for mod in fitted["mods"]:
             mod["name"] = MODS.get(mod["id"], mod["id"])
         # A standing's later choices are the same game (`official_games`).
@@ -1725,7 +1770,8 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     - Civilization VI's own AI, Lv 4 Prince to Lv 8 Deity ("the firaxis ai
       effectively prince-deity is cheat lv 0-4");
     - the AI on each mod at each level: the listed mods (`MODS_LISTED`) at
-      every level, and any other where it is rated;
+      every level, the bonus-free RHAI builds (`MODS_AT_PRINCE`) at Prince,
+      and any other where it is rated;
     - `DEV`, and anyone else rated; and each centaur, a person and the agent
       they handed their game over to at an Online turn (`dev-54-holyroller`,
       `centaur_name`), where rated: the page lists them under its own check.
@@ -1739,6 +1785,12 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     our agent with that level's handicap, Prince's the scale's anchor at
     1000. Mods, people and centaurs play no self-play, and keep dashes there.
 
+    A row is named in full by `player` (`player_name`), and by `version`,
+    the version of CIVVIS its figures were last rated on: under `elo` the day
+    of the newest game behind them (`last`), under `self` the day of the
+    newest self-play run. A player no figure of a play dates has none there.
+    `name` is the AI's or the person's alone, for a sentence.
+
     `None` without the reading of the verification games (no run ledger):
     Home then shows no leaderboard, rather than self-play alone."""
     if fits is None:
@@ -1746,13 +1798,24 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     rows: dict[tuple, dict] = {}
 
     def row(key: tuple, **shown) -> dict:
-        return rows.setdefault(key, {**shown, "elo": dict.fromkeys(SCOREBOARD), "self": dict.fromkeys(SCOREBOARD)})
+        return rows.setdefault(key, {**shown, "player": whole(shown), "version": {},
+                                     "elo": dict.fromkeys(SCOREBOARD), "self": dict.fromkeys(SCOREBOARD)})
+
+    def whole(shown: dict) -> str:
+        """The row's player in full, its version aside (`player_name`)."""
+        maker = {"agent": "CIVVIS ", "person": "Human ", "centaur": "Centaur "}.get(shown["kind"], "")
+        return player_name(shown.get("level") or BASELINE_LEVEL + shown["cheat"], maker + shown["name"])
+
+    def dated(entry: dict, play: str, day: object) -> dict:
+        """The row, at the newest version of CIVVIS any of its figures in
+        `play` was rated on."""
+        known = entry["version"].get(play)
+        if version(day) and (not known or str(day)[:10] > known["at"]):
+            entry["version"][play] = {"at": str(day)[:10], "says": version(day)}
+        return entry
 
     def named(agent: str) -> dict[str, str]:
         return (names or {}).get(agent, {"name": agent, "tilt": ""})
-
-    def level_name(level: int) -> str:
-        return f"Lv {level} {ranks.CIV6_RUNGS[level - 1].title()}"
 
     def figure(rated: dict) -> dict:
         return {name: rated[name] for name in ("elo", "margin", "bound", "games", "wins")}
@@ -1761,18 +1824,20 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         note = mod_cheat_note(mod_id, level)
         extra = {"cheat_note": note} if note else {}
         return row(("mod", mod_id, level), kind="mod", id=mod_id, level=level,
-                   name=name or MODS.get(mod_id, mod_id), note=level_name(level),
+                   name=name or MODS.get(mod_id, mod_id), note="",
                    cheat=mod_cheat(mod_id, level), **extra)
 
     for agent in names or {}:
         if agent in TESTABLE:
             row(("agent", agent, 0), kind="agent", id=agent, name=named(agent)["name"], note=named(agent)["tilt"], cheat=0)
     for level in LEVELS:
-        row(("level", level), kind="level", level=level, name="Firaxis AI", note=level_name(level),
+        row(("level", level), kind="level", level=level, name="Firaxis", note="",
             cheat=level - BASELINE_LEVEL)
     for mod in MODS_LISTED:
         for level in LEVELS:
             mod_row(mod, level, MODS[mod])
+    for mod in MODS_AT_PRINCE:
+        mod_row(mod, BASELINE_LEVEL, MODS[mod])
     row(("person", DEV), kind="person", id=DEV, name=shown_person(DEV), note="", cheat=0)
     columns = []
     for key in SCOREBOARD:
@@ -1786,22 +1851,22 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                                  "turns": tables.get("turns")} if near else None})
         for agent in tables.get("rows") or []:
             if agent.get("kind") == "agent" and agent.get("id") in TESTABLE:
-                row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
-                    note=named(agent["id"])["tilt"], cheat=0)["self"][key] = figure(agent)
+                dated(row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
+                          note=named(agent["id"])["tilt"], cheat=0), "self", tables.get("latest_run"))["self"][key] = figure(agent)
         for stand in played.get("simulator") or []:
-            row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis AI",
-                note=level_name(stand["level"]), cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
+            row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis",
+                note="", cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
                     "elo": stand["elo"], "margin": stand["margin"], "bound": stand.get("bound") or "",
                     "games": None, "wins": None, "stand": stand["name"],
                     **({"baseline": True} if stand["level"] == BASELINE_LEVEL else {})}
         for level in fit.get("levels") or []:
-            row(("level", level["level"]), kind="level", level=level["level"], name="Firaxis AI",
-                note=level_name(level["level"]), cheat=level["level"] - BASELINE_LEVEL)["elo"][key] = {
+            row(("level", level["level"]), kind="level", level=level["level"], name="Firaxis",
+                note="", cheat=level["level"] - BASELINE_LEVEL)["elo"][key] = {
                     **figure(level), **({"baseline": True} if level.get("baseline") else {})}
         for agent in [*(fit.get("agents") or []), *(fit.get("boosted") or [])]:
             cheat = int(agent.get("cheat") or 0)
-            row(("agent", agent["id"], cheat), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
-                note=named(agent["id"])["tilt"], cheat=cheat)["elo"][key] = figure(agent)
+            dated(row(("agent", agent["id"], cheat), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
+                      note=named(agent["id"])["tilt"], cheat=cheat), "elo", agent.get("last"))["elo"][key] = figure(agent)
         for mod in fit.get("mods") or []:
             mod_row(mod["id"], mod["level"])["elo"][key] = figure(mod)
         for person in fit.get("people") or []:
@@ -1809,11 +1874,13 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                 note="", cheat=0)["elo"][key] = {**figure(person), **({"cross": True} if person.get("cross") else {})}
         for centaur in fit.get("centaurs") or []:
             closer = named(centaur["id"])
-            row(("centaur", centaur["person"], centaur.get("turn"), centaur["id"]), kind="centaur",
+            dated(row(("centaur", centaur["person"], centaur.get("turn"), centaur["id"]), kind="centaur",
                 id=centaur_name(centaur["person"], centaur.get("turn"), centaur["id"]),
                 name=centaur_name(centaur["person"], centaur.get("turn"), closer["name"]), note=closer["tilt"],
                 person=shown_person(centaur["person"]), turn=centaur.get("turn"), closer=closer["name"],
-                cheat=0)["elo"][key] = figure(centaur)
+                cheat=0), "elo", centaur.get("last"))["elo"][key] = figure(centaur)
+    for entry in rows.values():
+        entry["version"] = {play: known["says"] for play, known in entry["version"].items()}
     return {"columns": columns, "baseline": BASELINE_LEVEL, "days": VERIFIED_DAYS, "rows": list(rows.values())}
 
 
@@ -1824,13 +1891,16 @@ def agents(source: pathlib.Path, points: list[dict]) -> list[dict]:
         return []
     names = ranks.roster(source)
     newest = points[-1].get("ratings") or {}
+    # The version of CIVVIS the newest fit rated: its last run's day.
+    build = version((points[-1].get("runs") or [None])[-1]) or version(points[-1].get("at"))
     ids = [key for key in newest if key in TESTABLE]
     ids.sort(key=lambda key: -newest[key][0])
     out = []
     for key in ids[:TOP_AGENTS]:
         shown = names.get(key, {"name": key, "tilt": ""})
         series = [[p["at"], *p["ratings"][key]] for p in points if key in (p.get("ratings") or {}) and p.get("at")]
-        out.append({"id": key, "name": shown["name"], "tilt": shown["tilt"], "series": series})
+        out.append({"id": key, "name": shown["name"], "tilt": shown["tilt"], "series": series,
+                    "player": player_name(BASELINE_LEVEL, "CIVVIS " + shown["name"]), "version": build})
     return out
 
 
@@ -1996,27 +2066,6 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return out or data
 
 
-def _cached_record(source: pathlib.Path) -> dict | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "elo_page.json"
-        if cache_path.is_file():
-            try:
-                return json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        data = record(source)
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
-        return data
-    return record(source)
-
-
 #: The site's one Elo table: its rules, markup and script, and the line of a
 #: page each of them takes the place of.
 TABLE_PARTS = {
@@ -2066,7 +2115,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)
         return 0
-    data = _cached_record(pathlib.Path(argv[1]))
+    data = fill_cache.kept(fill_cache.place("elo_page"), lambda: record(pathlib.Path(argv[1])))
     filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)

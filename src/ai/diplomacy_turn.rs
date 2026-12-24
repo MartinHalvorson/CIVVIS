@@ -391,27 +391,26 @@ impl BasicAi {
                     && !g.is_at_war(pid, *other)
                     && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
             }) {
-                let alliance = if g.are_friends(pid, partner)
-                    && g.can_ally(pid, partner)
-                    && g.alliance_with(pid, partner).is_none()
-                {
-                    let kinds = ["economic", "cultural", "military", "religious", "research"];
-                    kinds
-                        .into_iter()
-                        .cycle()
-                        .skip(pid % kinds.len())
-                        .take(kinds.len())
-                        .find(|kind| {
-                            (*kind != "research" || g.can_ally_in_research(pid, partner))
-                                && !g.players[pid].alliances.values().any(|alliance| {
+                let alliance =
+                    if g.are_friends(pid, partner)
+                        && g.can_ally(pid, partner)
+                        && g.alliance_with(pid, partner).is_none()
+                    {
+                        let kinds = ["economic", "cultural", "military", "religious", "research"];
+                        kinds
+                            .into_iter()
+                            .cycle()
+                            .skip(pid % kinds.len())
+                            .take(kinds.len())
+                            .find(|kind| {
+                                !g.players[pid].alliances.values().any(|alliance| {
                                     alliance.ends > g.turn && alliance.kind == *kind
-                                })
-                                && !g.alliance_kind_taken(pid, partner, kind)
-                        })
-                        .map(str::to_string)
-                } else {
-                    None
-                };
+                                }) && !g.alliance_kind_taken(pid, partner, kind)
+                            })
+                            .map(str::to_string)
+                    } else {
+                        None
+                    };
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
@@ -465,20 +464,13 @@ impl BasicAi {
                 })
                 .unwrap();
             if my_power > self.w.war_ratio * g.military_power(weakest) + self.w.war_margin {
-                let formal = g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn && *until <= g.turn + 25);
+                let formal = g.formal_war_open(pid, weakest);
                 let action = if formal {
                     Action::DeclareWarWithCasusBelli {
                         player: weakest,
                         casus_belli: "formal_war".to_string(),
                     }
-                } else if !g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn)
-                {
+                } else if !g.denounced_active(pid, weakest) {
                     Action::Denounce { player: weakest }
                 } else {
                     return;

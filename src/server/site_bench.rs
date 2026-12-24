@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{spectator_step_completes_frame, stock_opening_params, FrameTiles, Session};
+use super::{spectator_step_completes_frame, stock_opening_params, Session};
 use crate::ai::SiteShortcuts;
 
 /// Where a game's cost is reported. The bands are narrow early because the
@@ -150,28 +150,27 @@ fn checkpoint(session: &Session) -> Checkpoint {
 /// The document one frame sends: the state, what the agents thought since the
 /// page last asked, and the tiles that changed since the frame it holds.
 fn frame_document(session: &Session, marks: &mut Option<Vec<u64>>, cursor: &mut u64) -> String {
-    let (mut document, tile_marks) = crate::obs::with_tile_marks(marks.clone(), || session.state());
+    let (mut document, marked) =
+        crate::obs::with_whole_map_as_text(marks.take(), Vec::new(), true, || session.state());
     let thoughts = session.reasoning_json(*cursor);
     if let Some(next) = thoughts["cursor"].as_u64() {
         *cursor = next;
     }
     document["ai_reasoning"] = thoughts;
-    if let Some(tiles) = FrameTiles::take(&mut document, tile_marks) {
-        if let Some(Value::Object(map)) = document.get_mut("map") {
-            let now: Vec<u64> = tiles.marks();
-            match marks.as_ref().filter(|prior| prior.len() == now.len()) {
-                Some(prior) => {
-                    let changed = tiles.changed(prior, &now);
-                    map.insert("tiles_changed".to_string(), Value::Array(changed));
-                }
-                None => {
-                    map.insert("tiles".to_string(), tiles.into_array());
-                }
-            }
-            *marks = Some(now);
-        }
+    let (mut tiles, mut parts) = (None, Vec::new());
+    if let Some(mut marked) = marked {
+        parts = marked.take_parts();
+        tiles = marked.take_text();
+        *marks = Some(marked.marks);
     }
-    serde_json::to_string(&document).unwrap_or_default()
+    if let (Some(tiles), Some(Value::Object(map))) = (&tiles, document.get_mut("map")) {
+        map.remove("tiles");
+        map.insert(tiles.key().to_string(), Value::Null);
+    }
+    let mut text = Vec::new();
+    crate::obs::write_document(&mut text, &document, tiles.as_ref(), &parts)
+        .expect("a document is always writable");
+    String::from_utf8(text).expect("JSON is UTF-8")
 }
 
 /// Play the stock opening world for `turns` turns, a frame at a time.

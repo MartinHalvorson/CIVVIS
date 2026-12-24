@@ -252,6 +252,7 @@ to be movable.
 | `beta/site_theme_test.py` | Holds every published page to the shared visual foundation (`theme-color`, obsidian-slate palette tokens, atmospheric canvas, header lockup, reduced-motion rules, accessible focus rings on standalone pages) and verifies static pages stay free of external stylesheet/script fetches and heavy GPU filters. Run on every pull request. |
 | `beta/publish_lanes_test.py` | Publishes lanes from a small two-commit repository with `publish.sh` as it ships (the engine build stood in for) and holds the lane rule: a lane's pages, scripts, figures and data are its own commit's, and only the serving shell is the invoking tree's. Run on every pull request. |
 | `beta/verify.py` | Holds a lane to the pages its `build.json` lists (each present and answering at its address, every other page a 404 there), then opens the assembled bundle in a real browser, watches it play, and walks through the password door. |
+| `beta/headless.py` | The headless Chrome every browser check opens its pages in, started and ended one way: `Chrome(name, *flags, url=…)` waits for its page, says why there is none (its exit status and the last of its stderr), and leaves no process or profile behind. |
 | `beta/worker_test.py` | Calls `_worker.js` directly — the forward, the password, the headers — needing only Chrome. |
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
@@ -627,8 +628,9 @@ picture of it instead of drawn in four parts. The page's head script decides bef
 anything is drawn (a computer that reports 4 GB of memory or less, a system
 that asks for less transparency, or a visit within a week of this browser
 measuring the page as slow), and `web/assets/app_setup.js` measures: two
-3 s stretches running with a median frame slower than 40 a second. `?fx=full`
-keeps the full page on any computer and `?fx=lean` gives the lean one;
+3 s stretches running with half of their frames later than 25 ms, or four with
+a fifth of them (Doctor Strange and the worlds in its boxes are not measured).
+`?fx=full` keeps the full page on any computer and `?fx=lean` gives the lean one;
 Display Settings, Performance options, says which it is and why. On the
 4 GB laptop it was measured on (2026-12-05) the exhibition went from 6-10
 frames a second to 16-21, and its first world from 12-15 s to under 8:
@@ -642,12 +644,15 @@ Ten pages show their parts from scripts at the foot of the page, and not in
 the order the parts stand in. A slow computer painted between two of them and
 the reader watched a table appear and then be pushed a screen down. What is
 under the introduction is laid out and not seen until the last script has run
-(`.reading`, in each page's head), and the first paint waits for the
-introduction and no longer (`<link rel="expect" href="#intro-read"
-blocking="render">`; a browser that does not know the link paints as it
-comes, and still nothing seen can move). A script that shows a part goes in
-the page, not in a file of its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that
-jumped while it loaded"; `beta/page_jump_test.py`.
+(`.reading`, in each page's head; `opacity`, let go on the introduction and
+`<main>`, so that showing the parts does not restyle all that is in them), and
+the first paint waits for the introduction and no longer (`<link rel="expect"
+href="#intro-read" blocking="render">`; a browser that does not know the link
+paints as it comes, and still nothing seen can move). The scroll bar's room is
+kept from that first paint (`scrollbar-gutter`), or its coming would push the
+header aside. A script that shows a part goes in the page, not in a file of
+its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that jumped while it loaded";
+`beta/page_jump_test.py`.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that

@@ -2671,6 +2671,10 @@ pub struct Seat {
     /// exporters omit the field, which leaves Monopolies off.
     #[serde(default)]
     pub modes: Vec<String>,
+    /// The ids of the AI mods the other seats play with (`Modding.IsModActive`
+    /// over the known ones), empty for the game's own AI or an older exporter.
+    #[serde(default)]
+    pub rival_mods: Vec<String>,
     /// The six victory checkboxes as the host reports them
     /// (`Game.IsVictoryEnabled`, the shipped WorldRankings check). The mod has
     /// exported these all along and the mirror dropped them, so a live board's
@@ -3745,6 +3749,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     great_people_used::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
@@ -10612,11 +10617,9 @@ impl LiveMirror {
                 // rivals second with NO guard, so the board could see a major's
                 // Trader stacked on a barbarian and never the city-state's.
                 //
-                // A unit the mirror cannot see is a unit no veto can refuse to
-                // shoot. Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck
-                // the plot Bologna's TRADER stood on and `civvis-20260829T022207Z`
-                // t66 the plot Kumasi's did — both invisible on our own board, both
-                // a surprise war on the host. `rebuild_from_state` has always
+                // `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER
+                // stood on and `civvis-20260829T022207Z` t66 the plot Kumasi's did,
+                // both invisible on our own board. `rebuild_from_state` has always
                 // planted minors through the same `plant_unit` as rivals, with no
                 // such guard; `sync` was the odd one out. See
                 // `Game::peaceful_foreign_unit_at`.

@@ -66,12 +66,16 @@ mod launch_spy_rescue;
 mod locked_art;
 #[path = "civvis_orders/luxury_market.rs"]
 mod luxury_market;
+#[path = "civvis_orders/luxury_second_round.rs"]
+mod luxury_second_round;
 #[path = "civvis_orders/spent_traders.rs"]
 mod spent_traders;
 #[path = "civvis_orders/trader_origin_coverage.rs"]
 mod trader_origin_coverage;
 #[path = "civvis_orders/unseen_fights.rs"]
 mod unseen_fights;
+#[path = "civvis_orders/untranslated.rs"]
+mod untranslated;
 #[path = "civvis_orders/walk_steps.rs"]
 mod walk_steps;
 
@@ -147,10 +151,14 @@ mod native_plot_swap;
 mod native_settler_detour;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
+#[path = "civvis_orders/paid_diplomacy.rs"]
+mod paid_diplomacy;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 #[path = "civvis_orders/peace_priority.rs"]
 mod peace_priority;
+#[path = "civvis_orders/planned_actions.rs"]
+mod planned_actions;
 /// The war and the peace that the planner's report asks for.
 #[path = "civvis_orders/planned_war_and_peace.rs"]
 mod planned_war_and_peace;
@@ -692,7 +700,9 @@ fn append_citizen_growth_orders(
     // `capped-city-leans-on-production`: see
     // `citizen_growth::production_focus_choices`. Nothing with all four off.
     if leans.any() {
-        choices.extend(citizen_growth::production_focus_choices(state, leans));
+        choices.extend(citizen_growth::production_focus_choices(
+            snapshot, state, leans,
+        ));
     }
     let count = choices.len();
     orders.extend(choices.into_iter().map(|choice| Order {
@@ -777,119 +787,62 @@ fn adopt_emergency_wall_production(
     adopted
 }
 
-/// Turns between two peace asks to one target, unless the war is quiet
-/// ([`QUIET_PEACE_RETRY_TURNS`]).
+/// Turns between two peace asks to a city-state, and to anyone at a hotseat
+/// table: there `CivvisControlAgent.lua` holds asks to its own five turns
+/// (`PeaceRetryTurns`).
 ///
-/// `CivvisControlAgent.lua` rejects another offer inside its own floor
-/// (`PeaceQuietRetryTurns`, two turns, on a seat this process decides for). Keep
-/// the pacing at the persistent outbound boundary: the planner can still decide to seek peace on
-/// every turn, but the bridge emits only the first request and the next legal
-/// retry. It also survives a fresh mirror or fresh AI, because the cooldown
-/// belongs to neither reconstructed object.
+/// Keep the pacing at the persistent outbound boundary: the planner can still
+/// decide to seek peace on every turn, but the bridge emits only the first
+/// request and the next legal retry. It also survives a fresh mirror or fresh
+/// AI, because the cooldown belongs to neither reconstructed object.
 const HOST_PEACE_RETRY_TURNS: u32 = 5;
 
-/// Turns between two peace asks to one major while the war is quiet.
+/// Turns between two peace asks to a major, the mod's own floor
+/// (`PeaceQuietRetryTurns`).
 ///
-/// Live 2026-12-20 to 22 (88 six-player games, 266 wars with majors): 78 wars
-/// that had been quiet ended in peace, 77 of them within two turns of an ask of
-/// ours. In a quiet spell 61 of 373 asks were accepted, against 55 of 638 with
-/// a city of ours under attack, and the seat asked on 4.2 of 24 quiet war turns
-/// a game. Those same wars cost 2.45 cities a game.
-const QUIET_PEACE_RETRY_TURNS: u32 = 2;
-/// A war is quiet once no city of ours was hit or lost for this many turns...
-const QUIET_PEACE_SPELL_TURNS: u32 = 4;
-/// ...and it is this old. The host makes no peace in a war's first turns.
-const QUIET_PEACE_WAR_TURNS: u32 = 8;
-/// City damage a frame may gain without counting as a hit.
-const QUIET_PEACE_DAMAGE_SLACK: f64 = 2.0;
+/// Live 2026-12-20 to 24 (133 six-player games), asks of a major from the
+/// tenth turn of the war on: 14 of 99 were accepted one to three turns after a
+/// refusal and 103 of 694 four to six turns after, so a refusal does not make
+/// the next ask worse. With a city of ours hit in the last four turns 68 of 541
+/// were accepted, 76 of 392 without: fewer, and still one in eight. An ask the
+/// game cannot sign yet never goes out (`forget_unasked`), so a young war needs
+/// no rule of its own.
+const MAJOR_PEACE_RETRY_TURNS: u32 = 2;
 
 #[derive(Default)]
 struct HostPeaceRetries {
     last_request: std::collections::BTreeMap<i64, u32>,
-    /// First turn each open war with a major was seen.
-    war_since: std::collections::BTreeMap<i64, u32>,
-    /// City and Wall damage of our cities on the last frame, by plot.
-    city_damage: std::collections::BTreeMap<(i32, i32), f64>,
-    /// The last turn a city of ours was hit or lost, or the turn the watch
-    /// began: before that nothing is known, so nothing is quiet.
-    unquiet_on: Option<u32>,
-    /// The last turn observed.
-    observed_on: Option<u32>,
+    /// The majors at war with us on the last frame, none at a hotseat table.
+    majors: std::collections::BTreeSet<i64>,
 }
 
 impl HostPeaceRetries {
     fn observe(&mut self, state: &civvis::mirror::StateSnapshot) {
+        let at_war: std::collections::BTreeSet<i64> = state
+            .rivals
+            .iter()
+            .filter(|rival| rival.at_war)
+            .map(|rival| rival.player as i64)
+            .collect();
         self.last_request.retain(|target, asked| {
             *asked <= state.turn
-                && (state
-                    .rivals
-                    .iter()
-                    .any(|rival| rival.at_war && rival.player as i64 == *target)
+                && (at_war.contains(target)
                     || state
                         .minors
                         .iter()
                         .any(|minor| minor.at_war && minor.player as i64 == *target))
         });
-        self.observe_quiet(state);
-    }
-
-    fn observe_quiet(&mut self, state: &civvis::mirror::StateSnapshot) {
-        // A reloaded save starts the watch again.
-        if self.observed_on.is_some_and(|last| state.turn < last) {
-            self.war_since.clear();
-            self.city_damage.clear();
-            self.unquiet_on = None;
-        }
-        self.observed_on = Some(state.turn);
-        let fighting = |player: i64| {
-            state
-                .rivals
-                .iter()
-                .any(|rival| rival.at_war && rival.player as i64 == player)
+        // `deals` is on a hotseat board alone.
+        self.majors = if state.deals.is_some() {
+            Default::default()
+        } else {
+            at_war
         };
-        self.war_since.retain(|player, _| fighting(*player));
-        for rival in state.rivals.iter().filter(|rival| rival.at_war) {
-            self.war_since
-                .entry(rival.player as i64)
-                .or_insert(state.turn);
-        }
-        let damage: std::collections::BTreeMap<(i32, i32), f64> = state
-            .cities
-            .iter()
-            .map(|city| {
-                (
-                    (city.x, city.y),
-                    city.damage.max(0.0) + city.wall_damage.max(0.0),
-                )
-            })
-            .collect();
-        let hit = self
-            .city_damage
-            .iter()
-            .any(|(plot, before)| match damage.get(plot) {
-                Some(now) => *now > before + QUIET_PEACE_DAMAGE_SLACK,
-                None => true,
-            });
-        if hit || self.unquiet_on.is_none() {
-            self.unquiet_on = Some(state.turn);
-        }
-        self.city_damage = damage;
-    }
-
-    /// Whether the war with this major is quiet: old enough for a peace, and
-    /// no city of ours hit or lost lately.
-    fn quiet(&self, target: i64, turn: u32) -> bool {
-        self.war_since
-            .get(&target)
-            .is_some_and(|since| turn.saturating_sub(*since) >= QUIET_PEACE_WAR_TURNS)
-            && self
-                .unquiet_on
-                .is_some_and(|hit| turn.saturating_sub(hit) >= QUIET_PEACE_SPELL_TURNS)
     }
 
     fn permits(&self, target: i64, turn: u32) -> bool {
-        let window = if self.quiet(target, turn) {
-            QUIET_PEACE_RETRY_TURNS
+        let window = if self.majors.contains(&target) {
+            MAJOR_PEACE_RETRY_TURNS
         } else {
             HOST_PEACE_RETRY_TURNS
         };
@@ -921,8 +874,8 @@ impl HostPeaceRetries {
 }
 
 #[cfg(test)]
-#[path = "civvis_orders/quiet_peace_tests.rs"]
-mod quiet_peace_tests;
+#[path = "civvis_orders/peace_wait_tests.rs"]
+mod peace_wait_tests;
 
 /// The minimum delegation Civilization VI requires for any suzerainty, before a
 /// rival's standing raises that floor.
@@ -5227,34 +5180,6 @@ use civvis::ai::finishing::finish_live_war_units_excluding;
 #[cfg(test)]
 use civvis::ai::finishing::{finish_live_war_units, live_finishing_candidates};
 
-/// The skipped-reason key for a move whose destination is the unit's own tile.
-///
-/// ★★★★ NAME THE ANONYMOUS COUNT. `self_tile_move` is the largest single waste
-/// class on the ladder — **25,387 dropped orders across 43 live runs, on 3,803
-/// turns with at least one** — and as a bare total it cannot say whether that is
-/// one stuck Settler, the whole army, or a Trader with nowhere to go. Those are
-/// completely different repairs, and this project has three times found the
-/// standing hypothesis about an anonymous count to be wrong: `no_params` x221
-/// was one district, `move_refused` x33 was one trader, and 146 blocked upgrades
-/// were two resource gaps rather than gold.
-///
-/// It answered immediately. Replaying five finished runs through the fixed
-/// binary: **249 self-tile moves, 100% military** — warrior 59, heavy_chariot
-/// 53, field_cannon 52, pike_and_shot 32, archer 23, and a tail of galley,
-/// crossbowman, cuirassier, trebuchet, spec_ops and slinger. **Zero settlers,
-/// zero builders, zero traders**, against a prediction of ~2% settlers.
-///
-/// ⚠ Keep the `self_tile_move` PREFIX. Existing readers match on it, and the
-/// unit kind is a suffix so a total is still recoverable by prefix.
-fn self_tile_move_key(mirror_state: &civvis::mirror::LiveMirror, unit: u32) -> String {
-    mirror_state
-        .game
-        .units
-        .get(&unit)
-        .map(|unit| format!("self_tile_move:{}", unit.kind))
-        .unwrap_or_else(|| "self_tile_move".to_string())
-}
-
 /// Turn one live-bridge treatment back off, by the same kebab name the Elo
 /// registry uses for its `live_without_*` arms.
 ///
@@ -5568,7 +5493,7 @@ fn decide(
     let mut friend_gift = (ai.tribute_buys_the_friendship_enabled()
         || ai.tribute_warms_the_neighbour_enabled())
     .then(|| {
-        friend_price::choose(state, |player| {
+        friend_price::choose(state, ai.friend_gift_grants_borders_enabled(), |player| {
             ai.friend_gift_sent_lately(player, state.turn)
         })
     })
@@ -5668,6 +5593,11 @@ fn decide(
         .map(|ops| ops.len())
         .sum();
     ai.set_refused_builder_operations(refused_builder_operations);
+    ai.observe_held_builder_steps(
+        &planned_game,
+        &mirror_state.civ6_of,
+        &state.held_builder_steps,
+    );
     air_assault::apply_cooldowns(
         &mut planned_game,
         &mirror_state.civ6_of,
@@ -5747,11 +5677,14 @@ fn decide(
         movable: board_note::movable(&mirror_state.game),
         logged: before,
     };
-    let mut orders: Vec<Order> = war_finishers
-        .actions
-        .iter()
-        .filter_map(|action| translate(action, mirror_state, state))
-        .collect();
+    let mut orders: Vec<Order> = Vec::new();
+    let mut running_pos: std::collections::BTreeMap<u32, civvis::Pos> =
+        std::collections::BTreeMap::new();
+    for action in &war_finishers.actions {
+        if let Some(order) = translate_with_pos(action, mirror_state, state, &mut running_pos) {
+            orders.push(order);
+        }
+    }
     // `battle-planner-3`: the pairs the kill plan wants the host to price,
     // ahead of the frame's strikes. A `preview` order is a question — the
     // mod answers it with a `preview` event at issue time and nothing moves
@@ -5768,8 +5701,6 @@ fn decide(
             });
         }
     }
-    let mut skipped: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let mut skipped_examples: Vec<String> = Vec::new();
     let mut note_bits: Vec<String> = Vec::new();
     note_bits.push_count("builder_operations_held", builder_operations_held);
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
@@ -5793,226 +5724,28 @@ fn decide(
     if air_assault_resumed {
         note_bits.push("air_assault_continuation=1".into());
     }
-    // ⚠ Which rule is refusing the army its attacks. 45 of 87 declined attacks
-    // on a replay of run `civvis-20260803T005930Z` were the forward model
-    // rejecting the action outright rather than judging it bad, 27 of them a
-    // Field Cannon, and `do_ranged` alone refuses for seven distinct reasons.
-    // Naming them is the difference between "the army does not attack" and a
-    // fixable rule.
-    {
-        let census = civvis::ai::AdvancedAi::illegal_attack_census();
-        if !census.is_empty() {
-            let named: Vec<String> = census
-                .iter()
-                .take(6)
-                .map(|(why, count)| format!("{why}={count}"))
-                .collect();
-            note_bits.push(format!("illegal_attacks [{}]", named.join("; ")));
-        }
-    }
-    let mut policy_changed = false;
-    if !arm.withheld.is_empty() {
-        // ⚠ A control arm that does not say so in its own run log is a control
-        // arm nobody can trust afterwards. Wall-clock is not provenance.
-        note_bits.push(format!("withheld=[{}]", arm.withheld.join(",")));
-    }
-    if !pre_traders.is_empty() {
-        note_bits.push(format!(
-            "traders capacity={} active={} [{}]",
-            mirror_state.game.trade_capacity(0),
-            mirror_state.game.active_routes(0),
-            pre_traders.join("; ")
-        ));
-    }
-    note_bits.push_count(
-        "war_unit_finishing_roll_rejections",
-        war_finishers.roll_rejections,
-    );
-    note_bits.push_count(
-        "war_unit_finishing_survival_rejections",
-        war_finishers.survival_rejections,
-    );
-    if war_finishers.targets > 0 {
-        note_bits.push(format!(
-            "war_unit_finishing_volleys={} attacks={} reserves={}",
-            war_finishers.targets,
-            war_finishers.actions.len(),
-            war_finishers.reserves,
-        ));
-    }
-
-    // See `walk_steps`: a one-order walk crosses with the steps it took.
-    let mut walk_reader = walk_steps::Reader::default();
-    let mut bound_work = builder_work_sites::BoundSites::default();
-    let paid_contact_hull = native_contact_hull::paid_scout(ai, mirror_state, state);
-    let mut scout_queue_held = false;
-    for (index, (seat, action)) in
-        (ai_actions_begin..).zip(planned_game.log.since(ai_actions_begin))
-    {
-        if *seat != 0 {
-            continue;
-        }
-        if matches!(
-            action,
-            Action::SlotPolicy { .. } | Action::UnslotPolicy { .. }
-        ) {
-            policy_changed = true;
-            continue;
-        }
-        if let Action::MoveTo { unit, .. } | Action::Move { unit, .. } = action {
-            let unit = *unit;
-            let steps = walk_reader.steps_before(
-                planned_game.chronicle.unit_move_trails.iter(),
-                planned_game.turn,
-                action,
-            );
-            // Each step is the order a hand-stepped walk would have sent; the
-            // fold below sends the host the last hex, as before.
-            orders.extend(steps.into_iter().filter_map(|to| {
-                translate(&Action::Move { unit, to }, mirror_state, state)
-                    .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
-            }));
-        }
-        let order = translate(action, mirror_state, state);
-        match order {
-            Some(mut value) => {
-                if let Some(site) = planned_game.log.work_site(index) {
-                    bound_work.bind(&mut value, site);
-                }
-                // Remember what WE asked each city for, so next turn's override can
-                // tell our own plan from the ladder's. Keyed on the Civilization VI
-                // city id, which `translate` has already resolved.
-                if value.kind == "produce" {
-                    if let Some((city, head)) = paid_contact_hull.filter(|(city, _)| {
-                        Some(city.id) == value.subject
-                            && value.verb.as_deref().is_some_and(|next| {
-                                native_contact_hull::routine_work_can_wait(city, next)
-                            })
-                            && matches!(action, Action::Produce { item, .. }
-                                if civvis::ai::AdvancedAi::routine_contact_hull_displacement(&mirror_state.game, item))
-                    }) {
-                        ours.insert(city.id, head.to_string());
-                        scout_queue_held = true;
-                        continue;
-                    }
-                    if let (Some(civ6), Some(name)) = (value.subject, value.verb.clone()) {
-                        ours.insert(civ6, name);
-                    }
-                }
-                orders.push(value)
-            }
-            None => {
-                if skipped_examples.len() < 12 {
-                    skipped_examples.push(format!("{action:?}"));
-                }
-                // Which half failed: the action had no counterpart, or it named a unit
-                // or city this bridge could not map back to Civilization VI. Those are
-                // completely different repairs.
-                let why = match action {
-                    Action::MoveTo { unit, to } | Action::Move { unit, to } => {
-                        if mirror_state
-                            .game
-                            .units
-                            .get(unit)
-                            .is_some_and(|unit| unit.pos == *to)
-                        {
-                            "self_tile_move"
-                        } else if rebuilt_unit_missing(mirror_state, *unit) {
-                            "unit_not_mapped"
-                        } else {
-                            "unit_action_untranslated"
-                        }
-                    }
-                    Action::Attack { unit, .. }
-                    | Action::Ranged { unit, .. }
-                    | Action::Swap { unit, .. }
-                    | Action::AirStrike { unit, .. }
-                    | Action::AirPillage { unit, .. }
-                    | Action::AirRebase { unit, .. }
-                    | Action::AirPatrol { unit, .. }
-                    | Action::FoundCity { unit }
-                    | Action::Improve { unit, .. }
-                    | Action::UpgradeUnit { unit }
-                    | Action::DisbandUnit { unit } => {
-                        if rebuilt_unit_missing(mirror_state, *unit) {
-                            "unit_not_mapped"
-                        } else {
-                            "unit_action_untranslated"
-                        }
-                    }
-                    Action::Fortify { unit } => {
-                        if rebuilt_unit_missing(mirror_state, *unit) {
-                            "unit_not_mapped"
-                        } else {
-                            "fortify_ineligible_on_host"
-                        }
-                    }
-                    Action::Produce { .. } => "produce_not_mapped",
-                    Action::KeepCity { .. }
-                    | Action::RazeCity { .. }
-                    | Action::LiberateCity { .. } => "city_not_mapped",
-                    Action::FoundReligion { .. } => "prophet_not_on_founding_site",
-                    _ => "",
-                };
-                // ★★★★ NAME THE ANONYMOUS COUNT. `self_tile_move` is the largest
-                // single waste class on the ladder — **25,387 dropped orders across
-                // 43 live runs, on 3,803 turns with at least one** — and as a bare
-                // total it cannot say whether that is one stuck Settler, the whole
-                // army, or a Trader with nowhere to go. Those are completely
-                // different repairs, and this project has three times found that
-                // the standing hypothesis about an anonymous count was wrong:
-                // `no_params` x221 was one district, `move_refused` x33 was one
-                // trader, and 146 blocked upgrades were two resource gaps, not gold.
-                //
-                // The expansion half is already measured and it is worth naming:
-                // live settlers cross 0.78 tiles/turn on 2 movement points, stand
-                // still on 45% of their turn-transitions, and **0 of 1455** of those
-                // standstills carry a `move_refused` while 91% fall on a turn whose
-                // journal says the settler is marching. Whether the settler's own
-                // step is computing its own tile is exactly what this key answers.
-                let why = if why.is_empty() {
-                    action_variant(action)
-                } else if why == "self_tile_move" {
-                    match action {
-                        Action::MoveTo { unit, .. } | Action::Move { unit, .. } => {
-                            self_tile_move_key(mirror_state, *unit)
-                        }
-                        _ => why.to_string(),
-                    }
-                } else {
-                    why.to_string()
-                };
-                *skipped.entry(why).or_insert(0) += 1;
-            }
-        }
-    }
-    let fortify_gated = filter_live_fortify_orders(
-        &mut orders,
+    board_note::append_plan_note(
         mirror_state,
+        arm.withheld,
+        &pre_traders,
+        &war_finishers,
+        &mut note_bits,
+    );
+
+    let planned_actions::Crossed {
+        bound_work,
+        skipped,
+    } = planned_actions::append(
+        ai,
+        mirror_state,
+        state,
         &planned_game,
         ai_actions_begin,
-        state,
+        ours,
+        &mut running_pos,
+        &mut orders,
+        &mut note_bits,
     );
-    if fortify_gated > 0 {
-        *skipped
-            .entry("fortify_spent_or_swapped".to_string())
-            .or_insert(0) += fortify_gated;
-    }
-    if policy_changed {
-        let deferred = policy_deck_cards_not_currently_legal(&planned_game, &mirror_state.game, 0);
-        if deferred.is_empty() {
-            orders.push(policy_deck_order(&planned_game, 0));
-        } else {
-            note_bits.push(format!(
-                "policy_deck_deferred_future_unlocks={}",
-                deferred.join(",")
-            ));
-        }
-    }
-
-    if scout_queue_held {
-        note_bits.push("native_paid_contact_hull_kept=1".to_string());
-    }
 
     let production_hints =
         append_next_production_hints(ai, &planned_game, mirror_state, state, &mut orders, ours);
@@ -6048,153 +5781,31 @@ fn decide(
         &mut orders,
     );
     note_bits.push_count("alliance_hold:off_lane", held_alliances);
-    let held_favor_sales = hold_planner_favor_sales(plan_facts, state, &mut orders);
-    note_bits.push_count("favor_hold:planner_sales_dropped", held_favor_sales);
-    let favor_value = mirror_state.game.favor_gold_value(0);
-    match append_favor_sale_order(plan_facts, state, &mut orders, favor_value) {
-        None => note_bits.push("favor_sale=1".to_string()),
-        Some(why) => {
-            // Only the holds worth a glance in the ledger: a bank sitting on
-            // a plan that would sell it, with nobody to sell to.
-            if why == "favor_hold:no_buyer" || why == "favor_hold:contender" {
-                note_bits.push(why.to_string());
-            }
-        }
-    }
-    match append_favor_buy_order(
-        ai.favor_bought_before_congress_enabled(),
+    paid_diplomacy::favor(
+        ai,
+        mirror_state,
         state,
+        plan_facts,
         &mut orders,
-    ) {
-        None => note_bits.push("favor_buy=1".to_string()),
-        Some(why) => {
-            // The holds worth a glance: a session at hand and a bank short of
-            // it, with the treasury or the sellers missing.
-            if why == "favor_buy_hold:treasury" || why == "favor_buy_hold:no_seller" {
-                note_bits.push(why.to_string());
-            }
-        }
-    }
-    // `find-the-capital`: passage to a rival whose needed original capital
-    // we have never seen is worth more than the tourism book (28 Gold for a
-    // seat with no tourism, under the lane's 30 Gold minimum ask). See
-    // `AdvancedAi::find_the_capital_passage_gold`.
-    let passage_value = |seat: usize| {
-        let book = mirror_state.game.passage_gold_value(0);
-        ai.find_the_capital_passage_gold(&mirror_state.game, 0, seat)
-            .map_or(book, |floor| book.max(floor))
-    };
-    let mut exploration_targets = border_buy_exploration_targets(
+        &mut note_bits,
+    );
+    paid_diplomacy::passage(
+        ai,
+        mirror_state,
         snapshot,
         state,
-        &mirror_state.game,
-        &mirror_state.game.sealed_border_owners,
+        plan_facts,
+        &mut orders,
+        &mut note_bits,
     );
-    // `unseen-capital-is-unseen`: the lane asks one rival a cadence, the one
-    // with the most explorers at its border, and a rival the book prices
-    // under the 30 Gold minimum ask can only ever hold. Keep the rivals it
-    // would ask, so a rival whose capital we have never seen is not starved
-    // by one whose capital we know: G120134Z t121 held on Babylon's 28 Gold
-    // book with 314 Gold in the bank while France, the culture winner, was
-    // never seen.
-    if ai.unseen_capital_is_unseen() {
-        exploration_targets.retain(|seat, _| passage_value(*seat) >= BORDER_BUY_CEILING_MIN as f64);
-    }
-    // `passage-waits-past-the-opening`: this lane buys no passage before
-    // Online turn 80 either, nor after it from a rival over 1.5x our military;
-    // one journal line per target on the turns the lane would ask. See
-    // `AdvancedAi::passage_hold`.
-    if ai.passage_waits_past_the_opening_enabled() {
-        let asking = state.turn % BORDER_BUY_CADENCE == BORDER_BUY_PHASE;
-        exploration_targets.retain(|seat, _| {
-            !ai.passage_withheld_on_the_bridge(&mirror_state.game, 0, *seat, asking)
-        });
-    }
-    let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
-        && mirror_state.game.victory_conditions.culture
-    {
-        native_band_passage::append_order(
-            snapshot,
-            state,
-            &mut orders,
-            mirror_state.game.passage_gold_value(0),
-            |host| {
-                mirror::host_major_seat_map(
-                    state,
-                    mirror::modeled_major_player_count(&mirror_state.game),
-                )
-                .get(&host)
-                .is_some_and(|seat| ai.passage_hold(&mirror_state.game, 0, *seat).is_none())
-            },
-        )
-    } else {
-        None
-    };
-    if let Some(host) = band_passage {
-        note_bits.push(format!("band_passage={host}"));
-    } else {
-        match append_border_buy_order(
-            &mirror_state.game.sealed_border_owners,
-            &exploration_targets,
-            state,
-            &mut orders,
-            &passage_value,
-        ) {
-            None => note_bits.push("border_buy=1".to_string()),
-            Some(why) => {
-                // Only the holds that mean something is wrong on the ground: a
-                // seal standing while the treasury cannot meet the minimum ask,
-                // or while another deal holds the same rival's working deal.
-                if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
-                    note_bits.push(why.to_string());
-                }
-            }
-        }
-    }
-    // `captives-come-home`: our captured Spies bought back while the network
-    // is short of its slots. See `append_captive_ransom_order`.
-    if ai.captives_come_home_enabled() {
-        let held = state
-            .units
-            .iter()
-            .filter(|unit| unit.kind == "UNIT_SPY")
-            .count();
-        let capacity = state.spy_capacity.unwrap_or(0).max(0) as usize;
-        if ai.captives_come_home_wanted(&mirror_state.game, 0, held, capacity) {
-            // `captives-come-home-2`: Favor beside the Gold. A bank held for
-            // Congress keeps a vote reserve; a rival near a Diplomatic Victory,
-            // or a seat racing Diplomacy itself, keeps all of it.
-            let top_dvp = state
-                .rivals
-                .iter()
-                .map(|rival| rival.dvp.unwrap_or(0))
-                .max()
-                .unwrap_or(0);
-            let reserve = if favor_banked_for_votes(state) {
-                RANSOM_FAVOR_VOTE_RESERVE
-            } else {
-                RANSOM_FAVOR_RESERVE
-            };
-            let favor = (ai.captives_come_home_pays_favor()
-                && top_dvp < RANSOM_FAVOR_DVP_CEILING
-                && !plan_races_diplomacy(plan_facts))
-            .then(|| state.favor.unwrap_or(0.0).floor() as i64 - reserve)
-            .filter(|points| *points >= RANSOM_FAVOR_MIN)
-            .map(|points| points.min(RANSOM_FAVOR_CAP) as u32);
-            match append_captive_ransom_order(state, &mut orders, favor) {
-                None => note_bits.push("captive_ransom=1".to_string()),
-                Some(why) if why != "ransom_hold:no_captor" => note_bits.push(why.to_string()),
-                Some(_) => {}
-            }
-        }
-    }
-    // `tribute-buys-the-friendship`: Gold to the strongest neighbour at peace
-    // while it is too cold for the friendship ask. See `append_tribute_order`.
-    // `tribute-and-friendship-land`: both tributes price a point at what Gold
-    // buys in the world's era. Ten with the gene off.
-    let tribute_gold_per_point = ai
-        .tribute_gold_per_point(state.world_era)
-        .unwrap_or(TRIBUTE_GOLD_PER_POINT);
+    paid_diplomacy::captives(
+        ai,
+        mirror_state,
+        state,
+        plan_facts,
+        &mut orders,
+        &mut note_bits,
+    );
     if let Some(gift) = friend_gift {
         match gift.and_then(|gift| {
             friend_price::append(gift, &mut orders)?;
@@ -6202,38 +5813,18 @@ fn decide(
             Ok(gift)
         }) {
             Ok(gift) => note_bits.push(format!(
-                "friend_gift={}:{}{}",
+                "friend_gift={}:{}{}{}",
                 gift.player,
                 gift.gold,
-                if gift.neutral { ":neutral" } else { "" }
+                if gift.neutral { ":neutral" } else { "" },
+                if gift.borders { ":borders" } else { "" }
             )),
             Err("friend_gift_hold:none_in_reach") => {}
             Err(why) => note_bits.push(why.to_string()),
         }
     }
-    if friend_gift.is_none() && ai.tribute_buys_the_friendship_enabled() {
-        match append_tribute_order_priced(
-            state,
-            &mut orders,
-            ai.tribute_aims_past_the_line(),
-            tribute_gold_per_point,
-        ) {
-            None => note_bits.push("tribute=1".to_string()),
-            Some(why @ ("tribute_hold:treasury" | "tribute_hold:deal_in_flight")) => {
-                note_bits.push(why.to_string())
-            }
-            Some(_) => {}
-        }
-    }
-    // `tribute-warms-the-neighbour`: Gold to the nearest stronger neighbour
-    // until it can be asked for a friendship. See
-    // `append_neighbour_tribute_order`.
-    if friend_gift.is_none() && ai.tribute_warms_the_neighbour_enabled() {
-        match append_neighbour_tribute_order_priced(state, &mut orders, tribute_gold_per_point) {
-            None => note_bits.push("neighbour_tribute=1".to_string()),
-            Some("neighbour_tribute_hold:no_neighbour") => {}
-            Some(why) => note_bits.push(why.to_string()),
-        }
+    if friend_gift.is_none() {
+        paid_diplomacy::tributes(ai, state, &mut orders, &mut note_bits);
     }
     resource_asks::gun_resource(
         ai,
@@ -6268,6 +5859,14 @@ fn decide(
             {
                 note_bits.push(why.to_string());
             }
+        }
+    }
+    // `luxury-asks-twice-a-week`: a second Gold round three turns later.
+    if ai.luxury_asks_twice_a_week_enabled() {
+        match luxury_second_round::append(state, &mut orders) {
+            None => note_bits.push("luxury_second=1".to_string()),
+            Some("luxury_second_hold:cadence" | "luxury_second_hold:no_lift") => {}
+            Some(why) => note_bits.push(why.to_string()),
         }
     }
     // `great-works-never-wait`: the Culture seat sells no placed work. See
@@ -6557,8 +6156,9 @@ fn decide(
             }),
     );
     note_bits.push_count("wounded_local_routes", local_routes.len());
+    let collision_walk_steps = open_walk_steps(&orders);
     let walk_steps = if ai.own_column_is_not_a_refusal_enabled() {
-        open_walk_steps(&orders)
+        collision_walk_steps.clone()
     } else {
         std::collections::BTreeMap::new()
     };
@@ -6568,6 +6168,8 @@ fn decide(
     let (causally_safe, deferred_unit_followups, coalesced_path_steps) =
         coalesce_unit_paths_except(orders, sequenced, &local_routes, &capture_tiles(state));
     orders = causally_safe;
+    let noop_opening_moves = drop_noop_opening_moves(&mut orders, state);
+    note_bits.push_count("noop_opening_moves_dropped", noop_opening_moves);
     note_bits.push_count("coalesced_path_steps", coalesced_path_steps);
     if !walk_steps.is_empty() {
         let held = friendly_held_on_board(&orders, mirror_state);
@@ -6590,6 +6192,12 @@ fn decide(
     let host_frontier_probes =
         host_move_refusals.cap_pending_frontier_moves(&mut orders, state, &first_unknown_steps);
     note_bits.push_count("host_frontier_probes", host_frontier_probes);
+    let move_collisions_resolved =
+        resolve_same_frame_move_collisions(&mut orders, &collision_walk_steps, mirror_state, state);
+    note_bits.push_count(
+        "same_frame_move_collisions_resolved",
+        move_collisions_resolved,
+    );
 
     // A same-turn replan can still be based on the previous frame's unit tile.
     // Do this after frontier capping so a newly requested exact probe remains a
@@ -6747,8 +6355,8 @@ fn decide(
 
     // Record a host peace retry only after the air-assault observation barrier
     // and the other outbound filters have settled. A planned offer deferred
-    // before a sortie was never submitted, so it cannot start Firaxis's
-    // five-turn retry clock or reserve Envoys for a peace that did not happen.
+    // before a sortie was never submitted, so it cannot start the retry clock
+    // or reserve Envoys for a peace that did not happen.
     let (host_legal, deferred_peace_retries) =
         defer_host_peace_retries(orders, state, host_peace_retries);
     orders = host_legal;
@@ -6756,16 +6364,6 @@ fn decide(
         peace_priority::prioritize(state, &mut orders, |a, b| mirror_state.game.wdist(a, b))
     {
         note_bits.push(format!("peace_first={rival}"));
-    }
-    let quiet_asks: Vec<String> = orders
-        .iter()
-        .filter(|order| order.kind == "peace")
-        .filter_map(|order| order.subject)
-        .filter(|target| host_peace_retries.quiet(*target, state.turn))
-        .map(|target| target.to_string())
-        .collect();
-    if !quiet_asks.is_empty() {
-        note_bits.push(format!("quiet_peace_ask=[{}]", quiet_asks.join(",")));
     }
     // The AI chooses whether/where to buy; the host quotes a tradeable work.
     // Keep higher-priority resource, passage and amenity purchases first.
@@ -6967,18 +6565,7 @@ fn decide(
             mirror_state.dropped_units.join(" ")
         ));
     }
-    if !skipped.is_empty() {
-        let text = skipped
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        note_bits.push(format!("skipped {text}"));
-        note_bits.push(format!(
-            "skipped_examples [{}]",
-            skipped_examples.join(" | ")
-        ));
-    }
+    skipped.note(&mut note_bits);
     board_note::append_board_note(mirror_state, snapshot, &before_turn, &mut note_bits);
 
     policy_leases::append_policy_leases(ai, mirror_state, state, &mut orders);
@@ -7076,6 +6663,10 @@ fn filter_live_fortify_orders(
                 | "CONDEMN_HERETIC"
                 | "REBASE"
                 | "PATROL"
+                | "ATTACK"
+                | "RANGE_ATTACK"
+                | "AIR_ATTACK"
+                | "PILLAGE"
         ) {
             prior_turn_ending.insert(unit);
             return true;
@@ -7101,6 +6692,233 @@ fn filter_live_fortify_orders(
         true
     });
     before - orders.len()
+}
+
+/// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
+/// with another friendly combat unit on the frame's exported board.
+///
+/// Civ VI (`Base/Assets/UI/Civ6Common.lua:148`, `UnitManager.CanStartOperation`
+/// for `UNITOPERATION_RANGE_ATTACK`) refuses ranged shots while two friendly
+/// same-layer combat units share a plot. Even when the planner moves the
+/// stack-mate off first on its internal board, the host executes unit queues
+/// asynchronously and refuses the same-frame shot (`host_refused_strike`: 14
+/// of 46 live `RANGE_ATTACK` refusals across 25 games). Deferring lets the
+/// stack-mate vacate on this frame so the unstacked shooter fires on the next
+/// frame. A shooter that moves off the stacked plot itself earlier in this
+/// frame keeps its queued shot.
+fn defer_same_frame_stacked_ranged_attacks(
+    orders: &mut Vec<Order>,
+    mirror_state: &civvis::mirror::LiveMirror,
+) -> usize {
+    if !orders
+        .iter()
+        .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("RANGE_ATTACK"))
+    {
+        return 0;
+    }
+    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+        .civ6_of
+        .iter()
+        .map(|(&mirror, &civ6)| (civ6, mirror))
+        .collect();
+    let mut moved_first: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    let before = orders.len();
+    orders.retain(|order| {
+        if order.kind != "unit" {
+            return true;
+        }
+        let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+            return true;
+        };
+        if moves_its_unit(order) {
+            moved_first.insert(unit);
+            return true;
+        }
+        if verb != "RANGE_ATTACK" || moved_first.contains(&unit) {
+            return true;
+        }
+        let Some(&mirror_uid) = mirror_of.get(&unit) else {
+            return true;
+        };
+        if mirror_state.game.shooter_stacked_in_city(mirror_uid) {
+            return false;
+        }
+        // On intermediate live replan frames, a unit mid-walk across open
+        // ground can temporarily share a plot with a friendly same-layer
+        // combat unit; Civ VI also refuses `RANGE_ATTACK` until they separate.
+        let Some(shooter) = mirror_state.game.units.get(&mirror_uid) else {
+            return true;
+        };
+        let stacked_open_ground = mirror_state.game.units.iter().any(|(&other_uid, peer)| {
+            other_uid != mirror_uid && peer.owner == shooter.owner && peer.pos == shooter.pos && {
+                let spec = &mirror_state.game.rules.units[peer.kind];
+                spec.strength > 0.0
+                    && spec.domain.as_deref() != Some("air")
+                    && mirror_state
+                        .game
+                        .units_share_stacking_layer(mirror_uid, other_uid)
+            }
+        });
+        !stacked_open_ground
+    });
+    before - orders.len()
+}
+
+/// Drop a unit's leading pure-move round-trip (`A -> B -> A`, already folded
+/// to `[MOVE_TO A]` or kept step-by-step on `local_routes`) whose destination
+/// equals the unit's frame-opening tile.
+///
+/// With running-position tracking in `translate_with_pos`, a round-trip walk
+/// `A -> B -> A` keeps its return step `B -> A` instead of falsely dropping it
+/// as a `self_tile_move` and stranding the unit on `B` (which caused all 4
+/// `host_noop_no_path` collisions on `solo-20261224T083032Z` t63/t64/t65/t92).
+/// Collapsing that net-zero opening bounce avoids sending a no-op `MOVE_TO A`
+/// while preserving act-and-retreat sequences (`MOVE_TO B`, `PILLAGE`,
+/// `MOVE_TO A`).
+fn drop_noop_opening_moves(
+    orders: &mut Vec<Order>,
+    state: &civvis::mirror::StateSnapshot,
+) -> usize {
+    type OpeningWalk = (bool, Vec<(usize, (i32, i32))>);
+    let mut leading_moves: std::collections::BTreeMap<i64, OpeningWalk> =
+        std::collections::BTreeMap::new();
+    for (index, order) in orders.iter().enumerate() {
+        if order.kind != "unit" {
+            continue;
+        }
+        let Some(unit) = order.subject else {
+            continue;
+        };
+        let entry = leading_moves.entry(unit).or_insert((true, Vec::new()));
+        if !entry.0 {
+            continue;
+        }
+        if order.verb.as_deref() == Some("MOVE_TO") {
+            if let Some(pos) = order.pos {
+                entry.1.push((index, pos));
+            } else {
+                entry.0 = false;
+            }
+        } else {
+            entry.0 = false;
+        }
+    }
+    let mut drop_indices: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    for (unit, (_, steps)) in leading_moves {
+        let Some(&(_, last_pos)) = steps.last() else {
+            continue;
+        };
+        if own_unit(state, unit).is_some_and(|actor| (actor.x, actor.y) == last_pos) {
+            for (index, _) in steps {
+                drop_indices.insert(index);
+            }
+        }
+    }
+    if drop_indices.is_empty() {
+        return 0;
+    }
+    let mut index = 0;
+    orders.retain(|_| {
+        let keep = !drop_indices.contains(&index);
+        index += 1;
+        keep
+    });
+    drop_indices.len()
+}
+
+/// Prevent two friendly units on the same stacking layer from ending `MOVE_TO`
+/// on the exact same destination hex in a single frame.
+///
+/// Even when the planner walked unit A through hex `H` and unit B onto `H`,
+/// downstream capping (`retarget_friendly_held_walks`,
+/// `cap_pending_frontier_moves`) can leave both units ending on `H`, guaranteeing
+/// `host_noop_no_path` for the second unit. If an earlier same-layer unit's
+/// final move lands on `H`, trim the later colliding unit back to its last
+/// free step in `walk_steps` or drop the colliding `MOVE_TO` so it waits for
+/// the next frame. Different stacking layers (e.g., Settler + Warrior escort,
+/// land + naval) are never touched.
+fn resolve_same_frame_move_collisions(
+    orders: &mut Vec<Order>,
+    walk_steps: &std::collections::BTreeMap<i64, Vec<(i32, i32)>>,
+    mirror_state: &civvis::mirror::LiveMirror,
+    state: &civvis::mirror::StateSnapshot,
+) -> usize {
+    let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
+        .civ6_of
+        .iter()
+        .map(|(&mirror, &civ6)| (civ6, mirror))
+        .collect();
+    // Final order index for each unit's last MOVE_TO / CAPTURE / SWAP.
+    let mut last_move_index: std::collections::HashMap<i64, usize> =
+        std::collections::HashMap::new();
+    for (index, order) in orders.iter().enumerate() {
+        if let (true, Some(unit)) = (moves_its_unit(order), order.subject) {
+            last_move_index.insert(unit, index);
+        }
+    }
+    // Units that stay on their exported starting plot (never move this frame).
+    let mut stationary: Vec<(u32, (i32, i32))> = Vec::new();
+    for (&mirror_uid, &civ6) in &mirror_state.civ6_of {
+        if !last_move_index.contains_key(&civ6) {
+            if let Some(actor) = own_unit(state, civ6) {
+                stationary.push((mirror_uid, (actor.x, actor.y)));
+            }
+        }
+    }
+    let mut claimed: Vec<(u32, (i32, i32))> = Vec::new();
+    let mut drop_indices: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    let mut resolved = 0usize;
+    for (index, order) in orders.iter_mut().enumerate() {
+        if order.kind != "unit" {
+            continue;
+        }
+        let Some(unit) = order.subject else {
+            continue;
+        };
+        if last_move_index.get(&unit) != Some(&index) {
+            continue;
+        }
+        let (Some(dest), Some(&mirror_uid)) = (order.pos, mirror_of.get(&unit)) else {
+            continue;
+        };
+        let is_plain_move = order.verb.as_deref() == Some("MOVE_TO");
+        let collides = |hex: (i32, i32), claimed: &[(u32, (i32, i32))]| -> bool {
+            claimed.iter().any(|&(other_uid, pos)| {
+                other_uid != mirror_uid
+                    && pos == hex
+                    && mirror_state
+                        .game
+                        .units_share_stacking_layer(mirror_uid, other_uid)
+            })
+        };
+        if is_plain_move && collides(dest, &claimed) {
+            let start = own_unit(state, unit).map(|actor| (actor.x, actor.y));
+            let fallback = walk_steps.get(&unit).and_then(|steps| {
+                let end_pos = steps.iter().rposition(|&hex| hex == dest)?;
+                steps[..end_pos].iter().rev().copied().find(|&hex| {
+                    Some(hex) != start && !collides(hex, &claimed) && !collides(hex, &stationary)
+                })
+            });
+            if let Some(free_hex) = fallback {
+                order.pos = Some(free_hex);
+                claimed.push((mirror_uid, free_hex));
+            } else {
+                drop_indices.insert(index);
+            }
+            resolved += 1;
+        } else {
+            claimed.push((mirror_uid, dest));
+        }
+    }
+    if !drop_indices.is_empty() {
+        let mut index = 0;
+        orders.retain(|_| {
+            let keep = !drop_indices.contains(&index);
+            index += 1;
+            keep
+        });
+    }
+    resolved
 }
 
 /// Whether this CIVVIS unit has no Civilization VI counterpart in the id map.
@@ -7219,6 +7037,16 @@ fn translate(
     mirror_state: &civvis::mirror::LiveMirror,
     state: &civvis::mirror::StateSnapshot,
 ) -> Option<Order> {
+    let mut running_pos = std::collections::BTreeMap::new();
+    translate_with_pos(action, mirror_state, state, &mut running_pos)
+}
+
+fn translate_with_pos(
+    action: &Action,
+    mirror_state: &civvis::mirror::LiveMirror,
+    state: &civvis::mirror::StateSnapshot,
+    running_pos: &mut std::collections::BTreeMap<u32, civvis::Pos>,
+) -> Option<Order> {
     let civ6_of = &mirror_state.civ6_of;
     match action {
         Action::MoveTo { unit, to } | Action::Move { unit, to } => {
@@ -7239,10 +7067,17 @@ fn translate(
             // lands in `skipped`, the same map every other refusal reason uses,
             // and shows up in the run's notes as `self_tile_move=N`.
             //
-            // Compared in AXIAL, on CIVVIS's own board, so no coordinate conversion
-            // sits between the two values being tested. `axial_to_offset` still runs
-            // afterwards for the orders that survive.
-            if let Some(here) = mirror_state.game.units.get(unit).map(|u| u.pos) {
+            // Compare against the unit's running position along this frame's
+            // action sequence rather than only its opening tile, so a return
+            // leg `B -> A` (either part of a round-trip `A -> B -> A` or a
+            // retreat after an action at `B`) is not falsely dropped and
+            // stranded on `B`. `axial_to_offset` still runs afterwards for the
+            // orders that survive.
+            let current = running_pos
+                .get(unit)
+                .copied()
+                .or_else(|| mirror_state.game.units.get(unit).map(|u| u.pos));
+            if let Some(here) = current {
                 if (here.0, here.1) == (to.0, to.1) {
                     return None;
                 }
@@ -7272,11 +7107,14 @@ fn translate(
             } else {
                 "MOVE_TO"
             };
-            civ6_of.get(unit).map(|civ6| Order {
-                kind: "unit",
-                subject: Some(*civ6),
-                verb: Some(verb.to_string()),
-                pos: Some(civvis::hex::axial_to_offset(to.0, to.1)),
+            civ6_of.get(unit).map(|civ6| {
+                running_pos.insert(*unit, *to);
+                Order {
+                    kind: "unit",
+                    subject: Some(*civ6),
+                    verb: Some(verb.to_string()),
+                    pos: Some(civvis::hex::axial_to_offset(to.0, to.1)),
+                }
             })
         }
         // ★★★ THE SWAP VERB. `Action::Swap` — legal, tested and correctly refused
@@ -7299,7 +7137,18 @@ fn translate(
         // partner is read off the mirrored board, not the action: the mod needs
         // a plot, and a partner this bridge cannot see has no plot to name.
         Action::Swap { unit, other } => civ6_of.get(unit).and_then(|civ6| {
-            let partner = mirror_state.game.units.get(other)?.pos;
+            let unit_pos = running_pos
+                .get(unit)
+                .copied()
+                .or_else(|| mirror_state.game.units.get(unit).map(|u| u.pos));
+            let partner = running_pos
+                .get(other)
+                .copied()
+                .or_else(|| mirror_state.game.units.get(other).map(|u| u.pos))?;
+            if let Some(unit_pos) = unit_pos {
+                running_pos.insert(*unit, partner);
+                running_pos.insert(*other, unit_pos);
+            }
             Some(Order {
                 kind: "unit",
                 subject: Some(*civ6),
@@ -7663,6 +7512,7 @@ fn translate(
                     || actor.fortified
                     || actor.fortify_turns > 0
                     || actor.activity.as_deref() == Some("sentry")
+                    || actor.activity.as_deref() == Some("hold")
                     || busy_replan
                 {
                     return None;
@@ -9405,11 +9255,10 @@ fn improvement_allowed_outside_territory(civ6_imp: &str, rules: &civvis::rules::
 }
 
 /// Whether another friendly unit or city of our seat eliminated the target at
-/// `target` on `turn` (`defender_killed: true`) and no enemy remains there in
-/// `after`. In a same-frame multi-attacker volley, follow-up strikes whose
-/// target was already killed by a sibling strike cannot produce their own
-/// `combat` event (or receive a targetless `host_refused_strike`); grading
-/// them `Unverifiable` keeps overkill out of failure tallies and refusal bans.
+/// `target` on `turn` (`defender_killed: true`) and that eliminated target is
+/// gone in `after`. Checking the killed defender's `(player, id)` when present
+/// avoids falsely grading an overkill follow-up as `attacker_unproven` when a
+/// different hostile unit walks onto `(x, y)` during the interturn.
 fn sibling_killed_target_at(
     evidence: &[serde_json::Value],
     turn: u32,
@@ -9422,38 +9271,52 @@ fn sibling_killed_target_at(
         return false;
     };
     let local_player = before.seat.local_player;
-    if local_player < 0 {
+    if local_player < 0 || foreign_city_at(after, (x, y)).is_some() {
         return false;
     }
-    let enemy_gone = !foreign_units(after).any(|u| (u.x, u.y) == (x, y))
-        && foreign_city_at(after, (x, y)).is_none();
-    if !enemy_gone {
-        return false;
-    }
+    let plot_empty = !foreign_units(after).any(|u| (u.x, u.y) == (x, y));
     evidence.iter().any(|event| {
-        event.get("kind").and_then(|k| k.as_str()) == Some("combat")
-            && event.get("turn").and_then(|t| t.as_u64()) == Some(u64::from(turn))
-            && event.get("defender_killed").and_then(|v| v.as_bool()) == Some(true)
-            && event
+        if event.get("kind").and_then(|k| k.as_str()) != Some("combat")
+            || event.get("turn").and_then(|t| t.as_u64()) != Some(u64::from(turn))
+            || event.get("defender_killed").and_then(|v| v.as_bool()) != Some(true)
+            || event
                 .get("attacker")
                 .and_then(|a| a.get("player"))
                 .and_then(|p| p.as_i64())
-                == Some(i64::from(local_player))
-            && event
+                != Some(i64::from(local_player))
+            || !event
                 .get("attacker")
                 .and_then(|a| a.get("id"))
                 .and_then(|id| id.as_i64())
                 .is_some_and(|other| other != attacker)
-            && event
+            || event
                 .get("defender")
                 .and_then(|d| d.get("x"))
                 .and_then(|v| v.as_i64())
-                == Some(i64::from(x))
-            && event
+                != Some(i64::from(x))
+            || event
                 .get("defender")
                 .and_then(|d| d.get("y"))
                 .and_then(|v| v.as_i64())
-                == Some(i64::from(y))
+                != Some(i64::from(y))
+        {
+            return false;
+        }
+        let killed_id = event
+            .get("defender")
+            .and_then(|d| d.get("id"))
+            .and_then(|v| v.as_i64());
+        let killed_player = event
+            .get("defender")
+            .and_then(|d| d.get("player"))
+            .and_then(|v| v.as_i64());
+        match (killed_player, killed_id) {
+            (Some(player), Some(id)) => {
+                !foreign_units(after).any(|u| u.player == player && u.id == id)
+            }
+            (None, Some(id)) => !foreign_units(after).any(|u| u.id == id),
+            _ => plot_empty,
+        }
     })
 }
 
@@ -11188,28 +11051,6 @@ fn explain_line(thought: &civvis::reasoning::Thought) -> String {
         "[why] t{} {:?}/{:?} {} | {}{}",
         thought.turn, thought.topic, thought.level, thought.headline, thought.detail, focus
     )
-}
-
-/// A short, stable label per action kind, for the skipped tally.
-///
-/// ⚠ NAME EVERY BUCKET. A tally whose biggest entry is `other` cannot be acted on —
-/// over 81 replayed turns it read `untranslatable 849, other 466, buy 122,
-/// government 81`, and the two largest said nothing at all about what was lost.
-/// `Action::Improve` hid in `other` for the whole project and was the reason CIVVIS
-/// ordered builder after builder.
-/// The variant's own name, taken from its Debug form.
-///
-/// ⚠ A HAND-WRITTEN LIST OF LABELS GOES STALE AND LIES. A curated `action_label`
-/// list (since removed) still reported `other = 932` over 81 turns — 11 a turn of
-/// something nobody could name, because the list did not cover every variant and
-/// there is no compiler error for a missing arm behind `_`. Reading the name off
-/// Debug cannot drift.
-fn action_variant(action: &Action) -> String {
-    let text = format!("{action:?}");
-    text.split(|c: char| !c.is_alphanumeric() && c != '_')
-        .next()
-        .unwrap_or("other")
-        .to_string()
 }
 
 #[cfg(test)]

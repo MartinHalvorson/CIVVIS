@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <link rel="expect" href="#intro-read" blocking="render">
-<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Unreviewed Gen AI Charts · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS Unreviewed Gen AI Charts: the charts the AI agents building CIVVIS.ai added to its pages on their own, gathered in one place until they are asked for, each with the page it came from.">
 <link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
-  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
+  .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -62,7 +62,7 @@
   }
 
   * { box-sizing: border-box; }
-  html { background: var(--bg); }
+  html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
     min-height: 100vh;
@@ -1709,14 +1709,13 @@
           <p class="civ-none" id="civ-gap-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. Days does not apply.</p>
-            <p class="rank-note"><b>A change.</b> It is grey when it is inside its own 95% margin, or when games alike do not show it: those with the same victories allowed and the same one aimed for, compared with one another. Of the changes not in grey, expect about one for every twenty lines on the page by luck alone. A count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type.</p>
-            <p class="rank-note"><b>Victories.</b> CIVVIS&#8217;s wins are drawn apart for games with the Diplomatic victory on, with it off, and with the Religious victory off too; pick a Diplomatic setting to read every chart so.</p>
-            <p class="rank-note"><b>Cities and science.</b> Read on the first board of the turn, against the most cities, and the best science, of any rival we had met. Science is told apart for the games aiming for a Science victory.</p>
-            <p class="rank-note"><b>Invaded.</b> The first turn another civilization&#8217;s unit attacked a city or district of ours, or a unit of ours while it or its attacker stood on our land. Barbarians and city-states do not count.</p>
-            <p class="rank-note"><b>Housing-capped or short of Amenities.</b> A city whose growth the game slows, one under its housing or more, or one with fewer Amenities than it needs: each a share of our cities at turn 100.</p>
-            <p class="rank-note"><b>Par.</b> The gold line on a bar of games won, here and in the charts below: what the games begun the same weeks with the same victories on and the same one aimed for won. None under ten games.</p>
-            <p class="rank-note"><b>The lead at turn 50.</b> Our cities less the most any rival we had met held, over every week; its table splits the wins by the victory aimed for.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line, and still under ten is a faint dot off it; the table has every week apart. Days does not apply.</p>
+            <p class="rank-note"><b>A change</b> is grey inside its 95% margin, or when games with the same victories allowed and the same one aimed for do not show it. Of the rest, expect about one in twenty lines by luck alone. A count, or a share pooled over the week, has no range and is in plain type.</p>
+            <p class="rank-note"><b>Cities and science.</b> Read on the first board of the turn, against the best of any rival we had met. Science is told apart for the games aiming for a Science victory.</p>
+            <p class="rank-note"><b>Invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count.</p>
+            <p class="rank-note"><b>Housing-capped or short of Amenities.</b> The share of our cities at turn 100 whose growth Housing slows, or with fewer Amenities than they need.</p>
+            <p class="rank-note"><b>Par.</b> The gold line on a bar, here and below: what the games begun the same weeks with the same victories on and the same one aimed for won. None under ten games.</p>
+            <p class="rank-note"><b>The lead at turn 50.</b> Our cities less the most any rival we had met held, over every week.</p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
           </details>
         </section>
@@ -1741,10 +1740,10 @@
           <p class="civ-none" id="civ-statue-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>The games.</b> The lines and the weeks are of the games aiming for Science, which take most of our Diplomatic victories. A week of under ten is counted with the week before it; the Victories allowed and Days picks do not apply.</p>
-            <p class="rank-note"><b>The Statue of Liberty.</b> It pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it; each is a share of the games that hold the reading. CIVVIS stops it a turn short and finishes it as the winning move, or as a rival is about to win, so built is a mark of the game&#8217;s end: its wins are read by where it stood at turn 150.</p>
-            <p class="rank-note"><b>Points short.</b> Twenty less our Diplomatic Victory points on the last board of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
-            <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, on the first board of turn 150 or the next two. A game that ended sooner is not in it. Its wins are split between the Science seat and every other.</p>
+            <p class="rank-note"><b>The games</b> aim for Science, which take most of our Diplomatic victories. On a line, a week of under ten joins the week before it; the table has every week apart. The Victories allowed and Days picks do not apply.</p>
+            <p class="rank-note"><b>The Statue of Liberty</b> pays four of the twenty Diplomatic Victory points. Ours to build, started and built are each the first board that shows it, as a share of the games that hold the reading. CIVVIS finishes it only as the winning move, or as a rival is about to win, so its wins are read by where it stood at turn 150.</p>
+            <p class="rank-note"><b>Points short.</b> Twenty less our points on the last board of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
+            <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, on the first board of turn 150 or the next two; a game that ended sooner is left out. Its wins are split between the Science seat and every other.</p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
           </details>
         </section>
@@ -1755,12 +1754,12 @@
           <p class="civ-none" id="civ-faith-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A religion by turn 35.</b> The share of the week&#8217;s games that founded one by then. The bars put every game of the pick, all weeks together, by the turn our religion was founded.</p>
-            <p class="rank-note"><b>Faith.</b> Ours a turn, on the first board of turns 50 and 100, the median. At Deity to December 23, 2026, games with 100 or more at turn 100 won 30 points more often (18 to 43) than others with as many cities.</p>
-            <p class="rank-note"><b>Cities following.</b> Every civilization&#8217;s cities whose majority follows our religion, on the first board of turns 100 and 150, the median. A game with no religion yet counts none.</p>
-            <p class="rank-note"><b>The way to a Religious victory.</b> On the last board of a game we lost, each major civilization&#8217;s share of the cities our religion still needed there, ourselves included, averaged: 100% is the victory.</p>
-            <p class="rank-note"><b>The Mahabodhi Temple.</b> Two Apostles and two Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, and built from the first on which one holds it.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it; Days does not apply.</p>
+            <p class="rank-note"><b>A religion by turn 35.</b> The share of the week&#8217;s games that founded one by then. The bars are of every week together.</p>
+            <p class="rank-note"><b>Faith</b> a turn, the median at turns 50 and 100. At Deity to December 23, 2026, games with 100 or more at turn 100 won 30 points more often (18 to 43) than others with as many cities.</p>
+            <p class="rank-note"><b>Cities following</b> our religion, whoever owns them, the median at turns 100 and 150. A game with no religion yet counts none.</p>
+            <p class="rank-note"><b>The way to a Religious victory.</b> How near our religion came to the cities it needs in each major civilization, averaged, on the last board of a game we lost: 100% is the victory.</p>
+            <p class="rank-note"><b>The Mahabodhi Temple</b> gives two Apostles and two Diplomatic Victory points. Ours to build, and built, are each the first board that shows it.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-faith-figures"></div>
           </details>
         </section>
@@ -1771,13 +1770,13 @@
           <p class="civ-none" id="civ-space-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A Spaceport.</b> It stands from the first board that shows one of ours finished; its turn is the median of the games that built one.</p>
-            <p class="rank-note"><b>Our launch.</b> The turn the Exoplanet Expedition, the last of the four stages, first showed: the median of the games that launched it, on a scale from turn 150. The table&#8217;s stages done are the mean at the game&#8217;s end.</p>
-            <p class="rank-note"><b>Turns after it.</b> A brick is a game. The winning flights are those no rival beat, so they are the quick ones.</p>
-            <p class="rank-note"><b>Flight, in the table.</b> The most light years a turn an Expedition of ours flew, and the most any rival&#8217;s did, the medians. One flies one light year without help, and each laser station adds to it. It is read to the game&#8217;s end, so a rival that wins soon after our launch leaves it slow.</p>
-            <p class="rank-note"><b>Offworld Mission.</b> The future-era technology both laser stations need; the game draws its prerequisites at random and hides them. Its share counts the games that learned it, and its turn is the median of those.</p>
-            <p class="rank-note"><b>A rival&#8217;s Science victory.</b> The turn another civilization won the game with one, the median of the games that ended so.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it; Days does not apply.</p>
+            <p class="rank-note"><b>A Spaceport</b> stands from the first board that shows one of ours finished; its turn is the median of the games that built one.</p>
+            <p class="rank-note"><b>Our launch.</b> The turn the Exoplanet Expedition, the last of the four stages, first showed, the median of the games that launched it, on a scale from turn 150. Stages done, in the table, is the mean at the game&#8217;s end.</p>
+            <p class="rank-note"><b>Turns after it.</b> The winning flights are those no rival beat, so they are the quick ones.</p>
+            <p class="rank-note"><b>Flight, in the table.</b> The most light years a turn an Expedition flew, ours and any rival&#8217;s, the medians: one without help, and more for each laser station. A rival that wins soon after our launch leaves ours slow.</p>
+            <p class="rank-note"><b>Offworld Mission.</b> The technology both laser stations need, whose prerequisites the game draws at random and hides. Its turn is the median of the games that learned it.</p>
+            <p class="rank-note"><b>A rival&#8217;s Science victory.</b> The median turn of the games that ended so.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-space-figures"></div>
           </details>
         </section>
@@ -1791,7 +1790,7 @@
             <p class="rank-note">
               Each figure is the median of the week&#8217;s games that read it at turn 100. Science is ours a turn; cities are those we held; a Campus counts once a city has finished one; citizens per city are our population over our cities.
               On 502 Deity games aimed at Science from November 10 to December 7, at the same number of cities, a Campus in three-quarters of them or more went with about 1.7 times the science of one in fewer than half, and science rose about in step with cities.
-              A week of under ten games is counted with the week before it; Days does not apply.
+              A week of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-makeup-figures"></div>
           </details>
@@ -1806,7 +1805,7 @@
             <p class="rank-note"><b>A count.</b> The technologies finished on the opening board of the turn: ours, and the most any rival we had met held. The weekly figure is the median of the week&#8217;s games that read it. The bars split every week&#8217;s games by how many more the best rival held at turn 100.</p>
             <p class="rank-note"><b>The gap by level.</b> CIVVIS finishes as many at every level, so the gap is the rivals&#8217; bonus: a median 27 to 28 at turn 100, against the best rival&#8217;s 29 at Lv 4 Prince, 36 at Lv 6 Emperor and 42 at Lv 8 Deity (978 games to December 22, 2026).</p>
             <p class="rank-note"><b>Eurekas and Inspirations.</b> The technologies we had boosted and the civics we had inspired by turn 100; a boost cuts the item&#8217;s cost by 40%.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. A bar over fewer than ten is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-research-figures"></div>
           </details>
         </section>
@@ -1820,7 +1819,7 @@
             <p class="rank-note"><b>Strength.</b> The game&#8217;s own military strength reading, ours over the strongest of the rivals we had met. The weekly figure is the median of the week&#8217;s games that read it.</p>
             <p class="rank-note"><b>Invaded.</b> A game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.</p>
             <p class="rank-note"><b>A Settler dropped for a soldier.</b> One our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity). A game counts once its opening is on record, which for Deity reaches back to October.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. A bar over fewer than ten is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
@@ -1831,11 +1830,10 @@
           <p class="civ-none" id="civ-raids-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>Scouting.</b> Rivals met is the median count at turn 50. Cities seen is, at turn 100, the cities we had seen of the rivals we had met over the cities the game&#8217;s rankings give those rivals, summed over the week&#8217;s games; a rival we had not met counts on neither side.</p>
-            <p class="rank-note"><b>Raids.</b> A war we opened is a declaration our seat sent; a pillage is one it carried out.</p>
-            <p class="rank-note"><b>An unused edge.</b> A turn that opened at peace with every rival while one of them fielded two-thirds of our military strength or less, was neither a declared friend nor an ally, and had a city we had seen within twelve tiles of one of ours. The weekly figure is the median per game.</p>
-            <p class="rank-note"><b>A civilian that passed.</b> A rival&#8217;s Settler or Builder outside its cities, with no soldier of its own beside it, that stood within two tiles of one of our soldiers while we were at peace, through turn 100. Each is counted once; the weekly figure is the mean per game.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
+            <p class="rank-note"><b>Scouting.</b> Rivals met is the median at turn 50. Cities seen is the share we had seen, at turn 100, of the cities of the rivals we had met, over the week&#8217;s games together.</p>
+            <p class="rank-note"><b>An unused edge.</b> A turn that opened at peace with every rival while one of them, neither a declared friend nor an ally, fielded two-thirds of our military strength or less and had a city we had seen within twelve tiles of ours. The median per game.</p>
+            <p class="rank-note"><b>A civilian that passed.</b> A rival&#8217;s Settler or Builder outside its cities, no soldier of its own beside it, within two tiles of a soldier of ours while we were at peace, through turn 100. Each is counted once; the mean per game.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. A bar over fewer than ten is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-raids-figures"></div>
           </details>
         </section>
@@ -1863,7 +1861,7 @@
             <p class="rank-note">
               A game ends in the victory its result names: ours when we won, else the rival&#8217;s. A game of several runs ends the best way any of them did, as the wins are counted everywhere on this page. An elimination, or a game conceded or stopped, names none and is counted under &#8220;Lost otherwise&#8221;.
               The three seats dealt the most games in those 28 days are drawn; the table has every seat. Two-player duels are not here; <a href="../win-analytics/">Win Analytics</a> has their win rate.
-              A week of under ten games is counted with the week before it; Days does not apply.
+              A week of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-ends-figures"></div>
           </details>
@@ -1878,7 +1876,7 @@
             <p class="rank-note">
               Our cities are those held at turn 100; a game with no record there is left out. The bars pool every week, and one over fewer than ten games is faint.
               Citizens a city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
-              A week of under ten games is counted with the week before it. Days does not apply.
+              A week of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
           </details>
@@ -1925,10 +1923,10 @@
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>The deal.</b> Each game of a live screen is dealt one gene on or off from the game&#8217;s own tag, so both arms play through the same days and builds; a game carried on later keeps its arm. Genes dealt together with no screen named are one row, named for the first and how many more it holds. One game can count in several rows.</p>
-            <p class="rank-note"><b>On less off.</b> It is worked out for each victory aimed for under each set of allowed victories, and those differences are averaged by their games. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.</p>
-            <p class="rank-note"><b>Invaded.</b> A game another civilization first invaded before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a gene that keeps rivals off shows here long before it can in games won.</p>
-            <p class="rank-note"><b>The verdict.</b> Won more or less, or invaded less or more, once a range leaves zero. A screen can stop once the gene cannot be worth 8 more games won in a hundred; until then it says about how many more games each arm needs to rule that out.</p>
+            <p class="rank-note"><b>The deal.</b> Each game of a live screen is dealt one gene on or off from its own tag, so both arms play through the same days and builds. A game can count in several rows.</p>
+            <p class="rank-note"><b>On less off.</b> Worked out for each victory aimed for under each set of allowed victories, then averaged by games. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.</p>
+            <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a gene that keeps rivals off shows here long before it can in games won.</p>
+            <p class="rank-note"><b>The verdict</b> is won more or less, or invaded less or more, once a range leaves zero. A screen can stop once the gene cannot be worth 8 more games won in a hundred; until then it says about how many more games each arm needs to rule that out.</p>
             <p class="rank-note"><b>The table.</b> Each pair is off / on, over every seat. The Rivals, level and Victories allowed picks apply, Days does not.</p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -4733,7 +4731,7 @@
     const [ARMY50, ARMY100, SETTLER_ARMY] = ["army50", "army100", "settler_army"].map(F);
     const ARMY_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–99%", 50, 100], ["Level or more", 100, Infinity]];
     // ⭐ The Settlers the capital dropped unfinished for a soldier or Walls
-    // (2026-12-08, `civs_page.settlers_for_army`): each drop held the next
+    // (2026-12-08, `game_progress.settlers_for_army`): each drop held the next
     // city up a median six turns. Every game once: none, one, two or more.
     const SETTLER_BANDS = [["None", 0, 1], ["One", 1, 2], ["Two or more", 2, Infinity]];
     // Of `rs`, the games whose opening is on record, and the share of them
