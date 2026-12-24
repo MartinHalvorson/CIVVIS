@@ -43,10 +43,15 @@ def play(job):
     c, name = X["cells"][cell], f"/tmp/x-{cell}-{arm}-{seed}"
     here = f"/tmp/rev-{arm}" if X.get("revs") else None
     genome = name + ".genome"
-    if X.get("drops"):  # arms given as the base genome less some rules
+    if X.get("genomes"):  # each lane's own rule lists, one per arm
+        mine = X["genomes"][c["lane"]][arm]
+    elif X.get("drops"):  # arms given as the base genome less some rules
         gone = set(X["drops"][arm])
         X["arms"][arm] = {k: [t for t in v if t not in gone] if isinstance(v, list) and k != "ledger_withheld" else v for k, v in X["base_genome"].items()}
-    json.dump({"genome_treatments": X["arms"][arm]}, open(genome, "w"))
+        mine = X["arms"][arm]
+    else:
+        mine = X["arms"][arm]
+    json.dump({"genome_treatments": mine}, open(genome, "w"))
     if X.get("revs") and arm not in BINS:
         return
     cmd = [BINS.get(arm, BIN), "--jobs", "1", "--rivals", "firaxis-faithful", "--handicap", "rivals", "--rival-chairs", "5",
