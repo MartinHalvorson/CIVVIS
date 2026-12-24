@@ -531,9 +531,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (with a
-`cargo check` of the merged result), pushes the finished commit, marks the PR
-ready, arms squash auto-merge, and waits for `cargo-test` and
+`ship` is the completion boundary. It merges the latest `main` once (it
+compiles nothing here: `rust-warnings` says within minutes whether the merged
+result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run

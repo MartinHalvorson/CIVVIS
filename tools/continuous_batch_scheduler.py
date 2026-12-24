@@ -3633,8 +3633,8 @@ def publication_validation_fingerprint(worktree: Path, report: str) -> str:
     2026-10-25 a sibling session's fetch landed while this host's hour-long
     parked ``cargo test`` ran, so the mutation check refused the passing
     regressions ("publication files changed during validation") and launchd
-    restarted the daemon into the same race. ``ship`` merges a moved main and
-    type-checks it, and CI tests the merged tree.
+    restarted the daemon into the same race. ``ship`` merges a moved main,
+    and CI tests the merged tree.
     """
     head = git_output(worktree, "rev-parse", "HEAD")
     diff = git_output(worktree, "diff", "--binary", "HEAD", "--")
