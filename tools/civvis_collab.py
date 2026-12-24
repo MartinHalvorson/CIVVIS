@@ -4185,10 +4185,10 @@ def fetch_main(repo: Path) -> None:
 
 
 #: The longest one walk of `main`'s history may take before the mending gives
-#: up for this time. The commits alone take a fifth of a second (9,102 of them,
-#: 2026-12-24); every tree and file takes minutes on a busy computer, so that
-#: walk is made only for a clone whose `main` is cut.
-MEND_SECONDS = 600.0
+#: up for this time. On 9,102 commits (2026-12-24) the commits alone take 0.2
+#: seconds in any clone. Every tree and file takes 0.7 in a whole clone, and
+#: this limit in one that fetches files when it needs them (`blob:none`).
+MEND_SECONDS = 120.0
 
 
 def mend_cut_history(repo: Path) -> int:
@@ -4212,7 +4212,7 @@ def mend_cut_history(repo: Path) -> int:
 
     - an entry of the `shallow` file is one of `main`'s own commits, asked of
       the commits alone. The fetch of the `ledger` branch leaves an entry in
-      every clone that reads it, so nearly every `start` and `ship` ends here;
+      a clone that reads it, so most calls end here;
     - the walk of `origin/main` with the `shallow` file ignored
       (`GIT_SHALLOW_FILE` names an empty one) finds every commit, tree and
       file on disk. A clone that is shallow because somebody made it so has

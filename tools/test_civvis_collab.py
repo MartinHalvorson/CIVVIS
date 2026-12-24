@@ -3477,9 +3477,10 @@ class ACloneWhoseHistoryWasCut(unittest.TestCase):
             self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
 
     def test_an_entry_that_is_not_mains_costs_no_walk_of_the_files(self):
-        """The `ledger` branch is fetched one commit deep, so its entry is in
-        every clone that reads it. Each `start` and `ship` listed every file in
-        `main`'s history for it: up to two minutes on 2026-12-24."""
+        """The `ledger` branch is fetched one commit deep, so its entry is in a
+        clone that reads it. Each `start` and `ship` listed every file in
+        `main`'s history for it, which ran for two minutes, to its limit, in a
+        clone that fetches files only when it needs them (2026-12-24)."""
         self.git(self.server, "checkout", "-q", "--orphan", "ledger")
         self.git(self.server, "commit", "-q", "-m", "ledger: a game")
         self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
