@@ -1494,7 +1494,7 @@ class LikeWithLike(VictoriesRead):
                     cut: value.scrollWidth - value.clientWidth, share: wide.width / row.getBoundingClientRect().width }; }) })),
               ladder: document.getElementById("civ-mods-levels").offsetHeight > 0 && [...document.querySelectorAll("#civ-mods-ladder .lvl-row")].map((row) => { const track = row.querySelector(".lvl-track");
                 const mid = (n) => { const r = n.getBoundingClientRect(); return (r.left + r.right) / 2; }, box = track.getBoundingClientRect(), at = (which) => [...track.querySelectorAll(which)].map(mid);
-                return { name: row.querySelector(".scr-name").textContent, value: row.querySelector(".lvl-value").textContent, look: row.className.replace("lvl-row", "").trim(), tip: track.getAttribute("aria-label"), lines: at("i"), dots: at("b"),
+                return { name: row.querySelector(".scr-name").textContent, value: row.querySelector(".lvl-value").textContent, look: row.className.replace("lvl-row", "").trim(), above: row.querySelector(".scr-name").getBoundingClientRect().bottom <= box.top + 1, beside: row.querySelector(".scr-name").getBoundingClientRect().right <= box.left, tip: track.getAttribute("aria-label"), lines: at("i"), dots: at("b"),
                   said: [...track.querySelectorAll("b")].map((n) => n.textContent).join(""), inside: [...track.querySelectorAll("b")].every((n) => { const r = n.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; }) }; }),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
         mods = {"since": "2026-12-06", "to": "2026-12-24", "measures": ["won", "eliminated", "invaded", "cities", "army", "techs"], "mods": [
@@ -1542,6 +1542,8 @@ class LikeWithLike(VictoriesRead):
             lines = seen["ladder"][0]["lines"]
             for row, above in zip(seen["ladder"], (0, 2.0, -2.24, 0.04)):
                 self.assertTrue(row["inside"], (width, row["name"]))
+                # A name under its row would read as the next one's.
+                self.assertTrue(row["beside"] if width > 520 else row["above"], (width, row["name"]))
                 self.assertAlmostEqual((row["dots"][0] - lines[0]) / (lines[1] - lines[0]), above, delta=0.06)
                 self.assertEqual([round(x) for x in row["lines"]], [round(x) for x in lines])
             self.assertLessEqual(seen["wide"], 0)
