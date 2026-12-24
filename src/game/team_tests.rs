@@ -10,7 +10,7 @@ fn team_game(players: usize, teams: Vec<Option<usize>>, seed: u64) -> Game {
 
 fn found_capitals(game: &mut Game) -> Vec<u32> {
     let players: Vec<usize> = (0..game.players.len())
-        .filter(|pid| !game.players[*pid].is_minor && !game.players[*pid].is_barbarian)
+        .filter(|pid| game.players[*pid].is_major())
         .collect();
     let mut capitals = Vec::with_capacity(players.len());
     for pid in players {

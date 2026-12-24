@@ -278,7 +278,7 @@ PROFILES: dict[str, Profile] = {
             "--rival-live-yields",
             "--rival-space-floor", "57",
             "--rival-victory-pace", "700",
-            "--rival-lanes", "science:85,culture:5,own-choice:10",
+            "--rival-lanes", "science:100",
             "--rival-host-tactics",
             "--rival-war-pace", "100",
             "--victories", "domination,science,culture,score",

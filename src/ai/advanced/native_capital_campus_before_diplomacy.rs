@@ -103,12 +103,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
-                    && !g.same_team(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
             })
             .collect();
         if rivals.iter().any(|rival| g.is_at_war(pid, rival.id)) {

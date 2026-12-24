@@ -1,7 +1,8 @@
 //! `stacked-great-people-step-apart` on the live bridge: when two or more of
 //! our Great People share a tile whose open Great Work slot one of them could
 //! fill, one stays and the others step off, so the host lets the one left
-//! behind activate. The gene's reasoning lives in
+//! behind activate. And a person with no use for its tile steps off one that
+//! another is on the way to ([`free_the_slot`]). The gene's reasoning lives in
 //! `src/ai/advanced/stacked_great_people_step_apart.rs`.
 //!
 //! Only the state export is read: each person's `can_activate`, the host's
@@ -141,6 +142,81 @@ pub(super) fn step_apart(state: &StateSnapshot, orders: &mut Vec<Order>) -> usiz
                     pos: Some(pos),
                 });
             }
+        }
+    }
+    let count = added.len();
+    orders.extend(added);
+    count
+}
+
+/// Whether `person` may still fill a slot where it stands: the host lists the
+/// tile and does not say that every matching slot there is full.
+fn may_serve_here(person: &StateGreatPerson) -> bool {
+    person.can_activate
+        || person
+            .activation_plots
+            .iter()
+            .any(|plot| plot.distance == 0 && plot.slot_open != Some(false))
+}
+
+/// Adds a `MOVE_TO` for every unordered Great Person that has no use for its
+/// tile while another one is ordered onto it; returns how many were sent off.
+///
+/// Two of our Great People cannot share a tile, so
+/// `defer_great_person_plot_conflicts` drops the second one's move every
+/// turn, and the first has no reason to leave.
+pub(super) fn free_the_slot(state: &StateSnapshot, orders: &mut Vec<Order>) -> usize {
+    let people: Vec<(&StateUnit, &StateGreatPerson)> = state
+        .units
+        .iter()
+        .filter_map(|unit| unit.great_person.as_ref().map(|person| (unit, person)))
+        .collect();
+    let ordered: std::collections::BTreeSet<i64> = orders
+        .iter()
+        .filter(|order| order.kind == "unit")
+        .filter_map(|order| order.subject)
+        .collect();
+    let bound_for = |tile: (i32, i32)| {
+        orders.iter().any(|order| {
+            order.kind == "unit"
+                && order.verb.as_deref() == Some("MOVE_TO")
+                && order.pos == Some(tile)
+                && people
+                    .iter()
+                    .any(|(unit, _)| order.subject == Some(unit.id))
+        })
+    };
+    // Never onto a tile somebody is on the way to, or one with an open slot.
+    let mut taken: std::collections::BTreeSet<(i32, i32)> = orders
+        .iter()
+        .filter(|order| order.kind == "unit")
+        .filter_map(|order| order.pos)
+        .chain(people.iter().flat_map(|(_, person)| {
+            person
+                .activation_plots
+                .iter()
+                .filter(|plot| plot.slot_open != Some(false))
+                .map(|plot| (plot.x, plot.y))
+        }))
+        .collect();
+    let mut added = Vec::new();
+    for (unit, person) in &people {
+        let tile = (unit.x, unit.y);
+        if ordered.contains(&unit.id)
+            || may_serve_here(person)
+            || (state.seat.moves_at_turn_start && unit.moves <= 0.0)
+            || !bound_for(tile)
+        {
+            continue;
+        }
+        if let Some(pos) = step_to(state, unit, person, tile, &taken) {
+            taken.insert(pos);
+            added.push(Order {
+                kind: "unit",
+                subject: Some(unit.id),
+                verb: Some("MOVE_TO".to_string()),
+                pos: Some(pos),
+            });
         }
     }
     let count = added.len();

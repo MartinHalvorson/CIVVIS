@@ -199,14 +199,14 @@ fn advance_one_frame(session: &mut Session, held: SpectatorFrame) -> u64 {
                 for player in &session.game.players {
                     if player.alive {
                         living += 1;
-                        if player.is_minor || player.is_barbarian {
+                        if !player.is_major() {
                             minors += 1;
                         }
                     }
                 }
                 let majors = living - minors;
                 let p = &session.game.players[pid];
-                seat_delay_ms(pace, majors, minors, p.is_minor || p.is_barbarian)
+                seat_delay_ms(pace, majors, minors, !p.is_major())
             },
         );
         if spectator_step_completes_frame(pace, turn_before, finished_before, &session.game) {

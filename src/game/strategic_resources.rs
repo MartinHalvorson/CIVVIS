@@ -193,7 +193,7 @@ impl Game {
             return 0.0;
         }
         let player = &self.players[pid];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;
@@ -327,8 +327,7 @@ impl Game {
                 .iter()
                 .filter(|minor| {
                     minor.alive
-                        && minor.is_minor
-                        && !minor.is_barbarian
+                        && minor.is_city_state()
                         && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                         && self.suzerain_of(minor.id) == Some(pid)
                 })
@@ -485,7 +484,7 @@ impl Game {
             return;
         }
         let player = &self.players[pid];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;
@@ -601,8 +600,7 @@ impl Game {
         if any_positive_base && is_major && (amani_minor.is_some() || has_3_envoys) {
             for minor in &self.players {
                 if minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
+                    && minor.is_city_state()
                     && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                     && self.suzerain_of(minor.id) == Some(pid)
                 {

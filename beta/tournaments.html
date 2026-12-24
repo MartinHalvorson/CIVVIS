@@ -394,6 +394,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
@@ -2261,7 +2269,7 @@
     const laneBox = box.querySelector("[data-lanes]");
     if (dealt && list(dealt.all).length && laneBox) {
       const LANE = { science: "Science", culture: "Culture", religious: "Religious", diplomatic: "Diplomatic",
-        domination: "Domination", score: "Score", civvis: "Its own choice" };
+        domination: "Domination", score: "Score", production: "Production", civvis: "Its own choice" };
       const MASK = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
       const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
       const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
@@ -2375,7 +2383,7 @@
       for (const [, , , came] of open) for (const [kind, n] of list(came)) counts[kind] = (counts[kind] || 0) + n;
       const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
       let elsewhere = 0, anyway = 0;
-      for (const [lane, , , came] of open) if (lane !== top && lane !== "civvis") for (const [kind, n] of list(came)) { elsewhere += n; if (kind === top) anyway += n; }
+      for (const [lane, , , came] of open) if (![top, "civvis", "production"].includes(lane)) for (const [kind, n] of list(came)) { elsewhere += n; if (kind === top) anyway += n; }
       // The title's own answer first: the aims above an even share in every
       // column, and the ones below it, a cell whose aim is off never counted.
       // Then the best with every victory allowed, where it stands clear of

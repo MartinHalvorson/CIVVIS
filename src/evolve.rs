@@ -420,14 +420,14 @@ fn make_table(g: &Game, w: &Weights, opponents: &[Weights], seat: usize) -> Vec<
     let major_opponents = g
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian && player.id != seat)
+        .filter(|player| player.is_major() && player.id != seat)
         .count();
     let mut anchor_left = major_opponents >= 2;
     let mut opponent_index = 0;
     g.players
         .iter()
         .map(|p| {
-            if p.is_minor || p.is_barbarian {
+            if !p.is_major() {
                 AdvancedAi::new()
             } else if p.id == seat {
                 AdvancedAi::with_weights(w.clone())

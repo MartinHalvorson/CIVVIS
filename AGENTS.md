@@ -173,6 +173,11 @@ green; something simply asserts a fact that nothing verifies.
   no unique ability (#1941, #1943). `tools/test_ci_wiring.py` now fails when a
   tool's own header claims CI use and no workflow runs it — wire it, or record
   in `CANNOT_RUN_IN_CI` why a runner cannot.
+- **A guard that reads the whole tree holds a pull request to the files it
+  changes** (`_common.pull_request_files`), and the run on `main` to all of
+  them. Two pull requests that are green apart can break a new rule together,
+  and a whole-tree check then stops every pull request in the repository over
+  a line none of them touched (#9397 with #9371, 2026-12-24).
 - **A sentence that states a fact is enforced by a test, or it is a guess with
   good posture.** `civ6_fidelity.py` printed "(Gathering Storm load order)"
   unconditionally and reported 210 divergences against a Vanilla database;
@@ -208,6 +213,12 @@ green; something simply asserts a fact that nothing verifies.
   instructions is not worth its lines, however good the argument for it: seven
   that had merged on the argument alone save 0.2% between them (#8148,
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
+- **A change to the live decider that should not change play is replayed.**
+  Build `civvis_orders` before and after it and run
+  `python3 tools/compare_deciders.py OLD NEW`: both decide the same recorded
+  live turns, and every reply must be the same byte for byte. It takes about a
+  minute on a fleet Mac. Name what the changed code writes in the note with
+  `--reach`, or a turn that never got there passes for proof.
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s

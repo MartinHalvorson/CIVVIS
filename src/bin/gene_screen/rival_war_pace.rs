@@ -188,6 +188,8 @@ pub const RENEWAL: f64 = 0.86;
 const WAR_SALT: u64 = 0x57_4152_5041_4345;
 const WARM_SALT: u64 = 0x57_4152_4D50_4149;
 const RENEWAL_SALT: u64 = 0x52_454E_4557_414C;
+/// An offer of peace taken ("PEACE").
+const PEACE_SALT: u64 = 0x50_4541_4345;
 
 /// One declaration the knob made: `(turn, rival, target)`.
 pub type Declaration = (u32, usize, usize);
@@ -222,7 +224,16 @@ pub struct Pace {
     /// relationship with each measured seat (`rival_moods`), in place of the
     /// hazard, the opening lift, [`JOINS`] and the warm set here.
     pub moods: bool,
+    /// `--rival-peace-rate`: the chance in a thousand that the chair takes a
+    /// peace offer of a measured seat on its turn, in place of its own AI's
+    /// answer. `None` leaves the answer to the AI.
+    pub peace_rate: Option<u32>,
 }
+
+/// ⭐ `--rival-peace-rate` (2026-12-24): RHAI's `DIPLOMACY_WAR_MIN_TURNS`
+/// (`RH_Ops.sql`; the shipped game's is 10), ten turns at Online. Live, none of
+/// 96 wars with RHAI ended sooner.
+const RHAI_WAR_MIN_TURNS: u32 = 15;
 
 /// ⭐ THE PILE-ON (2026-12-22): the chance a `live_army` chair joins a war that
 /// opened on a measured seat since its last turn, unless its own hazard is
@@ -267,6 +278,9 @@ pub struct PacedSeat {
     /// [`Pace::live_army`]: the majors at war with each measured seat at this
     /// chair's last turn, to see a war open.
     foes_before: BTreeMap<usize, BTreeSet<usize>>,
+    /// [`Pace::peace_rate`]: the turn this chair first saw each measured seat
+    /// at war with it, for as long as the war runs.
+    at_war_since: BTreeMap<usize, u32>,
     /// Friendships, alliances and pacts the knob turned down or withdrew.
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
@@ -296,6 +310,7 @@ impl PacedSeat {
             pace,
             declared: Vec::new(),
             foes_before: BTreeMap::new(),
+            at_war_since: BTreeMap::new(),
             refused: 0,
             vetoed_walls: 0,
             footing: None,
@@ -404,6 +419,7 @@ impl PacedSeat {
             let offer = Action::ProposeDeal {
                 player: target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -416,6 +432,35 @@ impl PacedSeat {
         }
     }
 
+    /// ⭐ `--rival-peace-rate`: answer the measured seats' peace offers at the
+    /// given rate, whatever the terms, once the war is as old as RHAI lets a
+    /// war end. A refused offer is taken off the table, so the chair's own AI
+    /// never sees it.
+    fn answer_peace(&mut self, g: &mut Game, pid: usize, pace: &Pace, rate: u32) {
+        let youngest = g.standard_duration(RHAI_WAR_MIN_TURNS);
+        for &target in &pace.targets {
+            if !g.is_at_war(pid, target) {
+                self.at_war_since.remove(&target);
+                continue;
+            }
+            let since = *self.at_war_since.entry(target).or_insert(g.turn);
+            let Some(offer) = g
+                .pending_deals
+                .iter()
+                .find(|deal| deal.peace && deal.from == target && deal.to == pid)
+                .map(|deal| deal.id)
+            else {
+                continue;
+            };
+            let takes = g.turn.saturating_sub(since) >= youngest
+                && keyed_roll(pace.seed, g.turn, pid, target, PEACE_SALT)
+                    < f64::from(rate) / 1000.0;
+            if !takes || g.apply(pid, &Action::AcceptDeal { deal: offer }).is_err() {
+                g.pending_deals.retain(|deal| deal.id != offer);
+            }
+        }
+    }
+
     /// Whether another major has gone to war with `target` since this chair's
     /// last turn. Reads and renews `foes_before`.
     fn a_war_opened(&mut self, g: &Game, pid: usize, target: usize) -> bool {
@@ -423,7 +468,7 @@ impl PacedSeat {
             .filter(|&other| other != pid && other != target)
             .filter(|&other| {
                 let player = &g.players[other];
-                player.alive && !player.is_minor && !player.is_barbarian
+                player.alive && player.is_major()
             })
             .filter(|&other| g.is_at_war(other, target))
             .collect();
@@ -465,6 +510,9 @@ impl Ai for PacedSeat {
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         if let Some(pace) = self.pace.clone() {
             self.settle_bonds(g, pid, &pace);
+            if let Some(rate) = pace.peace_rate {
+                self.answer_peace(g, pid, &pace, rate);
+            }
             // ⚠ Ahead of the chair's own turn: `AdvancedAi::take_turn` ends
             // the turn itself, so nothing after it can still act as the chair.
             if let Some(walls_pct) = pace.walls_pct {
@@ -534,6 +582,12 @@ impl Ai for PacedSeat {
                     || (befriends && friendship_only(deal) && warm.contains(&deal.to))
             });
             self.refused += (before - g.pending_deals.len()) as u32;
+            // The rate is of the seat's own offers: the chair sues for none.
+            if pace.peace_rate.is_some() {
+                g.pending_deals.retain(|deal| {
+                    !(deal.peace && deal.from == pid && pace.targets.contains(&deal.to))
+                });
+            }
         }
     }
 
@@ -944,6 +998,7 @@ mod tests {
             own_wars: false,
             live_army: false,
             moods: false,
+            peace_rate: None,
         };
         (
             g,
@@ -960,6 +1015,7 @@ mod tests {
             &Action::ProposeDeal {
                 player: to,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -969,6 +1025,57 @@ mod tests {
         )
         .expect("fixture: a friendship offer");
         g.current = mover;
+    }
+
+    /// The turns, counted from the start of its war on the seat, on which a
+    /// chair at `rate` ends it, the seat offering peace on every turn.
+    fn peace_after(rate: u32, seed: u64, turns: u32) -> Option<u32> {
+        let (mut g, mut seat, pace) = bonded(40, true, seed);
+        g.apply(1, &Action::DeclareWar { player: 0 })
+            .expect("fixture: the chair's war");
+        for age in 0..=turns {
+            g.turn = 40 + age;
+            g.pending_deals
+                .retain(|deal| !(deal.peace && deal.from == 0));
+            g.current = 0;
+            let _ = g.apply(
+                0,
+                &Action::ProposeDeal {
+                    player: 1,
+                    give_gold: 0.0,
+                    give_gpt: 0.0,
+                    request_gold: 0.0,
+                    open_borders: false,
+                    friendship: false,
+                    peace: true,
+                    alliance: None,
+                },
+            );
+            g.current = 1;
+            seat.answer_peace(&mut g, 1, &pace, rate);
+            assert!(
+                g.pending_deals.iter().all(|deal| !deal.peace),
+                "an answered offer is off the table"
+            );
+            if !g.is_at_war(0, 1) {
+                return Some(age);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_chair_takes_peace_at_the_rate_and_not_before_rhais_minimum() {
+        let (g, ..) = bonded(40, true, 1);
+        let youngest = g.standard_duration(RHAI_WAR_MIN_TURNS);
+        assert_eq!(peace_after(1_000, 1, youngest + 5), Some(youngest));
+        // One in ten a turn: the war runs a while, and not for ever.
+        let ends: Vec<u32> = (0..200)
+            .filter_map(|seed| peace_after(100, seed, youngest + 9))
+            .collect();
+        assert!(ends.iter().all(|&age| age >= youngest), "{ends:?}");
+        // 1 - 0.9^10 = 65% of the wars.
+        assert!((110..=150).contains(&ends.len()), "{}", ends.len());
     }
 
     #[test]

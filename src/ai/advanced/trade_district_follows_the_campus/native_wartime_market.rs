@@ -24,14 +24,7 @@ impl AdvancedAi {
             || g.observed_trade_capacity.get(&pid) != Some(&1)
             || !(g.active_routes(pid) == 1 || route_leaving_now)
             || g.players[pid].techs.contains(&crate::name!("rocketry"))
-            || !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || !g.at_war_with_a_major(pid)
         {
             return None;
         }

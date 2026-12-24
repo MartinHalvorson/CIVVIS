@@ -213,6 +213,34 @@ class TheJobsAgree(unittest.TestCase):
                 self.assertEqual(text.count('--engine-profile "$PWD/engine-profile/engine.profdata"'), builds)
                 self.assertLess(text.index(took), text.index("./beta/publish.sh --commit"))
 
+    def test_a_compiler_without_a_record_gets_one_before_an_engine_is_built(self):
+        """Rust 1.101 came to the publish on 2026-12-24 with no record of its
+        own, and the site's engine was half as large again until the next."""
+        publish = self.read("to-test-auto-30.yml")
+        looks = publish.index("      - name: The newest record of a game this compiler can read\n")
+        makes = publish.index("      - name: A new compiler's first record of a game\n")
+        keeps = publish.index("      - name: Keep the first record\n")
+        builds = publish.index("      - name: Build the stable lane\n")
+        self.assertEqual([looks, makes, keeps, builds], sorted([looks, makes, keeps, builds]))
+        making = publish[makes:keeps]
+        # Only when none was found, and a site without one is still published.
+        self.assertIn("        if: hashFiles('engine-profile/engine.profdata') == ''\n        continue-on-error: true\n", making)
+        self.assertRegex(making, r"        timeout-minutes: \d+\n")
+        self.assertIn("          rustup component add llvm-tools\n", making)
+        self.assertIn('--commit HEAD --make-engine-profile "$PWD/engine-profile/engine.profdata"', making)
+        self.assertIn("::warning::no engine profile could be made", making)
+        # Its own build directory: the lanes' one is kept from run to run.
+        self.assertIn("          CARGO_TARGET_DIR: ${{ runner.temp }}/", making)
+        self.assertIn("        if: steps.first-record.outputs.made == 'true'\n        uses: actions/cache/save@v4\n        with:\n"
+                      f"          path: engine-profile\n          key: {self.KEY}${{{{ github.run_id }}}}\n", publish[keeps:builds])
+
+    def test_the_first_record_is_a_new_engines_reason_to_be_built(self):
+        """An engine kept without a record is not taken once there is one:
+        the limits are words of the command, and the command is its name."""
+        self.assertLess(PUBLISH.index('if [ "${#guide_args[@]}" -gt 0 ]; then\n  inline_limits=('), PUBLISH.index("engine_build=(cargo rustc --lib\n"))
+        self.assertIn('${inline_args[@]+-- "${inline_args[@]}"})\n', PUBLISH)
+        self.assertIn('-- "${engine_build[@]}")"\n', PUBLISH)
+
     def test_the_publish_script_makes_one_only_from_a_revision(self):
         for option, name in (("--engine-profile", "engine_profile"), ("--make-engine-profile", "profile_out")):
             self.assertIn(f'    {option}) {name}="${{2:?{option} needs a file}}"; shift 2 ;;\n', PUBLISH)

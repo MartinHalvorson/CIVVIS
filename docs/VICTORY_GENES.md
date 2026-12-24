@@ -1217,3 +1217,109 @@ both send it to Science.
 On 24 games of the site's own table (`clock_export --field site
 --required-victories 2`) the winner finished on turn 210 on average, against 231
 before, and none ran to the turn limit, against four.
+
+### Computer seats split the races between them (2026-12-24)
+
+The tables above ask which opening wins most often for one seat at a mixed
+table, and every default seat then took that opening. Diplomacy and Religion do
+not work that way. Six players at Prince on six kinds of map, each seat's plan
+drawn at random (wins of seats on Diplomacy, by how many at the table play for
+it):
+
+| Map | One seat | Two | Three or more |
+|---|---:|---:|---:|
+| Lakes and Inland Sea | 60% | 20% | 16% |
+| Water World | 59% | 28% | 20% |
+| Islands | 54% | 20% | 11% |
+| Continents | 45% | 14% | 11% |
+| Fjords and Land Only | 44% | 23% | 9% |
+| Pangaea and Small Continents | 23% | 12% | 11% |
+
+So the opening is now chosen for the table. The last computer seat plays for
+Diplomacy, the one before it for Religion and the rest for Culture, leaving out
+a race the lobby has closed. From a Medieval start on, a third seat plays for
+Diplomacy too. A person's rivals on the site are all default seats, so this is
+the table they sit down at.
+
+The measure is how often an opponent wins against it. One seat plays a plan drawn
+at random, one of Culture, Science, Religion and Diplomacy, against a table of
+default seats under the old rule and under this one, on the same maps:
+
+| Players | Maps | Opponent won, old rule | Opponent won, now | Its best plan, old rule | Its best plan, now | Game ends, old rule | Game ends, now |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 6, Prince | 140 | 42 | **10** | 50% | 11% | 166 | 164 |
+| 6, Prince, Small Continents | 120 | 40 | **10** | 61% | 16% | 168 | 164 |
+| 6, Immortal | 71 | 37 | **12** | 74% | 26% | 145 | 127 |
+| 4, Prince | 153 | 51 | **15** | 52% | 16% | 161 | 154 |
+| 4, Immortal | 100 | 65 | **14** | 91% | 27% | 142 | 119 |
+| 3, Prince | 100 | 34 | **5** | 63% | 26% | 159 | 129 |
+| 8, Prince | 100 | 19 | **9** | 40% | 16% | 171 | 168 |
+| 6, Prince, Diplomacy closed | 120 | 23 | **6** | 43% | 12% | 166 | 164 |
+| 6, Immortal, Diplomacy closed | 100 | 33 | **3** | 95% | 5% | 135 | 123 |
+| 4, Prince, Diplomacy closed | 100 | 20 | **5** | 33% | 11% | 163 | 151 |
+| 3, Prince, Diplomacy closed | 100 | 18 | **11** | 41% | 35% | 161 | 140 |
+| 6, Immortal, Diplomacy and Religion closed | 100 | 13 | **11** | 31% | 23% | 140 | 129 |
+| 6, Medieval start | 100 | 26 | **9** | 40% | 12% | 167 | 152 |
+| 6, Industrial start | 100 | 7 | **6** | 19% | 29% | 141 | 125 |
+| 4, Medieval start | 100 | 20 | **8** | 43% | 14% | 159 | 147 |
+| 3, Medieval start | 100 | 37 | **8** | 79% | 29% | 138 | 124 |
+
+Splits that were played and not taken:
+
+- Science for one or two of the remaining seats: level at Prince and Immortal
+  with every victory open, and games end no sooner.
+- No Religion seat with Diplomacy closed: the opponent wins as often as before,
+  most of it by Religion.
+- One Diplomacy seat from a Medieval start: the game ends 12 turns sooner still,
+  but an opponent on Diplomacy won 10 of 24, against 3 of 24 with two.
+- Both seats on Diplomacy with three players from a Medieval start, as before:
+  an opponent on Religion won 27 of 34.
+
+With both Diplomacy and Religion closed the seats all play for Culture, now at
+every difficulty; above Prince that was Science. From a Renaissance start on with
+Diplomacy closed, tables of four or more still open on nothing, since no split
+did better there.
+
+The split is for tables of our own players. On a live Civilization VI board the
+other seats are the host's, so a live seat with no assigned victory keeps the
+order from before: at Deity with four or more civilizations Diplomacy where it
+is open, and Science otherwise. For its first hours the split reached that seat
+too and opened it on Culture.
+
+### A Domination seat with no war going plays for Culture (2026-12-24)
+
+A seat assigned Domination expanded until turn 125 of an Online game. Then
+`stalled-conquest-takes-science` found no rival capital in its hands and gave it
+Science. Of 6,275 such seats in one six-player tournament batch at Prince
+(`20261224T150535Z-b9f9`, random genomes) none won by conquest and 11 in 100
+won at all, where an even share is 17. Science is the wrong place to go there:
+it ends around turn 200 and Culture around 181.
+
+At Prince and below, against two rivals or more and without teams, two things
+changed:
+
+- a stalled conquest goes to Culture;
+- a seat at peace with every major, holding no city one of them founded, goes
+  there from 30% of the clock (turn 75) instead of waiting for turn 125.
+
+Neither does much alone. Each seat drew the two halves at random (wins of
+seats, Prince):
+
+| Table | Old rule | Culture, at turn 125 | Science, from turn 75 | Both |
+|---|---:|---:|---:|---:|
+| 6 players, victories mixed | 6 of 243 | 11 of 238 | 12 of 186 | **50 of 209** |
+| 4 players, victories mixed | 4 of 145 | 12 of 111 | 5 of 132 | **28 of 117** |
+| 6 players, the default table | 1 of 169 | 9 of 199 | 8 of 178 | **35 of 176** |
+| 3 players, two or so on Domination | 22 of 201 | 64 of 208 | 23 of 191 | **99 of 211** |
+| 8 players, victories mixed | 8 of 125 | 9 of 130 | 12 of 127 | **21 of 135** |
+
+"Victories mixed" gives every seat an assigned victory or none at random. At the
+default table four seats in six are free and split the races as above.
+
+A seat that leaves takes almost no cities: 0.03 a game against 0.45. A third
+switch tried the opposite, sending the seat to conquest from turn 50. Its army
+grew by a third, it still declared few wars, and it won 40 of 447 against 39 of
+429.
+
+Above Prince, in duels, in teams and on a live Civilization VI board nothing
+changes.
