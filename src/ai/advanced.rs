@@ -11906,6 +11906,10 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `shooters-man-the-capital-2`: a called shooter beside the capital
+    /// takes the side with the fewest soldiers at war with us near it. See
+    /// `advanced/shooters_man_the_capital.rs`. Opt-in.
+    shooters_man_the_capital_2: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the

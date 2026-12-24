@@ -603,3 +603,133 @@ fn a_whole_turn_leaves_the_called_shooters_at_the_capital() {
     assert_eq!(a_turn(true), a_turn(true));
     assert_eq!(a_turn(false), a_turn(false));
 }
+
+// ---- shooters-man-the-capital-2 ----
+
+fn lee_on() -> AdvancedAi {
+    let mut ai = gene_on();
+    ai.enable_shooters_man_the_capital_2();
+    ai
+}
+
+#[test]
+fn shooters_man_the_capital_2_ships_off_and_is_registered() {
+    opt_in_off_in_both_controllers("shooters-man-the-capital-2", |ai| {
+        ai.shooters_man_the_capital_2
+    });
+}
+
+#[test]
+fn a_shooter_beside_a_held_centre_moves_to_the_lee_side() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    // A melee soldier of ours holds the centre; a Warrior at war stands three
+    // tiles east; our Archer stands beside the centre two tiles from it, in
+    // its reach. The two tiles flanking it beside the centre stand three
+    // tiles from the Warrior, out of its reach and one step away.
+    spawn(&mut g, "warrior", 0, home);
+    let enemy_at = east(home, &g, 3);
+    spawn(&mut g, "warrior", 1, enemy_at);
+    let start = g
+        .nbrs(home)
+        .into_iter()
+        .filter(|pos| g.wdist(*pos, enemy_at) == 2)
+        .min()
+        .expect("a tile beside the centre two from the Warrior");
+    let archer = spawn(&mut g, "archer", 0, start);
+    assert!(AdvancedAi::man_lee_threat(&g, 0, start) > 0);
+
+    let mut v1 = gene_on();
+    let mut board = g.clone();
+    assert!(v1
+        .plan_shooters_man_the_capital(&mut board, 0)
+        .contains(&archer));
+    assert_eq!(
+        board.units[&archer].pos, start,
+        "version one stays beside the centre"
+    );
+
+    // The tiles beside the centre this turn's movement reaches, and the
+    // soldiers at war with us within reach of each.
+    let beside: Vec<(Pos, usize)> = g
+        .reachable(archer)
+        .into_iter()
+        .filter(|tile| g.wdist(*tile, home) == 1)
+        .map(|tile| (tile, AdvancedAi::man_lee_threat(&g, 0, tile)))
+        .collect();
+    let mut ai = lee_on();
+    ai.base.journal = crate::reasoning::Journal::recording();
+    assert!(ai
+        .plan_shooters_man_the_capital(&mut g, 0)
+        .contains(&archer));
+    let pos = g.units[&archer].pos;
+    let notes: Vec<String> = ai
+        .journal()
+        .since(0)
+        .thoughts
+        .iter()
+        .map(|thought| format!("{} | {}", thought.headline, thought.detail))
+        .collect();
+    assert_ne!(pos, start, "beside the centre: {beside:?}; {notes:#?}");
+    assert_eq!(g.wdist(pos, home), 1, "still beside the City Center");
+    assert_eq!(
+        AdvancedAi::man_lee_threat(&g, 0, pos),
+        0,
+        "out of the Warrior's reach"
+    );
+    assert!(ai
+        .journal()
+        .since(0)
+        .thoughts
+        .iter()
+        .any(|thought| thought.detail.contains("shooters-man-the-capital-2")));
+}
+
+#[test]
+fn the_step_home_takes_the_lee_side_of_equally_near_tiles() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    spawn(&mut g, "warrior", 0, home);
+    let enemy_at = east(home, &g, 2);
+    spawn(&mut g, "warrior", 1, enemy_at);
+    let ai = lee_on();
+    // Some start two tiles out has two tiles beside the centre in reach,
+    // one of them nearer the Warrior: version one takes the shorter walk or
+    // the lower tile, version two the lee side.
+    let starts: Vec<Pos> = g
+        .wdisk(home, 2)
+        .into_iter()
+        .filter(|pos| {
+            g.wdist(*pos, home) == 2 && g.unit_ids_at(*pos).is_empty() && g.city_at(*pos).is_none()
+        })
+        .collect();
+    let mut changed = 0;
+    for start in starts {
+        let mut board = g.clone();
+        let archer = spawn(&mut board, "archer", 0, start);
+        let plain = ai.man_step_home_reading(&board, 0, archer, home, false);
+        let lee = ai.man_step_home(&board, 0, archer, home);
+        let (Some(plain), Some(lee)) = (plain, lee) else {
+            continue;
+        };
+        assert_eq!(board.wdist(plain, home), board.wdist(lee, home));
+        let threat = |pos| AdvancedAi::man_lee_threat(&board, 0, pos);
+        assert!(
+            threat(lee) <= threat(plain),
+            "{start:?}: {lee:?} against {plain:?}"
+        );
+        if lee != plain {
+            assert!(threat(lee) < threat(plain));
+            changed += 1;
+        }
+    }
+    assert!(changed > 0, "the lee side changes some step home");
+    // Off, the step home is version one's.
+    let mut board = g.clone();
+    let start = tile_at(&board, home, 2, enemy_at, 0);
+    let archer = spawn(&mut board, "archer", 0, start);
+    assert_eq!(
+        gene_on().man_step_home(&board, 0, archer, home),
+        gene_on().man_step_home_reading(&board, 0, archer, home, false)
+    );
+}

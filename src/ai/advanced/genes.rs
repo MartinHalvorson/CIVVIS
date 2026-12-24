@@ -7924,6 +7924,15 @@ pub const GENES: &[Gene] = &[
     // session before it lands, make twenty. See
     // `advanced/statue_claim_counts_to_twenty.rs`.
     Gene { tag: "statue-claim-counts-to-twenty", field: "statue_claim_counts_to_twenty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_counts_to_twenty, disable: AdvancedAi::disable_statue_claim_counts_to_twenty },
+    // Live 2026-12-12/13: 141 of our units were lost outside any City Center
+    // the turn after a centre-garrison order, 120 beside a centre another
+    // soldier of ours held; shooters-man-the-capital's step home picked the
+    // tile nearest the centre whatever stood next to it, and on 42 of 102
+    // such deaths a free tile beside the same centre had fewer soldiers at
+    // war with us within two. Of equally near tiles the step home takes the
+    // lee side, and a shooter beside a held centre moves to it. Opt-in; see
+    // `advanced/shooters_man_the_capital.rs`.
+    Gene { tag: "shooters-man-the-capital-2", field: "shooters_man_the_capital_2", kind: Kind::OptIn, enable: AdvancedAi::enable_shooters_man_the_capital_2, disable: AdvancedAi::disable_shooters_man_the_capital_2 },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

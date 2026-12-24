@@ -1368,6 +1368,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
+        /// Opt-in gene `shooters-man-the-capital-2`: a called shooter beside
+        /// the capital takes the lee side; see
+        /// `advanced/shooters_man_the_capital.rs`.
+        shooters_man_the_capital_2 => enable_shooters_man_the_capital_2, disable_shooters_man_the_capital_2;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

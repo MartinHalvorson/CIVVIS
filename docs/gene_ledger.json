@@ -9826,6 +9826,15 @@
           "settler-target-hysteresis-2": null
         }
       },
+      "shooters-man-the-capital": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "shooters-man-the-capital": null,
+          "shooters-man-the-capital-2": null
+        }
+      },
       "siege-tier-yields-to-the-bombers": {
         "rule_on": [],
         "head": null,

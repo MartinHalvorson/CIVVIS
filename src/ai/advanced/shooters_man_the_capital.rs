@@ -103,6 +103,32 @@
 //! fall retires the game. At peace the called shooters are off their other
 //! work on the turns the watch reads.
 //!
+//! ## Version two: the lee side (`shooters-man-the-capital-2`, opt-in)
+//!
+//! Live 2026-12-12/13, 143 runs: 197 of our units were lost on the turn after
+//! their last order was a City Center garrison step (`centre_garrison`, which
+//! this gene's held shooters carry). 141 of them ended that turn outside any
+//! City Center. Of those, 130 stood one or two tiles from one of our cities,
+//! 120 beside a centre another soldier of ours already held, and 126 were lost
+//! in a war with a major, most at full health. In civvis-t11-20261213T115441Z
+//! an Archer came home beside Nidaros at turn 43 ("The archer comes home to
+//! the capital ... bound for (41, 29)"), fired at turn 45 from civ6 (57,30) at
+//! a soldier two tiles south, and died in that enemy phase. On 42 of the 102
+//! deaths one tile from a city, another free tile beside the same centre had
+//! fewer visible soldiers at war with us within two tiles.
+//!
+//! The step home picked the reachable tile nearest the centre, then the
+//! shortest walk, whatever stood next to it. With version two on:
+//! - of the tiles equally near the centre, the step home takes the one with
+//!   the fewest soldiers at war with us within [`MAN_LEE_TILES`], then the
+//!   shortest walk;
+//! - a called shooter already beside a held centre moves to a tile beside it
+//!   that this turn's movement reaches with strictly fewer of them, and fires
+//!   from there.
+//!
+//! The centre, the firing stand for a siege gun, the call and the shot are as
+//! in version one. Off, version one runs unchanged.
+//!
 //! Stateless: every turn is read from that turn's board, so the live
 //! rebuild's unit ids are never remembered. Off, nothing here runs and the
 //! controller is byte-identical. Grep the journal for
@@ -138,6 +164,11 @@ pub(crate) const MAN_GUARD_MIN: usize = 2;
 /// held by our own soldiers: on Beijing's turn-70 board seven shooters were
 /// called and two found a tile beside the centre.
 pub(crate) const MAN_STAND_TILES: i32 = 2;
+
+/// `shooters-man-the-capital-2`: how near a tile a soldier at war with us
+/// counts against it as a place to stand: a melee soldier's reach in one
+/// turn on open ground.
+pub(crate) const MAN_LEE_TILES: i32 = 2;
 
 /// What the watch reads at the original capital this turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -448,9 +479,76 @@ impl AdvancedAi {
             .is_some_and(|ground| !g.rules.is_water(ground))
     }
 
+    /// `shooters-man-the-capital-2`: the soldiers of powers at war with us
+    /// within [`MAN_LEE_TILES`] of `tile`.
+    fn man_lee_threat(g: &Game, pid: usize, tile: Pos) -> usize {
+        g.wdisk(tile, MAN_LEE_TILES)
+            .into_iter()
+            .flat_map(|near| g.unit_ids_at(near).iter().copied())
+            .filter(|id| {
+                g.units.get(id).is_some_and(|other| {
+                    other.owner != pid
+                        && g.is_at_war(pid, other.owner)
+                        && Self::man_soldier(g, other)
+                })
+            })
+            .count()
+    }
+
+    /// `shooters-man-the-capital-2`: a dry tile beside the City Center, not
+    /// the centre, that `uid` reaches this turn with strictly fewer soldiers
+    /// at war with us within [`MAN_LEE_TILES`] than its own tile: the fewest,
+    /// then the shortest walk. `None` with the gene off.
+    fn man_lee_step(&self, g: &Game, pid: usize, uid: u32, home: Pos) -> Option<Pos> {
+        if !self.shooters_man_the_capital_2 {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        if unit.moves_left <= 0.0 {
+            return None;
+        }
+        let here = Self::man_lee_threat(g, pid, unit.pos);
+        if here == 0 {
+            return None;
+        }
+        g.reachable(uid)
+            .into_iter()
+            .filter(|tile| {
+                *tile != home
+                    && *tile != unit.pos
+                    && g.wdist(*tile, home) == 1
+                    && Self::man_dry(g, *tile)
+                    && g.city_at(*tile).is_none()
+            })
+            .map(|tile| {
+                (
+                    Self::man_lee_threat(g, pid, tile),
+                    g.wdist(unit.pos, tile),
+                    tile,
+                )
+            })
+            .filter(|(threat, _, _)| *threat < here)
+            .min()
+            .map(|(_, _, tile)| tile)
+    }
+
     /// The tile this turn's movement takes `uid` nearest the City Center: the
-    /// centre itself only while no soldier of ours holds it.
+    /// centre itself only while no soldier of ours holds it. With
+    /// `shooters-man-the-capital-2` on, of the tiles equally near, the one
+    /// with the fewest soldiers at war with us within [`MAN_LEE_TILES`].
     fn man_step_home(&self, g: &Game, pid: usize, uid: u32, home: Pos) -> Option<Pos> {
+        self.man_step_home_reading(g, pid, uid, home, self.shooters_man_the_capital_2)
+    }
+
+    /// [`Self::man_step_home`], reading the lee side only when `lee`.
+    fn man_step_home_reading(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        home: Pos,
+        lee: bool,
+    ) -> Option<Pos> {
         let unit = g.units.get(&uid)?;
         if unit.moves_left <= 0.0 {
             return None;
@@ -467,10 +565,17 @@ impl AdvancedAi {
                             .city_at(*tile)
                             .is_some_and(|cid| g.cities[&cid].owner == pid))
             })
-            .map(|tile| (g.wdist(tile, home), g.wdist(unit.pos, tile), tile))
-            .filter(|(distance, _, _)| *distance < here)
+            .map(|tile| {
+                let threat = if lee {
+                    Self::man_lee_threat(g, pid, tile)
+                } else {
+                    0
+                };
+                (g.wdist(tile, home), threat, g.wdist(unit.pos, tile), tile)
+            })
+            .filter(|(distance, _, _, _)| *distance < here)
             .min()
-            .map(|(_, _, tile)| tile)
+            .map(|(_, _, _, tile)| tile)
     }
 
     /// The best shot `uid` has from where it stands: a watched siege gun
@@ -560,8 +665,45 @@ impl AdvancedAi {
                 .get(id)
                 .is_some_and(|other| other.owner == pid && Self::man_soldier(g, other))
         });
-        if g.wdist(from, home) > 1 || (from != home && centre_open) {
+        // `shooters-man-the-capital-2`: beside a held centre, the side away
+        // from the enemy.
+        let lee = (reading.war && from != home && g.wdist(from, home) == 1 && !centre_open)
+            .then(|| self.man_lee_step(g, pid, uid, home))
+            .flatten();
+        if let Some(tile) = lee {
+            let before = Self::man_lee_threat(g, pid, from);
+            if g.apply(
+                pid,
+                &Action::MoveTo {
+                    unit: uid,
+                    to: tile,
+                },
+            )
+            .is_ok()
+            {
+                self.force_groups_dirty = true;
+                think!(self.journal(), Military, Decision,
+                    "The {} takes the lee side of the capital", plain(kind.as_str());
+                    "shooters-man-the-capital-2: {before} soldier(s) at war with us stood within \
+                     {MAN_LEE_TILES} of {from:?} and {} of {tile:?}, both beside the held City \
+                     Center",
+                    Self::man_lee_threat(g, pid, tile));
+            }
+        } else if g.wdist(from, home) > 1 || (from != home && centre_open) {
             let goal = self.man_step_home(g, pid, uid, home);
+            if self.shooters_man_the_capital_2 {
+                let plain_goal = self.man_step_home_reading(g, pid, uid, home, false);
+                if let (Some(tile), Some(other)) = (goal, plain_goal) {
+                    if tile != other {
+                        think!(self.journal(), Military, Decision,
+                            "The {} comes home on the lee side", plain(kind.as_str());
+                            "shooters-man-the-capital-2: {tile:?} has {} soldier(s) at war with us \
+                             within {MAN_LEE_TILES} and {other:?} {}, both {} from the City Center",
+                            Self::man_lee_threat(g, pid, tile), Self::man_lee_threat(g, pid, other),
+                            g.wdist(tile, home));
+                    }
+                }
+            }
             let stepped = match goal {
                 Some(tile) => g
                     .apply(
