@@ -331,6 +331,48 @@ class TestMetricExtraction(unittest.TestCase):
             self.assertAlmostEqual(r3.metrics["cities_taken"], 1.0)
 
 
+class TestFieldAgainstLiveGames(unittest.TestCase):
+    """A field that stops treating the seat as live rivals do says so."""
+
+    def records(self, wars, contacts, games=60):
+        rows = []
+        for seed in range(games):
+            measured, rival = _make_game_rows(seed, alive=seed % 3 != 0)
+            if wars is not None:
+                measured["war_starts"] = wars[seed % len(wars)]
+                measured["rival_contacts"] = [{"turn": turn, "rival": turn} for turn in contacts]
+            rows += [measured, rival]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_jsonl(Path(tmp) / "f.jsonl", _make_header(["settle-sooner"], turns=120), rows)
+            return dgs.extract_game_records(path)[1]
+
+    def checked(self, *args):
+        profile = dgs.PROFILES["rhai-5-live"]
+        return {c["mark"]: c for c in dgs.summarize_records(self.records(*args), profile)["field_check"]}
+
+    def test_a_field_like_the_live_games_passes(self):
+        found = self.checked([[40, 70], [50, 90, 110], [44], [60, 80, 99]], [20, 50, 70, 90, 115])
+        self.assertEqual(set(found), set(dgs.PROFILES["rhai-5-live"].live_reference))
+        self.assertEqual([c["mark"] for c in found.values() if c["off"]], [])
+        self.assertAlmostEqual(found["wars_100"]["field"], 2.0)  # turns 110 and 115 are past the mark
+        self.assertAlmostEqual(found["met_100"]["field"], 4.0)
+
+    def test_the_wars_of_2026_12_24_are_called_off(self):
+        """Contact as live, wars three weeks of turns early: 88% at war by t45."""
+        found = self.checked([[21, 30, 39], [25, 33, 60], [31, 40, 70]], [20, 50, 70, 90])
+        self.assertTrue(found["wars_100"]["off"] and found["war_by_45"]["off"])
+        self.assertFalse(found["met_100"]["off"])
+
+    def test_the_report_warns_and_a_file_without_the_readings_does_not(self):
+        profile = dgs.PROFILES["rhai-5-live"]
+        for wars, warns in (([[21, 30, 39]], True), (None, False)):
+            report = {"profile": profile.name, "meta": {"generated_utc": "", "mode": "paired"}, "results": [],
+                      "summary": {}, "baseline_summary": dgs.summarize_records(self.records(wars, [20]), profile)}
+            said = dgs.render_markdown(report)
+            self.assertEqual("no longer treats the seat as live rivals do" in said, warns)
+            self.assertIn("alive at t100 0.67 (live 0.67)", said)
+
+
 class TestStatisticsAndInversions(unittest.TestCase):
     def test_paired_delta_and_lower_is_better_orientation(self) -> None:
         on_scores = {i: 0.50 + 0.01 * (i % 4) for i in range(20)}
