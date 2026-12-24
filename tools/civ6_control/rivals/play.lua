@@ -73,8 +73,9 @@ local now
 local function change()
     now = {siege = chance(5) == 0, pillaged = chance(4) == 0, launched = chance(4) == 0, poor = chance(3) == 0,
         faith = chance(3) == 0 and tables.Religions.names.RELIGION_ISLAM.Index or -1, strength = 50 + chance(900),
-        points = chance(20), damage = chance(6) == 0 and 30 or 0, suzerain = chance(3) - 1, near = chance(3) == 0,
-        war = {}}
+        points = {[0] = chance(20), chance(20), chance(20)}, damage = chance(6) == 0 and 30 or 0,
+        suzerain = chance(3) - 1, near = chance(3) == 0, war = {}, follows = {}}
+    for id = 0, 2 do now.follows[id] = chance(3) > 0 end
     if chance(3) == 0 then now.war[0] = true end
 end
 change()
@@ -107,7 +108,7 @@ local function newPlayer(id, seat)
     me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
     me.GetReligion = constant({GetFaithYield = constant(5),
         GetReligionTypeCreated = function() return seat and me.religion or not seat and now.faith or -1 end,
-        GetReligionInMajorityOfCities = function() return now.faith end})
+        GetReligionInMajorityOfCities = function() return now.follows[id] and now.faith or me.religion or -1 end})
     function me:GetDistricts()
         local all = {}
         for _, city in ipairs(self.cities) do
@@ -247,7 +248,7 @@ local function newPlayer(id, seat)
         if not seat then return now.launched and row.SpaceRace and 1 or 0 end
         return me.projects[index] or 0
     end
-    stats.GetDiplomaticVictoryPoints, stats.GetTourism = function() return now.points end, constant(100)
+    stats.GetDiplomaticVictoryPoints, stats.GetTourism = function() return now.points[id] end, constant(100)
     stats.GetMilitaryStrength = function() return seat and 100 or now.strength end
     treasury.GetGoldBalance = function() return now.poor and 5 or 300 end
     treasury.GetGoldYield, treasury.GetTotalMaintenance = treasury.GetGoldBalance, constant(20)
@@ -275,7 +276,7 @@ local FORMATION = 7
 
 local function newCity(me)
     local id = #me.cities + 1
-    local city = {id = id, districts = {}, buildings = {}, making = 0, people = 1}
+    local city = {id = id, districts = {}, buildings = {}, making = 0, left = 0, people = 1}
     city.GetID, city.GetX, city.GetY = constant(id), constant(10 + 5 * id), constant(10 * me.id + 10)
     local function has(list, name)
         for own in pairs(list) do if own == name or replaces[own] == name then return true end end
@@ -297,7 +298,9 @@ local function newCity(me)
     city.GetBuildings = constant({IsPillaged = constant(false), HasBuilding = function(_, index)
         return city.buildings[byIndex("Buildings", index, "HasBuilding").BuildingType] == true
     end})
-    city.GetReligion = constant({GetMajorityReligion = function() return now.faith end})
+    city.GetReligion = constant({GetMajorityReligion = function()
+        return (now.follows[me.id] or id % 3 == 0) and now.faith or me.religion or -1
+    end})
     function city:GetPopulation() return self.people end
     function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
     -- The yield buttons of the city panel. One pressed for nothing is a mistake too.
@@ -373,6 +376,16 @@ local function newCity(me)
             me.units[#me.units+1] = newUnit(unit.UnitType, city:GetX() + 5, city:GetY())
         end
     end
+    -- The game's own AI fills a queue the rival left empty, with whatever it may start.
+    function city:choose()
+        local kinds = {"Buildings", "Buildings", "Districts", "Projects", #me.units < 15 and "Units" or "Buildings"}
+        local kind, all = kinds[chance(#kinds) + 1], {}
+        for row in tables[kind]() do
+            if row.UnitType ~= "UNIT_SETTLER" and not row.SpaceRace and queue:CanProduce(kind == "Units"
+                and {UnitType = row.Hash, MilitaryFormationType = FORMATION} or row.Hash) then all[#all+1] = row end
+        end
+        if #all > 0 then self.making, self.left = all[chance(#all) + 1].Hash, 1 + chance(5) end
+    end
     me.cities[id] = city
     return city
 end
@@ -383,7 +396,6 @@ for i, seat in ipairs(options.seats) do
     local me = newPlayer(i, seat)
     newCity(me)
     me.units[1] = newUnit("UNIT_WARRIOR", 20, 10 * i + 10)
-    if i == 1 and options.lineup == "holy" then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
 end
 local majors = {players[0], players[1], players[2]}
 
@@ -435,7 +447,11 @@ local game = setmetatable({
             return tables.Victories.names[name] ~= nil and not options.off[name]
         end,
         GetReligion = constant({GetReligions = function()
-            return now.faith >= 0 and {{Religion = now.faith, Founder = 0}} or {}
+            local all = now.faith >= 0 and {{Religion = now.faith, Founder = 0}} or {}
+            for id = 1, 2 do
+                if players[id].religion then all[#all+1] = {Religion = players[id].religion, Founder = id} end
+            end
+            return all
         end}),
         GetGreatPeople = constant({CanRecruitPerson = constant(false), GetTimeline = function()
             local people = {}
@@ -473,7 +489,7 @@ local game = setmetatable({
             assert(not order.district or order.x and order.y, "a district without a tile")
             assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
                 or row.Hash), "an order the city cannot start")
-            city.making, city.asked = row.Hash, turn
+            city.making, city.asked, city.left = row.Hash, turn, 0
             count("build")
         end},
     CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
@@ -545,12 +561,15 @@ for current = 1, options.turns do
         elseif me.finished == turn then me:refill() end
         for _, city in ipairs({unpack(me.cities)}) do
             if turn % 3 == 0 then city.people = math.min(12, city.people + 1) end
-            if city.making ~= 0 then city:finish() end
+            if city.making ~= 0 and city.left == 0 then city:finish()
+            else city.left = math.max(0, city.left - 1) end
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
+        if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
         for condition = 1, #options.conditions do events.CivvisRivalsActive(i, options.conditions[condition]) end
         events.PlayerTurnStartComplete(i)
         for _, city in ipairs(me.cities) do
+            if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
         end
         if opened[i] and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
