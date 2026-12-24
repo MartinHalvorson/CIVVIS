@@ -54,6 +54,7 @@ impl Game {
                     .counters
                     .entry("goody_huts_claimed".to_string())
                     .or_insert(0) += 1;
+                self.award_village_xp(uid);
                 self.roll_goody_reward(owner, Some(uid), pos);
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
             }
@@ -203,7 +204,7 @@ impl Game {
                 }
                 "experience" => {
                     if let Some(finder) = finder {
-                        self.award_xp(finder, *amount);
+                        self.gain_xp(finder, *amount as i64);
                     }
                 }
                 "heal" => {
