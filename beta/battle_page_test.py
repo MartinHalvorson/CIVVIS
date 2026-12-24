@@ -237,8 +237,8 @@ class SetupPage(unittest.TestCase):
         mod = steps("mac")[2]
         for gone in ("App Management", "Open System Settings", "Quit &amp; Reopen", "permission"):
             self.assertNotIn(gone, panel("mac"))
-        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Remove CIVVIS from Civ VI"],
-                         "Play, and the window's remove button: nothing else to press")
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Single Player", "Remove CIVVIS from Civ VI"],
+                         "the choice of Single Player, Play, and the window's remove button: nothing else to press")
         self.assertIn("Open Anyway", panel("mac"))
         self.assertNotIn("App Management", panel("windows"))
         self.assertIn("Run anyway", panel("windows"))
