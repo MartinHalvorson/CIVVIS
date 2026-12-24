@@ -20695,6 +20695,58 @@ fn city_bombardment_does_not_credit_damage_to_its_unharmed_garrison() {
     }), "the picker must save the shot rather than bombard a depleted city");
 }
 
+/// The dispatcher asks `culture_spending_opens` before it asks whether the
+/// seat is in the Culture lane, so a unit the pass could buy while that says
+/// no would never be bought.
+#[test]
+fn the_culture_pass_opens_with_the_first_civic_that_sells_it_a_unit() {
+    let (game, capital) = great_person_housing_fixture(774_4068);
+    let seat = |civics: &[&str]| {
+        let mut game = game.clone();
+        game.players[0].faith = 50_000.0;
+        for civic in ["conservation", "cold_war"] {
+            game.players[0].civics.remove(&Name::new(civic));
+        }
+        for civic in civics {
+            game.players[0].civics.insert(Name::new(civic));
+        }
+        game
+    };
+    let bought = |game: &Game, unit: &str| {
+        game.clone()
+            .apply(
+                0,
+                &Action::Buy {
+                    city: capital,
+                    unit: Name::new(unit),
+                    formation: 0,
+                    currency: "faith".to_string(),
+                },
+            )
+            .is_ok()
+    };
+    for (civics, opens) in [
+        (&[][..], false),
+        (&["conservation"][..], true),
+        (&["cold_war"][..], true),
+    ] {
+        let game = seat(civics);
+        assert_eq!(
+            AdvancedAi::culture_spending_opens(&game, 0),
+            opens,
+            "{civics:?}"
+        );
+        if !opens {
+            // Shut, the rules refuse both, and the pass leaves the seat as it was.
+            assert!(!bought(&game, "naturalist") && !bought(&game, "rock_band"));
+            let mut passed = game.clone();
+            AdvancedAi::targeting(VictoryTarget::Culture).culture_spending(&mut passed, 0);
+            assert_eq!(passed.players[0].faith, game.players[0].faith);
+            assert_eq!(passed.units.len(), game.units.len());
+        }
+    }
+}
+
 #[test]
 fn assigned_culture_can_fund_more_than_two_bands_when_the_tour_is_usable() {
     let (mut game, capital) = great_person_housing_fixture(774_4068);

@@ -17998,7 +17998,7 @@ impl Game {
     }
 
     #[inline]
-    fn unlocked(&self, pid: usize, tech: &Option<Name>, civic: &Option<Name>) -> bool {
+    pub(crate) fn unlocked(&self, pid: usize, tech: &Option<Name>, civic: &Option<Name>) -> bool {
         match (tech, civic) {
             (None, None) => true,
             (Some(t), None) => self.has_tech(pid, *t),

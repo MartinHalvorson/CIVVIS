@@ -16419,6 +16419,20 @@ impl AdvancedAi {
             .map(|(_, religion)| religion)
     }
 
+    /// Whether `culture_spending` can buy anything: it buys Naturalists and
+    /// Rock Bands alone, and `Game::do_buy` refuses each until its own civic
+    /// is known, whatever the bank, the city or the host's menu says. Until
+    /// the first of them the pass is a no-op, and whether the seat is in the
+    /// Culture lane, which is the dear question, need not be asked.
+    fn culture_spending_opens(g: &Game, pid: usize) -> bool {
+        ["naturalist", "rock_band"].into_iter().any(|unit| {
+            g.rules
+                .units
+                .get(unit)
+                .is_some_and(|spec| g.unlocked(pid, &spec.tech, &spec.civic))
+        })
+    }
+
     fn culture_spending(&self, g: &mut Game, pid: usize) {
         // The Faith held as the pass opens; the purchases below read it.
         let faith_budget = g.players[pid].faith;
@@ -24497,7 +24511,12 @@ impl AdvancedAi {
             // See `lane_culture_spending`: the Naturalist and the touring
             // Rock Bands are the Culture lane's only Faith purchases, and a
             // Culture racer still settling never reaches them.
+            //
+            // Asked first whether either can be bought at all: the lane's
+            // answer projects every major's Culture race, and until one of
+            // their civics is known nothing can come of it.
             if self.victory_planning
+                && Self::culture_spending_opens(g, pid)
                 && (plan.strategy == GrandStrategy::Culture
                     || self.culture_lane_spends(g, pid, &plan)
                     // See `lane_release_when_hopeless`: for a religion-less
