@@ -340,10 +340,20 @@ def borrowed(mirror, levels):
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for key, scores in lent["held_out"].items():
         seats, limit, level = (int(part) for part in key.split(","))
+        lines = lent.get("lines", {}).get(key)
         print(f"| {seats} majors, {limit} turns, {levels[level]} | {gathered(scores)} | {same(scores)} | "
-              f"{'yes' if [seats, limit, level] in lent['tables'] else 'no'} |")
+              f"{'through its lines' if lines else 'yes' if [seats, limit, level] in lent['tables'] else 'no'} |")
+        read = lent.get("through_lines", {}).get(key)
+        if read:
+            print(f"| the same, each game through lines made without it | {gathered(read)} | {same(read)} | "
+                  f"{'yes' if lines else 'no'} |")
     print(f"\nBorrowed where at least {lent['fewest_games']} mirrored games were recorded and the "
           f"whole 95% interval taken off both clocks is above zero: {lent['tables']}.")
+    for key, lines in lent.get("lines", {}).items():
+        won = lent["won"][key]
+        print(f"\nThe lines at {key} (a road at least {lent['fewest_won_for_a_line']} of the table's games "
+              "were won on): " + "; ".join(f"{road} bias {bias:.3f} slope {slope:.3f} ({won[road]} games won)"
+                                           for road, (bias, slope) in lines.items()) + ".")
 
 
 def rule(part):

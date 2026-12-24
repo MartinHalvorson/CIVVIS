@@ -447,6 +447,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/last_best_west.rs`.
     // 2026-12-23: twenty more civilizations carry the `StartBias*` rows the
     // game ships for them.
+    // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
+    // `game/city/great_mountains.rs`.
     // 2026-12-24: expand the imported modifier catalog to 70 bundles across 15
     // effects (Phoenicia embarked settler sight, Portugal Porta do Cerco sight,
     // Rock Band district/improvement level and Tourism Bomb selectors, and
@@ -455,7 +457,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // from tree_effects.json.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:de8191d259c8a8cf"
+        "fnv1a64:04ff8608dc1e8d8d"
     );
 }
 

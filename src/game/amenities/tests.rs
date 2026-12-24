@@ -148,6 +148,46 @@ fn each_luxury_ranks_updated_need_then_city_id() {
 }
 
 #[test]
+fn a_great_persons_amenity_moves_the_luxuries_on() {
+    let mut game = Game::new_full(1, 40, 24, 91_332_501, 250, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let start = game.units[&settler].pos;
+    let mut sites = vec![start];
+    for at in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+        if sites.iter().all(|site| game.wdist(*site, at) >= 4) {
+            sites.push(at);
+        }
+    }
+    let cities: Vec<u32> = sites[..5]
+        .iter()
+        .map(|&site| game.found_city_for(0, site, None))
+        .collect();
+    for &city in &cities {
+        game.cities.get_mut(&city).unwrap().pop = 9;
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.resource = None;
+    }
+    game.map.tiles.get_mut(&start).unwrap().resource = Some(crate::name!("silk"));
+    game.board_written();
+    // One Luxury reaches four of the five cities. The Palace leaves the
+    // capital the least in need, so the other four have it.
+    let first = game.luxury_amenity_allocations_uncached(0);
+    let served = cities[1];
+    assert_eq!(first[&served], 1);
+    assert_eq!(first[&cities[0]], 0);
+    game.cities.get_mut(&served).unwrap().keepsakes.amenities += 5;
+    game.board_written();
+    let then = game.luxury_amenity_allocations_uncached(0);
+    assert_eq!(then[&served], 0, "it needs the silk least now");
+    assert_eq!(then[&cities[0]], 1);
+}
+
+#[test]
 fn a_pillaged_mound_drops_out_of_the_city_cap() {
     let mut game = Game::new_full(1, 24, 16, 91_332_501, 250, 0, false);
     let settler = game

@@ -271,4 +271,87 @@ do
 	assert(measure(false, fSaved[1]).orders == nil, "no lever readings outside the screen")
 end
 
+-- Government decisions can be logged one slot at a time. Check what actually
+-- survived until the next turn row, once, on each side of a private trial.
+do
+	local code = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-function CivvisSelfPlay%.turnRow%(%)%s*.-\nend\n)"))
+	local calls, sampled, tick, deck, envoys, suzerain = {}, {}, 20, {0, -1, 7}, 0, 1
+	local function minor(id)
+		return { GetID = function() return id end, GetInfluence = function()
+			assert(id ~= 12, "a city-state the player has not met")
+			return { GetSuzerain = function() if id == 10 then return suzerain end; return 3 end }
+		end }
+	end
+	local function player(id)
+		return {
+			GetScore = function() return 24 end,
+			IsHuman = function()
+				calls[id] = (calls[id] or 0) + 1
+				if id == 4 then return nil end
+				return id == 2
+			end,
+			GetCulture = function()
+				sampled[id] = (sampled[id] or 0) + 1
+				return {
+					GetNumPolicySlots = function() return #deck end,
+					GetSlotPolicy = function(_, i) return deck[i+1] end,
+				}
+			end,
+			GetInfluence = function() return { GetTokensToGive = function() return envoys end } end,
+			GetDiplomacy = function() return { HasMet = function(_, other) return other ~= 12 end } end,
+		}
+	end
+	local out
+	local context = setmetatable({
+		try = function(fn) return fn() end,
+		cfg = { FiraxisSelfPlay = true, AiFixTrial = true, AiFixSeats = "1" },
+		Players = { [0] = player(0), player(1), player(2), player(3), player(4) },
+		PlayerManager = { GetAliveMinors = function() return {minor(10), minor(11), minor(12)} end },
+		GameInfo = { Policies = { [0] = { PolicyType = "POLICY_RAJ" }, [7] = { PolicyType = "POLICY_LIMES" } } },
+		Game = { GetCurrentGameTurn = function() return tick end, GetLocalPlayer = function() return 0 end },
+		turnsPlayed = 0,
+		CivvisSelfPlay = { seat = 0, lastTurn = 0, majors = function()
+			local rows = {}
+			for i = 0, 4 do rows[i+1] = {player = i} end
+			return rows
+		end },
+		emit = function(kind, event)
+			assert(kind == "turn" and event.self_play and event.turn == tick)
+			out = event.majors
+		end,
+	}, { __index = _G })
+	local chunk = assert(loadstring(code)); setfenv(chunk, context); chunk()
+	local function sample()
+		tick = tick + 1
+		assert(context.CivvisSelfPlay.turnRow())
+		assert(not context.CivvisSelfPlay.turnRow(), "duplicate tick")
+		return out[2]
+	end
+	local first = sample()
+	assert(first.fix_cards == "POLICY_RAJ,-,POLICY_LIMES", "the active slots, including a vacancy and policy ID zero")
+	assert(first.fix_envoys == 0 and first.fix_suzerains == 1, "the rival has spent its Envoys")
+	assert(out[4].fix_suzerains == 1 and out[4].fix_cards == first.fix_cards, "comparison seats too")
+	assert(not calls[0] and not sampled[2] and not sampled[4] and sampled[1] == 1 and sampled[3] == 1)
+	for _, i in ipairs({1, 3, 5}) do
+		assert(out[i].fix_cards == nil and out[i].fix_envoys == nil and out[i].fix_suzerains == nil)
+	end
+	deck, envoys, suzerain = {7}, 2, -1
+	local nextTurn = sample()
+	assert(nextTurn.fix_cards == "POLICY_LIMES" and nextTurn.fix_envoys == 2 and nextTurn.fix_suzerains == 0)
+	deck, envoys, suzerain = {0, 99}, nil, nil
+	local unknown = sample()
+	assert(unknown.fix_cards == nil and unknown.fix_envoys == nil and unknown.fix_suzerains == nil,
+		"omit incomplete decks and unavailable counts")
+	deck, envoys = {7, -1}, -1
+	local partial = sample()
+	assert(partial.fix_cards == "POLICY_LIMES,-" and partial.fix_envoys == nil and partial.fix_suzerains == nil,
+		"each reading stands on its own")
+	deck, envoys, suzerain = {0}, 0, 1
+	calls, sampled = {}, {}
+	context.cfg.AiFixTrial = nil
+	assert(sample().fix_cards == nil and not next(calls), "downloaded build comparison")
+	context.cfg.AiFixTrial, context.cfg.FiraxisSelfPlay = true, false
+	assert(sample().fix_cards == nil and not next(calls), "ordinary game")
+end
+
 print("AI fix seat checks passed")
