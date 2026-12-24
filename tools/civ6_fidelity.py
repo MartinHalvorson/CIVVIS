@@ -106,6 +106,7 @@ CROSS_EXPANSION = re.compile(r"_Expansion[12]\.xml$", re.IGNORECASE)
 # Tables we project onto CIVVIS' schema, and the primary key of each.
 TABLE_KEYS = {
     "Units": "UnitType",
+    "Units_XP2": "UnitType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
@@ -278,6 +279,8 @@ class Database:
 
     def __init__(self) -> None:
         self.tables: dict[str, dict[tuple, dict]] = {}
+        # Per table, each column's lower-case name -> the spelling in use.
+        self.columns: dict[str, dict[str, str]] = {"Units": {"domain": "Domain"}}
 
     def _key(self, table: str, row: dict) -> tuple | None:
         spec = TABLE_KEYS[table]
@@ -339,6 +342,17 @@ class Database:
             for key in [key for key in rows if doomed.intersection(key)]:
                 del rows[key]
 
+    def _spelled(self, table: str, row: dict) -> dict:
+        """`row` with each column named as the table's earlier rows name it.
+
+        SQLite ignores the case of a column name; a dictionary does not.
+        `Expansion1_Units.xml` writes the Supply Convoy's `DOMAIN`, and
+        `Expansion2_Districts.xml` sets the Aerodrome's `Airslots` to 2, which
+        this audit read as a new column beside an `AirSlots` still at 4.
+        """
+        names = self.columns.setdefault(table, {})
+        return {names.setdefault(column.lower(), column): value for column, value in row.items()}
+
     def apply_file(self, path: Path) -> None:
         try:
             root = ET.parse(path).getroot()
@@ -357,20 +371,15 @@ class Database:
             rows = self.tables.setdefault(table, {})
             for node in table_node:
                 if node.tag in ("Row", "Replace"):
-                    row = self._fields(node)
-                    # Expansion2/Data/Expansion1_Units.xml:44 spells the
-                    # Supply Convoy's Domain in capitals. SQLite resolves
-                    # that identifier to Units.Domain in the compiled cache.
-                    if table == "Units" and "DOMAIN" in row and "Domain" not in row:
-                        row["Domain"] = row.pop("DOMAIN")
+                    row = self._spelled(table, self._fields(node))
                     key = self._key(table, row)
                     if key is None:
                         continue
                     rows.setdefault(key, {}).update(row)
                 elif node.tag == "Update":
                     where_node, set_node = node.find("Where"), node.find("Set")
-                    where = self._fields(where_node) if where_node is not None else {}
-                    updates = self._fields(set_node) if set_node is not None else {}
+                    where = self._spelled(table, self._fields(where_node)) if where_node is not None else {}
+                    updates = self._spelled(table, self._fields(set_node)) if set_node is not None else {}
                     for row in rows.values():
                         if all(row.get(k) == v for k, v in where.items()):
                             row.update(updates)
@@ -378,7 +387,7 @@ class Database:
                     # Expansion2_Policies.xml:210–212 names one predecessor
                     # in a child element. Reading only the attributes made
                     # the predicate empty and erased all ObsoletePolicies.
-                    where = self._fields(node)
+                    where = self._spelled(table, self._fields(node))
                     doomed = [
                         key
                         for key, row in rows.items()
@@ -939,9 +948,16 @@ def project_units(database: Database) -> dict[str, dict]:
         slug(row["Unit"], "UNIT_"): slug(row["UpgradeUnit"], "UNIT_")
         for row in database.rows("UnitUpgrades")
     }
+    materials = {row["UnitType"]: row for row in database.rows("Units_XP2")}
     projected = {}
     for row in database.rows("Units"):
+        # A `Units_XP2` row can name an amount for a unit that spends nothing
+        # (the Catapult's 20, the Toa's 5): `StrategicResource` decides.
+        resource = slug(row.get("StrategicResource") or "", "RESOURCE_")
+        material = materials.get(row["UnitType"], {}) if resource else {}
         entry = {
+            "requires_resource": resource,
+            "resource_cost": number(material.get("ResourceCost")),
             "cost": number(row.get("Cost")),
             "maintenance": number(row.get("Maintenance")),
             "moves": number(row.get("BaseMoves")),
@@ -989,8 +1005,28 @@ def project_units(database: Database) -> dict[str, dict]:
                 else 0
             ),
         }
+        # Religious units carry neither column: a building opens them.
+        if row.get("PrereqTech"):
+            entry["tech"] = slug(row["PrereqTech"], "TECH_")
+        if row.get("PrereqCivic"):
+            entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
+        # Upkeep may be paid in a resource the unit does not cost to train.
+        upkeep = materials.get(row["UnitType"], {}).get("ResourceMaintenanceAmount")
+        entry["resource_maintenance"] = number(upkeep)
         projected[slug(row["UnitType"], "UNIT_")] = entry
     return projected
+
+
+def plunder(row: dict) -> list:
+    """What a raider is paid for pillaging this row: [yield, amount], or [] for nothing."""
+    kind = slug(row.get("PlunderType") or "", "PLUNDER_")
+    if kind in ("", "none", "no_plunder"):
+        return []
+    return [kind, number(row.get("PlunderAmount"))]
+
+
+def ours_plunder(entry: dict) -> list:
+    return [entry["plunder_type"], entry.get("plunder_amount", 0)] if entry.get("plunder_type") else []
 
 
 # `Technologies_XP2` / `Civics_XP2` in the compiled cache carry 74 and 66 rows,
@@ -1240,6 +1276,7 @@ def project_features(database: Database) -> dict[str, dict]:
             "natural_wonder": truthy(row.get("NaturalWonder")),
             "volcano": name in volcanoes,
             "defense": number(row.get("DefenseModifier")),
+            "sight_through": number(row.get("SightThroughModifier")),
             "chop": chops.get(name, {}),
         }
         if adjacent.get(name):
@@ -1410,6 +1447,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "yields": yields.get(name, {}),
             # The game column counts half-Housing steps: Farms carry 1 for
             # their +0.5, Seasteads 4 for their +2.
+            "plunder": plunder(row),
             "housing": number(row.get("Housing")),
             "terrain": bases,
             "feature": valid_features,
@@ -2476,6 +2514,7 @@ def project_districts(database: Database) -> dict[str, dict]:
             "maintenance": number(row.get("Maintenance")),
             "appeal": number(row.get("Appeal")),
             "air_slots": number(row.get("AirSlots")),
+            "plunder": plunder(row),
         }
         # MaxPerPlayer is -1 for "as many as you like"; CIVVIS leaves the field
         # off. Only the Government Plaza and the Diplomatic Quarter carry a 1.
@@ -2505,6 +2544,9 @@ UNIT_DEFAULTS = {
     "obsolete_tech": None,
     "cost_per_copy": 0,
     "cost_progression_max_pct": 0,
+    "requires_resource": "",
+    "resource_cost": 0,
+    "resource_maintenance": 0,
 }
 
 # Every column of the shipped `Units` table, and what this audit does with it.
@@ -2517,6 +2559,7 @@ UNIT_COLUMNS_PROJECTED = {
     "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
     "ReligiousHealCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
+    "PrereqTech", "PrereqCivic", "StrategicResource",
 }
 UNIT_COLUMNS_NOT_AUDITED = {
     # Presentation or AI tuning: no rule of play.
@@ -2526,9 +2569,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "ImmediatelyName": "naming prompt",
     # Carried in data/units.json under the name shown; not compared here.
     "Domain": "units.json domain", "PromotionClass": "units.json promotion_class",
-    "PrereqTech": "units.json tech", "PrereqCivic": "units.json civic",
     "PrereqDistrict": "units.json requires_district",
-    "StrategicResource": "units.json requires_resource",
     "TraitType": "units.json unique_to", "AntiAirCombat": "units.json anti_air_strength",
     "ObsoleteTech": "soft obsolescence; the Mandatory column closes the menu",
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
@@ -2858,6 +2899,9 @@ def ours_units() -> dict[str, dict]:
         # Air units carry their strike power in ``bombard_strength``; the game
         # database stores the same number in ``Bombard`` for bombers and in
         # ``RangedCombat`` for fighters, so both map onto the same fields.
+        for gate in ("tech", "civic"):
+            if entry.get(gate):
+                row[gate] = entry[gate]
         out[name] = row
     return out
 
@@ -2903,6 +2947,7 @@ def ours_features() -> dict[str, dict]:
             "natural_wonder": entry.get("natural_wonder", False),
             "volcano": entry.get("volcano", False),
             "defense": entry.get("defense", 0),
+            "sight_through": entry.get("sight_through", 0),
             "chop": entry.get("chop", {}),
         }
         if entry.get("adjacent_yields"):
@@ -2942,6 +2987,7 @@ def ours_improvements() -> dict[str, dict]:
     for name, entry in load_ours("improvements").items():
         row = {
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
+            "plunder": ours_plunder(entry),
             "housing": entry.get("housing", 0) * 2,
             "terrain": lakes_are_coast(set(entry.get("terrain", []))),
             # Civic-gated features (Lumber Mills on Rainforest behind
@@ -3126,7 +3172,14 @@ def ours_projects() -> dict[str, dict]:
 
 
 def ours_districts() -> dict[str, dict]:
-    return {name: {"cost": entry.get("cost", 0)} for name, entry in load_ours("districts").items()}
+    out = {}
+    for name, entry in load_ours("districts").items():
+        row = {key: entry.get(key, 0) for key in ("cost", "maintenance", "appeal", "air_slots")}
+        row["plunder"] = ours_plunder(entry)
+        if entry.get("max_per_empire"):
+            row["max_per_empire"] = entry["max_per_empire"]
+        out[name] = row
+    return out
 
 
 # -------------------------------------------------------------------- auditing

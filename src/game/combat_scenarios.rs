@@ -5232,6 +5232,17 @@ fn pillaging_pays_the_yield_and_amount_its_row_ships() {
         ("camp", "faith", 25.0),
         ("pasture", "faith", 25.0),
         ("plantation", "faith", 25.0),
+        // The nine leaders' and city-states' own that paid a guess until
+        // 2026-12-24: the audit did not compare the two columns.
+        ("chateau", "faith", 25.0),
+        ("chemamull", "faith", 25.0),
+        ("mahavihara", "faith", 25.0),
+        ("moai", "faith", 25.0),
+        ("open_air_museum", "faith", 25.0),
+        ("polder", "faith", 25.0),
+        ("golf_course", "heal", 50.0),
+        ("hacienda", "heal", 50.0),
+        ("ice_hockey_rink", "heal", 50.0),
     ] {
         let spec = &rules.improvements[improvement];
         assert_eq!(spec.plunder_type.as_deref(), Some(kind), "{improvement}");
@@ -5246,6 +5257,19 @@ fn pillaging_pays_the_yield_and_amount_its_row_ships() {
             .or(Some("science")),
         Some("science")
     );
+}
+
+/// `Units.PrereqTech` is Construction and `StrategicResource` is empty; the
+/// Swordsman's Iron Working and Iron are the Swordsman's alone.
+#[test]
+fn the_toa_waits_for_construction_and_spends_no_iron() {
+    let rules = crate::rules::Rules::embedded();
+    let (toa, swordsman) = (&rules.units["toa"], &rules.units["swordsman"]);
+    assert_eq!(toa.tech.as_deref(), Some("construction"));
+    assert_eq!(toa.requires_resource, None);
+    assert_eq!(toa.resource_cost, 0.0);
+    assert_eq!(swordsman.tech.as_deref(), Some("iron_working"));
+    assert_eq!(swordsman.requires_resource.as_deref(), Some("iron"));
 }
 
 #[test]
