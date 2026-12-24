@@ -13571,6 +13571,52 @@ fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_p
     }
 }
 
+/// A road read as finishing after the turn limit is held to the limit, where
+/// the top score's own clock already stands: the two are level, and the
+/// limit's verdict is the one the standings lead with.
+#[test]
+fn the_top_scores_closest_victory_at_the_limit_is_score_ahead_of_a_road_held_there() {
+    let mut params = current();
+    params.spectate = true;
+    params.max_turns = 40;
+    let mut session = Session::new(params);
+    while session.game.turn < 10 && !session.game.is_finished() {
+        session.step();
+    }
+    // The whole tree in hand puts a clock on the space race, the launches
+    // still to build with a ten-turn economy, and the score of every
+    // technology at the top of the table.
+    let tree: Vec<_> = session
+        .game
+        .rules
+        .techs
+        .iter()
+        .map(|(tech, _)| *tech)
+        .collect();
+    for tech in tree {
+        session.game.players[0].techs.insert(tech);
+    }
+    let left = i64::from(40 - session.game.turn);
+    let read: Vec<_> = crate::ai::AdvancedAi::victory_forecasts(&session.game, 0)
+        .into_iter()
+        .filter(|forecast| forecast.target.as_str() == "science")
+        .filter_map(|forecast| forecast.finish_turn)
+        .collect();
+    assert!(
+        read.iter().all(|turn| *turn > 40.0) && !read.is_empty(),
+        "the space race is read past the limit: {read:?}"
+    );
+    let eta = session.state()["players"][0]["victory_eta"].clone();
+    assert_eq!(eta[0], json!(["score", left]), "{eta}");
+    assert!(
+        eta.as_array()
+            .unwrap()
+            .iter()
+            .any(|pair| *pair == json!(["science", left])),
+        "{eta}"
+    );
+}
+
 /// Turns to victory for a civilization that has won are 0, on the road it
 /// won by, whatever the clocks would still say about its board. Everybody
 /// else keeps an estimate, and a world played on past its result is a race

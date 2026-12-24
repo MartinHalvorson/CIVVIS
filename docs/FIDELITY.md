@@ -2236,6 +2236,17 @@ sees it:
 | turn 40 | 0.39 | 1.04 | 0.37 |
 | turn 60 | 0.29 | 0.93 | 0.31 |
 
+The two draws, one party and one-in-eight Scout were fitted at King and then
+held at Deity, on 89 maps they had not seen: 8.7 different soldiers against 9.7
+live, one within 3 tiles on 30% of turns 10 to 45 against 32%.
+
+The Barbarians had been costing our seat a quarter of its economy. On the same
+maps before and after, a Deity Religion seat won 13 and then 29 of 89, a Deity
+Science seat 2 and then 7 of 89, a King Religion seat 72 and then 80 of 88. At
+turn 50 the seat's cities and Science are nearer to live than before, and its
+Production is now 14% to 27% above it, where the two errors had partly hidden
+each other.
+
 Three rules changed, all in `src/game/barbarians.rs` and all fitted to those
 counts, because the shipped rules live in the compiled game:
 
