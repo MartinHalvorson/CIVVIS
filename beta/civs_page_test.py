@@ -498,6 +498,8 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         self.assertIn(".science_rules", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertEqual(civs_page.for_page({"civs": {}, "ai_mods": {"mods": []}}, page), {"civs": {}})
         self.assertIn(".ai_mods", (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertEqual(civs_page.for_page({"civs": {}, "culture_race": {"levels": []}}, page), {"civs": {}})
+        self.assertIn(".culture_race", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn(".carried", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertNotIn(".carried", PAGE)
 

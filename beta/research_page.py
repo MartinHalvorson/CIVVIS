@@ -452,6 +452,7 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "launch_marks",
     "space_person_marks",
     "tech_marks",
+    "culture_marks",
     "boosts",
     "reach_marks",
     "raid_marks",
