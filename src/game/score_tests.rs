@@ -98,7 +98,8 @@ fn religion_scores_the_founding_bonus_and_foreign_followers() {
     let (mut game, _city) = one_city_game();
     let before = game.score(0);
     game.players[0].religion = Some("Home Faith".to_string());
-    assert_eq!(game.score(0) - before, 10, "10 points for founding");
+    game.players[0].religion_beliefs = vec!["feed_the_world".into(), "tithe".into()];
+    assert_eq!(game.score(0) - before, 10, "5 for each of two beliefs");
 
     let rival = game.player_city_ids(1)[0];
     game.cities
