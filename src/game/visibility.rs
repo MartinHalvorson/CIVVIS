@@ -801,6 +801,8 @@ impl Game {
             }) as u8 as f64
             + self.are_allied(source, target) as u8 as f64
             + self.trading_post_visibility(source, target)
+            // `UNIQUE_LEADER_ADD_VISIBILITY`: Catherine starts one level up.
+            + (self.has_flying_squadron(source) && self.has_met(source, target)) as u8 as f64
             + self
                 .spies
                 .values()
