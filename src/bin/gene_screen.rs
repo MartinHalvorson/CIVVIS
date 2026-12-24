@@ -1749,6 +1749,9 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
     }
     let me = &g.players[pid];
     add("faith_bank".into(), me.faith);
+    for belief in &me.religion_beliefs {
+        add(format!("bel:{belief}"), 1.0);
+    }
     // Temporary: what the seat knows of the rivals it has met.
     let ground = |from: Vec<civvis::Pos>| {
         let mut seen: std::collections::BTreeSet<civvis::Pos> = from.iter().copied().collect();

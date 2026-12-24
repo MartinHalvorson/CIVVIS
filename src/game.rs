@@ -1438,6 +1438,8 @@ pub(crate) static HIDDEN_RIVAL_CITIES: std::sync::Mutex<Vec<(usize, Pos)>> =
 #[derive(Default)]
 pub(crate) struct SeatGift {
     pub yields: Vec<(u32, u32, Yields)>,
+    /// Beliefs our own founding and evangelizing ask for first, in order.
+    pub beliefs: Vec<String>,
     pub strength: f64,
     pub era_score: i64,
     pub housing: f64,
@@ -1525,6 +1527,10 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 } else {
                     gift.citizen.push((from, to, factor));
                 }
+                continue;
+            }
+            if let Some(belief) = key.strip_prefix("belief_") {
+                gift.beliefs.push(belief.to_string());
                 continue;
             }
             match key {

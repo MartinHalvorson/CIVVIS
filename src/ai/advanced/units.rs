@@ -530,6 +530,16 @@ impl AdvancedAi {
                             (_, "holy_order" | "mosque" | "wat" | "pagoda") => 180,
                             _ => 100,
                         };
+                        let lane = match crate::game::seat_gift()
+                            .filter(|_| g.is_handicap_exempt(pid))
+                            .and_then(|gift| {
+                                gift.beliefs
+                                    .iter()
+                                    .position(|known| *known == belief.as_str())
+                            }) {
+                            Some(place) => 900 - place as i32,
+                            None => lane,
+                        };
                         Some((lane, std::cmp::Reverse(*belief), action.clone()))
                     }
                     _ => None,
