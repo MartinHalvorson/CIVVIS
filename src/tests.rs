@@ -2223,11 +2223,11 @@ fn eras_and_culture_victory() {
         }
     };
     // An era is held open for its shipped 40-turn minimum (Eras_XP1
-    // GameEraMinimumTurns), so the Classical era cannot arrive on turn one.
-    g.turn = 29;
+    // GameEraMinimumTurns), counted from turn 1 and announced ten turns ahead.
+    g.turn = 30;
     round(&mut g);
     assert_eq!(g.world_era, 0);
-    g.turn = 39;
+    g.turn = 40;
     round(&mut g);
     assert_eq!(g.world_era, 1);
     assert_eq!(g.players[0].age, "golden");
