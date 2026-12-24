@@ -8,7 +8,7 @@
     "masonry": {"harvest_stone": 1},
     "bronze_working": {"chop_rainforest": 1},
     "celestial_navigation": {"trader_embark": 1, "harvest_sea_resources": 1},
-    "shipbuilding": {"land_unit_embark": 1},
+    "shipbuilding": {"land_unit_embark": 1, "builder_embark": 1, "trader_embark": 1},
     "mathematics": {"naval_movement": 1},
     "apprenticeship": {"mine_production": 1},
     "stirrups": {"pasture_food": 1},

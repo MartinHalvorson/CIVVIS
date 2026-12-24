@@ -1367,7 +1367,9 @@ mod urban_defense_tests;
 
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
-        self.game_speed.scale(self.base_item_cost(item))
+        // `AdjustForGameSpeed` hands back a whole number, cut off: a Granary
+        // is 32 at Online and a Workshop 97.
+        self.game_speed.scale(self.base_item_cost(item)).floor()
     }
 
     pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
@@ -1470,7 +1472,7 @@ impl Game {
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
                 let maximum = self.rules.projects[project].cost_progression_max_pct;
                 if maximum <= 0.0 {
-                    self.game_speed.scale(standard)
+                    self.game_speed.scale(standard).floor()
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
@@ -1594,7 +1596,7 @@ impl Game {
             };
             if per_lowland > 0.0 {
                 let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
-                return self.game_speed.scale(per_lowland * units);
+                return self.game_speed.scale(per_lowland * units).floor();
             }
         }
         let mut cost = match item {
@@ -1631,6 +1633,20 @@ impl Game {
             }
         }
         cost
+    }
+
+    /// The cost a building's purchase price is worked out from, before the cut
+    /// to a whole number. At Online a Granary takes 32 Production and sells for
+    /// 130 Gold, four times 32.5; a Workshop takes 97 and sells for 390. A unit
+    /// is priced from its whole cost: a Spearman takes 32 and sells for 125.
+    pub(in crate::game) fn building_price_basis(&self, pid: usize, cid: u32, item: &Item) -> f64 {
+        let whole = self.item_cost_for_city(pid, cid, item);
+        let uncut = self.game_speed.scale(self.base_item_cost(item));
+        if whole == uncut.floor() {
+            uncut
+        } else {
+            whole
+        }
     }
 
     /// Work already assigned to this exact item, including a paused build.

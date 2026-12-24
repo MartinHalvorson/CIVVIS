@@ -700,7 +700,9 @@ fn append_citizen_growth_orders(
     // `capped-city-leans-on-production`: see
     // `citizen_growth::production_focus_choices`. Nothing with all four off.
     if leans.any() {
-        choices.extend(citizen_growth::production_focus_choices(state, leans));
+        choices.extend(citizen_growth::production_focus_choices(
+            snapshot, state, leans,
+        ));
     }
     let count = choices.len();
     orders.extend(choices.into_iter().map(|choice| Order {

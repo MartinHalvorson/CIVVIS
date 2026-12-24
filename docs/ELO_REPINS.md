@@ -3294,3 +3294,29 @@ The engine before this change measures **17,096 decisions /
 `0xc7ee_b520_14ad_4bd4`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v99 (2026-12-24) — seven groups of rules read from the live game
+
+Rules corrections, landed as one because each moves the anchor. The rows and the
+counts from live games are in `docs/FIDELITY.md`, under the names given here.
+
+- "What a step costs": an Ancient road no longer bridges a river, and a City
+  Center waives the crossing at its edge and costs 1 on Hills.
+- "What scales with the game speed, and how": costs follow
+  `GameSpeeds.CostMultiplier`, durations their own rows, an age's bases
+  `SCALING_SLIGHT`. Every civilization opens with its start era's Gold.
+- "What a city-state asks, and when": one quest a world era, in the player's era.
+- "Who may declare which war, and how long agreements last".
+- "What a city gets when it is founded and when it builds": a finished Wonder
+  moves its border by two tiles, and a Culture Bomb takes owned land.
+- "How far a Trade Route reaches": as far as its Trader can walk.
+- Changing policy cards between civics costs Gold (`src/game/policy_unlock.rs`).
+  A seat with no named host window changes its cards free on a civic's turn or
+  while a slot is empty. The controllers do not pay, so the anchor's seats wait
+  for a free turn.
+
+The engine before this change measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
