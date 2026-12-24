@@ -35,12 +35,15 @@ function seatPlayerName(player) {
 }
 // The same name on the two lines a row of the standings has room for: the
 // level and the maker over the AI. On one line it took three columns' width.
-function seatPlayerLines(name) {
+function playerNameLines(name) {
   const cut = /^(Lv \d+ \([^)]*\)(?: CIVVIS| Human)?) (.+)$/.exec(name);
   return cut
-    ? `<span class="diplomacy-player"><span class="player-line player-level">${escapeAttr(cut[1])} </span>` +
-      `<span class="player-line">${escapeAttr(cut[2])}</span></span>`
-    : `<span class="diplomacy-player">${escapeAttr(name)}</span>`;
+    ? `<span class="player-line player-level">${escapeAttr(cut[1])} </span>` +
+      `<span class="player-line">${escapeAttr(cut[2])}</span>`
+    : escapeAttr(name);
+}
+function seatPlayerLines(name) {
+  return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
 }
 
 // Values move every turn. The headings and the controls between them only
@@ -458,8 +461,8 @@ function finalStandingsMarkup(st, winnerIds) {
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
-      `<span class="final-name">${escapeAttr(name)}</span></th>` +
-      `<td class="final-player">${escapeAttr(name)}</td>` +
+      `<span class="final-name">${playerNameLines(name)}</span></th>` +
+      `<td class="final-player">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +

@@ -575,9 +575,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
+    // more below Warlord and 3 less from Emperor up.
+    // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
+    // Service opens every kind (`DiplomaticActions`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:46c75983b51852a2"
+        "fnv1a64:97155f7eb3549d6c"
     );
 }
 

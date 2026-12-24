@@ -227,7 +227,7 @@ impl AdvancedAi {
     fn faith_war_is_run(&self) -> bool {
         self.faith_war_active()
             || self.faith_strike_wipes_the_spreaders
-            || self.faith_war_at_match_point_2
+            || self.fights_the_converter()
     }
 
     /// The journal's name for the gene running the war.

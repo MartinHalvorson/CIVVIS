@@ -1575,6 +1575,14 @@ impl Game {
                 return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
             }
         }
+        // The Production the whole wall takes. The host's menu asks for half
+        // of it on Online (the price is scaled, the mending is not), which is
+        // the quote read above in a live game.
+        if let Item::Project { project } = item {
+            if *project == ProductionNames::get().repair_outer_defenses {
+                return self.wall_repair_production(&self.cities[&cid]);
+            }
+        }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
             if !self.active_congress_effects.is_empty() {
@@ -3324,11 +3332,9 @@ impl Game {
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
-        if tile.owner_city != Some(cid)
-            || tile.district.is_some()
-            || tile.wonder.is_some()
-            || tile.submerged
-        {
+        // A tile the sea has taken is coast like any other: live rivals begin
+        // Harbors and Water Parks on them.
+        if tile.owner_city != Some(cid) || tile.district.is_some() || tile.wonder.is_some() {
             return false;
         }
         if !minor_or_barb {
@@ -3398,10 +3404,7 @@ impl Game {
         if !unlocked
             || pos == city.pos
             || self.map.get(pos).is_none_or(|t| {
-                t.owner_city != Some(cid)
-                    || t.district.is_some()
-                    || t.wonder.is_some()
-                    || t.submerged
+                t.owner_city != Some(cid) || t.district.is_some() || t.wonder.is_some()
             })
         {
             return false;
@@ -3509,21 +3512,14 @@ impl Game {
         }
         let names = ProductionNames::get();
         if project == names.repair_outer_defenses {
-            let max = self.city_max_wall_hp(city);
-            return max > 0
-                && city.wall_hp < max
-                && self.turn.saturating_sub(city.last_attacked) >= 3
-                // "Production cannot be applied to anything in tiles
-                // containing contamination" (`NUKES_3`).
-                && !self.fallout_at(city.pos);
+            return self.wall_repair_on_offer(city);
         }
+        // Civilization VI has no such project. A pillaged Encampment is
+        // repaired as a district, its wall by Repair Outer Defenses, and its
+        // garrison heals by itself. The row stays so that a save with one in a
+        // queue can finish it.
         if project == names.repair_encampment {
-            let max_wall = self.city_max_wall_hp(city);
-            return self.city_has_district_family(city, names.encampment)
-                && (city.encampment_pillaged
-                    || city.encampment_hp < 100
-                    || city.encampment_wall_hp < max_wall)
-                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3;
+            return false;
         }
         // Repairs keep the one city functional; ordinary district,
         // Great Person, loyalty, victory, and conversion projects are
@@ -3930,9 +3926,6 @@ impl Game {
         // City state (omitting raw `city.production` float and `last_attacked`
         // turn counters in favor of the exact boolean thresholds read by
         // `producible_items`).
-        let wall_repair_ready =
-            self.turn.saturating_sub(city.last_attacked) >= 3 && !self.fallout_at(city.pos);
-        let enc_repair_ready = self.turn.saturating_sub(city.encampment_last_attacked) >= 3;
         mix(&mut sig, city.owner as u64);
         mix(
             &mut sig,
@@ -3942,13 +3935,10 @@ impl Game {
         mix(&mut sig, pop_bucket);
         mix(&mut sig, city.keepsakes.stamp());
         mix(&mut sig, city.wall_hp as i64 as u64);
-        mix(&mut sig, city.encampment_hp as i64 as u64);
-        mix(&mut sig, city.encampment_wall_hp as i64 as u64);
         mix(
             &mut sig,
             u64::from(city.encampment_pillaged)
-                | (u64::from(wall_repair_ready) << 1)
-                | (u64::from(enc_repair_ready) << 2)
+                | (u64::from(self.wall_repair_on_offer(city)) << 1)
                 | (u64::from(city.center_pillaged) << 3),
         );
         mix(&mut sig, city.buildings.len() as u64);
@@ -6360,25 +6350,9 @@ impl Game {
                     let name = meta.name;
                     let it = Item::Project { project: name };
                     if is_repair {
-                        let may_repair = if name == names.repair_outer_defenses {
-                            let max =
-                                *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
-                            max > 0
-                                && city.wall_hp < max
-                                && self.turn.saturating_sub(city.last_attacked) >= 3
-                        } else if name == names.repair_encampment {
-                            (all_districts_mask & (1u64 << (names.encampment.id() & 63))) != 0
-                                && all_city_district_families.contains(&names.encampment)
-                                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
-                                && (city.encampment_pillaged
-                                    || city.encampment_hp < 100
-                                    || city.encampment_wall_hp
-                                        < *max_wall_hp
-                                            .get_or_insert_with(|| self.city_max_wall_hp(city)))
-                        } else {
-                            true
-                        };
-                        if may_repair && self.can_produce(pid, cid, &it) {
+                        let walled =
+                            *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city)) > 0;
+                        if walled && self.can_produce(pid, cid, &it) {
                             items.push(it);
                         }
                         continue;
@@ -6494,24 +6468,9 @@ impl Game {
                     }
                     let it = Item::Project { project: name };
                     if is_repair {
-                        let may_repair = if name == names.repair_outer_defenses {
-                            let max =
-                                *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
-                            max > 0
-                                && city.wall_hp < max
-                                && self.turn.saturating_sub(city.last_attacked) >= 3
-                        } else if name == names.repair_encampment {
-                            all_city_district_families.contains(&names.encampment)
-                                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
-                                && (city.encampment_pillaged
-                                    || city.encampment_hp < 100
-                                    || city.encampment_wall_hp
-                                        < *max_wall_hp
-                                            .get_or_insert_with(|| self.city_max_wall_hp(city)))
-                        } else {
-                            true
-                        };
-                        if may_repair && self.can_produce(pid, cid, &it) {
+                        let walled =
+                            *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city)) > 0;
+                        if walled && self.can_produce(pid, cid, &it) {
                             items.push(it);
                         }
                         continue;

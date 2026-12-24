@@ -8111,7 +8111,9 @@ function specFetch() {
   specFetching = true;
   fetchJSON("/state" + paintedQuery(), {signal:controller.signal})
     .then(st => {
-      if (generation === specFetchGeneration && !worldTransitionPending()) specPending = st;
+      if (generation !== specFetchGeneration || worldTransitionPending()) return;
+      specPending = st;
+      if (typeof workerGroundBakeAhead === "function") workerGroundBakeAhead();
     })
     .catch(() => {
       // The caller abort is the deliberate restart suspension. A timeout from
@@ -34485,7 +34487,7 @@ const TREE_ABILITY_TEXT = {
   harvest_stone: "Harvest stone", harvest_sea_resources: "Harvest sea resources",
   harvest_farm_resources: "Harvest farm resources",
   harvest_pasture_camp_resources: "Harvest pasture & camp resources",
-  research_agreements: "Research agreements", urban_defenses: "Urban defenses",
+  urban_defenses: "Urban defenses",
   open_borders: "Open borders", national_parks: "National parks",
   corps_fleets: "Corps & fleets", armies_armadas: "Armies & armadas",
   flanking_support: "Flanking & support", airport_transfer: "Air transfers",

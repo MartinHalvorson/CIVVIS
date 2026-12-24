@@ -763,13 +763,11 @@ impl BasicAi {
             return Some(defence);
         }
         if self.minor {
-            for project in ["repair_outer_defenses", "repair_encampment"] {
-                let repair = Item::Project {
-                    project: Name::new(project),
-                };
-                if g.can_produce(pid, cid, &repair) {
-                    return Some(repair);
-                }
+            let repair = Item::Project {
+                project: crate::name!("repair_outer_defenses"),
+            };
+            if g.can_produce(pid, cid, &repair) {
+                return Some(repair);
             }
         }
         let city_pop = g.cities[&cid].pop;
