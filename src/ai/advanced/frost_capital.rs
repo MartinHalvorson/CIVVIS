@@ -184,7 +184,7 @@ impl AdvancedAi {
                     || tile
                         .owner_city
                         .is_some_and(|cid| g.cities[&cid].owner != pid)
-                    || g.cities.values().any(|city| g.wdist(city.pos, *pos) < 4)
+                    || g.within_city_range(*pos)
                 {
                     return None;
                 }

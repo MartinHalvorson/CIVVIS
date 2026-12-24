@@ -2180,7 +2180,10 @@ class OneDeciderTests(_Harness, unittest.TestCase):
 
         climb.subprocess.Popen = Recording
         try:
-            self.climb_with([{"last_turn": 40}], attempts=1, argv_extra=argv_extra)
+            # Every victory on, whatever this computer's own policy file says:
+            # a lane whose victory is off there is played as Science.
+            with mock.patch.object(climb, "victories_off_policy", return_value=[]):
+                self.climb_with([{"last_turn": 40}], attempts=1, argv_extra=argv_extra)
         finally:
             climb.subprocess.Popen = FakeProc
         return seen
