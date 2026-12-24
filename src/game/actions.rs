@@ -412,15 +412,14 @@ impl Game {
     /// A City Center has a land and a naval combat slot. Both occupants
     /// can fire, as in the two hits on a Frigate in the turn 83 port test.
     /// Keep the block when either slot is overfull, even if the shooter
-    /// itself is alone in its slot. On non-city plots, Civ VI still refuses
-    /// `UNITOPERATION_RANGE_ATTACK` when two friendly combat units share the
-    /// same stacking layer (e.g., an intermediate replan frame mid-walk).
-    /// Based aircraft have their own capacity.
+    /// itself is alone in its slot. Based aircraft have their own capacity.
     pub fn shooter_stacked_in_city(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
-        let in_city = self.city_at(unit.pos).is_some();
+        if self.city_at(unit.pos).is_none() {
+            return false;
+        }
         let mut other_layer_occupied = false;
         for &other in self.unit_ids_at(unit.pos) {
             if other == uid {
@@ -434,15 +433,12 @@ impl Game {
             {
                 continue;
             }
-            if self.shares_stacking_layer(&self.rules.units[unit.kind], spec) {
+            if other_layer_occupied
+                || self.shares_stacking_layer(&self.rules.units[unit.kind], spec)
+            {
                 return true;
             }
-            if in_city {
-                if other_layer_occupied {
-                    return true;
-                }
-                other_layer_occupied = true;
-            }
+            other_layer_occupied = true;
         }
         false
     }

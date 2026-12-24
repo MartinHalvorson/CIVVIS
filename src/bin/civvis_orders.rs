@@ -7381,7 +7381,26 @@ fn defer_same_frame_stacked_ranged_attacks(
         let Some(&mirror_uid) = mirror_of.get(&unit) else {
             return true;
         };
-        !mirror_state.game.shooter_stacked_in_city(mirror_uid)
+        if mirror_state.game.shooter_stacked_in_city(mirror_uid) {
+            return false;
+        }
+        // On intermediate live replan frames, a unit mid-walk across open
+        // ground can temporarily share a plot with a friendly same-layer
+        // combat unit; Civ VI also refuses `RANGE_ATTACK` until they separate.
+        let Some(shooter) = mirror_state.game.units.get(&mirror_uid) else {
+            return true;
+        };
+        let stacked_open_ground = mirror_state.game.units.iter().any(|(&other_uid, peer)| {
+            other_uid != mirror_uid && peer.owner == shooter.owner && peer.pos == shooter.pos && {
+                let spec = &mirror_state.game.rules.units[peer.kind];
+                spec.strength > 0.0
+                    && spec.domain.as_deref() != Some("air")
+                    && mirror_state
+                        .game
+                        .units_share_stacking_layer(mirror_uid, other_uid)
+            }
+        });
+        !stacked_open_ground
     });
     before - orders.len()
 }

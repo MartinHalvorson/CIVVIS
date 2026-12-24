@@ -2390,45 +2390,4 @@ mod closed_border_and_stack_combat_tests {
             "at war with plot owner, melee attack onto the plot is legal"
         );
     }
-
-    #[test]
-    fn ranged_shooter_stacked_with_same_layer_combat_unit_on_open_ground_cannot_fire() {
-        let mut game = flat_combat_game(2);
-        game.at_war.insert(pair(0, 1));
-        let shooter_pos = crate::hex::offset_to_axial(6, 6);
-        let target_pos = crate::hex::offset_to_axial(8, 6);
-        let archer = game.spawn_test_unit("archer", 0, shooter_pos);
-        let _enemy = game.spawn_test_unit("warrior", 1, target_pos);
-        let can_shoot = |g: &Game| {
-            let visible = g.player_vision_frame(0);
-            let viewers = g.visibility_viewers(0);
-            g.ranged_order_is_legal(0, archer, target_pos, visible.as_ref(), &viewers)
-        };
-
-        // Alone on open land: can fire.
-        assert!(!game.shooter_stacked_in_city(archer));
-        assert!(can_shoot(&game));
-
-        // Stacked with a civilian Builder on open land: still can fire.
-        let builder = game.spawn_test_unit("builder", 0, shooter_pos);
-        assert!(!game.shooter_stacked_in_city(archer));
-        assert!(can_shoot(&game));
-        game.remove_unit(builder);
-
-        // Stacked with another same-layer land combat unit on open land: blocked.
-        let chariot = game.spawn_test_unit("heavy_chariot", 0, shooter_pos);
-        assert!(game.shooter_stacked_in_city(archer));
-        assert!(!can_shoot(&game));
-        assert!(game
-            .apply(
-                0,
-                &Action::Ranged {
-                    unit: archer,
-                    target: target_pos,
-                },
-            )
-            .is_err());
-        game.remove_unit(chariot);
-        assert!(can_shoot(&game));
-    }
 }

@@ -3230,7 +3230,7 @@ The engine before this change measures **15,879 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v95 (2026-12-24) — owned-water disembark, defensible-district theological blocks, closed-border melee, and open-ground stacked shots
+## v95 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
 
 Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
 `0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
@@ -3240,10 +3240,9 @@ Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
 any owned water plot waives the `+2` `MOVEMENT_EMBARK_COST` surcharge while
 unowned water and open-land embarks still pay it; religious theological combat
 cannot enter foreign intact defensible districts (Encampment, Thanh, Ikanda,
-Oppidum); melee attacks check territory access / closed borders before entering
-a neutral plot; and same-layer friendly combat stacks block ranged attacks on
-open ground as well as City Centers. The anchor crosses coastal water on the
-Islands profile and fights around borders and forts.
+Oppidum); and melee attacks check territory access / closed borders before
+entering a neutral plot. The anchor crosses coastal water on the Islands
+profile and fights around borders and forts.
 
 The engine before this change measures **17,041 decisions /
 `0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,093 decisions /
