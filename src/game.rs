@@ -712,6 +712,9 @@ mod war_log;
 /// What fighting costs a people, and which cities pay it. See
 /// `game/war_weariness.rs`.
 mod war_weariness;
+/// What Natural Wonders give the units that visit them. See
+/// `game/wonder_visits.rs`.
+mod wonder_visits;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
@@ -5488,6 +5491,9 @@ pub struct Unit {
     /// the Royal Navy Dockyard).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub bonus_moves: f64,
+    /// What Natural Wonders taught the unit: bits of `game/wonder_visits.rs`.
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub wonder_lore: u8,
     /// Permanent combat-experience modifier inherited from the training
     /// city's military infrastructure.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
@@ -17777,12 +17783,6 @@ impl Game {
             || spec
                 .effects
                 .get("requires_river_city")
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            || spec
-                .effects
-                .get("requires_fresh_water_city")
                 .copied()
                 .unwrap_or(0.0)
                 > 0.0

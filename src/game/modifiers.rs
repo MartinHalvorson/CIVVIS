@@ -306,6 +306,9 @@ impl Game {
 
     #[inline]
     pub(super) fn unit_hills_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
+        if unit.climbs_hills_freely() {
+            return 1.0;
+        }
         if !self.player_has_unit_effect_modifiers(unit.owner, "hills_move_cost") {
             return 0.0;
         }

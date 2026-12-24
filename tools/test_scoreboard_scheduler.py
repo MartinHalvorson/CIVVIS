@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_civvis_climb as climb  # noqa: E402
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 import civ6_play  # noqa: E402
 import scoreboard_scheduler as sched  # noqa: E402
 
@@ -844,7 +845,7 @@ class HotseatBatchPlannerTest(unittest.TestCase):
             idx = lambda flag: argv[argv.index(flag) + 1]
             players = int(idx("--players"))
             civvis_seats = int(idx("--civvis-seats"))
-            cheat_levels = hotseat.read_agent_cheat_levels(idx("--firaxis-cheat-level"))
+            cheat_levels = hotseat_options.read_agent_cheat_levels(idx("--firaxis-cheat-level"))
             ns = argparse.Namespace(
                 players=players,
                 civvis_seats=civvis_seats,

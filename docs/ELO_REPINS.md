@@ -3266,16 +3266,17 @@ The engine before this change measures **17,041 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v97 (2026-12-24) — floods enrich their floodplains
+## v97 (2026-12-24) — city rules that name their own plot or city
 
-A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
-leaves permanent Food and Production on its floodplains at the odds the game
-gives each of the three kinds, half of them behind a Dam or the Great Bath. From
-the fourth sea-level rise floods and storms leave none. The live gains are in
-`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+Ten rules read their shipped rows again (`docs/FIDELITY.md`, "Closed: ten city
+rules that name their own plot or city"): one Spaceport a city, a Palgum on a
+river, the Navigation School's second Harbor adjacency, the Mausoleum off lakes,
+Amundsen-Scott's Snow counted city by city, the Colosseum's Loyalty from the
+wonder, Capital pressure from the Palace, Vietnam's Woods, Ethiopia's Faith
+purchases, and a district's Faith price.
 
 The engine before this change measures **17,093 decisions /
-`0x3de4_7098_8228_ac90`**. The corrected engine measures **16,992 decisions /
-`0x83ee_1377_9f97_680b`**. The legacy planning configuration and the five anchor
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

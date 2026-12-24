@@ -112,7 +112,7 @@
     "housing": 1,
     "effects": {
       "fresh_water_tile_food": 1,
-      "requires_fresh_water_city": 1
+      "requires_river_city": 1
     }
   },
   "tsikhe": {
@@ -231,7 +231,6 @@
       "scientist": 1
     },
     "effects": {
-      "science_equal_harbor_adjacency": 1,
       "coastal_or_lake_tile_science": 0.5,
       "naval_unit_production_pct": 25,
       "rock_concert_tourism": 500

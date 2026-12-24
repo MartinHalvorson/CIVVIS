@@ -579,12 +579,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // more below Warlord and 3 less from Emperor up.
     // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
     // Service opens every kind (`DiplomaticActions`).
+    // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
+    // Navigation School pays no Harbor adjacency.
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b7a6dee8bef9ed97"
+        "fnv1a64:b76a2609170ffc55"
     );
 }
 

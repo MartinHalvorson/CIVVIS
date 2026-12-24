@@ -6375,6 +6375,9 @@ local function blockerName(id)
 		CivvisK.guard(function()
 			for k, v in pairs(EndTurnBlockingTypes) do blockerNames[v] = k; end
 		end);
+		-- Civ raises this one without listing it in `EndTurnBlockingTypes`; the
+		-- number is the hash of its name.
+		blockerNames[-138271579] = "ENDTURN_BLOCKING_WORLD_CONGRESS_RESULTS";
 	end
 	return blockerNames[id] or tostring(id);
 end
@@ -7281,6 +7284,57 @@ local function dismissBlocker(pid, blocker)
 		NotificationManager.Dismiss(notification:GetPlayerID(), notification:GetID());
 		return true;
 	end, false);
+end
+
+-- ★ ONE UNREAD NOTICE HID EVERY PROMPT BEHIND IT. After a World Congress, Civ
+-- waits for the player to look at the results, and names only the FIRST prompt
+-- in the way of End Turn. In every Single Player game of 2026-12-24 that got
+-- that far (21), this notice stood first on seat 1 from turn 52 or 53 on: on
+-- 259 of 275 turns in four long games, where seats 3 and 5 never had it. It
+-- stood first on all seven turns on which seat 1's Apostles chose a belief
+-- that was then never sent.
+--
+-- `WorldCongressPopup.lua` reports the results as looked at when a person
+-- closes them ("so turn blocker can be deactivated"). This does the same and
+-- returns the prompt that stands first afterwards.
+-- ⚠ Bare globals: see the 200-slot note on `CivvisResidualBucket`.
+CivvisSeeCongressResults = function(pid, turn, blocker)
+	if blockerName(blocker) ~= "ENDTURN_BLOCKING_WORLD_CONGRESS_RESULTS" then return blocker; end
+	local seen = CivvisSeeCongressResults_seen;
+	if seen == nil or seen.turn ~= turn then
+		seen = { turn = turn, tries = 0 };
+		CivvisSeeCongressResults_seen = seen;
+	end
+	-- A notice that stays up after three tries keeps the old path this turn.
+	if seen.tries >= 3 then return blocker; end
+	seen.tries = seen.tries + 1;
+	local told = CivvisK.attempt(function()
+		UI.RequestPlayerOperation(pid, PlayerOperations.WORLD_CONGRESS_LOOKED_AT_AVAILABLE, {});
+	end);
+	local dropped = dismissBlocker(pid, blocker);
+	local first = currentBlocker(pid);
+	if seen.tries == 1 then
+		emit("congress_results_seen", { turn = turn, told = told, dismissed = dropped,
+		                                next = blockerName(first) });
+	end
+	return first;
+end
+
+-- Whether a prompt is open, wherever it stands in line.
+CivvisPromptStands = function(pid, name)
+	return try(function()
+		return NotificationManager.FindEndTurnBlocking(EndTurnBlockingTypes[name], pid) ~= nil;
+	end, false);
+end
+
+-- The belief an Apostle's order chose goes out as soon as its prompt is open.
+-- Waiting until it is the first prompt loses it: ready units stand in front,
+-- and their answer ends the turn in the same pass.
+CivvisSendChosenBelief = function(player, pid, turn)
+	local held = pendingReligionChoice;
+	if held == nil or held.mode ~= "evangelize" or held.add_requested then return nil; end
+	if not CivvisPromptStands(pid, "ENDTURN_BLOCKING_BELIEF") then return nil; end
+	return answerBlocker(player, pid, EndTurnBlockingTypes.ENDTURN_BLOCKING_BELIEF, turn);
 end
 
 local turnsPlayed = 0;
@@ -24010,7 +24064,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
 			-- way. The prompt is asking for a belief, so this choice answers it:
 			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
-			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+			if not started and CivvisPromptStands(pid, "ENDTURN_BLOCKING_BELIEF") then
 				emit("evangelize_standing_prompt", {
 					turn = turn, unit = subject, belief = resolved,
 				});
@@ -36294,6 +36348,8 @@ local function tick()
 		-- turn until the run times out. Answering and then ending loses at most
 		-- the value of one decision; waiting loses the whole game.
 		local blocker = currentBlocker(pid);
+		blocker = CivvisSeeCongressResults(pid, turn, blocker);
+		CivvisSendChosenBelief(player, pid, turn);
 		local none = try(function() return EndTurnBlockingTypes.NO_ENDTURN_BLOCKING; end, 0);
 		local same_pass_forced = false;
 		local congressBallotPending = false;
