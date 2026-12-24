@@ -2242,12 +2242,9 @@ that `Improvement_ValidFeatures` allows, so camp placement now requires both.
 
 Still not modelled, because the rules live in the compiled game:
 
-- `TurnsToWarriorSpawn` (10 naval, 15 melee, 25 cavalry). A CIVVIS camp raises
-  nothing until its Scout reports.
-- Boldness (`BARBARIAN_BOLDNESS_*`, `RaidingBoldness` 10, `CityAttackBoldness`
-  25), and with it the *Attack* bands of `BarbarianAttackForces` and the
-  `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
-  Rams among the 1,186.
+- `CityAttackBoldness` (25), and with it the *Attack* bands of
+  `BarbarianAttackForces` and the `Barbarian City Assault` operation. Rare live:
+  5 siege units and 3 Battering Rams among the 1,186.
 
 ## Closed: Barbarian camps are as sparse, and raids as small, as in live games
 
@@ -2279,17 +2276,57 @@ each other.
 Three rules changed, all in `src/game/barbarians.rs` and all fitted to those
 counts, because the shipped rules live in the compiled game:
 
-- A try for a new camp draws two plots from the whole map
-  (`BARBARIAN_CAMP_PLOT_DRAWS`) and gives up when neither can hold one. It used
-  to search on for a legal plot, which kept 17.8 camps standing.
+- A try for a new camp draws plots from the whole map
+  (`BARBARIAN_CAMP_PLOT_DRAWS`) and gives up when none can hold one. It used to
+  search on for a legal plot, which kept 17.8 camps standing.
 - One Scout's report raises one party. A camp used to replace its dead raiders
   for the whole fifteen-turn alert.
-- A camp without a Scout raises another, one turn in eight
+- A camp without a Scout raises another, one turn in a few
   (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
 
-Still open: a soldier near our cities is seen for 9.0 turns against 5.4 live, and
-loses health on 18% of them against 29%, so simulated raiders fight less than
-live ones. Raiders that ignored danger did not change either figure.
+The "After" column is two draws and one turn in eight, with raids that had no
+end. The next section gives raids theirs and sets six draws and one in five.
+
+## Closed: a Barbarian raid ends
+
+A raid that nobody called home kept a raider near our cities for 9.0 turns, live
+5.4. The shipped raid is one operation with an end. `BehaviorTrees.xml`, "Raid
+City", runs in this order: the party recruits at the camp (`Turn Limiter` 10),
+marches while fighting what it meets, pillages at the target for at least 10
+turns, goes home, and tells its owner it is over.
+
+| Rule | Shipped source | Where |
+|---|---|---|
+| gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
+| boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
+| a spare soldier every 10, 15 or 25 turns, up to one party | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
+| a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
+
+Two parts are not shipped data. A party still on the road after 15 turns is
+called home, because the files give the march no limit and a target nobody can
+reach needs one. And the two constants of the section above are read again: with
+raiders that go home, two draws leave our cities too quiet.
+
+Per game, live against 192 simulated games on maps the constants were not fitted
+to. Live is the Deity Russia seat (11 games; 28 for camps):
+
+| | Live | Before | Now |
+|---|---:|---:|---:|
+| New camps seen within 12 tiles of a city, turns 1-20, 21-40, 41-60, 61-80, 81-100 | 0.58, 0.46, 0.50, 0.38, 0.21 | 0.35, 0.22, 0.32, 0.23, 0.15 | 0.46, 0.40, 0.39, 0.39, 0.27 |
+| Barbarian soldiers within 3 tiles of a city, a turn, turns 21 to 60 | 1.25 | 1.18 | 1.24 |
+| New ones within 3 tiles, every 10 turns, turns 21 to 60 | 2.2 | 1.3 | 1.9 |
+| Turns a raider is seen near a city | 5.1 | 7.9 | 6.0 |
+| Blows on our units, turns 21-40 and 41-60 | 4.5, 3.6 | 2.5, 2.1 | 6.3, 6.3 |
+| Our blows on them, turns 21-40 and 41-60 | 8.3, 9.9 | 6.8, 8.5 | 8.3, 10.4 |
+| Different Scouts and soldiers seen by turn 60 | 3.6, 12.2 | 1.7, 9.9 | 2.7, 11.9 |
+| Turn of the first raid | 18 | 28 | 28 |
+
+**Camps known is the wrong count to fit.** It asks for two draws, but simulated
+camps stand too long: of the camps first seen near our cities by turn 80, live
+games know 56% gone 20 turns later (50 camps) and simulated ones 24%. The same
+number of camps on the map therefore takes more new ones. Why our own units clear
+them later (median 36 turns after first sight, live 14) is still open, and so is
+the first raid, which comes at turn 28 against 18.
 
 ## Closed: Barbarians know what half the majors know
 
@@ -3922,8 +3959,8 @@ Known simplifications not yet expressed in data: civic-gated valid terrain
 rows (CIVVIS is the permissive side there), theming (complete: an Art
 Museum themes on three works of one type by three artists, an Archaeological
 Museum on three artifacts of one era and three origins, each at +100%; the
-section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence and
-boldness (placement floors, outpost roles, and naval production are modeled),
+section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence
+(placement floors, outpost roles, naval production and boldness are modeled),
 and WMD delivery detail
 (the `WmdStrike` action launches on the shipped ranges, radii and fallout;
 and the per-ring unit damage is the one number the database does not carry).

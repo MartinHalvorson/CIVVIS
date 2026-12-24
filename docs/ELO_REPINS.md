@@ -3166,17 +3166,17 @@ The engine before this change measures **16,355 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v91 (2026-12-24) — Logistics in our city-states, and where a chariot starts fast
+## v91 (2026-12-24) — a Barbarian raid ends
 
-Three rules corrections (`src/game/turn.rs`, `src/game/movement.rs`,
-`src/game/barbarians.rs`). The Logistics
-card also counts the land of a city-state the seat is suzerain of. Heavy
-Chariots, Tanks and their like start fast from any city, and not from Marsh or
-other ground a feature slows. A camp does not raise a Scout on top of another
-player's unit. The anchor holds the card and builds the units.
+A rules correction (`src/game/barbarians/raids.rs`, `camp_recruits.rs`). A
+raiding party gathers once, marches, pillages for ten turns and goes home, and a
+camp raids again only when it is bold enough. Between raids a camp raises a spare
+soldier on its tribe's clock. A try for a new camp draws six plots rather than
+two, and a lost Scout is replaced one turn in five rather than eight. The counts
+behind it are in `docs/FIDELITY.md`. The anchor's seats meet shorter raids.
 
 The engine before this change measures **16,707 decisions /
-`0x8189_3a16_14ba_7c77`**. The corrected engine measures **16,713 decisions /
-`0x5172_93f6_3446_5b2c`**. The legacy planning configuration and the five anchor
+`0x8189_3a16_14ba_7c77`**. The corrected engine measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

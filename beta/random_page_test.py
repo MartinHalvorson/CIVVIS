@@ -31,6 +31,7 @@ import time
 import unittest
 
 import pages_draw_test
+import getting_stronger
 import race_clock
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -49,7 +50,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-clock", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-stronger", "civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-clock", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -1315,6 +1316,57 @@ class LikeWithLike(VictoriesRead):
         self.assertFalse(drawn(None)["shown"])
         # Few games say so, where the page's others would.
         self.assertTrue(drawn(race_clock.clock(games[:12], 6, 250, 6))["shown"])
+
+    def test_whether_civvis_gets_stronger_is_said_and_drawn_for_each_set_of_victories(self):
+        def week(day, played, won, kind, diplomatic=False):
+            return [{"day": day, "set": kind, "level": 8, "mod": "", "aim": "science", "won": i < won, "diplomatic": diplomatic} for i in range(played)]
+
+        games = week("2026-11-02", 300, 6, "on") + week("2026-11-16", 200, 60, "on", True) + week("2026-12-14", 60, 30, "on", True) + week("2026-12-21", 9, 5, "on", True)
+        games += week("2026-11-16", 200, 20, "off") + week("2026-12-14", 60, 7, "off")
+        said = getting_stronger.stronger(games)
+
+        def drawn(stronger, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-stronger-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "stronger": stronger})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const box = document.getElementById("civ-stronger");
+              return { shown: !box.hidden, says: document.getElementById("civ-stronger-says").textContent,
+                panels: [...box.querySelectorAll(".civ-gap-panel")].map((fig) => ({ name: fig.querySelector(".civ-gap-name").textContent, key: fig.querySelector(".civ-gap-key").textContent,
+                  luck: !!fig.querySelector(".is-luck"), ticks: [...fig.querySelectorAll(".tick")].map((n) => n.textContent), at: [...fig.querySelectorAll(".dot")].map((n) => Number(n.getAttribute("cx"))),
+                  tips: [...fig.querySelectorAll(".hit")].map((n) => n.getAttribute("aria-label")), moved: fig.querySelector(".civ-gap-key b").title })),
+                table: [...box.querySelectorAll("table tr")].map((tr) => [...tr.children].map((td) => td.textContent)),
+                past: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()""")
+
+        seen = drawn(said)
+        self.assertTrue(seen["shown"])
+        on, off = [[round(at[2]) for at in said["sets"][name]] for name in ("on", "off")]
+        self.assertEqual(seen["says"], f"With every victory allowed, yes: from {on[0]}% to {on[-1]}% of Lv 8 Deity games since Nov 2. 94% of its 101 wins there were Diplomatic. "
+                         f"With the Diplomatic victory off, no clear change: {off[-1]}%.")
+        first, second = seen["panels"]
+        self.assertEqual((first["name"], second["name"]), ("Every victory allowed", "Diplomatic victory off"))
+        self.assertEqual((first["key"], first["luck"], second["luck"]), (f"Would win: {on[0]}% \u2192 {on[-1]}%", False, True))
+        # One axis and one scale for both: a week stands at the same place in
+        # each, and the second's first week is not at the left.
+        self.assertEqual(first["ticks"][:5], second["ticks"][:5])
+        self.assertEqual(first["at"][1:], second["at"])
+        self.assertEqual((first["ticks"][3:], second["ticks"][5]), (["Nov 2", "Nov 16", "Dec 14\u201321"], "Dec 14"))
+        self.assertEqual(first["moved"], "The week of Nov 2 and the weeks of Dec 14\u201321.")
+        low, high = [round(v) for v in said["sets"]["on"][-1][3:5]]
+        self.assertEqual(first["tips"][-1], f"{on[-1]}%: Weeks of Dec 14\u201321. Every victory allowed: 95% range {low}\u2013{high}%. It won 35 of 69 games, at every level and against every mod.")
+        self.assertEqual(seen["table"][:2], [["Week of", "Victories allowed", "Games", "Won", "Of the same games", "95% range"],
+                                             ["Dec 14\u201321", "Every victory allowed", "69", "35", f"{on[-1]}%", f"{low}\u2013{high}%"]])
+        for width in (390, 320):
+            self.assertLessEqual(drawn(said, width)["past"], 0, width)
+        self.assertFalse(drawn(None)["shown"])
+        # One week of games says so.
+        few = drawn(getting_stronger.stronger(games[:200]))
+        self.assertEqual((few["shown"], few["says"], few["panels"]), (True, "200 games since November 2, 2026: too few to compare one week with another.", []))
+        # Weaker, and with no set that moved up.
+        fell = getting_stronger.stronger(week("2026-11-02", 200, 100, "on") + week("2026-11-09", 200, 20, "on"))
+        self.assertRegex(drawn(fell)["says"], r"^With every victory allowed, weaker: from 50% to 10% of Lv 8 Deity games since Nov 2\.$")
 
     def test_the_leaders_that_win_are_ranked_by_how_often_and_how(self):
         def drawn(beat, width=1280):
