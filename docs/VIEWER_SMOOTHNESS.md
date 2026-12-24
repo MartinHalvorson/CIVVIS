@@ -4304,7 +4304,7 @@ speed) was no lower. The mark has a new name
 measured once more, in 9 s.
 
 **A page at 36 to 50 pictures a second stayed as it was.** It took half of the frames being late to go
-lean, so at a quarter of the speed the front page held 36-50 in 12 of 13 stretches, for as long as it was
+lean, so at a quarter of the speed the front page held 36-51 in 12 of 13 stretches, for as long as it was
 watched, while at 1/4.5 it went lean after 8 s and then held 44-60: the slower computer had the smoother
 page. A stretch with
 a fifth of its frames late now counts for half of one with half of them late.
