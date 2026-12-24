@@ -193,7 +193,7 @@ impl Game {
         city.reactor_age = 0;
     }
 
-    pub(super) fn process_reactors(&mut self, pid: usize) {
+    pub(in crate::game) fn process_reactors(&mut self, pid: usize) {
         let reactors: Vec<u32> = self
             .player_city_ids(pid)
             .into_iter()
@@ -207,7 +207,8 @@ impl Game {
         for city_id in reactors {
             let city = self.cities.get_mut(&city_id).unwrap();
             city.reactor_age += 1;
-            let chances = self.reactor_accident_chances(city.reactor_age);
+            let age = city.reactor_age;
+            let chances = self.reactor_accident_chances(age);
             // The worst that comes up is the one that happens.
             let struck = (1..=3u8).rev().find(|severity| {
                 let chance = chances[usize::from(*severity) - 1];
