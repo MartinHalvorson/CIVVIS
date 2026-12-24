@@ -1,0 +1,8 @@
+A tile the sea has taken is coast: Harbors and water Wonders go there
+
+The menu listed a sunk tile and the check behind the order refused it, so a
+city that chose the Sydney Opera House or the Golden Gate Bridge built nothing
+that turn. Live rivals begin Harbors and Water Parks on such tiles.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
