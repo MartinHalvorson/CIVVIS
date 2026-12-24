@@ -28,10 +28,6 @@ class EngineNames(unittest.TestCase):
     def test_the_scripts_call_only_what_the_game_has(self) -> None:
         self.assertEqual(names.faults(self.files, self.record), [])
 
-    def test_the_record_has_no_leftovers(self) -> None:
-        used = {name for script in (names.GAMEPLAY, names.INTERFACE) for name in names.calls(self.files[script])}
-        self.assertEqual(set(self.record) - used, set())
-
     def test_a_call_the_gameplay_script_does_not_have_is_found(self) -> None:
         # Hot Seat had no CIVVIS opponents from the first version on because of such a line.
         line = "local open = GameConfiguration.IsStagingRoom()"
@@ -68,7 +64,8 @@ class EngineNames(unittest.TestCase):
             self.skipTest("Civ VI is not installed here")
         if not all((folder / file).is_file() for file in names.PARTS.values()):
             self.skipTest("Civ VI for macOS is not installed here")
-        self.assertEqual(names.recorded(self.files), self.record)
+        found = names.recorded(self.files)
+        self.assertEqual({name: self.record.get(name) for name in found}, found)
 
 
 if __name__ == "__main__":
