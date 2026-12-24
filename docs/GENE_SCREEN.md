@@ -3646,17 +3646,6 @@ the launch and Culture columns, where a game that ended another way counts as
 | + the lanes above | 136 | 148 | 159 | 171 | 177 / 183 / 188 | 8% |
 | **+ pace 700 (the field above)** | **138** | **151** | **163** | **177** | **183 / 189 / 196** | **10%** |
 
-Mean rival economy at turn 50 / 80 / 100 / 125 / 150 / 175:
-
-| | Production | Science | Culture |
-|---|---|---|---|
-| Real | 106 / 168 / 250 / 377 / 536 / 644 | 64 / 112 / 149 / 198 / 275 / 337 | 50 / 102 / 157 / 234 / 382 / 516 |
-| The field above | 99 / 166 / 233 / 394 / 531 / 667 | 64 / 105 / 150 / 200 / 268 / 351 | 55 / 107 / 153 / 244 / 406 / 541 |
-
-⚠ Still off: the Moon and Mars come 6 to 10 turns late, the median launch 6
-turns early, and the rivals know about 4 fewer technologies at turn 100. Files
-made on this field do not merge with older ones (`--analyze` refuses).
-
 **The Culture race (2026-12-24).** The lanes above were
 `science:85,culture:5,own-choice:10` for a day. #8827 then sent a seat that picks
 its own victory to Culture, and those chairs, one rival in nine, took 24 of the
@@ -3677,6 +3666,17 @@ row is games against the standard AI:
 | **`science:100` with the curve (the field above)** | **0 / 0 / 3 / 10 / 14%** | **22 / 25 / 30%** | **36 / 42 / 56%** |
 
 Do not add `own-choice` back: what it plays follows our newest default.
+
+Mean rival economy at turn 50 / 80 / 100 / 125 / 150 / 175:
+
+| | Production | Science | Culture |
+|---|---|---|---|
+| Real | 106 / 168 / 250 / 377 / 536 / 644 | 64 / 112 / 149 / 198 / 275 / 337 | 50 / 102 / 157 / 234 / 382 / 516 |
+| The field above | 99 / 166 / 233 / 394 / 531 / 667 | 64 / 105 / 150 / 200 / 268 / 351 | 55 / 107 / 153 / 244 / 406 / 541 |
+
+⚠ Still off: the Moon and Mars come 6 to 10 turns late, the median launch 6
+turns early, and the rivals know about 4 fewer technologies at turn 100. Files
+made on this field do not merge with older ones (`--analyze` refuses).
 
 #### ⭐ Recalibrated to the live finish: `--rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175` (2026-10-31)
 
