@@ -157,7 +157,11 @@ pub(super) fn audit_player_turn(
         let victim = &g.players[was.owner].civ;
         match g.units.get(id) {
             Some(unit) if unit.owner != was.owner => {
-                if !is_levy(g, was.kind, was.owner, unit.owner) {
+                // The taker need not be the player who acted: Free Cities, at war
+                // with everyone, may take one in the upkeep that follows.
+                if !g.is_at_war(was.owner, unit.owner)
+                    && !is_levy(g, was.kind, was.owner, unit.owner)
+                {
                     found.violation(
                         "a unit changed hands at peace",
                         format!(
@@ -233,7 +237,9 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
         let Some(host) = owner_at(unit.pos) else {
             continue;
         };
-        // Religious units, Traders and Rock Bands cross any border.
+        // Religious units, Traders and Rock Bands cross any border, and a melee
+        // attacker follows its victim in: a live Horseman did on turn 112 of
+        // civvis-t12-20261222T080057Z. It is the one clean case in 600 logs.
         if host == pid
             || owner_at(was.pos) == Some(host)
             || is_religious(g, unit.kind)
@@ -244,6 +250,10 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
             || before.open.contains(&host)
             || g.has_open_borders(pid, host)
             || before.land.get(&unit.pos) != Some(&host)
+            || before
+                .units
+                .values()
+                .any(|other| other.pos == unit.pos && before.wars.contains(&other.owner))
         {
             continue;
         }
@@ -630,6 +640,82 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                     ),
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use civvis::game::{Game, GameOptions};
+
+    use super::{audit_player_turn, Before, Findings, Reported};
+
+    /// A two-player board with a Builder of player 1 on it, and player 0 to act.
+    fn board() -> (Game, u32) {
+        let g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 0));
+        let theirs = g.player_unit_ids(1)[0];
+        (g, theirs)
+    }
+
+    fn violations(g: &Game, before: &Before) -> Vec<String> {
+        let mut found = Findings::default();
+        audit_player_turn(g, before, &mut Reported::default(), &mut found);
+        found.violations.into_keys().collect()
+    }
+
+    #[test]
+    fn a_quiet_turn_breaks_no_rule() {
+        let (g, _) = board();
+        assert!(violations(&g, &Before::read(&g, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_unit_that_changes_hands_is_reported_at_peace_only() {
+        for at_war in [false, true] {
+            let (mut g, theirs) = board();
+            if at_war {
+                g.at_war.insert((0, 1));
+            }
+            let before = Before::read(&g, 0);
+            g.units.get_mut(&theirs).unwrap().owner = 0;
+            let found = violations(&g, &before);
+            assert_eq!(
+                found
+                    .iter()
+                    .any(|key| key == "a unit changed hands at peace"),
+                !at_war,
+                "{found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wound_at_peace_is_reported_unless_upkeep_could_have_dealt_it() {
+        let (mut g, theirs) = board();
+        g.current = 0;
+        let before = Before::read(&g, 0);
+        g.units.get_mut(&theirs).unwrap().hp -= 20;
+        assert_eq!(violations(&g, &before), ["a unit was hurt at peace"]);
+        // Player 1 up next: its own upkeep has run and may explain the loss.
+        g.current = 1;
+        assert!(violations(&g, &before).is_empty());
+    }
+
+    #[test]
+    fn a_technology_needs_its_prerequisite_except_for_babylon() {
+        let (mut g, _) = board();
+        let before = Before::read(&g, 0);
+        g.players[0].techs.insert(civvis::name!("guidance_systems"));
+        for (civ, reported) in [("Rome", true), ("Babylon", false)] {
+            g.players[0].civ = civ.into();
+            let found = violations(&g, &before);
+            assert_eq!(
+                found
+                    .iter()
+                    .any(|key| key == "a technology without its prerequisite"),
+                reported,
+                "{civ}: {found:?}"
+            );
         }
     }
 }

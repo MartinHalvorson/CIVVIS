@@ -6,6 +6,9 @@
 //! units, cities producing nothing, treasuries nobody spends - which are the
 //! shape most engine and AI defects actually take from the outside.
 //!
+//! `audit/turns.rs` also compares the board before and after each player's
+//! turn, which is where a rule about who may do what to whom shows.
+//!
 //! Usage: audit [--games N] [--start-seed N] [--players N] [--turns N]
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
 //!              [--genome deployment|stock] [--quiet]
