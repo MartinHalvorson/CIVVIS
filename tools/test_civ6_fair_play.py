@@ -113,8 +113,11 @@ class FairPlay(unittest.TestCase):
         # alone; what a rival wants from the person is PROPOSED, for them to answer.
         mark = code(MOD / "CivvisSoloMark.lua")
         self.assertEqual(re.findall(r"DealProposalAction\.(\w+), ([\w.]+)", mark),
-                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "open.seat")])
-        self.assertIn("local ask = nextAsk(open, false);", mark, "never one meant for the person")
+                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "seat")])
+        # Never one meant for the person: `trade` alone settles, and only what `nextAsk` hands it.
+        self.assertEqual(mark.count("nextAsk("), 2, "its definition and `trade`")
+        self.assertIn("local ask = nextAsk(open);", mark)
+        self.assertIn("if ask.to ~= Game.GetLocalPlayer() then return table.remove(list, i); end", mark)
 
     def test_a_rival_does_to_another_only_what_the_game_allows(self):
         # `SendAction` carries out what it is given, so the shipped screen's own question

@@ -499,8 +499,9 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    anything, and the item's own AI plays as it always has. If the program stops, the
    same happens from the next turn.
 2. Just before a rival's turn its seat is marked as a person's, so Civ VI opens the turn
-   and gives no orders of its own. The mark stays until the engine has played the turn:
-   taken off sooner, Civ VI's own AI chose the rival's government and policy cards.
+   and gives no orders of its own. The mark stays until the next player's turn has begun:
+   taken off sooner, Civ VI's own AI played the rival a second time, from its government
+   and policy cards to its units and Governors.
 3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) writes
    what it sees to the game's log, and its engine answers with orders.
 4. The turn is ended for it, with the next rival's seat marked first.
@@ -511,7 +512,7 @@ that must already have **Single Player** in it.
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.
 What a rival offers you, and its friendships and denouncements, come up on the usual
-leader screen after its turn, and the game waits for your answer.
+leader screen at the start of your next turn, one at a time.
 
 `python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
 with the engine in those seats and Civ VI's own AI in the others at the same

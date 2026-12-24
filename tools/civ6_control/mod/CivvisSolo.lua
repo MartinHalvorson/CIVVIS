@@ -8,9 +8,9 @@
 -- interface can make works for it, attacks included. Marking it once its own
 -- turn has begun is too late, and the mark needs the broadcast to stick.
 --
--- The mark comes off again when its agent has played the turn: the turn stays open
--- until End Turn, and what Civ VI still does with the seat, it does as with any
--- computer player.
+-- The mark comes off again when the next player's turn has begun. Any sooner, with the
+-- turn still open, Civ VI's own AI plays the seat a second time (CivvisSoloMark.lua,
+-- `finish`).
 --
 -- Closing it: the end-turn action belongs to the local player, so the seat is
 -- the local player for the length of one call, with the person's seat put back
@@ -63,7 +63,7 @@ local function yields(pid, when)
 	end);
 end
 
--- The seat's turn is over. Its mark came off when it was played (CivvisSoloMark.lua).
+-- The seat's turn is over, and only now does its mark come off.
 X.CivvisSoloRelease = function()
 	local open = X.CivvisSoloOpen;
 	if type(open) ~= "table" then return; end
