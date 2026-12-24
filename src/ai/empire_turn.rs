@@ -420,6 +420,21 @@ impl BasicAi {
                     pantheons.push(last);
                 }
             }
+            // Probe only: the pantheon the gift names comes right after the
+            // free Settler.
+            if let Some(gift) = crate::game::seat_gift().filter(|_| g.is_handicap_exempt(pid)) {
+                for belief in gift.beliefs.iter().rev() {
+                    if let Some(at) = pantheons.iter().position(|known| known == belief) {
+                        let known = pantheons.remove(at);
+                        let first = usize::from(
+                            pantheons
+                                .first()
+                                .is_some_and(|b| b == "religious_settlements"),
+                        );
+                        pantheons.insert(first, known);
+                    }
+                }
+            }
             // The shipped order is a prior, not an answer: it still decides
             // between candidates the land is silent about, so an empire with
             // nothing to work chooses exactly what it chose before. See
