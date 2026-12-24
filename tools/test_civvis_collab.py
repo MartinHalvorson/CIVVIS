@@ -1218,6 +1218,69 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(rows["local-task"]["dirty"])
             self.assertEqual(rows["local-task"]["behind"], 1)
 
+    def test_every_worktree_is_read_with_one_walk_of_the_history(self):
+        """Three questions for each of 97 worktrees held the refresh's lock
+        for 57 seconds (2026-12-24)."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            repo = base / "repo"
+            self.committed_repo(repo)
+            first = self.git(repo, "rev-parse", "HEAD")
+            trees = {}
+            for name, start in (("behind", first), ("level", "main"), ("ahead", "main")):
+                if name == "level":
+                    Path(repo, "tracked.txt").write_text("two\n", encoding="utf-8")
+                    self.git(repo, "commit", "-am", "two")
+                trees[name] = base / name
+                self.git(repo, "worktree", "add", "-q", "-b", name, str(trees[name]), start)
+            Path(trees["ahead"], "more.txt").write_text("x\n", encoding="utf-8")
+            self.git(trees["ahead"], "add", "more.txt")
+            self.git(trees["ahead"], "commit", "-m", "mine")
+            Path(trees["level"], "tracked.txt").write_text("dirty\n", encoding="utf-8")
+            self.git(repo, "worktree", "add", "-q", "--detach", str(base / "loose"), first)
+            self.git(repo, "worktree", "add", "-q", "-b", "gone", str(base / "gone"), first)
+            shutil.rmtree(base / "gone")
+            origin_main = self.git(repo, "rev-parse", "main")
+
+            asked, real = [], collab.run
+
+            def counting(command, *args, **kwargs):
+                asked.append([str(word) for word in command])
+                return real(command, *args, **kwargs)
+
+            with mock.patch.object(collab, "run", side_effect=counting):
+                rows = collab.worktree_freshness(repo, origin_main)
+
+            # In git's own order, whichever status came back first.
+            self.assertEqual([row["path"] for row in rows],
+                             [row["worktree"] for row in collab.parse_worktrees(
+                                 self.git(repo, "worktree", "list", "--porcelain"))])
+            said = {Path(row["path"]).name: (row["branch"], row.get("ahead"), row.get("behind"),
+                                             row.get("dirty"), row.get("prunable", False)) for row in rows}
+            self.assertEqual(said, {
+                "repo": ("main", 0, 0, False, False),
+                "behind": ("behind", 0, 1, False, False),
+                "level": ("level", 0, 0, True, False),
+                "ahead": ("ahead", 1, 0, False, False),
+                "loose": ("detached", 0, 1, False, False),
+                "gone": ("gone", None, None, None, True),
+            })
+            self.assertEqual({Path(row["path"]).name: row["head"] for row in rows if "head" in row},
+                             {name: self.git(base / name, "rev-parse", "HEAD")
+                              for name in ("repo", "behind", "level", "ahead", "loose")})
+            # Only a worktree on no branch has its own walk, and none is
+            # asked for a commit the listing names.
+            self.assertEqual(sum("rev-list" in command for command in asked), 1)
+            self.assertEqual(sum("rev-parse" in command for command in asked), 0)
+            self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
+
+            # A git that does not know the field: each is walked, same answer.
+            with mock.patch.object(collab, "branch_distances", return_value={}):
+                self.assertEqual(collab.worktree_freshness(repo, origin_main), rows)
+            old_git = subprocess.CompletedProcess([], 128, "", "fatal: unknown field name: ahead-behind")
+            with mock.patch.object(collab, "run", return_value=old_git):
+                self.assertEqual(collab.branch_distances(repo, origin_main), {})
+
     def test_refresh_preserves_divergent_main_before_forcing_remote_head(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -1769,6 +1832,50 @@ class DownloadCleanupTests(unittest.TestCase):
             with mock.patch.object(collab, "run", side_effect=aborts_once):
                 self.assertEqual(collab.index_packs(common), {"new_packs": 1})
             self.assertEqual(len(calls), 2)
+            self.assertFalse(lock.exists())
+
+    def test_the_commit_graph_is_written_once_an_hour(self):
+        """`gc.auto` is off in these clones, so nothing else writes it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 2)
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            self.assertFalse(chain.exists())
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertTrue(chain.is_file())
+            layers = len(chain.read_text().split())
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "verify", "--no-progress"], check=True)
+            self.commit_a_pack(common.parent, 2)
+            with mock.patch.object(collab, "run", side_effect=AssertionError("git was asked")):
+                self.assertEqual(collab.index_commits(common), {}, "a fresh graph is left alone")
+            def ages():
+                old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+                os.utime(chain, (old, old))
+            ages()
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "verify", "--no-progress"], check=True)
+            self.assertGreaterEqual(len(chain.read_text().split()), layers)
+            # With no commit to add git writes nothing. The hour starts again
+            # all the same, or every refresh after it would ask.
+            ages()
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertEqual(collab.index_commits(common), {})
+            # One file from an older git counts as a graph too.
+            shutil.rmtree(chain.parent)
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "write", "--reachable"], check=True)
+            self.assertEqual(collab.index_commits(common), {})
+
+    def test_a_graph_that_cannot_be_written_is_said_and_stops_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 1)
+            graphs = common / "objects" / "info" / "commit-graphs"
+            graphs.mkdir(parents=True)
+            lock = graphs / "commit-graph-chain.lock"
+            lock.write_bytes(b"")
+            self.assertIn("commit-graph", collab.index_commits(common)["error"])
+            self.assertTrue(lock.exists(), "another writer may hold it")
+            old = time.time() - collab.INDEX_LOCK_GRACE_SECONDS - 60
+            os.utime(lock, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
             self.assertFalse(lock.exists())
 
     def test_another_writers_lock_is_kept_until_it_is_abandoned(self):
