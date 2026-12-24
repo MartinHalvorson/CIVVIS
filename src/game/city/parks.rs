@@ -44,10 +44,50 @@ impl ParkNames {
     }
 }
 
+/// Appeal of every tile of a Natural Wonder, land or water, before what its
+/// owner adds. Read from the game's own `GetAppeal` (2026-12-24, 40 games).
+const NATURAL_WONDER_APPEAL: i32 = 5;
+/// The same for a Mountain, a volcano included.
+const MOUNTAIN_APPEAL: i32 = 4;
+
+/// A tile whose Appeal does not come from its neighbours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SetAppeal {
+    /// A Natural Wonder or a Mountain: this much, plus what the empire and the
+    /// city add to every tile (the Eiffel Tower, a Great Engineer).
+    Base(i32),
+    /// Water has none, whoever owns it and whatever they built.
+    None,
+}
+
 impl Game {
+    /// What the ground itself says of a tile's Appeal, if it says anything.
+    /// All other land is judged by its neighbours.
+    #[inline]
+    fn set_appeal(&self, tile: &crate::world::Tile, names: &ParkNames) -> Option<SetAppeal> {
+        let natural_wonder = tile.feature.is_some_and(|feature| {
+            self.rules
+                .features
+                .get_interned(feature)
+                .is_some_and(|spec| spec.natural_wonder)
+        });
+        if natural_wonder {
+            Some(SetAppeal::Base(NATURAL_WONDER_APPEAL))
+        } else if tile.terrain == names.mountain {
+            Some(SetAppeal::Base(MOUNTAIN_APPEAL))
+        } else if self.rules.is_water(tile) {
+            Some(SetAppeal::None)
+        } else {
+            None
+        }
+    }
+
     /// Gathering Storm appeal of a tile from adjacent terrain, features,
     /// improvements, wonders, and districts. River appeal belongs to the
     /// evaluated tile itself; the other modifiers come from its neighbors.
+    /// A Natural Wonder, a Mountain and water do not look at them: see
+    /// [`SetAppeal`].
+    ///
     /// Appeal of a tile, memoized for the life of a [`Game::query_memo`] scope.
     ///
     /// The answer is a pure function of the tile, its six neighbours, and the
@@ -85,6 +125,17 @@ impl Game {
         for (index, tile) in tiles.iter().enumerate() {
             if tile.owner_city.is_some() {
                 continue;
+            }
+            match self.set_appeal(tile, names) {
+                Some(SetAppeal::Base(appeal)) => {
+                    cache.insert(tile.pos, appeal);
+                    continue;
+                }
+                Some(SetAppeal::None) => {
+                    cache.insert(tile.pos, 0);
+                    continue;
+                }
+                None => {}
             }
             let mut appeal = i32::from(tile.has_river());
             for &ni in self.map.neighbor_indices(index).as_slice() {
@@ -169,6 +220,10 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let tile = &tiles[index];
         let names = ParkNames::get();
+        let set = self.set_appeal(tile, names);
+        if set == Some(SetAppeal::None) {
+            return 0;
+        }
         let owner_city_id = tile.owner_city;
         let owner_city = owner_city_id.and_then(|city_id| self.cities.get(&city_id));
         let (biosphere, empire_appeal, city_gov_appeal) = if let Some(city) = owner_city {
@@ -190,16 +245,21 @@ impl Game {
         } else {
             (0, 0, 0)
         };
-        let mut appeal = i32::from(tile.has_river()) + empire_appeal;
-        for &ni in self.map.neighbor_indices(index).as_slice() {
-            appeal = self.add_neighbor_appeal(
-                appeal,
-                &tiles[ni as usize],
-                owner_city_id,
-                city_gov_appeal,
-                biosphere,
-                names,
-            );
+        let mut appeal = empire_appeal;
+        if let Some(SetAppeal::Base(base)) = set {
+            appeal += base;
+        } else {
+            appeal += i32::from(tile.has_river());
+            for &ni in self.map.neighbor_indices(index).as_slice() {
+                appeal = self.add_neighbor_appeal(
+                    appeal,
+                    &tiles[ni as usize],
+                    owner_city_id,
+                    city_gov_appeal,
+                    biosphere,
+                    names,
+                );
+            }
         }
         if let Some(city) = owner_city {
             appeal += i32::from(city.keepsakes.appeal);
@@ -509,3 +569,6 @@ mod site_scan_tests;
 
 #[cfg(test)]
 mod observation_tests;
+
+#[cfg(test)]
+mod appeal_tests;

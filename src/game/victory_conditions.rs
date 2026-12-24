@@ -1865,8 +1865,9 @@ fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
     let target = game.found_city_for(0, target_position, Some("Pressured".to_string()));
 
     let with_capital = game.loyalty_change_for_city(0, target).foreign_pressure[&1];
+    // The extra pressure goes with the Palace, so the plain city has none.
     let mut plain = game.clone();
-    plain.cities.get_mut(&rival_capital).unwrap().is_capital = false;
+    std::sync::Arc::make_mut(&mut plain.observed_city_palaces).insert(rival_capital, false);
     let without_capital = plain.loyalty_change_for_city(0, target).foreign_pressure[&1];
 
     // A Citizen exerts a base pressure of 1 and a Capital Citizen 2, and
@@ -2949,6 +2950,20 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
         g.item_cost_for_city(0, city, &warrior_item),
         normal_cost * 0.5
     );
+    // Online prices from the menus logged while it was in force.
+    let speed = std::mem::replace(&mut g.game_speed, GameSpeed::Online);
+    for (unit, price) in [
+        ("scout", 8.0),
+        ("battering_ram", 16.0),
+        ("siege_tower", 25.0),
+        ("builder", 25.0),
+    ] {
+        let unit = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert_eq!(g.item_cost_for_city(0, city, &unit), price, "{unit:?}");
+    }
+    g.game_speed = speed;
 
     // Trade Policy A pays the CHOSEN player's destination city, not the
     // sender: the shipped effect is `EFFECT_ADJUST_TRADE_ROUTE_YIELD_FROM_OTHERS`
@@ -4827,6 +4842,7 @@ fn a_mirrored_competition_pays_nothing_natively() {
         ends: game.turn + 20,
         ours: 40.0,
         leader: 40.0,
+        rival: None,
     }]);
     assert!(
         game.host_competition(0, "EMERGENCY_WORLDS_FAIR").is_some(),

@@ -334,6 +334,7 @@ fn theocracy_faith_purchase_quote_applies_its_discount_once() {
     let (mut game, city) = game_with_city(86_104);
     vacate_land_combat_purchase_slot(&mut game, 0, city);
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     let base = game.item_cost_for(
         0,
         &Item::Unit {

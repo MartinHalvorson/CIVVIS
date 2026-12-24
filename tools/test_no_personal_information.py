@@ -75,6 +75,9 @@ import tarfile
 import unittest
 from pathlib import Path
 from typing import Iterable, Iterator, List, Optional, Set, Tuple
+from unittest import mock
+
+import _common
 
 ROOT = Path(__file__).resolve().parent.parent
 READ_LIST = Path(__file__).resolve().parent / "no_personal_information_read.txt"
@@ -275,23 +278,9 @@ def tracked_files() -> List[str]:
     return [name for name in listed.split("\0") if name]
 
 
-def changed_files(listing: Optional[str] = None) -> Optional[Set[str]]:
-    """The files a pull request changes, when its workflow listed them
-    (NUL-separated, in the file `CIVVIS_CHANGED_FILES` names); None anywhere
-    else, which means the whole tree is answered for."""
-    listing = os.environ.get("CIVVIS_CHANGED_FILES", "") if listing is None else listing
-    if not listing:
-        return None
-    try:
-        raw = Path(listing).read_bytes()
-    except OSError:
-        return None
-    return {name for name in raw.decode("utf-8", "surrogateescape").split("\0") if name}
-
-
 def answered_for() -> List[str]:
     """The tracked files this run holds to the rules."""
-    only = changed_files()
+    only = _common.pull_request_files()
     return [name for name in tracked_files() if only is None or name in only]
 
 
@@ -497,16 +486,10 @@ class TheArchives(unittest.TestCase):
             self.found("a.log.xz", lzma.compress(b"x" * 100000)[:-40])
 
     def test_a_pull_request_answers_for_the_files_it_changes(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as scratch:
-            listing = Path(scratch) / "changed"
-            listing.write_bytes(b"docs/a.md\0tools/b.py\0")
-            self.assertEqual(changed_files(str(listing)), {"docs/a.md", "tools/b.py"})
-            listing.write_bytes(b"")
-            self.assertEqual(changed_files(str(listing)), set())
-            # No listing, or one that cannot be read: the whole tree.
-            self.assertIsNone(changed_files(str(Path(scratch) / "absent")))
-        self.assertIsNone(changed_files(""))
+        with mock.patch.object(_common, "pull_request_files", return_value={"README.md", "not/tracked"}):
+            self.assertEqual(answered_for(), ["README.md"])
+        with mock.patch.object(_common, "pull_request_files", return_value=None):
+            self.assertEqual(answered_for(), tracked_files())
 
     def test_the_read_list_is_trusted_only_under_the_rules_it_was_written_for(self):
         import tempfile

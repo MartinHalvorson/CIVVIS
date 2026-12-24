@@ -5,6 +5,12 @@ civilizations, so "is this a real opponent?" and "is this a city-state?" are
 asked all over the engine and the AI. They were spelled out flag by flag more
 than 800 times, in several orders, some naming two flags and some three, until
 #9363. This keeps the next copy out: it reads the source, and compiles nothing.
+
+A pull request answers for the files it changes. Two that were green apart can
+still leave an old copy on `main` together (#9397 and #9371, a minute apart),
+and a check of the whole tree then failed every other pull request over a line
+none of them had touched. The run on `main` reads everything, and so does a
+pull request that changes this file.
 """
 
 from __future__ import annotations
@@ -12,6 +18,9 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import _common
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -39,7 +48,7 @@ ALLOWED = {
         "src/ai/barbarians.rs": 1,
         "src/ai/player.rs": 1,
         "src/bin/decision_corpus.rs": 1,
-        "src/bin/gene_screen.rs": 2,
+        "src/bin/gene_screen.rs": 1,
         "src/game/actions/diplomacy.rs": 2,
         "src/game/actions/legal.rs": 1,
         "src/game/barbarians.rs": 3,
@@ -80,6 +89,15 @@ def spelled_out(text: str) -> dict[str, list[int]]:
     return {method: sorted(found) for method, found in lines.items()}
 
 
+def answered_for() -> list[Path]:
+    """The source files this run holds to the rule."""
+    files = sorted((REPO / "src").rglob("*.rs"))
+    changed = _common.pull_request_files()
+    if changed is None or Path(__file__).resolve().relative_to(REPO).as_posix() in changed:
+        return files
+    return [path for path in files if path.relative_to(REPO).as_posix() in changed]
+
+
 class SeatKindTest(unittest.TestCase):
     def test_every_spelling_is_seen_and_nothing_else(self):
         for method, spellings in {
@@ -105,8 +123,19 @@ class SeatKindTest(unittest.TestCase):
             with self.subTest(other=other):
                 self.assertEqual(list(spelled_out(f"let a =\n{other};").values()), [[], []])
 
+    def test_a_pull_request_answers_for_the_files_it_changes(self):
+        def held(changed):
+            with mock.patch.object(_common, "pull_request_files", return_value=changed):
+                return [path.relative_to(REPO).as_posix() for path in answered_for()]
+
+        everything = held(None)
+        self.assertGreater(len(everything), 100)
+        self.assertEqual(held({"src/game.rs", "docs/AGES.md"}), ["src/game.rs"])
+        self.assertEqual(held(set()), [])
+        self.assertEqual(held({"tools/test_seat_kinds.py"}), everything)
+
     def test_the_source_asks_the_player(self):
-        for path in sorted((REPO / "src").rglob("*.rs")):
+        for path in answered_for():
             name = path.relative_to(REPO).as_posix()
             for method, found in spelled_out(path.read_text(encoding="utf-8")).items():
                 if len(found) > ALLOWED[method].get(name, 0):

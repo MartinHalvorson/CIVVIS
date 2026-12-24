@@ -433,10 +433,11 @@ class TheShapeComesFromTheScreen(unittest.TestCase):
         `Sphere::distance` and `arc_is_clear` that the batch never touches.
         """
         self.assertEqual(profiler.screen_topology(REPO), "flat")
-        source = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+        source = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
         self.assertIn("pub enum MapTopology", source)
         # Derived, not pinned: the screen is what decides it.
-        screen = (REPO / "src" / "bin" / "gene_screen.rs").read_text(encoding="utf-8")
+        screen = (REPO / profiler.SCREEN_WORLD).read_text(encoding="utf-8")
+        self.assertIn("Game::new_with(", screen, "the screen's world is built elsewhere now")
         self.assertNotIn("map_topology:", screen,
                          "the screen now names a topology; screen_topology must "
                          "read THAT, and this test should assert it instead")
@@ -444,14 +445,14 @@ class TheShapeComesFromTheScreen(unittest.TestCase):
     def test_a_screen_that_names_a_topology_wins_over_the_default(self):
         class Fake:
             def __init__(self):
-                self.wanted = "gene_screen.rs"
+                self.wanted = "one_game.rs"
 
             def __truediv__(self, other):
                 self.wanted = str(other)
                 return self
 
             def read_text(self, **_kwargs):
-                if self.wanted.endswith("gene_screen.rs"):
+                if self.wanted.endswith("one_game.rs"):
                     return "map_topology: MapTopology::Planet,"
                 return "pub enum MapTopology {\n    #[default]\n    Flat,\n}"
 
@@ -467,7 +468,7 @@ class TheShapeComesFromTheScreen(unittest.TestCase):
                 return self
 
             def read_text(self, **_kwargs):
-                if self.wanted.endswith("gene_screen.rs"):
+                if self.wanted.endswith("one_game.rs"):
                     return "const SCREEN_PLAYERS: usize = 6;"
                 return "pub enum MapTopology {\n    Flat,\n    Planet,\n}"
 

@@ -23,12 +23,11 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.request
 from unittest import mock
 
 import civs_page
 import pages_draw_test
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -121,8 +120,8 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.
-        self.assertIn('A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-wide">does adding cities win more?</a>', PAGE)
-        self.assertIn('id="civ-wide"', (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertIn('A lead is not proof of cause, but self-play is a test: <a href="../unreviewed-gen-ai-charts/#civ-adding">what is worth adding?</a>', PAGE)
+        self.assertIn('id="civ-adding"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
@@ -342,7 +341,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("A card is read against the games that could have slotted it", PAGE)
-        self.assertIn("<b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+        self.assertIn("<b>Ahead of the tree.</b> How many places sooner it came than its cost puts it.", PAGE)
 
     def test_each_table_carries_its_own_note_and_no_note_runs_long(self):
         # Until 2026-12-24 one note of 1,027 words stood under the last chart
@@ -530,8 +529,8 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         # What self-play carries over goes to the page that draws it.
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page), {"civs": {}})
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
-        self.assertEqual(civs_page.for_page({"civs": {}, "science_rules": {"games": 1}}, page), {"civs": {}})
-        self.assertIn(".science_rules", (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertEqual(civs_page.for_page({"civs": {}, "worth_adding": {"games": 1}}, page), {"civs": {}})
+        self.assertIn(".worth_adding", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertEqual(civs_page.for_page({"civs": {}, "ai_mods": {"mods": []}}, page), {"civs": {}})
         self.assertIn(".ai_mods", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertEqual(civs_page.for_page({"civs": {}, "culture_race": {"levels": []}}, page), {"civs": {}})
@@ -672,23 +671,20 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page.ranks, "civs", return_value=civs), \
                 mock.patch.object(civs_page.ranks, "results", return_value=[{}]), \
                 mock.patch.object(civs_page, "game_rows", return_value=games), \
-                mock.patch.object(civs_page.science_rules, "science_rules", return_value={"games": 9}), \
-                mock.patch.object(civs_page.cities_rules, "cities_rules", return_value={"games": 8}), \
+                mock.patch.object(civs_page.worth_adding, "worth_adding", return_value={"games": 9}), \
                 contextlib.redirect_stderr(io.StringIO()):
             record = civs_page.record(BETA.parent)
-        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["science_rules"], record["cities_rules"]),
-                         (tree, civs, games, {"games": 9}, {"games": 8}))
+        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["worth_adding"]),
+                         (tree, civs, games, {"games": 9}))
         # What cannot be read costs the page that figure, never the publish.
         with mock.patch.object(civs_page.research_page, "build_orders_record", side_effect=ValueError("no ledger")), \
                 mock.patch.object(civs_page.ranks, "civs", return_value=None), \
                 mock.patch.object(civs_page.ranks, "results", return_value=None), \
                 mock.patch.object(civs_page, "SELF_PLAY", pathlib.Path("no/such/file.json")), \
-                mock.patch.object(civs_page.science_rules, "science_rules", side_effect=ValueError("no reports")), \
-                mock.patch.object(civs_page.cities_rules, "cities_rules", side_effect=ValueError("no batch")), \
+                mock.patch.object(civs_page.worth_adding, "worth_adding", side_effect=ValueError("no reports")), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertIsNone(civs_page.record(BETA.parent))
-        self.assertIn("civs_page: the rules not sorted by science (no reports)", said.getvalue())
-        self.assertIn("civs_page: the rules not sorted by cities (no batch)", said.getvalue())
+        self.assertIn("civs_page: the rules not sorted by what they add (no reports)", said.getvalue())
         self.assertIn("civs_page: no tree of build orders (no ledger)", said.getvalue())
         self.assertIn("civs_page: no self-play seats", said.getvalue())
 
@@ -1942,44 +1938,20 @@ class Drawn(unittest.TestCase):
         cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(cls.stage)))
         threading.Thread(target=cls.site.serve_forever, daemon=True).start()
         cls.address = f"http://127.0.0.1:{cls.site.server_address[1]}/"
-        cls.profile = fresh_profile("civvis-civs-profile-")
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    target = next((page for page in json.load(answer)
-                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("civs", "--disable-gpu", "--window-size=1440,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         cls.site.shutdown()
         cls.site.server_close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def until(self, expression: str) -> None:
         deadline = time.time() + 10
@@ -2063,7 +2035,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
                              "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause: does adding cities win more?")
+                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause, but self-play is a test: what is worth adding?")
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
@@ -2075,6 +2047,24 @@ class Drawn(unittest.TestCase):
         self.assertEqual(json.loads(self.dev.evaluate(
             "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
             ["No mark clearly goes with more wins yet.", 0, 0])
+
+    def test_a_lead_says_how_self_play_s_test_of_it_came_out(self):
+        """2026-12-24: the levers were told by their leads alone, and nine
+        cities stood above 100 Production, which wins more surely."""
+        tally = lambda rules, off, more: {"off": [rules, off, 0], "all": [rules, more, 1]}
+        tested = {"games": 9, "any": tally(832, 100, 156), "apart": [], "rules": {"wide": ["", "on", {}]},
+                  "measures": [{"name": "cities", "adds": tally(28, 24, 17), "costs": tally(15, 6, 4), "rules": [["wide", 0.5]]}]}
+        cut = civs_page.for_page({**levers_record(), "worth_adding": tested}, PAGE)
+        # Of the tests this page carries the counts it says, and no rule.
+        self.assertEqual(cut["worth_adding"], {"measures": [{"name": "cities", "adds": tally(28, 24, 17)}]})
+        (self.stage / "tested.html").write_text(civs_page.fill(PAGE, cut), encoding="utf-8")
+        for width in (1440, 320):
+            self.opened(width, "tested.html")
+            said = json.loads(self.dev.evaluate("JSON.stringify([...document.querySelectorAll('#civ-levers-list .civ-step-name')].map((n) => [...n.childNodes].map((c) => c.textContent)))"))
+            self.assertEqual(said, [["Nine cities by turn 100", "Self-play: 24 of 28 rules adding them win more"], ["Half the leader\u2019s science at turn 100"]])
+            self.assertIn(". In self-play 24 of the 28 rules that add them win more with the Diplomatic victory off, and 17 with every victory on. In the last two weeks",
+                          self.dev.evaluate("document.querySelector('#civ-levers-list a').dataset.tipText"))
+            self.assertTrue(self.dev.evaluate("[...document.querySelectorAll('#civ-levers small')].every((n) => n.scrollWidth <= n.clientWidth) && document.documentElement.scrollWidth <= innerWidth"), width)
 
     def with_mods(self, *lots) -> dict:
         """`levers_record` with games against two mods, `lots` of (level, mod,

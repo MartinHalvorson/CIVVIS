@@ -272,6 +272,10 @@ impl Game {
     #[inline]
     pub(super) fn player_has_unit_sight_modifiers(&self, pid: usize) -> bool {
         self.player_has_unit_effect_modifiers(pid, "sight")
+            || self
+                .players
+                .get(pid)
+                .is_some_and(|player| player.counters.has_seafarer_rules())
     }
 
     /// Sum a numeric `ModifierCollection::PlayerUnits` effect evaluated against
@@ -308,7 +312,14 @@ impl Game {
         if !self.player_has_unit_sight_modifiers(unit.owner) {
             return 0;
         }
-        self.unit_modifier_effect(unit, "sight") as i32
+        let modifiers = self.unit_modifier_effect(unit, "sight") as i32;
+        // Leif Erikson, `ABILITY_ERIKSON_NAVAL_SIGHT`.
+        let at_sea = self.rules.units[unit.kind].domain.as_deref() == Some("sea");
+        if at_sea && self.players[unit.owner].counters.has_seafarer_rules() {
+            return modifiers
+                + self.great_person_bonus(unit.owner, "great_person:naval_sight") as i32;
+        }
+        modifiers
     }
 
     #[inline]
@@ -329,6 +340,9 @@ impl Game {
 
     #[inline]
     pub(super) fn unit_hills_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
+        if unit.climbs_hills_freely() {
+            return 1.0;
+        }
         if !self.player_has_unit_effect_modifiers(unit.owner, "hills_move_cost") {
             return 0.0;
         }

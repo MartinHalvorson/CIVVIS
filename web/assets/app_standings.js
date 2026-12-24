@@ -23,6 +23,29 @@
 // +20 or +5 ot -7). avg of those").
 // FOOD keeps its key, so a saved layout or sort carries over to the new figure.
 
+// A player's whole name: its level, who made its AI, which AI it is and, for
+// CIVVIS, the version playing (operator 2026-12-24: "lets standardize the
+// player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince)
+// RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all players").
+// `strategies::player_name` writes it. `ai_username` and `player_username` stay
+// the short handles, and are what a record is kept under.
+function seatPlayerName(player) {
+  return player?.player_username ? player.player_shown || player.player_username
+    : player?.ai_player || player?.ai_username || player?.ai_name || "AI player";
+}
+// The same name on the two lines a row of the standings has room for: the
+// level and the maker over the AI. On one line it took three columns' width.
+function playerNameLines(name) {
+  const cut = /^(Lv \d+ \([^)]*\)(?: CIVVIS| Human)?) (.+)$/.exec(name);
+  return cut
+    ? `<span class="player-line player-level">${escapeAttr(cut[1])} </span>` +
+      `<span class="player-line">${escapeAttr(cut[2])}</span>`
+    : escapeAttr(name);
+}
+function seatPlayerLines(name) {
+  return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
+}
+
 // Values move every turn. The headings and the controls between them only
 // change when the visible columns, sort or viewing seat do. Patch that row
 // separately so the HTML parser never has to rebuild it just to compare it.
@@ -239,8 +262,8 @@ addEventListener("scroll", hideHudExplain, true);
 // game this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
-    const name = player.player_username || player.ai_username;
-    return escapeAttr(player.civ) + (name ? ` <small>played by</small> ${escapeAttr(name)}` : "");
+    const named = player.player_username || player.ai_username;
+    return escapeAttr(player.civ) + (named ? ` <small>played by</small> ${escapeAttr(seatPlayerName(player))}` : "");
   }).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
@@ -407,14 +430,14 @@ function finalStandingsMarkup(st, winnerIds) {
   const anyLost = majors.some(lostCapital);
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
-  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Player</th>` +
+  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
     (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
     const won = winners.has(player.id);
-    const name = player.player_username || player.ai_username || player.ai_name || "AI player";
+    const name = seatPlayerName(player);
     const elo = playerHudEloValue(player);
     const closest = playerClosestVictory(player);
     const tone = closest ? CLOSEST_VICTORY_PLAN_CLASS[closest.victory] || "" : "";
@@ -438,8 +461,8 @@ function finalStandingsMarkup(st, winnerIds) {
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
-      `<span class="final-name">${escapeAttr(name)}</span></th>` +
-      `<td class="final-player">${escapeAttr(name)}</td>` +
+      `<span class="final-name">${playerNameLines(name)}</span></th>` +
+      `<td class="final-player">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +

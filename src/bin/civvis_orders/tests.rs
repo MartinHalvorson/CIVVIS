@@ -898,7 +898,7 @@ fn default_decision_arm() -> DecisionArm<'static> {
 }
 
 #[test]
-fn host_peace_backoff_matches_firaxis_retry_window() {
+fn host_peace_backoff_matches_the_mods_floor() {
     let mut retries = HostPeaceRetries::default();
     let mut state = StateSnapshot {
         turn: 58,
@@ -920,19 +920,14 @@ fn host_peace_backoff_matches_firaxis_retry_window() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    for turn in 59..63 {
-        state.turn = turn;
-        let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-        assert!(
-            orders.is_empty(),
-            "turn {turn} remains inside host cooldown"
-        );
-        assert_eq!(deferred, vec![2]);
-    }
-
-    state.turn = 63;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the fifth turn is legal again");
+    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert_eq!(deferred, vec![2]);
+
+    state.turn = 60;
+    let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
+    assert_eq!(orders.len(), 1, "the second turn is legal again");
     assert!(deferred.is_empty());
 }
 
@@ -2313,7 +2308,7 @@ fn a_self_tile_move_names_the_unit_that_asked_for_it() {
         "fixture precondition: the unit has a kind"
     );
 
-    let key = self_tile_move_key(&mirror, unit);
+    let key = untranslated::self_tile_move_key(&mirror, unit);
     assert!(
         key.starts_with("self_tile_move"),
         "the prefix is load-bearing for every existing reader, got {key}"
@@ -2323,7 +2318,10 @@ fn a_self_tile_move_names_the_unit_that_asked_for_it() {
     // A unit the bridge cannot map back still has to be counted, not dropped:
     // an unnamed refusal is the exact failure this key exists to end.
     let missing = mirror.game.units.keys().copied().max().unwrap_or(0) + 1_000;
-    assert_eq!(self_tile_move_key(&mirror, missing), "self_tile_move");
+    assert_eq!(
+        untranslated::self_tile_move_key(&mirror, missing),
+        "self_tile_move"
+    );
 }
 
 /// ★★★★★ THE DEFERRED PRODUCTION HINT NEVER FIRED IN ANY RECORDED GAME.

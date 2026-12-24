@@ -1835,6 +1835,40 @@ class DownloadCleanupTests(unittest.TestCase):
             subprocess.run(["git", "--git-dir", str(common), "fsck", "--strict"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def test_a_refresh_switches_gits_own_maintenance_off(self):
+        """Several at once filled a disk; `maintain` is the one that compacts."""
+        def config(repo, *args):
+            return subprocess.run(["git", "-C", str(repo), "config", "--local", *args],
+                                  capture_output=True, text=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "repo"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            self.commit_a_pack(repo, 0)
+            # No remote, so the fetch fails: the settings are made all the same.
+            self.assertIn("fetch_error", collab.refresh_repository(repo))
+            self.assertEqual(config(repo, "--get", "maintenance.auto"), "false")
+            self.assertEqual(config(repo, "--get", "gc.auto"), "0")
+            # A worktree's commit reads the clone's settings.
+            tree = repo.parent / "tree"
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(tree)], check=True)
+            (tree / "file").write_text("changed\n", encoding="utf-8")
+            traced = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "commit", "-q", "-a", "-m", "one"], check=True, capture_output=True, text=True,
+                env={**os.environ, "GIT_TRACE": "1"}).stderr
+            self.assertIn("commit", traced)
+            self.assertNotRegex(traced, r"maintenance run|gc --auto")
+
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            config(repo, "gc.auto", "500")
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            self.assertEqual(config(repo, "--get", "gc.auto"), "500", "a chosen value stays")
+
+    def test_a_config_nobody_can_write_stops_nothing(self):
+        with mock.patch.object(collab, "run", side_effect=collab.CommandError("No space left on device")):
+            self.assertEqual(collab.switch_off_automatic_maintenance(Path("nowhere")), [])
+
     def test_an_aborted_index_leaves_no_lock_and_is_tried_again(self):
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
@@ -2054,7 +2088,7 @@ class RulesPinCollisionTests(unittest.TestCase):
     """Two changes to the rules data both move one pinned line. That is not
     two writers on the same work, and it is not reported as a collision."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
 
     def ranges(self, patch: str, path: str = FILE):
         rows = [{"filename": path, "patch": patch}]
@@ -2151,7 +2185,7 @@ class RulesPinCollisionTests(unittest.TestCase):
             advisories = []
             errors = collab.validate_pr(
                 pr("agent/render-win-02/codex-47/re-pin-20261213T000000Z-abcd",
-                   body(paths="`src/rules/tests.rs`"), draft=False),
+                   body(paths=f"`{self.FILE}`"), draft=False),
                 files=[self.FILE], commit_subjects=["Re-pin"], ranges=ours,
                 other_ranges={41: others}, advisories=advisories,
             )
@@ -2166,7 +2200,7 @@ class RulesPinCollisionTests(unittest.TestCase):
         plain = {self.FILE: collab.patch_base_ranges(rules_pin_patch("Mine."))}
         errors, _ = refusals(plain, plain)
         self.assertEqual(len(errors), 1)
-        self.assertIn("edits collide with PR #41 on the same lines of src/rules/tests.rs", errors[0])
+        self.assertIn(f"edits collide with PR #41 on the same lines of {self.FILE}", errors[0])
 
 
 class HunkTests(unittest.TestCase):
@@ -5254,12 +5288,29 @@ class MergeAuthorTests(unittest.TestCase):
         self.assertEqual(write.call_args.args[2], {
             "merge_method": "squash", "sha": "h",
             "commit_title": "Title (#7)", "commit_message": "Body"})
-        # And auto-merge is armed with them, before the command is run.
-        source = Path(collab.__file__).read_text()
-        arming = source.index('arm += ["--subject", worded[0], "--body", worded[1]]')
-        self.assertLess(source.index("worded = squash_message(pr)"), arming)
-        self.assertLess(arming, source.index("armed = run(", arming))
-        self.assertLess(source.index("armed = run(", arming) - arming, 400)
+
+    def test_auto_merge_is_armed_with_the_message_and_the_address(self):
+        address = "123+some-bot@users.noreply.github.com"
+        words = ["--subject", "Title (#7)", "--body", "What changed"]
+        for codes, armed, sent in (
+                # An account that will not take the address may still merge.
+                ([0], True, [True]), ([1, 0], True, [True, False]),
+                ([1, 1], False, [True, False])):
+            with self.subTest(codes=codes), \
+                 patch.object(collab, "merge_author_email", return_value=address), \
+                 patch.object(collab, "run", side_effect=[
+                     subprocess.CompletedProcess([], code) for code in codes]) as run:
+                shipment = collab.Shipment(
+                    Path("/repo"), "branch", collab.build_parser().parse_args(["ship"]))
+                shipment.pr = {"number": 7, "title": "Title", "body": "What changed"}
+                shipment.arm_auto_merge()
+                self.assertIs(shipment.auto_merge_armed, armed)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertEqual([address in command for command in commands], sent)
+                for command in commands:
+                    at = command.index("--subject")
+                    self.assertEqual(command[at:at + 4], words)
+                    self.assertIn("--auto", command)
 
     def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
         collab._MERGE_AUTHOR_EMAIL = ""
@@ -6496,25 +6547,11 @@ class RedOnMainTests(unittest.TestCase):
         with patch.object(collab, "gh_api_optional", side_effect=api):
             return collab.red_on_main(), asked
 
-    @staticmethod
-    def gate(rust="success", **failed):
-        """The jobs of a run of `tests.yml` whose crate check concluded `rust`."""
-        jobs = [{"name": "rust-warnings", "conclusion": "failure" if rust == "failure" else "success", "steps": [
-            {"name": "Decide whether this change needs Rust validation", "conclusion": "success"},
-            {"name": "The crate compiles without warnings", "conclusion": rust}]}]
-        for name, step in failed.items():
-            jobs.append({"name": name.replace("_", "-"), "conclusion": "failure",
-                         "steps": [{"name": step, "conclusion": "failure"}]})
-        return 0, {"jobs": jobs}
-
     def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
         green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
-        lines, asked = self.ask({"/workflows/": green, "/runs/77/jobs": self.gate()})
+        lines, asked = self.ask({"/workflows/": green})
         self.assertEqual(lines, [])
-        # And once more for the jobs of the gate's run, which say whether it
-        # tested Rust.
-        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS) + 1)
-        self.assertIn("/actions/runs/77/jobs", asked.pop())
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
         for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
             self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
             # The newest finished run of a push to main: one still running is
@@ -6522,65 +6559,38 @@ class RedOnMainTests(unittest.TestCase):
             for said in ("branch=main", "event=push", "status=completed", "per_page="):
                 self.assertIn(said, path)
 
-    def gate_runs(self, *runs):
-        """`red_on_main` with `runs` of the gate, newest first, each a
-        `(conclusion, answer about its jobs)`."""
+    def runs(self, *conclusions):
+        """`red_on_main` with these runs of the gate, newest first."""
         listed = [{**self.RUN, "id": 100 + n, "conclusion": said, "head_sha": f"{n}" * 40}
-                  for n, (said, _) in enumerate(runs)]
-        return self.ask({
-            "/workflows/tests.yml/": (0, {"workflow_runs": listed}),
-            **{f"/runs/{100 + n}/jobs": jobs for n, (_, jobs) in enumerate(runs)}})
+                  for n, said in enumerate(conclusions)]
+        return self.ask({"/workflows/tests.yml/": (0, {"workflow_runs": listed}), "/jobs": (0, self.JOBS)})
 
-    def test_a_green_run_that_tested_no_rust_does_not_hide_a_red_one_that_did(self):
-        """A merge that changes nothing Rust reads does not run the suite
-        again, so its run says nothing about it."""
-        untested, passed = self.gate("skipped"), self.gate()
-        broken = self.gate(rust_unit_tests_second="Run the other share of the library's unit tests",
-                           cargo_test="Every other job of this gate passed")
-        lines, _ = self.gate_runs(("success", untested), ("success", untested), ("failure", broken), ("success", passed))
-        (line,) = lines
-        self.assertTrue(line.startswith(
-            'note: main is red: rust-unit-tests-second at "Run the other share of the library\'s unit tests", '
-            'cargo-test at "Every other job of this gate passed" failed on 222222222 '), line)
+    def test_the_runs_a_later_merge_replaced_are_passed_over(self):
+        """`main` runs its gate once at a time, so most of its finished runs
+        are cancelled ones, the newest of them too, and hide no fault."""
+        (line,), asked = self.runs("cancelled", "cancelled", "failure", "cancelled", "failure", "cancelled", "success", "success")
+        self.assertIn(" failed on 222222222 ", line)
         self.assertIn("why --run 102` says what failed", line)
+        self.assertEqual([path for path in asked if "/jobs" in path], [f"repos/{collab.REPOSITORY}/actions/runs/102/jobs?per_page=100"])
+        # A red run is about every merge since the last that passed.
+        self.assertIn("The last commit that passed is 666666666: `git log --oneline 666666666..222222222` lists ", line)
 
-    def test_the_newest_run_that_tested_rust_is_the_answer(self):
-        untested, passed = self.gate("skipped"), self.gate()
-        broken = self.gate(cargo_test="Run the library's unit tests")
-        site = self.gate("skipped", published_build="The publish pipeline's own tests")
-        for runs, read in (
-            # Repaired since: the failure before it is over.
-            ([("success", untested), ("success", passed), ("failure", broken)], 2),
-            # The site failed on a push that tested no Rust and has passed
-            # since; the run before it tested Rust and passed.
-            ([("success", untested), ("failure", site), ("success", passed)], 3),
-            # A cancelled run is no verdict either way, and is not read.
-            ([("success", untested), ("cancelled", broken), ("success", passed)], 2),
-            # Rust passed where the site failed.
-            ([("success", untested), ("failure", self.gate(published_build="The publish pipeline's own tests"))], 2),
-            # Nothing listed tested Rust, or GitHub stopped answering.
-            ([("success", untested)] * 3, 3),
-            ([("success", untested), ("failure", (1, None))], 2),
-            ([("success", (0, {"jobs": []})), ("failure", broken)], 1),
-        ):
-            with self.subTest(runs=[said for said, _ in runs], read=read):
-                lines, asked = self.gate_runs(*runs)
-                self.assertEqual(lines, [])
-                self.assertEqual(sum("/jobs" in path for path in asked), read)
+    def test_the_newest_verdict_is_the_answer(self):
+        for conclusions in (["success", "failure"], ["cancelled", "success", "failure"], ["cancelled"] * 3, ["timed_out", "success"]):
+            with self.subTest(conclusions=conclusions):
+                lines, asked = self.runs(*conclusions)
+                self.assertEqual((lines, len(asked)), ([], len(collab.MAIN_WORKFLOWS)))
 
-    def test_a_crate_that_does_not_compile_was_tested(self):
-        (line,), _ = self.gate_runs(("success", self.gate("skipped")), ("failure", self.gate("failure")))
-        self.assertIn('main is red: rust-warnings at "The crate compiles without warnings" failed on 111111111', line)
+    def test_with_no_green_run_listed_none_is_named(self):
+        (line,), _ = self.runs("failure", "cancelled", "failure")
+        self.assertNotIn("git log", line)
+        self.assertIn("failed on 000000000 ", line)
 
-    def test_the_step_that_says_rust_was_tested_is_the_gates(self):
-        """By the names the workflow gives them, and skipped exactly when
-        the change needs no Rust."""
-        workflow = (Path(collab.__file__).resolve().parent.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        job, step = collab.RUST_TESTED_BY
-        body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  published-build:\n", 1)[0]
-        self.assertIn(f"      - name: {step}\n", body)
-        after = [line for line in body.split(f"      - name: {step}\n", 1)[1].splitlines() if not line.lstrip().startswith("#")]
-        self.assertEqual(after[0], "        if: steps.scope.outputs.rust_gate == 'true'")
+    def test_enough_runs_are_read_to_find_a_verdict_among_the_replaced(self):
+        """At worst ten merges shared one run in the hours this was reckoned
+        from (2026-12-24)."""
+        self.assertGreaterEqual(collab.MAIN_RUNS_READ, 40)
+        self.assertLessEqual(collab.MAIN_RUNS_READ, 100, "GitHub lists a hundred at most")
 
     def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
         lines, asked = self.ask({
@@ -7868,11 +7878,11 @@ class RulesPinSettlementTests(unittest.TestCase):
     `ship` settles it: both entries kept, the value computed from the merged
     data. The repositories here are real ones, merged by Git."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
     TABLE = (
         "pub const DATA_FILES: [(&str, &str); 2] = [\n"
-        '    ("units", include_str!("../data/units.json")),\n'
-        '    ("terrains", include_str!("../data/terrains.json")),\n'
+        '    ("units", include_str!("../../../data/units.json")),\n'
+        '    ("terrains", include_str!("../../../data/terrains.json")),\n'
         "];\n"
     )
     HEAD_OF_FILE = "#[test]\nfn an_older_test() {\n    check(1);\n}\n\n"
@@ -7914,9 +7924,9 @@ class RulesPinSettlementTests(unittest.TestCase):
         self.git(root.parent, "init", "--initial-branch=main", str(root))
         self.git(root, "config", "user.email", "merge@example.invalid")
         self.git(root, "config", "user.name", "Merge Test")
-        (root / "src" / "rules").mkdir(parents=True)
+        (root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)
         (root / "data").mkdir()
-        (root / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
+        (root / "crates" / "civvis-rules" / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
         (root / "data" / "units.json").write_text('{"warrior": {"cost": 40}}\n', encoding="utf-8")
         (root / "data" / "terrains.json").write_text('{"grass": {"food": 2}}\n', encoding="utf-8")
         self.seed = self.pinned_file(root)
