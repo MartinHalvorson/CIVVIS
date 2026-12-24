@@ -1959,7 +1959,7 @@ fn offset_walk_reaches(
     range: i32,
 ) -> bool {
     if wm.sphere().is_some() {
-        return wm.distance(centre, other) <= GOODY_RANGE;
+        return wm.distance(centre, other) <= range.min(high.max(-low));
     }
     let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
     let wrap = if wm.wraps_east_west() { wm.width } else { 0 };

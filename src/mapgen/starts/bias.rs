@@ -87,6 +87,7 @@ pub(crate) fn start_answers_bias(rules: &Rules, wm: &WorldMap, start: Pos, civ: 
     })
 }
 
+#[cfg(test)]
 fn last_tier(bias: &StartBias) -> i32 {
     let terrain = bias.terrain.iter().map(|row| row.tier).max().unwrap_or(0);
     terrain
