@@ -4,6 +4,16 @@
       "air_slots": 1
     }
   },
+  "alpine_ignore_hills_movement_penalty": {
+    "effects": {
+      "hills_move_cost": 1
+    }
+  },
+  "amphibious_bonus_ignore_shores": {
+    "effects": {
+      "ignore_shores": 1
+    }
+  },
   "breakthrough_additional_attack": {
     "effects": {
       "extra_attacks": 1
@@ -64,6 +74,11 @@
       "tourism_pct": 25
     }
   },
+  "ethiopian_oromo_cavalry_ignore_hills_movement_penalty": {
+    "effects": {
+      "hills_move_cost": 1
+    }
+  },
   "expert_marksman_additional_attack": {
     "effects": {
       "extra_attacks": 1
@@ -87,6 +102,71 @@
   "forward_observers_bonus_range": {
     "effects": {
       "range": 1
+    }
+  },
+  "gdr_aa_defense_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_aa_defense"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gdr_armor_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_armor_upgrade"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gdr_bonus_movement_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_bonus_movement"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gdr_siege_laser_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_siege_laser"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gitarja_religious_no_embark_disembark_cost": {
+    "collection": "player_units",
+    "effects": {
+      "ignore_shores": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_religious_all"
+        }
+      ]
     }
   },
   "gov_grant_spy": {
@@ -119,9 +199,33 @@
       "aircraft_slots": 1
     }
   },
+  "khevsureti_ignore_hills": {
+    "effects": {
+      "hills_move_cost": 1
+    }
+  },
   "kilwa_three_influence_tokens": {
     "effects": {
       "envoys": 3
+    }
+  },
+  "knarr_ignore_embark_disembark_cost": {
+    "collection": "player_units",
+    "effects": {
+      "ignore_shores": 1
+    },
+    "requirements": {
+      "any": [
+        {
+          "unit_tag": "class_all_combat_units"
+        },
+        {
+          "unit_tag": "class_landcivilian"
+        },
+        {
+          "unit_tag": "class_support"
+        }
+      ]
     }
   },
   "long_range_bonus_range": {
@@ -155,9 +259,38 @@
       ]
     }
   },
+  "mediterranean_colonies_ignore_embark_disembark_cost": {
+    "collection": "player_units",
+    "effects": {
+      "ignore_shores": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_settler"
+        }
+      ]
+    }
+  },
+  "mod_ignore_terrain_cost": {
+    "effects": {
+      "ignore_terrain_cost": 1
+    }
+  },
   "mod_move_after_attacking": {
     "effects": {
       "move_after_attack": 1
+    }
+  },
+  "mont_st_michel_grant_martyr": {
+    "collection": "player_units",
+    "promotions": [
+      "martyr"
+    ]
+  },
+  "nagao_forest_movement": {
+    "effects": {
+      "woods_move_cost": 1
     }
   },
   "observation_increased_sight_range": {
@@ -181,6 +314,16 @@
   "potala_diplovp": {
     "effects": {
       "diplomatic_victory_points": 1
+    }
+  },
+  "ranger_ignore_forest_movement_penalty": {
+    "effects": {
+      "woods_move_cost": 1
+    }
+  },
+  "redcoat_disembark": {
+    "effects": {
+      "ignore_shores": 1
     }
   },
   "rockband_album_cover_art": {

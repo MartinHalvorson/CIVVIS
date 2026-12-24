@@ -447,7 +447,7 @@ impl Game {
 
     /// What the cities' sight stamp folds, city by city, with the tiles each
     /// city's facts stand on. A ray reads a city only through
-    /// `Game::district_viewpoint_bonus` of a tile it crosses, and that reads
+    /// `Game::see_from_level` of the tile it starts from, and that reads
     /// the city founded there and the district placed there, its kind, and
     /// whether it is pillaged (the encampment's flag or the defended
     /// district's). A city's wonders are left out: no sight line reads them.
@@ -511,53 +511,6 @@ impl Game {
         // over a game.  Borders move rarely, so [`Cities`] folds them once per
         // roster state and this reads the owner's number.
         stamp = vision_key(&[stamp, city_stamps.owned(viewer)]);
-        // A suzerain's city-state ring is a sight source.  Hash only the
-        // relationships that actually reveal ground; changes to envoys that
-        // leave the same city-state under the same suzerain do not force a
-        // ray walk.  Minor civs, barbarians, and dead seats can never be a
-        // suzerain, and reading `suzerain_of` directly hits the flat
-        // `suzerain_stable` memo without allocating or cloning a `BTreeMap`.
-        let viewer_seat = &self.players[viewer];
-        if !viewer_seat.is_minor && !viewer_seat.is_barbarian && viewer_seat.alive {
-            let amani_minor = if !viewer_seat.governor_roster.is_empty()
-                && viewer_seat
-                    .governor_roster
-                    .get_interned(crate::name!("amani"))
-                    .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until)
-            {
-                self.established_governor_city(viewer, crate::name!("amani"))
-                    .and_then(|cid| self.cities.get(&cid))
-                    .map(|c| c.owner)
-            } else {
-                None
-            };
-            let mut envoy3_mask = 0u64;
-            let mut any_envoy3_high = false;
-            for &(m, n) in &viewer_seat.envoys {
-                if n >= 3 {
-                    if m < 64 {
-                        envoy3_mask |= 1u64 << m;
-                    } else {
-                        any_envoy3_high = true;
-                    }
-                }
-            }
-            if envoy3_mask != 0 || any_envoy3_high || amani_minor.is_some() {
-                for minor in self.players.iter() {
-                    if minor.is_minor
-                        && !minor.is_barbarian
-                        && minor.alive
-                        && (amani_minor == Some(minor.id)
-                            || (minor.id < 64 && (envoy3_mask & (1u64 << minor.id)) != 0)
-                            || (minor.id >= 64 && any_envoy3_high))
-                        && self.suzerain_of(minor.id) == Some(viewer)
-                    {
-                        stamp =
-                            vision_key(&[stamp, 4, minor.id as u64, city_stamps.centres(minor.id)]);
-                    }
-                }
-            }
-        }
         if !self.spies.is_empty() {
             for spy in self.spies.values().filter(|spy| {
                 spy.owner == viewer && spy.captured_by.is_none() && spy.ready_turn <= self.turn
@@ -706,7 +659,7 @@ impl Game {
     pub(super) fn suzerain_input_map(&self) -> BTreeMap<usize, Option<usize>> {
         self.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .map(|minor| (minor.id, self.suzerain_of(minor.id)))
             .collect()
     }
@@ -1086,19 +1039,21 @@ impl Game {
             return (stamp, 0, true);
         }
         let mut by_owner: Option<Arc<Vec<Vec<u32>>>> = None;
-        let trivially_solo = self.players.get(pid).is_some_and(|player| {
-            player.team.is_none()
-                && (player.alliances.is_empty()
-                    || !player.alliances.values().any(|alliance| {
-                        alliance.ends > self.turn
-                            && alliance.kind == "military"
-                            && alliance.level >= 2
-                    }))
-        }) && (self.active_emergencies.is_empty()
-            || !self
-                .active_emergencies
-                .iter()
-                .any(|e| e.ends > self.turn && e.members.contains(&pid)));
+        let trivially_solo = !self.may_be_a_suzerain(pid)
+            && self.players.get(pid).is_some_and(|player| {
+                player.team.is_none()
+                    && (player.alliances.is_empty()
+                        || !player.alliances.values().any(|alliance| {
+                            alliance.ends > self.turn
+                                && alliance.kind == "military"
+                                && alliance.level >= 2
+                        }))
+            })
+            && (self.active_emergencies.is_empty()
+                || !self
+                    .active_emergencies
+                    .iter()
+                    .any(|e| e.ends > self.turn && e.members.contains(&pid)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
             let units_epoch = self.units.owner_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);

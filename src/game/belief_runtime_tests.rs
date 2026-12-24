@@ -428,7 +428,7 @@ fn barbarians_know_what_half_the_majors_know() {
 
     // Minor and barbarian seats are no part of the count.
     let outsiders: Vec<usize> = (0..game.players.len())
-        .filter(|pid| game.players[*pid].is_minor || game.players[*pid].is_barbarian)
+        .filter(|pid| !game.players[*pid].is_major())
         .collect();
     assert!(!outsiders.is_empty());
     game.players[0].techs.clear();
@@ -2433,7 +2433,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     let minor_city = game.player_city_ids(minor)[0];

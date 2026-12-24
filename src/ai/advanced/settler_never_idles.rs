@@ -261,7 +261,7 @@ impl AdvancedAi {
             let distance = g.wdist(city.pos, site);
             if city.owner == pid {
                 nearest_own = Some(nearest_own.map_or(distance, |d| d.min(distance)));
-            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+            } else if g.players[city.owner].is_major() {
                 nearest_rival = Some(nearest_rival.map_or(distance, |d| d.min(distance)));
             }
         }

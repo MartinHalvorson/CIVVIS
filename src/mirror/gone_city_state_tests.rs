@@ -37,7 +37,7 @@ fn fixture(gone: usize) -> (Snapshot, StateSnapshot) {
 fn city_state_seats(game: &crate::game::Game) -> (usize, usize, usize) {
     game.players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .fold((0, 0, 0), |(unmet, dead, met), player| {
             if !player.alive {
                 (unmet, dead + 1, met)

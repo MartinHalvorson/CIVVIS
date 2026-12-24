@@ -834,7 +834,7 @@ fn player_standings_report_each_civilizations_age() {
     for (player, age) in game
         .players
         .iter_mut()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .zip(expected)
     {
         player.age = age.to_string();
@@ -2047,7 +2047,7 @@ fn score_meter_is_the_turn_clock_scaled_by_the_share_of_the_leader() {
     let leading = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| game.team_score_rank_key(player.id).0)
         .max()
         .unwrap();
@@ -2995,11 +2995,7 @@ fn a_finished_game_sends_every_civilization_s_history_on_one_turn_axis() {
     let players = stats["players"]
         .as_array()
         .expect("a series per civilization");
-    let majors = game
-        .players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count();
+    let majors = game.players.iter().filter(|p| p.is_major()).count();
     assert_eq!(players.len(), majors, "{stats}");
     for player in players {
         for key in [
@@ -3061,11 +3057,7 @@ fn every_civilization_reports_what_it_has_made_so_far() {
     advance(&mut game);
     for world in [&earlier, &game] {
         let frame = observation_spectator(world, 0);
-        for player in world
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-        {
+        for player in world.players.iter().filter(|p| p.is_major()) {
             let totals = &frame["players"][player.id]["totals"];
             for (key, figure) in figures {
                 let made: f64 = world

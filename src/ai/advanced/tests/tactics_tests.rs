@@ -740,7 +740,7 @@ fn city_state_wars_receive_a_campaign_target_and_combined_arms_orders() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("test map has a city-state");
     let target_city = g.player_city_ids(minor)[0];

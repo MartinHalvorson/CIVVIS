@@ -2112,6 +2112,45 @@ range of the plot. Earth maps place these features by hand, so they keep their
 own density and no seam pass. `CAPABILITY_MEGADISASTERS` doubles the volcano
 budget under Apocalypse, and map generation does not yet see game modes here.
 
+## Nuclear accidents, and an audit that had never run (2026-12-24)
+
+`tools/civ6_fidelity.py` reported no divergence in RandomEvents because it never
+loaded the file: `Expansion2_RandomEvents.xml` was missing from its
+`FILE_PATTERN`, and a table with nothing to compare printed 0 divergences. The
+tool now loads it, compares 16 rows (all agree), and fails when a table CIVVIS
+has rows for meets none of the game's.
+
+The three accidents were not in that table at all, and were invented here. They
+now follow `RandomEvents` and `RandomEvent_Damages`
+(`src/game/disasters/reactors.rs`):
+
+| | Steam Venting | Radiation Leak | Meltdown |
+|---|---|---|---|
+| Reactor age from which it can happen, Standard speed | 10 | 20 | 30 |
+| ... Online speed | 5 | 10 | 15 |
+| ... before | 11 | 30 | 50 |
+| Fallout, turns at every speed | 2 | 10 | 20 |
+| ... before | 10 | 20 | 30 |
+| Improvement pillaged | 10% | 40% | 100% |
+| District pillaged | - | 50% | 100% |
+| Building | 20% pillaged | pillaged | destroyed |
+| Citizen lost | - | - | 80% |
+| Civilian unit killed | - | 50% | 100% |
+| Soldiers, ships, the city's garrison: 20 to 50 HP | - | 50% | 100% |
+
+The ages (`MinTurnAtRisk`) scale as costs do, which is how the game's library
+reads them; no logged game has shown it. The fallout does not scale.
+
+Each is expected once a game (`RandomEvent_Frequencies`), twice at the lowest
+disaster setting. The risk per turn was 0.05% for each turn past the tenth, up to
+5%.
+
+Not in the shipped files: how far an accident reaches (`Hexes` is 0, as for a
+flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
+tiles around the plant. The logs cannot settle it yet: the bridge has exported
+fallout only since 2026-12-23, and the yields it exported before do not change on
+contaminated ground. "Destroyed" is read as the plant's own district.
+
 ## Closed: Tribal Villages and the wonder buffer
 
 Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
@@ -6425,3 +6464,48 @@ What is left is mostly in the reading:
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
   Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
+
+## What is in sight (2026-12-24)
+
+Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
+and never compared with the game. The live export marks every known plot as in
+sight or not, so 60 live Deity games of December 20 to 24 give 4.59 million
+readings to compare with what the engine derives from the same board:
+
+| | Before | After |
+|---|---:|---:|
+| in sight in Civ VI, not in the engine | 1.62% | 0.04% |
+| in sight in the engine, not in Civ VI | 0.39% | 0.10% |
+
+Terrain, distance, cover and Alliances were right. Three rules were not.
+
+**A Suzerain sees exactly what its city-state sees.** The engine showed it the
+three tiles around the centre. By distance from the city-state's land and from
+its nearest unit:
+
+| Plot | Readings | Civ VI | Engine before |
+|---|---:|---:|---:|
+| its land | 14,991 | 100% | 92% |
+| the ring beyond | 21,002 | 100% | 90% |
+| two past its land, a unit of its next to it | 3,535 | 100% | 56% |
+| two past its land, a unit two tiles away | 7,118 | 88% | 45% |
+| two past its land, no unit within three | 10,694 | 0.2% | 8% |
+
+**Except one it first met at war.** Over 314 spells in complete games there is no
+exception either way: a city-state that was at war with us at first contact never
+shared its sight, not after the peace and not 200 turns later (0 of 32 spells as
+its Suzerain), and every other one always did, whatever wars came between (282 of
+282). `Player::met_at_war` keeps the mark. On a live board the export does not
+date the meeting, so the centre being out of sight sets it; the agreement in that
+one case is therefore taken from the host, not predicted.
+
+**A City Center is a viewpoint, not cover.** It lifted flat ground to a Hill's
+height for a viewer on it, which is right, and it also hid what is behind it,
+which is not: past a City Center on flat ground Civ VI showed 99.8 to 100% of the
+plots, the engine none. On Hills it hides what the Hill hides. Nor does it add to
+Hills: from a Hills city no plot behind a Mountain or a wooded Hill was seen (0
+of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
+105). An Encampment is treated alike, which is not measured.
+
+The largest piece of what is left is water seen in Civ VI with no unit of ours
+near. It is not explained.

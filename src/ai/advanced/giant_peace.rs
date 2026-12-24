@@ -37,7 +37,7 @@ impl AdvancedAi {
         self.the_giant_gets_the_peace_offer
             && g.players
                 .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.alive && player.is_major())
             && g.is_at_war(pid, rival)
             && g.military_power(rival) >= GIANT_PEACE_RATIO * g.military_power(pid).max(1.0)
             && (Self::our_cities_falling(g, pid)

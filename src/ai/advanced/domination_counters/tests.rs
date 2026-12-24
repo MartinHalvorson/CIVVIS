@@ -158,11 +158,7 @@ fn domination_religious_counter_tracks_the_living_major_match_point() {
     let (mut g, _) = board(GrandStrategy::Religion);
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     for (living, threshold) in [(4, 75), (3, 66), (2, 50)] {
-        for p in g
-            .players
-            .iter_mut()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-        {
+        for p in g.players.iter_mut().filter(|p| p.is_major()) {
             p.alive = p.id < living;
         }
         assert!(ai.domination_counter_pressure(

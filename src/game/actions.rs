@@ -2160,7 +2160,7 @@ impl Game {
     pub(in crate::game) fn visibility_combat_bonus(&self, owner: usize, opponent: usize) -> f64 {
         let major = |pid: usize| {
             let player = &self.players[pid];
-            !(player.is_minor || player.is_barbarian || player.is_free_city)
+            player.is_major()
         };
         if !major(owner) || !major(opponent) {
             return 0.0;
@@ -2685,8 +2685,7 @@ impl Game {
         }
         if self.cities.values().any(|other| {
             other.owner != pid
-                && !self.players[other.owner].is_minor
-                && !self.players[other.owner].is_barbarian
+                && self.players[other.owner].is_major()
                 && self.wdist(other.pos, pos) <= 5
         }) {
             self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_OTHER_CIV_CITY");
@@ -2705,9 +2704,7 @@ impl Game {
         let largest_other = self
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .map(|player| self.player_city_ids(player.id).len())
             .max()
             .unwrap_or(0);
@@ -3704,8 +3701,7 @@ impl Game {
                     }
                     let p = &self.players[owner];
                     if p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && self.has_met(pid, owner)
                         && self.players[pid].explored.contains(&city.pos)
                         && self.wdist(position, city.pos) <= 10
@@ -3721,8 +3717,7 @@ impl Game {
                         city.owner != pid
                             && city.owner != host
                             && self.players[city.owner].alive
-                            && !self.players[city.owner].is_minor
-                            && !self.players[city.owner].is_barbarian
+                            && self.players[city.owner].is_major()
                             && self.has_met(pid, city.owner)
                             && self.players[pid].explored.contains(&city.pos)
                             && self.wdist(position, city.pos) <= 10
@@ -3812,15 +3807,13 @@ impl Game {
     /// V)`; with several above, a far rival reads close to 1 where
     /// `band-plays-its-stage`'s `1 + D / bar` read it at up to 2.
     pub(crate) fn rock_concert_bar_factor(&self, pid: usize, host: usize) -> f64 {
-        if host == pid || self.players[host].is_minor || self.players[host].is_barbarian {
+        if host == pid || !self.players[host].is_major() {
             return 1.0;
         }
         let domestic: Vec<f64> = self
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .map(|rival| self.domestic_tourists(rival.id).max(0) as f64)
             .collect();
         let bar = domestic.iter().copied().fold(0.0, f64::max);
@@ -3848,9 +3841,7 @@ impl Game {
         let bar = self
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .map(|rival| self.domestic_tourists(rival.id))
             .max()
             .unwrap_or(0);
@@ -3967,8 +3958,7 @@ impl Game {
                     city.owner != pid
                         && city.owner != host
                         && self.players[city.owner].alive
-                        && !self.players[city.owner].is_minor
-                        && !self.players[city.owner].is_barbarian
+                        && self.players[city.owner].is_major()
                         && self.wdist(position, city.pos) <= 10
                 })
                 .map(|city| city.owner)
@@ -4527,8 +4517,10 @@ impl Game {
             }
             + if unit.kind == "giant_death_robot"
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
+                && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
             {
                 self.tree_effect(unit.owner, "gdr_anti_air_strength")
+                    .max(40.0)
             } else {
                 0.0
             }
@@ -6787,9 +6779,9 @@ impl Game {
         kind: &str,
     ) {
         let major = |player: usize| {
-            self.players.get(player).is_some_and(|leader| {
-                leader.alive && !leader.is_minor && !leader.is_barbarian && !leader.is_free_city
-            })
+            self.players
+                .get(player)
+                .is_some_and(|leader| leader.alive && leader.is_major())
         };
         if affected == offender
             || !major(affected)
@@ -6893,9 +6885,7 @@ impl Game {
     ) -> bool {
         self.are_allied(route_owner, destination_owner)
             || self.players.get(destination_owner).is_some_and(|player| {
-                player.is_minor
-                    && !player.is_barbarian
-                    && self.suzerain_of(destination_owner) == Some(route_owner)
+                player.is_city_state() && self.suzerain_of(destination_owner) == Some(route_owner)
             })
     }
 
@@ -7089,8 +7079,7 @@ impl Game {
                 observer.id != aggrieved
                     && observer.id != offender
                     && observer.alive
-                    && !observer.is_minor
-                    && !observer.is_barbarian
+                    && observer.is_major()
                     && self.has_met(observer.id, aggrieved)
                     && self.has_met(observer.id, offender)
             })
@@ -7116,7 +7105,7 @@ impl Game {
     pub fn peace_treaty_until(&self, a: usize, b: usize) -> Option<u32> {
         let principals = |player: usize| {
             let mut seats = vec![player];
-            if self.players[player].is_minor && !self.players[player].is_barbarian {
+            if self.players[player].is_city_state() {
                 seats.extend(self.suzerain_of(player));
             }
             seats
@@ -7401,9 +7390,7 @@ impl Game {
             .filter(|player| {
                 player.id != founder
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
+                    && player.is_major()
                     && self.has_met(player.id, founder)
             })
             .filter(|player| {
@@ -8802,10 +8789,8 @@ impl Game {
             || viewer == target
             || !self.players[viewer].alive
             || !self.players[target].alive
-            || self.players[viewer].is_minor
-            || self.players[viewer].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[viewer].is_major()
+            || !self.players[target].is_major()
             || !self.has_met(viewer, target)
             || self.is_at_war(viewer, target)
         {
@@ -8898,7 +8883,7 @@ impl Game {
     }
 
     pub(super) fn process_influence(&mut self, pid: usize) {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let Some(government) = self.players[pid]
@@ -8923,7 +8908,7 @@ impl Game {
             .map(|partner| {
                 self.players
                     .iter()
-                    .filter(|minor| minor.alive && minor.is_minor && !minor.is_barbarian)
+                    .filter(|minor| minor.alive && minor.is_city_state())
                     .filter(|minor| self.suzerain_of(minor.id) == Some(partner))
                     .count() as f64
             })

@@ -38,11 +38,7 @@ impl Game {
     /// a turn it trades. A board that mirrors a host has none.
     pub(super) fn quoted_deals(&self, pid: usize) -> Option<(usize, Vec<QuickDeal>)> {
         let player = &self.players[pid];
-        if player.is_minor
-            || player.is_barbarian
-            || !self.host_observed.is_empty()
-            || self.turn % 6 != pid as u32 % 6
-        {
+        if !player.is_major() || !self.host_observed.is_empty() || self.turn % 6 != pid as u32 % 6 {
             return None;
         }
         Some((pid, self.quick_deals(pid)))

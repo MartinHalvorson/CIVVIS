@@ -3214,16 +3214,18 @@ The engine before this change measures **15,907 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v94 (2026-12-24) — floods enrich their floodplains
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
 
-A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
-leaves permanent Food and Production on its floodplains at the odds the game
-gives each of the three kinds, half of them behind a Dam or the Great Bath. From
-the fourth sea-level rise floods and storms leave none. The live gains are in
-`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
 
 The engine before this change measures **15,879 decisions /
-`0xa7af_9502_55cf_a35e`**. The corrected engine measures **16,071 decisions /
-`0xe37d_a7c7_dbfe_d2fd`**. The legacy planning configuration and the five anchor
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

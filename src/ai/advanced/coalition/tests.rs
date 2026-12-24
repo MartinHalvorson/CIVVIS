@@ -49,7 +49,7 @@ fn coalition_board() -> (Game, StrategicPlan, usize, usize) {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     assert_eq!(minors.len(), 2);

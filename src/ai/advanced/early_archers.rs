@@ -180,8 +180,7 @@ impl AdvancedAi {
             .filter(|other| {
                 let owner = &g.players[other.owner];
                 owner.alive
-                    && !owner.is_minor
-                    && !owner.is_barbarian
+                    && owner.is_major()
                     && g.has_met(pid, other.owner)
                     && !g.same_team(pid, other.owner)
             })

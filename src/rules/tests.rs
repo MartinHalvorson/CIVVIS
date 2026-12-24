@@ -533,12 +533,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Terrace Farms name their own kind as the neighbour that feeds
     // them, and an Outback Station names what it pays a Pasture.
     // 2026-12-24: Hildegard's Holy Site pays its Faith adjacency in Science too.
+    // 2026-12-24: GRANT_PROMOTION (4 GDR tech upgrades + Mont St. Michel),
+    // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
+    // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
+    // flow from data/modifiers.json.
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:d934c00c73c4116b"
+        "fnv1a64:3c988955d112e9d8"
     );
 }
 
@@ -981,6 +985,98 @@ fn rules_objects_cannot_attach_an_unknown_modifier() {
         error.contains("civs.json.Phoenicia attaches missing contextual modifier missing"),
         "{error}"
     );
+
+    let mut bad_tech = Rules::shipped_values();
+    bad_tech.get_mut("techs").unwrap()["cybernetics"]["contextual_modifiers"] = json!(["missing"]);
+    let error = Rules::from_values(bad_tech).err().unwrap();
+    assert!(
+        error.contains("techs.json.cybernetics attaches missing contextual modifier missing"),
+        "{error}"
+    );
+
+    let mut bad_wonder = Rules::shipped_values();
+    bad_wonder.get_mut("wonders").unwrap()["mont_st_michel"]["contextual_modifiers"] =
+        json!(["missing"]);
+    let error = Rules::from_values(bad_wonder).err().unwrap();
+    assert!(
+        error.contains("wonders.json.mont_st_michel attaches missing contextual modifier missing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn grant_promotion_and_movement_modifiers_compile_and_match_unit_class_tags() {
+    let rules = Rules::shipped();
+    // GRANT_PROMOTION bundles compile into grant_promotion:<name> keys.
+    assert_eq!(
+        rules.modifiers["gdr_armor_upgrade"].effects
+            [&grant_promotion_effect_key("gdr_armor_upgrade")],
+        1.0
+    );
+    assert!(rules.modifiers["gdr_armor_upgrade"].promotions.is_empty());
+    assert_eq!(
+        rules.modifiers["gdr_armor_upgrade"].collection,
+        ModifierCollection::PlayerUnits
+    );
+    assert_eq!(
+        rules.modifiers["mont_st_michel_grant_martyr"].effects
+            [&grant_promotion_effect_key("martyr")],
+        1.0
+    );
+    // ADJUST_UNIT_IGNORE_TERRAIN_COST and ADJUST_UNIT_IGNORE_SHORES expand onto units & promotions.
+    assert_eq!(rules.promotions["alpine"].effects["hills_move_cost"], 1.0);
+    assert_eq!(rules.promotions["ranger"].effects["woods_move_cost"], 1.0);
+    assert_eq!(rules.promotions["amphibious"].effects["ignore_shores"], 1.0);
+    assert_eq!(rules.units["khevsureti"].effects["hills_move_cost"], 1.0);
+    assert_eq!(rules.units["oromo_cavalry"].effects["hills_move_cost"], 1.0);
+    assert_eq!(
+        rules.units["kongo_shield_bearer"].effects["woods_move_cost"],
+        1.0
+    );
+    assert_eq!(
+        rules.units["helicopter"].effects["ignore_terrain_cost"],
+        1.0
+    );
+    assert_eq!(rules.units["redcoat"].effects["ignore_shores"], 1.0);
+    // Class-level unit tags match Norway (Knarr), Phoenicia (Settler), and Indonesia (Religious).
+    let knarr = &rules.modifiers["knarr_ignore_embark_disembark_cost"].requirements;
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_class: Some("military"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("settler"),
+        unit_class: Some("civilian"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("battering_ram"),
+        unit_class: Some("support"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(!knarr.matches(&ModifierContext {
+        unit_kind: Some("spy"),
+        unit_class: Some("espionage"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    let gitarja = &rules.modifiers["gitarja_religious_no_embark_disembark_cost"].requirements;
+    assert!(gitarja.matches(&ModifierContext {
+        unit_kind: Some("missionary"),
+        unit_class: Some("religious"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(!gitarja.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_class: Some("military"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
 }
 
 #[test]
