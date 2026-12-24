@@ -307,7 +307,7 @@ const PAGE_COPY = /^(\/test)?\/(?:[a-z][a-z0-9-]*\/){0,2}$/;
 // precompressed at brotli quality 11 alongside the page's `index.html.br` and
 // gated on `page_copies` for the same retention reason as `PAGE_COPY`.
 const PAGE_SIDECAR =
-  /^(\/test)?\/(?!assets\/)(?:[a-z][a-z0-9-]*\/){1,2}[a-z0-9][a-z0-9._-]*\.json$/;
+  /^(\/test)?\/(?!assets\/)((?:[a-z][a-z0-9-]*\/){1,2})[a-z0-9][a-z0-9._-]*\.json$/;
 const PAGE_CACHE = "public, max-age=0, must-revalidate";
 
 /// The file whose brotli copy answers a request, if publish.sh may have
@@ -875,28 +875,35 @@ async function asset(request, env, gated) {
     request = new Request(url, { method: request.method, headers: request.headers });
   }
   const path = url.pathname;
-  // Conditional revalidation fast path for known HTML pages: when the client's
-  // validator already matches this lane's cached `build.json` stamp, answer 304
-  // directly without paying an `env.ASSETS.fetch` round-trip.
+  // Conditional revalidation fast path for known HTML pages and their JSON
+  // sidecars: when the client's validator already matches this lane's cached
+  // `build.json` stamp, answer 304 directly without paying an
+  // `env.ASSETS.fetch` round-trip.
   if (!absent && (request.method === "GET" || request.method === "HEAD") &&
       (request.headers.has("If-None-Match") || request.headers.has("If-Modified-Since"))) {
     const isViewer = VIEWER_ADDRESS.test(path);
     const pageMatch = !isViewer ? PAGE_ADDRESS.exec(path) : null;
+    const sidecarMatch = !isViewer && !pageMatch ? PAGE_SIDECAR.exec(path) : null;
     const lane = path === "/test" || path.startsWith("/test/") ? "/test" : "";
-    const build = (isViewer || pageMatch) ? await laneBuild(env, url, lane) : null;
+    const build = (isViewer || pageMatch || sidecarMatch) ? await laneBuild(env, url, lane) : null;
     const knownPage = isViewer || Boolean(
       pageMatch && Array.isArray(build?.pages) && build.pages.includes(pageMatch[2]),
     );
-    if (knownPage) {
+    const sidecarPage = sidecarMatch ? sidecarMatch[2].replace(/\/$/, "") : null;
+    const knownSidecar = Boolean(
+      sidecarMatch && build?.page_copies === true &&
+      Array.isArray(build?.pages) && build.pages.includes(sidecarPage),
+    );
+    if (knownPage || knownSidecar) {
       const stamp = await laneStamp(env, url);
       if (stamp && unchanged(request, stamp)) {
         const headers = new Headers({
-          "Cache-Control": PAGE_CACHE,
+          "Cache-Control": knownSidecar ? `${PAGE_CACHE}, no-transform` : PAGE_CACHE,
           ETag: stamp.etag,
-          Link: PAGE_LINK,
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "strict-origin-when-cross-origin",
         });
+        if (knownPage) headers.set("Link", PAGE_LINK);
         if (stamp.lastModified) headers.set("Last-Modified", stamp.lastModified);
         if (gated) headers.set("X-Robots-Tag", "noindex");
         return new Response(null, { status: 304, headers });
@@ -968,6 +975,11 @@ async function asset(request, env, gated) {
     if (encoded.sidecar) {
       headers.set("Content-Type", "application/json");
       headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);
+      headers.delete("ETag");
+      headers.delete("Last-Modified");
+      const stamp = await laneStamp(env, url);
+      if (stamp) headers.set("ETag", stamp.etag);
+      if (stamp?.lastModified) headers.set("Last-Modified", stamp.lastModified);
     }
     if (encoded.page) {
       headers.set("Content-Type", "text/html; charset=utf-8");
