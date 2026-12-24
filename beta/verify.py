@@ -51,8 +51,8 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-# `tools/site_wasm_browser_ci.py` and `tools/site_public_browser_ci.py` load this
-# file by its path and drive their own browsers with these names of it.
+# `tools/site_wasm_browser_ci.py` and `tools/site_public_browser_ci.py` drive
+# their own browsers with these names of this module.
 from headless import (  # noqa: E402,F401
     Chrome, Devtools, WebSocket, find_chrome, free_port, fresh_profile, tether,
 )
