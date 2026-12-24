@@ -2432,7 +2432,8 @@ impl Game {
         let (tile, dest_index) = destination;
         let from_fac = *cur_embark_fac.get_or_insert_with(|| {
             (origin.district.is_some()
-                || pos_map::CityIndex::names_a_city(city_slots.get(source_index)))
+                || pos_map::CityIndex::names_a_city(city_slots.get(source_index))
+                || (source.embarked && origin.owner_city.is_some()))
                 && self.embarkation_facility_at(origin.pos)
         });
         if from_fac {
@@ -3419,7 +3420,7 @@ impl Game {
     /// borders; Rock Bands use Music Censorship instead; Terracotta Army gives
     /// the same exception to Archaeologists.
     #[inline]
-    fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
+    pub(super) fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
         let names = movement_names();
         unit.kind == names.trader
             || unit.kind == names.rock_band

@@ -58,7 +58,7 @@ impl std::fmt::Display for Finding {
 /// Findings an author has looked at and accepted, keyed by subject, each with
 /// the reason it is allowed to stand. Shrinking this file is always progress.
 fn waivers() -> BTreeMap<String, String> {
-    serde_json::from_str(include_str!("../data/validation_waivers.json"))
+    serde_json::from_str(include_str!("../../../data/validation_waivers.json"))
         .expect("validation_waivers.json is not valid JSON")
 }
 

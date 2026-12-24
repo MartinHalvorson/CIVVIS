@@ -325,7 +325,8 @@ mod tests {
     /// else, so this checks both that it loads and that it is the same thing.
     #[test]
     fn the_modified_future_era_folder_loads_and_validates() {
-        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("mods/modified-future-era");
+        let folder =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods/modified-future-era");
         let (rules, loaded) = load(std::slice::from_ref(&folder)).expect("the shipped era loads");
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].name, "Modified Future Era");
