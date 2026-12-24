@@ -5,7 +5,7 @@ const THEIRS: &str = "Orthodoxy";
 
 /// A board of `majors` civilizations where the second has founded a religion.
 fn board(majors: usize) -> Game {
-    let mut g = Game::new_full(majors, 40, 24, 581144, 250, 0, false);
+    let mut g = Game::new_full(majors, 48, 24, 581144, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -32,21 +32,32 @@ fn seat(g: &Game, on: bool) -> AdvancedAi {
         ai.disable_adaptive_early_victory();
     }
     ai.disable_faith_war_at_match_point_2();
-    ai.reads_the_duel(g, 0);
+    ai.reads_the_table(g, 0);
     ai
 }
 
 #[test]
-fn a_duel_with_religion_open_is_the_only_game_it_reads() {
-    let mut duel = board(2);
-    assert!(seat(&duel, true).fights_the_converter());
-    assert!(
-        !seat(&duel, false).fights_the_converter(),
-        "the gene is off"
-    );
-    assert!(!seat(&board(3), true).fights_the_converter());
-    duel.victory_conditions.religious = false;
-    assert!(!seat(&duel, true).fights_the_converter());
+fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
+    for majors in 2..=4 {
+        let mut g = board(majors);
+        assert!(
+            seat(&g, true).fights_the_converter(),
+            "{majors} civilizations"
+        );
+        assert!(!seat(&g, false).fights_the_converter(), "the gene is off");
+        g.victory_conditions.religious = false;
+        assert!(!seat(&g, true).fights_the_converter());
+    }
+    assert!(!seat(&board(5), true).fights_the_converter());
+}
+
+#[test]
+fn a_team_answers_a_faith_together() {
+    let mut g = board(4);
+    for (pid, player) in g.players.iter_mut().take(4).enumerate() {
+        player.team = Some(pid % 2);
+    }
+    assert!(!seat(&g, true).fights_the_converter());
 }
 
 #[test]

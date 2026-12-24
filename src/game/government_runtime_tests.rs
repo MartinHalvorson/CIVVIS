@@ -655,17 +655,14 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     game.players[0].techs.insert(crate::name!("pottery"));
     game.players[0].techs.insert(crate::name!("writing"));
 
+    // 65 * 4 = 260, and 85% of that is 221, rounded down to 220.
     let baseline = without_government(&game);
-    assert!(
-        (game
-            .building_gold_purchase_cost(0, city, "granary")
-            .unwrap()
-            - baseline
-                .building_gold_purchase_cost(0, city, "granary")
-                .unwrap()
-                * 0.85)
-            .abs()
-            < 1e-9
+    let granary = baseline
+        .building_gold_purchase_cost(0, city, "granary")
+        .unwrap();
+    assert_eq!(
+        game.building_gold_purchase_cost(0, city, "granary"),
+        Some(Game::round_purchase_cost(granary * 0.85))
     );
 
     let warrior = Item::Unit {
@@ -689,7 +686,8 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     );
     game.sync_governor_cities(0);
     let district_site = game.district_sites(city, crate::name!("campus"))[0];
-    let district_cost = game.district_cost_for_placement(0, "campus", true) * 4.0 * 0.85;
+    let district_cost =
+        Game::round_purchase_cost(game.district_cost_for_placement(0, "campus", true) * 4.0 * 0.85);
     let gold_before = game.players[0].gold;
     game.do_buy_district(0, city, "campus", district_site, "gold")
         .unwrap();

@@ -30,7 +30,6 @@ const B_REQ_VOIDSINGERS: u8 = 1 << 2;
 const B_REQ_SOCIETY_MASK: u8 = B_REQ_HERMETIC | B_REQ_OWLS | B_REQ_VOIDSINGERS;
 const B_PROTECT_COASTAL_LOWLANDS: u8 = 1 << 3;
 const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
-const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
 
 const BX_BUILDABLE: u8 = 1 << 0;
 const BX_COMPLEX_REQS: u8 = 1 << 1;
@@ -622,14 +621,6 @@ impl ProductionRuleTables {
                     > 0.0
                 {
                     flags |= B_REQUIRES_RIVER_CITY;
-                }
-                if spec
-                    .effects
-                    .get_name(names.requires_fresh_water_city)
-                    .unwrap_or(0.0)
-                    > 0.0
-                {
-                    flags |= B_REQUIRES_FRESH_WATER_CITY;
                 }
             }
             building_flags[id] = flags;
@@ -1283,13 +1274,11 @@ struct ProductionNames {
     urban_defenses: Name,
     protect_coastal_lowlands: Name,
     requires_river_city: Name,
-    requires_fresh_water_city: Name,
     requires_hermetic_order: Name,
     requires_owls_of_minerva: Name,
     requires_voidsingers: Name,
     repair_outer_defenses: Name,
     repair_encampment: Name,
-    encampment: Name,
     spaceport: Name,
     flood_barrier: Name,
     corps_fleets: Name,
@@ -1332,13 +1321,11 @@ impl ProductionNames {
             urban_defenses: crate::name!("urban_defenses"),
             protect_coastal_lowlands: crate::name!("protect_coastal_lowlands"),
             requires_river_city: crate::name!("requires_river_city"),
-            requires_fresh_water_city: crate::name!("requires_fresh_water_city"),
             requires_hermetic_order: crate::name!("requires_hermetic_order"),
             requires_owls_of_minerva: crate::name!("requires_owls_of_minerva"),
             requires_voidsingers: crate::name!("requires_voidsingers"),
             repair_outer_defenses: crate::name!("repair_outer_defenses"),
             repair_encampment: crate::name!("repair_encampment"),
-            encampment: crate::name!("encampment"),
             spaceport: crate::name!("spaceport"),
             flood_barrier: crate::name!("flood_barrier"),
             corps_fleets: crate::name!("corps_fleets"),
@@ -1378,7 +1365,9 @@ mod urban_defense_tests;
 
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
-        self.game_speed.scale(self.base_item_cost(item))
+        // `AdjustForGameSpeed` hands back a whole number, cut off: a Granary
+        // is 32 at Online and a Workshop 97.
+        self.game_speed.scale(self.base_item_cost(item)).floor()
     }
 
     pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
@@ -1481,7 +1470,7 @@ impl Game {
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
                 let maximum = self.rules.projects[project].cost_progression_max_pct;
                 if maximum <= 0.0 {
-                    self.game_speed.scale(standard)
+                    self.game_speed.scale(standard).floor()
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
@@ -1604,11 +1593,8 @@ impl Game {
                     .unwrap_or(0.0)
             };
             if per_lowland > 0.0 {
-                let count = self.coastal_lowland_tiles(&self.cities[&cid]).len().max(1);
-                let flood_level = (self.climate_phase / 2) as f64;
-                return self
-                    .game_speed
-                    .scale(per_lowland * count as f64 * (1.0 + flood_level));
+                let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
+                return self.game_speed.scale(per_lowland * units).floor();
             }
         }
         let mut cost = match item {
@@ -1645,6 +1631,20 @@ impl Game {
             }
         }
         cost
+    }
+
+    /// The cost a building's purchase price is worked out from, before the cut
+    /// to a whole number. At Online a Granary takes 32 Production and sells for
+    /// 130 Gold, four times 32.5; a Workshop takes 97 and sells for 390. A unit
+    /// is priced from its whole cost: a Spearman takes 32 and sells for 125.
+    pub(in crate::game) fn building_price_basis(&self, pid: usize, cid: u32, item: &Item) -> f64 {
+        let whole = self.item_cost_for_city(pid, cid, item);
+        let uncut = self.game_speed.scale(self.base_item_cost(item));
+        if whole == uncut.floor() {
+            uncut
+        } else {
+            whole
+        }
     }
 
     /// Work already assigned to this exact item, including a paused build.
@@ -3068,34 +3068,6 @@ impl Game {
         if (flags & B_REQUIRES_RIVER_CITY) != 0 && !self.map.tiles[&city.pos].has_river() {
             return false;
         }
-        if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-            let fresh = self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                let tiles = self.map.tiles.values().as_slice();
-                if tiles[index].has_river() {
-                    return true;
-                }
-                let lake = crate::name!("lake");
-                let oasis = crate::name!("oasis");
-                match self.map.cached_neighbor_indices() {
-                    Some(adj) => adj[index].as_slice().iter().any(|&nb| {
-                        let tile = &tiles[nb as usize];
-                        tile.terrain == lake || tile.feature == Some(oasis)
-                    }),
-                    None => self
-                        .map
-                        .neighbor_indices(index)
-                        .as_slice()
-                        .iter()
-                        .any(|&nb| {
-                            let tile = &tiles[nb as usize];
-                            tile.terrain == lake || tile.feature == Some(oasis)
-                        }),
-                }
-            });
-            if !fresh {
-                return false;
-            }
-        }
         true
     }
 
@@ -3230,11 +3202,7 @@ impl Game {
             }
         }
         if ((meta.extra_flags & (BX_OUTER_DEFENSE | BX_WONDER | BX_COASTAL)) != 0
-            || (flags
-                & (B_PROTECT_COASTAL_LOWLANDS
-                    | B_REQUIRES_RIVER_CITY
-                    | B_REQUIRES_FRESH_WATER_CITY))
-                != 0
+            || (flags & (B_PROTECT_COASTAL_LOWLANDS | B_REQUIRES_RIVER_CITY)) != 0
             || !self.active_congress_effects.is_empty())
             && !self.can_produce_building_special_checks(pid, cid, city, item, meta)
         {
@@ -5771,7 +5739,6 @@ impl Game {
         let mut max_wall_hp: Option<i32> = None;
         let mut has_urban_defenses: Option<bool> = None;
         let mut has_coastal_lowlands: Option<bool> = None;
-        let mut has_fresh_water: Option<bool> = None;
         {
             if let Some(t) = tables {
                 let mut process_building_meta = |meta: &ProducibleBuildingMeta| {
@@ -5900,31 +5867,6 @@ impl Game {
                     }
                     if (flags & B_REQUIRES_RIVER_CITY) != 0 && !city_has_river {
                         return;
-                    }
-                    if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-                        let fresh = *has_fresh_water.get_or_insert_with(|| {
-                            city_has_river
-                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
-                                    let nbrs;
-                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
-                                        Some(adj) => adj[index].as_slice(),
-                                        None => {
-                                            nbrs = self.map.neighbor_indices(index);
-                                            nbrs.as_slice()
-                                        }
-                                    };
-                                    slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                                })
-                        });
-                        if !fresh {
-                            return;
-                        }
                     }
                     if has_host_gate && !host_allows(&it) {
                         return;
@@ -6071,53 +6013,19 @@ impl Game {
                     if spec.coastal && !is_coastal() {
                         return;
                     }
-                    let (needs_river, needs_fresh) = match bflags {
-                        Some(flags) => (
-                            (flags & B_REQUIRES_RIVER_CITY) != 0,
-                            (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
-                        ),
-                        None => (
+                    let needs_river = match bflags {
+                        Some(flags) => (flags & B_REQUIRES_RIVER_CITY) != 0,
+                        None => {
                             !spec.effects.is_empty()
                                 && spec
                                     .effects
                                     .get_name(names.requires_river_city)
                                     .unwrap_or(0.0)
-                                    > 0.0,
-                            !spec.effects.is_empty()
-                                && spec
-                                    .effects
-                                    .get_name(names.requires_fresh_water_city)
-                                    .unwrap_or(0.0)
-                                    > 0.0,
-                        ),
+                                    > 0.0
+                        }
                     };
                     if needs_river && !city_has_river {
                         return;
-                    }
-                    if needs_fresh {
-                        let fresh = *has_fresh_water.get_or_insert_with(|| {
-                            city_has_river
-                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
-                                    let nbrs;
-                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
-                                        Some(adj) => adj[index].as_slice(),
-                                        None => {
-                                            nbrs = self.map.neighbor_indices(index);
-                                            nbrs.as_slice()
-                                        }
-                                    };
-                                    slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                                })
-                        });
-                        if !fresh {
-                            return;
-                        }
                     }
                     if has_host_gate && !host_allows(&it) {
                         return;

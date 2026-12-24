@@ -43,6 +43,13 @@ impl ImpFortificationTable {
     }
 }
 
+/// `CLASS_RELIGIOUS_SPREAD`: Missionaries, Apostles and Inquisitors, whose
+/// charges a Mosque, Hagia Sophia and Exodus of the Evangelists add to. An
+/// Inquisitor spreads nothing, but its Remove Heresy spends the same charge.
+pub(super) fn carries_spread_charges(spec: &crate::rules::UnitSpec, kind: &str) -> bool {
+    spec.religious_spread > 0.0 || kind == "inquisitor"
+}
+
 /// Turns of fortification `tile` gives the unit standing on it. Pillaging takes
 /// them from an improvement; a Wonder is never pillaged.
 #[inline]
@@ -124,7 +131,7 @@ impl Game {
         if kind == "military_engineer" && self.players[owner].civ == "England" {
             charges += 2;
         }
-        if spec.religious_spread > 0.0 {
+        if carries_spread_charges(spec, kind) {
             charges +=
                 self.empire_wonder_effect(owner, crate::name!("religious_spread_charges")) as i32;
             if let Some(city_id) = self.city_at(pos) {
@@ -140,6 +147,7 @@ impl Game {
             }
             charges += self.leader_spread_charges(owner, kind);
         }
+        charges += self.leader_inquisitor_charges(owner, kind);
         let religion = if spec.class == "religious" {
             // Stock rule: purchased religious units belong to the majority
             // religion of their city, which is how civilizations that never
@@ -191,6 +199,7 @@ impl Game {
             air_patrol: false,
             air_patrol_pos: None,
             bonus_moves: 0.0,
+            wonder_lore: 0,
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
@@ -223,6 +232,7 @@ impl Game {
         let sight = spec.sight;
         self.occ.push(&self.map.tiles, pos, id);
         self.units.insert(id, u);
+        self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
         id
@@ -433,6 +443,7 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);
             self.reveal(owner, pos, sight);

@@ -66,6 +66,7 @@ INCLUDE = re.compile(r'include(?:_str|_bytes)?!\(\s*"([^"]+)"\s*\)', re.DOTALL)
 HOTSEAT_PATHS = (
     "tools/civ6_hotseat.py",
     "tools/civ6_hotseat_update.py",
+    "tools/hotseat_options.py",
     "tools/civvis_play_app.py",
     "tools/civvis_hotseat_app.py",
     "tools/package_hotseat.py",

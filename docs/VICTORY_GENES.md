@@ -1201,7 +1201,8 @@ three did 23 of 29.
 
 With Diplomacy closed, Culture leads from a Medieval start with six players (49
 of 192, the old rule 17 of 178). From the Renaissance on the plans are level or
-the old rule is ahead, and it stays. In duels Religion leads at every start.
+the old rule is ahead, and it stays. In duels Religion led at every start until
+both sides defended against it (last section).
 
 Teams, against a team on another plan, three a side from a Medieval and a Modern
 start and two a side from a Renaissance one:
@@ -1459,5 +1460,52 @@ without, one on each side): what they no longer lose to Religion they lose to
 conquest and to the World Congress. A version that still accepted friendship
 from a stronger rival did no better (56.4% against 56.0%).
 
-With three players or more, in games with Religious Victory closed and on a live
-Civilization VI board nothing changes.
+In games with Religious Victory closed and on a live Civilization VI board
+nothing changes.
+
+### Nor is a small table (2026-12-24)
+
+In the four-player Elo tables of that day the agent assigned Religion won 242 of
+349 games, always by Religion and around turn 135. The table of default seats
+above was measured against an opponent that opens on Religion and leaves it when
+a rival contests it. One that stays does much better, so the defence now plays at
+three and four players too. Tables of default seats at Prince (60x38, four and
+six city-states), all of them with the defence or all without, and among them
+seats assigned a plan (wins of those; in the rows on Religion, one a table):
+
+| Players | It plays for | Without the defence | With it |
+|---|---|---:|---:|
+| 4 | Religion | 28 of 89 | **3 of 67** |
+| 3 | Religion | 17 of 54 | **7 of 59** |
+| 4 | Culture | 39 of 149 | 61 of 202 |
+| 4 | Diplomacy | 5 of 71 | 8 of 91 |
+
+With a seat on Religion the games end seven turns later, by Culture or in the
+World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
+of its games, and the one that opens on Religion loses, from 24% to 18%: the
+others now defend against it as well. A team is left alone, since its founder
+already holds its faith for all of them. So are tables of five or more.
+
+### So a duel opens on Diplomacy (2026-12-24)
+
+Religion opened every duel, the race won soonest by far. That was before both
+sides defended against it. Each seat's opening drawn at random, and both with the
+defence (44x26, three city-states; wins of duels):
+
+| Lobby | Culture | Science | Religion | Diplomacy |
+|---|---:|---:|---:|---:|
+| Continents, Prince | 100 of 206 | 67 of 194 | 91 of 201 | **137 of 189** |
+| Pangaea, Prince | 56 of 99 | 33 of 113 | 49 of 101 | **72 of 107** |
+| Continents, Immortal | 47 of 104 | 48 of 114 | 42 of 89 | **71 of 109** |
+| Medieval start, Prince | 30 of 69 | 27 of 101 | 41 of 96 | **85 of 100** |
+| Diplomacy closed, Prince | 25 of 46 | 29 of 65 | **40 of 64** | 24 of 61 |
+| Religion closed, Prince | **49 of 57** | 13 of 60 | 16 of 59 | 40 of 60 |
+
+Bold is the rule now. Against each other on Continents, Diplomacy beat Religion 41
+to 3, Science 36 to 2 and Culture 31 to 18. The rows with a victory closed were
+the rule already, and so was Diplomacy from an Industrial start on. With
+Diplomacy closed, 20 of the 40 games Religion won were won by Culture, after
+leaving a contested race.
+
+A live Civilization VI seat still opens a duel on Religion: its rival is the
+host's player.

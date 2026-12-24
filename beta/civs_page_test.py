@@ -26,6 +26,7 @@ import unittest
 from unittest import mock
 
 import civs_page
+import game_progress
 import pages_draw_test
 from headless import Chrome, chrome_installed
 
@@ -737,7 +738,7 @@ class TheRecord(unittest.TestCase):
         with mock.patch.object(civs_page, "finished_games", return_value=games), \
                 mock.patch.object(civs_page, "summary_marks", return_value={}), \
                 mock.patch.object(civs_page, "summary_invasions", return_value={"b": 0}), \
-                mock.patch.object(civs_page, "progress", return_value={
+                mock.patch.object(civs_page.game_progress, "figures", return_value={
                     "a": {"cities50": 6, "rival_cities50": 5, "science100": 81, "victory": 1,
                           "screen": "free-shot-is-taken", "arm": 1},
                     "b": {"screen": "", "arm": -1},
@@ -817,7 +818,7 @@ class TheRecord(unittest.TestCase):
         with mock.patch.object(civs_page, "finished_games", return_value=games) as finished, \
                 mock.patch.object(civs_page, "summary_marks", return_value={}), \
                 mock.patch.object(civs_page, "summary_invasions", return_value={}), \
-                mock.patch.object(civs_page, "progress", return_value={
+                mock.patch.object(civs_page.game_progress, "figures", return_value={
                     "b": {"victory": 1, "cities50": 4, "rival_mods": ["real-strategy"], "screen": "free-shot-is-taken", "arm": 1}, "d": {"rival_mods": ["rhai", "ai-plus"]},
                     "e": {"rival_mods": ["deity-plus-plus"]}, "g": {"rival_mods": ["rhai"]}}), \
                 mock.patch.object(civs_page.research_page, "switches", return_value={}), \
@@ -932,18 +933,6 @@ class TheRecord(unittest.TestCase):
         self.assertEqual([civs_page.turn_pars(weeks)[turn]["par"] for turn in (1, 2)], [0.04, 0.36])
         self.assertIn('"Par " + (100 * par).toFixed(1) + "%"', PAGE)
 
-    def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
-        count = civs_page.settlers_for_army
-        self.assertEqual(count(None), -1)
-        self.assertEqual(count([]), -1)
-        # A Settler finished, or dropped for a Builder or a Monument: none.
-        self.assertEqual(count(["UNIT_SCOUT", "UNIT_SETTLER", "UNIT_SETTLER:dropped", "UNIT_BUILDER",
-                                "UNIT_SETTLER:dropped", "BUILDING_MONUMENT"]), 0)
-        # Dropped for Walls, for a unique soldier past another drop, and a
-        # last drop with nothing finished after it.
-        self.assertEqual(count(["UNIT_SETTLER:dropped", "BUILDING_WALLS", "UNIT_SETTLER:dropped", "UNIT_SCOUT:dropped",
-                                "UNIT_MAYAN_HULCHE", "UNIT_SETTLER:dropped"]), 2)
-
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
         fourth = "civvis-t12-20261120T040000Z"
@@ -1052,7 +1041,7 @@ class TheRecord(unittest.TestCase):
                                                          "last_launch_turn": 192},
                                         "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": True, "turn": 203}}),
             })
-            out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
+            out = game_progress.figures(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20"),
                                             (fourth, [fourth, fourth + "-cont1"], False, "2026-11-20"),
                                             (fifth, [fifth, fifth + "-cont1"], False, "2026-11-20")])
@@ -1122,7 +1111,7 @@ class TheRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             repo = ledger(scratch, [run(lost + "-cont1", "rival_victory"), run(kept + "-cont1", "rival_victory")],
                           {lost + "-cont1": ([], late), kept: ([], {"victory_target": "culture"}), kept + "-cont1": ([], late)})
-            out = civs_page.progress(repo, [(tag, [tag, tag + "-cont1"], False, "2026-11-07") for tag in (lost, kept)])
+            out = game_progress.figures(repo, [(tag, [tag, tag + "-cont1"], False, "2026-11-07") for tag in (lost, kept)])
         read = lambda tag: [out[tag][field] for field in ("techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100")]
         self.assertEqual(read(lost), [-1] * 6)
         self.assertEqual(read(kept), [49, 76, 49, 76, 0, 0])

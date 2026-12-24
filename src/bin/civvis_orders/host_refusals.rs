@@ -53,6 +53,7 @@ struct SameTurnBuilderWork {
 
 enum ProductionFocus {
     Requested,
+    FinishRequested,
     Starved,
 }
 
@@ -268,7 +269,7 @@ impl HostMoveRefusals {
                 }
             }
 
-            if order.kind == "city_focus" && self.repeats_starving_focus(order, state) {
+            if order.kind == "city_focus" && self.redundant_production_focus(order, state) {
                 dropped += 1;
                 return false;
             }
@@ -425,7 +426,7 @@ impl HostMoveRefusals {
 
     /// Releasing the governor's focus restores the earlier surplus. That
     /// restored Food is no evidence that focusing again will feed the city.
-    fn repeats_starving_focus(
+    fn redundant_production_focus(
         &mut self,
         order: &Order,
         state: &civvis::mirror::StateSnapshot,
@@ -448,6 +449,20 @@ impl HostMoveRefusals {
                     *attempt = ProductionFocus::Starved;
                 }
                 false
+            }
+            Some("FAVOR_PRODUCTION_FINISH") => {
+                // Later frames can still show the original workers while
+                // the governor processes the first request. Try once per city.
+                let attempt = self
+                    .same_turn_focus
+                    .entry(id)
+                    .or_insert(ProductionFocus::Requested);
+                if matches!(attempt, ProductionFocus::Requested) {
+                    *attempt = ProductionFocus::FinishRequested;
+                    false
+                } else {
+                    true
+                }
             }
             Some("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER") => {
                 matches!(
@@ -1380,6 +1395,36 @@ mod production_focus_tests {
             frame(152, 0, vec![city(12, false, 9.0)]),
             (0, vec![favor(12)])
         );
+    }
+
+    #[test]
+    fn a_shorter_finish_is_tried_once_per_city_and_turn() {
+        let mut memory = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut send = |turn, frame, id, verb: &str| {
+            let release = verb == "RELEASE_PRODUCTION";
+            let state = StateSnapshot {
+                turn,
+                frame,
+                cities: vec![city(id, release, if release { -1.0 } else { 3.0 })],
+                ..Default::default()
+            };
+            let mut orders = vec![Order {
+                kind: "city_focus",
+                subject: Some(id),
+                verb: Some(verb.into()),
+                pos: None,
+            }];
+            memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+        };
+        let finish = "FAVOR_PRODUCTION_FINISH";
+        assert_eq!(send(36, 0, 12, finish), 0);
+        assert_eq!(send(36, 1, 12, finish), 1);
+        assert_eq!(send(36, 1, 13, finish), 0);
+        assert_eq!(send(36, 2, 12, "RELEASE_PRODUCTION"), 0);
+        assert_eq!(send(36, 3, 12, "FAVOR_PRODUCTION_CAPPED"), 1);
+        assert_eq!(send(36, 3, 12, finish), 1);
+        assert_eq!(send(37, 0, 12, finish), 0);
     }
 
     #[test]

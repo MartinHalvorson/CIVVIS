@@ -4815,8 +4815,6 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
-    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
-    duel_guards_its_faith: bool,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -6523,6 +6521,8 @@ pub struct AdvancedAi {
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
     // ---- append: g-k ------------------------------------------------
+    /// This turn's reading of `advanced/table_guards_its_faith.rs`.
+    guards_its_faith: bool,
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
     /// Tourism first, and it may take a lower-ranked card's seat. See
@@ -9841,8 +9841,6 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// In a duel the computer defends its cities against conversion.
-mod duel_guards_its_faith;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -9869,6 +9867,9 @@ mod duel_war_learns_the_castle_3;
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
 mod land_eye_keeps_its_queue;
+/// With four civilizations or fewer the computer defends its cities against
+/// conversion.
+mod table_guards_its_faith;
 
 mod culture_museum_swaps;
 /// `culture-road-earns-its-inspirations`: see
@@ -10369,6 +10370,9 @@ mod band_stall_bars_no_host;
 /// `bands-draw-from-the-bar`: a Rock Band's concert is weighted by how much
 /// of the Culture race it closes. See `advanced/bands_draw_from_the_bar.rs`.
 mod bands_draw_from_the_bar;
+/// Where a Rock Band plays while its owner is at war; see
+/// `advanced/bands_in_wartime.rs`.
+mod bands_in_wartime;
 /// `bands-wait-at-the-door`: a Rock Band with nothing it can play waits at
 /// the border of the closed land it most wants. See
 /// `advanced/bands_wait_at_the_door.rs`.
@@ -11583,7 +11587,6 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
-            duel_guards_its_faith: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -11596,6 +11599,7 @@ impl AdvancedAi {
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
@@ -14282,13 +14286,11 @@ impl AdvancedAi {
         let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
         let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
         let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
-        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
         let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
         let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
         if harbor_production == 0.0
             && industrial_production == 0.0
             && campus_faith == 0.0
-            && harbor_science == 0.0
             && campus_gold == 0.0
             && commercial_culture == 0.0
         {
@@ -14305,7 +14307,6 @@ impl AdvancedAi {
         let production = (paid.production - base.production).max(0.0);
         yields.production += harbor_production * gold + industrial_production * production;
         yields.faith += campus_faith * science;
-        yields.science += harbor_science * gold;
         yields.gold += campus_gold * science;
         yields.culture += commercial_culture * gold;
         yields
@@ -23809,7 +23810,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
-        self.reads_the_duel(g, pid);
+        self.reads_the_table(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =

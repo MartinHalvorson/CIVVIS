@@ -174,3 +174,72 @@ fn lincolns_industrial_zone_is_loyal_and_raises_a_melee_unit() {
     );
     assert_eq!(run("Rome", None, "industrial_zone"), (0.0, vec![]));
 }
+
+/// Builders standing in or beside the city at `pos`.
+fn builders_at(g: &Game, pos: Pos) -> usize {
+    g.units
+        .values()
+        .filter(|unit| unit.kind == "builder" && g.wdist(unit.pos, pos) <= 1)
+        .count()
+}
+
+#[test]
+fn six_sky_and_philip_find_a_builder_in_the_cities_their_rows_name() {
+    // Five tiles from the Capital, then ten; both on its continent.
+    for (civ, near, far) in [("Maya", 1, 0), ("Spain", 0, 0), ("Egypt", 0, 0)] {
+        let (mut g, _) = board(civ, None);
+        for (pos, expected) in [((15, 12), near), ((20, 12), far)] {
+            let city = g.place_city(0, pos, None);
+            g.new_city_gifts(0, city);
+            assert_eq!(builders_at(&g, pos), expected, "{civ} at {pos:?}");
+        }
+        // The same land as another continent.
+        for tile in g.map.tiles.values_mut() {
+            if tile.pos.0 >= 22 {
+                tile.continent = Some(2);
+            }
+        }
+        let city = g.place_city(0, (24, 12), None);
+        g.new_city_gifts(0, city);
+        assert_eq!(
+            builders_at(&g, (24, 12)),
+            usize::from(civ == "Spain"),
+            "{civ} overseas"
+        );
+    }
+}
+
+#[test]
+fn romes_new_cities_have_a_road_to_the_capital() {
+    for (civ, road) in [("Rome", true), ("Egypt", false)] {
+        let (mut g, _) = board(civ, None);
+        let near = g.place_city(0, (15, 12), None);
+        g.new_city_gifts(0, near);
+        for x in 11..15 {
+            assert_eq!(g.map.tiles[&(x, 12)].road > 0, road, "{civ} at {x}");
+        }
+        // Sixteen tiles away is beyond a Trade Route.
+        let beyond = g.place_city(0, (26, 12), None);
+        g.new_city_gifts(0, beyond);
+        assert_eq!(g.map.tiles[&(20, 12)].road, 0, "{civ}");
+    }
+}
+
+#[test]
+fn the_oracle_adds_to_one_class_in_each_district() {
+    let (mut g, cid) = board("Egypt", None);
+    for (step, district) in ["theater_square", "campus"].into_iter().enumerate() {
+        give_district(&mut g, cid, district, step);
+    }
+    let kinds = ["writer", "artist", "musician", "scientist"];
+    let before = kinds.map(|kind| points(&g, kind));
+    let site = g.nbrs((10, 12))[3];
+    let oracle = crate::name!("oracle");
+    g.map.tiles.get_mut(&site).unwrap().wonder = Some(oracle);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.wonders.insert(oracle, site);
+    let after = kinds.map(|kind| points(&g, kind));
+    for (at, (kind, more)) in kinds.into_iter().zip([2.0, 0.0, 0.0, 2.0]).enumerate() {
+        assert_eq!(after[at] - before[at], more, "{kind}");
+    }
+}

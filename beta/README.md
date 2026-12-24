@@ -628,8 +628,9 @@ picture of it instead of drawn in four parts. The page's head script decides bef
 anything is drawn (a computer that reports 4 GB of memory or less, a system
 that asks for less transparency, or a visit within a week of this browser
 measuring the page as slow), and `web/assets/app_setup.js` measures: two
-3 s stretches running with a median frame slower than 40 a second. `?fx=full`
-keeps the full page on any computer and `?fx=lean` gives the lean one;
+3 s stretches running with half of their frames later than 25 ms, or four with
+a fifth of them (Doctor Strange and the worlds in its boxes are not measured).
+`?fx=full` keeps the full page on any computer and `?fx=lean` gives the lean one;
 Display Settings, Performance options, says which it is and why. On the
 4 GB laptop it was measured on (2026-12-05) the exhibition went from 6-10
 frames a second to 16-21, and its first world from 12-15 s to under 8:
@@ -643,12 +644,15 @@ Ten pages show their parts from scripts at the foot of the page, and not in
 the order the parts stand in. A slow computer painted between two of them and
 the reader watched a table appear and then be pushed a screen down. What is
 under the introduction is laid out and not seen until the last script has run
-(`.reading`, in each page's head), and the first paint waits for the
-introduction and no longer (`<link rel="expect" href="#intro-read"
-blocking="render">`; a browser that does not know the link paints as it
-comes, and still nothing seen can move). A script that shows a part goes in
-the page, not in a file of its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that
-jumped while it loaded"; `beta/page_jump_test.py`.
+(`.reading`, in each page's head; `opacity`, let go on the introduction and
+`<main>`, so that showing the parts does not restyle all that is in them), and
+the first paint waits for the introduction and no longer (`<link rel="expect"
+href="#intro-read" blocking="render">`; a browser that does not know the link
+paints as it comes, and still nothing seen can move). The scroll bar's room is
+kept from that first paint (`scrollbar-gutter`), or its coming would push the
+header aside. A script that shows a part goes in the page, not in a file of
+its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that jumped while it loaded";
+`beta/page_jump_test.py`.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that
