@@ -147,8 +147,11 @@ harness above, and is promoted only when the complete-frame rule holds:
    - These painters reassign the global `cx` and read globals (`state`,
      `PLANET`, colours). They must be made pure over their inputs first. That
      refactor is most of the work.
-2. **Mark keys in the same worker** (`planetGpuMapMarkKeys`): a pure function
-   of the tiles and the view.
+2. **Mark keys in the same worker (Stage 2 shipped opt-in behind `?worker-bake=1`,
+   default OFF, 2026-12-24):** `planetGpuMapMarkKeys` (plus whole-face and
+   close-up square bakes) now run inside `ground_bake_worker.js` in the same
+   round-trip. See "Stage 2: Mark keys, whole faces, close-up squares, and
+   headless Chrome A/B" below.
 3. **The standings and the minimap.** The minimap can draw into an
    `OffscreenCanvas` in the worker the same way. The standings are DOM and stay
    on the main thread. Their cost (~17 ms on the efficiency cores) is mostly the
@@ -4162,5 +4165,71 @@ browser A/B benchmarked on `/test`):
 Canvas 2D draw-call parity across all 10 layers and multi-turn dirty patches,
 complete-frame holding and atomic `paintedQuery()` acknowledgement, stale
 `worldGen`/`bakeSeq` dropping, error fallback, world-end memory release, and
-`cache_bust.py`/`held_versions.py` asset wiring. Not yet measured: live browser
-A/B frame times under `?worker-bake=1` on `/test`.
+`cache_bust.py`/`held_versions.py` asset wiring.
+
+## Stage 2: Mark keys, whole faces, close-up squares, and headless Chrome A/B (`?worker-bake=1`, 2026-12-24)
+
+Stage 2 expands the opt-in `?worker-bake=1` worker pipeline (still default OFF)
+and records the first live headless Chrome A/B benchmark on Apple Silicon with
+Metal ANGLE WebGL2:
+
+- **`planetGpuMapMarkKeys` in the same worker round-trip:** `slimTile` now
+  carries the mark-relevant own tile fields (omitting heavy unread fields like
+  `yields`, `adjacency`, `district_yields`, `planned_district`) in exact key
+  order, and `ground_bake_shared.js` (`computeMarkKeys`) computes dirty mark
+  keys, unique look counts (`looks`), camps, cities, district buildings, and
+  active disasters inside `ground_bake_worker.js` alongside ground patches in
+  the same `postMessage` round-trip. Steady turns exchange compact delta
+  changes (omitting unchanged camp/city/disaster/building collections) with
+  epoch-guarded auto-upgrade to full mode on superseded turns, installing
+  `map.markKeys` atomically at commit so main-thread `planetGpuMapMarks` hits
+  the cache directly.
+- **Whole-face & close-up square offloads:** `workerGroundBakeHold` now also
+  dispatches `whole: true` cube-face bakes (both fresh `whole` and settled
+  zoom/signature `renew` up to 1024px faces, deferring off-stage faces at
+  1024px so transient transfer stays <= 24 MB and every `ImageBitmap` closes
+  immediately on commit; 2048px stays on the main thread's time-sliced path to
+  respect the 8 GB laptop rule) and zoomed-in close-up square updates/fills
+  (`mode: "close"`, capped at 3 free-slot fills per turn, with slot-contention
+  safety if an intermediate frame rotates while the worker is in flight).
+- **Critical Chromium/ANGLE finding fixed during live Chrome profiling:**
+  1. Creating the worker `OffscreenCanvas` with the default GPU-backed 2D
+     context caused Chromium's ANGLE/Metal `texSubImage2D(..., ImageBitmap)`
+     with `UNPACK_SKIP_PIXELS`/`UNPACK_SKIP_ROWS` to stall on per-patch
+     GPU-to-CPU readbacks (`lineMs = 19.48 ms/turn` at DPR 2 full-fx,
+     `8.69 ms/turn` at DPR 1 lean-fx). Switching the worker sheet to
+     `getContext("2d", {willReadFrequently: true})` (true CPU Skia rasterizer
+     on the worker thread, off `CrGpuMain`) cut `lineMs` **17-19x**
+     (`8.69 -> 0.51 ms/turn` lean, `19.48 -> 1.01 ms/turn` full DPR 2).
+  2. Filtering unread-only tile churn (`tileGroundOrMarkChanged`) and queuing
+     skipped-turn deltas (`queuedTileDeltas`) keeps main-thread dispatch +
+     commit overhead (`hold + apply + applyMarks`) at ~0.95 ms/turn.
+
+### Headless Chrome A/B benchmark (`?worker-bake=1` vs baseline)
+
+Measured on Apple Silicon (macOS, Chrome 159 `--headless=new --use-gl=angle --use-angle=metal`)
+via a local caching proxy over `/test/?game=132624161` serving identical
+worktree scripts on both arms, alternating A/B and B/A across 12 s windows
+after warm-up (turns ~64-165), zero console/page errors across all 22 runs.
+Note: quarter-speed runs used CDP `Emulation.setCPUThrottlingRate(4)`, which
+throttles the page's main thread while workers remain unthrottled (so those
+numbers reflect a saturated main thread offloading to a second CPU core;
+background-QoS `taskpolicy -b` was contended on the host during testing and is
+left for a quiet laptop pass).
+
+| Regime (medians of alternating pairs) | Baseline (Arm A) | `?worker-bake=1` (Arm B) | Delta |
+|---|---|---|---|
+| **Full speed, lean, 1440×900 DPR 1** (`scale=0.55`, face 1024, 3 pairs) | task **284.2 ms/s** (33.46 ms/t), script **219.1 ms/s** (25.79 ms/t), `lineMs` 463.5 ms, `markMs` 257.4 ms, 59.8 fps, `>50 ms`: 0-1 | task **248.5 ms/s** (28.80 ms/t), script **185.4 ms/s** (21.54 ms/t), `lineMs` **75.9 ms**, `markMs` **175.9 ms**, 59.8 fps, `>50 ms`: 0 | **−12.6% task (−4.66 ms/t)**, **−15.4% script**, **6.1× faster `lineMs`**, **−31.7% `markMs`** (3/3 pairs faster) |
+| **Full speed, full-fx, 1440×900 DPR 2** (`scale=0.55`, face 2048, 3 pairs) | task **351.9 ms/s** (40.97 ms/t), script **227.2 ms/s** (26.48 ms/t), `lineMs` 230.1 ms, `markMs` 200.6 ms, 59.8 fps | task **337.5 ms/s** (39.34 ms/t), script **221.4 ms/s** (25.80 ms/t), `lineMs` **121.3 ms**, `markMs` **109.8 ms**, 59.8 fps | **−4.1% task (−1.63 ms/t)**, **−47.3% `lineMs`**, **−45.3% `markMs`** (3/3 pairs faster/turn) |
+| **Quarter-speed main thread (4×), lean, 1366×768 DPR 1** (`scale=0.55`, 3 pairs) | task **947.8 ms/s** (115.22 ms/t), script **740.1 ms/s** (90.62 ms/t), `lineMs` 1874.0 ms, `markMs` 1015.8 ms, **33.2 fps**, 99 turns, `>50 ms`: **34** | task **849.3 ms/s** (100.57 ms/t), script **652.1 ms/s** (76.97 ms/t), `lineMs` **240.0 ms**, `markMs` **684.8 ms**, **36.1 fps**, 102 turns, `>50 ms`: **50** | **−10.4% task (−14.65 ms/t)**, **−11.9% script**, **7.8× faster `lineMs`**, **−32.6% `markMs`**, **+8.7% fps** (3/3 pairs); `>50 ms` count rose (+16) |
+| **Quarter-speed close-up (4×), lean, 1366×768 DPR 1** (`scale=1.4`, `closeOn=true`, 2 pairs) | task **829.7 ms/s** (112.56 ms/t), script **618.3 ms/s** (83.88 ms/t), `lineMs` 1734.8 ms, `markMs` 662.3 ms, 42.4 fps, `>50 ms`: **7** | task **806.1 ms/s** (109.37 ms/t), script **603.7 ms/s** (81.90 ms/t), `lineMs` **1393.4 ms** (61-63 `closeBakes`), `markMs` **481.1 ms**, 42.0 fps, `>50 ms`: **31** | **−2.8% task (−3.19 ms/t)**, **−19.7% `lineMs`**, **−27.4% `markMs`**; `>50 ms` count rose (+24) |
+
+- **Rendered WebGL pixel & mark-key parity (pinned camera & turn on `?game=132624161`, `gl.readPixels` 906×556 = 503,736 px):**
+  - Dirty patches + mark keys (turn 76, face 768, 241 worker patches, 13 mark commits): **503,736 / 503,736 exact (100.000%, max delta 0)**, **1,205 / 1,205 mark keys byte-for-byte identical**.
+  - Whole-face renew + mark keys (turn 76, face 1024, `wholeBakes=1`, 5 mark commits): **503,736 / 503,736 exact (100.000%, max delta 0)**, **1,205 / 1,205 mark keys byte-for-byte identical**.
+  - Close-up squares + mark keys (turn 78, `closeOn=true`, `closeBakes=11`, 11 mark commits): **503,736 / 503,736 exact (100.000%, max delta 0)**, **1,182 / 1,182 mark keys byte-for-byte identical**.
+- **Memory accounting & why `?worker-bake=1` stays opt-in (default OFF):**
+  - Worker JS + canvas steady-state budget stays at **~3.0 MB** (512×512 CPU-backed `OffscreenCanvas` 1 MB + slim tiles & mark fields ~0.9 MB + one cached radius of face geometry ~1 MB + incremental mark-key cache ~0.1 MB; `resetWorld` drops world state and shrinks the sheet to 1×1, verified live in Chrome).
+  - However, Chrome's dedicated V8 Web Worker isolate adds **~20-75 MB** of renderer RSS (`1252 -> 1312 MB` lean quarter-speed, `1332 -> 1402 MB` full DPR 2), and under 4× throttling the count of `>50 ms` frames rose (`34 -> 50` globe, `7 -> 31` close-up) because `workerGroundBakeCommitState` commits directly on the reply rAF while the remaining ~80-100 ms/turn of main-thread work (standings DOM + minimap + 2D overlay + deck + mark sprite painting) still exceeds 50 ms. Keep `?worker-bake=1` opt-in until Stage 3 reduces remaining per-turn main-thread work and aligns worker-commit frame pacing with `specFrame`.
+
+`beta/worker_bake_test.py` (8 tests) verifies default-OFF safety, shared constant sync, exact draw-call parity across all 10 ground layers, multi-turn dirty patches, whole faces, and close-up squares, byte-for-byte `planetGpuMapMarkKeys` parity (full, delta, `tiles._added`, rules updates, artifact/fallout toggles), complete-frame holding, superseded mark-epoch recovery, close-up slot contention, 2048px whole-face memory capping, error fallback, world-end reset, and cache-bust wiring.
