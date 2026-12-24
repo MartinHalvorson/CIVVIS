@@ -2530,6 +2530,10 @@ function drawDebugBar(measure = true) {
     if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
     return;
   }
+  // Doctor Strange's own page shows none of the bar but the Autosearch panel
+  // that hangs from it (`STRANGE_STYLE`). Its lanes were drawn for each thing
+  // a world said, some forty times a second with eleven worlds, unseen.
+  if (STRANGE && debugSplit && debugSplit.shown) { debugDrawAsk(bar); debugDrawSearch(bar); return; }
   bar.classList.toggle("dbg-merged", debugSplit !== null && deck !== null);
   bar.classList.toggle("dbg-locked", debugSplit !== null && debugSplit.locked);
   if (debugSplit) {
@@ -3552,6 +3556,9 @@ function drawDebugSplit() {
   // The two lanes in the bar, and the lock that joins them, are drawn from
   // the same record.
   drawDebugBar();
+  // Its worlds are set against each other in the table (`strangeDraw`), and
+  // the halves' head to head is out of sight.
+  if (STRANGE && debugSplit.shown) return;
   host.classList.toggle("dbg-versus-on", debugSplit.versus);
   host.querySelector('[data-dbg-split="versus"]').classList.toggle("on", debugSplit.versus);
   const versus = host.querySelector("[data-dbg-versus]");
@@ -8505,7 +8512,7 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const rows = ranked.map(letter => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
       const lit = !even && before(end, best) === 0;
-      return `<div class="strange-outcome" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
+      return `<div class="strange-outcome" data-key="${letter}" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
         `<b style="color:${strange.tint[letter]}" title="${escapeAttr(name)}">${strangeName(letter)}</b>` +
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
@@ -8517,36 +8524,9 @@ function strangeOutcomesDraw(hud, ranked, tree) {
     const grew = card.dataset.rows !== String(ranked.length);
     card.strangeDrawn = html;
     card.dataset.rows = String(ranked.length);
-    const grid = card.querySelector(".strange-outcomes");
-    if (!grid || !strangeWriteRows(grid, rows, 3)) {
-      card.innerHTML = html;
-      card.querySelector(".strange-outcomes").strangeParts = rows;
-    }
+    patchHudMarkup(card, html);
     if (grew) strange.stale = true;
   }
-}
-// The rows of a table the page draws again whenever a world says its
-// numbers: `parts` is each row's markup, written as the children of `box`
-// from its `from`th on. Only the rows whose markup changed are written
-// again; it says false, having written nothing it could not finish, when the
-// rows are not the ones it wrote last (another count, or none written yet),
-// and the caller writes the whole table. The worlds' table was written whole
-// about four times a turn, as world after world said its numbers, and reading
-// where it was scrolled to before each writing made the browser lay the page
-// out there and then: with ten worlds under Send it a sixth of the thread
-// every world shares (measured 2026-12-03 on civvis.ai/test).
-function strangeWriteRows(box, parts, from = 0) {
-  const held = box.strangeParts;
-  if (!Array.isArray(held) || held.length !== parts.length || box.children.length !== from + parts.length) return false;
-  for (let at = 0; at < parts.length; at++) {
-    if (held[at] === parts[at]) continue;
-    const made = document.createElement("template");
-    made.innerHTML = parts[at];
-    if (made.content.childElementCount !== 1) { box.strangeParts = null; return false; }
-    box.children[from + at].replaceWith(made.content.firstElementChild);
-    held[at] = parts[at];
-  }
-  return true;
 }
 // Where the signs stand: each over the far end of its own branch, in rows
 // between the cards at the top, as much of each as there is room for. Signs
@@ -9392,14 +9372,24 @@ function strangeDraw() {
   // The one the base timeline seats is not offered: that is the same world.
   const budget = strangeBudget(), full = open.length >= budget.most;
   const branch = hud.querySelector('[data-strange="branch"]');
-  const offers = `<option value="">⑂ ${turn}-(player strategy)</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
-    .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
-  if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
-    branch.dataset.drawn = offers;
-    branch.innerHTML = offers;
-    branch.value = "";
-  }
+  // While it may not be opened only what it shows shut is written, its first
+  // choice: each names the turn, so all of them were written every turn, and
+  // for a menu written anew Chrome reads every control of every world's page
+  // again, in case one of them is to be filled in: a sixth of a slow
+  // computer's time (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+  const shut = `⑂ ${turn}-(player strategy)`;
   branch.disabled = !idle || full;
+  if (branch.disabled && branch.options.length > 0) {
+    if (branch.options[0].textContent !== shut) { branch.options[0].textContent = shut; branch.dataset.drawn = ""; }
+  } else {
+    const offers = `<option value="">${shut}</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
+      .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
+    if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
+      branch.dataset.drawn = offers;
+      branch.innerHTML = offers;
+      branch.value = "";
+    }
+  }
   branch.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
     : `Create a branch of the timeline followed, ${strangeName(follow)}, on turn ${turn}: pick the player strategy that plays the branch from here, and it is made, a world of its own in a box of its own`;
   // Send it: the best player strategies without a world there, each
@@ -9557,7 +9547,7 @@ function strangeDraw() {
     // (`strangeEndedTag`), on green for a game won and red for one lost.
     const over = panes[letter].over;
     const tag = over ? `<span class="strange-tag" data-how="${escapeAttr(over.how)}" title="${escapeAttr(`${name} · ${held}: ${strangeEndedSaid(over)}. Its numbers are the ones it ended on`)}">${strangeEndedTag(over)}</span>` : "";
-    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
+    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-key="${letter}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
       `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} holds the seat now`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
@@ -9578,16 +9568,14 @@ function strangeDraw() {
       `aria-sort="${on ? (down ? "descending" : "ascending") : "none"}" title="${escapeAttr(`${title}. Sort by it${on ? ", the other way" : ""}`)}">` +
       `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></button>`;
   }).join("") + `</div>`;
-  const parts = [head, ...ranked.map(row)], table = parts.join("");
+  // Both tables are drawn again whenever a world says its numbers, some
+  // twenty times a second, so what changed is written into the rows that
+  // stand, as in the player HUD: a row keeps its world (`data-key`) when the
+  // order changes, and its ✕ is still there when a press on it is let go.
+  const table = head + ranked.map(row).join("");
   if (strange.drawn !== table) {
     strange.drawn = table;
-    const card = hud.querySelector('[data-strange="numbers"]');
-    if (!strangeWriteRows(card, parts)) {
-      const scrolled = card.scrollTop;
-      card.innerHTML = table;
-      card.scrollTop = scrolled;
-      card.strangeParts = parts;
-    }
+    patchHudMarkup(hud.querySelector('[data-strange="numbers"]'), table);
   }
   strangeOutcomesDraw(hud, ranked, tree);
   strangeHudsTell(strangeBoxes(open));
@@ -10123,11 +10111,11 @@ function strangePaneHuds(on) {
 // cities, then its units (the settler and its escort). The viewer's own
 // framing (`watchedEmpireSubjects`) takes in the seat's armies too, and at
 // war only the front, and leaves room for panels a box does not have; on a
-// round world or the Möbius strip a world still frames itself that way
+// round world or the 3D Möbius strip a world still frames itself that way
 // (null here).
 function strangeTerritoryGoal() {
   if (!state || !state.map || !Array.isArray(state.map.tiles) || !(MAPW > 0) || !(MAPH > 0)) return null;
-  if ((typeof planetMap === "function" && planetMap()) || (typeof MOBIUS_H !== "undefined" && MOBIUS_H)) return null;
+  if ((typeof planetMap === "function" && planetMap()) || (typeof mobiusMainIsStrip === "function" && mobiusMainIsStrip())) return null;
   const seat = Number.isInteger(state.view_player) ? state.view_player : 0;
   let ground = state.map.tiles.filter(tile => tile.owner === seat);
   if (!ground.length) ground = (state.cities || []).filter(city => city.owner === seat);
@@ -10249,8 +10237,11 @@ if (STRANGE_PANE) {
   // hides (`updateBuildMarker`, `syncBuildMarkerPosition`): placing it
   // measured the page every turn, the browser laying it out to say where the
   // minimap stood. With ten worlds that was 3% of the thread they share.
+  // Nor is the picker of whose view is shown kept, in a panel no box shows
+  // (`syncViewPlayer`): a menu written anew has Chrome read every control of
+  // every world's page again (`strangeDraw`, at "While it may not be opened").
   for (const name of ["advanceToNextActionUnit", "drawSoloHud", "paintLivePause", "placeLivePause", "drawMini",
-    "updateBuildMarker", "syncBuildMarkerPosition"])
+    "updateBuildMarker", "syncBuildMarkerPosition", "syncViewPlayer"])
     if (typeof window[name] === "function") window[name] = () => {};
   if (typeof responsiveTypeMutationObserver !== "undefined") responsiveTypeMutationObserver.disconnect();
   // While the worlds move, a world draws a turn once, when it is handed it
@@ -12412,29 +12403,28 @@ if (FRONTS) {
 //
 // A game of four on the Möbius Strip world, played from the first seat like
 // any game under the debugger (Auto-play plays the seat for whoever would
-// sooner watch). The world is the game: off the east side of the map is its
-// west side, upside down, so there is no far end to be safe behind. The page
-// adds a log of who has been over the edge, read off the frames it is sent:
-// a unit last seen in the columns at one end and now in the columns at the
-// other has crossed. Nothing is asked of the engine, and what the seat cannot see
-// is not in the log.
+// sooner watch). The world is the game: the strip has two sides, each with
+// ground of its own, and once round it is the other side. The page adds a log
+// of who has gone round to it, read off the frames it is sent: a unit last seen
+// on one side and now on the other has crossed. Nothing is asked of the engine,
+// and what the seat cannot see is not in the log.
 const WORLDSEND = (() => {
   try { return DEBUG_PANE === null && window.CIVVIS_PAGE_MODE === "worldsend"; }
   catch (_) { return false; }
 })();
 if (WORLDSEND) document.documentElement.classList.add("worldsend");
-// What the log shows and the most it keeps, and how many columns a unit may
-// be from the edge, before and after together, for a move to be a crossing.
+// What the log shows and the most it keeps, and the most columns a unit may
+// have gone between two frames for its way round to be known.
 const WORLDSEND_LINES = 5, WORLDSEND_KEPT = 200, WORLDSEND_REACH = 12;
 const worldsend = {
   world: null,      // the world (seed) everything below was read from
   turn: null,       // the turn last read
   view: undefined,  // the eyes it was read through
   seen: new Map(),  // unit id -> where it last stood
-  wound: new Map(), // unit id -> times over the east edge, less times over the west
+  wound: new Map(), // unit id -> times round to the other side going east, less times going west
   tally: new Map(), // player id -> crossings seen
   lines: [],
-  round: null,      // the first unit seen home again the right way up
+  round: null,      // the first unit seen home again after both sides
   folded: false,
 };
 let worldsendPanel = null;
@@ -12468,13 +12458,14 @@ const WORLDSEND_STYLE = `
   #worldsend .we-none { color: var(--faint, #82958e); }
 `;
 
-// Which way a move went over the edge: 1 off the east side, -1 off the west,
-// and 0 for a move that stayed on the sheet.
+// Which way a move went round to the strip's other side: 1 going east, -1
+// going west, and 0 for a move that stayed on its side. The sheet is one side
+// and then the other, so a side ends at the sheet's middle and at its ends.
 function worldsendCrossing(from, to, columns) {
-  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2);
-  if (a - b > columns / 2 && (columns - a) + b <= WORLDSEND_REACH) return 1;
-  if (b - a > columns / 2 && a + (columns - b) <= WORLDSEND_REACH) return -1;
-  return 0;
+  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2), side = columns / 2;
+  const step = ((b - a + side) % columns + columns) % columns - side;
+  if (Math.abs(step) > WORLDSEND_REACH) return 0;
+  return Math.sign(Math.floor((a + step) / side) - Math.floor(a / side));
 }
 
 function worldsendRead() {
@@ -12500,11 +12491,10 @@ function worldsendRead() {
     worldsend.wound.set(unit.id, wound);
     const whose = `${civPossessive(civName(unit.owner))} ${titleCase(unit.kind || "unit")}`;
     worldsend.lines.push({turn: state.turn, at: unit.pos.slice(0, 2), owner: unit.owner,
-      text: `${whose} went off the ${way > 0 ? "east" : "west"} side of the map and is in the ${way > 0 ? "west" : "east"}, upside down.`});
-    // Once over the edge is the other side of the world. Twice the same way
-    // is home again, the right way up.
+      text: `${whose} went ${way > 0 ? "east" : "west"} round the strip and is on its other side.`});
+    // Twice the same way is home again.
     if (Math.abs(wound) === 2 && !worldsend.round)
-      worldsend.round = {turn: state.turn, text: `${whose} was the first seen twice over the edge: all the way round, and home the right way up.`};
+      worldsend.round = {turn: state.turn, text: `${whose} was the first seen all the way round: over both sides of the strip, and home.`};
   }
   if (worldsend.lines.length > WORLDSEND_KEPT) worldsend.lines.splice(0, worldsend.lines.length - WORLDSEND_KEPT);
   Object.assign(worldsend, {seen, turn: state.turn, view});
@@ -12553,7 +12543,7 @@ function worldsendDraw() {
   const esc = escapeAttr;
   panel.querySelector(".we-tally").innerHTML = frontsMajors().map(player =>
     `<span class="we-civ" style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" ` +
-    `title="Times ${esc(player.civ)} has been seen going over the edge">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
+    `title="Times ${esc(player.civ)} has been seen going round to the other side">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
   const round = panel.querySelector(".we-round");
   round.hidden = !worldsend.round;
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
@@ -12561,7 +12551,7 @@ function worldsendDraw() {
   panel.querySelector(".we-log").innerHTML = lines.length
     ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
         `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
-    : `<div class="we-none">Nobody has been seen going over the edge yet.</div>`;
+    : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }
 
 function worldsendMount() {
@@ -12578,7 +12568,7 @@ function worldsendMount() {
       <button type="button" class="we-strip"></button>
       <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
     <div class="we-body" id="worldsend-body">
-      <p class="we-how">Off the east side of the map is its west side, upside down. Over the edge, as far as this seat has seen:</p>
+      <p class="we-how">The strip has two sides, each with its own ground: once round is the other side, twice is home. Gone round to the other side, as far as this seat has seen:</p>
       <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>
       <div class="we-round" hidden></div>
       <div class="we-log" aria-live="polite"></div>

@@ -2524,7 +2524,7 @@ fn observed_tile(observation: &Value, position: Pos) -> &Value {
 /// fired. The fireball, rings and fallout are what show a blast.
 #[test]
 fn a_detonation_glows_on_its_fireball_and_leaves_the_frame_alone() {
-    let app = include_str!("../../web/assets/app.js");
+    let app = include_str!("../../web/assets/app_launches.js");
     let flash = app
         .split_once("function drawNuclearFlash(now) {")
         .unwrap()
