@@ -1484,14 +1484,29 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertRegex(jobs[name], r'(?m)^      CARGO_PROFILE_CI_LTO: "off"$')
 
-    def test_only_the_job_whose_tests_take_seconds_builds_unoptimised(self):
+    def test_what_is_optimised_less_than_what_ships(self):
         """`rust-target-tests` spent five minutes optimising a library for
-        tests that run in seconds. The unit tests run at the profile's own
-        level: their 45 s would be minutes, and theirs is the build that
-        stands for what ships."""
+        tests that run in seconds: not at all. A pull request's unit tests: at
+        1, which builds a share 92 s sooner and runs its tests in 51 s, not
+        45 (without optimisation they would take minutes)."""
         jobs = workflow_jobs()
         found = {name: re.findall(r"(?m)^ +CARGO_PROFILE_CI_OPT_LEVEL: (.*)$", body) for name, body in jobs.items()}
-        self.assertEqual({name: level for name, level in found.items() if level}, {"rust-target-tests": ['"0"']})
+        self.assertEqual({name: level for name, level in found.items() if level}, {
+            "rust-target-tests": ['"0"'], "cargo-test": ['"1"'], "rust-unit-tests-second": ['"1"']})
+
+    def test_main_runs_every_unit_test_as_optimised_as_what_ships(self):
+        """That is what lets a pull request's be built for the wait. The level
+        is set on the pull request's own step, and nothing else in the job,
+        nor for all of it, says another than the profile's."""
+        gate = workflow_jobs()["cargo-test"]
+        leveled = [step for step in gate.split("\n      - ") if "CARGO_PROFILE_CI_OPT_LEVEL" in step]
+        self.assertEqual(len(leveled), 1)
+        self.assertRegex(leveled[0], r"(?m)^        if: github\.event_name == 'pull_request' && ")
+        (mains,) = [step for step in gate.split("\n      - ") if step.startswith("name: Run all of the library's unit tests\n")]
+        self.assertRegex(mains, r"(?m)^        run: cargo test --profile ci --locked --lib --no-fail-fast$")
+        self.assertNotIn("env:", mains)
+        profile = (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("[profile.ci]\n", 1)[1].split("\n[", 1)[0]
+        self.assertNotRegex(profile, r"(?m)^opt-level")
 
     def test_a_red_run_names_every_failing_test(self):
         """Stopping at the first failure cost a second trip through the gate

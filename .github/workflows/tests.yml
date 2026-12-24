@@ -326,8 +326,18 @@ jobs:
       # took 85 s off the gate and held runners half as long again, and
       # runners are short most of the day (tried and taken back on
       # 2026-12-24; `tools/harness_share.py` has the figures).
+      #
+      # ★ AND AT OPT-LEVEL 1. Six parts in seven of a share's time are the
+      # compiler's. Measured on one runner on 2026-12-24 (#9241), a share from
+      # nothing: 436 s at the profile's 3 (390 of them the build), 410 at 2,
+      # 349 at 1, and the tests themselves 45, 45 and 51 s. Every test passed
+      # at every level. `main` builds the same tests at 3 in the step below, the
+      # level the program ships at, so a test that could tell the two apart
+      # would still be found, some minutes after the merge.
       - name: Run the library's unit tests
         if: github.event_name == 'pull_request' && steps.scope.outputs.rust_gate == 'true'
+        env:
+          CARGO_PROFILE_CI_OPT_LEVEL: "1"
         run: python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast
       # ★ ON `main`, ALL OF THEM IN ONE BUILD, AND ONE RUNNER FOR IT. The two
       # shares are for the wait, and nobody waits for this one: what `main` has
@@ -467,6 +477,8 @@ jobs:
         run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
       - name: Run the other share of the library's unit tests
         if: steps.scope.outputs.rust_gate == 'true'
+        env:
+          CARGO_PROFILE_CI_OPT_LEVEL: "1"
         run: python3 tools/harness_share.py 2/2 -- cargo test --profile ci --locked --lib --no-fail-fast
       - name: Say how much memory the build used
         if: always() && (steps.scope.outputs.rust_gate == 'true')
@@ -710,8 +722,8 @@ jobs:
       # on one runner, its four test commands cold (#9241): 318 s at the
       # profile's opt-level 3, 253 and 254 s at 1, 123 s at 0, every test
       # passing each time. The profile's debug assertions stay on. The library
-      # as it ships is still tested: its own unit tests build at 3 in the two
-      # jobs above, and `paired-cost` plays games with a build at 3.
+      # as it ships is still tested: its own unit tests build at 3 on `main`,
+      # and `paired-cost` plays games with a build at 3.
       CARGO_PROFILE_CI_OPT_LEVEL: "0"
     steps:
       # Files `main` had an hour ago, so the checkout asks GitHub for the rest:

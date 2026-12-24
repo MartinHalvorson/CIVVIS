@@ -717,8 +717,9 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-and `rust-unit-tests-second` run the library's unit tests, half each (below;
-on `main`, `cargo-test` runs them all);
+and `rust-unit-tests-second` run the library's unit tests, half each and built
+at opt-level 1, which is a minute and a half sooner (below; on `main`,
+`cargo-test` runs them all, at the level the program ships at);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
