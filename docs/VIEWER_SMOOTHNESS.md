@@ -1479,6 +1479,11 @@ the newest one. A record says how often and never what, so the games are the
 same; a function that changed since it was made is compiled as it always was.
 With no record, or one another compiler made, the engine is built without.
 
+⚠ Which is what happened on 2026-12-24, when Rust 1.101 came to the publish job: from 14:30 UTC the
+same revision's engine was 19.5 MB in place of 13.6, and 4.28 MB in place of 3.66 to download, and
+nothing said so. A publish whose compiler has no record now makes the first one itself, before it
+builds (`to-test-auto-30`, "A new compiler's first record of a game").
+
 Played in Node to turn 165 of the front page's world, both engines at once so
 that the host's load fell on both, three games twice (none of them a game the
 record was made of), the middle difference:
