@@ -97,11 +97,16 @@ impl Game {
     pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
         if spec.class == "military" {
-            let best = self.players[owner]
-                .counters
-                .entry("strongest_unit_built".to_string())
-                .or_insert(0);
-            *best = (*best).max(spec.strength.round() as i64);
+            // An aircraft lends no city its strength. On 367 city-turns with
+            // an aircraft stronger than every other unit (4 logged games,
+            // 2026-12-24) counting it never gave the city's figure.
+            if spec.domain.as_deref() != Some("air") {
+                let best = self.players[owner]
+                    .counters
+                    .entry("strongest_unit_built".to_string())
+                    .or_insert(0);
+                *best = (*best).max(spec.strength.round() as i64);
+            }
             if spec.ranged_strength > 0.0 {
                 let best_ranged = self.players[owner]
                     .counters

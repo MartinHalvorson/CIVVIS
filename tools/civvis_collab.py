@@ -241,8 +241,8 @@ FOLDED_CHECKS = {
 #: merged eleven minutes after its own run said so), and none for nothing.
 #:
 #: The way out is what makes it safe to hold: the job's verdict on the commit
-#: of `main` the pull request was tested with is read from that commit's own
-#: run (`tools/ci_gate.py`, `conclusion_on_main`), so a day `main` is red
+#: of `main` the pull request was tested with is read from the run that tested
+#: that commit (`tools/ci_gate.py`, `job_on_main`), so a day `main` is red
 #: stops nobody, as the README did before #7382. Every pull request is held,
 #: a change to tooling too, though the job takes three minutes where the
 #: tooling lane took one: the site's tests import helpers from `tools/` and
@@ -3882,8 +3882,8 @@ def ship_task(args: argparse.Namespace) -> int:
                 # Doing nothing is safe by design: branch protection runs with
                 # `strict: false` (see `base_staleness`), armed auto-merge
                 # lands a green run even when the head trails the trunk, and
-                # the push to `main` reruns the full gate on the actual squash
-                # result. Only two cases still need a fresh head:
+                # the gate on `main` tests the actual squash result. Only two
+                # cases still need a fresh head:
                 merge_state = str(pr.get("mergeStateStatus") or "").upper()
                 if merge_state == "DIRTY":
                     # A textual conflict. GitHub can neither auto-merge nor
@@ -4145,7 +4145,7 @@ def merged_pr_gate_errors(number: int, base_sha: str = "") -> List[str]:
             # violation: `strict: false` admits it, `ship` deliberately stops
             # refreshing the head while the gate runs (every refresh cancelled
             # the in-flight run — 44% of all runs on 2026-08-06), and the push
-            # to `main` reruns the full gate on the actual squash result. The
+            # to `main` has the gate test the actual squash result. The
             # hard line is the same one `base_staleness` draws pre-merge: past
             # STALE_BASE_LIMIT the merged tree is a combination no CI run has
             # even approximated.
@@ -4837,10 +4837,9 @@ def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
 MAIN_WORKFLOWS = ("tests.yml",)
 
 
-#: The step of the Rust gate that is skipped on a push which changed nothing
-#: Rust reads, and how many of `main`'s newest runs are read past such pushes.
-RUST_TESTED_BY = ("rust-warnings", "The crate compiles without warnings")
-RUST_RUNS_READ = 8
+#: How many of `main`'s finished runs are read past those that a later merge's
+#: took the place of, which are finished too and say nothing.
+MAIN_RUNS_READ = 50
 
 
 def run_jobs_or_none(run_id: Any) -> Optional[List[Dict[str, Any]]]:
@@ -4850,43 +4849,9 @@ def run_jobs_or_none(run_id: Any) -> Optional[List[Dict[str, Any]]]:
     return jobs or None
 
 
-def tested_rust(jobs: List[Dict[str, Any]]) -> bool:
-    """Whether this run of the gate built the crate at all."""
-    job_name, step_name = RUST_TESTED_BY
-    return not any(
-        step.get("name") == step_name and step.get("conclusion") == "skipped"
-        for job in jobs if job.get("name") == job_name
-        for step in job.get("steps") or []
-    )
-
-
-def rust_red_on_main(runs: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
-    """The run that last tested Rust on `main` and the Rust jobs that failed
-    in it, or `(None, [])` when they passed or cannot be read.
-
-    ★ A GREEN RUN MAY HAVE TESTED NO RUST. A merge that changes nothing Rust
-    reads does not run the suite again (`.github/actions/rust-gate-scope`), so
-    its run is green on a `main` whose tests a merge before it broke. `runs`
-    is newest first, and the first one that built the crate has the answer.
-    """
-    for run_ in runs:
-        if run_.get("conclusion") not in ("success", "failure"):
-            continue
-        jobs = run_jobs_or_none(run_.get("id"))
-        if jobs is None:
-            return None, []
-        if not tested_rust(jobs):
-            continue
-        rust = {name for name, gate in FOLDED_CHECKS.items() if gate == "cargo-test" and name.startswith("rust-")}
-        failed = [job for job in jobs
-                  if job.get("conclusion") == "failure" and job.get("name") in {*rust, "cargo-test"}]
-        return (run_, failed) if failed else (None, [])
-    return None, []
-
-
 def red_on_main() -> List[str]:
-    """One line for each of `main`'s own runs that failed: the newest run,
-    and for the Rust suite the newest that ran it (`rust_red_on_main`).
+    """One line for each of `main`'s workflows whose newest verdict is a
+    failure, with the merges it is about.
 
     ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
     edited on `main` directly, and the checks that read it hold a pull request
@@ -4897,38 +4862,45 @@ def red_on_main() -> List[str]:
     and was also the only way anybody learned of it. Now `main`'s own run
     goes red and pull requests pass, so the start of a task says so instead.
 
+    ★ THE NEWEST VERDICT IS THE WHOLE ANSWER. `main` runs its gate once at a
+    time, so most of its runs are cancelled before they start: a later merge
+    took their place, and they are passed over here. A green run vouches for
+    all of `main`, though it may have left the Rust suite out: it does that
+    only when Rust has the tree of the last green run
+    (`tools/ci_last_green_main.py`). And a red run is about every merge since
+    that one, so the line names both ends.
+
     Empty when all is well and empty when GitHub could not be asked: this is
     a word at the start of a task, never a reason to refuse one.
     """
     lines: List[str] = []
     for workflow in MAIN_WORKFLOWS:
-        rust = workflow == "tests.yml"
         status, listed = gh_api_optional(
             f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
-            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page={RUST_RUNS_READ if rust else 1}"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page={MAIN_RUNS_READ}"
         )
-        runs = [] if status else (listed or {}).get("workflow_runs") or []
-        if not runs:
+        said = [] if status else [
+            run_ for run_ in (listed or {}).get("workflow_runs") or []
+            if run_.get("conclusion") in ("success", "failure")]
+        if not said or said[0]["conclusion"] == "success":
             continue
-        newest = runs[0]
-        if newest.get("conclusion") == "failure":
-            jobs = [job for job in run_jobs_or_none(newest.get("id")) or [] if job.get("conclusion") == "failure"]
-        elif rust and newest.get("conclusion") == "success":
-            newest, jobs = rust_red_on_main(runs)
-            if newest is None:
-                continue
-        else:
-            continue
+        newest = said[0]
         failed = []
-        for job in jobs:
+        for job in run_jobs_or_none(newest.get("id")) or []:
+            if job.get("conclusion") != "failure":
+                continue
             steps = [step.get("name") for step in job.get("steps") or []
                      if step.get("conclusion") == "failure"]
             failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
+        head = str(newest.get("head_sha") or "")[:9]
+        green = next((str(run_.get("head_sha") or "")[:9] for run_ in said if run_["conclusion"] == "success"), "")
         lines.append(
             f"note: {DEFAULT_BRANCH} is red: "
             + (", ".join(failed) or workflow)
-            + f" failed on {str(newest.get('head_sha') or '')[:9]} ({newest.get('html_url')}). "
-            f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
+            + f" failed on {head} ({newest.get('html_url')}). "
+            + (f"The last commit that passed is {green}: `git log --oneline {green}..{head}` lists the merges it can be. "
+               if green else "")
+            + f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
             "If no open pull request repairs it, that repair is worth a task of its own."
         )
     return lines

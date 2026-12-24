@@ -737,17 +737,19 @@
   .rnd-civs .sci-row.is-head { align-items: end; padding: 0 0 6px; border-top: 0; }
   .rnd-civs .sci-set { grid-column: span 2; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .sci-set small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
-  .rnd-civs #civ-wide { --more: #7fb8f5; --fewer: #e8906a; --ink: #93a3b5; }
-  .rnd-civs #civ-wide .is-more { --ink: var(--more); }
-  .rnd-civs #civ-wide .is-fewer { --ink: var(--fewer); }
-  .rnd-civs #civ-wide .cul-key { white-space: nowrap; }
+  .rnd-civs #civ-adding { --more: #7fb8f5; --fewer: #e8906a; --ink: #93a3b5; }
+  .rnd-civs #civ-adding .is-more { --ink: var(--more); }
+  .rnd-civs #civ-adding .is-fewer { --ink: var(--fewer); }
+  .rnd-civs #civ-adding .cul-key { white-space: nowrap; }
+  .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(130px, 220px) minmax(0, 1fr) 40px; }
   .rnd-civs .wide-bar { display: flex; grid-column: span 2; gap: 2px; min-width: 0; }
   .rnd-civs .wide-bar span { min-width: 22px; height: 24px; border-radius: 3px; background: var(--ink); color: #0e141d; font-size: 13px; font-weight: 700; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
   .rnd-civs .wide-bar span:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rnd-civs .wide-pick { padding: 18px 0 12px; border-top: 1px solid var(--border); }
   .rnd-civs .wide-top { padding-top: 16px; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .wide-top b { color: var(--text); font-size: 13px; }
   .rnd-civs .wide-top span { grid-column: 2 / -1; }
-  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } }
+  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
   .rnd-civs .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 22px 32px; }
   .rnd-civs .mod-name { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .mod-name small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
@@ -1417,38 +1419,23 @@
             </p>
           </details>
         </section>
-        <!-- Whether to work on science. An agent added it on 2026-12-23:
-             half the leader's science at turn 100 is one of the biggest
-             leads a Deity game can hold (Civ Analytics' levers), and a lead
-             a game held is no proof that adding it wins. Here the rules of
-             the AI were dealt on and off at random, so it is
-             (`beta/science_rules.py`). -->
-        <section class="res-section" id="civ-science" aria-labelledby="civ-science-title" hidden>
-          <h3 class="rank-title" id="civ-science-title">Does adding science win more?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-science-says"></b> Self-play rules, by the science a turn they add; the points each adds to the win rate. Bar: 95% range.</p>
-          <div id="civ-science-rows"></div>
+        <!-- What to work on. An agent added it on 2026-12-23 for science and
+             on 2026-12-24 for the rest: twelve districts, 100 Production and
+             nine cities by turn 100 are the leads that go with the most Lv 8
+             Deity wins (Civ Analytics' levers), and a lead a game held is no
+             proof that adding it wins. Here the rules of the AI were dealt on
+             and off at random, so it is (`beta/worth_adding.py`). -->
+        <section class="res-section" id="civ-adding" aria-labelledby="civ-adding-title" hidden>
+          <h3 class="rank-title" id="civ-adding-title">What is worth adding?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-adding-says"></b> Self-play deals every rule on or off at random, so a gap is the rule&#8217;s doing. Rules that <span class="cul-key is-more">win more</span> <span class="cul-key">show no clear change</span> <span class="cul-key is-fewer">win fewer</span></p>
+          <div id="civ-adding-rows"></div>
+          <div class="civ-filter wide-pick" role="group" aria-label="The rules behind one measure"><div class="civ-seg" id="civ-adding-pick"></div></div>
+          <div id="civ-adding-one" aria-live="polite"></div>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Each seat of a self-play game is dealt every rule of the AI on or off at random, so the seats with a rule and those without differ by it alone. <span id="civ-science-over"></span>
-              Science is a turn&#8217;s, at the end of the game. A rule&#8217;s science is read off half the batches and its wins off the other half, both ways round, so a lucky seat cannot count as both.
-              A row is the mean of its rules; one near an edge can be in two rows. A rule can win games by more than the science it adds.
-            </p>
-          </details>
-        </section>
-        <!-- Its twin for cities, the lead that goes with the most Lv 8
-             Deity wins. An agent added it on 2026-12-24, when the batches
-             began to count them (`beta/cities_rules.py`): how many of the
-             rules that add cities win more, then the ones that add most. -->
-        <section class="res-section" id="civ-wide" aria-labelledby="civ-wide-title" hidden>
-          <h3 class="rank-title" id="civ-wide-title">Does adding cities win more?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-wide-says"></b> Self-play, by cities held at turn 100. The rules that <span class="cul-key is-more">win more</span> <span class="cul-key">show no clear change</span> <span class="cul-key is-fewer">win fewer</span></p>
-          <div id="civ-wide-rows"></div>
-          <details class="fine">
-            <summary>How it is counted</summary>
-            <p class="rank-note">
-              Each seat of a self-play game is dealt every rule of the AI on or off at random. A rule is told when its cities stand three standard errors from no change. <span id="civ-wide-over"></span>
-              Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. A rule can win games by more than the cities it adds.
+              A rule adds a thing when its amount stands three standard errors above no change, and adds none under two. Cities, districts and Production are a seat&#8217;s at turn 100, science at the end of its game. <span id="civ-adding-over"></span>
+              Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. One rule can add several things, and win by more than any of them.
             </p>
           </details>
         </section>
@@ -1722,14 +1709,13 @@
           <p class="civ-none" id="civ-gap-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. Days does not apply.</p>
-            <p class="rank-note"><b>A change.</b> It is grey when it is inside its own 95% margin, or when games alike do not show it: those with the same victories allowed and the same one aimed for, compared with one another. Of the changes not in grey, expect about one for every twenty lines on the page by luck alone. A count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type.</p>
-            <p class="rank-note"><b>Victories.</b> CIVVIS&#8217;s wins are drawn apart for games with the Diplomatic victory on, with it off, and with the Religious victory off too; pick a Diplomatic setting to read every chart so.</p>
-            <p class="rank-note"><b>Cities and science.</b> Read on the first board of the turn, against the most cities, and the best science, of any rival we had met. Science is told apart for the games aiming for a Science victory.</p>
-            <p class="rank-note"><b>Invaded.</b> The first turn another civilization&#8217;s unit attacked a city or district of ours, or a unit of ours while it or its attacker stood on our land. Barbarians and city-states do not count.</p>
-            <p class="rank-note"><b>Housing-capped or short of Amenities.</b> A city whose growth the game slows, one under its housing or more, or one with fewer Amenities than it needs: each a share of our cities at turn 100.</p>
-            <p class="rank-note"><b>Par.</b> The gold line on a bar of games won, here and in the charts below: what the games begun the same weeks with the same victories on and the same one aimed for won. None under ten games.</p>
-            <p class="rank-note"><b>The lead at turn 50.</b> Our cities less the most any rival we had met held, over every week; its table splits the wins by the victory aimed for.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line, and still under ten is a faint dot off it; the table has every week apart. Days does not apply.</p>
+            <p class="rank-note"><b>A change</b> is grey inside its 95% margin, or when games with the same victories allowed and the same one aimed for do not show it. Of the rest, expect about one in twenty lines by luck alone. A count, or a share pooled over the week, has no range and is in plain type.</p>
+            <p class="rank-note"><b>Cities and science.</b> Read on the first board of the turn, against the best of any rival we had met. Science is told apart for the games aiming for a Science victory.</p>
+            <p class="rank-note"><b>Invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count.</p>
+            <p class="rank-note"><b>Housing-capped or short of Amenities.</b> The share of our cities at turn 100 whose growth Housing slows, or with fewer Amenities than they need.</p>
+            <p class="rank-note"><b>Par.</b> The gold line on a bar, here and below: what the games begun the same weeks with the same victories on and the same one aimed for won. None under ten games.</p>
+            <p class="rank-note"><b>The lead at turn 50.</b> Our cities less the most any rival we had met held, over every week.</p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
           </details>
         </section>
@@ -1754,10 +1740,10 @@
           <p class="civ-none" id="civ-statue-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>The games.</b> The lines and the weeks are of the games aiming for Science, which take most of our Diplomatic victories. A week of under ten is counted with the week before it; the Victories allowed and Days picks do not apply.</p>
-            <p class="rank-note"><b>The Statue of Liberty.</b> It pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it; each is a share of the games that hold the reading. CIVVIS stops it a turn short and finishes it as the winning move, or as a rival is about to win, so built is a mark of the game&#8217;s end: its wins are read by where it stood at turn 150.</p>
-            <p class="rank-note"><b>Points short.</b> Twenty less our Diplomatic Victory points on the last board of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
-            <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, on the first board of turn 150 or the next two. A game that ended sooner is not in it. Its wins are split between the Science seat and every other.</p>
+            <p class="rank-note"><b>The games</b> aim for Science, which take most of our Diplomatic victories. On a line, a week of under ten joins the week before it; the table has every week apart. The Victories allowed and Days picks do not apply.</p>
+            <p class="rank-note"><b>The Statue of Liberty</b> pays four of the twenty Diplomatic Victory points. Ours to build, started and built are each the first board that shows it, as a share of the games that hold the reading. CIVVIS finishes it only as the winning move, or as a rival is about to win, so its wins are read by where it stood at turn 150.</p>
+            <p class="rank-note"><b>Points short.</b> Twenty less our points on the last board of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
+            <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, on the first board of turn 150 or the next two; a game that ended sooner is left out. Its wins are split between the Science seat and every other.</p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
           </details>
         </section>
@@ -1768,12 +1754,12 @@
           <p class="civ-none" id="civ-faith-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A religion by turn 35.</b> The share of the week&#8217;s games that founded one by then. The bars put every game of the pick, all weeks together, by the turn our religion was founded.</p>
-            <p class="rank-note"><b>Faith.</b> Ours a turn, on the first board of turns 50 and 100, the median. At Deity to December 23, 2026, games with 100 or more at turn 100 won 30 points more often (18 to 43) than others with as many cities.</p>
-            <p class="rank-note"><b>Cities following.</b> Every civilization&#8217;s cities whose majority follows our religion, on the first board of turns 100 and 150, the median. A game with no religion yet counts none.</p>
-            <p class="rank-note"><b>The way to a Religious victory.</b> On the last board of a game we lost, each major civilization&#8217;s share of the cities our religion still needed there, ourselves included, averaged: 100% is the victory.</p>
-            <p class="rank-note"><b>The Mahabodhi Temple.</b> Two Apostles and two Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, and built from the first on which one holds it.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it; Days does not apply.</p>
+            <p class="rank-note"><b>A religion by turn 35.</b> The share of the week&#8217;s games that founded one by then. The bars are of every week together.</p>
+            <p class="rank-note"><b>Faith</b> a turn, the median at turns 50 and 100. At Deity to December 23, 2026, games with 100 or more at turn 100 won 30 points more often (18 to 43) than others with as many cities.</p>
+            <p class="rank-note"><b>Cities following</b> our religion, whoever owns them, the median at turns 100 and 150. A game with no religion yet counts none.</p>
+            <p class="rank-note"><b>The way to a Religious victory.</b> How near our religion came to the cities it needs in each major civilization, averaged, on the last board of a game we lost: 100% is the victory.</p>
+            <p class="rank-note"><b>The Mahabodhi Temple</b> gives two Apostles and two Diplomatic Victory points. Ours to build, and built, are each the first board that shows it.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-faith-figures"></div>
           </details>
         </section>
@@ -1784,13 +1770,13 @@
           <p class="civ-none" id="civ-space-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A Spaceport.</b> It stands from the first board that shows one of ours finished; its turn is the median of the games that built one.</p>
-            <p class="rank-note"><b>Our launch.</b> The turn the Exoplanet Expedition, the last of the four stages, first showed: the median of the games that launched it, on a scale from turn 150. The table&#8217;s stages done are the mean at the game&#8217;s end.</p>
-            <p class="rank-note"><b>Turns after it.</b> A brick is a game. The winning flights are those no rival beat, so they are the quick ones.</p>
-            <p class="rank-note"><b>Flight, in the table.</b> The most light years a turn an Expedition of ours flew, and the most any rival&#8217;s did, the medians. One flies one light year without help, and each laser station adds to it. It is read to the game&#8217;s end, so a rival that wins soon after our launch leaves it slow.</p>
-            <p class="rank-note"><b>Offworld Mission.</b> The future-era technology both laser stations need; the game draws its prerequisites at random and hides them. Its share counts the games that learned it, and its turn is the median of those.</p>
-            <p class="rank-note"><b>A rival&#8217;s Science victory.</b> The turn another civilization won the game with one, the median of the games that ended so.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it; Days does not apply.</p>
+            <p class="rank-note"><b>A Spaceport</b> stands from the first board that shows one of ours finished; its turn is the median of the games that built one.</p>
+            <p class="rank-note"><b>Our launch.</b> The turn the Exoplanet Expedition, the last of the four stages, first showed, the median of the games that launched it, on a scale from turn 150. Stages done, in the table, is the mean at the game&#8217;s end.</p>
+            <p class="rank-note"><b>Turns after it.</b> The winning flights are those no rival beat, so they are the quick ones.</p>
+            <p class="rank-note"><b>Flight, in the table.</b> The most light years a turn an Expedition flew, ours and any rival&#8217;s, the medians: one without help, and more for each laser station. A rival that wins soon after our launch leaves ours slow.</p>
+            <p class="rank-note"><b>Offworld Mission.</b> The technology both laser stations need, whose prerequisites the game draws at random and hides. Its turn is the median of the games that learned it.</p>
+            <p class="rank-note"><b>A rival&#8217;s Science victory.</b> The median turn of the games that ended so.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-space-figures"></div>
           </details>
         </section>
@@ -1804,7 +1790,7 @@
             <p class="rank-note">
               Each figure is the median of the week&#8217;s games that read it at turn 100. Science is ours a turn; cities are those we held; a Campus counts once a city has finished one; citizens per city are our population over our cities.
               On 502 Deity games aimed at Science from November 10 to December 7, at the same number of cities, a Campus in three-quarters of them or more went with about 1.7 times the science of one in fewer than half, and science rose about in step with cities.
-              A week of under ten games is counted with the week before it; Days does not apply.
+              A week of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-makeup-figures"></div>
           </details>
@@ -1819,7 +1805,7 @@
             <p class="rank-note"><b>A count.</b> The technologies finished on the opening board of the turn: ours, and the most any rival we had met held. The weekly figure is the median of the week&#8217;s games that read it. The bars split every week&#8217;s games by how many more the best rival held at turn 100.</p>
             <p class="rank-note"><b>The gap by level.</b> CIVVIS finishes as many at every level, so the gap is the rivals&#8217; bonus: a median 27 to 28 at turn 100, against the best rival&#8217;s 29 at Lv 4 Prince, 36 at Lv 6 Emperor and 42 at Lv 8 Deity (978 games to December 22, 2026).</p>
             <p class="rank-note"><b>Eurekas and Inspirations.</b> The technologies we had boosted and the civics we had inspired by turn 100; a boost cuts the item&#8217;s cost by 40%.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. A bar over fewer than ten is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-research-figures"></div>
           </details>
         </section>
@@ -1833,7 +1819,7 @@
             <p class="rank-note"><b>Strength.</b> The game&#8217;s own military strength reading, ours over the strongest of the rivals we had met. The weekly figure is the median of the week&#8217;s games that read it.</p>
             <p class="rank-note"><b>Invaded.</b> A game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.</p>
             <p class="rank-note"><b>A Settler dropped for a soldier.</b> One our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity). A game counts once its opening is on record, which for Deity reaches back to October.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. A bar over fewer than ten is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
@@ -1844,11 +1830,10 @@
           <p class="civ-none" id="civ-raids-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>Scouting.</b> Rivals met is the median count at turn 50. Cities seen is, at turn 100, the cities we had seen of the rivals we had met over the cities the game&#8217;s rankings give those rivals, summed over the week&#8217;s games; a rival we had not met counts on neither side.</p>
-            <p class="rank-note"><b>Raids.</b> A war we opened is a declaration our seat sent; a pillage is one it carried out.</p>
-            <p class="rank-note"><b>An unused edge.</b> A turn that opened at peace with every rival while one of them fielded two-thirds of our military strength or less, was neither a declared friend nor an ally, and had a city we had seen within twelve tiles of one of ours. The weekly figure is the median per game.</p>
-            <p class="rank-note"><b>A civilian that passed.</b> A rival&#8217;s Settler or Builder outside its cities, with no soldier of its own beside it, that stood within two tiles of one of our soldiers while we were at peace, through turn 100. Each is counted once; the weekly figure is the mean per game.</p>
-            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
+            <p class="rank-note"><b>Scouting.</b> Rivals met is the median at turn 50. Cities seen is the share we had seen, at turn 100, of the cities of the rivals we had met, over the week&#8217;s games together.</p>
+            <p class="rank-note"><b>An unused edge.</b> A turn that opened at peace with every rival while one of them, neither a declared friend nor an ally, fielded two-thirds of our military strength or less and had a city we had seen within twelve tiles of ours. The median per game.</p>
+            <p class="rank-note"><b>A civilian that passed.</b> A rival&#8217;s Settler or Builder outside its cities, no soldier of its own beside it, within two tiles of a soldier of ours while we were at peace, through turn 100. Each is counted once; the mean per game.</p>
+            <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line; the table has every week apart. A bar over fewer than ten is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-raids-figures"></div>
           </details>
         </section>
@@ -1876,7 +1861,7 @@
             <p class="rank-note">
               A game ends in the victory its result names: ours when we won, else the rival&#8217;s. A game of several runs ends the best way any of them did, as the wins are counted everywhere on this page. An elimination, or a game conceded or stopped, names none and is counted under &#8220;Lost otherwise&#8221;.
               The three seats dealt the most games in those 28 days are drawn; the table has every seat. Two-player duels are not here; <a href="../win-analytics/">Win Analytics</a> has their win rate.
-              A week of under ten games is counted with the week before it; Days does not apply.
+              A week of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-ends-figures"></div>
           </details>
@@ -1891,7 +1876,7 @@
             <p class="rank-note">
               Our cities are those held at turn 100; a game with no record there is left out. The bars pool every week, and one over fewer than ten games is faint.
               Citizens a city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
-              A week of under ten games is counted with the week before it. Days does not apply.
+              A week of under ten games joins the week before it on a line; the table has every week apart. Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
           </details>
@@ -1938,10 +1923,10 @@
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>The deal.</b> Each game of a live screen is dealt one gene on or off from the game&#8217;s own tag, so both arms play through the same days and builds; a game carried on later keeps its arm. Genes dealt together with no screen named are one row, named for the first and how many more it holds. One game can count in several rows.</p>
-            <p class="rank-note"><b>On less off.</b> It is worked out for each victory aimed for under each set of allowed victories, and those differences are averaged by their games. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.</p>
-            <p class="rank-note"><b>Invaded.</b> A game another civilization first invaded before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a gene that keeps rivals off shows here long before it can in games won.</p>
-            <p class="rank-note"><b>The verdict.</b> Won more or less, or invaded less or more, once a range leaves zero. A screen can stop once the gene cannot be worth 8 more games won in a hundred; until then it says about how many more games each arm needs to rule that out.</p>
+            <p class="rank-note"><b>The deal.</b> Each game of a live screen is dealt one gene on or off from its own tag, so both arms play through the same days and builds. A game can count in several rows.</p>
+            <p class="rank-note"><b>On less off.</b> Worked out for each victory aimed for under each set of allowed victories, then averaged by games. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.</p>
+            <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a gene that keeps rivals off shows here long before it can in games won.</p>
+            <p class="rank-note"><b>The verdict</b> is won more or less, or invaded less or more, once a range leaves zero. A screen can stop once the gene cannot be worth 8 more games won in a hundred; until then it says about how many more games each arm needs to rule that out.</p>
             <p class="rank-note"><b>The table.</b> Each pair is off / on, over every seat. The Rivals, level and Victories allowed picks apply, Days does not.</p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -2920,113 +2905,86 @@
       document.getElementById("civ-mods").hidden = false;
     }
 
-    // ---- The rules by the science they add, and the wins of each lot under
-    // two sets of victories: `sets[set][lot]` is `[rules, points, margin]`,
-    // or null for a lot of too few, and `cuts` where the lots part.
-    const adds = data.science_rules, CUTS = (adds && adds.cuts) || [];
-    if (adds && adds.sets && adds.sets.off && adds.sets.all) {
-      const SETS = [["off", "Diplomatic victory off"], ["all", "Every victory on"]];
-      const lots = adds.sets.off.map((_, i) => i).filter((i) => adds.sets.off[i] || adds.sets.all[i]).reverse();
-      const span = (i) => CUTS[i - 1] + (i < CUTS.length ? " to " + CUTS[i] : " or more");
-      const called = (i) => !i ? "Takes " + -CUTS[0] + " or more" : CUTS[i - 1] < 0 ? "Within " + CUTS[i] + " either way" : "Adds " + span(i);
-      const points = (v) => (Math.abs(v) < 0.05 ? "0" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1));
-      const both = lots.flatMap((i) => SETS.map(([set]) => adds.sets[set][i])).filter(Boolean);
-      const low = Math.min(-0.5, ...both.map(([, v, m]) => v - m)) - 0.2, high = Math.max(1, ...both.map(([, v, m]) => v + m)) + 0.2;
-      const at = (v) => (100 * (v - low) / (high - low)) + "%";
-      const clear = (lot) => lot && lot[1] - lot[2] > 0;
-      // The answer is told on the most science that enough rules add.
-      const told = lots.find((i) => CUTS[i - 1] > 0 && adds.sets.off[i] && adds.sets.off[i][0] >= 20 && clear(adds.sets.off[i]) && adds.sets.all[i]);
-      const [off, all] = told ? SETS.map(([set]) => adds.sets[set][told]) : [], more = (lot) => Math.abs(lot[1]).toFixed(1);
-      document.getElementById("civ-science-says").textContent = !told ? "Not shown: no rules that add science clearly win more."
-        : (off[1] - all[1] > Math.hypot(off[2], all[2]) ? "Mostly with the Diplomatic victory off" : "Yes") + ": rules adding " + span(told) + " science a turn win " + more(off) + " points more there, and "
-          + (clear(all) ? more(all) : "no more that is clear") + " with every victory on.";
-      const head = el("div", "sci-row is-head");
-      head.append(el("span"));
-      for (const [set, name] of SETS) {
-        const label = el("span", "sci-set", name);
-        if (set === "all" && adds.diplomatic) label.append(el("small", "", Math.round(100 * adds.diplomatic) + "% end in a Diplomatic win"));
-        head.append(label);
-      }
-      document.getElementById("civ-science-rows").replaceChildren(head, ...lots.map((i) => {
-        const row = el("div", "sci-row"), name = el("div", "scr-name", called(i));
-        name.append(el("small", "", plural((adds.sets.off[i] || adds.sets.all[i])[0], "rule", "rules")));
-        row.append(name);
-        for (const [set, title] of SETS) {
-          const lot = adds.sets[set][i], track = el("div", "scr-track" + (clear(lot) ? " is-better" : lot && lot[1] + lot[2] < 0 ? " is-worse" : "")), none = el("i");
-          none.style.left = at(0);
-          track.append(none);
-          row.append(track, el("span", "car-value", lot ? points(lot[1]) : "\u2013"));
-          if (!lot) continue;
-          const [rules, worth, margin] = lot, range = el("u"), dot = el("em");
-          range.style.setProperty("--from", at(worth - margin));
-          range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
-          dot.style.setProperty("--at", at(worth));
-          track.append(range, dot);
-          tipped(track, points(worth) + " points (" + points(worth - margin) + " to " + points(worth + margin) + ")",
-            called(i) + ", " + title.toLowerCase().replace("diplomatic", "Diplomatic") + ": the mean of " + plural(rules, "rule", "rules") + " on the win rate, where 16.7% is an even share.");
-        }
-        return row;
-      }));
-      document.getElementById("civ-science-over").textContent = "Read over " + plural(adds.games, "game", "games") + (adds.from && adds.to ? ", " + day(adds.from) + " to " + day(adds.to) : "") + ".";
-      document.getElementById("civ-science").hidden = false;
-    }
-
-    // ---- The rules by the cities they add: how many win more or fewer
-    // under two sets of victories (`counts[set][side]` is `[rules, more,
-    // fewer]`), then those that add the most, `[tag, words, cities, where,
-    // {set: [points, margin]}]`.
-    const wide = data.cities_rules;
-    if (wide && wide.counts && wide.rules) {
-      const SETS = [["off", "Diplomatic victory off"], ["all", "Every victory on"]];
+    // ---- What is worth adding: of the rules that add each measure, how many
+    // win more or fewer (`[rules, more, fewer]` a set of victories), then one
+    // measure's own rules, those that add the most first.
+    const worth = data.worth_adding;
+    if (worth && worth.measures && worth.measures.length) {
+      const TITLES = { all: "Every victory on", off: "Diplomatic victory off" }, WITH = { all: "every victory on", off: "the Diplomatic victory off" };
+      const SETS = worth.sets.map(([set, games]) => [set, TITLES[set], games]), first = SETS[0][0];
+      const UNITS = { production: ["Production", " Production a turn", 1], districts: ["districts", " districts", 2], science: ["science", " science a turn", 1], cities: ["cities", " cities", 2] };
+      const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
       const signed = (v, places) => { const said = Math.abs(v).toFixed(places); return (Number(said) ? (v < 0 ? "\u2212" : "+") : "") + said; };
       const named = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
       const looks = ([points, margin]) => (points - margin > 0 ? "is-better" : points + margin < 0 ? "is-worse" : "");
-      const [adds, costs] = [wide.counts.off.adds, wide.counts.off.costs], most = wide.rules[0], part = adds[1] / adds[0];
-      document.getElementById("civ-wide-says").textContent = (part >= 0.75 ? "Mostly: " : part >= 0.5 ? "Often: " : "Not by itself: ")
-        + fmt(adds[1]) + " of the " + fmt(adds[0]) + " rules that add cities win more with the Diplomatic victory off" + (costs[0] ? ", and " + fmt(costs[1]) + " of the " + fmt(costs[0]) + " that cost cities" : "") + "."
-        + (looks(most[4].off) === "is-better" ? "" : " The one that adds the most does not.");
-      const head = el("div", "sci-row is-head");
-      head.append(el("span"), ...SETS.map(([, name]) => el("span", "sci-set", name)));
-      const tally = (side, name) => {
+      const share = ([rules, more]) => (rules ? more / rules : 0), thing = (one) => UNITS[one.name][0];
+      const often = (one) => { const part = share(one.adds[first]); return part >= 0.8 ? "nearly always" : part >= 0.6 ? "mostly" : part >= 0.4 ? "often" : "seldom"; };
+      const alone = worth.apart.find((one) => one.has === "cities");
+      const groups = [];
+      worth.measures.forEach((one, i) => {
+        const [rules, more] = one.adds[first], count = i ? fmt(more) + " of " + fmt(rules) : fmt(more) + " of the " + fmt(rules) + " rules that add it win more";
+        const last = groups[groups.length - 1], said = thing(one) + " (" + count + ")";
+        if (last && last[0] === often(one)) last[1].push(said); else groups.push([often(one), [said]]);
+      });
+      document.getElementById("civ-adding-says").textContent = "With " + WITH[first] + ": " + groups.map(([word, said]) => word + " " + (said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0])).join("; ")
+        + (alone && share(alone[first]) < 0.25 ? ", but not cities without Production (" + fmt(alone[first][1]) + " of " + fmt(alone[first][0]) + ")" : "") + ". Of all rules, " + pct(share(worth.any[first])) + " do.";
+      const tally = (name, counts, that) => {
         const row = el("div", "sci-row wide-row"), label = el("div", "scr-name", name);
-        label.append(el("small", "", plural(wide.counts.off[side][0], "rule", "rules")));
+        label.append(el("small", "", plural(counts[first][0], "rule", "rules")));
         row.append(label);
-        for (const [set, title] of SETS) {
-          const [rules, more, fewer] = wide.counts[set][side], bar = el("div", "wide-bar");
+        for (const [set] of SETS) {
+          const [rules, more, fewer] = counts[set], bar = el("div", "wide-bar");
           for (const [count, look, said] of [[more, "is-more", "win more"], [rules - more - fewer, "", "show no clear change"], [fewer, "is-fewer", "win fewer"]]) {
             if (!count) continue;
-            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), "that " + (side === "adds" ? "add" : "cost") + " cities " + said + ", " + title.replace(/^E/, "e") + ".");
-            piece.style.flexGrow = count;
+            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), that + " " + said + ", with " + WITH[set] + ".");
+            piece.style.flex = count + " 1 0px";
             bar.append(piece);
           }
           row.append(bar);
         }
         return row;
       };
-      const both = wide.rules.flatMap((rule) => SETS.map(([set]) => rule[4][set]));
+      const head = () => { const row = el("div", "sci-row is-head"); row.append(el("span"), ...SETS.map(([, name, games]) => { const set = el("span", "sci-set", name); set.append(el("small", "", plural(games, "game", "games"))); return set; })); return row; };
+      document.getElementById("civ-adding").classList.toggle("is-one", SETS.length === 1);
+      document.getElementById("civ-adding-rows").replaceChildren(head(),
+        ...worth.measures.map((one) => tally("Add " + thing(one), one.adds, "that add " + thing(one))),
+        ...worth.apart.map((one) => tally("Add " + UNITS[one.has][0] + ", not " + UNITS[one.lacks][0], one, "that add " + UNITS[one.has][0] + " and no " + UNITS[one.lacks][0])),
+        tally("Any rule", worth.any, "of every kind"));
+      const both = Object.values(worth.rules).flatMap((rule) => SETS.map(([set]) => rule[2][set]));
       const low = Math.min(-0.5, ...both.map(([v, m]) => v - m)) - 0.3, high = Math.max(1, ...both.map(([v, m]) => v + m)) + 0.3;
       const at = (v) => (100 * (v - low) / (high - low)) + "%";
-      const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
-      const top = el("div", "sci-row wide-top");
-      top.append(el("b", "", "The " + fmt(wide.rules.length) + " that add the most"), el("span", "", "Points each adds to the win rate; bar: 95% range"));
-      document.getElementById("civ-wide-rows").replaceChildren(head, tally("adds", "Add cities"), ...(costs[0] ? [tally("costs", "Cost cities")] : []), top, ...wide.rules.map(([tag, words, cities, where, worth]) => {
-        const row = el("div", "sci-row"), name = el("div", "scr-name", named(tag));
-        name.append(el("small", "", signed(cities, 2) + " cities" + (WHERE[where] || "")));
-        row.append(name);
-        for (const [set, title] of SETS) {
-          const [points, margin] = worth[set], track = el("div", "scr-track " + looks(worth[set])), none = el("i"), range = el("u"), dot = el("em");
-          none.style.left = at(0);
-          range.style.setProperty("--from", at(points - margin));
-          range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
-          dot.style.setProperty("--at", at(points));
-          track.append(none, range, dot);
-          row.append(tipped(track, signed(points, 1) + " points (" + signed(points - margin, 1) + " to " + signed(points + margin, 1) + ")", title + ". " + (words || named(tag) + ".")), el("span", "car-value", signed(points, 1)));
-        }
-        return row;
+      const open = (one) => {
+        for (const button of document.getElementById("civ-adding-pick").children) button.setAttribute("aria-pressed", String(button.dataset.value === one.name));
+        const top = el("div", "sci-row wide-top"), [, unit, places] = UNITS[one.name];
+        top.append(el("b", "", "The " + fmt(one.rules.length) + " that add the most"), el("span", "", "Points each adds to the win rate; bar: 95% range"));
+        document.getElementById("civ-adding-one").replaceChildren(...(one.costs[first][0] ? [tally("Cost " + thing(one), one.costs, "that cost " + thing(one))] : []), top, ...one.rules.map(([tag, amount]) => {
+          const [words, where, wins] = worth.rules[tag], row = el("div", "sci-row"), name = el("div", "scr-name", named(tag));
+          name.append(el("small", "", signed(amount, places) + unit + (WHERE[where] || "")));
+          row.append(name);
+          for (const [set, title] of SETS) {
+            const [points, margin] = wins[set], track = el("div", "scr-track " + looks(wins[set])), none = el("i"), range = el("u"), dot = el("em");
+            none.style.left = at(0);
+            range.style.setProperty("--from", at(points - margin));
+            range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
+            dot.style.setProperty("--at", at(points));
+            track.append(none, range, dot);
+            row.append(tipped(track, signed(points, 1) + " points (" + signed(points - margin, 1) + " to " + signed(points + margin, 1) + ")", title + ". " + (words || named(tag) + ".")), el("span", "car-value", signed(points, 1)));
+          }
+          return row;
+        }));
+      };
+      document.getElementById("civ-adding-pick").replaceChildren(...worth.measures.map((one) => {
+        const button = el("button", "", thing(one)[0].toUpperCase() + thing(one).slice(1));
+        button.type = "button";
+        button.dataset.value = one.name;
+        button.addEventListener("click", () => open(one));
+        return button;
       }));
-      document.getElementById("civ-wide-over").textContent = "Cities are read over " + plural(wide.read, "game", "games") + " and wins over " + fmt(wide.games) + " others"
-        + (wide.days && wide.days.length ? ", " + day(wide.days[0]) + " to " + day(wide.days[1]) : "") + ".";
-      document.getElementById("civ-wide").hidden = false;
+      open(worth.measures[0]);
+      document.getElementById("civ-adding-over").textContent = "Amounts are read over " + plural(worth.read, "game", "games") + ", and wins over others: "
+        + worth.sets.map(([set, games, days]) => fmt(games) + " with " + WITH[set] + (days.length ? ", " + day(days[0]) + " to " + day(days[1]) : "")).join("; ") + "."
+        + Object.entries(worth.waits).map(([set, [games, least]]) => " Those with " + WITH[set] + " are told once " + fmt(least) + " have been played with today\u2019s World Congress votes, which changed what wins them: " + fmt(games) + " so far.").join("");
+      document.getElementById("civ-adding").hidden = false;
     }
 
     // ---- The games the filters pick, counted.
@@ -7393,7 +7351,7 @@
     // "More", so a new chart is never left out.
     const ASKED = [
       ["Progress, week by week", "civ-stronger civ-ends civ-volume civ-screens"],
-      ["What wins?", "civ-wins civ-marks civ-spent civ-science civ-wide civ-cities civ-road civ-districts civ-victories"],
+      ["What wins?", "civ-wins civ-marks civ-spent civ-adding civ-cities civ-road civ-districts civ-victories"],
       ["Against the best rival", "civ-gap civ-research civ-makeup civ-army"],
       ["Each victory’s race", "civ-statue civ-space civ-faith civ-culture res-each res-table"],
       ["Who beats us, and how?", "civ-clock civ-beat civ-attacks civ-leaders civ-raids civ-mods civ-fix"],
