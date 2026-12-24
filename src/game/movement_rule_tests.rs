@@ -411,13 +411,10 @@ fn enemy_zone_of_control_on_a_friends_tile_is_a_dead_end() {
     );
 }
 
-/// Native run civvis-20260909T055408Z, turns 9 and 12: a Roman warrior
-/// crosses a neutral city-state warrior, then finishes on the next tile.
-/// Peaceful occupancy blocks arrival, while war blocks the crossing itself.
 /// A rival's Great Person is not a unit on this board: the live mirror records
 /// only the plot it holds. Religious units have a layer of their own, so they
-/// cross that plot and may finish on it, at peace and at war (28 live Deity
-/// games, December 23 and 24: 84 entries in 18 of them). Every other unit is
+/// cross that plot and may finish on it, at peace and at war (28 live
+/// games, December 23 and 24, 2026: 84 entries in 18 of them). Every other unit is
 /// still refused.
 #[test]
 fn a_rivals_great_person_shares_its_tile_with_a_religious_unit_only() {
@@ -470,7 +467,7 @@ fn a_rivals_great_person_shares_its_tile_with_a_religious_unit_only() {
 
 /// A foreign Trader at peace is travelling its route and holds no tile: any
 /// unit may finish on it, where a foreign Builder still refuses the arrival
-/// (28 live Deity games, December 23 and 24, 2026). At war nothing changes: a
+/// (28 live games, December 23 and 24, 2026). At war nothing changes: a
 /// soldier takes it by entering, and a civilian may not enter.
 #[test]
 fn a_foreign_trader_at_peace_does_not_hold_its_tile() {
@@ -545,6 +542,9 @@ fn a_soldier_crossing_a_peaceful_unit_takes_nothing() {
     }
 }
 
+/// Native run civvis-20260909T055408Z, turns 9 and 12: a Roman warrior
+/// crosses a neutral city-state warrior, then finishes on the next tile.
+/// Peaceful occupancy blocks arrival, while war blocks the crossing itself.
 #[test]
 fn peaceful_units_allow_transit_but_hostile_units_block_it() {
     let (mut g, start, _) = plain_board(6106);

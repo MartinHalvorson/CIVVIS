@@ -3848,7 +3848,7 @@ impl Game {
                 // Peace permits crossing, not ending on the foreign unit.
                 // Preserve the independent aircraft and religious layers.
                 // A foreign Trader is travelling its route and holds no tile:
-                // over 28 live Deity games (December 23 and 24, 2026) our
+                // over 28 live games (December 23 and 24, 2026) our
                 // soldiers began 202 turns on one's tile at peace, and
                 // our Builders 69.
                 if (oflags & MOV_U_AIR) == 0
@@ -4143,8 +4143,8 @@ impl Game {
         // A Great Person the host has on this plot but CIVVIS has no unit for,
         // read from the plot map. A foreign one blocks every unit but a
         // religious one, at war or not: Firaxis captures no Great Person, and
-        // religious units hold a layer of their own (28 live Deity games,
-        // December 23 and 24: Missionaries, Apostles and Gurus entered a
+        // religious units hold a layer of their own (28 live games,
+        // December 23 and 24, 2026: Missionaries, Apostles and Gurus entered a
         // rival Great Person's plot 84 times in 18 of them). Live King
         // civvis-20261004T160213Z (game 65) ordered a helicopter MOVE_TO
         // (44,20), a Babylonian Great Scientist's plot beside Kar-Shamash, on
