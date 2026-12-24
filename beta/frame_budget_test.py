@@ -2863,6 +2863,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const absorbReasoning = () => {}, syncReasonOptions = () => {}, syncEventOptions = () => {};\n"
             "const livePause = { available: false };\n"
             "const reasoningLog = { cursor: 1, thoughts: [{id: 10, turn: 1, headline: 'A'}], dropped: 0, truncatedTurns: 0 };\n"
+            "const reasoningAwaited = null;\n"
             "const reasonFilters = { level: 'all', topic: 'all' }, eventFilters = { player: 'all', kind: 'all' };\n"
             "let reasonRenderLimit = 50;\n"
             "const reasonFilteredThoughts = () => ({ thoughts: reasoningLog.thoughts, hasMore: false, player: 0 });\n"
