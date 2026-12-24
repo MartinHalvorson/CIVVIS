@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `banked-settler-resumes` | off (unmeasured) | Opt-in gene `banked-settler-resumes`; see `advanced/banked_settler_resumes.rs`. | 1 \| 1 |
+| `bleeding-city-draws-a-new-governor` | off (unmeasured) | Opt-in gene `bleeding-city-draws-a-new-governor`; see `advanced/bleeding_city_draws_a_new_governor.rs`. | 1 \| 1 |
 | `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
 | `capture-scar-deepens-on-the-ground` | off (unmeasured) | Opt-in gene `capture-scar-deepens-on-the-ground`; see `Self::capture_scar_deepens_on_the_ground`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |

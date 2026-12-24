@@ -203,6 +203,9 @@ impl AdvancedAi {
         /// Opt-in gene `border-cities-wall-against-the-stronger-2`; see
         /// `advanced/border_cities_wall_against_the_stronger.rs`.
         border_cities_wall_against_the_stronger_2 => enable_border_cities_wall_against_the_stronger_2, disable_border_cities_wall_against_the_stronger_2;
+        /// Opt-in gene `bleeding-city-draws-a-new-governor`; see
+        /// `advanced/bleeding_city_draws_a_new_governor.rs`.
+        bleeding_city_draws_a_new_governor => enable_bleeding_city_draws_a_new_governor, disable_bleeding_city_draws_a_new_governor;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.

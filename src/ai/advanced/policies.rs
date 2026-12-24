@@ -1896,6 +1896,12 @@ impl AdvancedAi {
             }
             let priority = self.governor_priority_for(g, pid, strategy);
             let priority = priority.as_slice();
+            // `bleeding-city-draws-a-new-governor`: an ungoverned city
+            // bleeding Loyalty takes the title before a tree deepens. Exact
+            // no-op with the gene off.
+            if self.bleeding_city_draws_a_governor(g, pid, priority) {
+                continue;
+            }
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise

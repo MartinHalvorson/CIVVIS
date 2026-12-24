@@ -5604,6 +5604,13 @@ pub const GENES: &[Gene] = &[
     // behind Ancient Walls; the next tier is researched and raised before the
     // declaration. See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger-2", field: "border_cities_wall_against_the_stronger_2", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger_2, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger_2 },
+    // `bleeding-city-draws-a-new-governor` (2026-12-12): live T11/T12 games
+    // on this host held 2-3 Governors on 8-14 titles, and 34 of the 59 cities
+    // we lost flipped on Loyalty with no Governor; the broad "widen the roster
+    // first" version cost score share at z -2.0 on the native screen, so only
+    // a bleeding city draws the title. See
+    // `advanced/bleeding_city_draws_a_new_governor.rs`.
+    Gene { tag: "bleeding-city-draws-a-new-governor", field: "bleeding_city_draws_a_new_governor", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_draws_a_new_governor, disable: AdvancedAi::disable_bleeding_city_draws_a_new_governor },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.

@@ -5830,6 +5830,11 @@ pub struct AdvancedAi {
     /// next wall tier before the declaration. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Opt-in.
     border_cities_wall_against_the_stronger_2: bool,
+    /// `bleeding-city-draws-a-new-governor`: a Governor title appoints a new
+    /// Governor into an ungoverned city of ours that is bleeding Loyalty
+    /// before it deepens a tree. See
+    /// `advanced/bleeding_city_draws_a_new_governor.rs`. Opt-in.
+    bleeding_city_draws_a_new_governor: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -13285,6 +13290,9 @@ pub mod victory_portfolio;
 /// inside `gold-buys-the-opening-builder`: see
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
+/// `bleeding-city-draws-a-new-governor`: see
+/// `advanced/bleeding_city_draws_a_new_governor.rs`.
+mod bleeding_city_draws_a_new_governor;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
