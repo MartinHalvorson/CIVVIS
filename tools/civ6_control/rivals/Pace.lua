@@ -1,3 +1,12 @@
+-- EXPERIMENT, never merged: which of the open changes each computer seat plays. The
+-- build writes the deal in (`rivals.files`). Without one every seat plays all of them.
+--   s #9150 Settlers and Traders, g #9176 second government, c #9202 siege units,
+--   w #9201 early Writing, r #9207 the conqueror's research
+local deal = nil
+local function plays(id, change)
+    return not deal or assert(deal[id], "no hand was dealt to seat " .. tostring(id)):find(change, 1, true) ~= nil
+end
+
 -- Both the AI and the optional reference chart use the same comparison.
 -- These are CIVVIS tournament results, never predictions about the player.
 local lanes = {"holy", "tourist", "moonshot", "swing", "siege"}

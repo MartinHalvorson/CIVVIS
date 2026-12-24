@@ -228,7 +228,7 @@ local function researchOrder(id, techs, choice, mode)
     -- and 24 for culture (medians). Both could already research Writing.
     -- Only postpone Astrology or the Wheel. Keep the last turn of work
     -- when the game reports it, and leave defense and Prophet races alone.
-    if (mode == "mixed" or mode == "split") and activeLane == "moonshot"
+    if plays(id, "w") and (mode == "mixed" or mode == "split") and activeLane == "moonshot"
         and choice and (choice.lane == "tourist" or choice.lane == "swing")
         and choice.support ~= "GUARD" and choice.support ~= "SCREEN"
         and (not current or current.TechnologyType == "TECH_ASTROLOGY" or current.TechnologyType == "TECH_THE_WHEEL") then
@@ -269,6 +269,8 @@ local function directResearch(player, choice, enabled, mode)
     local techs = player and player.GetTechs and player:GetTechs()
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
+    if not plays(player:GetID(), "r") and choice and choice.lane == "siege" and enabled and enabled.moonshot
+        and not techGoals[mode] then return end
     activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
     local order = researchOrder(player:GetID(), techs, choice, mode)
     if order then techs:SetResearchingTech(order) end

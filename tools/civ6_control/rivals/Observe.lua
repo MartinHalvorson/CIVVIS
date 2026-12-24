@@ -446,7 +446,7 @@ local function observe(id, religion)
     local treasury = read(player, "GetTreasury")
     local net = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0)
     local s = {
-        troops = 0, spies = 0, walkers = 0, navy = 0, coast = 0, cities = 0, temples = 0,
+        playerID = id, troops = 0, spies = 0, walkers = 0, navy = 0, coast = 0, cities = 0, temples = 0,
         sites = 0, theaters = 0, campuses = 0, spaceports = 0,
         science = read(player:GetTechs(), "GetScienceYield", 0),
         culture = read(player:GetCulture(), "GetCultureYield", 0),

@@ -95,12 +95,32 @@ def build_id(payload: dict[str, str]) -> str:
     return digest.hexdigest()[:12]
 
 
+#: EXPERIMENT, never merged: the open changes a computer seat may be dealt (`Pace.lua`).
+CHANGES = "sgcwr"
+
+
+def dealt(deal: str | None) -> dict[int, str] | None:
+    """`1=sg,2=,3=cwr,4=s,5=g`, from CIVVIS_AI_FIX_DEAL. None when nothing is dealt."""
+    if deal is None:
+        return None
+    hands = {int(seat): hand for seat, hand in (part.split("=") for part in deal.split(","))}
+    if set(hands) != {1, 2, 3, 4, 5} or set("".join(hands.values())) - set(CHANGES):
+        raise ValueError(f"not a deal of {CHANGES} to seats 1 to 5: {deal}")
+    return hands
+
+
 def files() -> dict[str, str]:
     """The exact portable payload, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
         return (SOURCE / name).read_text(encoding="utf-8")
 
-    pace = "local windows = " + install.lua_value(windows()) + "\n" + source("Pace.lua")
+    switches = source("Pace.lua")
+    if (hands := dealt(os.environ.get("CIVVIS_AI_FIX_DEAL"))) is not None:
+        if switches.count("local deal = nil\n") != 1:
+            raise ValueError("Pace.lua no longer has a place for the deal")
+        table = ", ".join(f'[{seat}] = "{hands[seat]}"' for seat in sorted(hands))
+        switches = switches.replace("local deal = nil\n", f"local deal = {{{table}}}\n")
+    pace = "local windows = " + install.lua_value(windows()) + "\n" + switches
     game = "\n".join([
         pace,
         "local ratings = " + install.lua_value(ratings()),

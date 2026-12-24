@@ -121,7 +121,8 @@ local function directCivics(player, choice)
     if not culture:HasCivic(ideology.Index) then
         local feudalism, theology = GameInfo.Civics.CIVIC_FEUDALISM, GameInfo.Civics.CIVIC_THEOLOGY
         early = choice.needsTheology and lane ~= "siege" and feudalism and culture:HasCivic(feudalism.Index)
-            and theology and not culture:HasCivic(theology.Index) and theology or secondGovernment(player:GetID(), culture)
+            and theology and not culture:HasCivic(theology.Index) and theology
+            or plays(player:GetID(), "g") and secondGovernment(player:GetID(), culture)
         if not early then return end
     elseif lane == "siege" then return end
     local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, early)

@@ -194,7 +194,7 @@ local function direct(cities, options)
                 return options.votes ~= false
             end,
             GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
-        eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
+        eligible = constant(options.eligible ~= false), plays = constant(true), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         CityCommandResults = {FAILURE_REASONS = "reasons"},
         DirectionTypes = {NUM_DIRECTION_TYPES = 6}, PlayerManager = {GetAliveMajors = constant({major(0), major(1, 19), major(2, options.points)})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},

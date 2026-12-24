@@ -239,7 +239,7 @@ local function response(s, lane, job, guardUntil, screen)
     -- Prophet race alone. Civ VI still evaluates sites and decides where to send
     -- the unit. Before that Campus is placed there is nothing to wait for: a rival
     -- has two cities long before it can write.
-    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campusStarted)
+    local reserved = (lane == "moonshot" and s.cities >= 2 and (s.campusStarted or not plays(s.playerID, "s") and s.campuses == 0))
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
     local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
     local another = ready and wantsCity(s, lane) and s.walkers <= 1

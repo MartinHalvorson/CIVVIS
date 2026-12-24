@@ -335,7 +335,7 @@ local function soldiers(player)
     local count = 0
     for _, unit in player:GetUnits():Members() do
         local row = GameInfo.Units[unit:GetType()]
-        if (row.Combat or 0) > 0 and row.PromotionClass ~= "PROMOTION_CLASS_RECON" then count = count + 1 end
+        if (row.Combat or 0) > 0 and (row.PromotionClass ~= "PROMOTION_CLASS_RECON" or not plays(player:GetID(), "s")) then count = count + 1 end
     end
     return count
 end
@@ -643,8 +643,8 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
-    if lane == "siege" and not guard then bringSiege(player, taken, atWar, lane) end
-    train(player, taken, atWar, lane, support)
+    if lane == "siege" and not guard and plays(id, "c") then bringSiege(player, taken, atWar, lane) end
+    if plays(id, "s") then train(player, taken, atWar, lane, support) end
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then
         local short, behind, diploOn = votesLeft(player, diplo)
