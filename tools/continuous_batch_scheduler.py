@@ -85,6 +85,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+import self_play_hold
+from _common import sha256_file
+from civ6_env import pid_alive as process_is_alive
 from continuous_screen_status import IncrementalSummary, LedgerError, summarize, validate_analysis
 
 
@@ -350,8 +353,6 @@ DEFAULT_BESIDE_LINGER_SECONDS = 300.0
 #: (or `--reserved-cpu-ceiling`) and lifts its base load ceiling so the reserved
 #: benchmark hour captures full tournament throughput, then drops cleanly back
 #: to the normal background ceiling as soon as the hold expires or clears.
-RESERVED_HOLD_SCHEMA = "civvis_self_play_reserved/v1"
-RESERVED_HOLD_FILE_ENV = "CIVVIS_SELF_PLAY_RESERVED_FILE"
 DEFAULT_RESERVED_CPU_CEILING_PERCENT = 95.0
 RESERVED_CIV6_PROCESSES = ("Civ6_Exe_Child", "Civ6_Exe")
 # macOS darwin-background: where `taskpolicy -b` (and a host guard that parks
@@ -450,6 +451,51 @@ def report_text(report: dict[str, Any]) -> str:
 
     return "{\n" + ",\n".join(
         f"{json.dumps(key)}:{entry(report[key])}" for key in sorted(report)) + "\n}\n"
+
+
+#: What the analyzer writes for one reading of a gene: the seats' difference
+#: with the gene and without, its error, and three things the report has twice.
+READING = frozenset({"diff", "se", "z", "n_on", "n_off"})
+
+
+def said_once(report: dict[str, Any]) -> dict[str, Any]:
+    """The report with each gene's readings written as `{diff, se}`.
+
+    ★ A THIRD OF A REPORT WAS SAID TWICE. A gene has about sixty
+    readings (`unit_ledger`, `edge_ledger`, `science_pace` and four more), and
+    each carried `n_on` and `n_off`, which are the gene's own, `z`, which is
+    `diff / se`, and seventeen digits of all of them: 181,680 readings of three
+    reports read on 2026-12-24, without an exception. A batch ends every 50
+    minutes, so 1.1 GB of the tree was these reports, and the CI jobs that read
+    them took 45 s to check out where the others take 13.
+
+    What a reader could not work out again stays: a count that is not the
+    gene's, a `z` that is not the quotient. `diff` and `se` keep six digits.
+    The analysis the scheduler froze is not touched, only the published copy,
+    and the gene's own columns, which the ledger is built from, are exact.
+    """
+    def short(value: Any, gene: dict[str, Any]) -> Any:
+        if not isinstance(value, dict):
+            return value
+        if value.keys() != READING:
+            return {key: short(held, gene) for key, held in value.items()}
+        diff, se, z = value["diff"], value["se"], value["z"]
+        kept = {key: held if held is None else float(f"{held:.6g}")
+                for key, held in (("diff", diff), ("se", se))}
+        if not (diff is not None and se and z is not None
+                and math.isclose(diff / se, z, rel_tol=1e-9, abs_tol=1e-12)):
+            kept["z"] = z
+        for key in ("n_on", "n_off"):
+            if value[key] != gene.get(key):
+                kept[key] = value[key]
+        return kept
+
+    genes = report.get("genes")
+    if not isinstance(genes, list):
+        return report
+    return {**report, "genes": [
+        {key: short(value, gene) for key, value in gene.items()} if isinstance(gene, dict) else gene
+        for gene in genes]}
 
 
 def logical_cores() -> int:
@@ -647,68 +693,6 @@ def scripts_running(lines: Iterable[str], scripts: Iterable[str]) -> set[str]:
     for line in lines:
         found |= wanted.intersection(line.split())
     return found
-
-
-def reserved_hold_path(override: str | Path | None = None) -> Path:
-    """Path to the atomic reserved self-play hour hold file."""
-    if override is not None and str(override).strip():
-        return Path(override).expanduser()
-    configured = os.environ.get(RESERVED_HOLD_FILE_ENV, "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".civvis-self-play-reserved.json"
-
-
-def _pid_is_alive(pid: int) -> bool:
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
-def active_reserved_self_play_hold(
-    path: Path | None = None,
-    *,
-    now: float | None = None,
-    alive=_pid_is_alive,
-) -> dict[str, Any] | None:
-    """Return the active reserved-hour hold iff its schema, TTL, and PID are valid.
-
-    Fails open (returns `None`) when absent, unreadable, malformed, expired, or
-    owned by a dead PID so a crashed benchmark run can never keep an elevated
-    ceiling latched.
-    """
-    target = reserved_hold_path(path)
-    if not target.exists():
-        return None
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    schema = data.get("schema")
-    if schema is not None and schema != RESERVED_HOLD_SCHEMA:
-        return None
-    pid = data.get("pid")
-    expires = data.get("expires_epoch")
-    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
-            or isinstance(expires, bool) or not isinstance(expires, (int, float))
-            or not math.isfinite(expires)):
-        return None
-    moment = time.time() if now is None else now
-    if moment >= float(expires):
-        return None
-    if not alive(int(pid)):
-        return None
-    return data
 
 
 def lift_from_background(pid: int) -> None:
@@ -1096,7 +1080,7 @@ class CpuGovernor:
             return self.reserved_hold_probe()
         if self.reserved_hold_file is None:
             return None
-        return active_reserved_self_play_hold(self.reserved_hold_file)
+        return self_play_hold.active_hold(self.reserved_hold_file)
 
     def _probe(self, group: int) -> tuple[tuple[int, ...] | None, float | None,
                                           list[ProcessRow], str | None]:
@@ -1516,14 +1500,6 @@ class ProgressLog:
             if governor.get("on_battery"):
                 parts.append("PAUSED_ON_BATTERY")
         return " ".join(parts)
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def new_batch(seed_floor: int, goal_games: int, *, ident: str | None = None) -> dict[str, Any]:
@@ -2076,7 +2052,7 @@ def prepare_source(state_root: Path, repo: Path, *, build_jobs: int | None = Non
         "commit": commit,
         "worktree": str(source_dir),
         "binary": str(binary),
-        "binary_sha256": sha256(binary),
+        "binary_sha256": sha256_file(binary),
         "build": built,
     }
 
@@ -2099,7 +2075,7 @@ def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
         if not all(isinstance(source.get(key), str) and source[key] for key in required):
             raise SchedulerError("stored batch source is incomplete")
         binary = Path(source["binary"])
-        if not binary.is_file() or sha256(binary) != source["binary_sha256"]:
+        if not binary.is_file() or sha256_file(binary) != source["binary_sha256"]:
             raise SchedulerError(
                 "the pinned batch binary is missing or changed; do not silently rebuild a live batch")
         return {key: str(source[key]) for key in required}
@@ -2324,7 +2300,7 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
         if age > PREBUILT_MAX_AGE_SECONDS:
             raise SchedulerError(f"prepared {age / 3600:.1f} h ago")
         binary = Path(str(record.get("binary", "")))
-        if not binary.is_file() or sha256(binary) != record.get("binary_sha256"):
+        if not binary.is_file() or sha256_file(binary) != record.get("binary_sha256"):
             raise SchedulerError("its binary is missing or changed")
         worktree = Path(str(record.get("worktree", "")))
         if git_output(worktree, "rev-parse", "HEAD") != record.get("commit"):
@@ -2340,7 +2316,7 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
                         cwd=worktree, description="move the prebuilt source onto main")
             if git_output(worktree, "rev-parse", "HEAD") != main \
                     or git_output(worktree, "status", "--porcelain") \
-                    or sha256(binary) != record.get("binary_sha256"):
+                    or sha256_file(binary) != record.get("binary_sha256"):
                 raise SchedulerError(f"{worktree} did not move cleanly onto {main[:12]}")
             record["commit"] = main
     except SchedulerError as error:
@@ -2572,16 +2548,6 @@ def active_reservation(batch: dict[str, Any]) -> dict[str, Any] | None:
     if len(active) > 1:
         raise SchedulerError("more than one scheduler reservation is marked live")
     return active[0] if active else None
-
-
-def process_is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def boot_time_from_proc_stat(text: str) -> dt.datetime | None:
@@ -3227,7 +3193,7 @@ def seal_deadline_cutoff(state_root: Path, state_pathname: Path, state: dict[str
             "original_goal_completed_games": original_goal,
             "actual_completed_games": complete_games,
             "raw_rows": raw_relative,
-            "raw_rows_sha256": sha256(raw_rows),
+            "raw_rows_sha256": sha256_file(raw_rows),
             "frozen_rows": frozen_relative,
             "dropped_trailing_records": dropped_records,
         })
@@ -3313,7 +3279,7 @@ def write_reporting_artifact(source: Path, target: Path, batch: dict[str, Any]) 
     deadline = deadline_reporting_metadata(batch)
     if deadline is not None:
         analysis["continuous_batch_deadline"] = deadline
-    atomic_json(target, analysis, text=report_text(analysis))
+    atomic_json(target, analysis, text=report_text(said_once(analysis)))
 
 
 def freeze_analysis(state_root: Path, state: dict[str, Any], *,
@@ -3588,13 +3554,13 @@ def publication_validation_fingerprint(worktree: Path, report: str) -> str:
     2026-10-25 a sibling session's fetch landed while this host's hour-long
     parked ``cargo test`` ran, so the mutation check refused the passing
     regressions ("publication files changed during validation") and launchd
-    restarted the daemon into the same race. ``ship`` merges a moved main and
-    type-checks it, and CI tests the merged tree.
+    restarted the daemon into the same race. ``ship`` merges a moved main,
+    and CI tests the merged tree.
     """
     head = git_output(worktree, "rev-parse", "HEAD")
     diff = git_output(worktree, "diff", "--binary", "HEAD", "--")
     # A newly created report is untracked and therefore absent from git diff.
-    report_hash = sha256(worktree / report)
+    report_hash = sha256_file(worktree / report)
     return hashlib.sha256(f"{head}\n{diff}\n{report_hash}".encode()).hexdigest()
 
 
@@ -5189,7 +5155,7 @@ def main(argv: list[str] | None = None) -> int:
             load_ceiling=args.machine_load_ceiling,
             beside_loads=parse_beside_loads(args.beside),
             beside_script_loads=parse_beside_loads(args.beside_script, option="--beside-script"),
-            reserved_hold_file=(reserved_hold_path(args.reserved_hold_file)
+            reserved_hold_file=(self_play_hold.hold_path(args.reserved_hold_file)
                                 if reserved_boost else None),
             reserved_ceiling_percent=(args.reserved_cpu_ceiling if reserved_boost else None),
             reserved_load_ceiling=(args.reserved_load_ceiling if reserved_boost else None))

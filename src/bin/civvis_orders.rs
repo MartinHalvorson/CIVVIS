@@ -47,6 +47,9 @@ use host_move_audit::*;
 use host_refusals::*;
 use verification::*;
 
+/// The figures of the board around the turn, for the reply's note.
+#[path = "civvis_orders/board_note.rs"]
+mod board_note;
 #[path = "civvis_orders/build_audit.rs"]
 mod build_audit;
 #[path = "civvis_orders/builder_diagnostics.rs"]
@@ -66,6 +69,8 @@ mod luxury_market;
 mod spent_traders;
 #[path = "civvis_orders/trader_origin_coverage.rs"]
 mod trader_origin_coverage;
+#[path = "civvis_orders/unseen_fights.rs"]
+mod unseen_fights;
 #[path = "civvis_orders/walk_steps.rs"]
 mod walk_steps;
 
@@ -89,6 +94,8 @@ mod closed_ground;
 mod culture_ski_resorts;
 #[path = "civvis_orders/diagnostics.rs"]
 mod diagnostics;
+#[path = "civvis_orders/escorts_part_ways.rs"]
+mod escorts_part_ways;
 #[path = "civvis_orders/formation_cancellation.rs"]
 mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
@@ -143,6 +150,9 @@ mod native_yongle_lijia;
 mod palace_makes_room_for_the_music;
 #[path = "civvis_orders/peace_priority.rs"]
 mod peace_priority;
+/// The one-turn leases a reply renews for the mod's combat policies.
+#[path = "civvis_orders/policy_leases.rs"]
+mod policy_leases;
 #[path = "civvis_orders/preview_audit.rs"]
 mod preview_audit;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -153,6 +163,9 @@ mod purchases_and_founds_once_a_turn;
 mod rear_trade_route;
 #[path = "civvis_orders/renewable_surplus.rs"]
 mod renewable_surplus;
+/// What a later frame of one host turn does not send again.
+#[path = "civvis_orders/repeated_orders.rs"]
+mod repeated_orders;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -1375,14 +1388,58 @@ fn retarget_friendly_held_walks(
     retargeted
 }
 
-/// [`retarget_friendly_held_walks`] against the frame's authoritative board:
-/// our units where the host last exported them, and the order index at which
-/// each first moves off its hex.
-fn retarget_friendly_held_walks_on_board(
-    orders: &mut [Order],
-    walk_steps: &std::collections::BTreeMap<i64, Vec<(i32, i32)>>,
-    mirror_state: &civvis::mirror::LiveMirror,
+/// A step onto a hex another of our units holds, with a further step behind it,
+/// is left out: the next `MOVE_TO` is sent from where the unit stands.
+///
+/// A unit may cross its own line but not stop on it. The planner walks it
+/// across hex by hex, and most walks are folded into their last hex, so the
+/// host never hears of the hex between. The walks sent step by step do name
+/// it: a wounded unit's near an enemy (`wounded_local_routes`), a retry after
+/// a refusal, and any walk after an act. The host refuses that step
+/// (`move_no_path`) and the steps behind it go with it. In 60 live games of
+/// 2026-12-22, 125 of 186 walks whose first hex was held that way never left,
+/// and 37 of those units were gone the next turn.
+///
+/// `held` is asked as in [`retarget_friendly_held_walks`]: a mate that moves
+/// off first is waited for, not crossed. Returns how many steps were left out.
+fn cross_friendly_held_steps(
+    orders: &mut Vec<Order>,
+    held: impl Fn(i64, (i32, i32), usize) -> bool,
 ) -> usize {
+    let step = |order: &Order| {
+        (order.kind == "unit" && order.verb.as_deref() == Some("MOVE_TO"))
+            .then_some(order.pos)
+            .flatten()
+    };
+    // Read from the back, so each order knows whether its unit's next is a step.
+    let mut next_is_step: std::collections::BTreeMap<i64, bool> = std::collections::BTreeMap::new();
+    let mut crossed = std::collections::BTreeSet::new();
+    for (index, order) in orders.iter().enumerate().rev() {
+        let Some(subject) = order.subject.filter(|_| order.kind == "unit") else {
+            continue;
+        };
+        let to = step(order);
+        let walks_on = next_is_step.insert(subject, to.is_some()) == Some(true);
+        if walks_on && to.is_some_and(|hex| held(subject, hex, index)) {
+            crossed.insert(index);
+        }
+    }
+    let mut index = 0;
+    orders.retain(|_| {
+        index += 1;
+        !crossed.contains(&(index - 1))
+    });
+    crossed.len()
+}
+
+/// Whether a hex holds another of our units on the subject's stacking layer
+/// that does not move off before the order at an index, against the frame's
+/// authoritative board: our units where the host last exported them, and the
+/// order index at which each first moves off its hex.
+fn friendly_held_on_board<'a>(
+    orders: &[Order],
+    mirror_state: &'a civvis::mirror::LiveMirror,
+) -> impl Fn(i64, (i32, i32), usize) -> bool + 'a {
     let game = &mirror_state.game;
     let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
         .civ6_of
@@ -1403,7 +1460,7 @@ fn retarget_friendly_held_walks_on_board(
             leaves_at.entry(subject).or_insert(index);
         }
     }
-    let held = |subject: i64, hex: (i32, i32), index: usize| {
+    move |subject, hex, index| {
         let Some(me) = mirror_of.get(&subject) else {
             return false;
         };
@@ -1426,8 +1483,7 @@ fn retarget_friendly_held_walks_on_board(
                         .is_some_and(|at| *at < index)
             })
         })
-    };
-    retarget_friendly_held_walks(orders, walk_steps, held)
+    }
 }
 
 #[cfg(test)]
@@ -5640,16 +5696,11 @@ fn decide(
     // `all_legal = 0` — the enumeration short-circuits once the seat has acted — which
     // would have been read as "CIVVIS cannot declare war" when it only meant "I asked
     // at the wrong moment".
-    let (pre_all_legal, pre_war_legal, pre_traders) = {
+    let (legal_actions, legal_wars, pre_traders) = {
         let legal = mirror_state.game.legal_actions(0);
         let wars = legal
             .iter()
-            .filter(|a| {
-                matches!(
-                    a,
-                    Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
-                )
-            })
+            .filter(|action| board_note::declares_war(action))
             .count();
         let traders = mirror_state
             .game
@@ -5683,12 +5734,12 @@ fn decide(
     // moved everything -- so a perfectly healthy turn reads `movable=0/8`, which
     // looks exactly like an army that cannot move. It nearly cost a wrong conclusion
     // about units parked for 171 turns.
-    let pre_movable = mirror_state
-        .game
-        .units
-        .values()
-        .filter(|u| u.owner == 0 && u.moves_left > 0.0)
-        .count();
+    let before_turn = board_note::BeforeTurn {
+        legal_actions,
+        legal_wars,
+        movable: board_note::movable(&mirror_state.game),
+        logged: before,
+    };
     let mut orders: Vec<Order> = war_finishers
         .actions
         .iter()
@@ -6537,6 +6588,10 @@ fn decide(
         if stepped > 0 {
             note_bits.push(format!("stacked_people_stepped_apart={stepped}"));
         }
+        let freed = stacked_great_people_step_apart::free_the_slot(state, &mut person_orders);
+        if freed > 0 {
+            note_bits.push(format!("idle_people_freed_a_slot={freed}"));
+        }
     }
     if great_person_stall.generals_leading > 0 {
         note_bits.push(format!(
@@ -6852,6 +6907,11 @@ fn decide(
     } else {
         std::collections::BTreeMap::new()
     };
+    let held = friendly_held_on_board(&orders, mirror_state);
+    let crossed = cross_friendly_held_steps(&mut orders, held);
+    if crossed > 0 {
+        note_bits.push(format!("own_line_crossed={crossed}"));
+    }
     let (causally_safe, deferred_unit_followups, coalesced_path_steps) =
         coalesce_unit_paths_except(orders, sequenced, &local_routes, &capture_tiles(state));
     orders = causally_safe;
@@ -6859,8 +6919,8 @@ fn decide(
         note_bits.push(format!("coalesced_path_steps={coalesced_path_steps}"));
     }
     if !walk_steps.is_empty() {
-        let retargeted =
-            retarget_friendly_held_walks_on_board(&mut orders, &walk_steps, mirror_state);
+        let held = friendly_held_on_board(&orders, mirror_state);
+        let retargeted = retarget_friendly_held_walks(&mut orders, &walk_steps, held);
         if retargeted > 0 {
             note_bits.push(format!("own_column_retargeted={retargeted}"));
         }
@@ -7043,6 +7103,10 @@ fn decide(
     let cancelled_escorts = formation_cancellation::cancel(&mut orders, state);
     if cancelled_escorts > 0 {
         note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
+    }
+    let parted_escorts = escorts_part_ways::part(&mut orders, state);
+    if parted_escorts > 0 {
+        note_bits.push(format!("parted_escorts={parted_escorts}"));
     }
     if sequenced {
         // How many actions still ride the mod's per-unit queue this frame.
@@ -7332,176 +7396,9 @@ fn decide(
             skipped_examples.join(" | ")
         ));
     }
-    // ⚠ Diagnostics for the "CIVVIS returned nothing" case, which is otherwise
-    // indistinguishable from "CIVVIS chose to do nothing". Both a stopped game
-    // (`winner` set) and an army with no movement produce an empty order list.
-    // What is left after the turn. Reported beside the pre-turn count, because the
-    // pair is what distinguishes "could not move" from "already moved".
-    let movable = mirror_state
-        .game
-        .units
-        .values()
-        .filter(|u| u.owner == 0 && u.moves_left > 0.0)
-        .count();
-    let ours = mirror_state
-        .game
-        .units
-        .values()
-        .filter(|u| u.owner == 0)
-        .count();
-    // Does the engine still SEE our roster? `player_unit_ids` answers from a memo,
-    // and on a persistent game a stale memo would hand CIVVIS an army that no longer
-    // matches the one in `units` — a mismatch that produces no error anywhere.
-    // ⚠ Is war even LEGAL in CIVVIS's model? Its journal says "campaign aimed at Egypt,
-    // not yet at war" while our power is 156 against 20 — so either it is choosing not
-    // to, or the action is not on the table. Those are opposite problems.
-    {
-        let has_met = mirror_state.game.has_met(0, 1);
-        // ⚠ Which units does CIVVIS think it has that this bridge cannot name? A unit
-        // with no Civ 6 counterpart takes orders that vanish, so CIVVIS believes a
-        // settler is marching to a site while nothing moves in the real game.
-        let phantom: Vec<String> = mirror_state
-            .game
-            .units
-            .values()
-            .filter(|u| u.owner == 0 && !mirror_state.civ6_of.contains_key(&u.id))
-            .map(|u| format!("{}:{}", u.id, u.kind.as_str()))
-            .collect();
-        note_bits.push(format!(
-            "pre_all_legal={pre_all_legal} pre_war_legal={pre_war_legal} has_met01={has_met} \
-             phantom=[{}]",
-            phantom.join(",")
-        ));
-        let legal = mirror_state
-            .game
-            .legal_actions(0)
-            .into_iter()
-            .filter(|a| {
-                matches!(
-                    a,
-                    Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
-                )
-            })
-            .count();
-        let minors: Vec<String> = mirror_state
-            .game
-            .players
-            .iter()
-            .map(|p| format!("{}:{}", p.id, if p.is_minor { "minor" } else { "major" }))
-            .collect();
-        let g = &mirror_state.game;
-        note_bits.push(format!(
-            "p1 alive={} at_war={} friends={} allied={} treaty={:?} denounced={:?}",
-            g.players.get(1).map(|p| p.alive).unwrap_or(false),
-            g.is_at_war(0, 1),
-            g.are_friends(0, 1),
-            g.are_allied(0, 1),
-            g.peace_treaty_until(0, 1),
-            g.players[0].denounced_until.get(&1),
-        ));
-        note_bits.push(format!(
-            "war_legal={} met={:?} players=[{}]",
-            legal,
-            mirror_state.game.players[0].met,
-            minors.join(",")
-        ));
-    }
-    note_bits.push(format!(
-        "roster={} ",
-        mirror_state.game.player_unit_ids(0).len()
-    ));
-    note_bits.push(format!(
-        "movable_before={}/{} movable_after={} winner={:?} logged={}",
-        pre_movable,
-        ours,
-        movable,
-        mirror_state.game.winner,
-        mirror_state.game.log.len() - before
-    ));
-    note_bits.push(format!(
-        "synced={} units={} cities={} revealed={}",
-        mirror_state.turns_synced,
-        mirror_state
-            .game
-            .units
-            .values()
-            .filter(|u| u.owner == 0)
-            .count(),
-        mirror_state
-            .game
-            .cities
-            .values()
-            .filter(|c| c.owner == 0)
-            .count(),
-        snapshot.revealed_count()
-    ));
+    board_note::append_board_note(mirror_state, snapshot, &before_turn, &mut note_bits);
 
-    // Batch metadata travels through the existing five-column order transport.
-    // The controller attaches it to each queued strike; no persistent host
-    // setting can leak the selected gene into a later frame or experiment.
-    if ai.live_strike_survival_enabled()
-        && orders.iter().any(|order| {
-            order.kind == "unit" && matches!(order.verb.as_deref(), Some("ATTACK" | "RANGE_ATTACK"))
-        })
-    {
-        orders.push(Order {
-            kind: "combat_policy",
-            subject: None,
-            verb: Some("DOOMED_BLOW_VETO".to_string()),
-            pos: None,
-        });
-    }
-    // A leader statement is answered by the AutoClose layer, often before this
-    // frame's orders land, so every batch renews a one-turn lease there.
-    // `score-seat-keeps-friends`: the dialogue closer accepts a major's
-    // offered friendship under a one-turn lease, which every batch renews. The
-    // subject is the host player the campaign names, whose offer keeps the
-    // refusal.
-    if let Some(spared) = ai.score_seat_keeps_friends_lease(&mirror_state.game, 0) {
-        let hosts: Vec<Option<i64>> = spared
-            .into_iter()
-            .filter_map(|player| host_player_target(mirror_state, state, player))
-            .map(Some)
-            .collect();
-        // One order per spared player; one with no subject when none is.
-        for subject in if hosts.is_empty() { vec![None] } else { hosts } {
-            orders.push(Order {
-                kind: "combat_policy",
-                subject,
-                verb: Some("SCORE_SEAT_KEEPS_FRIENDS".to_string()),
-                pos: None,
-            });
-        }
-    }
-    if ai.dialogue_never_declares_war_enabled() {
-        orders.push(Order {
-            kind: "combat_policy",
-            subject: None,
-            verb: Some("DIALOGUE_NEVER_DECLARES_WAR".to_string()),
-            pos: None,
-        });
-    }
-    // `congress-guards-the-leader`: the agent's ballot reads the lease when
-    // a World Congress session opens, often before this frame's orders land,
-    // so every batch renews it.
-    if ai.congress_guards_the_leader_enabled() {
-        orders.push(Order {
-            kind: "combat_policy",
-            subject: None,
-            verb: Some("CONGRESS_GUARDS_THE_LEADER".to_string()),
-            pos: None,
-        });
-    }
-    // `world-religion-condemns-the-faith-2`: the same lease for the World
-    // Religion ballot.
-    if ai.world_religion_condemns_the_faith_enabled() {
-        orders.push(Order {
-            kind: "combat_policy",
-            subject: None,
-            verb: Some("WORLD_RELIGION_CONDEMNS".to_string()),
-            pos: None,
-        });
-    }
+    policy_leases::append_policy_leases(ai, mirror_state, state, &mut orders);
     if own_column_before.is_some() {
         let (sent, unsent) = split_planned_movers(
             &orders,
@@ -7516,119 +7413,13 @@ fn decide(
             note_bits.push(format!("own_column_rolled_back={rolled_back}"));
         }
     }
-    // `asks-go-once-a-turn`: an ask an earlier frame of this host turn sent is
-    // not sent again. Last of all, once every writer has appended (the Great
-    // Work purchase and the leases come after the refused-order filter), so
-    // the memory holds exactly what the reply carries. Nothing is read or kept
-    // with the gene off. See `asks_once_a_turn`.
-    if ai.asks_go_once_a_turn_enabled() {
-        let repeated = host_move_refusals.asks.keep_once(&mut orders, state.turn);
-        if !repeated.is_empty() {
-            note_bits.push(format!(
-                "asks_sent_this_turn={} [{}]",
-                repeated.len(),
-                repeated.join("; ")
-            ));
-        }
-    }
-    // `fortify-waits-a-turn`: no FORTIFY for a unit that moved this turn (one
-    // of 1,282 took in tonight's hotseat records). Last of all, after every
-    // writer, so it sees the reply's order. The board's `moves` is read only
-    // when the seat trusts it. Nothing is read with the gene off. See
-    // `advanced/fortify_waits_a_turn.rs`.
-    if ai.fortify_waits_a_turn_enabled() {
-        let short_of_moves: std::collections::BTreeSet<i64> = if state.seat.moves_at_turn_start {
-            state
-                .units
-                .iter()
-                .filter(|unit| unit.max_moves.is_some_and(|full| unit.moves + 1e-9 < full))
-                .map(|unit| unit.id)
-                .collect()
-        } else {
-            std::collections::BTreeSet::new()
-        };
-        let unit_orders: Vec<(usize, (i64, &str))> = orders
-            .iter()
-            .enumerate()
-            .filter(|(_, order)| order.kind == "unit")
-            .filter_map(|(index, order)| Some((index, (order.subject?, order.verb.as_deref()?))))
-            .collect();
-        let rows: Vec<(i64, &str)> = unit_orders.iter().map(|(_, row)| *row).collect();
-        let dropped: std::collections::BTreeSet<usize> =
-            civvis::ai::AdvancedAi::fortify_after_a_move(&rows, &short_of_moves)
-                .into_iter()
-                .map(|row| unit_orders[row].0)
-                .collect();
-        if !dropped.is_empty() {
-            let units: Vec<String> = dropped
-                .iter()
-                .filter_map(|index| orders[*index].subject.map(|unit| unit.to_string()))
-                .collect();
-            let mut index = 0;
-            orders.retain(|_| {
-                let keep = !dropped.contains(&index);
-                index += 1;
-                keep
-            });
-            note_bits.push(format!(
-                "fortify_after_move_dropped={} [{}]",
-                units.len(),
-                units.join(", ")
-            ));
-        }
-    }
-    // `attack-goes-once-a-turn`: an ATTACK an earlier frame of this host turn
-    // sent for the same unit at the same plot is not sent again (no re-sent
-    // ATTACK fought in tonight's hotseat records, and each re-send opened
-    // another strike frame). Last of all, after every writer and filter, so
-    // the memory holds what the reply carries. Nothing is read or kept with
-    // the gene off. See `attack_once_a_turn`.
-    if ai.attack_goes_once_a_turn_enabled() {
-        let repeated =
-            host_move_refusals
-                .attacks
-                .keep_once(&mut orders, state.turn, state.frame, |unit| {
-                    state
-                        .units
-                        .iter()
-                        .find(|own| own.id == unit)
-                        .and_then(|own| own.attacks_remaining)
-                });
-        if !repeated.is_empty() {
-            note_bits.push(format!(
-                "attack_sent_this_turn={} [{}]",
-                repeated.len(),
-                repeated.join("; ")
-            ));
-        }
-    }
-    // `purchases-and-founds-go-once-a-turn`: no Gold purchase from a later
-    // frame whose board still shows the Gold an earlier frame's purchase
-    // spends (19 of the 20 failed plot purchases in tonight's hotseat
-    // records), and no FOUND_CITY an earlier frame of this host turn sent for
-    // the same Settler on the same site (35 of the 37 refused FOUNDs). Last
-    // of all, after every writer and filter, so the memory holds what the
-    // reply carries. Nothing is read or kept with the gene off. See
-    // `purchases_and_founds_once_a_turn`.
-    if ai.purchases_and_founds_go_once_a_turn_enabled() {
-        let (purchases, founds) = host_move_refusals
-            .purchases_and_founds
-            .keep(&mut orders, state);
-        if !purchases.is_empty() {
-            note_bits.push(format!(
-                "purchase_on_unpaid_board={} [{}]",
-                purchases.len(),
-                purchases.join("; ")
-            ));
-        }
-        if !founds.is_empty() {
-            note_bits.push(format!(
-                "found_sent_this_turn={} [{}]",
-                founds.len(),
-                founds.join("; ")
-            ));
-        }
-    }
+    repeated_orders::drop_repeated_orders(
+        ai,
+        state,
+        host_move_refusals,
+        &mut orders,
+        &mut note_bits,
+    );
     let body = orders
         .iter()
         .map(|o| o.to_json())
@@ -8589,11 +8380,12 @@ fn translate(
         Action::ProposeDeal {
             player,
             give_gold,
+            give_gpt,
             request_gold,
             peace: false,
             alliance: Some(kind),
             ..
-        } if *give_gold <= 0.0 && *request_gold <= 0.0 => {
+        } if *give_gold <= 0.0 && *give_gpt <= 0.0 && *request_gold <= 0.0 => {
             let verb = civ6_alliance_type(kind)?;
             Some(Order {
                 kind: "alliance",
@@ -8612,12 +8404,13 @@ fn translate(
         Action::ProposeDeal {
             player,
             give_gold,
+            give_gpt,
             request_gold,
             open_borders: false,
             friendship: true,
             peace: false,
             alliance: None,
-        } if *give_gold <= 0.0 && *request_gold <= 0.0 => Some(Order {
+        } if *give_gold <= 0.0 && *give_gpt <= 0.0 && *request_gold <= 0.0 => Some(Order {
             kind: "friendship",
             subject: host_player_target(mirror_state, state, *player),
             verb: Some("DECLARE_FRIEND".to_string()),
@@ -9180,6 +8973,12 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
         "gp_pass",
         "the frame carries no passed-over list; the person stays on offer and points keep accruing",
     ),
+    // `air_assault` asks for one more frame, so that a move or sortie the host
+    // rejected cannot strand the cavalry behind it.
+    (
+        "observe",
+        "asks the mod for a newer board and changes nothing on it",
+    ),
 ];
 
 /// Unit verbs the next frame cannot answer, each with the reason. `SPY_*`
@@ -9394,7 +9193,7 @@ fn ledger_evidence_and_states(
                 }
                 states.push(state);
             }
-        } else if EVIDENCE_KINDS.contains(&kind) {
+        } else if EVIDENCE_KINDS.contains(&kind) || unseen_fights::first_sign(&evidence, &event) {
             evidence.push(event);
         }
     }
@@ -10644,6 +10443,13 @@ fn verify_unit_order(
                 // Another friendly unit killed the target on this plot during
                 // the same turn; this follow-up strike was superseded by
                 // overkill rather than refused or misattributed.
+                Verdict::Unverifiable
+            } else if refusal.is_none()
+                && target_damage_observed
+                && unseen_fights::could_have_landed(evidence, turn, id, verb, order.pos)
+            {
+                // The target was hurt, and the host reports no fight a
+                // computer player has out of the person's sight.
                 Verdict::Unverifiable
             } else {
                 // The host's own reason when it gave one; see
@@ -11901,6 +11707,9 @@ mod army_upgrade_materials_tests;
 #[cfg(test)]
 #[path = "civvis_orders/repair_postconditions_tests.rs"]
 mod repair_postconditions_tests;
+#[cfg(test)]
+#[path = "civvis_orders/unseen_fights_tests.rs"]
+mod unseen_fights_tests;
 #[cfg(test)]
 #[path = "civvis_orders/verification_turns_tests.rs"]
 mod verification_turns_tests;

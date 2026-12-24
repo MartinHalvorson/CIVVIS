@@ -104,6 +104,7 @@ struct ImpTourismRow {
     tourism: f64,
     after_flight: f64,
     faith_after_flight: f64,
+    food_after_flight: f64,
     adjacent_reef: f64,
     power: f64,
     is_national_park: bool,
@@ -266,6 +267,8 @@ impl TourismRuleTables {
                 .get("faith_tourism_after_flight")
                 .copied()
                 .unwrap_or(0.0);
+            // `TOURISMSOURCE_FOOD`: the Kampung, and nothing else.
+            let food_after_flight = eff.get("food_tourism_after_flight").copied().unwrap_or(0.0);
             let adjacent_reef = eff.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
             let power = eff.get("power").copied().unwrap_or(0.0);
             let is_national_park = s == "national_park";
@@ -279,6 +282,7 @@ impl TourismRuleTables {
                 || tourism != 0.0
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
+                || food_after_flight != 0.0
                 || (is_seastead && adjacent_reef != 0.0)
                 || is_national_park;
             let is_mine = s == "mine";
@@ -295,6 +299,7 @@ impl TourismRuleTables {
                             tourism,
                             after_flight,
                             faith_after_flight,
+                            food_after_flight,
                             adjacent_reef,
                             power,
                             is_national_park,
@@ -663,7 +668,7 @@ impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count()
     }
 
@@ -678,10 +683,8 @@ impl Game {
             || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
-            || self.players[source].is_minor
-            || self.players[source].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[source].is_major()
+            || !self.players[target].is_major()
         {
             return 0;
         }
@@ -1918,11 +1921,12 @@ impl Game {
     /// source separate is necessary because Enlightenment reduces only these
     /// sources and Cristo Redentor cancels exactly that reduction.
     pub(super) fn religious_tourism_components_per_turn(&self, pid: usize) -> (f64, f64) {
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, "tourism_pct")
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, "tourism_pct")
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         let mut holy_city_tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         for city_id in self
@@ -2041,6 +2045,11 @@ impl Game {
         let has_flight = player.techs.contains(&names.flight);
         let is_golden_or_heroic = matches!(player.age.as_str(), "golden" | "heroic");
         let has_governors = !player.governor_roster.is_empty();
+        // Wish You Were Here in a Golden or Heroic Age:
+        // `COMMEMORATION_TOURISM_GA_NATIONAL_PARKS` 100, and
+        // `COMMEMORATION_TOURISM_GA_WONDERS` ScalingFactor 150 in a city with
+        // an established Governor (`REQUIRES_CITY_HAS_GOVERNOR`).
+        let travel_age = is_golden_or_heroic && player.dedications.contains("wish_you_were_here");
         let renewable_power_tourism = self.empire_wonder_effect(pid, names.renewable_power_tourism);
         let renewable_power_pct_mult = if renewable_power_tourism != 0.0 {
             1.0 + self.empire_wonder_effect(pid, names.renewable_power_pct) / 100.0
@@ -2064,8 +2073,16 @@ impl Game {
                     let city_tourism_start = tourism;
                     if !city.wonders.is_empty() {
                         let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
-                        let factor =
+                        // France's 200 and this 150 are factors of one effect.
+                        // Their percentages are added; no logged game has both.
+                        let mut factor =
                             *wonder_factor.get_or_insert_with(|| self.wonder_tourism_factor(pid));
+                        if travel_age
+                            && has_governors
+                            && self.city_has_established_governor(pid, cid)
+                        {
+                            factor += 0.5;
+                        }
                         for (wonder, position) in &city.wonders {
                             // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
                             // for each personal era past the Wonder's unlock. A capture
@@ -2339,7 +2356,7 @@ impl Game {
                             let mut improvement_tourism = irow.tourism + appeal_tourism;
                             if has_flight {
                                 improvement_tourism += irow.after_flight;
-                                if irow.faith_after_flight != 0.0 {
+                                if irow.faith_after_flight != 0.0 || irow.food_after_flight != 0.0 {
                                     let improved = self.player_tile_yields(pid, pos, tile);
                                     let mut bare = *tile;
                                     bare.improvement = None;
@@ -2347,7 +2364,9 @@ impl Game {
                                     cached_imp_yields = Some((improved, unimproved));
                                     improvement_tourism += (improved.faith - unimproved.faith)
                                         .max(0.0)
-                                        * irow.faith_after_flight;
+                                        * irow.faith_after_flight
+                                        + (improved.food - unimproved.food).max(0.0)
+                                            * irow.food_after_flight;
                                 }
                             }
                             if irow.is_seastead && irow.adjacent_reef != 0.0 {
@@ -2368,10 +2387,17 @@ impl Game {
                                 });
                                 improvement_tourism *= mult;
                             }
+                            let mut pct = 0.0;
                             if has_golden_gate
                                 && (improvement_tourism > 0.0 || irow.is_national_park)
                             {
-                                improvement_tourism *= 1.0 + tables.golden_gate_pct / 100.0;
+                                pct += tables.golden_gate_pct;
+                            }
+                            if travel_age && irow.is_national_park {
+                                pct += 100.0;
+                            }
+                            if pct != 0.0 {
+                                improvement_tourism *= 1.0 + pct / 100.0;
                             }
                             Self::add_tourism_source(
                                 &mut tourism,
@@ -2470,11 +2496,12 @@ impl Game {
                     8.0 * self.city_building_effect(city, names.modern_civ_tourism_pct) / 100.0;
             }
         }
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, names.tourism_pct)
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, names.tourism_pct)
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         if let Some(sources) = by_tile.as_mut() {
             for amount in sources.values_mut() {
                 *amount *= global_multiplier;

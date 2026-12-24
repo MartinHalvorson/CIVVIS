@@ -5016,15 +5016,15 @@ impl AdvancedAi {
         if unit.attacks_left <= 0 || unit.moves_left <= 0.0 {
             return None;
         }
-        let (ranged, melee, siege) = {
+        let (ranged, melee, sets_up) = {
             let spec = &g.rules.units[unit.kind];
             (
                 spec.has_ranged_attack(),
                 spec.is_melee_capable(),
-                spec.siege,
+                spec.sets_up(),
             )
         };
-        if ranged && siege && unit.moved && !g.siege_may_attack_after_moving(&unit) {
+        if ranged && sets_up && unit.moved && !g.siege_may_attack_after_moving(&unit) {
             return None;
         }
         let radius = if ranged {

@@ -6584,6 +6584,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
                 peace: bool| Action::ProposeDeal {
         player: 1,
         give_gold,
+        give_gpt: 0.0,
         request_gold,
         open_borders,
         friendship: true,
@@ -10363,11 +10364,13 @@ fn policy_deck_waits_for_cards_unlocked_by_the_authoritative_civic() {
         vec!["POLICY_NEW_DEAL".to_string()]
     );
 
-    // Once the host export reports Suffrage, the same speculative deck is
-    // legal and should cross on the next decision instead of being lost.
+    // Once the host export reports Suffrage and Democracy, the same
+    // speculative deck is legal and should cross on the next decision instead
+    // of being lost.
     authoritative.players[0]
         .civics
         .insert(civvis::name!("suffrage"));
+    authoritative.players[0].government = Some("democracy".to_string());
     assert!(policy_deck_cards_not_currently_legal(&planned, &authoritative, 0).is_empty());
 
     // Existing cards remain legal even when the mirror has not learned the
@@ -10494,6 +10497,7 @@ fn grass(x: i32, y: i32) -> Plot {
         fw: None,
         im: None,
         rv: 0,
+        cf: 0,
         ri: false,
         ct: None,
         cl: -1,
@@ -10556,7 +10560,7 @@ fn a_host_accepted_edge_replays_from_its_reported_source() {
     };
 
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, false),
         HostMoveAuditVerdict::ModelAllowed,
         "the host source, not the old state position, is replayed"
     );
@@ -10570,9 +10574,35 @@ fn a_host_accepted_edge_replays_from_its_reported_source() {
         ..StateUnit::default()
     });
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, false),
         HostMoveAuditVerdict::ModelRefused("own_unit".to_string()),
         "a host-accepted edge exposes a model stacking disagreement"
+    );
+    assert_eq!(
+        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, true),
+        HostMoveAuditVerdict::ModelAllowed,
+        "a unit that walked on only crossed its friend's tile"
+    );
+}
+
+#[test]
+fn a_host_move_is_a_crossing_only_when_its_unit_leaves_again_that_turn() {
+    let step = |turn: u32, unit: i64, from: (i32, i32), to: (i32, i32)| {
+        serde_json::json!({"kind": "host_move", "turn": turn, "unit": unit,
+            "from_x": from.0, "from_y": from.1, "x": to.0, "y": to.1})
+        .to_string()
+    };
+    let raw = [
+        step(7, 42, (3, 3), (4, 3)),
+        step(7, 43, (4, 3), (5, 3)),
+        step(7, 42, (4, 3), (5, 4)),
+        step(8, 42, (5, 4), (6, 4)),
+    ]
+    .join("\n");
+    assert_eq!(
+        host_moves_walked_on(&raw).into_iter().collect::<Vec<_>>(),
+        vec![0],
+        "another unit's step, and the next turn's, do not make a crossing"
     );
 }
 
@@ -10625,7 +10655,7 @@ fn successive_host_moves_do_not_leave_vacated_units_as_audit_blockers() {
         to: (3, 3),
     };
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &first),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &first, false),
         HostMoveAuditVerdict::ModelAllowed
     );
     assert!(advance_observed_host_position(&mut state, &first));
@@ -10637,7 +10667,7 @@ fn successive_host_moves_do_not_leave_vacated_units_as_audit_blockers() {
         to: (2, 3),
     };
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &second),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &second, false),
         HostMoveAuditVerdict::ModelAllowed,
         "the first mover has already vacated this destination in the shadow"
     );

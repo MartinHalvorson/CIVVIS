@@ -822,7 +822,7 @@ class HowTheArmyFought(LedgerCase):
              "techs": ["TECH_MINING", "TECH_ARCHERY", "TECH_POTTERY", "TECH_MASONRY"],
              "civics": ["CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP"],
              "boosted_techs": [], "boosted_civics": []},
-            {"kind": "state", "turn": 160, "frame": 0,
+            {"kind": "state", "turn": 151, "frame": 0,
              "techs": ["TECH_MINING", "TECH_ARCHERY", "TECH_POTTERY", "TECH_MASONRY",
                        "TECH_WRITING"],
              "civics": ["CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP", "CIVIC_FOREIGN_TRADE"],
@@ -835,12 +835,12 @@ class HowTheArmyFought(LedgerCase):
         self.assertEqual(totals["civics_inspired"], 1)
         self.assertEqual(totals["techs_boosted_share"], 0.4)
         self.assertEqual(totals["civics_inspired_share"], round(1 / 3, 4))
-        # The turn-100 mark is the FIRST frame at or past 100: Masonry is
+        # The turn-100 mark is the FIRST frame of turn 100: Masonry is
         # boosted but not yet researched there.
         self.assertEqual(totals["at_t100"]["techs_researched"], 3)
         self.assertEqual(totals["at_t100"]["techs_boosted"], 1)
         self.assertEqual(totals["at_t100"]["civics_inspired"], 1)
-        # The turn-150 mark comes from the first frame past 150.
+        # No frame on turn 150 itself, so the one after it stands for it.
         self.assertEqual(totals["at_t150"]["techs_researched"], 5)
         self.assertEqual(totals["at_t150"]["techs_boosted"], 2)
 
@@ -3724,7 +3724,7 @@ class TheRowCarriesTheCultureClock(unittest.TestCase):
 
     def test_the_marks_share_a_frame_with_the_tech_marks(self):
         """One board, three readings: `boost_totals`, `tech_marks` and this
-        read the same first frame at or after each mark, so a row's research
+        read the same first frame of each mark's turn, so a row's research
         gap and culture gap describe the same turn."""
         self.assertEqual(civ6_ladder.BOOST_MARK_TURNS, (100, 150))
         with TemporaryDirectory() as tmp:
@@ -3738,6 +3738,22 @@ class TheRowCarriesTheCultureClock(unittest.TestCase):
             self.assertEqual(
                 set(civ6_ladder.tech_marks(events)),
                 set(civ6_ladder.culture_marks(events)))
+
+    def test_a_segment_resumed_past_a_mark_does_not_read_it(self):
+        """A game resumed at t111 plays through t150 and not t100. Its first
+        board stood for both until 2026-12-24."""
+        def board(turn: int) -> dict:
+            return {"kind": "state", "turn": turn, "frame": 0, "techs": [f"TECH_{i}" for i in range(turn // 4)],
+                    "civics": [], "boosted_techs": [], "boosted_civics": [], "foreign_tourists": 8, "domestic_tourists": 4,
+                    "rivals": [{"techs": 60, "foreign_tourists": 20, "domestic_tourists": 2}]}
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [board(turn) for turn in range(111, 156)])
+            self.assertEqual(list(civ6_ladder.tech_marks(events)), [150])
+            self.assertEqual(list(civ6_ladder.culture_marks(events)), [150])
+            boosts = civ6_ladder.boost_totals(events)
+            self.assertEqual((boosts["at_t100"], boosts["at_t150"]["techs_researched"]), (None, 37))
+            events = self._events(Path(tmp) / "late.jsonl", [board(187), board(188)])
+            self.assertEqual((civ6_ladder.tech_marks(events), civ6_ladder.culture_marks(events)), ({}, {}))
 
 
 class TheRowCarriesTheSpaceRace(unittest.TestCase):
@@ -5116,6 +5132,41 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
         monk = self._attack(89, self.CHINA, (5, 5), kind="district")
         monk["attacker"]["kind"] = "UNIT_WARRIOR_MONK"
         self.assertEqual(self._read(self._board(1), monk, self._board(90))["turn"], 89)
+
+    def _met(self, turn, *rivals, **more):
+        """A board with our cities at (5, 5) and (6, 5) and each rival as
+        `(player, state, its army, where its cities are)`."""
+        return {"kind": "state", "turn": turn, "military": 100, "cities": [{"x": 5, "y": 5}, {"x": 6, "y": 5}], "rivals": [
+            {"player": player, "leader": f"LEADER_{player}", "diplomatic_state": "DIPLO_STATE_" + state, "at_war": state == "WAR", "military": army, "cities": [{"x": x, "y": y} for x, y in cities]}
+            for player, state, army, cities in rivals], **more}
+
+    def test_each_rival_is_read_every_twenty_turns_with_the_attack_that_followed(self):
+        war = lambda turn, who, verb="DECLARE_SURPRISE_WAR", kind="war": {"kind": "order_verified", "turn": turn, "order_kind": kind, "verb": verb, "subject": who}  # noqa: E731
+        reading = civ6_ladder.rival_turns_reading([
+            self._seat(), self._land(1, self.LAND), {"kind": "tiles_done", "turn": 1, "width": 40},
+            self._board(1), self._met(19, (self.CHINA, "NEUTRAL", 1, [])),
+            # The turn's first board is the reading. The map is 40 tiles round,
+            # so a city at 38 is seven from ours at 5, not 32.
+            self._met(20, (self.CHINA, "UNFRIENDLY", 250.4, [(38, 5), (20, 5)]), (2, "DECLARED_FRIEND", 90, [])), self._met(20, (self.CHINA, "FRIENDLY", 1, [])),
+            # Off our land, then on it, and on it again: the first that counts.
+            self._attack(25, self.CHINA, (9, 9)), self._attack(29, self.CHINA, (5, 5)), self._attack(33, self.CHINA, (5, 5)),
+            self._attack(34, self.BARBARIANS, (5, 5)), war(30, 2), war(31, self.CHINA, "DECLARE_FRIEND", "friendship"),
+            # On the last turn of a span it is that span's.
+            self._attack(40, 2, (5, 5)), self._met(40, (self.CHINA, "WAR", 260, [(38, 5)]), (2, "DENOUNCED", 95, [(8, 5)])), self._attack(41, 2, (6, 5)),
+            # Met too late for a reading, and still at the table.
+            self._met(130, (4, "NEUTRAL", 10, [])), self._attack(131, self.CHINA, (5, 5))])
+        self.assertEqual(reading, {"from": 1, "through": 130, "leaders": {str(self.CHINA): f"LEADER_{self.CHINA}", "2": "LEADER_2", "4": "LEADER_4"}, "rivals": [
+            [20, self.CHINA, "unfriendly", 100, 250, 7, 29, 0], [20, 2, "declared_friend", 100, 90, None, 40, 30],
+            [40, self.CHINA, "war", 100, 260, 7, 0, 0], [40, 2, "denounced", 100, 95, 2, 41, 0]]})
+        self.assertIsNone(civ6_ladder.rival_turns_reading([self._board(20)]))
+        self.assertIsNone(civ6_ladder.rival_turns_reading([self._seat(), {"kind": "state", "turn": 20}]))
+
+    def test_what_the_rivals_were_rides_the_summary(self):
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp) / "events.jsonl"
+            log.write_text("".join(json.dumps(event) + "\n" for event in (self._seat(), self._met(20, (self.CHINA, "NEUTRAL", 50, [])))))
+            self.assertEqual(civ6_ladder.progress_marks(log)["rival_turns"], {
+                "from": 20, "through": 20, "leaders": {str(self.CHINA): f"LEADER_{self.CHINA}"}, "rivals": [[20, self.CHINA, "neutral", 100, 50, None, 0, 0]]})
 
     def test_a_fight_past_our_borders_is_not_until_it_crosses_them(self):
         reading = self._read(

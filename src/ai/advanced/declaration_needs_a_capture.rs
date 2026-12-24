@@ -169,12 +169,7 @@ impl AdvancedAi {
         let Some(player) = g.players.get(target) else {
             return false;
         };
-        if target == pid
-            || player.is_minor
-            || player.is_barbarian
-            || !player.alive
-            || g.is_at_war(pid, target)
-        {
+        if target == pid || !player.is_major() || !player.alive || g.is_at_war(pid, target) {
             return false;
         }
         let cached = {

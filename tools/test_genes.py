@@ -2694,6 +2694,11 @@ class TheTableIsDerived(unittest.TestCase):
                          {"diff": -0.75, "se": 0.25, "z": -3.0, "n_on": 30, "n_off": 30})
         self.assertIsNone(rows["nulled"]["science_pace"])
         self.assertIsNone(rows["old"]["science_pace"])
+        # A published batch says the counts and the quotient once, on the row.
+        short = dict(gene, science_pace={"diff": -0.75, "se": 0.25})
+        rows = ranking.measurements_from_source({"profile": {"players": 6}, "genes": [short]}, "s.json", "standard")
+        self.assertEqual(rows["paced"]["science_pace"],
+                         {"diff": -0.75, "se": 0.25, "z": -3.0, "n_on": 30, "n_off": 30})
 
     def test_load_sources_preserves_explicit_arm_sizes_without_legacy_pairs(self):
         source = {

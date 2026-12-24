@@ -141,6 +141,24 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         self.assertGreater(len(blurs), 20)
         self.assertEqual([blur for blur in blurs if "!important" in blur], ["none !important"])
 
+    def test_the_panels_that_always_stand_over_the_map_have_no_blur_on_any_page(self):
+        # A `backdrop-filter` is drawn again for every picture of the map under it, paused or not.
+        # The stylesheet and not the whole page: the pattern tries again from every character of a
+        # stretch without a brace, and the page has one of 68,000, which was 100 s of every gate.
+        index = text(WEB / "index.html")
+        sheet = re.sub(r"/\*.*?\*/", "", index[index.index("<style>"):index.index("</style>")], flags=re.S)
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)
+        for panel in ("#playerhud", "#victoryhud", "#zoomctl-main"):
+            grounds = []
+            for names, body in rules:
+                if any(name.split()[-1:] == [panel] for name in names.split(",")):
+                    self.assertNotIn("backdrop-filter", body, names)
+                    grounds += re.findall(r"background:([^;]+);", body)
+            # The ground that wins, the last, lets no shape through: 95% or more at every stop.
+            stops = re.findall(r"#[0-9a-f]{6}([0-9a-f]{2})\b", grounds[-1])
+            self.assertTrue(stops, panel)
+            self.assertGreaterEqual(min(int(stop, 16) for stop in stops), 0xf2, panel)
+
     def test_lean_pages_stop_per_frame_chrome_animations_and_hud_transitions(self):
         index = text(WEB / "index.html")
         # The spin button's animated meridian has specificity (2,2,1); the lean
@@ -150,7 +168,8 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
             'html.lean-fx #spin[aria-pressed="true"]:not(:disabled) #spin-globe::after,',
             index,
         )
-        self.assertIn("html.lean-fx .notice.blocking { animation: none; }", index)
+        self.assertIn("html.lean-fx .notice.blocking::before { animation: none; }", index)
+        self.assertIn("html.lean-fx .notice.blocking::after { display: none; }", index)
         self.assertIn("html.lean-fx .turn-gauge,", index)
         self.assertIn("html.lean-fx #playerhud .ribbon-stat { transition: none; }", index)
         self.assertIn("html.lean-fx body { text-rendering: optimizeSpeed; font-kerning: none; }", index)

@@ -48,11 +48,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && g.is_at_war(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && g.is_at_war(pid, rival.id)
             })
             .map(|rival| g.military_power(rival.id))
             .fold(0.0_f64, f64::max);

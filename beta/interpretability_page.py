@@ -98,7 +98,9 @@ import re
 import statistics
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="interpretability-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("interpretability-data")
 
 #: The snapshot of the seats' plans, in the source tree.
 PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
@@ -410,7 +412,8 @@ def apart(source: pathlib.Path) -> dict | None:
     since = max(found.values()) - datetime.timedelta(days=WEEK - 1)
     order = ("none", "diplomatic", "diplomatic+religious")
     index = {mask: i for i, mask in enumerate(order)}
-    sums, games, days = {}, [0, 0, 0], []
+    readings: dict[str, list[list[tuple[float, float]]]] = {}
+    games, days = [0, 0, 0], []
     for path, day in found.items():
         if day < since:
             continue
@@ -436,9 +439,8 @@ def apart(source: pathlib.Path) -> dict | None:
                 worth, error = gene.get("win_delta_pp"), gene.get("win_se_pp")
                 if worth is None or not error:
                     continue
-                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-                into[2 * side] += worth / error ** 2
-                into[2 * side + 1] += 1 / error ** 2
+                into = readings.setdefault(gene["tag"], [[], [], []])
+                into[side].append((float(worth), float(error)))
     if not days:
         return None
     kept = [i for i, count in enumerate(games) if count > 0]
@@ -451,12 +453,12 @@ def apart(source: pathlib.Path) -> dict | None:
         "games": [games[i] for i in kept],
         "rules": {
             tag: [
-                val
+                round(val, 3)
                 for i in kept
-                for val in (round(vals[2 * i] / vals[2 * i + 1], 3), round(vals[2 * i + 1] ** -0.5, 3))
+                for val in agreed(vals[i])
             ]
-            for tag, vals in sums.items()
-            if all(vals[2 * i + 1] for i in kept)
+            for tag, vals in readings.items()
+            if all(vals[i] for i in kept)
         },
     }
 
@@ -848,12 +850,8 @@ def interpretability(source: pathlib.Path) -> dict | None:
     return out if any(out.values()) else None
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, found = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if found else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

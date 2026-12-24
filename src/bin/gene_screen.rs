@@ -1286,9 +1286,10 @@ fn rival_seat_on(
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
-    // religions 17 and 29 turns behind the live field. See
+    // religions 17 and 29 turns behind the live field. Each chair enters at
+    // its own turn of the live field's spread. See
     // `AdvancedAi::set_rival_races_for_the_prophet`.
-    ai.set_rival_races_for_the_prophet();
+    ai.set_rival_races_for_the_prophet(seed, offset);
     // ...and plans on the game's drawn future tree, as the Firaxis AI does,
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.
@@ -2107,6 +2108,14 @@ struct Row {
     /// written before 2026-12-23, and not written then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_150: Option<usize>,
+    /// The districts finished and the Production a turn at that mark
+    /// ([`unit_ledger::built`]), or the final ones when the game ended before
+    /// it. `None` in every file written before 2026-12-24, and not written
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    districts_150: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    production_150: Option<f64>,
     /// Cities at RAW game turn `LIVE_BAND_GAME_TURN`, the mark the live
     /// ladder reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3706,7 +3715,14 @@ fn play_game_with_target(
         ai_yield_rung,
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
-        ai_yield_curve: profile.rival_live_yields.then(Default::default),
+        ai_yield_curve: profile.rival_live_yields.then(|| {
+            // Every rival mod so far is a form of RHAI v5.
+            if profile.rival_mod.is_some() {
+                civvis::game::RivalYieldCurve::of_rhai()
+            } else {
+                Default::default()
+            }
+        }),
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
@@ -3846,6 +3862,7 @@ fn play_game_with_target(
     let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
     let mut techs_at_pace: Option<Vec<usize>> = None;
     let mut cities_at_pace: Option<Vec<usize>> = None;
+    let mut built_at_pace: Option<Vec<(usize, f64)>> = None;
     // The opening band, read the same way at its own mark. See
     // `OPENING_BAND_STANDARD_TURN`.
     let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
@@ -3966,6 +3983,12 @@ fn play_game_with_target(
         }
         if techs_at_pace.is_none() && g.turn >= pace_turn {
             techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
+            built_at_pace = Some(
+                g.players
+                    .iter()
+                    .map(|p| unit_ledger::built(g, p.id))
+                    .collect(),
+            );
             cities_at_pace = Some(
                 g.players
                     .iter()
@@ -4165,6 +4188,11 @@ fn play_game_with_target(
                     .as_ref()
                     .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
             );
+            let (districts, production) = built_at_pace
+                .as_ref()
+                .map_or_else(|| unit_ledger::built(&world, seat), |marks| marks[seat]);
+            row.districts_150 = Some(districts);
+            row.production_150 = Some(production);
             // ⚠ `None` rather than the final count when the game ended before
             // the mark: the live side records nothing for a run that never
             // reached it, and a fallback here would compare a finished game
@@ -4279,7 +4307,7 @@ fn row_for_seat(
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     let scores: BTreeMap<usize, i64> = majors.iter().map(|&pid| (pid, game.score(pid))).collect();
@@ -4351,14 +4379,14 @@ fn row_for_seat(
         religions_founded: game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.religion.is_some())
+            .filter(|p| p.is_major() && p.religion.is_some())
             .count(),
         rival_majority_bloc: {
             let mut blocs: BTreeMap<&str, usize> = BTreeMap::new();
             for other in game
                 .players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
             {
                 if let Some(faith) = game.majority_religion_of(other.id) {
                     *blocs.entry(faith).or_insert(0) += 1;
@@ -4369,12 +4397,12 @@ fn row_for_seat(
         rivals_alive: game
             .players
             .iter()
-            .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != seat && p.alive && p.is_major())
             .count(),
         rivals_on_our_faith: religion.as_deref().map_or(0, |ours| {
             game.players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
                 .filter(|p| game.majority_religion_of(p.id) == Some(ours))
                 .count()
         }),
@@ -4475,6 +4503,8 @@ fn row_for_seat(
         techs_150: None,
         cities_60: None,
         cities_150: None,
+        districts_150: None,
+        production_150: None,
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
@@ -10626,6 +10656,8 @@ mod tests {
             techs_150: None,
             cities_60: None,
             cities_150: None,
+            districts_150: None,
+            production_150: None,
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
@@ -11846,19 +11878,28 @@ mod tests {
             "cities":8,"alive":true,"secs":50.0,"techs":41}"#;
         let old: Row = serde_json::from_str(legacy).unwrap();
         assert_eq!((old.cities_60, old.cities_150), (None, None));
+        assert_eq!((old.districts_150, old.production_150), (None, None));
         assert_eq!(old.cities, 8, "the end-of-game count is a different number");
         let text = serde_json::to_string(&old).unwrap();
         assert!(
-            !text.contains("cities_60") && !text.contains("cities_150"),
+            !["cities_60", "cities_150", "districts_150", "production_150"]
+                .iter()
+                .any(|name| text.contains(name)),
             "an old row stays byte for byte what it was: {text}"
         );
         let mut row = test_row(0, 0, "10", true);
         row.cities_60 = Some(5);
         row.cities_150 = Some(9);
+        row.districts_150 = Some(12);
+        row.production_150 = Some(97.5);
         let text = serde_json::to_string(&row).unwrap();
         assert!(text.contains("\"cities_60\":5,\"cities_150\":9"), "{text}");
         let back: Row = serde_json::from_str(&text).unwrap();
         assert_eq!((back.cities_60, back.cities_150), (Some(5), Some(9)));
+        assert_eq!(
+            (back.districts_150, back.production_150),
+            (Some(12), Some(97.5))
+        );
     }
 
     /// The band mark is the one the live corpus records against, and the two
@@ -14318,6 +14359,8 @@ mod tests {
                 let mut row = test_row(game, seat, if on { "1" } else { "0" }, false);
                 row.cities_60 = Some(3);
                 row.cities_150 = Some(if on { 9 } else { 7 });
+                row.districts_150 = Some(if on { 13 } else { 10 });
+                row.production_150 = Some(if on { 97.0 } else { 73.0 });
                 row.cities_taken = Some(if on { 2 } else { 1 });
                 row.cities_lost = Some(0);
                 row.loyalty_revolts = Some(if on { 0 } else { 1 });
@@ -14342,6 +14385,8 @@ mod tests {
         for (name, expected) in [
             ("cities_60", 0.0),
             ("cities_150", 2.0),
+            ("districts_150", 3.0),
+            ("production_150", 24.0),
             ("cities_taken", 1.0),
             ("cities_lost", 0.0),
             ("loyalty_revolts", -1.0),
@@ -14512,14 +14557,25 @@ mod tests {
         let majors: Vec<usize> = world
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect();
         let mut steps: BTreeMap<String, [u32; 2]> = BTreeMap::new();
         let (mut killed, mut lost) = (0u32, 0u32);
         let mut seats = Vec::new();
         let mut sample = String::new();
+        let mut finished = 0;
         for &seat in &majors {
+            // What it built is read off the same board: a seat that holds a
+            // city makes something a turn.
+            let (districts, production) = unit_ledger::built(&world, seat);
+            let own = world.cities.values().filter(|city| city.owner == seat);
+            assert_eq!(
+                districts,
+                own.map(|city| city.districts.len()).sum::<usize>()
+            );
+            assert_eq!(production > 0.0, !world.player_city_ids(seat).is_empty());
+            finished += districts;
             let before = ais[seat].strategy_census().last_orders.deaths();
             ais[seat].settle_last_orders(&world, seat);
             let mut row = row_for_seat(&world, 0, seed, seat, String::new(), 0.0);
@@ -14570,6 +14626,7 @@ mod tests {
             seats.join("; ")
         );
         assert!(lost > 0, "the game has to have a fight in it: {report}");
+        assert!(finished > 0, "somebody has to finish a district: {report}");
         assert!(deaths > 0, "{report}");
         assert!(
             f64::from(other) <= 0.25 * f64::from(deaths),

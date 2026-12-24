@@ -376,16 +376,14 @@ fn the_citizens_lean_until_the_opening_closes() {
 fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 7, 1);
     let mut ai = armed();
-    ai.retarget(VictoryTarget::Diplomacy);
-    ai.chose_its_lane = true;
     ai.production_first_names_its_victory(&game);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy), "open");
+    assert_eq!(ai.victory_target, None, "open");
 
     game.turn = 120;
     let mut closed = game.clone();
     closed.victory_conditions.science = false;
     ai.production_first_names_its_victory(&closed);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+    assert_eq!(ai.victory_target, None);
 
     ai.production_first_names_its_victory(&game);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
@@ -399,8 +397,12 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     assigned.production_first_names_its_victory(&game);
     assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
 
-    // An opening on Religion or Culture is the seat's own and already paid for.
-    for lane in [VictoryTarget::Religion, VictoryTarget::Culture] {
+    // The lane a seat opened on is its own and already paid for.
+    for lane in [
+        VictoryTarget::Religion,
+        VictoryTarget::Culture,
+        VictoryTarget::Diplomacy,
+    ] {
         let mut opened = armed();
         opened.retarget(lane);
         opened.chose_its_lane = true;
@@ -408,10 +410,6 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
         assert_eq!(opened.victory_target, Some(lane));
         assert!(opened.chose_its_lane, "it may still leave a contested race");
     }
-
-    let mut undecided = armed();
-    undecided.production_first_names_its_victory(&game);
-    assert_eq!(undecided.victory_target, Some(VictoryTarget::Science));
 }
 
 /// A seat assigned Diplomacy plays as if the rule were off; one that chose

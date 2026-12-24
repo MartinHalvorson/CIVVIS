@@ -634,7 +634,7 @@ fn exact_targets(g: &Game, uid: u32, victims: &[u32]) -> Vec<Target> {
     let shoots = shooter(g, unit);
     let range = if shoots { g.unit_attack_range(uid) } else { 1 };
     let fires_after_moving =
-        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+        !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
     let arrivals: Vec<(Pos, f64)> = if unit.moves_left > 0.0 {
         g.approach_arrivals(uid)
             .into_iter()
@@ -903,7 +903,7 @@ fn city_in_reach(g: &Game, uid: u32, foes: &[usize]) -> Option<(Pos, Pos, bool)>
     let shoots = shooter(g, unit);
     let range = if shoots { g.unit_attack_range(uid) } else { 1 };
     let fires_after_moving =
-        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+        !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
     let mut cities: Vec<Pos> = g
         .cities
         .values()
@@ -1334,7 +1334,7 @@ fn open_ground(g: &Game, unit: &Unit, distance: i32) -> (bool, bool) {
     }
     let range = g.unit_attack_range(unit.id).max(1);
     let still = distance <= range;
-    if spec.siege && !g.siege_may_attack_after_moving(unit) {
+    if spec.sets_up() && !g.siege_may_attack_after_moving(unit) {
         return (still, still);
     }
     (distance <= range + (moves - 1).max(0), still)

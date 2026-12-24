@@ -95,6 +95,16 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # Build the same two pinned trees without downloading the repository's
       # full history (17 GB on the verification host). Fetching the baseline
       # explicitly makes it available even when it is outside this shallow tip.
@@ -109,6 +119,8 @@ jobs:
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       # Whether there is anything to measure is decided in
       # `.github/actions/paired-cost-scope`, shared with the baseline job. It
@@ -138,10 +150,15 @@ jobs:
             cargo-ci-deps-${{ runner.os }}-
 
       # The candidate is the merge result, which is what would actually land —
-      # not the branch tip in isolation.
+      # not the branch tip in isolation. Of the program, only the commands
+      # that are played below are built (`tools/speed_program.py` has the
+      # figures), and what those leave unused is nobody's warning.
       - name: Build the candidate
         if: steps.scope.outputs.measure == 'true'
+        env:
+          RUSTFLAGS: --cap-lints allow
         run: |
+          python3 tools/speed_program.py
           cargo build --profile ci --bin civvis --locked
           cp target/ci/civvis /tmp/civvis-candidate
 
@@ -226,7 +243,18 @@ jobs:
             --noise-floor 1.0 \
             --ledger-machine github-ubuntu-latest \
             --acknowledge-env PR_BODY \
+            --passed target/paired-cost-passed.json \
             --budget 8
+
+      # A later push with the same engine change reads this and measures
+      # nothing (`tools/engine_change.py`). There is a file only when the run
+      # was within its budget: a red run and an acknowledged cost leave none.
+      - name: Keep the reading for the next push of this change
+        if: steps.scope.outputs.measure == 'true' && hashFiles('target/paired-cost-passed.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: target/paired-cost-passed.json
+          key: paired-cost-passed-${{ steps.scope.outputs.change }}
 
   # The baseline's binary, built while `paired-cost` builds the
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
@@ -240,6 +268,16 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # The candidate's checkout, then the baseline fetched into it, as
       # `paired-cost` does: the scope action is read from the candidate.
       - uses: actions/checkout@v4
@@ -253,6 +291,8 @@ jobs:
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       - name: Is there anything to measure?
         id: scope
@@ -281,8 +321,12 @@ jobs:
         if: steps.scope.outputs.measure == 'true'
         env:
           BASELINE: ${{ steps.scope.outputs.base }}
+          RUSTFLAGS: --cap-lints allow
         run: |
+          # The candidate's own tool for both builds, whatever `main` has.
+          cp tools/speed_program.py "$RUNNER_TEMP/speed_program.py"
           git checkout --detach "$BASELINE"
+          python3 "$RUNNER_TEMP/speed_program.py" "$PWD"
           cargo build --profile ci --bin civvis --locked
           rustc -Vv > target/ci/civvis.rustc
       # `overwrite`: a re-run of this job uploads under the same name again.

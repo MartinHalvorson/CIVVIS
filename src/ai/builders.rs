@@ -125,7 +125,7 @@ impl BasicAi {
                 return false;
             };
             let p = &g.players[other];
-            p.alive && !p.is_minor && !p.is_barbarian
+            p.alive && p.is_major()
         });
         let unworked_strategic_need = cover == 0
             && !at_major_war
@@ -207,18 +207,13 @@ impl BasicAi {
         if !self.builders_cover_the_worked_backlog || self.minor || self.barb {
             return None;
         }
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let alarm =
             self.barbarian_tactics && self.barbarian_local_alarm_for_controller(g, pid, cid);
         if ((at_major_war || alarm) && military < n_cities.max(1))
             || self.besieged_city_item(g, pid, cid).is_some()
-            || self.barbarian_defense_item(g, pid, cid).is_some()
+            || (self.barbarian_defense_item(g, pid, cid).is_some()
+                && Self::barbarians_keep_the_queue(g, cid))
             || self.settler_due(g, pid, cid, n_cities, settlers)
         {
             return None;
@@ -227,33 +222,84 @@ impl BasicAi {
             .map(|(_, _, turns)| turns)
     }
 
+    /// A raider this close to a city keeps the backlog's Builder out of its
+    /// queue. Of 614 live Deity Builders first seen on turns 25-70, those with
+    /// the nearest raider 3 to 6 tiles off made 2.7 of their 2.9 improvements
+    /// and 8% were lost with work left, against 2.9 of 3.0 and 4% with none in
+    /// 6 tiles. Within 2 tiles 16% were lost and the first improvement took
+    /// 7.7 turns instead of 3.6.
+    const BACKLOG_BUILDER_RAID_RADIUS: i32 = 2;
+
+    /// Whether a city that wants a defender against barbarians keeps its queue
+    /// from the backlog's Builder: a raider at the walls, a soldier in
+    /// training, or an idle queue the defender is about to take. A city that
+    /// spends the alarm on a Granary or a district is not defending itself.
+    pub(super) fn barbarians_keep_the_queue(g: &Game, cid: u32) -> bool {
+        let city = &g.cities[&cid];
+        let defending = match city.queue.first() {
+            None => true,
+            Some(Item::Unit { unit } | Item::Formation { unit, .. }) => {
+                g.unit_kind_is_military(*unit)
+            }
+            Some(_) => false,
+        };
+        defending
+            || g.units.values().any(|unit| {
+                Self::is_barbarian_raider(g, unit)
+                    && g.wdist(unit.pos, city.pos) <= Self::BACKLOG_BUILDER_RAID_RADIUS
+            })
+    }
+
+    /// Whether the Granary `item` at the head of `cid` waits for the backlog's
+    /// Builder: nothing is paid into it yet and the charges in hand and queued
+    /// cover a third of the unimproved worked tiles or less. Both cost about
+    /// the same, and a Builder improves three tiles that citizens already work.
+    /// `own` is the charges of a Builder this city has at the head of its queue
+    /// in the Granary's place, 0 when the Granary itself is there.
+    ///
+    /// Replayed at every third turn from 34 to 61 of 75 live Deity games (740
+    /// turns), a Builder was wanted on 225 turns and every city refused it on
+    /// 221. With this and [`Self::barbarians_keep_the_queue`] the turns that
+    /// order a Builder rise from 59 to 90. In 300 paired engine games, where
+    /// raiders seldom come near and the case is rare, nothing fell measurably
+    /// to turn 120.
+    pub(crate) fn granary_waits_for_the_builder(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        own: i32,
+    ) -> bool {
+        matches!(item, Item::Building { building } if *building == "granary")
+            && g.item_invested_production(cid, item) <= 0.0
+            && (Self::builder_charge_cover(g, pid) - own) * 3
+                <= Self::unimproved_worked_tiles(g, pid) as i32
+    }
+
     pub(super) fn best_improvement(g: &Game, pos: Pos, options: &[Name]) -> Option<Name> {
         let resource = g.map.get(pos).and_then(|tile| tile.resource);
         options
             .iter()
-            .max_by(|a, b| {
-                let score = |name: &Name| {
-                    let spec = &g.rules.improvements[name];
-                    let works_resource = resource
-                        .as_ref()
-                        .is_some_and(|resource| spec.resources.iter().any(|r| r == resource));
-                    let yields = spec.yields.production * 3.0
-                        + spec.yields.food * 2.0
-                        + spec.yields.science * 3.0
-                        + spec.yields.culture * 3.0
-                        + spec.yields.gold * 2.0
-                        + spec.yields.faith
-                        + spec.housing * 2.0;
-                    (works_resource, yields)
-                };
-                let (a_resource, a_yield) = score(a);
-                let (b_resource, b_yield) = score(b);
-                a_resource
-                    .cmp(&b_resource)
-                    .then(a_yield.partial_cmp(&b_yield).unwrap_or(Ordering::Equal))
+            .map(|&name| {
+                let spec = &g.rules.improvements[name];
+                let works_resource = resource
+                    .as_ref()
+                    .is_some_and(|resource| spec.resources.iter().any(|r| r == resource));
+                let yields = spec.yields.production * 3.0
+                    + spec.yields.food * 2.0
+                    + spec.yields.science * 3.0
+                    + spec.yields.culture * 3.0
+                    + spec.yields.gold * 2.0
+                    + spec.yields.faith
+                    + spec.housing * 2.0;
+                (works_resource, yields, name)
+            })
+            .max_by(|(ar, ay, a), (br, by, b)| {
+                ar.cmp(br)
+                    .then(ay.partial_cmp(by).unwrap_or(Ordering::Equal))
                     .then_with(|| b.cmp(a))
             })
-            .cloned()
+            .map(|(_, _, name)| name)
     }
 
     /// A nearby owned district can turn an Aztec charge into a genuine turn
@@ -365,7 +411,7 @@ impl BasicAi {
                     pid,
                     &Action::Improve {
                         unit: uid,
-                        improvement: Name::new(&improvement),
+                        improvement,
                     },
                 )
                 .is_ok();
@@ -400,6 +446,12 @@ impl BasicAi {
                     // work. A pillaged tile also earns nothing until it is
                     // repaired, so it is the one kind of work with a running
                     // cost.
+                    let urgent = Self::unopened_strategic_source(g, pos);
+                    let d = g.wdist(upos, pos);
+                    let candidate = (!urgent, d, pos);
+                    if best.is_some_and(|b| candidate >= b) {
+                        continue;
+                    }
                     let repairable = g.map.get(pos).is_some_and(|tile| {
                         tile.pillaged
                             && tile.improvement.is_some()
@@ -409,12 +461,7 @@ impl BasicAi {
                                 .is_some_and(|city| city.owner == pid)
                     });
                     if repairable || g.has_valid_builder_improvement(pid, pos) {
-                        let urgent = Self::unopened_strategic_source(g, pos);
-                        let d = g.wdist(upos, pos);
-                        let candidate = (!urgent, d, pos);
-                        if best.map(|b| candidate < b).unwrap_or(true) {
-                            best = Some(candidate);
-                        }
+                        best = Some(candidate);
                     }
                 }
             }

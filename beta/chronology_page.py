@@ -53,17 +53,22 @@ holds the committed file to the same shape, so a bad line fails there first.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="chronology-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("chronology-data")
 DATA = pathlib.Path("data/chronology.json")
 REPO = "https://civvis.ai/github"
 #: The kinds of source a milestone may name, and what each `ref` must be.
 KINDS = ("pr", "commit", "ledger", "data", "video", "release")
-COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+#: A commit is named whole: `67c2dd9`, the project's first, came to be the start
+#: of a second one, and GitHub opens no page for a name two commits share.
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 VIDEO = re.compile(r"^https://www\.youtube\.com/watch\?v=[\w-]{11}$")
 #: What stands in a span between the days before and the days now.
 THEN = ", then "
@@ -112,7 +117,7 @@ def source_problems(entry, where: str) -> list[str]:
     elif not isinstance(ref, str):
         out.append(f"{where}: a {kind} source's `ref` is text")
     elif kind == "commit" and not COMMIT.match(ref):
-        out.append(f"{where}: a commit is seven or more hex digits")
+        out.append(f"{where}: a commit is its whole name, 40 hex digits")
     elif kind == "video" and not VIDEO.match(ref):
         out.append(f"{where}: a video is a YouTube watch address")
     elif kind == "video" and not says:
@@ -299,12 +304,8 @@ def record(source_tree: pathlib.Path) -> dict | None:
     }
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no title or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

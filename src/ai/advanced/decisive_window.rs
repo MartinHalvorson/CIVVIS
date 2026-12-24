@@ -194,7 +194,7 @@ impl AdvancedAi {
         let major = |other: usize| {
             g.players
                 .get(other)
-                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                .is_some_and(|p| p.alive && p.is_major())
                 && self.campaign_target_legal(g, pid, other)
         };
         if let Some(target) = plan.target_player.filter(|target| major(*target)) {

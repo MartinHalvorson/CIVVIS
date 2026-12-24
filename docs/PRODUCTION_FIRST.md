@@ -28,7 +28,7 @@ deployment genome as it was before, without the gene.
 | Builders' work | Each does the run of up to three jobs that adds the most a turn, walking included | |
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
-| Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion or Culture (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
+| Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.

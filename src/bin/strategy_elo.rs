@@ -489,7 +489,7 @@ fn seats_plan_through_fog(game: &Game, fleet: &[Box<dyn Ai + Send>]) -> bool {
     game.players
         .iter()
         .zip(fleet)
-        .filter(|(player, _)| !player.is_minor && !player.is_barbarian)
+        .filter(|(player, _)| player.is_major())
         .all(|(_, agent)| agent.uses_player_observation())
 }
 
@@ -523,7 +523,7 @@ fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>
     game.players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(BasicAi::new())
             } else {
                 agent_for(options, &plan.seats[player.id])
@@ -540,7 +540,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     assert_eq!(

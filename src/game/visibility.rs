@@ -14,6 +14,8 @@
 use std::sync::OnceLock;
 
 use super::*;
+
+mod first_meeting;
 use crate::shared_sort::SharedSort;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
@@ -483,6 +485,7 @@ struct VisibilityNames {
     see_through_woods: Name,
     camouflage: Name,
     destroyer: Name,
+    scout: Name,
 }
 
 impl VisibilityNames {
@@ -498,6 +501,7 @@ impl VisibilityNames {
             see_through_woods: crate::name!("see_through_woods"),
             camouflage: crate::name!("camouflage"),
             destroyer: crate::name!("destroyer"),
+            scout: crate::name!("scout"),
         })
     }
 }
@@ -683,12 +687,9 @@ impl Game {
         // Reaching for a seat mutably copies it, so ask before taking.
         // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
         // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
-        let major = |player: &Player| !player.is_minor && !player.is_barbarian;
-        let living_major = |player: &Player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        };
-        let major_civilization =
-            |player: &Player| !player.is_minor && !player.is_barbarian && !player.is_free_city;
+        let major = |player: &Player| player.is_major();
+        let living_major = |player: &Player| player.alive && player.is_major();
+        let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
@@ -756,11 +757,7 @@ impl Game {
             return;
         }
         let outstanding = self.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !self.has_met(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
         });
         if outstanding {
             return;
@@ -800,6 +797,7 @@ impl Game {
                         .is_some_and(|city| city.owner == target)
             }) as u8 as f64
             + self.are_allied(source, target) as u8 as f64
+            + self.trading_post_visibility(source, target)
             + self
                 .spies
                 .values()
@@ -3165,6 +3163,7 @@ impl Game {
         pid: usize,
     ) -> TileBits {
         let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let cached_adj = self.map.cached_neighbor_indices();
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         self.cities.with_ids_for_owner(pid, |cids| {
@@ -3173,8 +3172,14 @@ impl Game {
                 for &position in &city.owned_tiles {
                     if let Some(index) = self.map.tiles.index_of(position) {
                         visible.insert(index);
-                        for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                            visible.insert(neighbor as usize);
+                        if let Some(adj) = cached_adj {
+                            for &neighbor in adj[index].as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
+                        } else {
+                            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
                         }
                     }
                 }
@@ -3616,7 +3621,7 @@ impl Game {
             && self
                 .players
                 .get(pid)
-                .is_some_and(|player| !player.is_minor && !player.is_barbarian);
+                .is_some_and(|player| player.is_major());
         if keeps_observation_memory {
             self.memory_world_stamp()
         } else {
@@ -4132,8 +4137,7 @@ impl Game {
         if self.visibility_suppressed {
             return;
         }
-        let keeps_memory =
-            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
         if !keeps_memory {
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
@@ -4286,8 +4290,7 @@ impl Game {
         if !self.track_fog_memory
             || pid != self.current
             || pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+            || !self.players[pid].is_major()
         {
             return (None, false);
         }
@@ -4971,7 +4974,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
         true
     }
@@ -5287,7 +5290,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -5385,7 +5388,7 @@ impl Game {
             }
         }
         for other in (0..seats).filter(|other| found[*other]) {
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -5556,7 +5559,7 @@ impl Game {
         // civilizations, and the browser refuses to view a minor seat at all.
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
-        let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let observed_seat = self.players[pid].is_major();
         let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
@@ -5842,8 +5845,7 @@ impl Game {
                 .extend(newly_explored.iter().map(|&(_, pos)| pos));
         }
 
-        if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
-        {
+        if newly_explored.is_empty() || !self.players[pid].is_major() {
             if newly_explored.capacity() > 0 {
                 newly_explored.clear();
                 NEWLY_EXPLORED_SCRATCH.with(|cell| {
@@ -5858,11 +5860,11 @@ impl Game {
 
         let mut continent_mask: u64 = 0;
         let mut continent_overflow: Option<BTreeSet<usize>> = None;
-        let mut wonders: Vec<Name> = Vec::new();
+        let mut wonders: Vec<(Name, Pos)> = Vec::new();
         {
             let grid_tiles = self.map.tiles.values().as_slice();
             let unit_vis = UnitVisionTable::get(&self.rules);
-            for &(index, _) in &newly_explored {
+            for &(index, pos) in &newly_explored {
                 let tile = &grid_tiles[index as usize];
                 if let Some(continent) = tile.continent {
                     if continent < 64 {
@@ -5875,7 +5877,7 @@ impl Game {
                 }
                 if let Some(feature) = tile.feature {
                     if unit_vis.is_natural_wonder(feature) {
-                        wonders.push(feature);
+                        wonders.push((feature, pos));
                     }
                 }
             }
@@ -5951,8 +5953,8 @@ impl Game {
 
         if !wonders.is_empty() {
             wonders.sort_unstable();
-            wonders.dedup();
-            for wonder in wonders {
+            wonders.dedup_by_key(|(wonder, _)| *wonder);
+            for (wonder, tile) in wonders {
                 if !self.players[pid].discovered_natural_wonders.insert(wonder) {
                     continue;
                 }
@@ -5967,6 +5969,7 @@ impl Game {
                         "MOMENT_FIND_NATURAL_WONDER"
                     },
                 );
+                self.award_natural_wonder_xp(pid, tile);
                 self.dedication_trigger(pid, "continent_or_wonder", 1);
                 if self.grants_city_state_unique_bonus(pid, "Kandy") {
                     let era = self.world_era;
@@ -6402,7 +6405,8 @@ impl Game {
     }
 
     /// Camouflaged recon and Naval Raider units are hidden unless an
-    /// adjacent unit, Naval Raider, or Destroyer detects them.
+    /// adjacent unit detects them. `CLASS_REVEAL_STEALTH` (a Destroyer, a Scout
+    /// or a Naval Raider) detects a raider as far as it sees.
     pub fn unit_visible_to(&self, uid: u32, viewer: usize) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -6447,11 +6451,13 @@ impl Game {
             };
             let origin = other.air_patrol_pos.unwrap_or(other.pos);
             let distance = self.wdist_capped(origin, target, 1);
-            // The hull test comes before the sight disk: only Destroyers and
-            // other raiders spot a raider, and most units are neither.
+            // The hull test comes before the sight disk: only Destroyers, Scouts
+            // and other raiders spot a raider, and most units are none of them.
             distance <= 1
                 || (raider
-                    && (other.kind == names.destroyer || unit_vis.is_naval_raider(other.kind))
+                    && (other.kind == names.destroyer
+                        || other.kind == names.scout
+                        || unit_vis.is_naval_raider(other.kind))
                     && self.unit_visible_tiles(other.id).contains(&target))
         })
     }

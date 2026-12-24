@@ -2904,7 +2904,7 @@ fn every_victory_condition_can_be_forced_for_every_major() {
         for pid in g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
         {
             let ai = &mut ais[pid];
@@ -5429,6 +5429,10 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
     game.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Project {
         project: crate::name!("lagrange_laser_station"),
     }];
+    // `Project_ResourceCosts`: 30 for each station a pad starts.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 60.0);
 
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.science_production(&mut game, 0);
@@ -5915,13 +5919,7 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
     let rival = game
         .players
         .iter()
-        .find(|player| {
-            player.id != 0
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-        })
+        .find(|player| player.id != 0 && player.alive && player.is_major())
         .map(|player| player.id)
         .expect("fixture needs another major");
     let plan = StrategicPlan {
@@ -15811,7 +15809,7 @@ fn settler_walk_census() {
         let mut ais: Vec<AdvancedAi> = (0..game.players.len())
             .map(|pid| {
                 let mut ai = AdvancedAi::new();
-                if !game.players[pid].is_minor && !game.players[pid].is_barbarian {
+                if game.players[pid].is_major() {
                     ai.enable_engine_repairs();
                     for tag in &opt_ins {
                         let enable = GENES
@@ -15828,7 +15826,7 @@ fn settler_walk_census() {
         let mut known_cities: BTreeSet<u32> = game.cities.keys().copied().collect();
         while game.winner.is_none() && game.turn <= game.max_turns {
             let pid = game.current;
-            let major = !game.players[pid].is_minor && !game.players[pid].is_barbarian;
+            let major = game.players[pid].is_major();
             let mut pre: BTreeMap<u32, f64> = BTreeMap::new();
             if major {
                 for uid in game.player_unit_ids(pid) {

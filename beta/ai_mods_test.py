@@ -36,9 +36,18 @@ class TheGap(unittest.TestCase):
         self.assertAlmostEqual(value, ((40 - 80) + (20 - 20)) / 2, places=2)
         self.assertEqual((ours, theirs), (50, 50))
         self.assertAlmostEqual(mean - plain, value, places=2)
-        # The margin is that of a difference of means, the kinds pooled.
-        within = 40 * 0.4 * 0.6 + 10 * 0.2 * 0.8 + 10 * 0.8 * 0.2 + 40 * 0.2 * 0.8
-        self.assertAlmostEqual(margin, 196 * math.sqrt(within / 96 / 16), delta=0.01)
+        # The margin uses heteroscedastic Welch-style stratified variance.
+        v0_a, v1_a = 10 * 0.8 * 0.2 / 9, 40 * 0.4 * 0.6 / 39
+        v0_b, v1_b = 40 * 0.2 * 0.8 / 39, 10 * 0.2 * 0.8 / 9
+        w = 8.0
+        expected_se = math.sqrt(w * w * (v0_a / 10 + v1_a / 40 + v0_b / 40 + v1_b / 10)) / (2 * w)
+        self.assertAlmostEqual(margin, 196 * expected_se, delta=0.02)
+        # Heteroscedastic check: a huge low-variance plain sample must not shrink
+        # the margin of a small high-variance modded sample.
+        het_games = ([game("", 0, army=100 + (i % 2)) for i in range(400)]
+                     + [game("wild", 0, army=1000 if i % 2 else 0) for i in range(16)])
+        het = ai_mods.gap(het_games, "wild", "army")
+        self.assertGreater(het[1], 240.0)
 
     def test_a_kind_only_one_side_played_tells_nothing(self):
         games = [game(mod, 100 * (i % 2), (4,)) for mod in ("", "hard") for i in range(12)]
@@ -110,21 +119,32 @@ class TheLedger(unittest.TestCase):
     def test_a_series_of_our_mod_counts_games_its_side_could_have_won(self):
         builds = ai_mods.SIDE_BY_SIDE["builds"]
         self.assertTrue(builds)
-        self.assertEqual(len({one["build"] for one in builds}), len(builds))
+        self.assertEqual(len({(one["build"], one["difficulty"]) for one in builds}), len(builds))
         for one in builds:
-            self.assertTrue(0 <= one["won"] <= one["games"] and one["games"], one)
+            self.assertTrue(one["difficulty"])
+            self.assertTrue(0 <= one["won"] <= one["games"] - one.get("autoplay", 0) <= one["games"] and one["games"], one)
 
-    def test_version_seven_counts_winning_games_from_the_workshop_record(self):
+    def test_winners_by_difficulty_from_the_workshop_record(self):
         notes = pathlib.Path(__file__).resolve().parents[1] / "docs" / "CIV6_WORKSHOP.md"
-        section = notes.read_text(encoding="utf-8").partition("### Version 7 comparison\n")[2].partition("\n### ")[0]
+        text = notes.read_text(encoding="utf-8")
+        for build, difficulty in (("Version 7", "Deity"), ("Version 8", "Deity"), ("Version 8", "Prince")):
+            with self.subTest(build=build, difficulty=difficulty):
+                suffix = "" if build == "Version 7" else " on " + difficulty
+                section = text.partition(f"### {build} comparison{suffix}\n")[2].partition("\n### ")[0]
+                self.check_series(section, build, difficulty)
+
+    def check_series(self, section, build, difficulty):
         rows = re.findall(r"^\| (\d+) \| ([\d, ]+) \| (\d+) \|", section, re.M)
         self.assertEqual([int(game) for game, _, _ in rows], list(range(1, 7)))
         seats = [list(map(int, slots.split(", "))) for _, slots, _ in rows]
         for first, second in zip(seats[::2], seats[1::2], strict=True):
             self.assertEqual((len(first), len(second)), (3, 2))
             self.assertEqual(sorted(first + second), [1, 2, 3, 4, 5])
-        wins = sum(int(winner) in slots for (_, _, winner), slots in zip(rows, seats, strict=True))
-        self.assertIn({"build": "Version 7", "games": len(rows), "won": wins}, ai_mods.SIDE_BY_SIDE["builds"])
+        winners = [int(winner) for _, _, winner in rows]
+        self.assertTrue(set(winners) <= set(range(6)))
+        wins = sum(winner in slots for winner, slots in zip(winners, seats, strict=True))
+        record, = (row for row in ai_mods.SIDE_BY_SIDE["builds"] if (row["build"], row["difficulty"]) == (build, difficulty))
+        self.assertEqual((record["games"], record["won"], record.get("autoplay", 0)), (len(rows), wins, winners.count(0)))
 
     def test_a_game_whose_first_run_was_lost_does_not_say_when_it_was_invaded(self):
         [game] = self.games([("civvis-t12-20261210T110000Z", "abandoned", None), ("civvis-t12-20261210T110000Z-cont1", "rival_victory", self.summary(["rhai"], 130))])

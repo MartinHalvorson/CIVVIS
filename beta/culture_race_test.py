@@ -15,20 +15,20 @@ import civs_page
 import culture_race
 
 
-def game(theirs, ours=0.0, level: int = 8, aimed: bool = True, won: bool = False, lost: bool = False, day: str = "2026-12-10") -> dict:
-    return {"level": level, "day": day, "won": won, "lost": lost, "aimed": aimed, "ours": ours, "theirs": theirs}
+def game(theirs, ours=0.0, level: int = 8, aimed: bool = True, won: bool = False, won_culture: bool = False, lost: bool = False, day: str = "2026-12-10") -> dict:
+    return {"level": level, "day": day, "won": won, "won_culture": won_culture, "lost": lost, "aimed": aimed, "ours": ours, "theirs": theirs}
 
 
 class TheRace(unittest.TestCase):
     def test_a_level_tells_the_median_game_and_the_middle_half(self):
-        games = [game(10.0 * i, ours=float(i), won=i == 4) for i in range(1, 12)] + [game(None, ours=None), game(50.0, aimed=False, ours=90.0)]
+        games = [game(10.0 * i, ours=float(i), won=i in (4, 5), won_culture=i == 4) for i in range(1, 12)] + [game(None, ours=None), game(50.0, aimed=False, ours=90.0)]
         games += [game(5.0, level=7, day="2026-11-02")] * (culture_race.FEWEST - 1)
         told = culture_race.race(games, (4, 7, 8))
         self.assertEqual([row["level"] for row in told["levels"]], [8, 7, 4])
         hard, thin, none = told["levels"]
         # A game that ended before the mark counts as played and not as read,
         # and one with another aim is no Culture game.
-        self.assertEqual((hard["games"], hard["won"], hard["read"]), (12, 1, 11))
+        self.assertEqual((hard["games"], hard["won"], hard["won_culture"], hard["read"]), (12, 2, 1, 11))
         self.assertEqual((hard["ours"], hard["theirs"]), ([3.5, 6.0, 8.5], [35.0, 60.0, 85.0]))
         self.assertEqual((thin["games"], thin["read"], thin["ours"], thin["theirs"]), (9, 9, None, None))
         self.assertEqual((none["games"], none["read"], none["ours"]), (0, 0, None))

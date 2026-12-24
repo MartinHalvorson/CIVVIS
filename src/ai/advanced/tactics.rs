@@ -636,58 +636,61 @@ impl AdvancedAi {
                 }
             }
         }
-        targets.into_iter().max_by(|a, b| {
-            let value = |target: Pos| -> f64 {
-                let mut score = 0.0;
-                let mut attackers = 0;
-                for uid in units {
-                    let unit = &g.units[uid];
-                    let spec = &g.rules.units[unit.kind];
-                    if spec.class != "military"
-                        || (!spec.is_melee_capable() && !spec.has_ranged_attack())
-                    {
-                        continue;
-                    }
-                    let distance = g.wdist(unit.pos, target);
-                    let mut exchange = f64::NEG_INFINITY;
-                    if spec.has_ranged_attack() && distance <= g.unit_attack_range(*uid) {
-                        exchange = exchange.max(self.base.exchange_score(g, *uid, target, true));
-                    }
-                    if spec.is_melee_capable() && distance == 1 {
-                        exchange = exchange.max(self.base.exchange_score(g, *uid, target, false));
-                    }
-                    if exchange.is_finite() {
-                        score += exchange.max(-20.0);
-                        attackers += 1;
-                    }
-                }
-                score += attackers as f64 * 8.0;
-                if plan
-                    .target_city
-                    .is_some_and(|cid| g.cities.get(&cid).is_some_and(|city| city.pos == target))
+        let value = |target: Pos| -> f64 {
+            let mut score = 0.0;
+            let mut attackers = 0;
+            for uid in units {
+                let unit = &g.units[uid];
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military"
+                    || (!spec.is_melee_capable() && !spec.has_ranged_attack())
                 {
-                    score += 35.0;
+                    continue;
                 }
-                if let Some(hp) = g
-                    .unit_ids_at(target)
-                    .iter()
-                    .filter_map(|uid| {
-                        (enemies.contains(&g.units[uid].owner)
-                            && (!self.battlefront_observation
-                                || self.battlefront_unit_visible(g, pid, *uid)))
-                        .then_some(g.units[uid].hp)
-                    })
-                    .min()
-                {
-                    score += (100 - hp) as f64 * 0.4;
+                let distance = g.wdist(unit.pos, target);
+                let mut exchange = f64::NEG_INFINITY;
+                if spec.has_ranged_attack() && distance <= g.unit_attack_range(*uid) {
+                    exchange = exchange.max(self.base.exchange_score(g, *uid, target, true));
                 }
-                score
-            };
-            value(*a)
-                .partial_cmp(&value(*b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| b.cmp(a))
-        })
+                if spec.is_melee_capable() && distance == 1 {
+                    exchange = exchange.max(self.base.exchange_score(g, *uid, target, false));
+                }
+                if exchange.is_finite() {
+                    score += exchange.max(-20.0);
+                    attackers += 1;
+                }
+            }
+            score += attackers as f64 * 8.0;
+            if plan
+                .target_city
+                .is_some_and(|cid| g.cities.get(&cid).is_some_and(|city| city.pos == target))
+            {
+                score += 35.0;
+            }
+            if let Some(hp) = g
+                .unit_ids_at(target)
+                .iter()
+                .filter_map(|uid| {
+                    (enemies.contains(&g.units[uid].owner)
+                        && (!self.battlefront_observation
+                            || self.battlefront_unit_visible(g, pid, *uid)))
+                    .then_some(g.units[uid].hp)
+                })
+                .min()
+            {
+                score += (100 - hp) as f64 * 0.4;
+            }
+            score
+        };
+        targets
+            .into_iter()
+            .map(|target| (value(target), target))
+            .max_by(|(va, a), (vb, b)| {
+                va.partial_cmp(vb)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.cmp(a))
+            })
+            .map(|(_, target)| target)
     }
 
     pub(super) fn rebuild_force_groups(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
@@ -886,19 +889,34 @@ impl AdvancedAi {
                 ForcePosture::Hold
             } else if (focus_target.is_some()
                 && (locally_superior || plan.threatened_city.is_some() || forcing_focus))
-                || (units.iter().any(|uid| {
-                    g.units.values().any(|enemy| {
-                        enemies.contains(&enemy.owner)
-                            && (!self.battlefront_observation
-                                || (g.sees(&visible, enemy.pos)
-                                    && self.battlefront_unit_visible(g, pid, enemy.id)))
-                            && g.wdist(g.units[uid].pos, enemy.pos) <= 2
-                            && (!combatants_only || g.rules.units[enemy.kind].class == "military")
-                            && (locally_superior
-                                || plan.threatened_city.is_some()
-                                || enemy.hp <= 35)
-                    })
-                }))
+                || {
+                    let allow_any_hp = locally_superior || plan.threatened_city.is_some();
+                    let mut found_nearby = false;
+                    'enemies: for &ep in &enemies {
+                        g.units.with_owner_ids(ep, |eids| {
+                            for &eid in eids {
+                                let enemy = &g.units[&eid];
+                                if (allow_any_hp || enemy.hp <= 35)
+                                    && (!combatants_only
+                                        || g.rules.units[enemy.kind].class == "military")
+                                    && units.iter().any(|uid| {
+                                        g.wdist_capped(g.units[uid].pos, enemy.pos, 2) <= 2
+                                    })
+                                    && (!self.battlefront_observation
+                                        || (g.sees(&visible, enemy.pos)
+                                            && self.battlefront_unit_visible(g, pid, enemy.id)))
+                                {
+                                    found_nearby = true;
+                                    break;
+                                }
+                            }
+                        });
+                        if found_nearby {
+                            break 'enemies;
+                        }
+                    }
+                    found_nearby
+                }
             {
                 ForcePosture::Engage
             } else if relief_column && locally_superior {
@@ -1737,6 +1755,39 @@ impl AdvancedAi {
                 .or_else(|| best_rebase.map(|(_, _, action)| action));
         }
 
+        let mut own_cities: Vec<(Pos, f64)> = Vec::new();
+        let mut own_military: Vec<(Pos, f64)> = Vec::new();
+        let has_patrol = legal.iter().any(|action| {
+            matches!(action, Action::AirPatrol { unit: action_unit, .. } if *action_unit == uid)
+        });
+        if has_patrol {
+            g.cities.with_ids_for_owner(pid, |cids| {
+                own_cities.reserve(cids.len());
+                for cid in cids {
+                    let city = &g.cities[cid];
+                    let score = 70.0
+                        + city.pop as f64 * 4.0
+                        + if Some(city.id) == plan.threatened_city {
+                            90.0
+                        } else {
+                            0.0
+                        };
+                    own_cities.push((city.pos, score));
+                }
+            });
+            g.units.with_owner_ids(pid, |uids| {
+                for &other_id in uids {
+                    if other_id == uid {
+                        continue;
+                    }
+                    let other = &g.units[&other_id];
+                    let spec = &g.rules.units[other.kind];
+                    if spec.class == "military" {
+                        own_military.push((other.pos, spec.cost * 0.035));
+                    }
+                }
+            });
+        }
         let patrol = legal
             .iter()
             .filter_map(|action| match action {
@@ -1744,30 +1795,16 @@ impl AdvancedAi {
                     unit: action_unit,
                     to,
                 } if *action_unit == uid => {
-                    let city_cover = g
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == pid && g.wdist(*to, city.pos) <= 1)
-                        .map(|city| {
-                            70.0 + city.pop as f64 * 4.0
-                                + if Some(city.id) == plan.threatened_city {
-                                    90.0
-                                } else {
-                                    0.0
-                                }
-                        })
-                        .sum::<f64>();
-                    let force_cover = g
-                        .units
-                        .values()
-                        .filter(|other| {
-                            other.owner == pid
-                                && other.id != uid
-                                && g.wdist(*to, other.pos) <= 1
-                                && g.rules.units[other.kind].class == "military"
-                        })
-                        .map(|other| g.rules.units[other.kind].cost * 0.035)
-                        .sum::<f64>();
+                    let city_cover: f64 = own_cities
+                        .iter()
+                        .filter(|(pos, _)| g.wdist_capped(*to, *pos, 1) <= 1)
+                        .map(|(_, score)| *score)
+                        .sum();
+                    let force_cover: f64 = own_military
+                        .iter()
+                        .filter(|(pos, _)| g.wdist_capped(*to, *pos, 1) <= 1)
+                        .map(|(_, score)| *score)
+                        .sum();
                     let objective_distance = objective.map_or(0, |pos| g.wdist(*to, pos));
                     let existing = (unit.air_patrol_pos == Some(*to)) as i32 as f64 * 8.0;
                     Some((

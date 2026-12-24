@@ -499,9 +499,17 @@ const DEBUG_BAR_STYLE = `
     position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
     display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 999px;
     pointer-events: none; white-space: nowrap; font-size: 15px; font-weight: 800; letter-spacing: .02em;
-    color: #10140f; background: #ffd23f; border: 2px solid #ffffff;
-    animation: dbg-travel-call 1.6s ease-out infinite;
+    color: #10140f; border: 2px solid transparent;
   }
+  /* The words stand on the pill, and the pill on the ring: a pill of its own
+     that grows out from under it and fades. Growing and fading are the
+     compositor's to do; a shadow that spread had the page styled, painted and
+     laid in layers again for every picture. */
+  #debugbar .dbg-travel::before, #debugbar .dbg-travel::after {
+    content: ""; position: absolute; z-index: -1; inset: -2px; border-radius: 999px; background: #ffd23f;
+  }
+  #debugbar .dbg-travel::after { border: 2px solid #ffffff; box-shadow: 0 2px 10px #0009; }
+  #debugbar .dbg-travel::before { z-index: -2; inset: -18px; animation: dbg-travel-call 1.6s ease-out infinite; }
   /* On a split it stands between the two branches, over the turn numbers
      that are said there. */
   #debugbar.dbg-split-on .dbg-travel { z-index: 4; padding: 3px 16px; font-size: 14px; }
@@ -509,15 +517,16 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-travel i:first-child { --dbg-nudge: -4px; }
   #debugbar .dbg-travel i:last-child { --dbg-nudge: 4px; }
   @keyframes dbg-travel-call {
-    from { box-shadow: 0 2px 10px #0009, 0 0 0 0 #ffd23fd0; }
-    to { box-shadow: 0 2px 10px #0009, 0 0 0 16px #ffd23f00; }
+    from { opacity: .82; transform: scale(.83, .47); }
+    to { opacity: 0; transform: none; }
   }
   @keyframes dbg-travel-nudge { 50% { transform: translateX(var(--dbg-nudge)); } }
   /* Used once, it goes, and is not said again. */
   #debugbar .dbg-travel.dbg-travel-gone { animation: dbg-travel-gone .35s ease-in forwards; }
   @keyframes dbg-travel-gone { to { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
   @media (prefers-reduced-motion: reduce) {
-    #debugbar .dbg-travel, #debugbar .dbg-travel i { animation: none; box-shadow: 0 2px 10px #0009; }
+    #debugbar .dbg-travel, #debugbar .dbg-travel i, #debugbar .dbg-travel::before { animation: none; }
+    #debugbar .dbg-travel::before { display: none; }
   }
   /* Two halves on one turn of the trunk have one marker, ringed in both
      their colours. */
@@ -2482,7 +2491,7 @@ function debugDeckNow() {
     turn: state.turn,
     limit: Number.isFinite(state.turn_limit) && state.turn_limit > 0 ? state.turn_limit : null,
     timeline,
-    idle: !debugBusy && !autoplaying && !turnAdvancePending,
+    idle: debugDeckIdle(),
     running: debugRunning, stopping: debugStopAsked, played: debugPlayed, asked: debugAsked, goal: debugGoal,
     strategy: debugStrategy() || "",
     solo: SOLO_UI,
@@ -2505,6 +2514,7 @@ function debugDeckNow() {
     }).sort(),
   };
 }
+function debugDeckIdle() { return !debugBusy && !autoplaying && !turnAdvancePending; }
 function drawDebugBar(measure = true) {
   const bar = debugBar || debugBuildBar();
   // A window held for a move is drawn once, by the move (`debugSwap`).
@@ -2516,7 +2526,7 @@ function drawDebugBar(measure = true) {
   bar.classList.toggle("dbg-split-on", debugSplit !== null);
   bar.classList.toggle("dbg-pane", DEBUG_PANE !== null);
   document.documentElement.classList.toggle("dbg-split-open", debugSplit !== null);
-  const deck = debugSplit ? debugSplitDeck() : debugDeckNow();
+  document.documentElement.classList.toggle("dbg-covered", debugSplit !== null && debugSplit.shown === true);
   // A world of Doctor Strange's shows no bar (`STRANGE_PANE_STYLE`): what it
   // says to the host about its deck and its line is all of it that is used.
   // Drawn, its lanes and deck were six bars a turn in every world (measured
@@ -2524,8 +2534,9 @@ function drawDebugBar(measure = true) {
   if (DEBUG_PANE !== null && !debugSplit && document.documentElement.classList.contains("strange-pane")) {
     // And what its deck asked of its engine: its share of the room
     // (`strangePaneRoom`, from `debugDrawDeck`).
-    if (deck.idle) strangePaneRoom(deck.timeline);
-    debugPaneDeck(deck);
+    if (debugDeckIdle()) strangePaneRoom(timeline);
+    // Only a locked half's deck is sent, and these worlds are not locked.
+    if (debugPaneLocked) debugPaneDeck(debugDeckNow());
     debugPaneMarks(timeline);
     if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
     return;
@@ -2534,6 +2545,7 @@ function drawDebugBar(measure = true) {
   // that hangs from it (`STRANGE_STYLE`). Its lanes were drawn for each thing
   // a world said, some forty times a second with eleven worlds, unseen.
   if (STRANGE && debugSplit && debugSplit.shown) { debugDrawAsk(bar); debugDrawSearch(bar); return; }
+  const deck = debugSplit ? debugSplitDeck() : debugDeckNow();
   bar.classList.toggle("dbg-merged", debugSplit !== null && deck !== null);
   bar.classList.toggle("dbg-locked", debugSplit !== null && debugSplit.locked);
   if (debugSplit) {
@@ -3140,6 +3152,11 @@ const DEBUG_SPLIT_STYLE = `
      showed until both are there (debugSplitReveal). Until then, and while a
      branch is being closed, nothing in the split takes a press. */
   #debugsplit.dbg-unseen { opacity: 0; }
+  /* Shown, the split and the bar over it cover all of the page's own world and
+     let none of it through. It is put out of sight as well: covered, its map,
+     its glass panels and their scrollers were still a third of the layers the
+     browser went over for every picture (docs/VIEWER_SMOOTHNESS.md). */
+  html.dbg-covered :is(#maparea, #side, #moments, #buildmark) { visibility: hidden; }
   #debugsplit.dbg-unseen > *, #debugsplit.dbg-closing > * { pointer-events: none; }
   #debugsplit .dbg-divider {
     display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 6px;
@@ -5794,6 +5811,8 @@ const STRANGE_SPARE_STILL_MS = 1500, STRANGE_SPARE_EVERY_MS = 1000;
 // strip left clear under the line of the open turn where no column between
 // the boxes shows where the worlds stand on it.
 const STRANGE_HEAD = 34, STRANGE_BOX_LEAST = 120;
+// How long a world nobody sees rests between two ticks of its page's clocks.
+const STRANGE_UNSEEN_TICK_MS = 250;
 // How high the note at the foot of the right third is that says how many
 // worlds run headless (`strangeGeometry`).
 const STRANGE_HEADLESS_NOTE = 26;
@@ -5887,6 +5906,8 @@ const STRANGE_VERSUS_SHORT = {population: "Pop", production: "Prod", science: "S
 const STRANGE_STYLE = `
   /* The bar is the split's one panel, so it stays where it is, unseen and deaf. */
   html.strange.dbg-split-open #debugbar { visibility: hidden !important; pointer-events: none !important; }
+  /* Unseen, its call to the timeline would still be drawn, picture after picture. */
+  html.strange #debugbar .dbg-travel { display: none; }
   html.strange #debugsplit {
     inset: 0 !important; display: block !important; overflow: hidden; background: #03070a;
     --strange-head: ${STRANGE_HEAD}px;
@@ -6790,12 +6811,20 @@ function strangeElo(letter) {
   if (!entry || !Number.isFinite(Number(entry.elo)) || entry.elo === null) return null;
   return {value: Number(entry.elo), text: typeof strategyElo === "function" ? strategyElo(entry) : String(Math.round(Number(entry.elo)))};
 }
+// A world's numbers as they stood on the turn on show. While time runs a world
+// that is not on the screen is moved on to the next turn as soon as it is
+// asked for (`strangeHeadlessStep`), and its row was a turn ahead of the count.
+function strangeNumbers(letter) {
+  const pane = debugSplit.panes[letter], showing = strange.run ? strange.run.showing : null;
+  const stood = typeof showing === "number" && pane.turn > showing ? (debugSplit.history[letter] || new Map()).get(showing) : null;
+  return stood || pane.numbers || {};
+}
 // What a world's table row is sorted by in a column: a number, or the
 // player's name.
 function strangeSortValue(letter, key) {
   if (key === "elo") { const elo = strangeElo(letter); return elo ? elo.value : null; }
   if (key === "player") return strangeHandle(debugSplit.panes[letter].strategy).toLowerCase();
-  const value = (debugSplit.panes[letter].numbers || {})[key];
+  const value = strangeNumbers(letter)[key];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 // Which way a column sorts when it is first picked: the most first, but a
@@ -6957,6 +6986,12 @@ function strangeIdle() {
 // running"). Left to the page the line gives a box the shape of a map, three
 // high to five wide, within a share of the window. The line stays under the
 // cards at the top, and leaves a box some room.
+//
+// Boxes of a kind are one size, to the pixel, whatever the window leaves over:
+// as wide as the last column, the two small ones as high as each other. Worlds
+// change places all through a game, and one whose new box was a pixel wider or
+// lower than its old one laid its page out again and painted its map twice that
+// turn (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
 function strangeGeometry() {
   const W = window.innerWidth, H = window.innerHeight;
   const lane = Math.max(170, Math.min(240, W * .13));
@@ -6968,18 +7003,16 @@ function strangeGeometry() {
   const wanted = strange.divide === null ? H - tall : strange.divide * H;
   const least = Math.min(strange.floor, H * .6), most = Math.max(least, H - (stacked ? 2 : 1) * STRANGE_BOX_LEAST - note);
   const cy = Math.round(Math.max(least, Math.min(most, wanted)));
-  const boxes = {}, high = H - cy;
+  const boxes = {}, high = H - cy, left = column => Math.round(column * wide), w = W - left(cols - 1);
+  const small = Math.floor((high - note) / 2);
   shown.forEach((letter, place) => {
-    if (!stacked || place < 2) boxes[letter] = {x: place * wide, y: cy, w: wide, h: high};
-    else {
-      const each = (high - note) / (shown.length - 2);
-      boxes[letter] = {x: 2 * wide, y: cy + (place - 2) * each, w: W - 2 * wide, h: each};
-    }
+    boxes[letter] = !stacked || place < 2 ? {x: left(place), y: cy, w, h: high} :
+      {x: left(2), y: place === 2 ? cy : H - note - small, w, h: small};
   });
   // How far to either side of the followed world the others stand, in lanes.
   const mine = Math.max(0, open.indexOf(strange.follow));
   const reach = Math.max(1, mine, open.length - 1 - mine);
-  return {W, H, gutter: 0, lane, sill: 0, boxes, headless, note: stacked && note ? {x: 2 * wide, y: H - note, w: W - 2 * wide, h: note} : null,
+  return {W, H, gutter: 0, lane, sill: 0, boxes, headless, note: stacked && note ? {x: left(2), y: H - note, w, h: note} : null,
     reach, cx: W / 2, cy, up: Math.max(60, cy - (strange.treeTop ?? 16)), down: H - cy - 12, tauUp: 26, tauDown: 20,
     // How far apart two lanes stand: on the line, and at the far end.
     near: Math.min(42, lane / 2 - 34, (W * .44) / reach), far: Math.min(300, W * .15, (W / 2 - 90) / reach)};
@@ -7621,6 +7654,9 @@ function strangeClose(letter) {
   }
   strange.tree = null;
   strangeSay(`${name} deleted`);
+  // The rest may have been waiting on this world alone, and have said all
+  // they had to say: time goes on without it.
+  if (strange.run) strangeStep();
 }
 // Locked, the worlds go through the turns together (operator 2026-11-23:
 // "the doctor strange tool should step through turns in sync when locked
@@ -7706,7 +7742,7 @@ function strangeAsk(run) {
     strangeAheadNext(true);
     if (live.some(letter => strange.peeks[letter] && strangeKept(letter) < next)) {
       run.asked = null;
-      strangeDraw();
+      if (strangeDrawWait() === 0) strangeDraw();
       return;
     }
   }
@@ -7720,7 +7756,7 @@ function strangeAsk(run) {
     debugSplitTell(letter, {civvis: "pane-follow", turn: run.asked, how: "travel", hold: true});
     told++;
   }
-  strangeDraw();
+  if (strangeDrawWait() === 0) strangeDraw();
   // Every world moved by the page alone: nothing will answer to say so.
   if (told === 0) strangeStep();
 }
@@ -7808,6 +7844,9 @@ function strangeShow() {
     let budget = STRANGE_FRAME_DRAW_MS, many = 0;
     while (told.length && (!running || many === 0 || (many < STRANGE_DRAWN_MOST && budget > 0))) {
       const [letter, said] = told.shift();
+      // A world deleted since the frame before is told nothing, and the
+      // worlds after it still are.
+      if (!debugSplit || !debugSplit.panes[letter]) continue;
       budget -= strangeDrawCost(letter);
       // A headless world draws nothing, and is told in whatever frame.
       if (!debugSplit.panes[letter].headless) many++;
@@ -9111,7 +9150,7 @@ function strangeMount() {
   strange.stale = true;
   strangeLayout();
   clearInterval(strange.meterTimer);
-  strange.meterTimer = setInterval(() => { strangeAheadWatch(); strangeSwanWatch(); strangeSearchWatch(); strangeSendWatch(); strangeForesee(); strangeMeasure(); }, STRANGE_METER_MS);
+  strange.meterTimer = setInterval(() => { if (strange.run) strangeStep(); strangeAheadWatch(); strangeSwanWatch(); strangeSearchWatch(); strangeSendWatch(); strangeForesee(); strangeMeasure(); }, STRANGE_METER_MS);
   strangeMeasure();
   requestAnimationFrame(strangePaint);
 }
@@ -9269,6 +9308,33 @@ function strangeHeadlessFor(win) {
   return false;
 }
 
+// While time runs the table is written once a turn: when every map has changed
+// to the turn and every world has said its numbers for it (`strangeTurnWhole`),
+// which the last of them does a moment after. Each of eleven worlds then says
+// its next turn at a moment of its own, and the table was written for each:
+// nine times a turn, each with a few more rows a turn ahead of the count. What
+// is said meanwhile comes with the next turn, or half a second after the last
+// writing. Worlds opened, deleted or over are written at once.
+const STRANGE_REPORT_MS = 500;
+function strangeWho() { return strangeOpen().map(letter => `${letter}${debugSplit.panes[letter].over ? "." : ""}`).join(""); }
+function strangePaced() {
+  const run = strange.run, last = strange.written;
+  return !!run && !run.stop && strange.locked && !!last && last.run === run && last.who === strangeWho();
+}
+function strangeTurnWhole() {
+  if (!strangePaced()) return false;
+  const turn = strangeShowing(), split = debugSplit;
+  return strange.written.turn !== turn && strangeOpen().every(letter => {
+    const pane = split.panes[letter], history = split.history[letter];
+    return !!pane.over || typeof pane.stood === "number" || !!pane.born || !history || history.has(turn);
+  });
+}
+// How long what a world has just said may wait, in ms: 0 is not at all.
+function strangeDrawWait() {
+  if (!strangePaced() || strangeTurnWhole()) return 0;
+  return Math.max(0, strange.written.at + STRANGE_REPORT_MS - performance.now());
+}
+
 // What is written on the highway, drawn from the split's record whenever the
 // split is drawn.
 function strangeDraw() {
@@ -9276,6 +9342,7 @@ function strangeDraw() {
   if (!split || !hud || !hud.isConnected) return;
   const open = strangeOpen();
   if (open.length === 0) return;
+  strange.written = {run: strange.run, who: strangeWho(), turn: strangeShowing(), at: performance.now()};
   if (!open.includes(strange.follow)) strange.follow = open[0];
   const tree = strange.tree = strangeTree(), panes = split.panes, follow = strange.follow;
   const idle = strangeIdle(), many = open.length > 1, one = !Number.isFinite(tree.splits);
@@ -9441,7 +9508,7 @@ function strangeDraw() {
     : open.length === 2 ? `${strangeName(open[0])} and ${strangeName(open[1])} parted on turn ${tree.splits}`
     : `The worlds first parted on turn ${tree.splits}`));
   for (const letter of open) {
-    const pane = panes[letter], numbers = pane.numbers || {}, name = strangeName(letter);
+    const pane = panes[letter], numbers = strangeNumbers(letter), name = strangeName(letter);
     const picker = hud.querySelector(`[data-strange-agent="${letter}"]`);
     if (!picker) continue;
     debugOfferAgents(picker, pane.strategy);
@@ -9513,7 +9580,7 @@ function strangeDraw() {
   const ranked = strangeRanks(open), tiers = strangeTiers(ranked);
   const sameAs = {};
   for (const group of strangeSame(open)) for (const letter of group.slice(1)) sameAs[letter] = group[0];
-  const numbers = letter => panes[letter].numbers || {};
+  const numbers = strangeNumbers;
   const colLeaders = new Map();
   const colMaxFor = key => {
     if (colLeaders.has(key)) return colLeaders.get(key);
@@ -9805,6 +9872,7 @@ function strangePaint(time) {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   };
   const seriesKey = `${key}|${first}|${end}|${open.map(l => `${l}:${worlds[l].parent ?? ""}:${worlds[l].parted ? 1 : 0}:${worlds[l].fork ?? 0}:${turnOf(l)}:${worlds[l].last}:${split.history[l]?.size || 0}:${split.panes[l].ahead?.size || 0}`).join(";")}`;
+  const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
   let lined, points, top, bottom, maxTo;
   if (strange._seriesCache && strange._seriesCache.key === seriesKey) {
     ({lined, points, top, bottom, maxTo} = strange._seriesCache);
@@ -9813,7 +9881,6 @@ function strangePaint(time) {
     // parted from the line it branches from.
     lined = open.filter(letter => worlds[letter].parent === null || worlds[letter].parted);
     const linedSet = new Set(lined);
-    const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
     points = {};
     top = -Infinity; bottom = Infinity; maxTo = -Infinity;
     for (const letter of open) {
@@ -10113,12 +10180,26 @@ function strangePaint(time) {
 // map alone otherwise (`STRANGE_PANE_STYLE`). The host says which
 // (`pane-huds`, `strangeHudsTell`); the page says back what it shows with
 // its numbers, so a page that loads after being told is told again.
-let strangePaneHudsOn = false, strangePaneStandings = null;
+//
+// A world told so has mostly just been given another box as well, and the
+// browser says that (`resize`) only as it makes its next picture: the page is
+// laid out, framed and painted then, and is not painted before. Its map was
+// painted for the old box, then for the standings, then about ground the
+// standings had pushed it to, and then for the new box (2026-12-24).
+let strangePaneHudsOn = false, strangePaneStandings = null, strangePaneSize = "";
+const strangePaneSizeNow = () => `${window.innerWidth}x${window.innerHeight}`;
 function strangePaneHuds(on) {
   strangePaneHudsOn = on === true;
   document.documentElement.classList.toggle("strange-huds", strangePaneHudsOn);
   if (strangePaneHudsOn && strangePaneStandings && typeof state !== "undefined" && state) {
-    try { strangePaneStandings(); } catch (error) { console.error("doctor strange standings", error); }
+    const show = () => {
+      strangePaneStandings();
+      if (typeof refreshMapArea !== "function" || strangePaneSizeNow() !== strangePaneSize) return;
+      refreshMapArea();
+      if (watchedEmpireAutoFrame) setObservedPlayersView(false);
+    };
+    try { if (typeof paintMapOnceAfter === "function") paintMapOnceAfter(show, true); else show(); }
+    catch (error) { console.error("doctor strange standings", error); }
   }
   debugPaneNumbers();
 }
@@ -10158,6 +10239,15 @@ function strangeTerritoryGoal() {
 
 if (STRANGE_PANE) {
   document.documentElement.classList.add("strange-pane");
+  // The size the page was last laid out at (`strangePaneHuds`).
+  strangePaneSize = strangePaneSizeNow();
+  window.addEventListener("resize", () => { strangePaneSize = strangePaneSizeNow(); });
+  // The chime says a turn is the player's to take. No turn is here, and eleven
+  // worlds rang it together at every turn, each through a device of its own.
+  if (typeof playSound === "function") {
+    const sound = playSound;
+    playSound = name => { if (name !== "newTurn") sound(name); };
+  }
   // Whether this world is headless: it has no box, and draws and frames
   // nothing until it has one again (`strangeHeadless`).
   const headless = () => { try { return window.parent.strangeHeadlessFor(window) === true; } catch (_) { return false; } };
@@ -10212,6 +10302,22 @@ if (STRANGE_PANE) {
       }
       cameraFlight = null;
       cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
+    };
+  }
+  // A world that finds north, or has been all the way round, turns its map to
+  // it (`syncFoundNorth`) by the way a hand turns one, which is taken for
+  // somebody having moved it: every world but the youngest had stopped framing
+  // its ground (2026-12-24). It is nobody's hand, and the map is turned at once,
+  // for this turn's frame to be about the ground as it now lies.
+  if (typeof syncFoundNorth === "function") {
+    const turnNorth = syncFoundNorth;
+    syncFoundNorth = function (st) {
+      const framed = watchedEmpireAutoFrame;
+      turnNorth(st);
+      if (!framed || watchedEmpireAutoFrame) return;
+      if (cameraFlight && cameraFlight.rot !== undefined) setRot(cameraFlight.rot);
+      cameraFlight = null;
+      watchedEmpireAutoFrame = true;
     };
   }
   // Given a box again, a headless world frames its ground and draws at once.
@@ -10314,6 +10420,17 @@ if (STRANGE_PANE) {
     const fit = syncDefaultMinimapGeometry;
     syncDefaultMinimapGeometry = function (...given) { if (!moving()) return fit.apply(this, given); };
   }
+  if (typeof animTick === "function") {
+    // A headless world has nothing to move. Its page's two clocks, the map's
+    // and the one that asks a watched world for turns, tick a few times a
+    // second instead of at every picture: seven such worlds asked for 870
+    // frames a second between them, standing still.
+    const frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = function (work) {
+      if ((work !== animTick && work.name !== "specFrame") || !headless()) return frame.call(window, work);
+      return setTimeout(() => frame.call(window, work), STRANGE_UNSEEN_TICK_MS);
+    };
+  }
 }
 if (STRANGE) {
   document.documentElement.classList.add("strange");
@@ -10335,9 +10452,16 @@ if (STRANGE) {
   // layouts a turn on the one thread all of them draw on. A tab out of
   // sight paints no frames, so a short timer draws it as well.
   const draw = drawDebugSplit;
-  let drawing = null;
+  let drawing = null, late = 0;
+  const write = () => {
+    clearTimeout(late);
+    const wait = strangeDrawWait();
+    late = wait > 0 ? setTimeout(write, wait) : 0;
+    if (!late) try { strangeDraw(); } catch (error) { console.error("doctor strange", error); }
+  };
   drawDebugSplit = function () {
-    try { strangeStep(); } catch (error) { console.error("doctor strange", error); }
+    // A turn that is whole is written at once, before the frame it is seen in.
+    try { strangeStep(); if (strangeTurnWhole()) strangeDraw(); } catch (error) { console.error("doctor strange", error); }
     if (drawing) return;
     const now = () => {
       if (!drawing) return;
@@ -10345,7 +10469,7 @@ if (STRANGE) {
       clearTimeout(drawing.timer);
       drawing = null;
       draw();
-      try { strangeDraw(); } catch (error) { console.error("doctor strange", error); }
+      write();
     };
     drawing = {frame: requestAnimationFrame(now), timer: setTimeout(now, 50)};
   };
@@ -10573,9 +10697,14 @@ const TOMORROW_STYLE = `
   #tmr-jump:hover:not(:disabled) { background: linear-gradient(180deg, #ffc978, #e89a2c); }
   #tmr-jump:disabled { filter: grayscale(.7); box-shadow: none; }
   /* A lost loop that is being looked around waits on this button. */
-  #tmr-jump.tmr-due { animation: tmr-due 1.4s ease-in-out infinite; }
-  @keyframes tmr-due { 50% { box-shadow: 0 0 0 4px #f5a74255, 0 2px 14px #f5a74288; } }
-  @media (prefers-reduced-motion: reduce) { #tmr-jump.tmr-due { animation: none; box-shadow: 0 0 0 3px #f5a74266; } }
+  /* The glow comes and goes, and is not redrawn (\`.dbg-travel\`). */
+  #tmr-jump.tmr-due { position: relative; }
+  #tmr-jump.tmr-due::after {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+    box-shadow: 0 0 0 4px #f5a74255, 0 2px 14px #f5a74288; opacity: 0; animation: tmr-due 1.4s ease-in-out infinite;
+  }
+  @keyframes tmr-due { 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #tmr-jump.tmr-due::after { animation: none; opacity: .8; } }
   #tmr-wake {
     width: 100%; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; color: #c9d2da; background: #141c24; border: 1px solid #44525f;
     font-size: 11px; font-weight: 700; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis;
@@ -12403,11 +12532,12 @@ function frontsMount() {
 
 if (FRONTS) {
   frontsMount();
-  const drawState = render;
-  render = function (st, ...rest) {
-    const drawn = drawState(st, ...rest);
+  // The panel goes with a turn's complete picture, which is the last of two or three
+  // on a slow computer (`turnTakesTwoPictures`), as the standings do.
+  const finishPicture = finishTurnPicture;
+  finishTurnPicture = function (...turn) {
+    finishPicture(...turn);
     try { frontsRead(); frontsDraw(); } catch (error) { console.error("fronts", error); }
-    return drawn;
   };
   let frontsResizeRaf = 0;
   window.addEventListener("resize", () => {

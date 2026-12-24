@@ -1,0 +1,119 @@
+name: The site's own checks
+description: >-
+  Every test script of beta/ on the whole tree, with the list of what the
+  change touched for the scripts that ask. What failed is written to
+  site-said.json in the runner's temporary directory, for tools/ci_gate.py.
+
+# An action and not steps of one job, because two jobs run it. On a push, and
+# on a pull request that needs the Rust suite, it is `published-build`. On a
+# pull request that does not, it is `cargo-test`, which has nothing else to do
+# there: it held a runner for a mean 310 s while `published-build` worked on
+# another (49 such pull requests in the 4.6 hours to 2026-12-24T11:07Z).
+
+inputs:
+  base-sha:
+    description: The pull request's base commit, from the event payload. Empty on a push.
+    required: true
+  head-sha:
+    description: The pull request's head commit, from the event payload. Empty on a push.
+    required: true
+  before-sha:
+    description: On a push, the commit the branch was at before it.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # The pages are made from the self-play reports, which the job's checkout
+    # left out while it was not yet known which job would need them. Not from
+    # the compressed archives of docs/eval/: 557 MB on 2026-12-24, which none
+    # of the scripts opened when every file they opened was written down.
+    - name: Bring the reports the pages are made from
+      shell: bash
+      run: git sparse-checkout set --no-cone '/*' '!/docs/eval/**/*.xz' '!/docs/eval/**/*.gz'
+    # A few of the tests below open a browser and play one self-contained
+    # page through, minutes of this runner each. They ask whether the pull
+    # request changes anything the page is made of and stand down when it
+    # does not (`beta/changed_paths.py`). This is the list they ask.
+    #
+    # Measured 2026-12-13: this job was 21% of all the runner time the
+    # repository used (730 of 3,457 job-minutes in two hours, as much as
+    # `cargo-test`), 354 of the 523 seconds of its tests were the played
+    # half of `wizard_chess_test.py`, a page set aside and unpublished since
+    # 2026-11-24, and the account's 40 concurrent jobs were all busy 5% of
+    # that time.
+    #
+    # Compared with the `main` the pull request is merged with and not with
+    # the event's base, which goes stale and would put other pull requests'
+    # files on the list.
+    - name: Note what this pull request changes
+      if: github.event_name == 'pull_request'
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      shell: bash
+      run: |
+        base="$(python3 tools/ci_merged_base.py \
+          --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+        git fetch --no-tags --depth=1 origin "$base"
+        git diff --no-renames --name-only "$base" HEAD > "$RUNNER_TEMP/changed-paths"
+        echo "CIVVIS_CHANGED_PATHS=$RUNNER_TEMP/changed-paths" >> "$GITHUB_ENV"
+        echo "$(wc -l < "$RUNNER_TEMP/changed-paths") changed paths"
+    # ★ A PUSH TO `main` TOO, BUT FOR ONE COMMIT IN SIXTEEN (those whose id
+    # ends in 0, as for the second run of the unit tests), WHICH PLAYS
+    # EVERYTHING. Every push used to, so that a dependency nobody had listed
+    # would show there. The played halves made this job 6.6 minutes at the
+    # median on a push and 4.0 on a pull request (2026-12-24, 28 and 39
+    # runs), and 395 s of one push went on the page that is set aside. A
+    # sample still finds such a dependency, some eight times a day. Without
+    # a commit to compare with there is no list and everything is played.
+    #
+    # Under a name of its own, which only the two played pages read: the
+    # other tests that ask what a pull request changes promise that `main`
+    # answers on every push (`beta/changed_paths.py`).
+    - name: Note what this push changes
+      if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')
+      env:
+        BEFORE_SHA: ${{ inputs.before-sha }}
+      shell: bash
+      run: |
+        if ! [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$BEFORE_SHA" =~ ^0+$ ]] \
+          || ! git fetch --no-tags --depth=1 origin "$BEFORE_SHA"; then
+          echo "no commit to compare with: every page is played"
+          exit 0
+        fi
+        git diff --no-renames --name-only "$BEFORE_SHA" HEAD > "$RUNNER_TEMP/pushed-paths"
+        echo "CIVVIS_PUSHED_PATHS=$RUNNER_TEMP/pushed-paths" >> "$GITHUB_ENV"
+        echo "$(wc -l < "$RUNNER_TEMP/pushed-paths") changed paths"
+    # The publish pipeline's own tests. #1289 moved the viewer's script to
+    # assets/app.js and broke both the stable-lane build and these tests
+    # without any gate noticing — the deploy failed days later instead.
+    #
+    # ⚠ DISCOVERED, NOT LISTED — THE LIST WAS THE BUG, for the second time.
+    #
+    # This step named five suites by hand and `beta/` holds six. The unnamed
+    # one, `serve_test.py`, had been broken since `Handler` gained its
+    # required `rating_host` argument and again since the published lane moved
+    # to the root of its directory: it died on the first request and asserted
+    # the landing page was the viewer. Nobody saw it, because nobody ran it.
+    #
+    # This is the same defect `collaboration-policy.yml` documents fixing on
+    # the `tools/` side, and the same answer. `beta/` uses both naming
+    # conventions — `test_*.py` and `*_test.py` — so a single `unittest
+    # discover` pattern would still have missed half of them, and these are
+    # plain scripts rather than test cases. Take every file matching either
+    # convention and fail if the glob comes up empty, so a rename cannot
+    # quietly empty the gate the way a hand-written list quietly shrank it.
+    #
+    # ★ SIDE BY SIDE, AND EVERY FAILURE NAMED. The step was a loop,
+    # `python3 "$script"` for each, one after another on four cores, that
+    # stopped at the first script that failed. `beta/run_tests.py` takes
+    # the same two globs, runs each script the same way in a process of its
+    # own, several at a time, and reports every script that failed. One
+    # that fails beside the others is run again alone and that verdict
+    # counts (several drive a browser, and a page short of processor can
+    # miss a wait). The measurement is in the runner.
+    - name: The publish pipeline's own tests
+      shell: bash
+      run: python3 beta/run_tests.py --said "$RUNNER_TEMP/site-said.json"

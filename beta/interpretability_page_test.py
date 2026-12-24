@@ -351,10 +351,12 @@ class TheGenePool(unittest.TestCase):
             found = interpretability_page.apart(source)
         self.assertEqual((found["from"], found["to"], found["masks"], found["games"]),
                          ("2026-12-14", "2026-12-20", ["none", "diplomatic", "diplomatic+religious"], [200, 200, 90]))
-        # Each weighed by its error: (1/1 + 4/0.25) / (1/1 + 1/0.25) for none,
+        # Each mask is pooled across batches by DerSimonian-Laird random effects
+        # (`agreed`), widening SE when batches disagree beyond sampling error,
         # while diplomatic (Religion on) and diplomatic+religious (Religion off)
         # stay separate so religious rules are not averaged across regimes.
-        self.assertEqual(found["rules"], {"a": [3.4, round(5 ** -0.5, 3), 4.0, 1.0, 6.0, 1.0]})
+        none_worth, none_se = interpretability_page.agreed([(1.0, 1.0), (4.0, 0.5)])
+        self.assertEqual(found["rules"], {"a": [round(none_worth, 3), round(none_se, 3), 4.0, 1.0, 6.0, 1.0]})
         # `depending` flags a rule when any pair of masks stands clear of chance,
         # including diplomatic (Religion on) vs diplomatic+religious (Religion off).
         kept, priced = interpretability_page.depending(
@@ -975,13 +977,26 @@ class Drawn(unittest.TestCase):
                 under = [*drawn["dots"], *drawn["staffs"], *(other for key, other in names.items() if key != name)]
                 self.assertEqual([other for other in under if box[0] < other[2] - 1 and other[0] + 1 < box[2] and box[1] + 2 < other[3] and other[1] < box[3] - 2], [], (width, name, box))
 
+    def test_rules_nobody_has_sorted_are_never_the_first_kind(self):
+        """2026-12-24: "Other", two rules about one wonder, stood over every
+        subject on "What kind of rule wins games"."""
+        rows = [[*row[:2], 2.0, *row[3:]] if row[6] < 0 else row for row in self.record["genes"]["rows"]]
+        page = self.stage / "unsorted.html"
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {**self.record["genes"], "rows": rows}}), encoding="utf-8")
+        self.opened(1440, page.as_uri())
+        self.assertEqual(json.loads(self.read("JSON.stringify([...document.querySelectorAll('.int-subject')].map((row) => [row.querySelector('.int-subject-name').textContent, row.querySelector('b').textContent.slice(0, 5)]))")),
+                         [["Settling3 rules", "+1.10"], ["War and army180 rules", "0.00\u00b1"], ["Other20 rules", "+2.00"]])
+        # Told in words: no test's letter, no "regime".
+        self.assertNotRegex(PAGE, r"P\((helps|hurts)\)|Regime")
+
     def test_a_subject_is_the_average_of_its_rules_on_its_range(self):
         for width in (1440, 390):
             self.opened(width)
-            # Settling: (3 + 1.2 - 0.9) / 3, known to 0.2 / sqrt(3). War: 180
-            # rules about nought. Religion has no rule here, and no row.
+            # Settling: (3 + 1.2 - 0.9) / 3 = +1.10; between-rule spread across
+            # [3.0, 1.2, -0.9] widens the empirical SE to 1.127 (±2.21), so 3
+            # heterogeneous rules are honestly unclear. War: 180 rules about 0.
             self.assertEqual(self.read("document.getElementById('int-subjects-say').textContent"),
-                             "A rule about growing the empire is worth +1.10 ±0.23 win-rate points on average; one about war or taking cities, 0.00 ±0.03.")
+                             "A rule about growing the empire is worth +1.10 ±2.21 win-rate points on average; one about war or taking cities, 0.00 ±0.03.")
             rows = json.loads(self.read("""JSON.stringify([...document.querySelectorAll(".int-subject")].map((row) => {
                 const wide = row.querySelector(".int-subject-track").getBoundingClientRect();
                 const of = (name) => { const r = row.querySelector(name).getBoundingClientRect(); return [r.left - wide.left, r.right - wide.left]; };
@@ -990,10 +1005,10 @@ class Drawn(unittest.TestCase):
                          wide: wide.width, zero: of(".int-subject-zero")[0], range: of(".int-subject-range"), dot: (dot[0] + dot[1]) / 2, out: row.scrollWidth > row.clientWidth + 1 };
             }))"""))
             self.assertEqual([(row["name"], row["figure"], row["unclear"], row["out"]) for row in rows],
-                             [("Settling3 rules", "+1.10±0.23", False, False), ("War and army180 rules", "0.00±0.03", True, False)], width)
+                             [("Settling3 rules", "+1.10±2.21", True, False), ("War and army180 rules", "0.00±0.03", True, False), ("Other20 rules", "0.00±0.10", True, False)], width)
             per = (rows[0]["dot"] - rows[0]["zero"]) / 1.1
-            self.assertGreater(per, 50, width)
-            for row, worth, margin in ((rows[0], 1.1, 0.226), (rows[1], 0.0, 0.029)):
+            self.assertGreater(per, 20, width)
+            for row, worth, margin in ((rows[0], 1.1, 2.209), (rows[1], 0.0, 0.029)):
                 self.assertAlmostEqual(row["dot"], row["zero"] + worth * per, delta=1.5)
                 self.assertAlmostEqual(row["range"][1] - row["range"][0], 2 * margin * per, delta=1.5)
                 self.assertTrue(-1 <= row["range"][0] and row["range"][1] <= row["wide"] + 1, (width, row))
@@ -1135,11 +1150,15 @@ class Drawn(unittest.TestCase):
             [...document.querySelectorAll("#int-genes-plot svg circle")].filter((c) => c.getAttribute("fill-opacity") === "0.95").length,
             [...document.querySelectorAll(".int-subject")].map((b) => b.getAttribute("aria-pressed"))])"""
         self.read("document.querySelector('.int-subject').click()")
-        self.assertEqual(json.loads(self.read(look)), [False, ["helps-most", "helps-too", "hurts"], 3, ["true", "false"]])
+        self.assertEqual(json.loads(self.read(look)), [False, ["helps-most", "helps-too", "hurts"], 3, ["true", "false", "false"]])
         # Picked again, it is let go.
         self.read("document.querySelector('.int-subject').click()")
         hidden, _, lit, pressed = json.loads(self.read(look))
-        self.assertEqual((hidden, lit, pressed), (True, 203, ["false", "false"]))
+        self.assertEqual((hidden, lit, pressed), (True, 203, ["false", "false", "false"]))
+        # Clicking the "Other" bucket filters down to the 20 uncategorized rules.
+        self.read("document.querySelectorAll('.int-subject')[2].click()")
+        other_hidden, _, other_lit, other_pressed = json.loads(self.read(look))
+        self.assertEqual((other_hidden, other_lit, other_pressed), (False, 20, ["false", "false", "true"]))
 
     def test_the_tables_give_the_margin_and_say_what_is_clear(self):
         self.opened(1440)

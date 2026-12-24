@@ -146,24 +146,69 @@ pub(super) fn answer_orders(
     (orders, notes)
 }
 
-/// The single opening proposal can fail before the other player ever
-/// receives it. Remember only our own refused item for the next opening.
-/// A refused item on the other side says nothing about our supply.
-fn refused_offer_item(refusals: &super::HostOrderRefusals, turn: u32) -> Option<(usize, &str)> {
-    let previous = turn.checked_sub(1)?;
-    refusals.failed_on.iter().find_map(|(key, &failed)| {
+/// Our luxuries the host lately refused to put into an opening proposal, each
+/// with the buyers it refused them for on the previous turn. A refused item
+/// on the other side says nothing about our supply.
+fn refused_offer_items(
+    refusals: &super::HostOrderRefusals,
+    turn: u32,
+) -> BTreeMap<&str, BTreeSet<usize>> {
+    let mut items: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+    for (key, &failed) in &refusals.failed_on {
         let (kind, Some(verb), Some(to), _) = key else {
-            return None;
+            continue;
         };
-        if failed != previous || kind != "deal" {
-            return None;
+        let age = turn.saturating_sub(failed);
+        if kind != "deal" || !(1..super::ORDER_REFUSAL_COOLDOWN_TURNS).contains(&age) {
+            continue;
         }
-        let (give, _) = verb.strip_prefix("PROPOSE;give=")?.split_once(";get=")?;
-        let (name, _) = give.split_once('=')?;
-        let why = &refusals.seen.get(key)?.reason;
-        (why.strip_prefix("deal_refused:deal_item_refused:")? == name)
-            .then_some((usize::try_from(*to).ok()?, name))
-    })
+        let Some((name, _)) = verb
+            .strip_prefix("PROPOSE;give=")
+            .and_then(|items| items.split_once(";get="))
+            .and_then(|(give, _)| give.split_once('='))
+        else {
+            continue;
+        };
+        let refused = refusals.seen.get(key).is_some_and(|record| {
+            record
+                .reason
+                .strip_prefix("deal_refused:deal_item_refused:")
+                == Some(name)
+        });
+        if refused {
+            let buyers = items.entry(name).or_default();
+            if let (1, Ok(to)) = (age, usize::try_from(*to)) {
+                buyers.insert(to);
+            }
+        }
+    }
+    items
+}
+
+/// Whether offering `name` to `partner` would only repeat a refusal.
+///
+/// A luxury the host leaves off a buyer's list is one of two things. Copies
+/// other players trade to us are in our count, and the host does not let us
+/// pass them on to anyone. A copy promised in a pending offer is hidden by
+/// the control mod, and the host still takes it. The refusal tells them
+/// apart, so a refused luxury waits, for every buyer, until the host lists it
+/// again or the refusal is forgotten. On the 296 seat logs of 2026-12-24 this
+/// spares 55 of 89 refused proposals and holds back none of the 163 that were
+/// sent; trusting the list alone would have held back 14 of those.
+///
+/// A board without the list says nothing about our supply: there only the
+/// same buyer waits, for one turn.
+fn repeats_a_refusal(
+    refused: &BTreeMap<&str, BTreeSet<usize>>,
+    partner: &civvis::mirror::StateRival,
+    name: &str,
+) -> bool {
+    refused
+        .get(name)
+        .is_some_and(|buyers| match &partner.our_tradeable_resources {
+            Some(listed) => listed.get(name).is_none_or(|n| *n <= 0),
+            None => buyers.contains(&partner.player),
+        })
 }
 
 /// `own-price-proposes-the-deal`: this turn's one proposal, if the seat has
@@ -187,7 +232,7 @@ pub(super) fn propose_order(
         i64::try_from(state.seat.players).unwrap_or(0),
         i64::from(state.turn),
     );
-    let refused = refused_offer_item(refusals, state.turn);
+    let refused = refused_offer_items(refusals, state.turn);
     let proposal = civvis::trade_decider::propose::propose_where(
         &position,
         &state.rivals,
@@ -195,20 +240,13 @@ pub(super) fn propose_order(
         &own_works(state),
         person_window,
         |partner, terms| {
-            let Some((to, name)) = refused else {
-                return true;
-            };
-            // An empty column alone can hide a usable spare. A fresh
-            // positive quote overrides the previous refusal immediately.
-            partner.player != to
-                || partner
-                    .our_tradeable_resources
-                    .as_ref()
-                    .and_then(|offers| offers.get(name))
-                    .is_some_and(|n| *n > 0)
-                || !terms.give.iter().any(|item| {
-                    item.class.as_deref() == Some("luxury") && item.name.as_deref() == Some(name)
-                })
+            !terms.give.iter().any(|item| {
+                item.class.as_deref() == Some("luxury")
+                    && item
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| repeats_a_refusal(&refused, partner, name))
+            })
         },
     )?;
     let items = proposal.terms.render()?;
@@ -805,6 +843,47 @@ mod tests {
             .unwrap()
             .our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 1)]));
         assert_eq!(proposal(&state, &history), blocked);
+    }
+
+    #[test]
+    fn a_refused_import_waits_until_the_host_lists_it_again() {
+        use super::super::{HostOrderRefusals, OrderCheck, Verdict};
+        let mut state = ottoman_with_table();
+        state.luxury_counts = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 2.0)]));
+        let listed = |state: &mut civvis::mirror::StateSnapshot, offers: &[(&str, i64)]| {
+            let canada = state.rivals.iter_mut().find(|p| p.player == 3).unwrap();
+            canada.our_tradeable_resources =
+                Some(offers.iter().map(|(n, v)| (n.to_string(), *v)).collect());
+        };
+        let offers_cocoa = |state: &_, refusals: &_| {
+            propose_order(state, None, refusals)
+                .and_then(|(order, _)| order.verb)
+                .is_some_and(|verb| verb.starts_with("PROPOSE;give=RESOURCE_COCOA="))
+        };
+        // Refused for another buyer on turn 31.
+        let mut refusals = HostOrderRefusals::default();
+        refusals.observe(
+            &[OrderCheck {
+                order: issued(0, "PROPOSE;give=RESOURCE_COCOA=1@30;get=GOLD=20", None),
+                verdict: Verdict::Failed("deal_refused:deal_item_refused:RESOURCE_COCOA".into()),
+            }],
+            31,
+        );
+        // Off the list and never refused: it may be promised in a pending
+        // offer, and the host still takes it.
+        listed(&mut state, &[("RESOURCE_HORSES", 12)]);
+        assert!(offers_cocoa(&state, &HostOrderRefusals::default()));
+        // Off the list and refused: an import, for every buyer and not only
+        // on the next turn.
+        assert!(!offers_cocoa(&state, &refusals));
+        state.turn = 31 + super::super::ORDER_REFUSAL_COOLDOWN_TURNS - 1;
+        assert!(!offers_cocoa(&state, &refusals));
+        // Listed again, or the refusal is old: it is offered.
+        listed(&mut state, &[("RESOURCE_COCOA", 1)]);
+        assert!(offers_cocoa(&state, &refusals));
+        listed(&mut state, &[("RESOURCE_HORSES", 12)]);
+        state.turn += 1;
+        assert!(offers_cocoa(&state, &refusals));
     }
 
     #[test]

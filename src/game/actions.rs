@@ -398,7 +398,7 @@ impl Game {
         spec.domain.as_deref() != Some("air")
             && spec.has_ranged_attack()
             && !self.is_embarked(unit)
-            && (!spec.siege || !unit.moved || self.siege_may_attack_after_moving(unit))
+            && (!spec.sets_up() || !unit.moved || self.siege_may_attack_after_moving(unit))
             && !self.shooter_stacked_in_city(uid)
             && unit.moves_left > 0.0
             && unit.attacks_left > 0
@@ -937,7 +937,7 @@ impl Game {
                     mix(
                         mix(
                             mix(
-                                mix(u64::from(p.alive), p.war_weariness.to_bits()),
+                                mix(u64::from(p.alive), self.war_weariness_stamp(p.id)),
                                 u64::from(p.gold < 0.0),
                             ),
                             p.counters.len() as u64,
@@ -1098,7 +1098,7 @@ impl Game {
                 let p = &self.players[pid];
                 h = fold_cross_player(h, p);
                 h = mix(h, self.cities.owner_generation(pid));
-                h = mix(h, p.war_weariness.to_bits());
+                h = mix(h, self.war_weariness_stamp(p.id));
                 h = mix(h, u64::from(p.gold < 0.0));
                 h = mix(h, p.policies.len() as u64);
                 h = mix(h, u64::from(p.pantheon.is_some()));
@@ -1180,7 +1180,7 @@ impl Game {
             h = mix(h, u64::from(p.religion.is_some()));
             h = mix(h, p.religion_beliefs.len() as u64);
             if p.id != skip_pid {
-                h = mix(h, p.war_weariness.to_bits());
+                h = mix(h, self.war_weariness_stamp(p.id));
                 h = mix(h, u64::from(p.gold < 0.0));
                 h = mix(h, p.policies.len() as u64);
                 h = mix(h, u64::from(p.pantheon.is_some()));
@@ -1439,12 +1439,16 @@ impl Game {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
             Action::Swap { unit, other } => self.do_swap(pid, *unit, *other),
-            Action::Attack { unit, target } => self
-                .do_attack(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
-            Action::Ranged { unit, target } => self
-                .do_ranged(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::Attack { unit, target } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_attack(pid, *unit, *target)
+                    .inspect(|()| self.weary_of_blow(pid, blow))
+            }
+            Action::Ranged { unit, target } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_ranged(pid, *unit, *target)
+                    .inspect(|()| self.weary_of_blow(pid, blow))
+            }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
             Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
@@ -1463,9 +1467,11 @@ impl Game {
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
-            Action::AirStrike { unit, target } => self
-                .do_air_strike(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::AirStrike { unit, target } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_air_strike(pid, *unit, *target)
+                    .inspect(|()| self.weary_of_blow(pid, blow))
+            }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
             Action::AirPatrol { unit, to } => self.do_air_patrol(pid, *unit, *to),
@@ -1510,6 +1516,7 @@ impl Game {
             Action::ProposeDeal {
                 player,
                 give_gold,
+                give_gpt,
                 request_gold,
                 open_borders,
                 friendship,
@@ -1519,6 +1526,7 @@ impl Game {
                 pid,
                 *player,
                 *give_gold,
+                *give_gpt,
                 *request_gold,
                 *open_borders,
                 *friendship,
@@ -1594,29 +1602,39 @@ impl Game {
                 self.do_evangelize_belief(pid, *unit, belief)
             }
             Action::ConvertBarbarians { unit } => self.do_convert_barbarians(pid, *unit),
-            Action::CityStrike { city, target } => self
-                .do_city_strike(pid, *city, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::CityStrike { city, target } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_city_strike(pid, *city, *target)
+                    .inspect(|()| self.weary_of_city_shot(pid, blow))
+            }
             Action::WmdStrike {
                 city,
                 target,
                 thermonuclear,
-            } => self
-                .do_wmd_strike(pid, *city, *target, *thermonuclear)
-                // WAR_WEARINESS_PER_WMD_LAUNCHED: launching is the single
-                // most expensive thing you can do to your own people.
-                .inspect(|()| self.add_war_weariness(pid, 10.0)),
+            } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_wmd_strike(pid, *city, *target, *thermonuclear)
+                    // Launching is the single most expensive thing you can do
+                    // to your own people.
+                    .inspect(|()| self.weary_of_launch(pid, blow))
+            }
             Action::AimMassDriver { site, ore } => self.do_aim_mass_driver(pid, *site, *ore),
             Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
             Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
             Action::EncampmentStrike { city, target } => {
+                let blow = self.blow_at(pid, *target);
                 self.do_encampment_strike(pid, *city, *target)
+                    .inspect(|()| self.weary_of_city_shot(pid, blow))
             }
             Action::DistrictStrike {
                 city,
                 source,
                 target,
-            } => self.do_defending_district_strike(pid, *city, *source, *target),
+            } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_defending_district_strike(pid, *city, *source, *target)
+                    .inspect(|()| self.weary_of_city_shot(pid, blow))
+            }
             Action::KeepCity { city } => self.do_keep_city(pid, *city),
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
@@ -2018,7 +2036,7 @@ impl Game {
             rules_ptr: usize,
             rules_weak: std::sync::Weak<crate::rules::Rules>,
             feature_defense: Box<[f64]>,
-            defensive_wonders: Box<[Name]>,
+            wonder_defense: Box<[f64]>,
             improvement_defense: Box<[f64]>,
         }
         thread_local! {
@@ -2030,7 +2048,7 @@ impl Game {
         let imp = if t.pillaged { None } else { t.improvement };
         if t.feature.is_some() || t.wonder.is_some() || imp.is_some() {
             let ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
-            let (feat_def, has_def_wonder, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
+            let (feat_def, wonder_def, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
                 let mut slots = cell.borrow_mut();
                 let slot_idx = if let Some(pos) = slots.iter().position(|slot| {
                     slot.as_ref()
@@ -2051,11 +2069,14 @@ impl Game {
                             feature_defense[id] = spec.defense;
                         }
                     }
-                    let def_struct = crate::name!("defensive_structure");
-                    let mut defensive_wonders = Vec::new();
+                    let mut wonder_defense = Vec::new();
                     for (&name, spec) in &self.rules.wonders {
-                        if spec.effects.get_name(def_struct).unwrap_or(0.0) > 0.0 {
-                            defensive_wonders.push(name);
+                        if let Some(val) = spec.effects.get_name(crate::name!("defense")) {
+                            let id = name.id() as usize;
+                            if id >= wonder_defense.len() {
+                                wonder_defense.resize(id + 1, 0.0);
+                            }
+                            wonder_defense[id] = val;
                         }
                     }
                     let mut improvement_defense = Vec::new();
@@ -2075,7 +2096,7 @@ impl Game {
                         rules_ptr: ptr,
                         rules_weak: std::sync::Arc::downgrade(&self.rules),
                         feature_defense: feature_defense.into_boxed_slice(),
-                        defensive_wonders: defensive_wonders.into_boxed_slice(),
+                        wonder_defense: wonder_defense.into_boxed_slice(),
                         improvement_defense: improvement_defense.into_boxed_slice(),
                     });
                     0
@@ -2085,17 +2106,18 @@ impl Game {
                     .feature
                     .and_then(|f| tbl.feature_defense.get(f.id() as usize).copied())
                     .unwrap_or(0.0);
-                let has_def_wonder = t.wonder.is_some_and(|w| tbl.defensive_wonders.contains(&w));
+                let wonder_def = t
+                    .wonder
+                    .and_then(|w| tbl.wonder_defense.get(w.id() as usize).copied())
+                    .unwrap_or(0.0);
                 let imp_def = imp
                     .and_then(|i| tbl.improvement_defense.get(i.id() as usize).copied())
                     .unwrap_or(0.0);
-                (feat_def, has_def_wonder, imp_def)
+                (feat_def, wonder_def, imp_def)
             });
             bonus += feat_def;
-            if has_def_wonder {
-                // Alhambra functions as a Fort for an occupying land unit.
-                bonus += 4.0;
-            }
+            // The Alhambra and Mont St. Michel serve as Forts.
+            bonus += wonder_def;
             bonus += imp_def;
         }
         #[cfg(debug_assertions)]
@@ -2109,15 +2131,14 @@ impl Game {
                 .and_then(|feature| self.rules.features.get_interned(feature))
                 .map(|spec| spec.defense)
                 .unwrap_or(0.0);
-            if t.wonder.is_some_and(|wonder| {
-                self.rules.wonders[wonder]
-                    .effects
-                    .get_name(crate::name!("defensive_structure"))
-                    .unwrap_or(0.0)
-                    > 0.0
-            }) {
-                expected += 4.0;
-            }
+            expected += t
+                .wonder
+                .and_then(|wonder| {
+                    self.rules.wonders[wonder]
+                        .effects
+                        .get_name(crate::name!("defense"))
+                })
+                .unwrap_or(0.0);
             if !t.pillaged {
                 expected += t
                     .improvement
@@ -2139,7 +2160,7 @@ impl Game {
     pub(in crate::game) fn visibility_combat_bonus(&self, owner: usize, opponent: usize) -> f64 {
         let major = |pid: usize| {
             let player = &self.players[pid];
-            !(player.is_minor || player.is_barbarian || player.is_free_city)
+            player.is_major()
         };
         if !major(owner) || !major(opponent) {
             return 0.0;
@@ -2179,8 +2200,7 @@ impl Game {
     }
 
     pub(super) fn consume_unit_attack(&mut self, uid: u32) {
-        let move_after =
-            self.promotion_effect(&self.units[&uid], crate::name!("move_after_attack")) > 0.0;
+        let move_after = self.moves_after_attacking(&self.units[&uid]);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.attacks_left = (unit.attacks_left - 1).max(0);
         if unit.attacks_left == 0 && !move_after {
@@ -2203,6 +2223,7 @@ impl Game {
         let rolled = rolled.max(0);
         let actual = self.units[&defender].hp.max(0).min(rolled) as u64;
         self.units.get_mut(&defender).unwrap().hp -= rolled;
+        self.note_blow_on_a_camp(defender);
         if let Some(unit) = self.units.get_mut(&attacker) {
             unit.damage_dealt = unit.damage_dealt.saturating_add(actual);
         }
@@ -2302,6 +2323,8 @@ impl Game {
     /// their owner's nearest friendly city; Traders and support units are
     /// destroyed. Religious units are neither automatically captured nor
     /// destroyed (they use theological combat/Condemn Heretic instead).
+    /// Only units we are at war with are taken: a peaceful one may be crossed,
+    /// and a peaceful Trader's tile shared.
     pub(super) fn resolve_entered_units(&mut self, uid: u32, pos: Pos) {
         if self.unit_ids_at(pos).is_empty() {
             return;
@@ -2337,7 +2360,7 @@ impl Game {
             self.players[owner].is_barbarian && !self.players[owner].is_free_city;
         let mut affected_owners = BTreeSet::new();
         for oid in self.units_at(pos) {
-            if oid == uid || self.units[&oid].owner == owner {
+            if oid == uid || !self.is_at_war(owner, self.units[&oid].owner) {
                 continue;
             }
             let kind = self.units[&oid].kind;
@@ -2457,6 +2480,7 @@ impl Game {
             self.place_new_unit("builder", pid, self.cities[&cid].pos);
         }
         self.remove_unit(uid);
+        self.grant_nihithaw_trader(pid);
         Ok(())
     }
 
@@ -2516,6 +2540,7 @@ impl Game {
             production_progress: BTreeMap::new(),
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
+            border_tiles_grown: 0,
             hp: 200,
             buildings: Vec::new(),
             products: Vec::new(),
@@ -2596,17 +2621,21 @@ impl Game {
         let founded = city.name.clone();
         self.cities.insert(cid, city);
         self.claim_mother_russia_tiles(cid);
+        let opening = self.cities[&cid].owned_tiles.clone();
+        self.take_sites_inside(cid, &opening);
         if is_capital {
             if let Some(continent) = self.map.tiles[&pos].continent {
                 self.players[pid]
                     .counters
                     .insert(format!("discovered_continent:{continent}"), 1);
             }
+            self.phoenicia_knows_writing(pid);
         }
         self.reveal(pid, pos, 3);
         self.note(pid, "Cities", format!("founded {founded}"), Some(pos));
         if !is_minor {
             self.note_city_founding_moments(pid, pos);
+            self.settle_for_pax_britannica(pid, pos);
         }
         cid
     }
@@ -2656,8 +2685,7 @@ impl Game {
         }
         if self.cities.values().any(|other| {
             other.owner != pid
-                && !self.players[other.owner].is_minor
-                && !self.players[other.owner].is_barbarian
+                && self.players[other.owner].is_major()
                 && self.wdist(other.pos, pos) <= 5
         }) {
             self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_OTHER_CIV_CITY");
@@ -2676,9 +2704,7 @@ impl Game {
         let largest_other = self
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .map(|player| self.player_city_ids(player.id).len())
             .max()
             .unwrap_or(0);
@@ -3675,8 +3701,7 @@ impl Game {
                     }
                     let p = &self.players[owner];
                     if p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && self.has_met(pid, owner)
                         && self.players[pid].explored.contains(&city.pos)
                         && self.wdist(position, city.pos) <= 10
@@ -3692,8 +3717,7 @@ impl Game {
                         city.owner != pid
                             && city.owner != host
                             && self.players[city.owner].alive
-                            && !self.players[city.owner].is_minor
-                            && !self.players[city.owner].is_barbarian
+                            && self.players[city.owner].is_major()
                             && self.has_met(pid, city.owner)
                             && self.players[pid].explored.contains(&city.pos)
                             && self.wdist(position, city.pos) <= 10
@@ -3783,15 +3807,13 @@ impl Game {
     /// V)`; with several above, a far rival reads close to 1 where
     /// `band-plays-its-stage`'s `1 + D / bar` read it at up to 2.
     pub(crate) fn rock_concert_bar_factor(&self, pid: usize, host: usize) -> f64 {
-        if host == pid || self.players[host].is_minor || self.players[host].is_barbarian {
+        if host == pid || !self.players[host].is_major() {
             return 1.0;
         }
         let domestic: Vec<f64> = self
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .map(|rival| self.domestic_tourists(rival.id).max(0) as f64)
             .collect();
         let bar = domestic.iter().copied().fold(0.0, f64::max);
@@ -3819,9 +3841,7 @@ impl Game {
         let bar = self
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .map(|rival| self.domestic_tourists(rival.id))
             .max()
             .unwrap_or(0);
@@ -3938,8 +3958,7 @@ impl Game {
                     city.owner != pid
                         && city.owner != host
                         && self.players[city.owner].alive
-                        && !self.players[city.owner].is_minor
-                        && !self.players[city.owner].is_barbarian
+                        && self.players[city.owner].is_major()
                         && self.wdist(position, city.pos) <= 10
                 })
                 .map(|city| city.owner)
@@ -4147,7 +4166,9 @@ impl Game {
         };
         self.grant_pillage_yield(pid, uid, &yield_type, base);
         for (ability, bonus) in bonuses {
-            if self.has_ability(pid, &ability) {
+            if self.has_ability(pid, &ability)
+                && (ability != "knarr" || self.has_thunderbolt_raids(pid))
+            {
                 self.grant_pillage_yield(pid, uid, &bonus.yield_type, bonus.amount);
             }
         }
@@ -4339,7 +4360,7 @@ impl Game {
     pub(super) fn can_coastal_raid(&self, pid: usize, unit: &Unit) -> bool {
         let spec = &self.rules.units[unit.kind];
         spec.promotion_class == "naval_raider"
-            || (spec.promotion_class == "naval_melee" && self.has_ability(pid, "knarr"))
+            || (spec.promotion_class == "naval_melee" && self.has_thunderbolt_raids(pid))
     }
 
     pub(crate) fn air_capacity_at(&self, pid: usize, pos: Pos) -> i32 {
@@ -4496,8 +4517,10 @@ impl Game {
             }
             + if unit.kind == "giant_death_robot"
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
+                && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
             {
                 self.tree_effect(unit.owner, "gdr_anti_air_strength")
+                    .max(40.0)
             } else {
                 0.0
             }
@@ -4506,7 +4529,10 @@ impl Game {
 
     pub(super) fn air_matchup_bonus(&self, unit: &Unit, opponent: &Unit) -> f64 {
         match self.rules.units[opponent.kind].promotion_class.as_str() {
-            "air_fighter" => self.promotion_effect(unit, crate::name!("vs_air_fighter")),
+            "air_fighter" => {
+                self.promotion_effect(unit, crate::name!("vs_air_fighter"))
+                    + self.ability_against_fighter(unit)
+            }
             "air_bomber" => self.promotion_effect(unit, crate::name!("vs_air_bomber")),
             _ => 0.0,
         }
@@ -5722,12 +5748,11 @@ impl Game {
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
         let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && religion.is_some_and(|religion| {
-                self.religion_belief_effect(
-                    religion,
-                    crate::name!("faith_purchase_science_culture_buildings"),
-                ) > 0.0
-            })
+            && {
+                let effect = crate::name!("faith_purchase_science_culture_buildings");
+                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
+                    || self.minority_follower_belief_effect(city, effect) > 0.0
+            }
             && self.can_produce(pid, cid, &item);
         let worship = worship
             && spec
@@ -5747,7 +5772,13 @@ impl Game {
         let discount = self
             .city_district_effect(city, "gold_faith_purchase_discount_pct")
             .clamp(0.0, 100.0);
-        Some(self.item_cost_for_city(pid, cid, &item) * conversion * (1.0 - discount / 100.0))
+        let price = self.item_cost_for_city(pid, cid, &item) * conversion;
+        let left = if worship {
+            self.worship_price_left(religion)
+        } else {
+            1.0
+        };
+        Some(price * (1.0 - discount / 100.0) * left)
     }
 
     /// Stock Gold purchase price for an ordinary building. City defenses,
@@ -5892,6 +5923,7 @@ impl Game {
         if !city.owned_tiles.contains(&pos) {
             city.owned_tiles.push(pos);
         }
+        self.take_sites_inside(cid, &[pos]);
         Ok(())
     }
 
@@ -6076,7 +6108,7 @@ impl Game {
                 }
                 Action::Attack { unit, .. } | Action::Ranged { unit, .. } => {
                     if let Some(u) = self.units.get(unit) {
-                        if self.promotion_effect(u, crate::name!("move_after_attack")) <= 0.0 {
+                        if !self.moves_after_attacking(u) {
                             sim_moves.insert(*unit, 0.0);
                         }
                     }
@@ -6400,9 +6432,7 @@ impl Game {
     pub(super) fn install_government(&mut self, pid: usize, g: &str) {
         self.players[pid].government = Some(g.to_string());
         self.players[pid].past_governments.insert(g.to_string());
-        if self.government_tier(pid) == Some(1) && !self.players[pid].tier_one_legacy_unlocked {
-            self.players[pid].tier_one_government = Some(Name::new(g));
-        }
+        self.remember_government_of_tier(pid, g);
         self.note_government_tier_moment(pid, g);
         self.players[pid].pending_government = None;
         self.players[pid].anarchy_turns = 0;
@@ -6516,7 +6546,8 @@ impl Game {
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
         let defense = effective_strength(
-            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false),
+            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
+                - self.enemy_beside_penalty(&defender),
             defender.hp,
         ) + self.tile_defense_bonus(target);
         let emergency_bonus = self.players[pid]
@@ -6532,7 +6563,7 @@ impl Game {
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);
         if !defender_dead {
-            self.award_xp(defender_id, 2.0);
+            self.award_district_fire_xp(defender_id);
         } else {
             self.record_kill(pid, None, &defender);
             let owner = self.units[&defender_id].owner;
@@ -6748,9 +6779,9 @@ impl Game {
         kind: &str,
     ) {
         let major = |player: usize| {
-            self.players.get(player).is_some_and(|leader| {
-                leader.alive && !leader.is_minor && !leader.is_barbarian && !leader.is_free_city
-            })
+            self.players
+                .get(player)
+                .is_some_and(|leader| leader.alive && leader.is_major())
         };
         if affected == offender
             || !major(affected)
@@ -6875,12 +6906,6 @@ impl Game {
                     && alliance.level >= minimum_level
             })
             .map(|(partner, _)| *partner)
-    }
-
-    pub(super) fn at_war_with_any_major(&self, pid: usize) -> bool {
-        self.players.iter().any(|other| {
-            other.alive && !other.is_minor && !other.is_barbarian && self.is_at_war(pid, other.id)
-        })
     }
 
     pub(super) fn religious_alliance_blocks_pressure(&self, city: &City, incoming: &str) -> bool {
@@ -7056,8 +7081,7 @@ impl Game {
                 observer.id != aggrieved
                     && observer.id != offender
                     && observer.alive
-                    && !observer.is_minor
-                    && !observer.is_barbarian
+                    && observer.is_major()
                     && self.has_met(observer.id, aggrieved)
                     && self.has_met(observer.id, offender)
             })
@@ -7129,6 +7153,7 @@ impl Game {
             from,
             to,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: demand_gold.unwrap_or(0.0),
             open_borders: false,
             friendship: false,
@@ -7367,9 +7392,7 @@ impl Game {
             .filter(|player| {
                 player.id != founder
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
+                    && player.is_major()
                     && self.has_met(player.id, founder)
             })
             .filter(|player| {
@@ -7437,7 +7460,7 @@ impl Game {
         } else {
             0.0
         };
-        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        let discount = self.unit_maintenance_discount(pid);
         self.unit_gold_maintenance_cost_with_policies(unit, spec, discount, military_surcharge)
     }
 
@@ -7504,7 +7527,7 @@ impl Game {
         if uids.is_empty() && agents == 0 {
             return 0.0;
         }
-        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        let discount = self.unit_maintenance_discount(pid);
         let military_surcharge = if uids.is_empty() {
             0.0
         } else {
@@ -8768,10 +8791,8 @@ impl Game {
             || viewer == target
             || !self.players[viewer].alive
             || !self.players[target].alive
-            || self.players[viewer].is_minor
-            || self.players[viewer].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[viewer].is_major()
+            || !self.players[target].is_major()
             || !self.has_met(viewer, target)
             || self.is_at_war(viewer, target)
         {
@@ -8841,7 +8862,11 @@ impl Game {
     }
 
     pub(super) fn process_trade_deals(&mut self, pid: usize) {
-        self.active_trade_deals.retain(|deal| deal.ends > self.turn);
+        self.active_trade_deals.retain(|deal| {
+            deal.ends > self.turn
+                && self.players.get(deal.from).is_some_and(|p| p.alive)
+                && self.players.get(deal.to).is_some_and(|p| p.alive)
+        });
         let payments: Vec<(usize, usize, f64)> = self
             .active_trade_deals
             .iter()
@@ -8860,7 +8885,7 @@ impl Game {
     }
 
     pub(super) fn process_influence(&mut self, pid: usize) {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let Some(government) = self.players[pid]
@@ -8871,7 +8896,7 @@ impl Game {
             return;
         };
         let base_influence = government.influence_per_turn;
-        let threshold = government.influence_threshold;
+        let threshold = self.influence_threshold(government);
         let envoys_per_threshold = government.envoys_per_threshold;
         let building_effect = |effect: &str| {
             self.cities
