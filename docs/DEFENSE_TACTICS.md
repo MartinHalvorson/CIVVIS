@@ -155,6 +155,26 @@ deviation more:
 - **A declared friend never attacked** in 279 turns, where about 5 wars would be
   expected. Only 8 of 37 games ever had one.
 
+**A city nearer to it brings the war sooner.** 2,473 of those rival-turns, 56 wars,
+have a known rival city to measure from. One logit with the turn and our number of
+cities in it, errors grouped by game, odds of a war next turn for one tile:
+
+| | odds | z |
+|---|---:|---:|
+| our capital one tile farther from its nearest city | x0.84 | -6.2 |
+| another city of ours one tile nearer, founded when we already knew the rival's | x1.42 | +3.6 |
+| one tile nearer because the rival settled toward us, or we found its city later | x1.39 | +4.4 |
+
+Our own choice of site is the smaller part. If every tile we moved closer to a known
+rival city had brought its share of war, that would be 23% of the 56 wars [14, 33].
+That is the most a site rule could save, and it would pay in sites: a free Settler at
+turn 10 keeps nearly as many seats alive as no war before turn 60 (the gifts below).
+So of two about equally good sites take the one farther from RHAI, but do not give up
+a city for it.
+No rule was written or tested for this. The simulated RHAI knows only three steps
+of distance (within 7 tiles, 8 to 10, farther), so a test there would miss most of
+the effect of one tile.
+
 **It comes back when the treaty ends.** 26 of 49 peaces were followed by another
 war with the same rival: none in the first 8 turns, 16 in turns 9 to 18, 10 later.
 
@@ -197,6 +217,11 @@ this field and leaves survival level (#9333).
 Tried here and dropped, none with a gain: Machinery first (it came sooner on 3 of
 12 maps), the half-price upgrade card, and twenty live rules off as one group (300
 paired maps, alive at turn 100 50.0% with them and 49.3% without).
+
+Also level: the 10 turns of building defence after a peace (`post_peace_defense_hold.rs`,
+#9344). 120 maps each with no pause, 10 turns and 18, on this field with RHAI taking
+peace as rarely as it does live: alive at turn 100 67%, 67% and 66%, cities lost by
+then 2.12, 2.08 and 2.09. It stays as merged.
 
 ## 2. Each heuristic against the code
 

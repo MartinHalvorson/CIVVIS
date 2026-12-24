@@ -893,7 +893,7 @@ impl MapScript {
 
 /// What shape the world is, chosen independently of what fills it.
 ///
-/// This is the setting; [`crate::world::Topology`] is the shape the generator
+/// This is the setting; `world::Topology` is the shape the generator
 /// actually builds from it, which additionally carries the globe's subdivision
 /// frequency. Every world type can be laid out either way, so "Continents" is
 /// a question about land and "Planet" a question about the world's shape, and
@@ -918,6 +918,27 @@ pub enum MapTopology {
     /// Separate round zones, one to a civilization and all alike, joined
     /// only by the numbered gates on their rims.
     Portals,
+}
+
+/// Read-only view of a built world's map topology, allowing
+/// [`MapTopology::of_world`] to live in `civvis-rules` without depending on
+/// `world::WorldMap`.
+pub trait WorldTopology {
+    fn map_topology(&self) -> MapTopology;
+}
+
+impl<T: WorldTopology + ?Sized> WorldTopology for &T {
+    #[inline(always)]
+    fn map_topology(&self) -> MapTopology {
+        (**self).map_topology()
+    }
+}
+
+impl<T: WorldTopology + ?Sized> WorldTopology for &mut T {
+    #[inline(always)]
+    fn map_topology(&self) -> MapTopology {
+        (**self).map_topology()
+    }
 }
 
 impl MapTopology {
@@ -948,12 +969,9 @@ impl MapTopology {
     }
 
     /// The shape a built world is, read off the world.
-    pub fn of_world(world: &crate::world::WorldMap) -> MapTopology {
-        match world.topology {
-            crate::world::Topology::Mobius => Self::Mobius,
-            crate::world::Topology::Portals { .. } => Self::Portals,
-            _ => Self::of_solid(world.sphere().map(|sphere| sphere.solid())),
-        }
+    #[inline]
+    pub fn of_world(world: &impl WorldTopology) -> MapTopology {
+        world.map_topology()
     }
 
     /// The solid a closed shape is cut from.
@@ -2467,7 +2485,7 @@ impl MapSize {
     /// its tiles. "should be 2 sided. also, this map should be wider than a
     /// normal map because of the mobius strip setup" (operator, 2026-12-23).
     /// The columns are even, half to a face, and the rows odd
-    /// ([`crate::world::Topology::Mobius`]); four players get 90×25, two
+    /// (`world::Topology::Mobius`); four players get 90×25, two
     /// faces of 45×25, where the flat map is 60×38.
     pub const fn strip_dimensions(&self) -> (i32, i32) {
         let tiles = self.width * self.height;

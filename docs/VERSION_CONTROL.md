@@ -717,8 +717,9 @@ line is in the job log.
 
 The Rust gate is several jobs of `tests.yml` that compile side by side, and
 `cargo-test` is still the only name `main` requires for them. `cargo-test`
-and `rust-unit-tests-second` run the library's unit tests, half each (below;
-on `main`, `cargo-test` runs them all);
+and `rust-unit-tests-second` run the library's unit tests, half each and built
+at opt-level 1, which is a minute and a half sooner (below; on `main`,
+`cargo-test` runs them all, at the level the program ships at);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
@@ -883,7 +884,8 @@ so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
 baseline while `paired-cost` compiles the candidate (each as one crate with
-only the two commands that are played, `tools/speed_program.py`), and `paired-cost` reads
+only the two commands that are played, `tools/speed_program.py`, and without
+LTO, which reads the same difference from a shorter build), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
@@ -901,6 +903,18 @@ It is not always the base commit the event names. That one lags when `main`
 has just moved (28 of 150 runs on 2026-12-13), and comparing with it counted
 what other pull requests had merged as this one's: a cost or a saving that
 was somebody else's, and the whole Rust suite for a change to documentation.
+
+A pull request that changes only `docs/`, `tools/` and top-level Markdown
+does not start the Rust suite (`tools/ci_scope.py`), with one exception: a
+file there that Rust reads. Sixteen are. The engine is built with
+`tools/civ6_control/vocab.json` and `docs/gene_ledger.json` (`include_str!`),
+and Rust tests hold `tools/civ6_control/mod/CivvisControlAgent.lua` and some
+documents to things. A change to one of those runs the whole suite, as a
+change to `src/` does. The list is `READ_BY_RUST` in that script, and
+`tools/test_ci_scope.py` fails unless it is exactly what the Rust sources
+name, less what they only cite (`CITED` in `tools/test_ci_checkouts.py`), so an
+`include_str!` of a new document adds its line in the same pull request: the
+test prints the line.
 
 `published-build` hands the tests in `beta/` the list of paths a pull request
 changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page

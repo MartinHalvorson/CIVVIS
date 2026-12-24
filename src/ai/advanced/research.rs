@@ -409,6 +409,9 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: Archery interrupts the way
         // the walls' Masonry does. `None` with the gene off.
         let archers_switch = self.capital_archers_research_switch(g, pid);
+        // `prophet-builds-its-site`: so does Astrology for a Prophet in hand.
+        // `None` with the gene off.
+        let prophet_switch = self.prophet_site_research_switch(g, pid);
         let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
         let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
         // `war-learns-the-castle`: outside the duel, the next wall tier for
@@ -425,6 +428,7 @@ impl AdvancedAi {
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
             || archers_switch.is_some()
+            || prophet_switch.is_some()
             || ranged_duel_defense.is_some()
             || duel_capital_walls_goal.is_some()
         {
@@ -634,6 +638,7 @@ impl AdvancedAi {
             let religious_crossing = plan.strategy != GrandStrategy::Recovery
                 && plan.threatened_city.is_none()
                 && self.religion_corps_needs_ocean(g, pid);
+            let prophet_astrology = self.prophet_site_astrology(g, pid);
             let forced_goal = match objective {
                 // `capital-archers-before-the-surprise`: 25 Science and an
                 // upgrade land in 7-8 turns, Masonry and the walls in 17-18;
@@ -674,6 +679,11 @@ impl AdvancedAi {
                 _ if self.diplo_match_point_tech(g, pid).is_some() => {
                     self.diplo_match_point_tech(g, pid)
                 }
+                // `prophet-builds-its-site`: a Prophet held or two turns away
+                // founds only on a Holy Site, and one cheap Ancient node opens
+                // it. Behind every city defence above. `None` with the gene
+                // off. See `advanced/prophet_site.rs`.
+                _ if prophet_astrology.is_some() => prophet_astrology.as_deref(),
                 // `byzantium-plays-its-lane`: see
                 // `advanced/byzantium_plays_its_lane.rs`.
                 _ if self.taxis_kit(g, pid)
@@ -1145,6 +1155,7 @@ impl AdvancedAi {
                     || (walls_switch == Some(tech.as_str()) && forced_goal == Some(tech.as_str()))
                     || (archers_switch.as_deref() == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))
+                    || (prophet_switch == Some(*tech) && forced_goal == Some(tech.as_str()))
                     || (ranged_duel_defense == Some(*tech) && forced_goal == Some(tech.as_str()))
                     || (duel_capital_walls_goal == Some(*tech)
                         && forced_goal == Some(tech.as_str()))
@@ -1201,6 +1212,8 @@ impl AdvancedAi {
                                 }
                             } else if edge_unit_goal.as_deref() == Some(goal) {
                                 format!("edge-unit-takes-the-soft-city: the {step} step toward {}, which the edge unit outclassing a nearby rival city needs", plain(goal))
+                            } else if prophet_astrology.as_deref() == Some(goal) {
+                                "prophet-builds-its-site: a Great Prophet of ours is here or two turns away, and no city can build the Holy Site it founds on".to_string()
                             } else if barbarian_military_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to catch a nearby barbarian army",
@@ -1486,6 +1499,15 @@ impl AdvancedAi {
                 _ if let Some(civic) = self.native_heritage_civic(g, pid, plan, &available) => {
                     Some(civic)
                 }
+                // Route optional `the_enlightenment` on Science seats once
+                // >= 3 Campus cities qualify (`adj >= 4` or `pop >= 13`) and
+                // early survival / tier-2 government are secured, without
+                // delaying an immediately available Ideology or Class Struggle.
+                _ if let Some(civic) =
+                    self.science_enlightenment_civic_goal(g, pid, objective, plan, &available) =>
+                {
+                    Some(civic)
+                }
                 _ if self.government_ladder_goal(g, pid, objective).is_some() => {
                     self.government_ladder_goal(g, pid, objective)
                 }
@@ -1711,6 +1733,85 @@ impl AdvancedAi {
     /// on slots: [`GOVERNMENT_LADDER_WINDOW`] normally, and
     /// [`GOVERNMENT_LADDER_BEHIND_WINDOW`] while some living major plays a
     /// government with more capacity than ours.
+    /// Count owned cities with an active Campus that either clear
+    /// Rationalism's `>= 4` raw Science adjacency bar or have reached
+    /// Population 13+ (on track for the Pop-15 Rationalism tier).
+    pub(super) fn science_enlightenment_qualifying_campuses(g: &Game, pid: usize) -> usize {
+        g.cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .filter(|city| {
+                let Some((&campus, &pos)) = city
+                    .districts
+                    .iter()
+                    .find(|(d, _)| g.district_family(**d) == "campus")
+                else {
+                    return false;
+                };
+                if g.map.get(pos).is_none_or(|tile| tile.pillaged) {
+                    return false;
+                }
+                if city.pop >= 13 {
+                    return true;
+                }
+                let raw_sci: f64 = g
+                    .district_adjacency_sources(campus, pos)
+                    .into_iter()
+                    .filter(|src| src.source != "adjacency_bonus")
+                    .map(|src| src.yields.science)
+                    .sum();
+                raw_sci >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+            })
+            .count()
+    }
+
+    /// Route optional `the_enlightenment` on peaceful Science seats past early
+    /// survival once `>= 3` Campus cities qualify (`adj >= 4` or `pop >= 13`),
+    /// unlocking Rationalism (+30-60 Science/t), Liberalism (+1 Amenity in
+    /// 2+ specialty district cities), and Scientific Theory's Eureka. Never
+    /// delays Political Philosophy, a tier-2 government, Recovery defense, or
+    /// an immediately available Ideology / Class Struggle.
+    pub(super) fn science_enlightenment_civic_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+        plan: &StrategicPlan,
+        available: &[Name],
+    ) -> Option<&'static str> {
+        let science_seat = objective == GrandStrategy::Science
+            || (self.victory_target == Some(VictoryTarget::Science) && !self.lane_lost);
+        let player = &g.players[pid];
+        let active_major_war = g.at_war_with_a_major(pid);
+        if !science_seat
+            || self.base.minor
+            || self.base.barb
+            || active_major_war
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || player.civics.contains(&crate::name!("the_enlightenment"))
+            || !g.rules.civics.contains_key("the_enlightenment")
+            || !player
+                .civics
+                .contains(&crate::name!("political_philosophy"))
+        {
+            return None;
+        }
+        let slots = g.gov_slots(pid);
+        let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+        if capacity < 6 {
+            return None;
+        }
+        // Do not delay an immediately researchable Ideology or Class Struggle.
+        if available.contains(&crate::name!("ideology"))
+            || (capacity < 8 && available.contains(&crate::name!("class_struggle")))
+        {
+            return None;
+        }
+        (Self::science_enlightenment_qualifying_campuses(g, pid) >= 3)
+            .then_some("the_enlightenment")
+    }
+
     pub(super) fn government_ladder_rung(
         &self,
         g: &Game,
@@ -1729,11 +1830,12 @@ impl AdvancedAi {
         let behind = g
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
-        let window = if behind {
+        let science_tier3 = (6..8).contains(&ours)
+            && (objective == GrandStrategy::Science
+                || self.victory_target == Some(VictoryTarget::Science));
+        let window = if behind || science_tier3 {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -1748,8 +1850,13 @@ impl AdvancedAi {
         if let Some(civic) = self.science_merchant_republic_rung(g, pid, objective) {
             return Some(civic);
         }
-        let priorities = Self::government_priorities(objective, false);
-        let culture_match = Self::culture_government_match(g, pid, objective);
+        let ladder_objective = if science_tier3 {
+            GrandStrategy::Science
+        } else {
+            objective
+        };
+        let priorities = Self::government_priorities(ladder_objective, false);
+        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
         g.rules
             .governments
             .iter()
@@ -2249,6 +2356,31 @@ impl AdvancedAi {
         if strategy == GrandStrategy::Religion && civic == "theology" {
             value += 120.0;
         }
+        let science_aim = strategy == GrandStrategy::Science
+            || self.victory_target == Some(VictoryTarget::Science);
+        if science_aim {
+            let slots = g.gov_slots(pid);
+            let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+            match civic {
+                // Ideology unlocks Five-Year Plan (+100% Campus & IZ adjacency)
+                // and is the direct gateway to Communism (Class Struggle).
+                "ideology" => value += 220.0,
+                "class_struggle" if capacity < 8 => value += 200.0,
+                // Route The Enlightenment ahead of lower-yield branches once
+                // >= 3 Campus cities qualify (adj >= 4 or pop >= 13), avoiding
+                // premature Urban Planning retirement before Rationalism pays.
+                "the_enlightenment"
+                    if Self::science_enlightenment_qualifying_campuses(g, pid) >= 3 =>
+                {
+                    value += 130.0;
+                }
+                _ => {}
+            }
+        } else if civic == "ideology" {
+            // Ideology has no buildings or governments of its own, so without
+            // gateway credit it loses fallback comparisons to cheaper filler.
+            value += 110.0;
+        }
         value += match civic {
             "foreign_trade" | "craftsmanship" => 25.0,
             "early_empire" | "state_workforce" => 38.0,
@@ -2265,9 +2397,7 @@ impl AdvancedAi {
                     && g.players.iter().any(|other| {
                         other.id != pid
                             && other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
-                            && !other.is_free_city
+                            && other.is_major()
                             && g.is_at_war(pid, other.id)
                             && g.military_power(other.id) >= 1.25 * g.military_power(pid).max(1.0)
                     }) =>
@@ -2421,5 +2551,137 @@ mod wartime_continuity_tests {
         let dt_peace = ai.civic_value(&g, 0, "defensive_tactics", GrandStrategy::Science);
         let dp_peace = ai.civic_value(&g, 0, "drama_poetry", GrandStrategy::Science);
         assert!(dp_peace > dt_peace, "peaceful valuation unchanged");
+    }
+
+    #[test]
+    fn science_seat_routes_optional_enlightenment_with_three_qualifying_campuses() {
+        let (mut g, ranked) =
+            crate::ai::industrial_zones::tests::producer_empire("SCIENL", 81_209, 3);
+        g.current = 0;
+        g.turn = 110;
+        // Grant all prereqs of The Enlightenment and Communism so The
+        // Enlightenment is an optional branch even after Communism is adopted.
+        for civic in [
+            "code_of_laws",
+            "foreign_trade",
+            "craftsmanship",
+            "early_empire",
+            "state_workforce",
+            "political_philosophy",
+            "games_recreation",
+            "drama_poetry",
+            "defensive_tactics",
+            "recorded_history",
+            "civil_service",
+            "feudalism",
+            "guilds",
+            "medieval_faires",
+            "humanism",
+            "diplomatic_service",
+            "ideology",
+            "class_struggle",
+        ] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("communism".to_string());
+        g.players[0].civic = None;
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let available = g.available_civics(0);
+        assert!(available.contains(&crate::name!("the_enlightenment")));
+
+        // With fewer than 3 qualifying Campuses, stand down.
+        for &cid in ranked.iter().take(2) {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 13;
+            if !g.city_has_district_family(&g.cities[&cid], crate::name!("campus")) {
+                crate::game::install_test_district(&mut g, cid, "campus");
+            }
+        }
+        for &cid in ranked.iter().skip(2) {
+            g.cities.get_mut(&cid).unwrap().pop = 5;
+        }
+        assert!(AdvancedAi::science_enlightenment_qualifying_campuses(&g, 0) < 3);
+        assert_eq!(
+            ai.science_enlightenment_civic_goal(&g, 0, GrandStrategy::Science, &plan, &available),
+            None
+        );
+
+        // Once 3 Campus cities reach Pop 13+ (or raw adj >= 4), route optional
+        // The Enlightenment even though Communism is already owned.
+        let third = ranked[2];
+        g.cities.get_mut(&third).unwrap().pop = 13;
+        if !g.city_has_district_family(&g.cities[&third], crate::name!("campus")) {
+            crate::game::install_test_district(&mut g, third, "campus");
+        }
+        assert!(AdvancedAi::science_enlightenment_qualifying_campuses(&g, 0) >= 3);
+        assert_eq!(
+            ai.science_enlightenment_civic_goal(&g, 0, GrandStrategy::Science, &plan, &available),
+            Some("the_enlightenment")
+        );
+
+        // Recovery or a threatened city stands down cleanly.
+        let mut recovery = plan.clone();
+        recovery.strategy = GrandStrategy::Recovery;
+        assert_eq!(
+            ai.science_enlightenment_civic_goal(
+                &g,
+                0,
+                GrandStrategy::Science,
+                &recovery,
+                &available
+            ),
+            None
+        );
+        let mut threatened = plan.clone();
+        threatened.threatened_city = Some(ranked[0]);
+        assert_eq!(
+            ai.science_enlightenment_civic_goal(
+                &g,
+                0,
+                GrandStrategy::Science,
+                &threatened,
+                &available
+            ),
+            None
+        );
+
+        // Under peaceful Science, advanced_research adopts The Enlightenment.
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].civic.as_deref(), Some("the_enlightenment"));
+
+        // On Monarchy, if Ideology is immediately available, Ideology goes first.
+        g.players[0].government = Some("monarchy".to_string());
+        g.players[0].civics.remove(&crate::name!("ideology"));
+        g.players[0].civics.remove(&crate::name!("class_struggle"));
+        let mut avail_with_ideo = available.clone();
+        avail_with_ideo.push(crate::name!("ideology"));
+        assert_eq!(
+            ai.science_enlightenment_civic_goal(
+                &g,
+                0,
+                GrandStrategy::Science,
+                &plan,
+                &avail_with_ideo
+            ),
+            None
+        );
+
+        // Ideology and Class Struggle outrank Capitalism on Science civic_value.
+        let ideo_v = ai.civic_value(&g, 0, "ideology", GrandStrategy::Science);
+        let cls_v = ai.civic_value(&g, 0, "class_struggle", GrandStrategy::Science);
+        let cap_v = ai.civic_value(&g, 0, "capitalism", GrandStrategy::Science);
+        assert!(
+            ideo_v > cap_v && cls_v > cap_v,
+            "ideology ({ideo_v:.2}) and class_struggle ({cls_v:.2}) should outrank capitalism ({cap_v:.2})"
+        );
     }
 }
