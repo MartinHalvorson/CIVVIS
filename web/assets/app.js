@@ -9514,11 +9514,15 @@ function syncHexUnit() {
     HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
   }
 }
-function appendHexPath(x, y, s) {
+// `open` leaves the hex for the fill to close, which it does by itself, as a
+// clip does. Chrome takes longer over each `closePath` the more shapes the path
+// has: a thousand closed hexes in one path took 2.5 ms to say, and 0.02 open
+// (2026-12-24). A stroke needs them closed.
+function appendHexPath(x, y, s, open = false) {
   if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
   cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
   for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
-  cx.closePath();
+  if (!open) cx.closePath();
 }
 function hexPath(x, y, s) {
   s = s || S;
@@ -9786,7 +9790,7 @@ function drawHiddenMapParchment(layer) {
   // a zoomed-out veiled frame wants four and a half thousand of them.
   cx.beginPath();
   if (layer.solid) cx.rect(minX, minY, maxX - minX, maxY - minY);
-  else for (const cell of layer.cells) appendHexPath(cell.x, cell.y, S + 1.15);
+  else for (const cell of layer.cells) appendHexPath(cell.x, cell.y, S + 1.15, true);
   cx.fillStyle = PARCH; cx.fill();
   const age = cx.createLinearGradient(minX, minY, maxX, maxY);
   age.addColorStop(0, "rgba(245,231,191,.20)");
@@ -17719,7 +17723,8 @@ function planetPath(context, points) {
 // between two cells, especially once the limb crushes one of them to a sliver.
 // Ground paint overlaps by one physical pixel; hit testing, borders and the
 // optional grid continue to use the exact topology above.
-function appendPlanetPaintPath(context, cell, bleed = 0.8) {
+// `open`: as in `appendHexPath`.
+function appendPlanetPaintPath(context, cell, bleed = 0.8, open = false) {
   const {points, center} = cell;
   for (let index = 0; index < points.length; index++) {
     const point = points[index];
@@ -17729,7 +17734,7 @@ function appendPlanetPaintPath(context, cell, bleed = 0.8) {
     const y = point.y + dy / distance * bleed;
     index ? context.lineTo(x, y) : context.moveTo(x, y);
   }
-  context.closePath();
+  if (!open) context.closePath();
 }
 function planetPaintPath(context, cell, bleed = 0.8) {
   context.beginPath();
@@ -23074,7 +23079,7 @@ function drawPlanetGroundWash(cells, empire) {
   for (const [owner, list] of byOwner) {
     const cs = ownerIsCityState(owner);
     cx.globalAlpha = TERRITORY_TINT_SCALE * (empire ? (cs ? .055 : .45) : cs ? MAP_CIV_HIERARCHY.planetWashCityState : MAP_CIV_HIERARCHY.planetWashMajorStrategic);
-    cx.fillStyle = pcol(owner); cx.beginPath(); for (const cell of list) appendPlanetPaintPath(cx, cell, .22); cx.fill();
+    cx.fillStyle = pcol(owner); cx.beginPath(); for (const cell of list) appendPlanetPaintPath(cx, cell, .22, true); cx.fill();
   }
   cx.globalAlpha = 1;
 }
@@ -23285,7 +23290,6 @@ function drawCliffEscarpments(groups) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
       cx.lineTo(bx + nx * foot, by + ny * foot);
       cx.lineTo(ax + nx * foot, ay + ny * foot);
-      cx.closePath();
     }
     cx.fill();
 
@@ -23298,7 +23302,6 @@ function drawCliffEscarpments(groups) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
       cx.lineTo(bx + nx * depth, by + ny * depth);
       cx.lineTo(ax + nx * depth, ay + ny * depth);
-      cx.closePath();
     }
     cx.fill();
 
@@ -23308,7 +23311,6 @@ function drawCliffEscarpments(groups) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
       cx.lineTo(bx + nx * depth * .38, by + ny * depth * .38);
       cx.lineTo(ax + nx * depth * .38, ay + ny * depth * .38);
-      cx.closePath();
     }
     cx.fill();
 
@@ -23319,7 +23321,6 @@ function drawCliffEscarpments(groups) {
       cx.lineTo(bx + nx * depth * .56, by + ny * depth * .56);
       cx.lineTo(bx + nx * foot, by + ny * foot);
       cx.lineTo(ax + nx * foot, ay + ny * foot);
-      cx.closePath();
     }
     cx.fill();
 
@@ -27273,10 +27274,10 @@ function miniHexPath(x, y, size) {
   mx2.beginPath();
   appendMiniHexPath(x, y, size);
 }
-function appendMiniHexPath(x, y, size) {
+function appendMiniHexPath(x, y, size, open = false) {
   mx2.moveTo(x + size * MINI_HEX_COS[0], y + size * MINI_HEX_SIN[0]);
   for (let i = 1; i < 6; i++) mx2.lineTo(x + size * MINI_HEX_COS[i], y + size * MINI_HEX_SIN[i]);
-  mx2.closePath();
+  if (!open) mx2.closePath();
 }
 function miniHexCorner(x, y, size, cornerIndex) {
   return [x + size * MINI_HEX_COS[cornerIndex], y + size * MINI_HEX_SIN[cornerIndex]];
@@ -34487,7 +34488,7 @@ const TREE_ABILITY_TEXT = {
   harvest_stone: "Harvest stone", harvest_sea_resources: "Harvest sea resources",
   harvest_farm_resources: "Harvest farm resources",
   harvest_pasture_camp_resources: "Harvest pasture & camp resources",
-  research_agreements: "Research agreements", urban_defenses: "Urban defenses",
+  urban_defenses: "Urban defenses",
   open_borders: "Open borders", national_parks: "National parks",
   corps_fleets: "Corps & fleets", armies_armadas: "Armies & armadas",
   flanking_support: "Flanking & support", airport_transfer: "Air transfers",

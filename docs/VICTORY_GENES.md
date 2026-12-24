@@ -1342,10 +1342,37 @@ plays for Science as before. At Prince a free seat still opens on Culture.
 Culture was played on the same maps and is left out on purpose. The simulated
 Culture seat won at Deity with several times the visitors that real seats have at
 the same turn (75 to 184 at turn 184), and none of 58 real Deity Culture seats
-won, so its simulated wins say nothing yet. Against RHAI v5 none of this is
-measured; in real games with it, Religion has no lead.
+won, so its simulated wins say nothing yet. For RHAI v5 see the next section.
 
-### A Domination seat with no war going plays for Culture (2026-12-24)
+### A live seat above Prince opens on Religion with Diplomacy open too, except against RHAI v5 (2026-12-24)
+
+With Diplomacy open the same seat still opened on Diplomacy. That is right only
+where the others leave the World Congress alone. The CIVVIS AI fix mod's rivals
+now vote against a leader in Diplomatic points, and `--rival-contests-diplomacy`
+does the same in the simulator (fitted on one live game, so it may be harsher).
+Our seat assigned each victory, all six open, on the same maps:
+
+| Rivals | Religion | Diplomacy | Won by one only |
+|---|---:|---:|---:|
+| Contest a Diplomatic win, Deity | **48 of 99** | 13 of 99 | 42 and 7 (z 5.0) |
+| Contest a Diplomatic win, Emperor | **82 of 99** | 60 of 99 | 32 and 10 (z 3.4) |
+| Leave it alone, Emperor | 111 of 112 | 111 of 112 | 1 and 1 |
+| Leave it alone, King | 113 of 113 | 113 of 113 | 0 and 0 |
+| RHAI v5, Emperor | 27 of 65 | 29 of 65 | 9 and 11 |
+| RHAI v5, King | 45 of 66 | **55 of 66** | 4 and 14 (z 2.4) |
+
+A Religion seat still collects Diplomatic points: against rivals that leave them
+alone it won more than half its games that way.
+
+RHAI v5 is the exception, and with Diplomacy closed as well. A free seat there
+won 2 of 25 King games when it opened on Religion and 10 when it opened on
+Science (won by one only: 1 and 9), and 0 and 1 of 24 at Emperor. All 10 wins in
+29 real six-player games against it with every victory open were Diplomatic. The
+game reports which AI mods its seats run (`rival_mods` in the seat event), so a
+board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
+before: Diplomacy, or Science with it closed.
+
+### A Domination seat with no war going leaves conquest (2026-12-24)
 
 A seat assigned Domination expanded until turn 125 of an Online game. Then
 `stalled-conquest-takes-science` found no rival capital in its hands and gave it
@@ -1385,8 +1412,24 @@ table. Going to war from turn 50 was tried as a rule of its own. The army grew b
 a third, the seat still declared few wars, and it won 40 of 447 against 39 of
 429.
 
-Above Prince, in duels, in teams and on a live Civilization VI board nothing
-changes.
+**Above Prince such a seat leaves at turn 75 too, for Science** (later the same
+day). Wins of seats, for the same seat leaving at either time:
+
+| Table | Science, at turn 125 | Science, from turn 75 |
+|---|---:|---:|
+| Emperor, 6 players | 8 of 196 | **17 of 155** |
+| Immortal, 6 players | 11 of 441 | **50 of 477** |
+| Deity, 6 players | 3 of 182 | **19 of 163** |
+| Immortal, 4 players | 19 of 315 | **44 of 312** |
+| Immortal, 3 players | 40 of 304 | **83 of 314** |
+| Immortal, 8 players | 8 of 218 | **24 of 207** |
+
+Culture is not the better place there. In the same games as above, seats leaving
+at turn 75 for Culture won 19 of 157 at Emperor, 16 of 216 at Immortal and 10 of
+165 at Deity, where Science won 17 of 155, 25 of 209 and 19 of 163. King
+follows the same rule and was not played.
+
+In duels, in teams and on a live Civilization VI board nothing changes.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 
@@ -1416,5 +1459,28 @@ without, one on each side): what they no longer lose to Religion they lose to
 conquest and to the World Congress. A version that still accepted friendship
 from a stronger rival did no better (56.4% against 56.0%).
 
-With three players or more, in games with Religious Victory closed and on a live
-Civilization VI board nothing changes.
+In games with Religious Victory closed and on a live Civilization VI board
+nothing changes.
+
+### Nor is a small table (2026-12-24)
+
+In the four-player Elo tables of that day the agent assigned Religion won 242 of
+349 games, always by Religion and around turn 135. The table of default seats
+above was measured against an opponent that opens on Religion and leaves it when
+a rival contests it. One that stays does much better, so the defence now plays at
+three and four players too. Tables of default seats at Prince (60x38, four and
+six city-states), all of them with the defence or all without, and among them
+seats assigned a plan (wins of those; in the rows on Religion, one a table):
+
+| Players | It plays for | Without the defence | With it |
+|---|---|---:|---:|
+| 4 | Religion | 28 of 89 | **3 of 67** |
+| 3 | Religion | 17 of 54 | **7 of 59** |
+| 4 | Culture | 39 of 149 | 61 of 202 |
+| 4 | Diplomacy | 5 of 71 | 8 of 91 |
+
+With a seat on Religion the games end seven turns later, by Culture or in the
+World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
+of its games, and the one that opens on Religion loses, from 24% to 18%: the
+others now defend against it as well. A team is left alone, since its founder
+already holds its faith for all of them. So are tables of five or more.

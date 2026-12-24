@@ -90,9 +90,8 @@ TEST_NAME = re.compile(r"\s*(?:async\s+)?fn\s+([A-Za-z_][\w]*)")
 #: So a timing reading is recorded and rendered like any other — the numbers
 #: stay visible, and `docs/closed/SPHERE_PERFORMANCE.md` is where their
 #: conclusion lives — but the drift gate compares only whether it still RAN AND
-#: PASSED. The benchmark asserts its own invariant (eight distinct long queries
-#: admit the reused source row), so a real regression in what it exists to watch
-#: still turns this red.
+#: PASSED. The benchmark checks a distance of each kind it times, so a wrong
+#: answer still turns this red.
 #:
 #: Read off the `#[ignore]` note, so `src/` stays the single source of truth and
 #: nothing in the generated ledger can disagree with it. `run_one` already drops

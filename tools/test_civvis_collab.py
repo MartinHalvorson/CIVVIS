@@ -4493,6 +4493,114 @@ class KeepableGateTests(unittest.TestCase):
         self.asked.assert_not_called()
 
 
+class MainBeforeRunTests(unittest.TestCase):
+    """What `ship` takes a gate run to have tested while the job that says so
+    waits for a runner.
+
+    c0 .. c8 are `main`, a commit every ten minutes from 12:00Z; the task
+    changes a.txt, c5 changes b.txt and every other one c.txt.
+    """
+
+    RUN = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name)
+        self.git("init", "--quiet", "-b", "main")
+        for name in ("a.txt", "b.txt", "c.txt"):
+            (self.repo / name).write_text("old\n")
+        self.main = [self.commit("c0", "12:00")]
+        for index in range(1, 9):
+            (self.repo / ("b.txt" if index == 5 else "c.txt")).write_text(f"main {index}\n")
+            self.main.append(self.commit(f"c{index}", f"{12 + index // 6}:{index % 6}0"))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "--quiet", "-b", "task", self.main[0])
+        (self.repo / "a.txt").write_text("the task\n")
+        self.head = self.commit("the task", "12:25")
+
+    def git(self, *args, at="12:00"):
+        when = f"2026-12-24T{at}:00+00:00"
+        return subprocess.run(
+            ("git", "-C", str(self.repo), "-c", "user.name=Fixture",
+             "-c", "user.email=fixture@example.invalid", *args),
+            check=True, text=True, capture_output=True,
+            env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}).stdout.strip()
+
+    def commit(self, message, at):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message, at=at)
+        return self.git("rev-parse", "HEAD")
+
+    def row(self, name, status="QUEUED", *, run=11, job=1, conclusion=""):
+        return {"name": name, "status": status, "conclusion": conclusion,
+                "startedAt": "2026-12-24T12:31:00Z", "detailsUrl": self.RUN.format(run, job)}
+
+    def answering(self, began, returncode=0):
+        """GitHub, for a run that began at `began` and has pinned no notice."""
+        real = collab.run
+
+        def run(args, **options):
+            if args[0] != "gh":
+                return real(args, **options)
+            self.asked.append(args[2])
+            said = "[]" if "annotations" in args[2] else began
+            return subprocess.CompletedProcess(args, returncode, stdout=said, stderr="")
+
+        self.asked = []
+        return mock.patch.object(collab, "run", run)
+
+    def ask(self, began="2026-12-24T12:31:00Z\n", *, first="QUEUED", returncode=0, rows=None):
+        gate = self.row("cargo-test")
+        rows = [gate, self.row(collab.TESTED_MAIN_JOB, first, job=2)] if rows is None else rows
+        with self.answering(began, returncode):
+            return collab.main_before_run(self.repo, rows, gate)
+
+    def test_it_is_main_two_minutes_before_the_run_began(self):
+        self.assertEqual(self.ask("2026-12-24T12:33:00Z\n"), self.main[3])
+        self.assertEqual(self.asked, [f"repos/{collab.REPOSITORY}/actions/runs/11"])
+        # c3 is a minute old here, so the run may have been merged before it.
+        self.assertEqual(self.ask("2026-12-24T12:31:00Z\n"), self.main[2])
+        self.assertEqual(self.ask(first="IN_PROGRESS"), self.main[2])
+
+    def test_a_run_whose_first_job_is_done_is_not_guessed_at(self):
+        """It had the chance to say, and did not."""
+        self.assertIsNone(self.ask(first="COMPLETED"))
+        self.assertIsNone(self.ask(first=""))
+        self.assertIsNone(self.ask(rows=[self.row("cargo-test")]))
+        self.assertIsNone(self.ask(rows=[self.row(collab.TESTED_MAIN_JOB, run=12, job=2)]))
+        self.assertEqual(self.asked, [])
+
+    def test_a_run_whose_start_is_not_known_is_not_guessed_at(self):
+        for began, returncode in (("", 0), ("null\n", 0), ("2026-12-24T12:31:00", 0),
+                                  ("2026-12-24T12:31:00Z\n", 1), ("2020-01-01T00:00:00Z", 0)):
+            with self.subTest(began=began, returncode=returncode):
+                self.assertIsNone(self.ask(began, returncode=returncode))
+
+    def keep(self, first, *, began="2026-12-24T12:31:00Z\n"):
+        rows = [self.row(name) for name in collab.REQUIRED_CHECKS]
+        rows.append(self.row(collab.TESTED_MAIN_JOB, first, job=2))
+        request = {"headRefOid": self.head, "mergeStateStatus": "CLEAN", "statusCheckRollup": rows}
+        with self.answering(began):
+            return collab.keepable_gate(self.repo, request, self.head)
+
+    def test_a_run_that_waits_for_a_runner_is_kept(self):
+        self.assertEqual(self.keep("QUEUED"),
+                         "its gate is running against main 6 commits ago, none of which "
+                         "touches this task's files")
+        self.assertIsNone(self.keep("COMPLETED"))
+
+    def test_the_commits_since_are_held_to_the_same_rules(self):
+        with mock.patch.object(collab, "GATE_KEEP_LIMIT", 5):
+            self.assertIsNone(self.keep("QUEUED"))
+            self.assertIsNotNone(self.keep("QUEUED", began="2026-12-24T12:43:00Z"))
+        self.git("checkout", "--quiet", "--detach", self.main[0])
+        (self.repo / "b.txt").write_text("the task changes what c5 does\n")
+        self.head = self.commit("the task", "12:25")
+        self.assertIsNone(self.keep("QUEUED"))
+        self.assertIsNotNone(self.keep("QUEUED", began="2026-12-24T12:53:00Z"))
+
+
 class GateTestedMainTests(unittest.TestCase):
     """Reading back the notice in which a gate run names the `main` it tested."""
 
@@ -5288,12 +5396,29 @@ class MergeAuthorTests(unittest.TestCase):
         self.assertEqual(write.call_args.args[2], {
             "merge_method": "squash", "sha": "h",
             "commit_title": "Title (#7)", "commit_message": "Body"})
-        # And auto-merge is armed with them, before the command is run.
-        source = Path(collab.__file__).read_text()
-        arming = source.index('arm += ["--subject", worded[0], "--body", worded[1]]')
-        self.assertLess(source.index("worded = squash_message(pr)"), arming)
-        self.assertLess(arming, source.index("armed = run(", arming))
-        self.assertLess(source.index("armed = run(", arming) - arming, 400)
+
+    def test_auto_merge_is_armed_with_the_message_and_the_address(self):
+        address = "123+some-bot@users.noreply.github.com"
+        words = ["--subject", "Title (#7)", "--body", "What changed"]
+        for codes, armed, sent in (
+                # An account that will not take the address may still merge.
+                ([0], True, [True]), ([1, 0], True, [True, False]),
+                ([1, 1], False, [True, False])):
+            with self.subTest(codes=codes), \
+                 patch.object(collab, "merge_author_email", return_value=address), \
+                 patch.object(collab, "run", side_effect=[
+                     subprocess.CompletedProcess([], code) for code in codes]) as run:
+                shipment = collab.Shipment(
+                    Path("/repo"), "branch", collab.build_parser().parse_args(["ship"]))
+                shipment.pr = {"number": 7, "title": "Title", "body": "What changed"}
+                shipment.arm_auto_merge()
+                self.assertIs(shipment.auto_merge_armed, armed)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertEqual([address in command for command in commands], sent)
+                for command in commands:
+                    at = command.index("--subject")
+                    self.assertEqual(command[at:at + 4], words)
+                    self.assertIn("--auto", command)
 
     def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
         collab._MERGE_AUTHOR_EMAIL = ""
