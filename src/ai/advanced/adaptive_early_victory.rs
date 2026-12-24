@@ -23,13 +23,16 @@
 //!
 //! A **live Civilization VI board** has nobody to split with either: its other
 //! seats are the host's players. That seat keeps the order the split replaced
-//! ([`AdvancedAi::opening_among_strangers`]). Above Prince with Diplomacy
-//! closed and four or more civilizations it opens on Religion where it can found
-//! one, and keeps it while a rival holds to another: rivals that are not after
-//! it seldom take it back. It opened on Science until 2026-12-24. On the same
-//! maps against rivals held to real ones' yields (`docs/GENE_SCREEN.md`), a seat
-//! assigned Religion won 26 of 60 games at Deity and 46 of 59 at Emperor, and
-//! one assigned Science 4 and 31 of 60.
+//! ([`AdvancedAi::opening_among_strangers`]). Above Prince with four or more
+//! civilizations it opens on Religion where it can found one, and keeps it
+//! while a rival holds to another: rivals that are not after it seldom take it
+//! back. Until 2026-12-24 it opened on Diplomacy, or on Science with Diplomacy
+//! closed. On the same maps against rivals held to real ones' yields
+//! (`docs/GENE_SCREEN.md`), a seat assigned Religion won 26 of 60 games at Deity
+//! and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60; with
+//! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
+//! assigned Diplomacy 13 and 60. Against RHAI v5 it keeps the old order: there
+//! the Religion opening won 2 of 25 games at King and the Science one 10.
 //!
 //! In a **duel** there is nobody to split with. Religion opens it, the race won
 //! 20 to 50 turns before any other, and Diplomacy from an Industrial start on.
@@ -233,8 +236,8 @@ impl AdvancedAi {
     /// On a live Civilization VI board the other seats are the host's own
     /// players and split nothing with us, so take the race that wins most
     /// often for one seat: Religion with up to four civilizations on level
-    /// terms and Culture with more; against a difficulty bonus Diplomacy, with
-    /// it closed Religion ([`Self::strangers_at_a_bonus`]), then Science.
+    /// terms and Culture with more; against a difficulty bonus Religion
+    /// ([`Self::strangers_at_a_bonus`]), then Diplomacy, then Science.
     fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
         use VictoryTarget::{Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
@@ -255,12 +258,14 @@ impl AdvancedAi {
     }
 
     /// A live board of four or more civilizations with the host's players on a
-    /// difficulty bonus and Diplomacy closed. The space race is the wrong one
-    /// there: ours lands around turn 205 at every difficulty, and theirs comes
-    /// sooner the higher it is, at a median turn 188 at Deity. See the module.
+    /// difficulty bonus. The space race is the wrong one there: ours lands
+    /// around turn 205 at every difficulty, and theirs comes sooner the higher
+    /// it is, at a median turn 188 at Deity. Twenty Diplomatic points take as
+    /// long once the others vote against us. RHAI v5 is left out: against it the
+    /// Religion opening won fewer games than Science. See the module.
     fn strangers_at_a_bonus(g: &Game, pid: usize, majors: usize) -> bool {
         majors >= CRUSADE_MAJORS
-            && !g.victory_conditions.diplomatic
+            && !g.rivals_play_rhai_5
             && !Self::on_level_terms(g)
             && super::battle_planner::mirrored_board(g, pid)
     }
