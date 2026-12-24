@@ -1,0 +1,9 @@
+# For what _routes.json keeps from the Worker. The Worker sets the same on
+# everything it answers itself.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+/test/*
+  X-Robots-Tag: noindex
+/github/*
+  X-Robots-Tag: noindex

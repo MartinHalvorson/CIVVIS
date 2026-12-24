@@ -127,7 +127,6 @@ import sys
 import ai_mods
 import culture_race
 import carried_over
-import cities_rules
 import elo_page
 import getting_stronger
 import home_rankings as ranks
@@ -135,8 +134,8 @@ import page_slot
 import race_clock
 import research_page
 import rival_attacks
-import science_rules
 import self_play_hours
+import worth_adding
 
 SLOT = page_slot.named("civ-data")
 #: What a page that draws the charts of techs and policy cards carries.
@@ -2184,7 +2183,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "stronger": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "stronger": None, "carried": None, "worth_adding": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2273,13 +2272,9 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no turns the games were lost by ({error})", file=sys.stderr)
     try:
-        out["science_rules"] = science_rules.science_rules(source)
+        out["worth_adding"] = worth_adding.worth_adding(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
-        print(f"civs_page: the rules not sorted by science ({error})", file=sys.stderr)
-    try:
-        out["cities_rules"] = cities_rules.cities_rules(source)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
-        print(f"civs_page: the rules not sorted by cities ({error})", file=sys.stderr)
+        print(f"civs_page: the rules not sorted by what they add ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
     return out
@@ -2502,7 +2497,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("stronger", "carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
+    unread = [k for k in ("stronger", "carried", "worth_adding", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
@@ -2510,6 +2505,9 @@ def for_page(data: dict | None, page: str) -> dict | None:
         data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs", "self_play")}
         if newest:
             data["newest"] = newest
+    elif data.get("worth_adding"):
+        # The levers say how many of the rules that add each win more.
+        data = {**data, "worth_adding": {"measures": [{"name": one["name"], "adds": one["adds"]} for one in data["worth_adding"]["measures"]]}}
     games = data.get("games")
     if not isinstance(games, dict) or not games.get("rows"):
         return data
@@ -2775,10 +2773,8 @@ def main(argv: list[str]) -> int:
             said.append(f"{sum(b['seats'] for b in data['self_play']['batches'])} self-play seats")
         if data.get("civs"):
             said.append(f"{data['civs'].get('games')} games' civ records")
-        if data.get("science_rules"):
-            said.append(f"the rules by science over {data['science_rules']['games']} games")
-        if data.get("cities_rules"):
-            said.append(f"the rules by cities over {data['cities_rules']['games']} games")
+        if data.get("worth_adding"):
+            said.append(f"what {len(data['worth_adding']['measures'])} things are worth adding")
         print(f"civs_page: wrote {', '.join(said)} into {page}", file=sys.stderr)
     return 0
 

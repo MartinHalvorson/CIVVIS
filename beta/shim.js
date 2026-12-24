@@ -1326,7 +1326,21 @@
     });
   }
 
+  // How often a page left open looks for a build newer than its own. It asks
+  // when a world has ended, and the front page's worlds end every 15 seconds:
+  // asked each time, one open tab was 240 requests an hour that no cache may
+  // answer, each a run of the site's Worker. On 2026-12-24 the site had spent
+  // 75,000 of its 100,000 Worker requests for the day by noon UTC, and 18 open
+  // tabs are enough for all of them. A lane is published at most twice an hour.
+  // The first count is from the page's own load, which had the newest build.
+  // The desktop app's local server is asked every time, as it always was.
+  const SUCCESSOR_EVERY_MS = 10 * 60 * 1000;
+  let successorAskedAt = 0;
+
   async function installedSuccessorBuild() {
+    const now = performance.now();
+    if (!LOCAL_DESKTOP_HOST && now - successorAskedAt < SUCCESSOR_EVERY_MS) return null;
+    successorAskedAt = now;
     try {
       const [runtime, response] = await Promise.all([
         ask("GET", "/runtime", ""),
