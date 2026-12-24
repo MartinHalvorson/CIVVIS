@@ -228,6 +228,12 @@ impl AdvancedAi {
             if Self::compounding_district(g, district) {
                 continue;
             }
+            // `encampment-seals-the-pass`: an Encampment sited on a frontier
+            // pass keeps its gate tile rather than moving to a clean non-pass
+            // plot.
+            if self.encampment_seal_bonus(g, pid, g.district_family(district).as_str(), pos) > 0.0 {
+                continue;
+            }
             let slack = RESITE_ADJACENCY_SLACK;
             // Undo the placement on the board, then read the clean sites
             // with the foundation gone.
@@ -1160,7 +1166,13 @@ impl AdvancedAi {
             }
             let held_for = reserved.get(pos);
             let squatting = held_for.is_some_and(|family| *family != g.district_family(*district));
-            if squatting && remaining[district] > 1 {
+            let seals_pass = self.encampment_seal_bonus(
+                g,
+                pid,
+                g.district_family(*district).as_str(),
+                *pos,
+            ) > 0.0;
+            if squatting && !seals_pass && remaining[district] > 1 {
                 *remaining.get_mut(district).expect("counted above") -= 1;
                 return false;
             }
