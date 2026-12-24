@@ -567,8 +567,10 @@ def opponents(counted: list[dict], by_key: dict[str, dict]) -> dict:
     return {
         "levels": levels, "latest": latest, "latest_run": run,
         "rows": [{"opponent": name, "first": ended(group)[0], "last": ended(group)[-1], **race_record(group),
-                  "levels": {str(lv): record([g for g in group if level(g["row"].get("difficulty")) == lv])
-                             for lv in levels}}
+                  "levels": {str(lv): {**record(at), "losses": tally([
+                      loss_cause(g["row"]) for g in at if g["row"]["outcome"] != "win"])}
+                      for lv in levels
+                      for at in ([g for g in group if level(g["row"].get("difficulty")) == lv],)}}
                  for name, group in sorted(groups.items(), key=lambda item: (item[0] == "not read", -len(item[1])))],
     }
 
@@ -1556,6 +1558,23 @@ def opponent_cells(row: dict, levels: list[int]) -> list[str]:
             for rec in (row["levels"][str(lv)] for lv in levels)]
 
 
+def level_by_opponent(o: dict | None, lv: int) -> list[dict]:
+    """One level's record against each AI that was played there, most games
+    first, or nothing when the level was played against one AI only.
+
+    The level's own line adds unlike opponents together. In the seven days to
+    2026-12-24 it read 12/52 at Lv 8 with 23 eliminations in 40 losses: every
+    elimination was against `rhai-5` (3/37), and the other AIs had been beaten
+    9 times in 15."""
+    rows = [{"opponent": row["opponent"], **row["levels"][str(lv)]} for row in (o or {"rows": []})["rows"]
+            if row["levels"].get(str(lv), {}).get("games")]
+    return sorted(rows, key=lambda row: -row["games"]) if len(rows) > 1 else []
+
+
+def losses_text(losses: list[list]) -> str:
+    return ", ".join(f"{name} {count}" for name, count in losses) or "no losses"
+
+
 def one_opponent_note(o: dict) -> str | None:
     if o["latest"] is None or o["latest_run"] < ONE_OPPONENT_RUN or len(o["rows"]) < 2:
         return None
@@ -1602,6 +1621,12 @@ def text(state: dict) -> str:
     rec = f["record"]
     out += ["", f"{f['name']}: {rec['wins']}/{rec['games']} = {pct(rec['rate'])} "
                 f"(95% {interval_text(rec)}, par {pct(rec['par'])}, {rec['verdict'] or 'no games'})"]
+    against = level_by_opponent(state.get("opponents"), f["level"])
+    if against:
+        out.append("  by the AI across the table, and how each was lost (the line above adds these together):")
+        for row in against:
+            out.append(f"    {row['opponent']:<22} {row['wins']:>3}/{row['games']:<4} {pct(row['rate']):>5}  "
+                       f"95% {interval_text(row)}  ({losses_text(row['losses'])})")
     if "diplomatic" in f:
         d = f["diplomatic"]
         out.append(f"  Diplomatic victory off: {d['off']['wins']}/{d['off']['games']} = {pct(d['off']['rate'])} "
@@ -1694,6 +1719,9 @@ def text(state: dict) -> str:
                            f"{len(lf['unknown'])} not in the registry")
             out.append(f"  opt-in and not armed: {g['opt_in_not_armed']} (neither on by default nor in "
                        f"{g.get('armed_from') or 'any force-on list'})")
+            for parent, children in (g.get("cannot_act") or {}).items():
+                out.append(f"  ⚠ armed and can never act, because {parent} is off: {', '.join(children)} "
+                           f"(python3 tools/silent_genes.py)")
             played = g.get("played")
             if played:
                 vs = played.get("vs_force_file")
@@ -1784,6 +1812,13 @@ def markdown(state: dict) -> str:
         note = one_opponent_note(o)
         if note:
             out += ["", f"**Note:** {note}."]
+    against = level_by_opponent(state.get("opponents"), f["level"])
+    if against:
+        out += ["", f"**{f['name']}** by the AI across the table:", "",
+                "| rival AI | wins / games | rate | 95% | how it was lost |", "|---|---:|---:|---:|---|"]
+        for row in against:
+            out.append(f"| {row['opponent']} | {row['wins']} / {row['games']} | {pct(row['rate'])} | "
+                       f"{interval_text(row)} | {losses_text(row['losses'])} |")
     out += ["", f"**{f['name']}** by UTC day the game ended:", "", "| day | wins / games | rate |", "|---|---:|---:|"]
     for day in f["by_day"]:
         out.append(f"| {day['day']} | {day['wins']} / {day['games']} | {pct(day['rate'])} |")
@@ -1903,6 +1938,10 @@ def main(argv: list[str] | None = None) -> int:
                 played_genome(repo, origin["ref"], runs_dir, rows, online=origin["source"] == RAW_URL),
                 {path.stem: path.read_text(encoding="utf-8")
                  for path in sorted(LANE_FORCE_DIR.glob("*.txt"))})
+            if not args.json and not args.markdown:  # two seconds of reading source, for the printed page
+                import silent_genes  # noqa: PLC0415 - stdlib-only sibling, read lazily
+
+                genes_section["cannot_act"] = silent_genes.silent(silent_genes.armed_tags(REPO))
         except Exception as error:  # noqa: BLE001 - the backlog must not cost the win rates
             genes_section = {"error": f"gene backlog unreadable: {error!r}"}
     tree = origin["ref"] if args.summaries > 0 else None

@@ -101,10 +101,13 @@ pub(super) enum Regime {
     DiplomacyOpen,
     /// Capitals still to take.
     Domination,
+    /// Launches still to come, and no city on the board to build them in: a
+    /// rival a mirror has met and whose cities it has not found.
+    ScienceUnseen,
 }
 
 impl Regime {
-    pub(super) const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::ScienceFlight,
         Self::ScienceBuild,
         Self::Culture,
@@ -113,6 +116,7 @@ impl Regime {
         Self::Diplomacy,
         Self::DiplomacyOpen,
         Self::Domination,
+        Self::ScienceUnseen,
     ];
 
     pub(super) const fn name(self) -> &'static str {
@@ -125,13 +129,16 @@ impl Regime {
             Self::Diplomacy => "diplomacy",
             Self::DiplomacyOpen => "diplomacy_open",
             Self::Domination => "domination",
+            Self::ScienceUnseen => "science_unseen",
         }
     }
 
     #[cfg(test)]
     pub(super) const fn target(self) -> VictoryTarget {
         match self {
-            Self::ScienceFlight | Self::ScienceBuild => VictoryTarget::Science,
+            Self::ScienceFlight | Self::ScienceBuild | Self::ScienceUnseen => {
+                VictoryTarget::Science
+            }
             Self::Culture => VictoryTarget::Culture,
             Self::Religion | Self::ReligionOpen => VictoryTarget::Religion,
             Self::Diplomacy | Self::DiplomacyOpen => VictoryTarget::Diplomacy,
@@ -326,6 +333,28 @@ impl Regime {
                 "allies",
                 "banked",
             ],
+            Self::ScienceUnseen => &[
+                "frac",
+                "left",
+                "cities_reported",
+                "score_share",
+                "science",
+                "known",
+                "science_growth",
+                "done",
+                "research_flat",
+                "research_grown",
+                "tree_flat",
+                "tree_grown",
+                "seats",
+                "pace",
+                "level",
+                "start_era",
+                "map_size_step",
+                "victories_past_one",
+                "allies",
+                "banked",
+            ],
         }
     }
 
@@ -384,7 +413,7 @@ impl Fit {
         }
     }
 
-    fn models(self) -> &'static [Model; 8] {
+    fn models(self) -> &'static [Model; 9] {
         match self {
             Self::Played => &MODELS,
             Self::Mirrored => &MIRROR_MODELS,
@@ -454,6 +483,22 @@ impl Setting {
 pub(super) struct Readings {
     pub regime: Regime,
     pub values: Vec<f64>,
+}
+
+impl Readings {
+    /// With what every regime reads last: the table's shape and the game's
+    /// setup, as the seat reads them.
+    pub(super) fn seated(mut self, seat: &Seat) -> Self {
+        self.values.extend(seat.table);
+        self.values.extend(seat.setup);
+        debug_assert_eq!(
+            self.values.len(),
+            self.regime.readings().len(),
+            "{}: one value for each of the regime's readings",
+            self.regime.name()
+        );
+        self
+    }
 }
 
 /// A fitted clock: the readings it uses, the range each was seen in, and a
@@ -1125,7 +1170,13 @@ fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
         });
     }
     if parts.stages.is_empty() {
-        return None;
+        // No city picked to launch from is a seat with none on the board
+        // that could; a city picked and no stage is a road with no clock.
+        return parts
+            .launch_production
+            .is_none()
+            .then(|| unseen_science(g, pid, &parts, seat))
+            .flatten();
     }
     let origin = growth_origin(g);
     let flight = parts.needed * 0.5;
@@ -1145,9 +1196,7 @@ fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
             shared[3],
             size(parts.science),
             parts.known / parts.tree.max(1.0),
-            // Science that has risen as a power of the turn has banked
-            // `science * turn / (power + 1)`: the power, from what is known.
-            (parts.science * f64::from(g.turn) / parts.known.max(1.0) - 1.0).clamp(-1.0, 8.0),
+            science_growth(g, &parts),
             turns_reading(g, parts.ready(0.0, origin) + flight),
             turns_reading(g, parts.ready(1.5, origin) + flight),
             turns_reading(g, parts.ready(2.5, origin) + flight),
@@ -1156,6 +1205,73 @@ fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
             parts.stages.len() as f64,
             f64::from(u8::from(parts.pad)),
             size(f64::from(citizens)),
+        ],
+    })
+}
+
+/// The power science has risen by: science that has risen as a power of the
+/// turn has banked `science * turn / (power + 1)`, so the power is read from
+/// what is known.
+fn science_growth(g: &Game, parts: &ScienceParts) -> f64 {
+    (parts.science * f64::from(g.turn) / parts.known.max(1.0) - 1.0).clamp(-1.0, 8.0)
+}
+
+/// The Science road read from what a seat is reported to have and from none
+/// of its cities ([`Regime::ScienceUnseen`]): the science it makes, the
+/// technologies it knows, the launches it has finished, the research the
+/// rest still ask and the cities it is said to hold. A mirror is told all of
+/// that of a rival it has met; where the rival's cities are it has to find
+/// out, and until it has found one that could launch, the road has no stage
+/// to read ([`ScienceParts::stages`]). The production that will build the
+/// launches is not on the board: the fit says what seats with these figures
+/// went on to take.
+///
+/// `None` for a seat in flight, which is read by its flight, and for one
+/// with no science to read: a rival not met.
+pub(super) fn unseen_science(
+    g: &Game,
+    pid: usize,
+    parts: &ScienceParts,
+    seat: &Seat,
+) -> Option<Readings> {
+    if parts.flying.is_some() || parts.science <= 0.0 {
+        return None;
+    }
+    let player = &g.players[pid];
+    let mut goals = vec![crate::name!("rocketry")];
+    for name in LAUNCHES {
+        if player.science_projects.contains(name) {
+            continue;
+        }
+        if let Some(tech) = g.rules.projects.get(name).and_then(|project| project.tech) {
+            goals.push(tech);
+        }
+    }
+    let research = AdvancedAi::tech_work_many(g, pid, &goals) / parts.science;
+    let tree = (parts.tree - parts.known).max(0.0) / parts.science;
+    let origin = growth_origin(g);
+    let reported = g
+        .observed_public_empire_stats
+        .get(&pid)
+        .and_then(|stats| stats.city_count)
+        .unwrap_or(0)
+        .max(g.player_city_ids(pid).len());
+    let shared = seat.shared;
+    Some(Readings {
+        regime: Regime::ScienceUnseen,
+        values: vec![
+            shared[0],
+            shared[1],
+            size(reported as f64),
+            shared[3],
+            size(parts.science),
+            parts.known / parts.tree.max(1.0),
+            science_growth(g, parts),
+            parts.done as f64,
+            turns_reading(g, research),
+            turns_reading(g, grown_turns(research, 0.0, 1.5, origin)),
+            turns_reading(g, tree),
+            turns_reading(g, grown_turns(tree, 0.0, 1.5, origin)),
         ],
     })
 }
@@ -1334,7 +1450,7 @@ pub(super) fn readings(
     yields: Yields,
     seat: &Seat,
 ) -> Option<Readings> {
-    let mut read = match target {
+    let read = match target {
         VictoryTarget::Science => science_readings(g, pid, yields, seat),
         VictoryTarget::Culture => culture_readings(g, pid, yields, seat),
         VictoryTarget::Religion => religion_readings(g, pid, yields, seat),
@@ -1342,17 +1458,7 @@ pub(super) fn readings(
         VictoryTarget::Domination => domination_readings(g, pid, seat),
         VictoryTarget::Score => None,
     };
-    if let Some(read) = &mut read {
-        read.values.extend(seat.table);
-        read.values.extend(seat.setup);
-        debug_assert_eq!(
-            read.values.len(),
-            read.regime.readings().len(),
-            "{}: one value for each of the regime's readings",
-            read.regime.name()
-        );
-    }
-    read
+    read.map(|read| read.seated(seat))
 }
 
 /// Whether any regime of this road has a clock in a fit's table.

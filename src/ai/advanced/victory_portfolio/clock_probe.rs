@@ -126,6 +126,17 @@ impl AdvancedAi {
             .filter_map(|target| learned_clock::readings(g, pid, target, yields, &seat))
             .map(|readings| json!([readings.regime.name(), readings.values]))
             .collect();
+        // What a regime is taught from on a board where the seat is read by
+        // another: the Science road as its reported figures alone read it,
+        // of a seat whose launch city is on the board.
+        let parts = learned_clock::ScienceParts::read(g, pid, yields.science);
+        let taught: Vec<Value> = (!parts.stages.is_empty())
+            .then(|| learned_clock::unseen_science(g, pid, &parts, &seat))
+            .flatten()
+            .map(|readings| readings.seated(&seat))
+            .map(|readings| json!([readings.regime.name(), readings.values]))
+            .into_iter()
+            .collect();
         let fitted: Vec<Value> = roads
             .into_iter()
             .map(|target| {
@@ -159,6 +170,7 @@ impl AdvancedAi {
             "met": met.len(),
             "rivals": rivals.len(),
             "readings": readings,
+            "taught": taught,
             "fitted": fitted,
             "science": probe_science(g, pid, yields.science),
             "culture": probe_culture(g, pid, &met, &rivals),

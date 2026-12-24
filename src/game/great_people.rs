@@ -13,6 +13,7 @@
 use super::*;
 
 mod gifts;
+mod great_library;
 #[cfg(test)]
 mod space_race;
 
@@ -2072,6 +2073,7 @@ impl Game {
             self.vatican_great_person_pressure(pid);
         }
         self.apply_great_person_district_effects(pid);
+        self.rivals_learn_of_great_person(pid, kind);
         self.refresh_great_person_offers();
         Ok(())
     }

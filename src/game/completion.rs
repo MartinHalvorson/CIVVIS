@@ -14,6 +14,44 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod unit_class_tests;
+
+/// Whom the training buildings teach: the unit classes that carry
+/// `ABILITY_BARRACKS_TRAINED_UNIT_XP`, or `ABILITY_STABLE_TRAINED_UNIT_XP` and
+/// the Ordu's. The Armory's and the Military Academy's carry both lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrainingClass {
+    /// Melee, anti-cavalry and ranged.
+    Foot,
+    /// Light and heavy cavalry, and siege.
+    HorseOrSiege,
+}
+
+impl TrainingClass {
+    fn of(kind: Name, spec: &crate::rules::UnitSpec) -> Option<Self> {
+        if spec.class != "military" || spec.domain.is_some() {
+            return None;
+        }
+        match kind.as_str() {
+            // `CLASS_RANGED` or `CLASS_MELEE` beside the class they promote in.
+            "ranger" | "warakaq" | "nihang" => return Some(Self::Foot),
+            // `CLASS_MONGOLIAN_KESHIG` is on the Ordu's list alone.
+            "keshig" => return Some(Self::HorseOrSiege),
+            // Neither carries a class that is taught.
+            "giant_death_robot" | "war_cart" => return None,
+            _ => {}
+        }
+        match spec.promotion_class.as_str() {
+            // `CLASS_RANGED_CAVALRY` is on none of the lists.
+            "ranged" if spec.cavalry => None,
+            "melee" | "anti_cavalry" | "ranged" => Some(Self::Foot),
+            "light_cavalry" | "heavy_cavalry" | "siege" => Some(Self::HorseOrSiege),
+            _ => None,
+        }
+    }
+}
+
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
         &mut self,
@@ -297,6 +335,37 @@ impl Game {
         );
     }
 
+    /// The Venetian Arsenal's second ship: `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
+    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER`, and no row for raiders.
+    fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
+        let spec = &self.rules.units[unit];
+        spec.domain.as_deref() == Some("sea")
+            && spec.promotion_class != "naval_raider"
+            && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
+    }
+
+    /// `EFFECT_GRANT_YIELD_PER_UNIT_COST`: a share of what a unit that is not a
+    /// civilian cost. The Basilikoi Paides pays 25% as Science in its city, and
+    /// Ambiorix (`TRAIT_GRANT_CULTURE_UNIT_TRAINED`) 20% as Culture in all of
+    /// his. The cost is this game speed's, which is what the city paid.
+    fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, item: &Item) {
+        let science_pct = self.city_building_effect(
+            &self.cities[&cid],
+            crate::name!("science_per_unit_cost_pct"),
+        );
+        let culture_pct = if self.has_ability(pid, "hallstatt_culture") {
+            20.0
+        } else {
+            0.0
+        };
+        if science_pct > 0.0 || culture_pct > 0.0 {
+            let cost = self.item_cost(item);
+            let player = &mut self.players[pid];
+            player.research_overflow += cost * science_pct / 100.0;
+            player.civic_overflow += cost * culture_pct / 100.0;
+        }
+    }
+
     pub(super) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Formation { unit, formation } => {
@@ -314,14 +383,8 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
-                let science_pct = self.city_building_effect(
-                    &self.cities[&cid],
-                    crate::name!("science_per_unit_cost_pct"),
-                );
-                self.players[pid].research_overflow += self.item_cost(item) * science_pct / 100.0;
-                if self.rules.units[unit].domain.as_deref() == Some("sea")
-                    && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
-                {
+                self.pay_for_a_trained_unit(pid, cid, item);
+                if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
                         self.set_unit_formation(second, *formation);
                         self.apply_training_district_effects(cid, second);
@@ -363,17 +426,10 @@ impl Game {
                     self.rules.units[unit].class.as_str(),
                     "military" | "support"
                 ) {
-                    let science_pct = self.city_building_effect(
-                        &self.cities[&cid],
-                        crate::name!("science_per_unit_cost_pct"),
-                    );
-                    self.players[pid].research_overflow +=
-                        self.rules.units[unit].cost * science_pct / 100.0;
+                    self.pay_for_a_trained_unit(pid, cid, item);
                 }
-                let extra_copy = self.has_scythian_training_copy(pid, *unit)
-                    || (self.rules.units[unit].domain.as_deref() == Some("sea")
-                        && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units"))
-                            > 0.0);
+                let extra_copy =
+                    self.has_scythian_training_copy(pid, *unit) || self.arsenal_copies(pid, *unit);
                 if extra_copy {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
                         self.apply_training_district_effects(cid, second);
@@ -599,7 +655,6 @@ impl Game {
                         && self.district_is_family(district, crate::name!("holy_site"));
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
-                    || (self.players[pid].civ == "Gaul" && spec.specialty)
                     || self.leader_claims_land_around(pid, district)
                 {
                     self.culture_bomb(cid, *pos);
@@ -872,15 +927,15 @@ impl Game {
             self.units.get_mut(&uid).unwrap().bonus_moves += movement;
         }
         let city = &self.cities[&cid];
-        let mut xp_pct = if matches!(
-            spec.promotion_class.as_str(),
-            "melee" | "anti_cavalry" | "ranged"
-        ) {
-            self.city_building_effect(city, crate::name!("melee_anti_cavalry_ranged_xp_pct"))
-        } else if spec.cavalry || spec.siege {
-            self.city_building_effect(city, crate::name!("cavalry_siege_xp_pct"))
-        } else {
-            0.0
+        let schooling = TrainingClass::of(self.units[&uid].kind, &spec);
+        let mut xp_pct = match schooling {
+            Some(TrainingClass::Foot) => {
+                self.city_building_effect(city, crate::name!("melee_anti_cavalry_ranged_xp_pct"))
+            }
+            Some(TrainingClass::HorseOrSiege) => {
+                self.city_building_effect(city, crate::name!("cavalry_siege_xp_pct"))
+            }
+            None => 0.0,
         };
         if spec.domain.as_deref() == Some("air") {
             xp_pct += self.city_building_effect(city, crate::name!("air_unit_xp_pct"));
@@ -888,7 +943,13 @@ impl Game {
         if spec.domain.as_deref() == Some("sea") && spec.class == "military" {
             xp_pct += self.city_building_effect(city, crate::name!("naval_unit_xp_pct"));
         }
-        if spec.domain.as_deref().is_none() && spec.class == "military" {
+        // `CLASS_SIEGE` and `CLASS_HETAIROI` are on the Basilikoi Paides' list
+        // beside the Barracks' three.
+        if spec.siege || self.units[&uid].kind == "hetairoi" {
+            xp_pct += self.city_building_effect(city, crate::name!("hetairoi_siege_xp_pct"));
+        }
+        // The Armory and the Military Academy teach both classes and nobody else.
+        if schooling.is_some() {
             xp_pct += self.city_building_effect(city, crate::name!("all_land_unit_xp_pct"));
         }
         let cavalry_movement = if spec.cavalry {

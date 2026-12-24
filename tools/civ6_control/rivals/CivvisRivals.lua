@@ -113,18 +113,24 @@ local function remember(player, turn, choice)
     player:SetProperty(historyKey, table.concat(entries, ","))
 end
 
--- One order that fails must not cost the seat the next one. Not every computer
--- writes what a gameplay script prints to Lua.log, so the seat keeps the reason
--- too, where a test game reads it (`CivvisSelfPlay.measure`).
+-- Not every computer writes what a gameplay script prints to Lua.log, so the seat
+-- keeps the reason too, where a test game reads it (`CivvisSelfPlay.measure`).
+local function fault(player, turn, what, reason)
+    -- The first line: the game adds a list of the calls under way.
+    player:SetProperty(faultKey, turn .. ": could not " .. what .. ": " .. tostring(reason):match("^[^\n]*"))
+    print("CIVVIS AI fix could not " .. what, player:GetID(), tostring(reason))
+end
+
+-- One order that fails must not cost the seat the next one.
 local function order(player, turn, what, give, ...)
     local ok, result = pcall(give, ...)
     if ok then return result end
-    -- The first line: the game adds a list of the calls under way.
-    player:SetProperty(faultKey, turn .. ": could not " .. what .. ": " .. tostring(result):match("^[^\n]*"))
-    print("CIVVIS AI fix could not " .. what, player:GetID(), tostring(result))
+    fault(player, turn, what, result)
 end
 
-local function assess(player, turn)
+-- `entry.fault` is what went wrong while planning. A plan may be asked for by a
+-- condition, which must not write to the game, so the start of the turn records it.
+local function assess(player, turn, entry)
     local id = player:GetID()
     local config = getSettings()
     local opening, lane, since, guardUntil = string.match(player:GetProperty(memoryKey) or "",
@@ -135,7 +141,7 @@ local function assess(player, turn)
     local s
     if ExposedMembers and ExposedMembers.CivvisRivalsObserve then
         local ok, result = pcall(ExposedMembers.CivvisRivalsObserve, id, religion)
-        if ok then s = result end
+        if ok then s = result else entry.fault = {"observe from the interface", result} end
     end
     s = s or observe(id, religion)
     s.age = math.floor(100 * math.max(0, turn - GameConfiguration.GetStartTurn()) / config.speed)
@@ -164,10 +170,9 @@ local function current(id)
     if not entry or entry.turn ~= turn then
         entry = {turn = turn}
         cache[id] = entry
-        local ok, choice = pcall(assess, player, turn)
+        local ok, choice = pcall(assess, player, turn, entry)
         if not ok then
-            failed = turn
-            print("CIVVIS AI fix could not plan", id, turn, tostring(choice))
+            failed, entry.fault = turn, {"plan", choice}
         else
             entry.choice = choice
         end
@@ -199,10 +204,15 @@ if civvisGame then
     end
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
-        local choice = current(id)
+        local choice, player, turn = current(id), Players[id], Game.GetCurrentGameTurn()
+        local entry = cache[id]
+        if entry and entry.fault then
+            fault(player, turn, entry.fault[1], entry.fault[2])
+            entry.fault = nil
+        end
         if not choice then return end
-        remember(Players[id], Game.GetCurrentGameTurn(), choice)
-        local player, enabled, turn = Players[id], getSettings().enabled, Game.GetCurrentGameTurn()
+        remember(player, turn, choice)
+        local enabled = getSettings().enabled
         order(player, turn, "direct research", directResearch, player, choice, enabled, getSettings().mode)
         order(player, turn, "direct civics", directCivics, player, choice)
         order(player, turn, "fear a winner", fear, player, choice, turn)

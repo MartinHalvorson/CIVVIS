@@ -465,9 +465,17 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
+    // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:53aedcfaae4981fa"
+        "fnv1a64:852a54be2b3804b3"
     );
 }
 

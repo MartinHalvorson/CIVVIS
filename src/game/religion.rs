@@ -1268,6 +1268,8 @@ impl Game {
             .is_some_and(|city| city.owner == unit.owner)
         {
             strength += self.policy_effect(unit.owner, crate::name!("home_religious_strength"));
+            // `FRIENDLY_TERRITORY_COMBAT`: an Inquisitor's 35 at home.
+            strength += self.unit_effect(unit, "home_religious_strength");
         }
         strength += self.religious_combat_belief_bonus(unit);
         if let Some(city) = self
@@ -1499,6 +1501,9 @@ impl Game {
     /// on the water did. Each failure spent the unit's turn. An embarked unit
     /// can still fight onto land.
     pub(crate) fn theological_target_open(&self, uid: u32, target: Pos) -> bool {
+        if self.rival_apostle_passes(uid, target) {
+            return false;
+        }
         let unit = &self.units[&uid];
         let water_fight = self.is_embarked(unit)
             && self
