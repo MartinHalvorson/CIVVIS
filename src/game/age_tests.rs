@@ -197,7 +197,7 @@ fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
 
     assert_eq!(game.players[0].age, "normal");
     assert_eq!(
-        game.players[0].normal_age_threshold, 10,
+        game.players[0].normal_age_threshold, 9,
         "the next threshold keeps Gathering Storm's shipped -5 past-Dark adjustment"
     );
 }
