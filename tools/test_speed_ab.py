@@ -495,6 +495,21 @@ class TheGateConfirmsBeforeItBlocksAnybody(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(sorted(set(seen)), [1, 2, 3])
 
+    def test_a_reading_is_kept_only_when_the_first_block_is_within_budget(self):
+        """`speed.yml` lets a later push of the same change stand on it, so a
+        regression, a cost somebody accepted and a block that needed a second
+        one to clear it are each measured again."""
+        with tempfile.TemporaryDirectory() as folder:
+            kept = Path(folder) / "deeper" / "passed.json"
+            allow = {"PR_BODY": "paired-cost: allow +100%, measured"}
+            for cost, body, code in ((lambda seed: 200.0, {}, 1), (lambda seed: 200.0, allow, 0),
+                                     (lambda seed: 200.0 if seed <= 3 else 100.0, {}, 0)):
+                with self.subTest(body=body, code=code), mock.patch.dict(speed_ab.os.environ, body):
+                    self.assertEqual(self._main(cost, ("--passed", str(kept), "--acknowledge-env", "PR_BODY"))[0], code)
+                    self.assertFalse(kept.exists())
+            self.assertEqual(self._main(lambda seed: 103.0, ("--passed", str(kept)))[0], 0)
+            self.assertEqual(json.loads(kept.read_text(encoding="utf-8"))["median_pct"], 3.0)
+
     def test_no_confirm_fails_on_the_first_block(self):
         code, seen = self._main(lambda seed: 200.0, extra=("--no-confirm",))
         self.assertEqual(code, 1)
@@ -805,8 +820,8 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
 
     def test_the_scope_step_gates_the_expensive_part(self):
         self.assertIn("steps.scope.outputs.measure == 'true'", self.body)
-        self.assertIn("git diff --name-only", self.scope)
-        self.assertIn("value: ${{ steps.scope.outputs.measure }}", self.scope)
+        self.assertIn('run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"\n', self.scope)
+        self.assertIn("value: ${{ steps.verdict.outputs.measure }}", self.scope)
         # Every step that compiles, transfers or measures is behind it, in
         # both jobs: only the checkout and the decision itself always run.
         for step in self.body.split("\n      - ")[1:]:
@@ -824,7 +839,40 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         # `shell: bash` does, and under it `grep -q` leaving early can turn a
         # match into "nothing to measure".
         self.assertNotIn("shell: bash\n", self.scope)
-        self.assertEqual(self.scope.count("shell: bash -e {0}\n"), 2)
+        self.assertEqual(self.scope.count("shell: bash -e {0}\n"), 3)
+
+    def test_a_change_that_passed_is_kept_and_read_under_one_name(self):
+        """Kept only by a run within its budget, read by both jobs through the
+        one scope step, and never by a partial name: `restore-keys` would take
+        another change's pass for this one's."""
+        kept = self.body.split("uses: actions/cache/save@v4\n")
+        self.assertEqual(len(kept), 2)
+        self.assertIn("hashFiles('target/paired-cost-passed.json') != ''", kept[0].splitlines()[-2])
+        read = self.scope.split("uses: actions/cache/restore@v4\n")
+        self.assertEqual(len(read), 2)
+        for part in (kept[1], read[1]):
+            lines = [line.strip() for line in part.splitlines()[:3]]
+            self.assertEqual(lines, ["with:", "path: target/paired-cost-passed.json",
+                                     "key: paired-cost-passed-${{ steps.scope.outputs.change }}"])
+        self.assertNotIn("restore-keys", self.scope)
+        self.assertEqual(gate_flags()["passed"], "target/paired-cost-passed.json")
+
+    def test_what_the_scope_step_decides(self):
+        """The last step's own script, run on each pair of answers."""
+        script = self.scope.split("      id: verdict\n")[1].split("run: |\n")[1]
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "target").mkdir()
+            (Path(folder) / "target/paired-cost-passed.json").write_text('{"median_pct": 0.4}\n', encoding="utf-8")
+            for measure, passed, expected in (("true", "true", "false"), ("true", "", "true"), ("true", "false", "true"),
+                                              ("false", "", "false"), ("false", "true", "false")):
+                with self.subTest(measure=measure, passed=passed):
+                    out = Path(folder) / "out"
+                    out.write_text("", encoding="utf-8")
+                    done = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True,
+                                          env={"PATH": "/usr/bin:/bin", "MEASURE": measure, "PASSED": passed,
+                                               "GITHUB_OUTPUT": str(out)})
+                    self.assertEqual((done.returncode, out.read_text(encoding="utf-8")), (0, f"measure={expected}\n"))
+                    self.assertEqual("median_pct" in done.stdout, (measure, passed) == ("true", "true"))
 
     def test_the_baseline_is_built_beside_the_candidate_and_read_before_use(self):
         """`paired-cost` is the required name, so it waits on no other job;
@@ -858,62 +906,6 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         self.assertEqual(self.body.count("name: paired-cost-baseline"), 2)
         self.assertIn("if-no-files-found: error", baseline)
         self.assertEqual(collab.FOLDED_CHECKS.get("paired-cost-baseline"), "paired-cost")
-
-    def test_the_scope_predicate_matches_what_can_change_simulator_cost(self):
-        """⚠ Promoting this check put nine open pull requests behind it at
-        once. If the no-op path stopped reporting, or the trigger set stopped
-        covering `src/`, the failure would be fleet-wide and immediate — so the
-        predicate itself is read out of the workflow and exercised here rather
-        than trusted.
-        """
-        pattern = re.compile(
-            re.search(r"grep -qE '(?P<p>[^']+)'", self.scope).group("p"),
-            re.MULTILINE)
-        measures = ["src/ai/advanced.rs", "crates/civvis-foundation/src/hex.rs",
-                    "data/units.json", "Cargo.toml",
-                    "Cargo.lock", "tools/speed_ab.py",
-                    "tools/ci_merged_base.py",
-                    ".github/workflows/speed.yml",
-                    ".github/actions/paired-cost-scope/action.yml"]
-        skips = ["docs/GENE_SCREEN.md", "docs/speed_ledger.json", "README.md",
-                 "tools/genes.py", "tools/test_speed_ab.py",
-                 "web/src/app.js", ""]
-        for path in measures:
-            with self.subTest(measures=path):
-                self.assertTrue(pattern.search(path))
-        for path in skips:
-            with self.subTest(skips=path):
-                self.assertIsNone(pattern.search(path))
-
-    def test_the_site_s_own_records_are_not_measured(self):
-        """`tools/ci_scope.py` lists the records under `data/` that only the
-        site reads, and `tools/test_ci_scope_site.py` fails when a Rust source
-        names one. The step leaves out those and no others."""
-        sys.path.insert(0, str(REPO / "tools"))
-        import ci_scope  # noqa: PLC0415
-
-        left_out = re.compile(re.search(r"site='(?P<p>[^']+)'", self.scope).group("p"))
-        self.assertIn('grep -vE "$site"', self.scope)
-        tracked = subprocess.run(["git", "ls-files", "data"], cwd=REPO, check=True, capture_output=True, text=True).stdout.split()
-        self.assertGreater(len(tracked), 50)
-        invented = [prefix + "new.json" for prefix in ci_scope.SITE_DATA] + [prefix + "deep/new.json" for prefix in ci_scope.SITE_DATA] + [
-            "data/research.json", "data/research/new.txt", "data/new.json", "data/void_games.json", "data/tournaments.json.txt",
-            "docs/data/research/new.json", "src/data/tournaments.json", *ci_scope.SITE_DATA_FILES]
-        for path in tracked + [path for path in invented if path.startswith("data/")]:
-            with self.subTest(path=path):
-                self.assertEqual(bool(left_out.search(path)), ci_scope.is_fast_path(path))
-        for path in ("docs/data/research/new.json", "src/data/tournaments.json"):
-            self.assertIsNone(left_out.search(path))
-
-    def test_an_empty_diff_takes_the_no_op_path(self):
-        """The empty claim commit that opens every task pull request. `grep`
-        finds nothing in one blank line, exits non-zero, and the `else` branch
-        writes `measure=false` — a green check in about forty seconds."""
-        pattern = re.compile(
-            re.search(r"grep -qE '(?P<p>[^']+)'", self.scope).group("p"),
-            re.MULTILINE)
-        self.assertIsNone(pattern.search("\n"))
-        self.assertIn("measure=false", self.scope)
 
     def test_it_is_required_and_this_file_knows_it(self):
         """⚠ Advisory, it could not do the job it exists for.

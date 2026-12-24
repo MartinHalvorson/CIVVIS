@@ -14,6 +14,8 @@ SCOPE = Path(__file__).resolve().parents[1] / ".github/actions/paired-cost-scope
 # The step asks this tool which commit the baseline is
 # (`tools/test_ci_merged_base.py` covers the answer itself).
 TOOL = Path(__file__).resolve().parent / "ci_merged_base.py"
+# And these what there is to measure (`tools/test_engine_change.py`).
+DECIDING = ("engine_change.py", "ci_scope.py")
 # Git that never fetches a missing object when it is asked for one.
 OFFLINE = dict(os.environ, GIT_NO_LAZY_FETCH="1")
 
@@ -22,6 +24,8 @@ def script_of(name):
     text = SCOPE.read_text()
     step = text.split(f"    - name: {name}\n", 1)[1]
     step = step.split("\n    - ", 1)[0]
+    if "      run: |\n" not in step:
+        return step.split("      run: ", 1)[1].split("\n", 1)[0]
     script = step.split("      run: |\n", 1)[1]
     return "\n".join(line[8:] for line in script.splitlines() if line.startswith("        "))
 
@@ -84,6 +88,21 @@ class SpeedCheckoutTests(unittest.TestCase):
         self.git(self.full, "add", "--all")
         self.git(self.full, "commit", "-m", message)
 
+    def decide(self, repository, **environment):
+        """The step's answer in `repository`, whose tree does not know the
+        tool: a fixture that tracked it would have changed the harness."""
+        (repository / "tools").mkdir(exist_ok=True)
+        with open(repository / ".git/info/exclude", "a", encoding="utf-8") as excluded:
+            for name in DECIDING:
+                (repository / "tools" / name).write_bytes((TOOL.parent / name).read_bytes())
+                excluded.write(f"/tools/{name}\n")
+        self.output.write_text("")
+        decided = subprocess.run(["bash", "-e", "-c", script_of("Is there anything to measure?")], cwd=repository,
+                                 env=dict(os.environ, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output), **environment),
+                                 text=True, capture_output=True)
+        self.assertEqual(decided.returncode, 0, decided.stderr)
+        return dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+
     def fetch(self, base, head=None):
         self.output.write_text("")
         environment = dict(os.environ, CIVVIS_BASE_SHA=base,
@@ -108,7 +127,8 @@ class SpeedCheckoutTests(unittest.TestCase):
             self.assertIn("ref: ${{ github.sha }}", checkout)
             self.assertIn("fetch-depth: 1", checkout)
             self.assertNotIn("fetch-depth: 0", checkout)
-        self.assertIn('git diff --name-only --no-renames "$BASELINE" HEAD', SCOPE.read_text())
+        self.assertEqual(script_of("Is there anything to measure?"),
+                         'python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"')
         self.assertIn('git checkout --detach "$BASELINE"', text)
 
     def test_shallow_fetch_preserves_candidate_baseline_and_return_checkout(self):
@@ -145,17 +165,17 @@ class SpeedCheckoutTests(unittest.TestCase):
                                     cwd=self.limited, env=OFFLINE, capture_output=True)
         self.assertNotEqual(historical.returncode, 0, "the retired history must remain unfetched")
 
-    def test_the_decision_reads_no_file_and_the_build_gets_every_file(self):
+    def test_the_decision_reads_the_changed_files_alone_and_the_build_gets_every_file(self):
         """The fetch brought the baseline's whole tree, 1.9 GB, for a list of
-        names."""
+        names. Naming the change takes the contents of the files it is in,
+        and git asks for those."""
         self.assertEqual(self.fetch(self.base).returncode, 0)
         absent = f"{self.merged_with}:src/main.rs"
         blob = subprocess.run(["git", "cat-file", "-e", absent], cwd=self.limited, env=OFFLINE, capture_output=True)
         self.assertNotEqual(blob.returncode, 0, "the baseline's own files were fetched")
-        self.output.write_text("")
-        decided = subprocess.run(["bash", "-e", "-c", script_of("Is there anything to measure?")], cwd=self.limited,
-                                 env=dict(OFFLINE, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output)), text=True, capture_output=True)
-        self.assertEqual((decided.returncode, self.output.read_text()), (0, "measure=true\n"), decided.stderr)
+        answer = self.decide(self.limited)
+        self.assertEqual(answer["measure"], "true")
+        self.assertRegex(answer["change"], "^[0-9a-f]{64}$")
         self.git(self.limited, "checkout", "--detach", self.merged_with)
         self.assertEqual((self.limited / "src/main.rs").read_text(), "baseline source\n")
 
@@ -179,10 +199,9 @@ class SpeedCheckoutTests(unittest.TestCase):
                     at.write_text("changed\n")
                 if files:
                     self.commit("changed")
-                self.output.write_text("")
-                decided = subprocess.run(["bash", "-e", "-c", script_of("Is there anything to measure?")], cwd=self.full,
-                                         env=dict(OFFLINE, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output)), text=True, capture_output=True)
-                self.assertEqual((decided.returncode, self.output.read_text()), (0, f"measure={measured}\n"), decided.stderr)
+                answer = self.decide(self.full, GIT_NO_LAZY_FETCH="1")
+                self.assertEqual(answer["measure"], measured)
+                self.assertEqual(bool(answer["change"]), measured == "true")
 
     def test_unavailable_baseline_fails_without_changing_the_candidate(self):
         # Not this pull request's merge, so the event's base is asked for,
