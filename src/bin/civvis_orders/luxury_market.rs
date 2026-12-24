@@ -11,6 +11,13 @@
 //! own sale named one rival without reading its column: 215 of 297 asks died
 //! in the mod as `nothing_tradeable`, 122 of them while another rival had
 //! room for the whole lot, and 16 closed.
+//!
+//! The luxury takes that second turn when no strategic lot does. In 24 live
+//! games of 2026-12-23 and 24, 187 of the 285 market turns with a spare that a
+//! rival could take priced nothing, most often because another sale, a
+//! friendship or a delegation had the turn. An ask costs nothing: from turn 80
+//! a rival bid enough on 18 asks of 33 at Deity and 25 of 34 at Prince, for a
+//! median of 180 to 240 and 280 to 325 Gold over 30 turns.
 
 use super::{
     amenity_deficit, Order, LUXURY_BUY_CADENCE, LUXURY_BUY_CEILING_MIN, LUXURY_BUY_PHASE,
@@ -37,25 +44,29 @@ const HORSES: &str = "RESOURCE_HORSES";
 /// The first rival to ask, the order's verb and the least it may close at.
 pub(super) type Offer = (i64, String, i32);
 
-/// A second quiet turn in each cycle, for the strategics alone. The first is
+/// A second quiet turn in each cycle, for the strategics first. The first is
 /// often another order's: over eight replayed live games of 2026-12-21 and 22
 /// an aid gift, a peace ask or a purchase held it on 25 of the 57 market
 /// turns that had a lot of 20 on hand and a buyer, and a luxury took others.
 const STRATEGIC_PHASE: u32 = 2;
 
-/// The market's one offer for this turn, a spare luxury first.
+/// The market's one offer for this turn: a spare luxury first on the turn after
+/// the amenity exchange, a strategic lot first on the second turn.
 pub(super) fn offer(
     state: &StateSnapshot,
     orders: &[Order],
     spares: &[BarterSpare],
     width: i32,
 ) -> Option<Offer> {
-    sale(state, orders)
-        .map(|(first, verb)| (first, verb, LUXURY_BUY_CEILING_MIN))
+    let luxury = |phase| {
+        sale(state, orders, phase).map(|(first, verb)| (first, verb, LUXURY_BUY_CEILING_MIN))
+    };
+    luxury(LUXURY_BUY_PHASE + 1)
         .or_else(|| {
             strategic_sale(state, orders, spares, width)
                 .map(|(first, verb)| (first, verb, STRATEGIC_FLOOR))
         })
+        .or_else(|| luxury(STRATEGIC_PHASE))
 }
 
 /// A turn's first frame with no other deal or diplomatic order to share the
@@ -114,9 +125,9 @@ fn ask_in_turn(name: &str, buyers: &[usize], turn_about: usize) -> (i64, String)
     (buyers[start] as i64, format!("{name};{others}"))
 }
 
-fn sale(state: &StateSnapshot, orders: &[Order]) -> Option<(i64, String)> {
-    // The turn after the amenity exchange.
-    if state.turn % LUXURY_BUY_CADENCE != LUXURY_BUY_PHASE + 1 || !quiet(state, orders) {
+/// One spare luxury, when this turn is `phase` of the deal week.
+fn sale(state: &StateSnapshot, orders: &[Order], phase: u32) -> Option<(i64, String)> {
+    if state.turn % LUXURY_BUY_CADENCE != phase || !quiet(state, orders) {
         return None;
     }
     let mut lots = Vec::new();
@@ -148,7 +159,9 @@ fn sale(state: &StateSnapshot, orders: &[Order]) -> Option<(i64, String)> {
 
     // Give a refused resource and the buyers beyond the five-session cap
     // another chance without continually asking the same first five.
-    let round = (state.turn / LUXURY_BUY_CADENCE) as usize;
+    // The second market turn comes first in its week and takes the next lot in
+    // line, so with three lots or more neither turn repeats the one before.
+    let round = (state.turn / LUXURY_BUY_CADENCE + u32::from(phase == STRATEGIC_PHASE)) as usize;
     let (name, buyers, _) = &lots[round % lots.len()];
     Some(ask_in_turn(name, buyers, round / lots.len()))
 }
@@ -221,6 +234,8 @@ mod tests {
     use super::*;
     use civvis::mirror::{StateCity, StateRival};
 
+    const MAIN: u32 = LUXURY_BUY_PHASE + 1;
+
     fn buyer(player: usize, limit: i64) -> StateRival {
         StateRival {
             player,
@@ -241,15 +256,15 @@ mod tests {
     #[test]
     fn only_our_current_payment_column_can_release_a_spare() {
         let mut state = board();
-        assert_eq!(sale(&state, &[]), Some((2, "RESOURCE_SILK;5".into())));
+        assert_eq!(sale(&state, &[], MAIN), Some((2, "RESOURCE_SILK;5".into())));
         state.rivals[0].our_tradeable_resources = None;
-        assert_eq!(sale(&state, &[]), Some((2, "RESOURCE_SILK;".into())));
+        assert_eq!(sale(&state, &[], MAIN), Some((2, "RESOURCE_SILK;".into())));
         state.rivals[1] = buyer(2, 0);
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
         state.rivals[1] = buyer(2, 1);
         for n in [0.0, 1.0, 1.5, f64::NAN, f64::INFINITY] {
             state.luxury_counts = Some([("RESOURCE_SILK".into(), n)].into());
-            assert_eq!(sale(&state, &[]), None);
+            assert_eq!(sale(&state, &[], MAIN), None);
         }
     }
 
@@ -261,25 +276,32 @@ mod tests {
             amenities_needed: 2.0,
             ..Default::default()
         });
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
         state.luxury_counts = Some([("RESOURCE_SILK".into(), 3.0)].into());
-        assert!(sale(&state, &[]).is_some());
+        assert!(sale(&state, &[], MAIN).is_some());
         state.rivals[1] = buyer(2, 1);
-        assert_eq!(sale(&state, &[]), None, "one offer repeated by two buyers");
+        assert_eq!(
+            sale(&state, &[], MAIN),
+            None,
+            "one offer repeated by two buyers"
+        );
         state
             .luxury_counts
             .as_mut()
             .unwrap()
             .insert("RESOURCE_SALT".into(), 2.0);
-        assert_eq!(sale(&state, &[]), None, "the salt is imported");
+        assert_eq!(sale(&state, &[], MAIN), None, "the salt is imported");
         state.rivals[1]
             .our_tradeable_resources
             .as_mut()
             .unwrap()
             .insert("RESOURCE_SALT".into(), 1);
-        assert_eq!(sale(&state, &[]).unwrap().1, "RESOURCE_SALT;");
+        assert_eq!(sale(&state, &[], MAIN).unwrap().1, "RESOURCE_SALT;");
         state.turn += 6;
-        assert!(sale(&state, &[]).unwrap().1.starts_with("RESOURCE_SILK;"));
+        assert!(sale(&state, &[], MAIN)
+            .unwrap()
+            .1
+            .starts_with("RESOURCE_SILK;"));
     }
 
     #[test]
@@ -304,24 +326,24 @@ mod tests {
                 verb: None,
                 pos: None,
             };
-            assert_eq!(sale(&state, &[prior]), None);
+            assert_eq!(sale(&state, &[prior], MAIN), None);
         }
         state.rivals[0].at_war = true;
         state.rivals[1].our_denounce_turn = Some(52);
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
         state.rivals[1].our_denounce_turn = Some(-1);
         state.rivals[1].their_denounce_turn = Some(52);
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
         state.rivals[1].their_denounce_turn = Some(1);
-        assert!(sale(&state, &[]).is_some());
+        assert!(sale(&state, &[], MAIN).is_some());
         state.turn = 52;
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
         state.turn = 53;
         state.frame = 1;
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
         state.frame = 0;
         state.deals = Some(serde_json::json!({}));
-        assert_eq!(sale(&state, &[]), None);
+        assert_eq!(sale(&state, &[], MAIN), None);
     }
     fn spare(name: &str, amount: u32) -> BarterSpare {
         BarterSpare {
@@ -363,6 +385,57 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_second_market_turn_sells_a_luxury_when_no_strategic_lot_does() {
+        let mut state = armoury();
+        state.turn = 62;
+        state.luxury_counts = Some(
+            [
+                ("RESOURCE_SALT".into(), 2.0),
+                ("RESOURCE_SILK".into(), 2.0),
+                ("RESOURCE_TEA".into(), 2.0),
+            ]
+            .into(),
+        );
+        for name in ["RESOURCE_SALT", "RESOURCE_SILK", "RESOURCE_TEA"] {
+            state.rivals[0]
+                .our_tradeable_resources
+                .as_mut()
+                .unwrap()
+                .insert(name.into(), 1);
+        }
+        let iron = [spare("RESOURCE_IRON", 10)];
+        assert_eq!(
+            offer(&state, &[], &iron, 80).unwrap().1,
+            "RESOURCE_IRON=10;4",
+            "a strategic lot keeps the turn"
+        );
+        let mut asked = Vec::new();
+        for turn in [59, 62, 65] {
+            state.turn = turn;
+            let (first, verb, floor) = offer(&state, &[], &[], 80).unwrap();
+            assert_eq!((first, floor), (3, LUXURY_BUY_CEILING_MIN));
+            asked.push(verb);
+        }
+        assert_eq!(
+            asked,
+            ["RESOURCE_SALT;", "RESOURCE_TEA;", "RESOURCE_SILK;"],
+            "three market turns in a row, three luxuries"
+        );
+        for turn in [60, 61, 63, 64] {
+            state.turn = turn;
+            assert_eq!(offer(&state, &[], &[], 80), None);
+        }
+        state.turn = 62;
+        let busy = Order {
+            kind: "friendship",
+            subject: Some(4),
+            verb: None,
+            pos: None,
+        };
+        assert_eq!(offer(&state, &[busy], &[], 80), None);
     }
 
     #[test]
@@ -440,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn a_luxury_goes_first_and_never_on_the_second_market_turn() {
+    fn a_luxury_goes_first_and_a_strategic_lot_first_on_the_second_turn() {
         let mut state = armoury();
         state.luxury_counts = Some([("RESOURCE_SILK".into(), 2.0)].into());
         state.rivals[1]

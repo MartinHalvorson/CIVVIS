@@ -88,6 +88,13 @@ pub(super) struct HostMoveRefusals {
     /// put with their movement unspent while the unit ahead of them left.
     /// Removing an entry spends the one retry `release_chained_move` allows.
     pub(super) same_turn_chained_moves: std::collections::BTreeMap<(i64, (i32, i32)), (i32, i32)>,
+    /// Units that already received a movement or combat order in an earlier
+    /// frame of the current host turn (`MOVE_TO`, `CAPTURE`, `SWAP`, `ATTACK`,
+    /// `RANGE_ATTACK`, `AIR_ATTACK`, `PILLAGE`), mapped to the earliest frame
+    /// they were issued on. Even when an intermediate replan frame still
+    /// exports stale `moves == max_moves` while `activity` reads `operation`,
+    /// Civ VI cannot start a fresh `FORTIFY` after a same-turn move or attack.
+    pub(super) same_turn_moved_units: std::collections::BTreeMap<i64, u32>,
     /// The diplomacy arm also has one working deal per rival and keeps an ask
     /// pending or cooling down across same-turn frames. An identical
     /// `sell`/`buy` in a later frame therefore cannot be a new deal request.
@@ -182,6 +189,7 @@ impl HostMoveRefusals {
             self.same_turn_orders.clear();
             self.same_turn_builder_work.clear();
             self.same_turn_chained_moves.clear();
+            self.same_turn_moved_units.clear();
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
             self.same_turn_focus.clear();
@@ -658,9 +666,32 @@ impl HostMoveRefusals {
         // from where an earlier act leaves it. Only the FIRST is judged against
         // the unit's exported position next turn; the second would read a unit
         // that walked, struck and walked on as "never moved".
+        if self.same_turn != Some(state.turn) {
+            self.same_turn = Some(state.turn);
+            self.same_turn_moved_units.clear();
+        }
         let mut recorded = std::collections::BTreeSet::new();
         for order in orders {
-            if order.kind != "unit" || order.verb.as_deref() != Some("MOVE_TO") {
+            if order.kind != "unit" {
+                continue;
+            }
+            if let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) {
+                if matches!(
+                    verb,
+                    "MOVE_TO"
+                        | "CAPTURE"
+                        | "SWAP"
+                        | "ATTACK"
+                        | "RANGE_ATTACK"
+                        | "AIR_ATTACK"
+                        | "PILLAGE"
+                ) {
+                    self.same_turn_moved_units
+                        .entry(unit)
+                        .or_insert(state.frame);
+                }
+            }
+            if order.verb.as_deref() != Some("MOVE_TO") {
                 continue;
             }
             let (Some(unit), Some(dest)) = (order.subject, order.pos) else {

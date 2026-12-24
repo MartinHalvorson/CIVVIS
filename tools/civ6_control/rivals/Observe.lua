@@ -50,9 +50,14 @@ end
 
 -- Only the separate strength test (tools/civ6_ai_fix_bench.py) supplies this
 -- additional filter. It can arrive after the scripts have been initialized.
+-- `CivvisAiFixRest` is the same kind of list: the seats the
+-- full engine leaves to this AI while the CIVVIS app runs beside the game.
 local function inTest(id)
-    local only = ExposedMembers and ExposedMembers.CivvisAiFixOnly
-    return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
+    local function listed(only)
+        return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
+    end
+    local shared = ExposedMembers or {}
+    return listed(shared.CivvisAiFixOnly) and listed(shared.CivvisAiFixRest)
 end
 
 local function eligible(player)

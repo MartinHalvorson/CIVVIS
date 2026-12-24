@@ -1989,6 +1989,24 @@ impl Game {
         Self::record_tourism_source(by_tile, position, amount);
     }
 
+    /// Kenzo Tange, `EFFECT_ADJUST_DISTRICT_TOURISM_ADJACENCY_YIELD_MODIFIER`:
+    /// Tourism equal to the Science, Culture and Production a district has
+    /// from what it stands beside, and to half the Gold and Faith.
+    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos) -> f64 {
+        if !self.district_is_active(city, district, pos) {
+            return 0.0;
+        }
+        let beside = self.district_adjacency(district, pos, None);
+        beside.science + beside.culture + beside.production + (beside.gold + beside.faith) / 2.0
+    }
+
+    pub(super) fn city_adjacency_tourism(&self, city: &City) -> f64 {
+        city.districts
+            .iter()
+            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos))
+            .sum()
+    }
+
     fn record_tourism_source(
         by_tile: &mut Option<&mut BTreeMap<Pos, f64>>,
         position: Pos,
@@ -2134,6 +2152,16 @@ impl Game {
                                 &mut by_tile,
                                 pos,
                                 amount as f64,
+                            );
+                        }
+                    }
+                    if city.keepsakes.adjacency_tourism != 0 {
+                        for (district, &pos) in city.districts.iter() {
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                pos,
+                                self.district_adjacency_tourism(city, *district, pos),
                             );
                         }
                     }
