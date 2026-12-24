@@ -2401,7 +2401,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             clock_src.index("function restoreLiveClock(")
         ]
         frame_block = clock_src[
-            clock_src.index("let liveClockFramePaintedAt ="):
+            clock_src.index("const LIVE_CLOCK_POST_MS ="):
         ]
         cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         land_block = cam_src[
@@ -2409,7 +2409,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             cam_src.index("function mainLandmassAnchor(")
         ]
         out = node(
-            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            # 1. app_clock.js: throttled sessionStorage writes + sub-second clock paints, ~10 Hz lean and ~20 Hz full
             "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
             "Date.now = () => nowWall;\n"
             "const LIVE_CLOCK_STORE = 'test-clock';\n"
@@ -2439,8 +2439,10 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const leanAfter100ms = clockPaints;\n"
             "clockMs = 2005; paintLiveClockWithFrame();\n"
             "const leanOnSecondCross = clockPaints;\n"
-            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
-            "const fullUnthrottled = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2040; paintLiveClockWithFrame();\n"
+            "const fullSubSecond = clockPaints;\n"
+            "clockMs = 2055; paintLiveClockWithFrame();\n"
+            "const fullAfter50ms = clockPaints;\n"
             # 2. app_camera.js: activeAreaCenter WeakSet per track
             "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
             "let activeAreaTrack = null, remembers = 0;\n"
@@ -2507,7 +2509,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const m3 = mainLandmassTiles();\n"
             "const canon3 = canonCalls;\n"
             "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
-            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullSubSecond, fullAfter50ms,\n"
             "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
             "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
         )
@@ -2518,7 +2520,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["leanSubSecond"], 1)
         self.assertEqual(out["leanAfter100ms"], 2)
         self.assertEqual(out["leanOnSecondCross"], 3)
-        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertEqual((out["fullSubSecond"], out["fullAfter50ms"]), (3, 4))
         self.assertIn('window.addEventListener("pagehide"', clock_src)
         self.assertEqual(out["remSamePlayer"], 1)
         self.assertTrue(out["trackHasWeakSet"])

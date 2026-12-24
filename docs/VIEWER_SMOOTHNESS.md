@@ -4304,3 +4304,37 @@ the browser's own heap, 0.9 KB measured with 60,000 of them kept, so about 50 KB
 Not measured: the page's memory with and without it. A bare page asking 40 times a frame was
 cleared up at about 7 MB, so this alone does not explain a tab whose browser heap was seen at
 233 MB.
+
+## Two digits cost more than the rest of the panels (2026-12-24)
+
+The live clock's hundredths changed with every picture of the map, on every page that is not
+lean. A picture of the map alone changes nothing in the document; with two new digits in it the
+browser styles, lays out, paints and commits the page once more. The box they stand in was
+sealed long ago (`.live-fraction`), so the layout is small. The rest of the pass is not.
+
+Measured on a Snapdragon laptop with 4 GB, in Edge, on the document of a watched game with the
+site's own styles, no engine, and a canvas painted on every frame as the globe is. Means of
+three runs each (one for ten a second):
+
+| the hundredths change | page's thread, ms a second | page process, CPU ms a second |
+| --- | --- | --- |
+| never (the canvas alone) | 95 | 203 |
+| every frame, 60 a second (before) | 328 | 487 |
+| 20 a second (now) | 176 | 338 |
+| 10 a second (a lean page, before and now) | 130 | 245 |
+
+The graphics process stayed within its own drift (450 to 600). So the page posts them every
+45 ms at the soonest, which is every third frame of sixty, and a new second still comes with its
+own frame. On a display of 120 or 144 frames a second it is one frame in six or seven.
+
+**Tried and left out:** a strip of 00 to 99, painted once and slid by the browser's compositor
+with no work of the page's (152 ms a second). It is as cheap and shows every frame's digits, but
+it has to be kept in step with the seconds, stopped with the clock and put back whenever the
+plate is rebuilt, for digits nobody can read. The same strip moved by the page on every frame
+saved the painting and not the pass (313).
+
+**Found on the way, with the same recording:** the tooltips and labels, 220 of the 385
+attributes a turn writes, cost nothing that could be measured. Nor does sealing the rows or cells
+of the standings (`contain: strict`) save any layout.
+
+Not measured: the whole site with and without this, and a computer that is not lean.
