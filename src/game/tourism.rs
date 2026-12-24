@@ -2045,6 +2045,9 @@ impl Game {
         for site in self.bakuhan_tourism_sites(pid) {
             Self::add_tourism_source(&mut tourism, &mut by_tile, site, 1.0);
         }
+        for (site, paid) in self.swan_king_tourism(pid) {
+            Self::add_tourism_source(&mut tourism, &mut by_tile, site, paid);
+        }
         let tiles_slice = self.map.tiles.values().as_slice();
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {

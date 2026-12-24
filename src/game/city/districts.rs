@@ -1101,7 +1101,7 @@ impl Game {
     }
 
     #[inline]
-    fn district_neighbors_at(
+    pub(super) fn district_neighbors_at(
         &self,
         dpos: Pos,
     ) -> (

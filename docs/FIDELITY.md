@@ -4944,6 +4944,29 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Ludwig's Wonders and Choral Music (2026-12-23)
+
+**Swan King.** `LUDWIG_WONDER_ADJACENCY` pays 2 Culture from a Wonder for each
+district beside it, a City Center included. In `civvis-t12-20261222T141223Z`
+Munich read "+2 from Wonder" for the Temple of Artemis and again for the Great
+Bath, both beside its City Center, and nothing for Stonehenge, which stood
+beside no district. With Castles (`LUDWIG_CULTURE_TOURISM_DISTRICTS`) the same
+Culture is Tourism too: the host ran 2, 4 and then 6 Tourism over the engine as
+the first, second and third such Wonder stood. The trait covers every
+district's Culture adjacency, so a Theater Square's is paid as well; no logged
+Ludwig city had one.
+
+The host pays from the turn the Wonder is placed. The engine pays from the turn
+it is finished, because the board does not know an unfinished Wonder's plot.
+
+**Choral Music** pays a flat 2 Culture for a Shrine and 4 for a Temple. The
+engine paid the building's own Faith, which is 6 for the Khmer Prasat. Angkor
+Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
+(`civvis-t12-20261222T152134Z`).
+
+Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
+from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
+
 ## Who gets the Power when fuel is short (2026-12-23)
 
 The board carries what each city needs and what its plants gave it, so a turn
