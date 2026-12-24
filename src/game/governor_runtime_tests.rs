@@ -817,7 +817,7 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         district: crate::name!("industrial_zone"),
         pos: industrial,
     };
-    let cost = game.item_cost_for_city(0, city, &district) * 4.0;
+    let cost = Game::round_purchase_cost(game.item_cost_for_city(0, city, &district) * 2.0);
     let faith = game.players[0].faith;
     game.do_buy_district(0, city, "industrial_zone", industrial, "faith")
         .unwrap();
@@ -2497,7 +2497,7 @@ fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
         district: crate::name!("government_plaza"),
         pos: district_site,
     };
-    let cost = game.item_cost_for_city(0, city, &district) * 4.0;
+    let cost = Game::round_purchase_cost(game.item_cost_for_city(0, city, &district) * 4.0);
     let gold = game.players[0].gold;
     game.do_buy_district(0, city, "government_plaza", district_site, "gold")
         .unwrap();

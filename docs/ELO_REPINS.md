@@ -3264,7 +3264,22 @@ The engine before this change measures **17,041 decisions /
 `0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
 `0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
 
-## v97 (2026-12-24) — six groups of rules read from the live game
+## v97 (2026-12-24) — city rules that name their own plot or city
+
+Ten rules read their shipped rows again (`docs/FIDELITY.md`, "Closed: ten city
+rules that name their own plot or city"): one Spaceport a city, a Palgum on a
+river, the Navigation School's second Harbor adjacency, the Mausoleum off lakes,
+Amundsen-Scott's Snow counted city by city, the Colosseum's Loyalty from the
+wonder, Capital pressure from the Palace, Vietnam's Woods, Ethiopia's Faith
+purchases, and a district's Faith price.
+
+The engine before this change measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v98 (2026-12-24) — six groups of rules read from the live game
 
 Rules corrections, landed as one because each moves the anchor. The rows and the
 counts from live games are in `docs/FIDELITY.md`, under the names given here.
@@ -3280,8 +3295,8 @@ counts from live games are in `docs/FIDELITY.md`, under the names given here.
   moves its border by two tiles, and a Culture Bomb takes owned land.
 - "How far a Trade Route reaches": as far as its Trader can walk.
 
-The engine before this change measures **17,093 decisions /
-`0x3de4_7098_8228_ac90`**. The corrected engine measures **MEASURED**. The legacy
+The engine before this change measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 profiles are unchanged. This re-pin records a rules boundary and does not

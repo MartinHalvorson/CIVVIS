@@ -17763,12 +17763,6 @@ impl Game {
                 .unwrap_or(0.0)
                 > 0.0
             || spec
-                .effects
-                .get("requires_fresh_water_city")
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            || spec
                 .unique_to
                 .as_deref()
                 .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
