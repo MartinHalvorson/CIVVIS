@@ -242,6 +242,52 @@ class Reports(unittest.TestCase):
         rows = [standing(5, 1, 3, 4), order("order_failed", 1, verb="MOVE_TO", reason="did_not_move")]
         self.assertEqual(dict(ev.stalled_moves([game(self.root, "a", rows)])), {})
 
+    def step(self, start, end, plots, moves=(), others=()):
+        """Unit 1 told on turn 5 to step from `start` to `end`; `moves` are the host's own."""
+        units = [{"id": 1, "x": start[0], "y": start[1]}, *({"id": 9 + n, "x": x, "y": y} for n, (x, y) in enumerate(others))]
+        rows = [plot_chunk(4, [{"x": x, "y": y, **plot} for (x, y), plot in plots.items()]),
+                {"kind": "state", "turn": 5, "units": units},
+                {"kind": "host_move", "turn": 5, "unit": 77, "from_x": 0, "from_y": 0, "x": 1, "y": 0}]
+        rows += [{"kind": "host_move", "turn": 5, "unit": 1, "from_x": a[0], "from_y": a[1], "x": b[0], "y": b[1]} for a, b in moves]
+        path = game(self.root, f"g{len(list(self.root.iterdir()))}", rows)
+        order_row = {"kind": "unit", "verb": "MOVE_TO", "subject": 1, "x": end[0], "y": end[1]}
+        (path.parent / "decisions.jsonl").write_text(json.dumps({"decision": {"turn": 5, "frame": 0}, "orders": [order_row]}) + "\n")
+        return {key: dict(outcomes) for key, outcomes in ev.steps_by_ground([path]).items()}
+
+    def test_a_step_is_judged_by_where_the_host_moved_the_unit(self):
+        plots = {(3, 2): {"t": "TERRAIN_GRASS"}, (4, 2): {"t": "TERRAIN_PLAINS_HILLS"}}
+        there, beside = ((3, 2), (4, 2)), (3, 3)
+        for moves, outcome in ((([there]), "made"), ([], "stood"), ([((3, 2), beside)], "fell_short"),
+                               ([((3, 2), beside), (beside, (4, 2))], "went_round")):
+            self.assertEqual(self.step((3, 2), (4, 2), plots, moves), {("land", "-"): {outcome: 1}})
+
+    def test_a_shore_is_filed_by_its_land_side_both_ways(self):
+        plots = {(3, 2): {"t": "TERRAIN_COAST"}, (4, 2): {"t": "TERRAIN_GRASS_HILLS", "d": "DISTRICT_HARBOR"}}
+        self.assertEqual(self.step((3, 2), (4, 2), plots), {("shore, hills", "DISTRICT_HARBOR"): {"stood": 1}})
+        self.assertEqual(self.step((4, 2), (3, 2), plots), {("shore, hills", "-"): {"stood": 1}})
+
+    def test_a_marked_cliff_is_read_on_the_edge_the_host_means(self):
+        """`IsWOfCliff` (1) is a plot WEST of the cliff: the cliff is on its east edge."""
+        land, water = {"t": "TERRAIN_GRASS_HILLS", "cf": 1}, {"t": "TERRAIN_COAST"}
+        self.assertEqual(self.step((3, 2), (4, 2), {(3, 2): land, (4, 2): water}), {("shore, marked cliff", "-"): {"stood": 1}})
+        self.assertEqual(self.step((3, 2), (2, 2), {(3, 2): land, (2, 2): water}), {("shore, hills", "-"): {"stood": 1}})
+
+    def test_the_two_sides_of_an_edge_carry_opposite_bits(self):
+        opposite = {1: 8, 2: 16, 4: 32, 8: 1, 16: 2, 32: 4}
+        for start in ((4, 4), (4, 5)):
+            touching = [(x, y) for x in range(2, 7) for y in range(2, 8) if ev._edge(start, (x, y))]
+            self.assertEqual(sorted(ev._edge(start, end) for end in touching), sorted(opposite))
+            for end in touching:
+                self.assertEqual(ev._edge(end, start), opposite[ev._edge(start, end)])
+
+    def test_a_step_onto_our_own_unit_is_filed_apart(self):
+        plots = {(3, 2): {"t": "TERRAIN_GRASS"}, (4, 2): {"t": "TERRAIN_GRASS"}}
+        self.assertEqual(self.step((3, 2), (4, 2), plots, others=[(4, 2)]), {("onto our own unit", "-"): {"stood": 1}})
+
+    def test_a_walk_of_several_plots_is_not_a_step(self):
+        plots = {(3, 2): {"t": "TERRAIN_GRASS"}, (6, 2): {"t": "TERRAIN_GRASS"}}
+        self.assertEqual(self.step((3, 2), (6, 2), plots), {})
+
     def test_a_noop_is_judged_by_the_next_state(self):
         rows = [
             noop(1, [0, 0], [1, 1]), noop(2, [0, 0], [1, 1]), noop(3, [0, 0], [1, 1]), noop(4, [0, 0], [1, 1]),
