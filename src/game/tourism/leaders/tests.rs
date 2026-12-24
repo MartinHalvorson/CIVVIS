@@ -103,6 +103,43 @@ fn tokugawa_is_paid_for_every_district_within_six_tiles_of_the_capital() {
     }
 }
 
+/// civvis-t12-20261222T141223Z, Castles known from turn 65: the host's Tourism
+/// ran 2, 4 and then 6 over ours as a first, second and third Wonder stood
+/// beside a City Center.
+#[test]
+fn ludwigs_culture_adjacency_is_tourism_too_once_he_has_castles() {
+    let (mut game, id) = board("Germany");
+    let (bath, stonehenge) = ((7, 6), (9, 6));
+    wonder(&mut game, id, "great_bath", bath);
+    wonder(&mut game, id, "stonehenge", stonehenge);
+    game.players[0].techs.insert(crate::name!("castles"));
+    let frederick = game.tourism_by_tile(0);
+    led_by(&mut game, "LEADER_LUDWIG");
+    let mut ludwig = game.tourism_by_tile(0);
+    assert_eq!(ludwig[&bath], frederick[&bath] + 2.0);
+    ludwig.insert(bath, frederick[&bath]);
+    assert_eq!(ludwig, frederick, "Stonehenge has no district beside it");
+
+    // A Theater Square's own Culture adjacency is paid again as well.
+    let theater = (8, 6);
+    game.map.tiles.get_mut(&bath).unwrap().wonder = Some(crate::name!("great_bath"));
+    let tile = game.map.tiles.get_mut(&theater).unwrap();
+    tile.district = Some(crate::name!("theater_square"));
+    tile.owner_city = Some(id);
+    let districts = &mut game.cities.get_mut(&id).unwrap().districts;
+    districts.insert(crate::name!("theater_square"), theater);
+    let adjacency = game
+        .district_yields(crate::name!("theater_square"), theater)
+        .culture;
+    let by_tile = game.tourism_by_tile(0);
+    assert!(adjacency > 0.0);
+    assert_eq!(by_tile[&theater], adjacency);
+    assert_eq!(by_tile[&stonehenge], frederick[&stonehenge] + 2.0);
+
+    game.players[0].techs.remove(&crate::name!("castles"));
+    assert_eq!(game.tourism_by_tile(0).get(&theater), None);
+}
+
 #[test]
 fn only_tokugawa_himself_and_only_with_flight() {
     let (early, _) = tokugawa(&[]);
