@@ -1051,6 +1051,61 @@ impl Game {
         }
     }
 
+    /// Take what the sea has made impossible out of a city's queue: work on
+    /// the drowned tile itself, and a building whose District stood there and
+    /// has no other of its kind left in the city. Called once the District is
+    /// off the city's books.
+    fn drop_drowned_work(&mut self, city_id: u32, position: Pos, foundation: Option<Name>) {
+        let city = &self.cities[&city_id];
+        let mut drowned: Vec<Item> = city
+            .queue
+            .iter()
+            .filter(|item| match item {
+                Item::District { pos, .. }
+                | Item::Wonder { pos, .. }
+                | Item::Repair { pos, .. } => *pos == position,
+                Item::Building { building } => self
+                    .rules
+                    .buildings
+                    .get(building)
+                    .and_then(|spec| spec.district)
+                    .is_some_and(|home| !self.city_has_district_family(city, home)),
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        // Once the land is gone, a parked foundation is not paid work that can
+        // resume. A retained one would make district_sites offer the old land
+        // district on Coast and reserve a slot.
+        if let Some(district) = foundation {
+            let parked = Item::District {
+                district,
+                pos: position,
+            };
+            if !drowned.contains(&parked) {
+                drowned.push(parked);
+            }
+        }
+        let city = self.cities.get_mut(&city_id).unwrap();
+        let active = city
+            .queue
+            .first()
+            .is_some_and(|item| drowned.contains(item));
+        city.queue.retain(|item| !drowned.contains(item));
+        for item in &drowned {
+            city.production_progress
+                .remove(&Self::item_progress_key(item));
+        }
+        if active {
+            // No overflow from drowned work. The next item keeps only its own
+            // banked production.
+            city.production = match city.queue.first().cloned() {
+                Some(next) => Self::take_saved_item_progress(city, &next),
+                None => 0.0,
+            };
+        }
+    }
+
     fn submerge_lowland_band(&mut self, band: u8) {
         let positions: Vec<Pos> = self
             .map
@@ -1081,28 +1136,6 @@ impl Game {
                 .as_ref()
                 .map(|foundation| foundation.district);
             if let Some(city_id) = owner_city {
-                if let Some(district) = foundation {
-                    // Once the land is gone, this is not paid work that can
-                    // resume. A retained foundation would make district_sites
-                    // offer the old land district on Coast and reserve a slot.
-                    let drowned = Item::District {
-                        district,
-                        pos: position,
-                    };
-                    let city = self.cities.get_mut(&city_id).unwrap();
-                    let active = city.queue.first() == Some(&drowned);
-                    city.queue.retain(|item| *item != drowned);
-                    city.production_progress
-                        .remove(&Self::item_progress_key(&drowned));
-                    if active {
-                        // No overflow from drowned work. The next item keeps
-                        // only its own banked production.
-                        city.production = match city.queue.first().cloned() {
-                            Some(next) => Self::take_saved_item_progress(city, &next),
-                            None => 0.0,
-                        };
-                    }
-                }
                 if let Some(district) = district.as_deref() {
                     let removed_buildings: Vec<Name> = self.cities[&city_id]
                         .buildings
@@ -1131,6 +1164,7 @@ impl Game {
                         .wonders
                         .remove(&Name::new(&wonder));
                 }
+                self.drop_drowned_work(city_id, position, foundation);
             }
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
@@ -1290,3 +1324,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod drowned_work_tests;
