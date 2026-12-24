@@ -131,6 +131,9 @@ elif [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ]; then
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target}"
   fi
   python3 "$repo_root/tools/wasm_gene_prune.py" "$engine_tree"
+  # In the same copy: the marks that call the globe's own code rare, which it
+  # is in a native game on a flat map and not here (tools/engine_marks.py).
+  python3 "$repo_root/tools/engine_marks.py" "$engine_tree"
 fi
 
 # LLVM inlines a private function with one caller whatever its size (a
