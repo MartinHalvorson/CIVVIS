@@ -5465,6 +5465,31 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
+## What an age asks (2026-12-24)
+
+The live seat exports the era score that ends the era in a Normal Age and the
+score that ends it in a Golden one, with the score the era opened at. Over 312
+live Online games followed from their first turns, all 2,024 era changes fit
+
+    Normal = 10 + cities + 5 × past Golden Ages − 5 × past Dark Ages
+    Golden = Normal + 11
+
+counted from the score at the change, with the age just entered among the past
+ones, and every one of 313 games opens at 8 and 19: one city and the Ancient
+era's −3. It holds from Prince to Deity, with and without each of the mods those
+games ran, and no threshold moved inside an era.
+
+The shipped bases are 14 and 28, which the engine used at every speed. The game
+asks three quarters of them Online and leaves the shifts whole. The engine opened
+every game at 12 and 26, so the first Golden Age asked 26 points for what a live
+game gives at 19, and every later one 7 too many.
+
+**Not measured:** the other speeds, which keep the shipped bases. No table holds
+the three quarters. Players' reports disagree on whether it is the speed's: a
+Standard game of Rise and Fall opened at that expansion's whole base, while a
+Marathon game of March 2019 is described with the same 11 between Normal and
+Golden as here ([thread](https://forums.civfanatics.com/threads/the-golden-age-threshold-for-the-ancient-era-is-too-low.643450/)).
+
 ## Golden Ages that paid too little (2026-12-24)
 
 Four Dedications were missing rows of their Golden half. A Heroic Age pays them

@@ -201,6 +201,42 @@ fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
     );
 }
 
+/// Thresholds logged by live Online games (docs/FIDELITY.md, "What an age asks").
+#[test]
+fn an_online_game_asks_the_live_era_score() {
+    let ask = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Online, era, cities, dark, golden)
+    };
+    // Every one of 313 logged games opens at 8 and 19.
+    assert_eq!(ask(0, 1, 0, 0), (8, 19));
+    // civvis-20261223T080602Z, less the score each era opened with: Golden
+    // with three cities, then Dark with five, Golden with eight.
+    assert_eq!(ask(1, 3, 0, 1), (37 - 19, 48 - 19));
+    assert_eq!(ask(2, 5, 1, 1), (44 - 29, 55 - 29));
+    assert_eq!(ask(3, 8, 1, 2), (85 - 62, 96 - 62));
+    // The shipped bases stay for the speeds nobody has logged.
+    assert_eq!(
+        Game::age_thresholds(GameSpeed::Standard, 1, 3, 0, 1),
+        (22, 36)
+    );
+}
+
+#[test]
+fn a_new_game_opens_with_its_own_speeds_thresholds() {
+    for (speed, normal, golden) in [("online", 8, 19), ("standard", 12, 26)] {
+        let game = Game::new_with(super::GameOptions {
+            speed: speed.to_string(),
+            ..super::GameOptions::new(2, 30, 18, 517, 300, 0)
+        });
+        for player in game.players.iter().filter(|player| !player.is_minor) {
+            assert_eq!(
+                (player.normal_age_threshold, player.golden_age_threshold),
+                (normal, golden)
+            );
+        }
+    }
+}
+
 #[test]
 fn every_dedication_carries_both_halves_and_an_era_span() {
     let rules = crate::rules::Rules::embedded();
