@@ -1,0 +1,60 @@
+name: exp-clippy
+# An experiment, not for merge. `rust-quality` runs clippy over every target.
+# It is the one compiling job of the gate that leaves incremental compilation
+# on, for a folder nobody uses again, and its front end runs on one core.
+# One runner; what clippy says has to stay the same, word for word.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-clippy.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Lint each way
+        run: |
+          rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"
+          # Cargo runs `RUSTC_WRAPPER clippy-driver rustc ...` for the
+          # workspace's crates and `RUSTC_WRAPPER rustc ...` for the others.
+          cat > "$T/wrap" <<'W'
+          #!/bin/sh
+          case "$1" in *clippy-driver) exec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features= ;; esac
+          exec "$@"
+          W
+          chmod +x "$T/wrap"; cat > "$T/said.py" <<'P'
+          import hashlib, json, sys
+          said = []
+          for line in open(sys.argv[1]):
+              try: m = json.loads(line)
+              except ValueError: continue
+              if m.get("reason") == "compiler-message": said.append(json.dumps([m["target"]["name"], m["message"].get("level"), m["message"].get("rendered")]))
+          print(len(said), "messages", hashlib.sha256("\n".join(sorted(said)).encode()).hexdigest()[:12])
+          P
+          cargo fetch --locked
+          arm() {
+            name="$1"; shift; rm -rf target; start=$(date +%s); code=0
+            env "$@" cargo clippy --workspace --locked --all-targets --all-features --message-format=json -- -W clippy::all > "$T/out" 2> "$T/err" || code=$?
+            echo "ARM $name: exit $code, $(( $(date +%s) - start )) s, $(python3 "$T/said.py" "$T/out"), target $(du -sh target | cut -f1)"
+            [ "$code" = 0 ] || tail -5 "$T/err"
+          }
+          arm "now" X=1
+          arm "4 threads" RUSTC_WRAPPER="$T/wrap"
+          arm "not incremental" CARGO_INCREMENTAL=0
+          arm "both" CARGO_INCREMENTAL=0 RUSTC_WRAPPER="$T/wrap"
+          arm "now, again" X=1
+          arm "not incremental, again" CARGO_INCREMENTAL=0
+          arm "both, again" CARGO_INCREMENTAL=0 RUSTC_WRAPPER="$T/wrap"
