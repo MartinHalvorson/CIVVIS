@@ -249,3 +249,206 @@ fn wartime_city_lift_reserves_gold_and_tolerates_mild_deficit() {
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 1);
     assert_eq!(crossbowmen(&g), 1);
 }
+
+fn front() -> Fixture {
+    use crate::game::{HostPolicyWindow, HostUnitFacts, HostUnitUpgrade};
+    use std::sync::Arc;
+    let mut f = fixture(true);
+    let g = &mut f.g;
+    let city = g.player_city_ids(0)[0];
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    let reserve = g.spawn_test_unit("archer", 0, (3, 4));
+    for id in [f.archers[1], reserve] {
+        g.units.get_mut(&id).unwrap().acted = true;
+    }
+    g.at_war.insert((0, 1));
+    g.players[0].gold = 105.0;
+    g.players[0].gold_per_turn = 5.0;
+    g.players[0].government = Some("chiefdom".into());
+    g.players[0]
+        .civics
+        .extend(["code_of_laws", "state_workforce"].map(Name::new));
+    g.players[0].policies = ["discipline", "urban_planning"].map(Name::new).into();
+    Arc::make_mut(&mut g.host_observed).insert((4, 4));
+    Arc::make_mut(&mut g.host).host_policy_choices.insert(
+        0,
+        ["discipline", "urban_planning", "conscription"]
+            .map(Name::new)
+            .into(),
+    );
+    let turn = g.turn;
+    g.host_policy_windows
+        .insert(0, HostPolicyWindow { turn, open: true });
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        f.archers[0],
+        HostUnitFacts {
+            upgrade: Some(HostUnitUpgrade {
+                to: Some(crate::name!("crossbowman")),
+                cost: Some(125.0),
+                resources: None,
+                blocked: Some("Not enough [ICON_Gold] Gold in treasury.".into()),
+            }),
+            ..Default::default()
+        },
+    );
+    f.ai.enable_war_economy();
+    g.board_written();
+    f
+}
+
+#[test]
+fn save_the_host_price_without_issuing_a_refused_upgrade() {
+    let Fixture { mut g, ai, archers } = front();
+    assert_eq!(
+        g.unit_gold_upgrade_detail(0, archers[0]),
+        Err("not enough gold")
+    );
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 125.0);
+    assert_eq!(ai.purchase_upkeep_floor(&g, 0, 0.0), 125.0);
+    g.players[0].gold = 125.0;
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 0.0);
+    assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 0);
+    assert_eq!(crossbowmen(&g), 0);
+    assert_eq!(g.players[0].gold, 125.0);
+}
+
+#[test]
+fn use_a_free_policy_change_to_fund_the_first_stronger_strike() {
+    let Fixture { mut g, ai, .. } = front();
+    assert!(ai.city_strike_needs_income(&g, 0));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    let held = &g.players[0].policies;
+    assert!(held.contains(&crate::name!("conscription")), "{held:?}");
+    assert!(held.contains(&crate::name!("urban_planning")));
+    assert_eq!(g.players[0].gold, 105.0);
+}
+
+#[test]
+fn the_cash_horizon_and_the_policy_window_are_separate() {
+    let Fixture { mut g, ai, .. } = front();
+    g.players[0].gold = 104.0;
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 0.0);
+    assert!(ai.city_strike_needs_income(&g, 0));
+    g.players[0].gold = 115.0;
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 125.0);
+    assert!(!ai.city_strike_needs_income(&g, 0));
+    g.players[0].gold = 105.0;
+    g.host_policy_windows.clear();
+    assert!(!ai.city_strike_needs_income(&g, 0));
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 125.0);
+}
+
+#[test]
+fn a_missing_or_unusable_quote_cannot_tie_up_gold_or_a_card() {
+    use std::sync::Arc;
+    for case in 0..11 {
+        let Fixture {
+            mut g,
+            mut ai,
+            archers,
+        } = front();
+        let uid = archers[0];
+        let quote = Arc::make_mut(&mut g.host_unit_facts)
+            .get_mut(&uid)
+            .unwrap()
+            .upgrade
+            .as_mut()
+            .unwrap();
+        match case {
+            0 => quote.blocked = Some("Requires friendly territory".into()),
+            1 => quote.to = None,
+            2 => quote.cost = None,
+            3 => quote.to = Some(crate::name!("field_cannon")),
+            4 => {
+                quote.resources = Some(crate::game::HostUnitUpgradeResource {
+                    resource: Some(crate::name!("iron")),
+                    cost: 20.0,
+                })
+            }
+            5 => g.at_war.clear(),
+            6 => g.host_observed = Default::default(),
+            7 => {
+                let city = g.player_city_ids(0)[0];
+                g.cities.get_mut(&city).unwrap().buildings.clear();
+            }
+            8 => {
+                g.players[0]
+                    .counters
+                    .insert("strongest_ranged_built".into(), 40);
+            }
+            9 => g.units.get_mut(&uid).unwrap().acted = true,
+            _ => ai.disable_one_upgrade_lifts_every_city(),
+        }
+        assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 0.0, "case {case}");
+        assert!(!ai.city_strike_needs_income(&g, 0), "case {case}");
+    }
+}
+
+#[test]
+fn the_first_strike_does_not_displace_front_line_cards_or_work_in_progress() {
+    let Fixture { mut g, .. } = front();
+    for card in [
+        "bastions",
+        "limes",
+        "limitanei",
+        "professional_army",
+        "retainers",
+        "urban_planning",
+    ] {
+        assert!(!AdvancedAi::may_fund_city_strike_with(&g, 0, card));
+    }
+    assert!(AdvancedAi::may_fund_city_strike_with(&g, 0, "discipline"));
+    assert!(AdvancedAi::may_fund_city_strike_with(&g, 0, "agoge"));
+    let city = g.player_city_ids(0)[0];
+    g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("archer"),
+    }];
+    assert!(!AdvancedAi::may_fund_city_strike_with(&g, 0, "agoge"));
+}
+
+#[test]
+fn a_discount_that_already_pays_the_army_needs_no_second_card() {
+    let Fixture { mut g, ai, .. } = front();
+    std::sync::Arc::make_mut(&mut g.host_maintenance).insert(
+        0,
+        crate::game::HostMaintenance {
+            units: Some(0.0),
+            ..Default::default()
+        },
+    );
+    assert!(!ai.city_strike_needs_income(&g, 0));
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 125.0);
+}
+
+#[test]
+fn a_breach_keeps_the_slot_for_bastions_before_it_is_played() {
+    use std::sync::Arc;
+    let Fixture { mut g, mut ai, .. } = front();
+    ai.walls_for_the_war_front = true;
+    let city = g.player_city_ids(0)[0];
+    let target = g.cities.get_mut(&city).unwrap();
+    target.hp = 39;
+    target.wall_hp = 0;
+    g.spawn_test_unit("swordsman", 1, (4, 3));
+    Arc::make_mut(&mut g.host_observed).insert((4, 3));
+    let player = &mut g.players[0];
+    player
+        .civics
+        .extend(["craftsmanship", "defensive_tactics"].map(Name::new));
+    player.policies = ["agoge", "urban_planning"].map(Name::new).into();
+    Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .get_mut(&0)
+        .unwrap()
+        .extend(["bastions", "agoge"].map(Name::new));
+    g.board_written();
+    assert!(ai.city_strike_needs_income(&g, 0));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    let held = &g.players[0].policies;
+    assert!(held.contains(&crate::name!("bastions")), "{held:?}");
+    assert!(!held.contains(&crate::name!("conscription")));
+}

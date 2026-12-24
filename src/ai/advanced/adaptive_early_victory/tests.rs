@@ -327,7 +327,7 @@ fn a_contested_live_duel_is_left_for_culture_at_any_difficulty() {
 }
 
 #[test]
-fn an_assigned_crusade_is_left_for_culture_at_a_large_level_table_only() {
+fn an_assigned_crusade_is_left_for_culture_at_level_tables_of_three_or_more() {
     let table = |players: usize, difficulty: &str| {
         let mut g = opening(players);
         g.difficulty = difficulty.to_string();
@@ -342,7 +342,7 @@ fn an_assigned_crusade_is_left_for_culture_at_a_large_level_table_only() {
         ai.choose_early_victory(g, 0);
         ai.victory_target().unwrap()
     };
-    for players in [5, 6, 8] {
+    for players in [3, 4, 5, 6, 8] {
         let mut g = table(players, "prince");
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         g.turn = 49;
@@ -358,9 +358,11 @@ fn an_assigned_crusade_is_left_for_culture_at_a_large_level_table_only() {
         g.host_observed = Arc::new([(0, 0)].into());
         assert_eq!(after(&g), VictoryTarget::Religion, "a live board");
     }
-    for players in [2, 3, 4] {
-        assert_eq!(after(&table(players, "prince")), VictoryTarget::Religion);
-    }
+    assert_eq!(
+        after(&table(2, "prince")),
+        VictoryTarget::Religion,
+        "a duel"
+    );
 }
 
 #[test]

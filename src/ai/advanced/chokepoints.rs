@@ -43,7 +43,10 @@ use super::AdvancedAi;
 use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;
+use crate::per_rules::PerRules;
 use crate::{think, Pos};
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// Every question about a chokepoint is asked inside this many tiles of it.
 /// Six is two Settler turns of walking and rather more than the three rings a
@@ -125,69 +128,49 @@ const TERRAIN_PASSABLE: u8 = 1 << 1;
 const TERRAIN_UNKNOWN: u8 = 1 << 2;
 
 pub(super) struct RulesPassableTable {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_flags: Vec<u8>,
     feature_impassable: Vec<bool>,
 }
 
 impl RulesPassableTable {
-    fn for_rules(rules: &std::sync::Arc<crate::rules::Rules>) -> std::sync::Arc<Self> {
+    fn for_rules(rules: &Arc<crate::rules::Rules>) -> Rc<Self> {
         thread_local! {
-            static TABLES: std::cell::RefCell<[Option<std::sync::Arc<RulesPassableTable>>; 4]> =
-                const { std::cell::RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<RulesPassableTable>> = const { PerRules::new() };
         }
-        let rules_ptr = std::sync::Arc::as_ptr(rules) as usize;
-        TABLES.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|cached| {
-                    cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                })
-            }) {
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                return std::sync::Arc::clone(
-                    slots[0].as_ref().expect("passable table slot populated"),
-                );
+        TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
+    }
+
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let mut terrain_flags = Vec::new();
+        for (name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
             }
-            let mut terrain_flags = Vec::new();
-            for (name, spec) in &rules.terrains {
-                let id = name.id() as usize;
-                if id >= terrain_flags.len() {
-                    terrain_flags.resize(id + 1, 0);
-                }
-                let mut f = 0u8;
-                if spec.water {
-                    f |= TERRAIN_WATER;
-                }
-                if spec.passable {
-                    f |= TERRAIN_PASSABLE;
-                }
-                if spec.unknown {
-                    f |= TERRAIN_UNKNOWN;
-                }
-                terrain_flags[id] = f;
+            let mut f = 0u8;
+            if spec.water {
+                f |= TERRAIN_WATER;
             }
-            let mut feature_impassable = Vec::new();
-            for (name, spec) in &rules.features {
-                let id = name.id() as usize;
-                if id >= feature_impassable.len() {
-                    feature_impassable.resize(id + 1, false);
-                }
-                feature_impassable[id] = spec.impassable;
+            if spec.passable {
+                f |= TERRAIN_PASSABLE;
             }
-            let built = std::sync::Arc::new(Self {
-                rules_ptr,
-                rules_weak: std::sync::Arc::downgrade(rules),
-                terrain_flags,
-                feature_impassable,
-            });
-            slots.rotate_right(1);
-            slots[0] = Some(std::sync::Arc::clone(&built));
-            built
-        })
+            if spec.unknown {
+                f |= TERRAIN_UNKNOWN;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut feature_impassable = Vec::new();
+        for (name, spec) in &rules.features {
+            let id = name.id() as usize;
+            if id >= feature_impassable.len() {
+                feature_impassable.resize(id + 1, false);
+            }
+            feature_impassable[id] = spec.impassable;
+        }
+        Self {
+            terrain_flags,
+            feature_impassable,
+        }
     }
 
     #[inline]

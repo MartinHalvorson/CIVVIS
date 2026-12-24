@@ -54,6 +54,19 @@ had its price. The search is 1.7% of a browser's samples and the change saved
 0.02%, for a hundred lines. So did skipping the list of an empire's actions
 for a seat with no nuclear device to launch: 0.34% of samples, 0.03% saved.
 
+## 2026-12-24: tables worked out from the rules are kept for every seat
+
+Since #8251 each major civilization plans on its own copy of the rules, with
+its own guess at the technologies it has not been shown. Nine stores kept what
+they had worked out from a ruleset by its address and had room for four copies.
+Six seats take turns, so a store lost each copy just before its seat came round
+again, and its tables were built anew all game long. They share one kind of
+store now (`src/per_rules.rs`), with room for 32: **-0.32%** of instructions
+over 100 turns of `civvis site-bench` (-0.15% to -0.41% on seven seeds), every
+game the same, and nothing beyond the spread on flat maps.
+
+A store keyed by the rules needs a place for every seat's copy.
+
 ## 2026-12-24: the page's largest lists are moved into its document
 
 `json!` copies whatever value it is given. The rows of the players (some
