@@ -667,9 +667,7 @@ impl AdvancedAi {
             .filter(|other| {
                 let owner = &g.players[other.owner];
                 other.owner != pid
-                    && !owner.is_minor
-                    && !owner.is_free_city
-                    && !owner.is_barbarian
+                    && owner.is_major()
                     && !g.same_team(pid, other.owner)
                     && g.alliance_with(pid, other.owner)
                         .is_none_or(|alliance| alliance.kind != "cultural")
