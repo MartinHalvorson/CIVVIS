@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Test CIVVIS' combat damage formula against damage the real game rolled.
 
-``docs/FIDELITY.md`` records the combat roll as verified by reasoning rather
-than by measurement: CIVVIS uses
+CIVVIS rolls a blow as the host does (``src/game.rs::damage``):
 
-    damage = 30 * exp((attacker - defender) / 25) * U(0.8, 1.2)
+    damage = 1.04 ** (attacker - defender) * (a whole number from 24 to 35)
 
-and the note argues this is "the same distribution as the shipped 24 base with
-its 1.0-1.5 spread". Both have mean 30 and span 24..36, so the argument is
-sound *if* the shipped base really is 24 and the spread really is 1.0-1.5. That
-pair of constants came from community documentation, not from the game.
+which live previews and the damage that followed them confirmed on 2026-12-23
+(``docs/FIDELITY.md``, "The host's blow"). This tool is the other reading.
 
 Civilization VI writes every resolved combat to ``Logs/CombatLog.csv`` with
 both sides' strength, both sides' modifiers, and the damage each took. That
@@ -17,10 +14,10 @@ turns the claim into something measurable. For each logged combat this tool
 computes the strength delta the game itself recorded, divides the observed
 damage by CIVVIS' deterministic part, and collects the residual multiplier::
 
-    multiplier = observed_damage / (30 * exp(delta / 25))
+    multiplier = observed_damage / (29.5 * 1.04 ** delta)
 
-If CIVVIS' formula is right, those multipliers are uniform on [0.8, 1.2]:
-mean 1.0, min ~0.8, max ~1.2, and flat in between. Any other shape is a real
+If CIVVIS' formula is right, those multipliers are flat on [0.814, 1.186]
+(24/29.5 to 35/29.5) with mean 1.0. Any other shape is a real
 divergence -- a wrong base, a wrong spread, or a missing modifier -- and the
 shape says which.
 
@@ -46,7 +43,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
 import statistics
 import sys
 from pathlib import Path
@@ -55,9 +51,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env as env  # noqa: E402
 
 # CIVVIS' constants, from src/game.rs::damage.
-CIVVIS_BASE = 30.0
-CIVVIS_SCALE = 25.0
-CIVVIS_SPREAD = (0.8, 1.2)
+CIVVIS_BASE = 29.5
+CIVVIS_STEP = 1.04
+CIVVIS_SPREAD = (24.0 / CIVVIS_BASE, 35.0 / CIVVIS_BASE)
 
 # A kill clips the roll at the defender's remaining hit points, so any row at
 # or above full damage carries no information about the upper tail.
@@ -150,7 +146,7 @@ def samples(rows: list[dict]) -> tuple[list[dict], dict[str, int]]:
             if observed >= MAX_HP:
                 dropped["kill_clipped"] += 1
                 continue
-            predicted = CIVVIS_BASE * math.exp(delta / CIVVIS_SCALE)
+            predicted = CIVVIS_BASE * CIVVIS_STEP**delta
             if predicted <= 0:
                 dropped["unparsable"] += 1
                 continue
@@ -177,7 +173,7 @@ def summarise(kept: list[dict], dropped: dict[str, int]) -> dict:
     report: dict = {
         "samples": len(kept),
         "excluded": dropped,
-        "civvis_formula": f"{CIVVIS_BASE} * exp(delta/{CIVVIS_SCALE}) * U({lo}, {hi})",
+        "civvis_formula": f"{CIVVIS_BASE} * {CIVVIS_STEP}^delta * U({lo:.3f}, {hi:.3f})",
     }
     if not mults:
         report["verdict"] = "no usable combats yet"

@@ -245,7 +245,7 @@
     "tech": "mathematics",
     "max_per_empire": 1,
     "yields": {},
-    "effects": {"envoy_if_adjacent_city_center": 1, "spy_defense_levels": 2}
+    "effects": {"envoy_if_adjacent_city_center": 1, "spy_defense_levels": 2, "diplomatic_favor_per_foreign_mission": 1}
   },
   "preserve": {
     "plunder_type": "gold",

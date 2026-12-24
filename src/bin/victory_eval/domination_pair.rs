@@ -484,13 +484,13 @@ fn observe_economy(g: &Game, totals: &[f64], economy: &mut Vec<EconomySnapshot>)
     let best_rival = g
         .players
         .iter()
-        .filter(|p| p.id != 0 && p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.id != 0 && p.alive && p.is_major())
         .map(|p| SeatEconomy::of(g, p.id, to_date(p.id)))
         .fold(SeatEconomy::default(), SeatEconomy::max);
     let tourists = g
         .players
         .iter()
-        .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.alive && p.is_major())
         .map(|p| (p.id, g.domestic_tourists(p.id), g.foreign_tourists(p.id)))
         .collect();
     economy.push(EconomySnapshot {
@@ -528,11 +528,7 @@ struct ConquestProgress {
 
 impl ConquestProgress {
     fn observe(&mut self, g: &Game) {
-        let major = |pid: usize| {
-            g.players
-                .get(pid)
-                .is_some_and(|p| !p.is_minor && !p.is_barbarian)
-        };
+        let major = |pid: usize| g.players.get(pid).is_some_and(|p| p.is_major());
         if g.players
             .iter()
             .any(|p| p.id != 0 && major(p.id) && g.is_at_war(0, p.id))
@@ -617,7 +613,7 @@ fn trial(seed: u64, config: &Config, enabled: bool) -> Trial {
     let civs = game
         .players
         .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_major())
         .map(|p| p.civ.clone())
         .collect();
     let mut ais = fleet(&game, config.policy, enabled, &config.forced);
@@ -674,13 +670,14 @@ fn trial(seed: u64, config: &Config, enabled: bool) -> Trial {
         let majors: BTreeSet<usize> = game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.id != 0)
+            .filter(|p| p.is_major() && p.id != 0)
             .map(|p| p.id)
             .collect();
         let host = HostTactics {
             seed,
             victims: vec![0],
             gate: true,
+            rates: civvis::host_tactics::FIRAXIS_RATES,
         };
         let mut seats: Vec<HostTacticsSeat<AdvancedAi>> = ais
             .drain(..)

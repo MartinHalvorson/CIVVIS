@@ -139,8 +139,8 @@ impl Game {
         self.note_disaster(position, text.to_string());
     }
 
-    /// Set one tile alight: its feature becomes the burning one and whatever
-    /// stands there takes the turn-0 damage.
+    /// Set one tile alight: its feature becomes the burning one, a Lumber Mill
+    /// goes with it, and whatever else stands there takes the turn-0 damage.
     pub(super) fn ignite(&mut self, position: Pos, kind: FireKind) {
         let Some(tile) = self.map.tiles.get_mut(&position) else {
             return;
@@ -154,6 +154,9 @@ impl Game {
             kind,
             ignited: self.turn,
         });
+        if self.drop_improvement_off_its_ground(position, kind.living()) {
+            self.tally_disaster_tile(position);
+        }
         let mut rng = self.fire_rng(kind, position, 0);
         self.scorch(position, &mut rng);
     }
@@ -233,7 +236,9 @@ impl Game {
             self.map.tiles.get_mut(&position).unwrap().pillaged = true;
             self.tally_disaster_tile(position);
         }
-        for unit_id in self.units_at(position) {
+        let units = self.units_at(position);
+        let stood = self.owners_of(&units);
+        for unit_id in units {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
             };
@@ -251,6 +256,7 @@ impl Game {
                 self.units.get_mut(&unit_id).unwrap().hp = hp;
             }
         }
+        self.lost_among(stood);
     }
 
     /// A stream per tile and fire turn, off the disaster stream, so a fire

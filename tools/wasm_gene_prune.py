@@ -95,22 +95,37 @@ LITERAL_START = re.compile(r"""//|/\*|(?<!\w)b?r#*"|(?<!\w)b"|"|'""")
 NOT_NEWLINE = re.compile(r"[^\n]")
 
 
-def blank(text: str) -> str:
-    """`text` with comments and literals blanked to spaces, newlines kept."""
-    out, kept, i = [], 0, 0
+def _scan(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Return `(blanked, string_spans)` with offsets preserved.
+
+    `blanked` replaces comments, string literals and char literals with spaces
+    (keeping newlines). `string_spans` lists `(start, end)` of real Rust string
+    literals only — excluding comments and char literals — so downstream
+    analysis never mistakes a quoted gene tag inside a comment for a shipping
+    string literal.
+    """
+    out, strings, kept, i = [], [], 0, 0
     while True:
         found = LITERAL_START.search(text, i)
         if not found:
             break
-        end = literal_end(text, found.start())
+        start = found.start()
+        end = literal_end(text, start)
         if end is None:
-            i = found.start() + 1
+            i = start + 1
             continue
-        out.append(text[kept:found.start()])
-        out.append(NOT_NEWLINE.sub(" ", text[found.start():end]))
+        out.append(text[kept:start])
+        out.append(NOT_NEWLINE.sub(" ", text[start:end]))
+        if not text.startswith("//", start) and not text.startswith("/*", start) and text[start] != "'":
+            strings.append((start, end))
         kept = i = end
     out.append(text[kept:])
-    return "".join(out)
+    return "".join(out), strings
+
+
+def blank(text: str) -> str:
+    """`text` with comments and literals blanked to spaces, newlines kept."""
+    return _scan(text)[0]
 
 
 def test_spans(code: str) -> list[tuple[int, int]]:
@@ -132,14 +147,21 @@ def test_spans(code: str) -> list[tuple[int, int]]:
     return spans
 
 
-def shipping(code: str) -> str:
-    """Blanked code with its test items blanked too."""
+def _blank_spans(code: str, spans: list[tuple[int, int]]) -> str:
+    """`code` with every span in `spans` blanked to spaces, newlines kept."""
+    if not spans:
+        return code
     chars = list(code)
-    for start, end in test_spans(code):
+    for start, end in spans:
         for k in range(start, min(end, len(chars))):
             if chars[k] != "\n":
                 chars[k] = " "
     return "".join(chars)
+
+
+def shipping(code: str) -> str:
+    """Blanked code with its test items blanked too."""
+    return _blank_spans(code, test_spans(code))
 
 
 def is_test_path(relative: pathlib.Path) -> bool:
@@ -158,13 +180,21 @@ class Source:
         self.root = root
         self.files: dict[pathlib.Path, str] = {}
         self.code: dict[pathlib.Path, str] = {}
+        self.string_spans: dict[pathlib.Path, list[tuple[int, int]]] = {}
         for path in sorted((root / "src").rglob("*.rs")):
             relative = path.relative_to(root / "src")
             if relative.parts[0] == "bin" or is_test_path(relative):
                 continue
             text = path.read_text(encoding="utf-8")
+            blanked, raw_strings = _scan(text)
+            tests = test_spans(blanked)
             self.files[path] = text
-            self.code[path] = shipping(blank(text))
+            self.code[path] = _blank_spans(blanked, tests)
+            self.string_spans[path] = [
+                (start, end)
+                for start, end in raw_strings
+                if not any(t_start <= start < t_end for t_start, t_end in tests)
+            ]
 
 
 #: Items of shipping code that name genes and can only ever switch one OFF,
@@ -308,14 +338,14 @@ def analyse(root: pathlib.Path) -> dict:
     for path, text in source.files.items():
         if path == genes_path:
             continue
-        code = source.code[path]
         spans = off_only.get(path, ())
-        # A string literal is blank in `code`; read it from the text at the
-        # same offsets so only literals in shipping code count.
-        for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text):
-            if any(start <= found.start() < end for start, end in spans):
+        # Only inspect actual shipping string literals (excluding comments,
+        # `#[cfg(test)]` items, and `OFF_ONLY_ITEMS`) so doc comments or unit
+        # tests quoting a dead gene tag do not keep that gene in civvis.wasm.
+        for s_start, s_end in source.string_spans[path]:
+            if any(start <= s_start < end for start, end in spans):
                 continue  # Named where a gene is switched off: `OFF_ONLY_ITEMS`.
-            if code[found.start()] == " " and code[found.end() - 1] == " ":
+            for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text[s_start:s_end]):
                 named.add(found.group(1))
     for folder in ("data", "mods"):
         for path in sorted((root / folder).rglob("*.json")):

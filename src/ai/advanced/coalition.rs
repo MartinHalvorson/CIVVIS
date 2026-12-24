@@ -1,11 +1,9 @@
 //! Coalition before war: recruit the target's neighbours before the
 //! declaration, so the war it gets is a war on several fronts.
 //!
-//! ★★★ THE WAR DESK PREPARES AN ARMY AND NOTHING ELSE. An appointed war
-//! (`WarPlan`) spends its Research / Mobilize / Stage phases on a
-//! breakthrough tech, a package of units and a march, and an elective war
-//! (`advanced_diplomacy`'s Conquest branch) waits for `ready && staged`;
-//! neither spends one turn of the lead time on who else will be fighting the
+//! ★★★ THE WAR DESK PREPARES AN ARMY AND NOTHING ELSE. An elective war
+//! (`advanced_diplomacy`'s Conquest branch) waits for `ready && staged` and
+//! spends not one turn of the lead time on who else will be fighting the
 //! target. `propose_strategic_alliance` picks its partner from the empire's
 //! own grand strategy on a 12-turn cadence and never looks at the target;
 //! the envoy scorer read a city-state's place only relative to OUR cities
@@ -22,11 +20,10 @@
 //! What the gene does, all of it inert while the flag is off:
 //!
 //! 1. **A coalition window.** From the turn the war desk holds a target we
-//!    are at peace with — the appointed war's target while the package is
-//!    short of Exploit, else the Conquest plan's — until the war starts or
-//!    the target changes, `Coalition` remembers the target and who has been
-//!    asked what. The window IS the lead time: the appointment's own phases
-//!    for a timed war, the readiness wait for an elective one.
+//!    are at peace with — the Conquest plan's — until the war starts or the
+//!    target changes, `Coalition` remembers the target and who has been
+//!    asked what. The window IS the lead time: the readiness wait for an
+//!    elective war.
 //! 2. **Alliances with the target's neighbours.** Every turn of the window
 //!    one alliance is proposed to the best neighbour of the target
 //!    (a major with a city within [`COALITION_NEIGHBOUR_REACH`] of one of
@@ -48,8 +45,8 @@
 //!    [`COALITION_OPEN_CITY_STATE`] when nobody holds it; amortised over the
 //!    envoys the suzerainty still needs, zero for one we hold securely.
 //! 4. **Joint-war invitations at the strike.** The turn the war desk would
-//!    declare — the appointed package complete, or the elective gates
-//!    `close_enough && ready && staged` — every eligible neighbour of the
+//!    declare — the elective gates `close_enough && ready && staged` —
+//!    every eligible neighbour of the
 //!    target is sent `Action::ProposeJointWar` first and the declaration is
 //!    held while an answer is due, at most [`COALITION_JOINT_WAR_PATIENCE`]
 //!    turns. An accepted invitation starts the war for both of us at once
@@ -83,7 +80,7 @@
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
-use super::{AdvancedAi, GrandStrategy, StrategicPlan, WarPhase};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game};
 use crate::think;
 
@@ -114,10 +111,6 @@ pub(crate) const COALITION_UNBOUND_BONUS: f64 = 60.0;
 /// Our grievances against a neighbour above this and it is no partner (the
 /// stock alliance filter's ceiling).
 pub(crate) const COALITION_GRIEVANCE_CEILING: f64 = 75.0;
-/// A v3 active-front ally must still be a low-grievance counterpart. At this
-/// ceiling the ordinary Advanced deal value of friendship plus a military
-/// alliance remains positive even on the non-military plan paths.
-pub(crate) const COALITION_ACTIVE_FRONT_GRIEVANCE_CEILING: f64 = 50.0;
 
 /// The coalition being built for one target, carried from the turn the war
 /// desk first holds the target until the war starts or the target changes.
@@ -136,37 +129,25 @@ pub(crate) struct Coalition {
 }
 
 impl AdvancedAi {
-    /// The war the coalition is for: the appointed war's target while the
-    /// package is short of Exploit, else the Conquest plan's target — and
-    /// only while it is a met, living major we are neither at war with nor
-    /// bound to. `None` with the gene off.
+    /// The war the coalition is for: the Conquest plan's target — and only
+    /// while it is a met, living major we are neither at war with nor bound
+    /// to. `None` with the gene off.
     pub(crate) fn coalition_target(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<usize> {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
+        if !self.coalition_before_war_2 {
             return None;
         }
-        let appointed = self
-            .war_plan
-            .as_ref()
-            .filter(|war| war.phase != WarPhase::Exploit)
-            .map(|war| war.target_player);
-        let target = appointed.or_else(|| {
-            (plan.strategy == GrandStrategy::Conquest)
-                .then_some(plan.target_player)
-                .flatten()
-        })?;
+        let target = (plan.strategy == GrandStrategy::Conquest)
+            .then_some(plan.target_player)
+            .flatten()?;
         let other = g.players.get(target)?;
         (target != pid
             && other.alive
-            && !other.is_minor
-            && !other.is_barbarian
+            && other.is_major()
             && g.has_met(pid, target)
             && !g.is_at_war(pid, target)
             && !g.are_friends(pid, target)
@@ -217,7 +198,7 @@ impl AdvancedAi {
         }
         g.players
             .iter()
-            .filter(|p| p.id != pid && p.id != target && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.id != target && p.alive && p.is_major())
             .filter(|p| {
                 g.player_city_ids(p.id).into_iter().any(|cid| {
                     g.cities.get(&cid).is_some_and(|city| {
@@ -237,19 +218,12 @@ impl AdvancedAi {
     /// for a military alliance and never needs a Joint War. Nothing outside
     /// the window or before Civil Service.
     pub(crate) fn coalition_alliance_step(&mut self, g: &mut Game, pid: usize) {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
+        if !self.coalition_before_war_2 {
             return;
         }
         let Some(target) = self.coalition.as_ref().map(|c| c.target) else {
             return;
         };
-        if self.coalition_before_war_3 {
-            self.coalition_active_front_alliance_step(g, pid, target);
-            return;
-        }
         if !g.players[pid]
             .civics
             .contains(&crate::name!("civil_service"))
@@ -270,20 +244,12 @@ impl AdvancedAi {
                 .and_then(|c| c.alliance_asked.get(&partner))
                 .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS)
         };
-        let kind_taken = |who: usize, kind: &str| {
-            g.players[who]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > turn && alliance.kind == kind)
-        };
+        let kind_taken = |who: usize, kind: &str| g.alliance_kind_taken(pid, who, kind);
         let free_kind = |partner: usize| {
             COALITION_ALLIANCE_KINDS.iter().copied().find(|kind| {
                 (!self.coalition_before_war_2 || *kind == "military")
                     && !kind_taken(pid, kind)
                     && !kind_taken(partner, kind)
-                    && (*kind != "research"
-                        || (g.tree_effect(pid, "research_agreements") > 0.0
-                            && g.tree_effect(partner, "research_agreements") > 0.0))
             })
         };
         let grievance = |holder: usize, against: usize| {
@@ -316,9 +282,7 @@ impl AdvancedAi {
             .filter(|partner| {
                 g.has_met(pid, *partner)
                     && !g.is_at_war(pid, *partner)
-                    && g.players[*partner]
-                        .civics
-                        .contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, *partner)
                     && g.alliance_with(pid, *partner).is_none()
                     && !pending_with(*partner)
                     && !asked_recently(*partner)
@@ -342,12 +306,12 @@ impl AdvancedAi {
         let proposal = Action::ProposeDeal {
             player: partner,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
-            open_borders: !self.base.no_free_passage
-                && g.players[pid]
-                    .civics
-                    .contains(&crate::name!("early_empire")),
+            open_borders: g.players[pid]
+                .civics
+                .contains(&crate::name!("early_empire")),
             friendship: true,
             peace: false,
             alliance: Some(kind.to_string()),
@@ -372,117 +336,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Version three's only setup: a neighbour already at war with the
-    /// target is a proven second front. A level-one military alliance gives
-    /// us the engine's +5 versus that common enemy as soon as we declare, so
-    /// this is useful even though an alliance has not had time to level up.
-    ///
-    /// Unlike v2, this neither infers an Advanced recipient's hidden plan
-    /// from the Basic controller's acceptance rule nor spends a ready strike
-    /// waiting for a Joint War. The bilateral grievance and denunciation
-    /// filters retain a deal the public relationship board can support.
-    fn coalition_active_front_alliance_step(&mut self, g: &mut Game, pid: usize, target: usize) {
-        // An alliance cannot improve the coming declaration while a treaty
-        // still makes that declaration illegal; preserve the military slot
-        // for the instant the war desk can actually use its common-enemy
-        // strength.
-        if g.peace_treaty_until(pid, target).is_some() {
-            return;
-        }
-        if !g.players[pid]
-            .civics
-            .contains(&crate::name!("civil_service"))
-        {
-            return;
-        }
-        let turn = g.turn;
-        let grievance = |holder: usize, against: usize| {
-            g.players[holder]
-                .grievances
-                .get(&against)
-                .copied()
-                .unwrap_or(0.0)
-        };
-        let denounced = |holder: usize, against: usize| {
-            g.players[holder]
-                .denounced_until
-                .get(&against)
-                .is_some_and(|until| *until > turn)
-        };
-        let military_taken = |who: usize| {
-            g.players[who]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > turn && alliance.kind == "military")
-        };
-        if military_taken(pid) {
-            return;
-        }
-        let partner = self
-            .coalition_neighbours(g, pid, target)
-            .into_iter()
-            .filter(|partner| {
-                g.has_met(pid, *partner)
-                    && g.is_at_war(*partner, target)
-                    && !g.is_at_war(pid, *partner)
-                    && g.alliance_with(pid, *partner).is_none()
-                    && !military_taken(*partner)
-                    && !denounced(pid, *partner)
-                    && !denounced(*partner, pid)
-                    && grievance(pid, *partner) < COALITION_ACTIVE_FRONT_GRIEVANCE_CEILING
-                    && grievance(*partner, pid) < COALITION_ACTIVE_FRONT_GRIEVANCE_CEILING
-                    && !self
-                        .coalition
-                        .as_ref()
-                        .is_some_and(|coalition| coalition.alliance_asked.contains_key(partner))
-                    // `alliance-remembers-the-refusal`. Never off.
-                    && !self.alliance_refusal_barred(g, pid, *partner)
-                    && !g.pending_deals.iter().any(|deal| {
-                        deal.expires >= turn
-                            && ((deal.from == pid && deal.to == *partner)
-                                || (deal.from == *partner && deal.to == pid))
-                    })
-            })
-            .max_by(|left, right| {
-                g.military_power(*left)
-                    .total_cmp(&g.military_power(*right))
-                    .then_with(|| right.cmp(left))
-            });
-        let Some(partner) = partner else {
-            return;
-        };
-        let proposal = Action::ProposeDeal {
-            player: partner,
-            give_gold: 0.0,
-            request_gold: 0.0,
-            // `no_free_passage`: passage is sold, not bundled.
-            open_borders: !self.base.no_free_passage
-                && g.players[pid]
-                    .civics
-                    .contains(&crate::name!("early_empire")),
-            friendship: true,
-            peace: false,
-            alliance: Some("military".to_string()),
-        };
-        if g.apply(pid, &proposal).is_err() {
-            return;
-        }
-        if let Some(coalition) = self.coalition.as_mut() {
-            coalition.alliance_asked.insert(partner, turn);
-        }
-        self.alliance_note_asked(g, pid, partner);
-        *g.players[pid]
-            .counters
-            .entry("coalition:alliances_proposed".to_string())
-            .or_insert(0) += 1;
-        if self.journal().wants(crate::reasoning::Level::Decision) {
-            think!(self.journal(), Diplomacy, Decision,
-                   "Allying with {} against {}", g.players[partner].civ, g.players[target].civ;
-                   "they are already fighting our target; the military alliance gives our coming \
-                    declaration its immediate common-enemy combat bonus without delaying it");
-        }
-    }
-
     /// The envoy term: what a city-state's place NEXT TO THE TARGET is worth
     /// — proximity, plus the target as its suzerain to unseat, or nobody —
     /// amortised over the envoys the suzerainty still needs. Zero outside
@@ -494,13 +347,7 @@ impl AdvancedAi {
         minor: usize,
         needed: i64,
     ) -> i64 {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
-            return 0;
-        }
-        if self.coalition_before_war_3 {
+        if !self.coalition_before_war_2 {
             return 0;
         }
         let Some(target) = self.coalition.as_ref().map(|c| c.target) else {
@@ -536,7 +383,7 @@ impl AdvancedAi {
             let rival = g
                 .players
                 .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
+                .filter(|p| p.is_major() && p.id != pid)
                 .map(|p| g.envoys_at(p.id, minor))
                 .max()
                 .unwrap_or(0);
@@ -615,13 +462,7 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
-            return false;
-        }
-        if self.coalition_before_war_3 {
+        if !self.coalition_before_war_2 {
             return false;
         }
         let Some(coalition) = self.coalition.as_ref().filter(|c| c.target == target) else {

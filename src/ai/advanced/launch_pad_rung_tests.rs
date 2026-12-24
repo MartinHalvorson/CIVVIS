@@ -72,7 +72,6 @@ fn the_placed_pad_keeps_the_first_pad_rung_after_its_queue_is_borrowed() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let site = *game
         .district_sites(racer, crate::name!("spaceport"))

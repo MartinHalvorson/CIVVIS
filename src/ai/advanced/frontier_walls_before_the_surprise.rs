@@ -305,23 +305,13 @@ impl AdvancedAi {
         g.players.get(other).is_some_and(|player| {
             other != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
+                && player.is_major()
                 && g.has_met(pid, other)
                 && !g.same_team(pid, other)
                 && !g.is_at_war(pid, other)
                 && !g.are_friends(pid, other)
                 && g.alliance_with(pid, other).is_none()
         })
-    }
-
-    fn frontier_watch_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
     }
 
     #[cfg(test)]
@@ -355,7 +345,7 @@ impl AdvancedAi {
         }
         for unit in g.units.values() {
             if !Self::frontier_watch_suspect(g, pid, unit.owner)
-                || !Self::frontier_watch_soldier(g, unit)
+                || !g.rules.units[unit.kind].is_land_soldier()
             {
                 continue;
             }
@@ -398,9 +388,6 @@ impl AdvancedAi {
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
             .filter(|(_, ratio)| *ratio >= FRONTIER_WALLS_RATIO)
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-            // `surprise-watch-holds-its-ratio`: see
-            // `advanced/surprise_watch_latch.rs`. `None` with the gene off.
-            .or_else(|| self.frontier_surprise_latched(g, pid, cid))
     }
 
     pub(super) fn frontier_walls_research_threat(
@@ -581,7 +568,7 @@ impl AdvancedAi {
         for unit in g.units.values().filter(|u| {
             u.owner == rival.id
                 && u.hp >= 40
-                && Self::frontier_watch_soldier(g, u)
+                && g.rules.units[u.kind].is_land_soldier()
                 && !g.is_embarked(u)
                 && g.host_observed.contains(&u.pos)
                 && g.unit_visible_to(u.id, pid)

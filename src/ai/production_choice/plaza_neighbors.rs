@@ -40,7 +40,7 @@ pub(super) fn better_site(
     let old = &g.map.tiles[&first];
     let bulldozes = old.improvement.is_some() || old.resource.is_some();
     let occupied = worked.contains(&first) || bulldozes;
-    let direct = g.district_site_yields(plaza, first);
+    let direct = g.district_yields(plaza, first);
     let baseline = gains(g, pid, plaza, first);
     // At Puteoli (20261207T005415Z t71) the first site was a Farm,
     // but districts-price-the-improvement already spared it. On tied
@@ -84,7 +84,7 @@ pub(super) fn better_site(
                 && !worked.contains(&pos)
                 && offered.is_none_or(|menu| menu.contains(&pos))
                 && g.workable_tile_yields(pos).total() <= ground
-                && g.district_site_yields(plaza, pos) == direct
+                && g.district_yields(plaza, pos) == direct
         })
         .filter_map(|pos| {
             let pay = gains(g, pid, plaza, pos);

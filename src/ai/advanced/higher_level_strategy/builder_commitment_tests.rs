@@ -28,7 +28,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item) {
         unit: crate::name!("settler"),
     }];
     let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
-    ai.enable_builder_workforce_recovery_2();
+    ai.enable_builder_workforce_recovery();
     // Make the ordinary review prefer another build, exposing the handoff
     // failure rather than relying on a particular menu's accidental ranking.
     ai.base.w.p_builder = 0.01;
@@ -40,7 +40,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let item = Item::Unit {
         unit: crate::name!("builder"),
@@ -58,14 +57,14 @@ fn the_reserved_builder_survives_review_and_another_uninvested_frame() {
     let mut control = g.clone();
     let mut ordinary = ai.clone();
     ordinary.builder_workforce_reservation.replace(None);
-    ordinary.advanced_production(&mut control, 0, &plan, false);
+    ordinary.advanced_production(&mut control, 0, &plan);
     assert_ne!(control.cities[&cid].queue.first(), Some(&builder));
 
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
     // Observed execution can plan again before EndTurn invests production.
     ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
 }
 
@@ -75,7 +74,7 @@ fn a_previous_turns_uninvested_receipt_does_not_lock_a_builder() {
     ai.reserve_higher_level_investment(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
     g.turn += 1;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
 }
 
@@ -88,36 +87,6 @@ fn a_refused_continuation_is_not_protected_by_its_receipt() {
         .entry(cid)
         .or_default()
         .insert(Game::production_block_key(&builder));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
-}
-
-#[test]
-fn local_siege_defense_can_replace_a_fresh_builder_reservation() {
-    let (mut g, mut ai, plan, cid, builder) = fixture();
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
-    let home = g.cities[&cid].pos;
-    let barb = g.barb_pid.unwrap();
-    let ring = |distance| {
-        g.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|pos| g.wdist(*pos, home) == distance && g.city_at(*pos).is_none())
-            .collect::<Vec<_>>()
-    };
-    let adjacent = ring(1);
-    let second = ring(2);
-    g.spawn_test_unit("slinger", barb, adjacent[0]);
-    g.spawn_test_unit("warrior", barb, second[0]);
-    g.spawn_test_unit("warrior", barb, second[1]);
-    g.players[0].gold = 0.0;
-    ai.base.siege_preempts_the_queue = true;
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
-    assert!(
-        matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit })
-        if g.rules.units[unit].class == "military")
-    );
 }

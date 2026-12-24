@@ -73,12 +73,32 @@ impl Rows {
     /// Every tile in plot-index order, the order of a script's
     /// `for y ... for x`: along each row from the west, southern row first.
     pub fn south_to_north(self, wm: &WorldMap) -> Vec<Pos> {
+        if wm.sphere().is_none() && wm.tiles.is_complete_dense() {
+            let (w, h) = (wm.width, wm.height);
+            let mut out = Vec::with_capacity((w.max(0) * h.max(0)) as usize);
+            for row in 0..h {
+                for col in 0..w {
+                    out.push(hex::offset_to_axial(col, row));
+                }
+            }
+            return out;
+        }
         self.ordered(wm, |(column, row)| (row, column))
     }
 
     /// Every tile in the order of a script's `for x ... for y`: up each
     /// column from the south, western column first.
     pub fn west_to_east(self, wm: &WorldMap) -> Vec<Pos> {
+        if wm.sphere().is_none() && wm.tiles.is_complete_dense() {
+            let (w, h) = (wm.width, wm.height);
+            let mut out = Vec::with_capacity((w.max(0) * h.max(0)) as usize);
+            for col in 0..w {
+                for row in 0..h {
+                    out.push(hex::offset_to_axial(col, row));
+                }
+            }
+            return out;
+        }
         self.ordered(wm, |plot| plot)
     }
 

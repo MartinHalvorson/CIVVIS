@@ -1,6 +1,6 @@
 //! `builders-improve-the-worked-for-production`: a Mine under a citizen
-//! outbids a Farm on an idle flat; a starving city still farms; off, every
-//! value is the stock one.
+//! gains on a Farm on an idle flat; a starving city pays no premium; off,
+//! every value is the stock one.
 
 use super::*;
 use std::sync::Arc;
@@ -68,10 +68,8 @@ fn builder_value(
     ai.production_foundation_improvement_value(game, 0, pos, improvement, strategy, shortfall)
 }
 
-/// The live seat's armed lineage: `growth-prices-the-farm` on.
 fn governor(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_growth_prices_the_farm();
     if gene {
         ai.enable_builders_improve_the_worked_for_production();
     }
@@ -127,9 +125,9 @@ fn builders_improve_the_worked_for_production_is_off_by_default_and_reversible()
     }
 }
 
-/// The capital at its Housing works the hill and not the flat. Under the
-/// armed `growth-prices-the-farm` the stock Builder farms the idle flat; under
-/// the gene the Mine under the citizen comes first.
+/// The capital at its Housing works the hill and not the flat: the gene raises
+/// the Mine under the citizen and leaves the idle flat's Farm at its stock
+/// value.
 #[test]
 fn a_worked_hill_beats_an_unworked_farm() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat("grassland");
@@ -142,12 +140,17 @@ fn a_worked_hill_beats_an_unworked_farm() {
     );
     let strategy = GrandStrategy::Conquest;
     let stock = governor(false);
-    assert!(
-        builder_value(&game, &stock, capital, flat, "farm", strategy)
-            > builder_value(&game, &stock, capital, hill, "mine", strategy),
-        "stock: the idle flat's Farm outbids the worked hill's Mine"
-    );
     let gene = governor(true);
+    assert!(
+        builder_value(&game, &gene, capital, hill, "mine", strategy)
+            > builder_value(&game, &stock, capital, hill, "mine", strategy),
+        "gene: the worked hill's Mine gains its premium"
+    );
+    assert_eq!(
+        builder_value(&game, &gene, capital, flat, "farm", strategy),
+        builder_value(&game, &stock, capital, flat, "farm", strategy),
+        "gene: the idle flat's Farm keeps its stock value"
+    );
     assert!(
         builder_value(&game, &gene, capital, hill, "mine", strategy)
             > builder_value(&game, &gene, capital, flat, "farm", strategy),
@@ -171,18 +174,16 @@ fn a_worked_hill_beats_an_unworked_farm() {
 /// bonus is in play and the stock pricing is the printed one.
 fn untargeted_governor(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_growth_prices_the_farm();
     if gene {
         ai.enable_builders_improve_the_worked_for_production();
     }
     ai
 }
 
-/// A starving capital with Housing to grow into keeps the stock pricing, and
-/// the stock pricing farms; a fed capital working the same kind of hill takes
-/// the Mine.
+/// A starving capital with Housing to grow into keeps the stock pricing; a fed
+/// capital working the same kind of hill takes the Mine.
 #[test]
-fn a_starving_city_still_farms() {
+fn a_starving_city_keeps_the_stock_pricing() {
     let strategy = GrandStrategy::Expansion;
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat("plains");
     works(&mut game, capital, &[hill, flat]);
@@ -214,10 +215,6 @@ fn a_starving_city_still_farms() {
             "starving: the stock value of a {improvement}"
         );
     }
-    assert!(
-        value(&game, &gene, flat, "farm") > value(&game, &gene, hill, "mine"),
-        "starving: the Farm still comes first"
-    );
     // Fed: grassland, one citizen on the hill.
     let (mut fed, capital, hill, flat) = capital_with_a_hill_and_a_flat("grassland");
     works(&mut fed, capital, &[hill]);
@@ -268,5 +265,84 @@ fn the_premium_prices_production_by_the_census_ratio() {
         gene.worked_production_premium(&game, 1, hill, "mine", strategy),
         0.0,
         "no premium on a tile another player's city owns"
+    );
+}
+
+#[test]
+fn science_campus_city_below_pop_15_prices_farm_housing_food_and_feudalism_adjacency() {
+    let (mut g, capital, _hill, flat) = capital_with_a_hill_and_a_flat("grassland");
+    crate::game::install_test_district(&mut g, capital, "campus");
+    g.players[0].civics.insert(crate::name!("feudalism"));
+    // Place two existing Farms adjacent to `flat` so a Farm at `flat` completes
+    // a Feudalism triangle.
+    let mut adj_placed = 0usize;
+    for nbr in g.nbrs(flat) {
+        if nbr != g.cities[&capital].pos && g.map.get(nbr).is_some_and(|t| t.district.is_none()) {
+            let tile = g.map.tiles.get_mut(&nbr).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.improvement = Some(crate::name!("farm"));
+            tile.owner_city = Some(capital);
+            adj_placed += 1;
+            if adj_placed == 2 {
+                break;
+            }
+        }
+    }
+    assert_eq!(adj_placed, 2);
+
+    let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+    sci.enable_builders_improve_the_worked_for_production();
+
+    // Without a University (or below Pop 10), early Mines/Production are untouched.
+    g.cities.get_mut(&capital).unwrap().pop = 8;
+    assert_eq!(
+        sci.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Science),
+        0.0,
+        "early Pop-8 city without a University must not divert Builders from Mines"
+    );
+
+    // Pop 12 content University city with tight housing (headroom < 2) gets
+    // housing + Feudalism adjacency + Pop-15 growth premium on the Farm.
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("library"), crate::name!("university")]);
+    // Give enough Amenities so Pop 12 stays content (surplus >= 0).
+    crate::game::install_test_district(&mut g, capital, "entertainment_complex");
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("arena"), crate::name!("zoo")]);
+    g.cities.get_mut(&capital).unwrap().pop = 12;
+    g.board_written();
+    assert!(
+        g.city_amenity_surplus(&g.cities[&capital]) >= 0,
+        "fixture: Pop-12 capital should be content"
+    );
+    let tight_farm = sci.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Science);
+    assert!(
+        tight_farm > 3.0,
+        "Pop-12 content University city should prize Farm housing & triangle food toward Pop 15: {tight_farm}"
+    );
+
+    // Once the city reaches Pop 15 (Rationalism threshold met), the Pop-15
+    // growth/housing premium turns off.
+    g.cities.get_mut(&capital).unwrap().pop = 15;
+    let pop15_farm = sci.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Science);
+    assert_eq!(
+        pop15_farm, 0.0,
+        "Pop-15 Campus city no longer pays the Pop-15 Farm growth premium"
+    );
+
+    // Non-Science seats keep zero Farm premium in worked_production_premium.
+    g.cities.get_mut(&capital).unwrap().pop = 12;
+    let dom = governor(true);
+    assert_eq!(
+        dom.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Conquest),
+        0.0
     );
 }

@@ -10,7 +10,7 @@ use crate::rng::Rng;
 use crate::rules::{volcanic_soil_valid_terrain, Rules};
 use crate::setup::{MapPoles, MapScript, MapTopology};
 use crate::sphere::trig;
-use crate::world::WorldMap;
+use crate::world::{Tile, WorldMap};
 use crate::{hex, Pos};
 
 mod canals;
@@ -21,6 +21,7 @@ mod lakes;
 mod lowlands;
 mod mirror_world;
 mod natural_wonders;
+mod portals;
 mod resources;
 mod rivers;
 mod rows;
@@ -2020,13 +2021,19 @@ pub fn generate_with_script_and_leader_starts(
     // independence among the Tactics maps: it needs corners and ends for its
     // two sides to start in. The Tactics planet keeps its globe, where its
     // opposite-side promise is measured over the sphere.
-    let topology = if script.is_planet_battlefield() {
-        MapTopology::Planet
-    } else if script.is_battlefield() {
-        MapTopology::Flat
-    } else {
-        topology
-    };
+    let topology = script.shape_built(topology);
+    if topology == MapTopology::Portals {
+        return portals::generate(
+            rules,
+            width,
+            height,
+            num_major_spawns,
+            num_minor_spawns,
+            script,
+            poles,
+            rng,
+        );
+    }
     // A mirror world is drawn by another type's generator and then reflected,
     // so from here on the script is the one that draws its ground. It is
     // always a globe, plants no natural wonders (a wonder reflected is a
@@ -2036,9 +2043,10 @@ pub fn generate_with_script_and_leader_starts(
     // world is the same thing on its own solid: one face rolled, and the
     // other three made from it.
     // A Möbius Strip world is the strip, with Small Continents' ground laid
-    // along it and its climates scattered: "small continents / islands type
-    // map where players sail around" (operator, 2026-12-03). A strip has no
-    // poles to band by. Any other world type asked for on a strip is drawn
+    // along both its faces and its climates scattered: "small continents /
+    // islands type map where players sail around" (operator, 2026-12-03). A
+    // strip has no poles to band by: its one edge is north on one face and
+    // south on the other. Any other world type asked for on a strip is drawn
     // by its own generator on the strip's sheet.
     let (script, topology, poles) = if script == MapScript::MobiusStrip {
         (
@@ -2078,7 +2086,7 @@ pub fn generate_with_script_and_leader_starts(
         num_natural_wonders
     };
     let mut wm = if topology == MapTopology::Mobius {
-        // Walled north and south, and closed east to west with a half turn.
+        // Walled north and south, and closed east to west after both faces.
         WorldMap::mobius(width, height)
     } else if let Some(solid) = topology.solid() {
         WorldMap::solid(
@@ -2561,6 +2569,90 @@ fn second_continent_distance(wm: &WorldMap, pos: Pos) -> Option<i32> {
 
 /// Plots a second continent reaches, with the range at which it does.
 fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
+    if wm.width > 6 && (wm.tiles.is_complete_dense() || wm.sphere().is_some()) {
+        if let Some(adj) = wm.cached_neighbor_indices() {
+            const NONE: u32 = u32::MAX;
+            let tiles = wm.tiles.values().as_slice();
+            let n = tiles.len();
+            let mut c1 = vec![NONE; n];
+            let mut c2 = vec![NONE; n];
+            let mut dist = vec![0u8; n];
+            for (i, tile) in tiles.iter().enumerate() {
+                if let Some(cid) = tile.continent {
+                    c1[i] = cid as u32;
+                }
+            }
+            let mut next_c1 = vec![NONE; n];
+            let mut next_c2 = vec![NONE; n];
+            #[inline]
+            fn merge(a1: &mut u32, a2: &mut u32, v: u32) {
+                if v == NONE || v == *a1 {
+                    return;
+                }
+                if *a1 == NONE {
+                    *a1 = v;
+                } else if *a2 == NONE {
+                    *a2 = v;
+                }
+            }
+            for r in 1u8..=3 {
+                if r < 3 {
+                    for i in 0..n {
+                        let mut a1 = c1[i];
+                        let mut a2 = c2[i];
+                        if a2 == NONE {
+                            for &nb_u32 in adj[i].as_slice() {
+                                let nb = nb_u32 as usize;
+                                merge(&mut a1, &mut a2, c1[nb]);
+                                if a2 != NONE {
+                                    break;
+                                }
+                                merge(&mut a1, &mut a2, c2[nb]);
+                                if a2 != NONE {
+                                    break;
+                                }
+                            }
+                            if a2 != NONE && dist[i] == 0 {
+                                dist[i] = r;
+                            }
+                        }
+                        next_c1[i] = a1;
+                        next_c2[i] = a2;
+                    }
+                    std::mem::swap(&mut c1, &mut next_c1);
+                    std::mem::swap(&mut c2, &mut next_c2);
+                } else {
+                    for i in 0..n {
+                        if dist[i] != 0 {
+                            continue;
+                        }
+                        let mut a1 = c1[i];
+                        let mut a2 = c2[i];
+                        for &nb_u32 in adj[i].as_slice() {
+                            let nb = nb_u32 as usize;
+                            merge(&mut a1, &mut a2, c1[nb]);
+                            if a2 != NONE {
+                                dist[i] = 3;
+                                break;
+                            }
+                            merge(&mut a1, &mut a2, c2[nb]);
+                            if a2 != NONE {
+                                dist[i] = 3;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mut seams = BTreeMap::new();
+            for (i, &d) in dist.iter().enumerate() {
+                if d != 0 {
+                    seams.insert(tiles[i].pos, i32::from(d));
+                }
+            }
+            return seams;
+        }
+    }
     wm.tiles
         .keys()
         .filter_map(|pos| second_continent_distance(wm, *pos).map(|range| (*pos, range)))
@@ -3555,6 +3647,48 @@ fn assign_continents(wm: &mut WorldMap, land: &BTreeSet<Pos>, requested: usize, 
 }
 
 fn connected_components(wm: &WorldMap, cells: &BTreeSet<Pos>) -> Vec<BTreeSet<Pos>> {
+    if let Some(adj) = wm.cached_neighbor_indices() {
+        let tiles = wm.tiles.values().as_slice();
+        let n = tiles.len();
+        let mut member = crate::world::TileBits::with_capacity(n);
+        let mut all_on_map = true;
+        for &pos in cells {
+            if let Some(idx) = wm.tiles.index_of(pos) {
+                member.insert(idx);
+            } else {
+                all_on_map = false;
+                break;
+            }
+        }
+        if all_on_map {
+            let mut visited = crate::world::TileBits::with_capacity(n);
+            let mut stack: Vec<usize> = Vec::new();
+            let mut components: Vec<BTreeSet<Pos>> = Vec::new();
+            for start in 0..n {
+                if !member.contains(start) || visited.contains(start) {
+                    continue;
+                }
+                visited.insert(start);
+                stack.clear();
+                stack.push(start);
+                let mut comp: BTreeSet<Pos> = BTreeSet::new();
+                comp.insert(tiles[start].pos);
+                while let Some(cur) = stack.pop() {
+                    for &nb_u32 in adj[cur].as_slice() {
+                        let nb = nb_u32 as usize;
+                        if member.contains(nb) && !visited.contains(nb) {
+                            visited.insert(nb);
+                            comp.insert(tiles[nb].pos);
+                            stack.push(nb);
+                        }
+                    }
+                }
+                components.push(comp);
+            }
+            components.sort_by_key_shared(|component| std::cmp::Reverse(component.len()));
+            return components;
+        }
+    }
     let mut seen: BTreeSet<Pos> = BTreeSet::new();
     let mut components = Vec::new();
     for start in cells {
@@ -3627,7 +3761,24 @@ mod start_bias_tests {
             ("Egypt", 0, 2, 0),
             ("Korea", 3, 0, 0), // four hills terrains, Tier 3
             ("Greece", 3, 0, 0),
-            ("Scythia", 5, 0, 2), // GRASS/PLAINS Tier 5, HORSES Tier 2
+            ("Scythia", 5, 0, 2),   // GRASS/PLAINS Tier 5, HORSES Tier 2
+            ("Portugal", 1, 0, 0),  // COAST
+            ("Australia", 2, 0, 5), // COAST, three pasture animals Tier 5
+            ("Indonesia", 2, 0, 0),
+            ("Phoenicia", 2, 0, 0),
+            ("England", 3, 0, 5), // COAST, COAL and IRON Tier 5
+            ("Japan", 3, 0, 0),
+            ("Norway", 3, 5, 0), // COAST, FOREST Tier 5
+            ("Netherlands", 4, 0, 0),
+            ("Canada", 1, 0, 0),   // TUNDRA; its SNOW rows are Tier 5
+            ("Ethiopia", 2, 0, 0), // four hills terrains
+            ("Inca", 2, 0, 0),     // MOUNTAIN; the cold ones are Tier 5
+            ("America", 3, 0, 0),
+            ("Mapuche", 3, 0, 0),
+            ("Spain", 0, 3, 0), // GEOTHERMAL_FISSURE
+            ("Hungary", 0, 5, 0),
+            ("Mongolia", 0, 0, 2), // HORSES
+            ("Ottomans", 0, 0, 5), // NITER
         ];
         for &(civ, terrain, feature, resource) in expected {
             let bias = rules.civs[civ].start_bias.as_ref().expect(civ);
@@ -3636,9 +3787,31 @@ mod start_bias_tests {
             assert_eq!(bias.resource_tier, resource, "{civ} resource tier");
         }
 
-        // Mali's is the strongest terrain bias any civilization ships, and
-        // Scythia's the weakest -- a five-fold spread that only means anything
-        // if the tiers themselves are right.
+        // `StartBiasRivers`, whole.
+        let mut rivers: Vec<(&str, i32)> = rules
+            .civs
+            .iter()
+            .filter_map(|(civ, spec)| Some((civ.as_str(), spec.start_bias.as_ref()?.river_tier)))
+            .filter(|&(_, tier)| tier > 0)
+            .collect();
+        rivers.sort_by(|left, right| left.1.cmp(&right.1).then(left.0.cmp(right.0)));
+        assert_eq!(
+            rivers,
+            [
+                ("Netherlands", 2),
+                ("Babylon", 3),
+                ("France", 3),
+                ("Hungary", 3),
+                ("Khmer", 3),
+                ("Sumeria", 3),
+                ("Egypt", 5),
+                ("Germany", 5),
+            ]
+        );
+
+        // Mali's is among the strongest terrain biases any civilization ships,
+        // and Scythia's the weakest -- a five-fold spread that only means
+        // anything if the tiers themselves are right.
         assert!(
             StartBias::weight(rules.civs["Mali"].start_bias.as_ref().unwrap().terrain_tier)
                 > StartBias::weight(

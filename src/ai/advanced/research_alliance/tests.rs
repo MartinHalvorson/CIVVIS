@@ -3,9 +3,8 @@ use crate::ai::advanced::{genes, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, AllianceState};
 use std::sync::Arc;
 
-/// Four majors, one city each, every pair met and at peace, Civil Service and
-/// Scientific Theory on every tree so a Research Alliance is legal between
-/// any two of them. Turn 60 is our cadence turn (`60 % 12 == 0`), so the
+/// Four majors, one city each, every pair met and at peace, Civil Service on
+/// every tree so a Research Alliance is legal between any two of them. Turn 60 is our cadence turn (`60 % 12 == 0`), so the
 /// stock desk would ask on it; turn 61 is not.
 fn board() -> Game {
     let mut g = Game::new_full(4, 34, 24, 79_208, 250, 0, false);
@@ -20,9 +19,6 @@ fn board() -> Game {
         g.players[pid].gold = 1_000.0;
         g.players[pid].civics.insert(crate::name!("early_empire"));
         g.players[pid].civics.insert(crate::name!("civil_service"));
-        g.players[pid]
-            .techs
-            .insert(crate::name!("scientific_theory"));
     }
     g.current = 0;
     g.turn = 60;
@@ -54,7 +50,6 @@ fn plan(strategy: GrandStrategy, turn: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: turn,
-        rush: false,
     }
 }
 
@@ -201,15 +196,7 @@ fn the_lane_is_research_wait_or_stock() {
         ResearchAllianceLane::Research
     );
 
-    // Our own tree short of Scientific Theory: wait, propose nothing else.
-    g.players[0]
-        .techs
-        .remove(&crate::name!("scientific_theory"));
-    assert_eq!(
-        ally_ai().research_alliance_lane(&g, 0),
-        ResearchAllianceLane::Wait
-    );
-    // ... unless level 2 can no longer be reached before the clock ends.
+    // Level 2 can no longer be reached before the clock ends.
     g.turn = 200;
     assert_eq!(
         ally_ai().research_alliance_lane(&g, 0),
@@ -256,15 +243,16 @@ fn the_desk_asks_for_research_off_cadence_whatever_the_plan_says() {
     assert_eq!(on.research_alliance_asked.get(&proposals[0].0), Some(&61));
 }
 
-/// While our tree lacks Scientific Theory the gene proposes no other kind on
-/// the cadence turn where the stock desk would seat an economic alliance —
-/// and resumes the stock kind once level 2 is out of reach.
+/// Civil Service is all a Research Alliance needs. The gene asks for one on
+/// the cadence turn where the stock desk would seat an economic alliance, and
+/// resumes the stock kind once level 2 is out of reach.
 #[test]
-fn the_desk_waits_for_scientific_theory_and_holds_the_slot() {
+fn the_desk_asks_for_research_at_civil_service() {
     let mut g = board();
-    g.players[0]
-        .techs
-        .remove(&crate::name!("scientific_theory"));
+    assert!(g
+        .players
+        .iter()
+        .all(|player| !player.techs.contains(&crate::name!("scientific_theory"))));
     let plan = plan(GrandStrategy::Expansion, g.turn);
 
     let mut off = stock_ai();
@@ -276,10 +264,10 @@ fn the_desk_waits_for_scientific_theory_and_holds_the_slot() {
 
     let mut on = ally_ai();
     on.propose_strategic_alliance(&mut g, 0, &plan, None);
-    assert!(
-        proposals_from(&g, 0).is_empty(),
-        "the slot is held for the Research Alliance"
-    );
+    let early = proposals_from(&g, 0);
+    assert_eq!(early.len(), 1);
+    assert_eq!(early[0].1.as_deref(), Some(ALLY_RESEARCH_KIND));
+    g.pending_deals.clear();
 
     // Turn 204 is a cadence turn past the level-2 horizon: the stock kind.
     g.turn = 204;
@@ -475,7 +463,7 @@ fn research_alliance_whole_game_instrument() {
         });
         let mut ais: Vec<AdvancedAi> = (0..world.players.len())
             .map(|pid| {
-                if world.players[pid].is_minor || world.players[pid].is_barbarian || pid >= 3 {
+                if !world.players[pid].is_major() || pid >= 3 {
                     AdvancedAi::new()
                 } else {
                     ally_ai()
@@ -562,67 +550,4 @@ fn a_domination_seat_does_not_ally_with_the_faith_it_must_counter() {
     };
     assert_eq!(ask(false), vec![1], "the control asks the only partner");
     assert!(ask(true).is_empty());
-}
-
-#[test]
-fn native_science_asks_a_declared_friend_at_civil_service() {
-    let mut g = board();
-    g.turn = 61;
-    for player in g.players.iter_mut() {
-        player.techs.remove(&crate::name!("scientific_theory"));
-    }
-    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
-    Arc::make_mut(&mut g.observed_yield_adjustments)
-        .entry(1)
-        .or_default()
-        .science = 150.0;
-    let plan = plan(GrandStrategy::Science, g.turn);
-    let mut ai = ally_ai();
-    ai.enable_science_seat_allies();
-    ai.enable_science_seat_allies_2();
-
-    let can_ask = |g: &Game| {
-        g.legal_actions(0).iter().any(|action| matches!(
-        action, Action::ProposeDeal { player: 2, alliance: Some(kind), .. } if kind == "research"
-    ))
-    };
-    let waits = |ai: &mut AdvancedAi, mut b: Game| {
-        ai.propose_strategic_alliance(&mut b, 0, &plan, None);
-        assert!(proposals_from(&b, 0).is_empty());
-    };
-    // The only declared friend is the science leader.
-    g.players[0].friends_until.insert(1, 85);
-    assert!(!can_ask(&g));
-    waits(&mut ai, g.clone());
-
-    g.players[0].friends_until.insert(2, 85);
-    assert!(can_ask(&g));
-    waits(&mut ally_ai(), g.clone());
-    let mut simulated = g.clone();
-    simulated.host_observed = Arc::default();
-    assert!(!can_ask(&simulated));
-    waits(&mut ai, simulated);
-    for pid in [0, 2] {
-        let mut too_early = g.clone();
-        too_early.players[pid]
-            .civics
-            .remove(&crate::name!("civil_service"));
-        assert!(!can_ask(&too_early));
-        waits(&mut ai, too_early);
-    }
-
-    let mut scheduled = g.clone();
-    scheduled.turn = 60;
-    let mut military = ally_ai();
-    military.enable_science_seat_allies_2();
-    military.propose_strategic_alliance(&mut scheduled, 0, &plan, None);
-    assert_eq!(
-        proposals_from(&scheduled, 0),
-        vec![(2, Some("military".into()))]
-    );
-    ai.propose_strategic_alliance(&mut g, 0, &plan, None);
-    assert_eq!(proposals_from(&g, 0), vec![(2, Some("research".into()))]);
-    assert_eq!(ai.research_alliance_asked.get(&2), Some(&61));
-    g.pending_deals.clear();
-    waits(&mut ai, g);
 }

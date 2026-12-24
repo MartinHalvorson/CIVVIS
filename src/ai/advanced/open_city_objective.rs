@@ -31,7 +31,7 @@
 //! bring it to nothing within [`OPEN_CITY_TURNS`] turns: blows by
 //! `expected_damage`, each taker paying the centre's return blow and
 //! stopping under [`OPEN_CITY_STRIKE_HP`], the city healing
-//! `FIRST_CAPITAL_CITY_HEAL` a turn. It also needs the centre within
+//! `CITY_HEAL` a turn. It also needs the centre within
 //! `OPEN_CITY_TIER_MARGIN` of our best taker, and the owner's soldiers in
 //! sight within [`OPEN_CITY_DEFENDER_REACH`] tiles no stronger than the
 //! takers. With the gene on, on the Domination lane or a Score seat (a
@@ -57,13 +57,15 @@
 //!
 //! Exact no-op with the gene off.
 
-use super::first_capital_strikes_the_open_window::FIRST_CAPITAL_CITY_HEAL;
 use super::open_city_front::{OPEN_CITY_MARCH, OPEN_CITY_ROAD_STEPS, OPEN_CITY_TIER_MARGIN};
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
-use super::{one_war, AdvancedAi, CITY_MAX_HP};
+use super::{AdvancedAi, CITY_MAX_HP};
 use crate::game::{effective_strength, expected_damage, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
+
+/// What a city heals each turn in the engine (`game/turn.rs`: `city.hp + 20`).
+const CITY_HEAL: i32 = 20;
 
 /// Turns, the march included, within which the takers must bring the city
 /// to nothing. Live melee captures of open cities took one to four turns
@@ -104,7 +106,7 @@ pub(crate) struct OpenCityTake {
 /// given as (attack strength, health, first turn it can strike). Every
 /// taker at [`OPEN_CITY_STRIKE_HP`] or more strikes once a turn from its
 /// first turn and pays the centre's return blow; the centre heals
-/// `FIRST_CAPITAL_CITY_HEAL` at the end of a turn it survives. `None` when it
+/// [`CITY_HEAL`] at the end of a turn it survives. `None` when it
 /// stands after `horizon` turns.
 pub(crate) fn open_city_take_turns(
     takers: &[(f64, i32, u32)],
@@ -129,7 +131,7 @@ pub(crate) fn open_city_take_turns(
                 return Some(turn);
             }
         }
-        city = (city + f64::from(FIRST_CAPITAL_CITY_HEAL)).min(f64::from(CITY_MAX_HP));
+        city = (city + f64::from(CITY_HEAL)).min(f64::from(CITY_MAX_HP));
     }
     None
 }
@@ -159,8 +161,7 @@ impl AdvancedAi {
         let owner = g.players.get(city.owner)?;
         if city.owner == pid
             || !owner.alive
-            || owner.is_minor
-            || owner.is_barbarian
+            || !owner.is_major()
             || !g.is_at_war(pid, city.owner)
             || city.wall_hp > 0
             || self.capture_stood_down_holds(g, cid)
@@ -168,25 +169,61 @@ impl AdvancedAi {
         {
             return None;
         }
-        let steps = Self::open_city_land_steps(g, city.pos, OPEN_CITY_ROAD_STEPS);
         let guards = self.all_reserved_civilian_guards();
-        let candidates: Vec<u32> = match members {
-            Some(members) => members.to_vec(),
-            None => g.player_unit_ids(pid),
+        let mut qualifying: Vec<(u32, usize)> = Vec::new();
+        let mut push_cand = |uid: u32| {
+            if guards.contains(&uid) {
+                return;
+            }
+            let Some(unit) = g.units.get(&uid) else {
+                return;
+            };
+            if unit.owner == pid
+                && unit.hp >= OPEN_CITY_TAKER_HP
+                && !g.is_embarked(unit)
+                && Self::conquest_melee_body(&g.rules.units[unit.kind])
+                && g.wdist(unit.pos, city.pos) <= OPEN_CITY_MARCH
+            {
+                if let Some(idx) = g.map.tiles.index_of(unit.pos) {
+                    qualifying.push((uid, idx));
+                }
+            }
         };
-        let mut takers: Vec<(u32, f64, i32, u32)> = candidates
+        match members {
+            Some(members) => {
+                for &uid in members {
+                    push_cand(uid);
+                }
+            }
+            None => {
+                g.units.with_owner_ids(pid, |uids| {
+                    for &uid in uids {
+                        push_cand(uid);
+                    }
+                });
+            }
+        }
+        if qualifying.is_empty() {
+            return None;
+        }
+        let mut target_indices: Vec<usize> = qualifying.iter().map(|&(_, idx)| idx).collect();
+        target_indices.sort_unstable();
+        target_indices.dedup();
+        let target_steps = Self::open_city_land_steps_to_targets(
+            g,
+            city.pos,
+            OPEN_CITY_ROAD_STEPS,
+            &target_indices,
+        );
+        let mut takers: Vec<(u32, f64, i32, u32)> = qualifying
             .into_iter()
-            .filter(|uid| !guards.contains(uid))
-            .filter_map(|uid| g.units.get(&uid))
-            .filter(|unit| {
-                unit.owner == pid
-                    && unit.hp >= OPEN_CITY_TAKER_HP
-                    && !g.is_embarked(unit)
-                    && Self::conquest_melee_body(&g.rules.units[unit.kind])
-                    && g.wdist(unit.pos, city.pos) <= OPEN_CITY_MARCH
-            })
-            .filter_map(|unit| {
-                let road = *steps.get(&unit.pos)?;
+            .filter_map(|(uid, idx)| {
+                let slot = target_indices.binary_search(&idx).ok()?;
+                let road = target_steps[slot];
+                if road == i32::MAX {
+                    return None;
+                }
+                let unit = &g.units[&uid];
                 let moves = g.unit_max_moves(unit.id).max(1.0);
                 let first = (f64::from(road) / moves).ceil().max(1.0) as u32;
                 Some((unit.id, g.unit_strength(unit, false), unit.hp, first))
@@ -198,19 +235,29 @@ impl AdvancedAi {
         takers.sort_by_key_shared(|taker| (taker.3, taker.0));
         let best = takers.iter().map(|taker| taker.1).fold(f64::MIN, f64::max);
         let visible = self.battlefront_visibility(g, pid);
-        let defenders: Vec<&crate::game::Unit> = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == city.owner)
-            .filter(|unit| g.rules.units[unit.kind].class == "military")
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= OPEN_CITY_DEFENDER_REACH)
-            .filter(|unit| g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid))
-            .collect();
-        let garrison = defenders
-            .iter()
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= 2)
-            .map(|unit| g.unit_strength(unit, true) + SOFT_CITY_GARRISON_BONUS)
-            .fold(0.0, f64::max);
+        let mut garrison = 0.0_f64;
+        let mut defenders = Vec::new();
+        g.units.with_owner_ids(city.owner, |uids| {
+            for &uid in uids {
+                let Some(unit) = g.units.get(&uid) else {
+                    continue;
+                };
+                if g.rules.units[unit.kind].class != "military" {
+                    continue;
+                }
+                let dist = g.wdist(unit.pos, city.pos);
+                if dist > OPEN_CITY_DEFENDER_REACH {
+                    continue;
+                }
+                if !g.sees(&visible, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                    continue;
+                }
+                if dist <= 2 {
+                    garrison = garrison.max(g.unit_strength(unit, true) + SOFT_CITY_GARRISON_BONUS);
+                }
+                defenders.push(unit);
+            }
+        });
         let defence = g.city_strength(cid).max(garrison);
         if defence > best + OPEN_CITY_TIER_MARGIN {
             return None;
@@ -323,40 +370,6 @@ impl AdvancedAi {
         self.open_city_take_of(g, pid, rival).is_some()
     }
 
-    /// `one_war_choose_front`: the enemy whose open city our takers can
-    /// take, while `current` offers none. `None` with the gene off.
-    pub(crate) fn open_city_front_swap(
-        &self,
-        g: &Game,
-        pid: usize,
-        current: Option<usize>,
-        enemies: &[usize],
-    ) -> Option<usize> {
-        if !self.open_city_objective_on(g)
-            || Self::our_cities_falling(g, pid)
-            || current.is_some_and(|front| self.open_city_take_of(g, pid, front).is_some())
-        {
-            return None;
-        }
-        let take = enemies
-            .iter()
-            .filter_map(|rival| self.open_city_take_of(g, pid, *rival))
-            .min_by_key(|take| (take.turns, take.city))?;
-        if current != Some(take.rival) {
-            if let Some(city) = g.cities.get(&take.city) {
-                think!(self.journal(), Strategy, Strategy,
-                       "Front turns to {}", g.players[take.rival].civ;
-                       "open-city-is-the-objective: {} has no walls and {} taker(s) take it in {} turn(s); {}",
-                       city.name, take.takers, take.turns,
-                       current.map_or_else(
-                           || "no front was chosen".to_string(),
-                           |front| format!("{} offers no open city in reach", g.players[front].civ));
-                       city.pos);
-            }
-        }
-        Some(take.rival)
-    }
-
     /// The peace desk: whether the war with `rival` is kept for its open
     /// city — the capture stands, no city of ours is falling and our power
     /// is at least [`OPEN_CITY_PEACE_POWER`] times theirs. `false` with the
@@ -366,20 +379,6 @@ impl AdvancedAi {
             && !Self::our_cities_falling(g, pid)
             && g.military_power(pid) >= OPEN_CITY_PEACE_POWER * g.military_power(rival)
             && self.open_city_take_of(g, pid, rival).is_some()
-    }
-
-    /// Whether a one-war peace reason still closes a war the gene keeps: a
-    /// victory threat, a settled capital and a rout do.
-    pub(crate) fn open_city_yields_to(peace: Option<one_war::OneWarPeace>) -> bool {
-        matches!(
-            peace,
-            Some(
-                one_war::OneWarPeace::VictoryThreat
-                    | one_war::OneWarPeace::CapitalSecured
-                    | one_war::OneWarPeace::CapitalElsewhere
-                    | one_war::OneWarPeace::Rout
-            )
-        )
     }
 
     /// The journal line of a peace the gene withholds or refuses.

@@ -193,8 +193,17 @@ class TheRealCrate(unittest.TestCase):
     def setUpClass(cls):
         cls.result = prune.analyse(ROOT)
 
-    def test_most_opt_in_genes_are_pruned(self):
-        self.assertGreater(len(self.result["pruned"]), 400)
+    def test_most_genes_no_browser_seat_turns_on_are_pruned(self):
+        # A share, because each publication and each removed gene moves the
+        # count: at "more than 300" a batch that turned three more genes on
+        # than off failed here (#8459, 2026-12-22: 299). It was 303 of 328.
+        genes = (ROOT / "src/ai/advanced/genes.rs").read_text(encoding="utf-8")
+        site = (ROOT / "src/ai/advanced/site_deployment.rs").read_text(encoding="utf-8")
+        seated = prune.string_list(genes, "DEPLOYMENT_GENOME") | prune.string_list(
+            site, "SITE_EXPERIMENT_GENES")
+        free = [tag for tag, _, kind, _ in prune.registry(ROOT) if kind == "OptIn" and tag not in seated]
+        self.assertGreater(len(free), 0)
+        self.assertGreater(len(self.result["pruned"]), 0.8 * len(free))
 
     def test_flags_a_seat_switches_on_mid_turn_are_kept(self):
         # Both are set in `take_turn_inner` from the seat's specialization;
@@ -458,7 +467,8 @@ class TheRealTablesAreOffOnly(unittest.TestCase):
         after = prune.analyse(ROOT)
         self.assertLessEqual(set(before["pruned"]), set(after["pruned"]))
         more = set(after["pruned"]) - set(before["pruned"])
-        self.assertGreaterEqual(len(more), 30, sorted(more))
+        # Some fields only the tables name; the count falls as genes are cut.
+        self.assertGreaterEqual(len(more), 10, sorted(more))
         # Every one of them was kept for being named, and for nothing else.
         for field in more:
             self.assertEqual(before["kept"][field], "named elsewhere in shipping code or data")
@@ -483,6 +493,56 @@ class Scanner(unittest.TestCase):
         code = prune.shipping(prune.blank(
             "fn a() { x.f }\n#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod t { fn b() { x.f } }\n"))
         self.assertEqual(len(re.findall(r"x\.f", code)), 1)
+
+    def test_tags_quoted_only_in_comments_or_cfg_test_are_pruned(self):
+        rows = [
+            ("comment-gene", "comment_gene", "OptIn"),
+            ("block-comment-gene", "block_comment_gene", "OptIn"),
+            ("test-only-gene", "test_only_gene", "OptIn"),
+            ("raw-lit-gene", "raw_lit_gene", "OptIn"),
+            ("shipping-gene", "shipping_gene", "OptIn"),
+        ]
+        seat = """\
+            pub struct AdvancedAi {
+                pub(crate) comment_gene: bool,
+                pub(crate) block_comment_gene: bool,
+                pub(crate) test_only_gene: bool,
+                pub(crate) raw_lit_gene: bool,
+                pub(crate) shipping_gene: bool,
+            }
+            impl AdvancedAi {
+                fn turn(&self) -> bool {
+                    self.comment_gene || self.block_comment_gene || self.test_only_gene
+                        || self.raw_lit_gene || self.shipping_gene
+                }
+            }
+        """
+        other = """\
+            //! Doc comment mentioning "comment-gene" does not enable it.
+            /* Block comment mentioning "block-comment-gene" does not enable it. */
+            pub fn active() -> (&'static str, &'static str) {
+                // Inline comment mentioning "comment-gene".
+                ("shipping-gene", r#"{"tag":"raw-lit-gene"}"#)
+            }
+            #[cfg(test)]
+            mod tests {
+                const TAG: &str = "test-only-gene";
+            }
+        """
+        root = crate({
+            "src/ai/advanced/genes.rs": registry(rows, []),
+            "src/ai/advanced/site_deployment.rs": SITE,
+            "src/ai/advanced.rs": seat,
+            "src/strategies.rs": other,
+        })
+        result = prune.analyse(root)
+        self.assertEqual(
+            set(result["pruned"]),
+            {"comment_gene", "block_comment_gene", "test_only_gene"},
+            result["kept"],
+        )
+        self.assertIn("named elsewhere", result["kept"]["shipping_gene"])
+        self.assertIn("named elsewhere", result["kept"]["raw_lit_gene"])
 
 
 if __name__ == "__main__":

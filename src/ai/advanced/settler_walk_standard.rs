@@ -51,19 +51,15 @@
 //!   that share of the standard, never less than the same share of the plan
 //!   the Settler holds, which is what it was before. With one plan and no
 //!   hostile on it the floor is unchanged.
-//! - **The threat detour.** Under `detour-keeps-the-site-worth` the detour
-//!   already refuses an alternate worth under 60% of the site it leaves.
-//!   That site is one link of the walk, priced with today's hostiles on it:
-//!   the gene was on in the game above and every link passed. The alternate
-//!   must now also clear that share of the standard, or the threatened site
-//!   is kept, exactly as when no safe alternate exists.
+//! - **The threat detour.** The alternate must clear that share of the
+//!   standard, or the threatened site is kept, exactly as when no safe
+//!   alternate exists.
 //!
 //! `overdue-settler-founds-what-it-reaches` is untouched: half again past
 //! the deadline it takes the best legal site with no floor, by design.
 //!
-//! All four genes are in the deployment genome, so the live seat plays
-//! this with nothing new to arm. Nothing is remembered and nothing is
-//! refused with all four off, so every such arm is byte-identical. Grep
+//! All three fast foundings are in the deployment genome. Nothing is
+//! remembered and nothing is refused with all three off. Grep
 //! the journal for `walk standard`.
 
 use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_VALUE_SHARE;
@@ -73,13 +69,11 @@ use crate::think;
 use crate::Pos;
 
 impl AdvancedAi {
-    /// Whether anything reads the standard: one of the three fast foundings
-    /// or `detour-keeps-the-site-worth` is on.
+    /// Whether anything reads the standard: one of the three fast foundings is on.
     pub(super) fn settler_walk_standard_on(&self) -> bool {
         self.score_seat_founds_early
             || self.stalled_settler_takes_a_safe_site
             || self.settler_walk_deadline
-            || self.detour_keeps_the_site_worth
     }
 
     /// Remember `site` as one this Settler has been sent to.
@@ -164,33 +158,6 @@ impl AdvancedAi {
                "{rule}: the floor is {floor:.1}, half of the {standard:.1} at {site:?}, the best \
                 site this Settler has been sent to that can still take a city; {held}";
                site);
-    }
-
-    /// Whether a threat detour's safe alternate clears the walk standard.
-    /// Journals the refusal. `true` with no standard yet.
-    pub(super) fn detour_alternate_clears_walk_standard(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        target: Pos,
-        alternate: Pos,
-    ) -> bool {
-        let Some((site, standard)) = self.settler_walk_standard(g, pid, uid) else {
-            return true;
-        };
-        let floor = standard * SETTLER_WALK_DEADLINE_VALUE_SHARE;
-        let worth = self.settle_value(g, pid, alternate);
-        if worth >= floor {
-            return true;
-        }
-        think!(self.journal(), Expansion, Detail,
-               "Settler keeps {target:?}: the safe alternate is under its walk standard";
-               "{alternate:?} is worth {worth:.1}, under the floor of {floor:.1}: half of the \
-                {standard:.1} at {site:?}, the best site this Settler has been sent to that can \
-                still take a city; a threat defers a site, it does not lower the bar";
-               target);
-        false
     }
 }
 

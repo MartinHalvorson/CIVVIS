@@ -368,9 +368,44 @@ fn the_plan_is_empty_without_the_gene_the_target_the_faith_or_the_rows() {
         .is_empty());
     let mut bare = game.clone();
     std::sync::Arc::make_mut(&mut bare.observed_city_faiths).clear();
+    let here = bare.units[&missionary].pos;
+    std::sync::Arc::make_mut(&mut bare.host_observed).insert(here);
     assert!(seat(VictoryTarget::Religion, true)
         .religion_seat_pressure_plan(&bare, 0, missionary, "Buddhism")
         .is_empty());
+}
+
+/// A simulated game has no banner rows. The same pressure in the cities
+/// themselves gives the same prices as the rows on a live board.
+#[test]
+fn a_simulated_seat_prices_cities_as_the_live_seat_does() {
+    let (live, missionary, rival) = founder();
+    let ai = seat(VictoryTarget::Religion, true);
+    let shown = ai.religion_seat_pressure_plan(&live, 0, missionary, "Buddhism");
+    let mut simulated = live.clone();
+    for cid in &rival {
+        let rows = live.observed_city_faiths[cid].clone();
+        let city = simulated.cities.get_mut(cid).unwrap();
+        city.pressure.clear();
+        city.atheist_pressure = 0.0;
+        for row in rows {
+            match row.religion {
+                Some(faith) => {
+                    city.pressure.insert(faith, row.pressure);
+                }
+                None => city.atheist_pressure = row.pressure,
+            }
+        }
+    }
+    std::sync::Arc::make_mut(&mut simulated.observed_city_faiths).clear();
+    // The quick-route bonus is paid on both boards, so read both beside it.
+    let mut live = live;
+    let here = live.units[&missionary].pos;
+    std::sync::Arc::make_mut(&mut live.host_observed).insert(here);
+    let live_plan = ai.religion_seat_pressure_plan(&live, 0, missionary, "Buddhism");
+    let plan = ai.religion_seat_pressure_plan(&simulated, 0, missionary, "Buddhism");
+    assert_eq!(shown.len(), rival.len());
+    assert_eq!(plan, live_plan);
 }
 
 /// A Translator's charge is worth three abroad, so the entrenched city costs

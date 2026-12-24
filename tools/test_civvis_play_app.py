@@ -698,6 +698,58 @@ class StopOtherTest(unittest.TestCase):
         self.assertEqual(view.secondary, ("Stop that CIVVIS", "stop_other"))
 
 
+class FooterLinkTest(unittest.TestCase):
+    def test_the_site_opens_in_the_players_own_browser_only_when_asked(self):
+        app = window.App.__new__(window.App)  # no Tk: the action alone
+        with mock.patch.object(window, "open_url") as opened:
+            app.act("site")
+        opened.assert_called_once_with("https://civvis.ai/")
+
+
+class FitTest(unittest.TestCase):
+    class Root:
+        """A Tk root's sizes: what it asks for, and what it has."""
+
+        def __init__(self, asks: int) -> None:
+            self.asks, self.size = asks, [window.WIDTH, window.HEIGHT]
+
+        update_idletasks = staticmethod(lambda: None)
+        winfo_screenheight = staticmethod(lambda: 1200)
+
+        def winfo_reqheight(self): return self.asks
+        def winfo_width(self): return self.size[0]
+        def winfo_height(self): return self.size[1]
+        def geometry(self, text): self.size = [int(n) for n in text.split("x")]
+
+    def setUp(self) -> None:
+        self.app = window.App.__new__(window.App)
+        self.app.root = self.Root(700)
+        self.app.choices_view = self.app.choices = mock.Mock()
+        self.app._fitted = (window.HEIGHT, window.HEIGHT)
+
+    def test_the_window_follows_what_it_shows(self):
+        for asks, height in ((700, 700), (900, 900), (100, window.HEIGHT), (5000, 1104)):
+            self.app.root.asks = asks
+            self.app.fit()
+            self.assertEqual(self.app.root.size, [window.WIDTH, height])
+
+    def test_a_height_the_player_chose_is_kept(self):
+        self.app.fit()
+        self.app.root.size = [912, 500]  # tiled in a quarter of the screen
+        for asks in (900, 650):
+            self.app.root.asks = asks
+            self.app.fit()
+            self.assertEqual(self.app.root.size, [912, 500])
+        self.assertLessEqual(window.MIN_HEIGHT, 500)
+
+    def test_a_resize_not_carried_out_yet_is_not_the_players(self):
+        self.app.fit()
+        self.app.root.size[1] = window.HEIGHT  # still the height it came from
+        self.app.root.asks = 800
+        self.app.fit()
+        self.assertEqual(self.app.root.size[1], 800)
+
+
 class SeatPickerTest(unittest.TestCase):
     """Each of the five rows after the player's: an agent, or Civ VI's own AI."""
 
@@ -1292,7 +1344,8 @@ class SessionTest(unittest.TestCase):
         view = self.session.view()
         self.assertEqual(view.notice, window.BEHIND_NOTICE)
         self.assertNotEqual(view.title, "", "the screen under it is still the game's")
-        for words in ("behind your other windows", "Dock"):
+        for words in ("behind your other windows",
+                      "Dock" if sys.platform == "darwin" else "taskbar"):
             self.assertIn(words, window.BEHIND_NOTICE)
         self.session.want.game_seen_at -= window.FORWARD_FOR_S
         self.forward_says = "behind"
@@ -1679,6 +1732,34 @@ class ResumeAndPolishTest(unittest.TestCase):
             self.assertEqual(window.truncate_label("Short", 10), "Short")
             self.assertEqual(window.truncate_label("Eleanor of Aquitaine · France", 15),
                              "Eleanor of Aqu…")
+
+    def test_first_run_guidance_and_signing_manifest_label(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = Path(temporary) / "bundle.json"
+            manifest.write_text(json.dumps({
+                "built_utc": "2026-12-24T03:00:00Z",
+                "revision": "abcdef1234",
+                "platform": "macos-arm64",
+                "signing": "notarized",
+            }), encoding="utf-8")
+            self.assertEqual(window.bundle_signing_state(manifest), "notarized")
+            self.assertEqual(
+                window.bundle_info_line(manifest),
+                "CIVVIS bundle (2026-12-24, rev abcdef12, macos-arm64, notarized)",
+            )
+        self.assertIn("Open Anyway", window.first_run_guidance("darwin", signed=False))
+        self.assertIn("without a Gatekeeper block", window.first_run_guidance("darwin", signed=True))
+        self.assertIn("SmartScreen", window.first_run_guidance("win32", signed=False))
+        self.assertIn("Authenticode verified", window.first_run_guidance("win32", signed=True))
+
+        with mock.patch.object(window.sys, "platform", "win32"):
+            perm = window.derive(
+                window.Snapshot(install="C:/Steam/Civ6"),
+                window.Want(failure="PermissionError: Access is denied"),
+            )
+        self.assertEqual(perm.phase, "permission")
+        self.assertIn("Controlled Folder Access", perm.body)
+        self.assertIn("Run as administrator", perm.body)
 
 
 if __name__ == "__main__":

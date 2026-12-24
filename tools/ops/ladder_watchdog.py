@@ -87,7 +87,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import civ6_ladder  # noqa: E402
-from civ6_control import gamelock  # noqa: E402
+from civ6_control import gamelock, macos_window  # noqa: E402
 
 SUPERVISOR_LABEL = "com.civvis.ladder"
 STATE_DEFAULT = Path.home() / ".cache" / "civvis" / "ladder-watchdog.json"
@@ -97,6 +97,28 @@ INTERACTIVE_HOST_LOCK = Path.home() / ".civvis-interactive-host.lock"
 SUPERVISOR_SCRIPT = (Path(__file__).resolve().parent
                      / "civvis-ladder-terminal-launcher.sh")
 INTENT_ENV = "CIVVIS_OPERATOR_INTENT_FILE"
+TERMINAL_STARTER_ENV = "CIVVIS_TERMINAL_STARTER"
+TERMINAL_STARTER_DEFAULT = (
+    Path.home() / ".config" / "civvis" / "terminal-ladder-start"
+)
+
+
+def configured_terminal_starter() -> Path | None:
+    """Return a host-configured background starter path if set or present.
+
+    Matches `civvis-games.sh`: a non-empty `CIVVIS_TERMINAL_STARTER` override
+    or an existing `~/.config/civvis/terminal-ladder-start` starts the ladder
+    inside an existing Terminal-descended context without opening a new
+    Terminal window. A configured starter that is missing or fails reports
+    failure rather than falling back to opening a Terminal window.
+    """
+    override = os.environ.get(TERMINAL_STARTER_ENV, "")
+    if override:
+        return Path(override)
+    if (TERMINAL_STARTER_DEFAULT.exists()
+            or TERMINAL_STARTER_DEFAULT.is_symlink()):
+        return TERMINAL_STARTER_DEFAULT
+    return None
 
 
 def log(path: Path, message: str) -> None:
@@ -431,6 +453,14 @@ def start_supervisor(script: Path | None = None, runner=None) -> tuple[bool, str
         return False, intent
     runner = runner or subprocess.run
     script = script or SUPERVISOR_SCRIPT
+    if (starter := configured_terminal_starter()) is not None:
+        if not starter.is_file() or not os.access(starter, os.X_OK):
+            return False, f"configured terminal starter is not executable: {starter}"
+        env = {**os.environ, "CIVVIS_LADDER_KEEP_WINDOW": "1"}
+        done = runner([str(starter), str(script)],
+                      capture_output=True, text=True, timeout=60, env=env)
+        detail = (done.stderr or done.stdout or "").strip()
+        return done.returncode == 0, detail or f"exit {done.returncode}"
     command = ["open", "-a", "Terminal"]
     command[1:1] = ["-g"]
     command.append(str(script))
@@ -576,6 +606,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Alive, and not playing. KeepAlive can never see this; only the ledger can.
     memory = read_state(args.state)
+    if waits_for_unlock(args, memory, now, problem, alive):
+        return 1
     since = hours_since(memory.get("last_kick_utc"), now)
     if since is not None and since < args.cooldown_hours:
         log(args.log, f"STALE {problem} — supervisor pid {alive} was restarted "
@@ -635,6 +667,47 @@ def main(argv: list[str] | None = None) -> int:
     return 1
 
 
+def waits_for_unlock(args: argparse.Namespace, memory: dict, now: datetime,
+                     problem: str, alive: int) -> bool:
+    """Whether the loop is only waiting for a person to unlock the screen.
+
+    ⚠ A LOCKED SCREEN IS A CAUSE NO RESTART REACHES. Every attempt waits at the
+    lock and goes on by itself once it opens, so a stop only throws the wait
+    away. From 2026-12-17 19:35Z this keeper stopped 16 supervisors in 42 hours,
+    reported "stopped the wedged supervisor" each time, and never said that the
+    screen was locked.
+
+    A loop freed less than `--stale-hours` ago is not wedged either: it has not
+    had the time to finish a game.
+    """
+    if macos_window.screen_locked():
+        stamp = now.isoformat(timespec="seconds")
+        since = memory.setdefault("locked_since_utc", stamp)
+        memory["locked_seen_utc"] = stamp
+        told = hours_since(memory.get("locked_told_utc"), now)
+        log(args.log, f"LOCKED {problem} — this Mac's screen has been locked since "
+                      f"{since} or longer, and supervisor pid {alive} waits for it. "
+                      f"Unlock it: only a person can, and no restart helps")
+        if not args.dry_run:
+            if told is None or told >= args.cooldown_hours:
+                memory["locked_told_utc"] = stamp
+                notify("CIVVIS games are waiting", "Unlock this Mac: no game starts while its screen is locked.")
+            write_state(args.state, memory)
+        return True
+    freed = hours_since(memory.get("locked_seen_utc"), now)
+    if freed is None:
+        return False
+    if freed < args.stale_hours:
+        log(args.log, f"STALE {problem} — but the screen was locked until {freed:.1f}h ago, inside "
+                      f"the {args.stale_hours:g}h a game is given; leaving supervisor pid {alive} alone")
+        return True
+    for key in ("locked_since_utc", "locked_seen_utc", "locked_told_utc"):
+        memory.pop(key, None)
+    if not args.dry_run:
+        write_state(args.state, memory)
+    return False
+
+
 def start_the_loop(args: argparse.Namespace, now: datetime,
                    reason: str) -> int:
     """No supervisor is running. Start one managed host, through Terminal."""
@@ -659,16 +732,27 @@ def start_the_loop(args: argparse.Namespace, now: datetime,
                       f"start cooldown; not starting another")
         return 1
 
-    log(args.log, f"{reason} — starting the loop through its managed host in Terminal")
-    if args.dry_run:
-        log(args.log, f"  DRY RUN — would run: open -g -a Terminal "
-                      f"{args.supervisor or SUPERVISOR_SCRIPT}")
-        return 1
+    starter = configured_terminal_starter()
+    if starter is not None:
+        log(args.log, f"{reason} — starting the loop via configured background starter {starter}")
+        if args.dry_run:
+            log(args.log, f"  DRY RUN — would run: {starter} "
+                          f"{args.supervisor or SUPERVISOR_SCRIPT}")
+            return 1
+    else:
+        log(args.log, f"{reason} — starting the loop through its managed host in Terminal")
+        if args.dry_run:
+            log(args.log, f"  DRY RUN — would run: open -g -a Terminal "
+                          f"{args.supervisor or SUPERVISOR_SCRIPT}")
+            return 1
 
     ok, detail = start_supervisor(args.supervisor)
     memory["last_problem"] = reason
+    won_msg = ("started the loop via background starter"
+               if starter is not None
+               else "asked Terminal to start the loop")
     record_action(args, memory, now, ok, detail,
-                  won="asked Terminal to start the loop",
+                  won=won_msg,
                   lost=f"could not start the loop: {detail}",
                   clock="last_start_utc", counter="starts")
     return 1

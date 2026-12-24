@@ -13,11 +13,43 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use std::cell::RefCell;
-use std::sync::{OnceLock, Weak};
+use std::sync::OnceLock;
 
 use super::*;
 use crate::game::player_view::{TerrainFlagsTable, VIEW_T_PASSABLE, VIEW_T_UNKNOWN, VIEW_T_WATER};
 use crate::shared_sort::SharedSort;
+
+struct ExcavationResourceCacheEntry {
+    grid: crate::world::TileGridWeak,
+    /// Ascending `(tile_index, pos, is_shipwreck)` for every tile currently
+    /// carrying `antiquity_site` or `shipwreck`.
+    sites: Vec<(usize, Pos, bool)>,
+}
+
+thread_local! {
+    static EXCAVATION_RESOURCE_CACHE: RefCell<[Option<ExcavationResourceCacheEntry>; 4]> =
+        const { RefCell::new([const { None }; 4]) };
+}
+
+struct ExcavationNames {
+    antiquity_site: Name,
+    shipwreck: Name,
+    archaeological_dig: Name,
+    shipwreck_excavation: Name,
+}
+
+impl ExcavationNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<ExcavationNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            antiquity_site: crate::name!("antiquity_site"),
+            shipwreck: crate::name!("shipwreck"),
+            archaeological_dig: crate::name!("archaeological_dig"),
+            shipwreck_excavation: crate::name!("shipwreck_excavation"),
+        })
+    }
+}
 
 struct DistrictSiteNames {
     mining: Name,
@@ -150,7 +182,6 @@ struct SiteResourceMeta {
 }
 
 struct SiteRuleTables {
-    rules: Weak<Rules>,
     feature_flags: Vec<u8>,
     terrain_adj_flags: Vec<u16>,
     resource_meta: Vec<Option<SiteResourceMeta>>,
@@ -163,7 +194,7 @@ struct SiteRuleTables {
 }
 
 impl SiteRuleTables {
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let names = DistrictSiteNames::get();
         let mut feature_flags = Vec::new();
         for (&f, spec) in &rules.features {
@@ -281,7 +312,6 @@ impl SiteRuleTables {
                     > 0.0;
         }
         Self {
-            rules: Arc::downgrade(rules),
             feature_flags,
             terrain_adj_flags,
             resource_meta,
@@ -295,44 +325,12 @@ impl SiteRuleTables {
     }
 }
 
-type SiteRuleTableSlot = Option<SiteRuleTables>;
-
-thread_local! {
-    static SITE_RULE_TABLES: RefCell<[SiteRuleTableSlot; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
-fn with_site_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
-    if Arc::strong_count(rules) > 1 {
-        let rules_ptr = Arc::as_ptr(rules);
-        return SITE_RULE_TABLES.with(|cell| {
-            {
-                let slots = cell.borrow();
-                if let Some(tbl) = slots[0].as_ref() {
-                    if std::ptr::eq(tbl.rules.as_ptr(), rules_ptr) {
-                        return f(tbl);
-                    }
-                }
-            }
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), rules_ptr))
-            }) {
-                if idx > 0 {
-                    slots.swap(0, idx);
-                }
-                return f(slots[0].as_ref().expect("site rule tables hit"));
-            }
-            let built = SiteRuleTables::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("site rule tables initialized"))
-        });
-    }
-    let built = SiteRuleTables::build(rules);
-    f(&built)
+fn with_site_rule_tables<R>(rules: &Rules, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
+    let tables = rules
+        .site_rule_tables
+        .get_or_init(|| SiteRuleTables::build(rules));
+    f(tables)
 }
 
 #[derive(Default)]
@@ -436,6 +434,8 @@ impl WonderPlacement {
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod vietnam_tests;
 
 impl Game {
     pub(crate) fn excavation_sites(&self, pid: usize) -> Vec<(Pos, String)> {
@@ -450,22 +450,135 @@ impl Game {
     /// Archaeological Museums the land would fill reads this
     /// (`culture-digs-every-site`).
     pub(crate) fn excavation_sites_ignoring_slots(&self, pid: usize) -> Vec<(Pos, String)> {
-        self.map
-            .tiles
-            .keys()
-            .copied()
-            .filter_map(|position| {
-                self.excavation_at(pid, position)
-                    .map(|improvement| (position, improvement))
-            })
-            .collect()
+        let enames = ExcavationNames::get();
+        let can_dig = self.resource_visible_to(pid, enames.antiquity_site)
+            && self
+                .rules
+                .improvements
+                .get_interned(enames.archaeological_dig)
+                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic));
+        let can_wreck = self.resource_visible_to(pid, enames.shipwreck)
+            && self
+                .rules
+                .improvements
+                .get_interned(enames.shipwreck_excavation)
+                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic));
+        if !can_dig && !can_wreck {
+            return Vec::new();
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        EXCAVATION_RESOURCE_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            let hit_pos = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|e| e.grid.matches(&self.map.tiles))
+            });
+            let entry = if let Some(pos) = hit_pos {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                slots[0].as_ref().unwrap()
+            } else {
+                let mut reconciled = None;
+                for (slot_i, slot) in slots.iter_mut().enumerate() {
+                    let Some(e) = slot.as_mut() else {
+                        continue;
+                    };
+                    if !e.grid.same_shape(&self.map.tiles) {
+                        continue;
+                    }
+                    let Some(writes) = self.map.tiles.single_writes_since_state(e.grid.state_id())
+                    else {
+                        continue;
+                    };
+                    if writes.len() > 64 {
+                        continue;
+                    }
+                    let mut ok = true;
+                    for &(_, _, pos_opt) in writes {
+                        let Some(wp) = pos_opt else {
+                            ok = false;
+                            break;
+                        };
+                        let Some(idx) = self.map.tiles.index_of(wp) else {
+                            ok = false;
+                            break;
+                        };
+                        let res = tiles[idx].resource;
+                        let new_kind = if res == Some(enames.antiquity_site) {
+                            Some(false)
+                        } else if res == Some(enames.shipwreck) {
+                            Some(true)
+                        } else {
+                            None
+                        };
+                        match e.sites.binary_search_by_key(&idx, |&(i, _, _)| i) {
+                            Ok(at) => match new_kind {
+                                Some(is_wreck) => e.sites[at] = (idx, wp, is_wreck),
+                                None => {
+                                    e.sites.remove(at);
+                                }
+                            },
+                            Err(at) => {
+                                if let Some(is_wreck) = new_kind {
+                                    e.sites.insert(at, (idx, wp, is_wreck));
+                                }
+                            }
+                        }
+                    }
+                    if ok {
+                        e.grid = self.map.tiles.weak_token();
+                        reconciled = Some(slot_i);
+                        break;
+                    }
+                }
+                if let Some(pos) = reconciled {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    slots[0].as_ref().unwrap()
+                } else {
+                    let mut sites = Vec::new();
+                    for (idx, tile) in tiles.iter().enumerate() {
+                        if let Some(res) = tile.resource {
+                            if res == enames.antiquity_site {
+                                sites.push((idx, tile.pos, false));
+                            } else if res == enames.shipwreck {
+                                sites.push((idx, tile.pos, true));
+                            }
+                        }
+                    }
+                    slots.rotate_right(1);
+                    slots[0] = Some(ExcavationResourceCacheEntry {
+                        grid: self.map.tiles.weak_token(),
+                        sites,
+                    });
+                    slots[0].as_ref().unwrap()
+                }
+            };
+            let mut out = Vec::new();
+            for &(_, pos, is_wreck) in &entry.sites {
+                if (is_wreck && !can_wreck) || (!is_wreck && !can_dig) {
+                    continue;
+                }
+                if let Some(improvement) = self.excavation_at(pid, pos) {
+                    out.push((pos, improvement));
+                }
+            }
+            out
+        })
     }
 
     pub(crate) fn city_specialty_district_capacity(&self, city: &City) -> usize {
         self.host_district_capacity
             .get(&city.id)
             .copied()
-            .unwrap_or_else(|| 1 + (city.pop.max(1) - 1) as usize / 3)
+            .unwrap_or_else(|| {
+                1 + (city.pop.max(1) - 1) as usize / 3
+                    + usize::try_from(city.keepsakes.district_slots).unwrap_or(0)
+                    // Germany, Free Imperial Cities: one more in every city.
+                    + usize::from(self.owns_civ_unique(city.owner, "Germany"))
+            })
     }
 
     /// The city-level gates a new district site must pass before any tile
@@ -935,6 +1048,9 @@ impl Game {
         {
             return;
         }
+        if self.wonder_left_to_others(city.owner, wname) {
+            return;
+        }
         if !self.blocked_wonders.is_empty()
             && self
                 .blocked_wonders
@@ -1218,8 +1334,7 @@ impl Game {
                 });
             (p, ub)
         });
-        let uniform_yields =
-            uniform_base && self.nusantara_site_planner != Some(city.owner) && !scan.nan_madol;
+        let uniform_yields = uniform_base && !scan.nan_madol;
 
         let mut foundations: Vec<Pos> = Vec::new();
         if !scan.foundations.is_empty() {
@@ -1242,9 +1357,25 @@ impl Game {
                 }
                 return;
             }
+            let tiles_slice = self.map.tiles.values().as_slice();
             let mut ranked: Vec<(f64, Pos)> = foundations
                 .into_iter()
-                .map(|pos| (self.district_site_yields(dname, pos).total(), pos))
+                .map(|pos| {
+                    let y = if let Some(idx) = self.map.tiles.index_of(pos) {
+                        self.district_yields_for_city_site(
+                            city,
+                            dname,
+                            pos,
+                            idx,
+                            scan.nan_madol,
+                            tiles_slice,
+                        )
+                        .total()
+                    } else {
+                        self.district_yields(dname, pos).total()
+                    };
+                    (y, pos)
+                })
                 .collect();
             ranked.sort_by_shared(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
             for (_, pos) in ranked {
@@ -1275,6 +1406,12 @@ impl Game {
             }
         };
 
+        let tiles_slice = self.map.tiles.values().as_slice();
+        let site_yield_total = |pos: Pos, idx: usize| -> f64 {
+            self.district_yields_for_city_site(city, dname, pos, idx, scan.nan_madol, tiles_slice)
+                .total()
+        };
+
         let mut first_fresh: Option<(Pos, usize)> = None;
         let mut best1: Option<(f64, Pos)> = None;
         let mut best2: Option<(f64, Pos)> = None;
@@ -1282,9 +1419,8 @@ impl Game {
 
         if !skip_fresh {
             let player_civ = self.players[city.owner].civ.as_str();
-            let vietnam_specialty = player_civ == "Vietnam" && spec.specialty;
+            let vietnam_specialty = player_civ == "Vietnam" && spec.is_land_specialty();
             let gaul_specialty = player_civ == "Gaul" && spec.specialty;
-            let tiles_slice = self.map.tiles.values().as_slice();
             let has_foundations = !foundations.is_empty();
 
             #[inline]
@@ -1316,7 +1452,7 @@ impl Game {
                     return false;
                 }
                 if let Some((prev, prev_idx)) = first_fresh.take() {
-                    let prev_y = self.district_site_yields(dname, prev).total();
+                    let prev_y = site_yield_total(prev, prev_idx);
                     let cand = (prev_y, prev);
                     best1 = Some(cand);
                     if want_extra_dry_pad {
@@ -1326,7 +1462,7 @@ impl Game {
                         }
                     }
                 }
-                let y = self.district_site_yields(dname, pos).total();
+                let y = site_yield_total(pos, idx);
                 let cand = (y, pos);
                 if best1.is_none_or(|b1| is_better(cand, b1)) {
                     best2 = best1;
@@ -1463,7 +1599,14 @@ impl Game {
         } else if foundations.len() > 1 {
             let mut ranked_f: Vec<(f64, Pos)> = foundations
                 .into_iter()
-                .map(|pos| (self.district_site_yields(dname, pos).total(), pos))
+                .map(|pos| {
+                    let y = if let Some(idx) = self.map.tiles.index_of(pos) {
+                        site_yield_total(pos, idx)
+                    } else {
+                        self.district_yields(dname, pos).total()
+                    };
+                    (y, pos)
+                })
                 .collect();
             ranked_f.sort_by_shared(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
             for (_, pos) in ranked_f {
@@ -1556,7 +1699,7 @@ impl Game {
         let names = DistrictSiteNames::get();
         let player = &self.players[city.owner];
         let bits = self.player_tech_civic_bits(city.owner);
-        let vietnam_specialty = player.civ == "Vietnam" && spec.specialty;
+        let vietnam_specialty = player.civ == "Vietnam" && spec.is_land_specialty();
         let gaul_specialty = player.civ == "Gaul" && spec.specialty;
         let has_mining = self.has_tech_with_bits(city.owner, bits, names.mining);
         let has_bronze_working = self.has_tech_with_bits(city.owner, bits, names.bronze_working);
@@ -1799,6 +1942,9 @@ impl Game {
         if !self.host_unavailable_wonders.is_empty()
             && self.host_unavailable_wonders.contains(&wname)
         {
+            return Vec::new();
+        }
+        if self.wonder_left_to_others(city.owner, wname) {
             return Vec::new();
         }
         // A positive host answer is stronger than our reconstructed placement

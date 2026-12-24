@@ -71,60 +71,6 @@ fn nothing_plays_the_blank_default() {
     );
 }
 
-/// ★★★★ THE REGISTRY'S PRODUCTION ROWS ARE REAL: a `Kind::Production` gene
-/// names a behaviour `promoted_policy_envoy` really turns on, so withholding
-/// it withholds something; a `Kind::OptIn` gene names one production ships
-/// OFF, so enabling it enables something. The one registry replaced the two
-/// tables these guards used to read (`PRODUCTION_TREATMENTS`,
-/// `PRODUCTION_OPT_INS`) and the question is the same.
-#[test]
-fn production_and_opt_in_rows_are_real() {
-    let source = concat!(
-        include_str!("../advanced.rs"),
-        include_str!("treatment_flags.rs")
-    );
-    let start = source
-        .find("fn promoted_policy_envoy(")
-        .expect("promoted_policy_envoy must exist to be checked");
-    let body = &source[start..];
-    let end = body
-        .find("\n    }\n")
-        .expect("promoted_policy_envoy must be a complete function");
-    let bundle = &body[..end];
-
-    for gene in GENES.iter() {
-        let field = gene.field;
-        // Either form the constructor uses: the toggle, or the field directly.
-        let enabled = bundle.contains(&format!("enable_{field}();"))
-            || bundle.contains(&format!("{field} = true;"));
-        if gene.production() {
-            assert!(
-                enabled,
-                "`{}` is a production gene but promoted_policy_envoy never turns `{field}` \
-                 on, so withholding it withholds nothing",
-                gene.tag
-            );
-        }
-        if gene.opt_in() {
-            assert!(
-                !enabled,
-                "`{}` is an opt-in but promoted_policy_envoy already turns `{field}` on; a \
-                 shipped behaviour is `Kind::Production`",
-                gene.tag
-            );
-        }
-    }
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.founder_temple, "an opt-in must ship off");
-    for gene in GENES.iter().filter(|gene| gene.opt_in()) {
-        (gene.enable)(&mut ai);
-    }
-    assert!(
-        ai.founder_temple,
-        "opting in must actually flip the opt-in's flag on"
-    );
-}
-
 /// ⭐ THE ONE REGISTRY IS WELL-FORMED. Every tag and every field appears once;
 /// a tag is the published spelling (`war-economy`) and a field the flag's
 /// (`war_economy`); the kinds partition the way the old lists did (repairs
@@ -422,84 +368,6 @@ fn routine_defender_does_not_claim_an_unthreatened_queue() {
 }
 
 #[test]
-fn armed_siege_preempts_an_imminent_major_war_queue_with_a_defender() {
-    // A named city can be full-health and still be one legal attack away from
-    // falling. The live arm already carries `siege-preempts-the-queue`; that
-    // gate must reach the existing major-war handoff before damage is exported.
-    let (mut game, city, _) = empire_with_a_capital(71_146);
-    for unit in game.units.keys().copied().collect::<Vec<_>>() {
-        game.remove_unit(unit);
-    }
-    game.current = 0;
-    game.turn = 90;
-    game.at_war.insert((0, 1));
-    game.players[0].techs.insert(crate::name!("masonry"));
-    game.cities.get_mut(&city).expect("capital exists").pop = 2;
-
-    let city_pos = game.cities[&city].pos;
-    let attack_tile =
-        game.nbrs(city_pos)
-            .into_iter()
-            .find(|position| {
-                *position != city_pos
-                    && game.city_at(*position).is_none()
-                    && game.unit_ids_at(*position).is_empty()
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-            })
-            .expect("the city needs an accessible attack tile");
-    let horseman = game.spawn_test_unit("horseman", 1, attack_tile);
-    assert!(game.player_can_see(0, attack_tile));
-    assert!(game.attack_reach(horseman).contains(&city_pos));
-
-    let settler = Item::Unit {
-        unit: crate::name!("settler"),
-    };
-    assert!(game.can_produce(0, city, &settler));
-    game.apply(
-        0,
-        &Action::Produce {
-            city,
-            item: settler.clone(),
-        },
-    )
-    .expect("queue the unsafe expansion commitment");
-
-    let mut pipeline = game.clone();
-    let mut pipeline_ai = AdvancedAi::new();
-    pipeline_ai.enable_siege_preempts_the_queue();
-    pipeline_ai.take_turn(&mut pipeline, 0);
-    assert!(
-        matches!(pipeline.cities[&city].queue.first(), Some(Item::Unit { unit }) if pipeline.rules.units[unit].is_melee_capable()),
-        "the full turn pipeline must defend before diplomacy can clear the war: {:?}",
-        pipeline.cities[&city].queue.first()
-    );
-
-    let mut unobserved = AdvancedAi::new();
-    unobserved.enable_siege_preempts_the_queue();
-    unobserved.battlefront_observation = false;
-    unobserved.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(city));
-    assert_eq!(
-        game.cities[&city].queue.first(),
-        Some(&settler),
-        "the armed treatment must not bypass the live battlefront gate"
-    );
-
-    let mut live = AdvancedAi::new();
-    live.enable_siege_preempts_the_queue();
-    live.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(city));
-    let Some(Item::Unit { unit }) = game.cities[&city].queue.first().cloned() else {
-        panic!("an imminent major-war city must reclaim its queue for a defender");
-    };
-    assert_ne!(unit, crate::name!("settler"));
-    assert!(
-        game.rules.units[&unit].is_melee_capable(),
-        "the imminent defense must be locally holdable, not {unit}"
-    );
-}
-
-#[test]
 fn imminent_defense_uses_host_wall_completion_time() {
     let (mut game, city, _) = empire_with_a_capital(71_148);
     game.players[0].techs.insert(crate::name!("masonry"));
@@ -548,215 +416,6 @@ fn imminent_defense_uses_host_wall_completion_time() {
             "wall {wall_turns:?}, defender {defender_turns:?}"
         );
     }
-}
-
-#[test]
-fn armed_siege_buys_an_immediate_defender_before_a_wall_can_finish() {
-    // A production handoff cannot save a city when the battlefront can already
-    // attack its City Center. The armed live treatment must spend an actually
-    // legal Gold purchase, place it in the city immediately, and leave the
-    // unsafe civilian queue available for the later production handoff.
-    let (mut game, city, _) = empire_with_a_capital(71_147);
-    for unit in game.units.keys().copied().collect::<Vec<_>>() {
-        game.remove_unit(unit);
-    }
-    game.current = 0;
-    game.turn = 90;
-    game.at_war.insert((0, 1));
-    game.players[0].techs.insert(crate::name!("masonry"));
-    game.players[0].gold = 1_000.0;
-    game.cities.get_mut(&city).expect("capital exists").pop = 2;
-
-    let city_pos = game.cities[&city].pos;
-    let attack_tile =
-        game.nbrs(city_pos)
-            .into_iter()
-            .find(|position| {
-                *position != city_pos
-                    && game.city_at(*position).is_none()
-                    && game.unit_ids_at(*position).is_empty()
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-            })
-            .expect("the city needs an accessible attack tile");
-    let horseman = game.spawn_test_unit("horseman", 1, attack_tile);
-    assert!(game.player_can_see(0, attack_tile));
-    assert!(game.attack_reach(horseman).contains(&city_pos));
-
-    let settler = Item::Unit {
-        unit: crate::name!("settler"),
-    };
-    assert!(game.can_produce(0, city, &settler));
-    game.apply(
-        0,
-        &Action::Produce {
-            city,
-            item: settler.clone(),
-        },
-    )
-    .expect("queue the unsafe expansion commitment");
-
-    let before = game.players[0].gold;
-    let mut live = AdvancedAi::new();
-    live.enable_siege_preempts_the_queue();
-    assert!(live.imminent_major_war_defense_purchase(&mut game, 0, Some(city)));
-    assert!(
-        game.players[0].gold < before,
-        "the immediate defense must consume the quoted Gold purchase"
-    );
-    let purchased = game
-        .units
-        .values()
-        .find(|unit| unit.owner == 0 && unit.pos == city_pos)
-        .expect("the purchased defender must be placed in the City Center");
-    let spec = &game.rules.units[&purchased.kind];
-    assert_eq!(spec.class, "military");
-    assert!(!spec.siege);
-    assert_ne!(spec.promotion_class, "recon");
-    assert!(!matches!(spec.domain.as_deref(), Some("sea" | "air")));
-    assert_eq!(
-        game.cities[&city].queue.first(),
-        Some(&settler),
-        "a purchase must not silently erase the production commitment"
-    );
-}
-
-#[test]
-fn armed_siege_moves_a_nearby_defender_onto_an_empty_threatened_city() {
-    // A force ring does not contribute the City Center's garrison strength.
-    // When the city has no local body, the nearest healthy land unit must move
-    // onto it before the coordinated force planner holds that ring in place.
-    let (mut game, city, _) = empire_with_a_capital(71_148);
-    for unit in game.units.keys().copied().collect::<Vec<_>>() {
-        game.remove_unit(unit);
-    }
-    game.current = 0;
-    game.turn = 90;
-    game.at_war.insert((0, 1));
-    let city_pos = game.cities[&city].pos;
-    let open = |position: Pos| {
-        game.map.get(position).is_some_and(|tile| {
-            game.rules.is_passable(tile)
-                && !game.rules.is_water(tile)
-                && game.city_at(position).is_none()
-                && game.unit_ids_at(position).is_empty()
-        })
-    };
-    let enemy_at = game
-        .nbrs(city_pos)
-        .into_iter()
-        .find(|position| open(*position))
-        .expect("the fixture needs an accessible hostile doorstep");
-    let defender_at = game
-        .wdisk(city_pos, 1)
-        .into_iter()
-        .find(|position| *position != enemy_at && open(*position))
-        .expect("the fixture needs a nearby defender");
-    game.spawn_test_unit("warrior", 1, enemy_at);
-    let defender = game.spawn_test_unit("warrior", 0, defender_at);
-    assert!(game.player_can_see(0, enemy_at));
-
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: Some(city),
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut live = AdvancedAi::new();
-    live.enable_siege_preempts_the_queue();
-    live.battlefront_observation = true;
-    live.capture_battlefront_frame(&game, 0);
-    assert!(
-        live.advanced_military_step(&mut game, 0, defender, &plan),
-        "the available defender should spend its turn reaching the threatened city"
-    );
-    assert_eq!(
-        game.units[&defender].pos, city_pos,
-        "the City Center must receive the defender rather than leave it on the ring"
-    );
-    assert_eq!(
-        game.unit_ids_at(city_pos)
-            .iter()
-            .filter(|unit| game.units[unit].owner == 0)
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn confirmed_damage_reclaims_an_unsafe_queue_when_gold_is_unavailable() {
-    // In the live Aquileia loss at turn 165, the default-on native emergency
-    // had confirmed recent city damage but only 58 Gold, so it could not buy
-    // a defender. The queue still began a Workshop while Artillery, a Field
-    // Cannon, and a Cuirassier finished the city. The damage predicate is
-    // already the deployed treatment; it must also reclaim one unsafe queue
-    // when the purchase lane cannot act.
-    let (mut game, city, _) = empire_with_a_capital(71_130);
-    game.players[0]
-        .techs
-        .extend([crate::name!("masonry"), crate::name!("engineering")]);
-    let city_state = game.cities.get_mut(&city).expect("capital exists");
-    city_state.buildings.push(crate::name!("walls"));
-    city_state.wall_hp = 40;
-    city_state.hp = 55;
-    city_state.last_attacked = 29;
-    game.turn = 30;
-    game.players[0].gold = 0.0;
-
-    let unsafe_queue = Item::Unit {
-        unit: crate::name!("catapult"),
-    };
-    assert!(game.can_produce(0, city, &unsafe_queue));
-    game.apply(
-        0,
-        &Action::Produce {
-            city,
-            item: unsafe_queue.clone(),
-        },
-    )
-    .expect("queue an unsafe siege unit");
-
-    let mut native = AdvancedAi::new();
-    native.enable_native_emergency_purchase();
-    assert!(
-        !native.base.garrison_under_fire,
-        "the regression must use the deployed native-damage path, not the held live treatment"
-    );
-    let Item::Unit { unit: defender } = native
-        .native_emergency_item(&game, 0, city)
-        .expect("a breached, recently hit city needs a local defender")
-    else {
-        panic!("walls already stand, so the emergency must name a defender");
-    };
-
-    let mut unaffordable = game.clone();
-    assert!(
-        !native.emergency_city_defense_purchase(
-            &mut unaffordable,
-            0,
-            &StrategicPlan {
-                strategy: GrandStrategy::Recovery,
-                target_player: None,
-                target_city: None,
-                threatened_city: Some(city),
-                desired_cities: 1,
-                assessed_turn: game.turn,
-                rush: false,
-            },
-        ),
-        "zero Gold proves the immediate purchase cannot save this city"
-    );
-
-    native.redirect_unsafe_city_queue_for_defense(&mut game, 0, None);
-    assert_eq!(
-        game.cities[&city].queue.first(),
-        Some(&Item::Unit { unit: defender }),
-        "confirmed damage must replace the unsafe queue with the local defender"
-    );
 }
 
 #[test]
@@ -813,9 +472,8 @@ fn live_siege_response_starts_a_local_defender_after_a_queue_release() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&defender));
 }
 
@@ -900,14 +558,13 @@ fn a_housing_bound_city_reserves_its_granary() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     assert!(!ai.first_granary_reserve, "the gene ships off");
     assert!(!AdvancedAi::legacy().first_granary_reserve);
     ai.enable_first_granary_reserve();
     assert!(ai.first_granary_reserve);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&city].queue.first(),
         Some(&granary),
@@ -915,141 +572,6 @@ fn a_housing_bound_city_reserves_its_granary() {
     );
     ai.disable_first_granary_reserve();
     assert!(!ai.first_granary_reserve);
-}
-
-/// `border-parity-2`: the same board as version one's test, but with no
-/// Gold — the purchase cannot pay, so the contact city's idle queue starts
-/// the defender itself; off, nothing starts and the target reads nothing.
-#[test]
-fn a_weak_seat_that_cannot_buy_its_defender_produces_it() {
-    let mut game = Game::new_full(2, 40, 24, 91_776, 250, 0, false);
-    game.current = 0;
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .expect("a starting settler");
-        let pos = game.units[&settler].pos;
-        game.remove_unit(settler);
-        game.found_city_for(pid, pos, None);
-    }
-    for pid in 0..2 {
-        for unit in game.player_unit_ids(pid) {
-            game.remove_unit(unit);
-        }
-    }
-    let ours = game.player_city_ids(0)[0];
-    let home = game.cities[&ours].pos;
-    let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
-    for position in &positions {
-        let tile = game.map.tiles.get_mut(position).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        game.players[0].explored.insert(*position);
-    }
-    let mut ring: Vec<Pos> = positions
-        .iter()
-        .copied()
-        .filter(|pos| game.wdist(*pos, home) == 6)
-        .collect();
-    ring.sort_unstable();
-    let border = ring[0];
-    game.found_city_for(1, border, None);
-    for _ in 0..6 {
-        game.spawn_test_unit("warrior", 1, border);
-    }
-    game.record_contact(0, 1);
-    game.players[0].gold = 0.0;
-    assert!(
-        game.cities[&ours].queue.is_empty(),
-        "fixture: an idle queue"
-    );
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.border_parity_2, "the gene ships off");
-    assert!(!AdvancedAi::legacy().border_parity_2);
-    assert_eq!(ai.border_parity_target(&game, 0), None, "off, no target");
-    ai.enable_border_parity_2();
-    assert!(ai.border_parity_2);
-    let (_, _, rival, contact) = ai
-        .border_parity_target(&game, 0)
-        .expect("below parity beside a strong neighbour");
-    assert_eq!((rival, contact), (1, ours));
-    assert!(
-        !ai.border_parity_purchase(&mut game, 0),
-        "with no Gold the purchase cannot pay"
-    );
-    ai.advanced_production(&mut game, 0, &plan, false);
-    let queued = game.cities[&ours].queue.first().cloned();
-    let Some(Item::Unit { unit }) = queued else {
-        panic!("the contact city starts a unit, queued {queued:?}");
-    };
-    assert!(
-        game.rules.units[&unit].class == "military",
-        "the unit is a defender, not a civilian: {unit}"
-    );
-    // A severe deficit preempts a Settler on the queue; a mild one does not.
-    let settler = Item::Unit {
-        unit: crate::name!("settler"),
-    };
-    game.cities.get_mut(&ours).expect("capital").queue = vec![settler.clone()];
-    assert!(
-        ai.border_parity_production(&mut game, 0),
-        "under half the neighbour's power the contact city pauses its Settler for a defender"
-    );
-    let front = game.cities[&ours].queue.first().cloned();
-    assert!(
-        matches!(&front, Some(Item::Unit { unit }) if game.rules.units[unit].class == "military"),
-        "the defender leads the queue: {front:?}"
-    );
-    // The affordable-first purchase, on a fresh board: price with a full
-    // treasury (an unaffordable purchase has no price), then leave only the
-    // cheapest defender's price above the reserve — it still buys.
-    let mut affordable = game.clone();
-    affordable
-        .cities
-        .get_mut(&ours)
-        .expect("capital")
-        .queue
-        .clear();
-    affordable.players[0].gold = 10_000.0;
-    let priced: Vec<(f64, String)> = [Some(true), Some(false)]
-        .into_iter()
-        .filter_map(|want_ranged| ai.base.best_military(&affordable, 0, ours, want_ranged))
-        .filter_map(|unit| {
-            affordable
-                .unit_purchase_cost(0, ours, &unit, "gold")
-                .map(|cost| (cost, unit))
-        })
-        .collect();
-    let (cheapest_cost, _) = priced
-        .iter()
-        .cloned()
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .expect("fixture: some defender has a Gold price");
-    affordable.players[0].gold = BORDER_PARITY_RESERVE + cheapest_cost + 1.0;
-    let units_before = affordable.player_unit_ids(0).len();
-    assert!(
-        ai.border_parity_purchase(&mut affordable, 0),
-        "a treasury that covers the cheaper defender buys it"
-    );
-    assert_eq!(affordable.player_unit_ids(0).len(), units_before + 1);
-    ai.disable_border_parity_2();
-    assert!(!ai.border_parity_2);
 }
 
 #[test]
@@ -1072,7 +594,6 @@ fn threatened_recovery_does_not_start_a_live_settler() {
         threatened_city: Some(city),
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let legacy = AdvancedAi::legacy();
@@ -1105,7 +626,7 @@ fn threatened_recovery_does_not_start_a_live_settler() {
         "Recovery without a local threat keeps its normal expansion option"
     );
     let mut unrestricted = game.clone();
-    live.advanced_production(&mut unrestricted, 0, &no_threat, false);
+    live.advanced_production(&mut unrestricted, 0, &no_threat);
     assert!(matches!(
         unrestricted.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "settler"
@@ -1121,7 +642,7 @@ fn threatened_recovery_does_not_start_a_live_settler() {
 
     // Exercise the empty-queue strategic production path that formerly
     // selected the high-valued Settler during Recovery.
-    live.advanced_production(&mut game, 0, &recovery, false);
+    live.advanced_production(&mut game, 0, &recovery);
     assert!(!game.cities[&city].queue.is_empty());
     assert!(
         !matches!(game.cities[&city].queue.first(), Some(Item::Unit { unit }) if unit == "settler"),
@@ -1400,7 +921,6 @@ fn the_land_grab_wants_the_land_not_a_rung() {
     // `land_grab`'s target. Withhold them so this fixture measures the land
     // grab against its era-paced control alone.
     live.disable_rapid_city_expansion_2();
-    live.disable_city_target_meets_the_map();
     assert!(
         live.land_grab && live.base.land_grab,
         "the live seat carries the treatment in both settler routes"
@@ -1410,7 +930,6 @@ fn the_land_grab_wants_the_land_not_a_rung() {
     let mut rungs = AdvancedAi::new();
     rungs.enable_live_bridge();
     rungs.disable_rapid_city_expansion_2();
-    rungs.disable_city_target_meets_the_map();
     rungs.disable_land_grab();
     rungs.shared_city_target = false;
     assert!(!rungs.land_grab && !rungs.base.land_grab);
@@ -1559,105 +1078,11 @@ fn timed_war_fixture(seed: u64) -> (Game, u32, u32) {
     let second = found_nearby_test_city(&mut game, 0, capital_position);
     game.players[0].met.insert(1);
     game.players[1].met.insert(0);
-    // Most tests exercise the generic upgrade line; unique replacement
-    // behavior has its own explicit Rome fixture below.
+    // The tests exercise the generic upgrade line.
     game.players[0].civ = "America".to_string();
     game.turn = 60;
     game.current = 0;
     (game, second, capitals[1])
-}
-
-fn timed_plan(
-    game: &Game,
-    objective: u32,
-    tech: Name,
-    assault: Name,
-    predecessor: Option<Name>,
-    breach: Option<Name>,
-    phase: WarPhase,
-) -> WarPlan {
-    WarPlan {
-        target_player: 1,
-        objective_city: objective,
-        breakthrough_tech: tech,
-        assault_unit: assault,
-        predecessor,
-        breach_unit: breach,
-        estimated_research_turns: 1,
-        estimated_production_turns: 1,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 1,
-        phase,
-        appointed_turn: game.turn.saturating_sub(10),
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: game.turn,
-        recovery_assessments: 0,
-    }
-}
-
-#[test]
-fn production_units_keep_their_assigned_capture_city_across_turns() {
-    let (mut game, _, objective) = timed_war_fixture(940_000);
-    game.at_war.insert((0, 1));
-    let target = game.cities[&objective].pos;
-    let origin = game
-        .wdisk(target, 4)
-        .into_iter()
-        .find(|position| g_is_open_land(&game, *position) && game.unit_ids_at(*position).is_empty())
-        .expect("fixture needs an open land approach to the objective city");
-    let unit = game.spawn_test_unit("warrior", 0, origin);
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::new();
-    // Opt into the memory under test: `unit_objective_memory` left the
-    // production defaults on 2026-08-14 (the war-half removal).
-    ai.enable_unit_objective_memory();
-    assert!(ai.base.unit_objective_memory);
-    assert!(!AdvancedAi::legacy().base.unit_objective_memory);
-
-    let _ = ai.advanced_military_step(&mut game, 0, unit, &plan);
-    let first = ai
-        .unit_memory(unit)
-        .expect("production military unit receives the campaign assignment");
-    assert!(matches!(
-        first.objective,
-        Some(crate::ai::UnitObjective::CaptureCity {
-            city,
-            target: remembered_target,
-            started_turn,
-            last_confirmed_turn,
-        }) if city == objective
-            && remembered_target == target
-            && started_turn == game.turn
-            && last_confirmed_turn == game.turn
-    ));
-
-    game.turn += 1;
-    let _ = ai.advanced_military_step(&mut game, 0, unit, &plan);
-    assert!(matches!(
-        ai.unit_memory(unit).and_then(|memory| memory.objective),
-        Some(crate::ai::UnitObjective::CaptureCity {
-            started_turn,
-            last_confirmed_turn,
-            ..
-        }) if started_turn + 1 == last_confirmed_turn
-    ));
-}
-
-fn clear_military(game: &mut Game, pid: usize) {
-    for unit in game.player_unit_ids(pid) {
-        if game.rules.units[game.units[&unit].kind].class == "military" {
-            game.remove_unit(unit);
-        }
-    }
 }
 
 fn g_is_open_land(game: &Game, position: Pos) -> bool {
@@ -1729,7 +1154,6 @@ fn charged_toa_attacks_an_adjacent_enemy_before_building_a_pa() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
 
@@ -1742,108 +1166,6 @@ fn charged_toa_attacks_an_adjacent_enemy_before_building_a_pa() {
         "an adjacent kill must outrank spending the Toa's improvement charge"
     );
     assert!(game.map.tiles[&position].improvement.is_none());
-}
-
-#[test]
-fn timed_war_chooser_appoints_the_earliest_excellent_unlock() {
-    let (game, _, _) = timed_war_fixture(940_002);
-    let ai = AdvancedAi::new();
-    let plan = ai
-        .choose_war_plan(&game, 0)
-        .expect("the long-horizon fixture has a routeable excellent power spike");
-    assert_eq!(plan.breakthrough_tech, crate::name!("military_tactics"));
-    assert_eq!(plan.assault_unit, crate::name!("pikeman"));
-    assert!(
-        game.rules.units[plan.assault_unit].strength
-            < game.rules.units["giant_death_robot"].strength,
-        "the chooser minimizes the qualifying research path instead of naming the end-tree maximum"
-    );
-}
-
-#[test]
-fn timed_war_reserves_the_exact_bill_then_upgrades_before_movement() {
-    let (mut game, home, objective) = timed_war_fixture(940_007);
-    clear_military(&mut game, 0);
-    let position = game.cities[&home].pos;
-    for _ in 0..TIMED_WAR_BODIES {
-        game.spawn_test_unit("warrior", 0, position);
-    }
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        crate::name!("iron_working"),
-        crate::name!("swordsman"),
-        Some(crate::name!("warrior")),
-        None,
-        WarPhase::Research,
-    ));
-    let bill = ai.war_upgrade_bill(&game, 0, ai.war_plan.as_ref().unwrap());
-    assert!(bill > 0.0);
-    game.players[0].gold = 100.0 + 25.0 * game.player_city_ids(0).len() as f64 + bill;
-    assert_eq!(ai.war_treasury_floor(&game, 0), game.players[0].gold);
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("iron"), 80.0);
-    game.players[0].techs.insert(crate::name!("iron_working"));
-    ai.execute_war_upgrades(&mut game, 0);
-    assert_eq!(
-        game.player_unit_ids(0)
-            .into_iter()
-            .filter(|unit| game.units[unit].kind == "swordsman")
-            .count(),
-        TIMED_WAR_BODIES
-    );
-    assert_eq!(ai.war_status.ready_bodies, TIMED_WAR_BODIES);
-    assert!(
-        game.player_unit_ids(0)
-            .into_iter()
-            .filter(|unit| game.units[unit].kind == "swordsman")
-            .all(|unit| game.units[&unit].pos == position),
-        "the dedicated modernization pass runs before the movement phase"
-    );
-}
-
-#[test]
-fn timed_war_breach_requirement_tracks_real_walls() {
-    let (mut game, _, objective) = timed_war_fixture(940_008);
-    let ai = AdvancedAi::new();
-    assert_eq!(
-        ai.war_breach_requirement(&game, 0, &game.cities[&objective]),
-        Some(None)
-    );
-    game.cities.get_mut(&objective).unwrap().wall_hp = 100;
-    game.players[0].techs.insert(crate::name!("engineering"));
-    let position = game.cities[&game.player_city_ids(0)[0]].pos;
-    game.spawn_test_unit("catapult", 0, position);
-    assert_eq!(
-        ai.war_breach_requirement(&game, 0, &game.cities[&objective]),
-        Some(Some(crate::name!("catapult")))
-    );
-}
-
-#[test]
-fn timed_war_invalidation_clears_every_floor_and_reserve() {
-    let (mut game, _, objective) = timed_war_fixture(940_011);
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    ai.peace_until = u32::MAX;
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        crate::name!("military_tactics"),
-        crate::name!("pikeman"),
-        None,
-        None,
-        WarPhase::Research,
-    ));
-    game.cities.get_mut(&objective).unwrap().owner = 0;
-    ai.maintain_war_plan(&game, 0);
-    assert!(ai.war_plan.is_none());
-    assert_eq!(ai.war_status, WarPackageStatus::default());
-    assert_eq!(ai.war_treasury_floor(&game, 0), 0.0);
-    assert_eq!(ai.war_census.aborts["objective changed owner"], 1);
 }
 
 /// ★★★★ Several viable caravels existed in run
@@ -2043,7 +1365,6 @@ fn on_a_mirrored_board_the_sea_scout_arm_reads_the_fog_past_charted_water() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // The board as every live game saw it: no frontier at the water's edge.
@@ -2206,7 +1527,6 @@ fn a_wartime_naval_recon_arm_reserves_one_idle_coastal_city() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut live = AdvancedAi::new();
     live.enable_live_bridge_universe();
@@ -2355,130 +1675,6 @@ fn the_default_controller_keeps_the_faith_army_ungated() {
     assert!(
         !live.faith_military_is_affordable(&game, 0, &unit),
         "precondition: the same board DOES refuse once the gate is enabled"
-    );
-}
-
-/// ⚠ **What the production constructor turns on, and what each part cost
-/// to establish.** The assertions below pin the bundle; this ledger records
-/// which parts of it have an individual outcome number, because the pin
-/// alone cannot tell a measured component from an assumed one.
-///
-/// | flag | individual evidence |
-/// |---|---|
-/// | `bounded_recovery` | **NULL over 600 maps** on two disjoint seeds; removed from production 2026-08-17. The live bridge and explicit evaluator treatments retain the flag. |
-/// | `city_target_floor = 6` | **REMOVED 2026-08-10.** Withholding it passed the promotion matrix — deployment-online 55.9%, Elo +41 (CI +7..+76), p=0.0000; compact-standard flat. Its solo axis had already measured null (49.6%, Elo −3, p=0.9007) before it shipped inside this composite. |
-/// | `envoy_priority`, `adjacency_site_planning`, `settler_commit`, `research_economy`, `plan_city_target`, `amenity_districts`, `siege_muster`, `unit_objective_memory` | no individual outcome number located in `docs/EVAL.md`. |
-///
-/// A composite may legitimately pass a gate while a component is null on
-/// its own, and the 2026-08-01 promotion was such a composite. The two
-/// confirmed nulls above are now out of the production constructor; what
-/// remains is that **most of the retained bundle has never been priced
-/// apart**, and `disable_bounded_recovery`'s own doc already named that as
-/// the failure mode: *"Every flag in
-/// `enable_live_bridge` needs one of these or it ships unmeasured — which
-/// is how five repairs reached deployment without a single outcome
-/// number."*
-///
-/// ⚠ Adding a flag here without a withhold arm repeats it. And note the
-/// trap that cost an evaluation on 2026-08-10: because this constructor
-/// sets these, an arm built as `AdvancedAi::new()` **plus** one of them is a
-/// byte-identical no-op. Withhold, do not add.
-/// Every *retained* default this session made withholdable must be OFF on
-/// the frozen anchor, and ON in production. Measured-null defaults are
-/// asserted separately below so a retired arm cannot silently return.
-///
-/// The re-pins for those withholds were justified by comments reasoning
-/// about call paths. A comment claiming a flag cannot reach the anchor is
-/// worth exactly what the comment claiming native games leave
-/// `bounded_recovery` disabled was worth — that one was false, and finding
-/// out cost an evaluation. `the_repair_bundle_cannot_reach_the_frozen_anchor`
-/// in `main.rs` makes the same argument by assertion for the engine-repair
-/// bundle; this is its counterpart for the five defaults.
-///
-/// Both halves matter. OFF on `legacy()` is what makes a withhold arm
-/// unable to move a rating anchor. ON in the relevant production
-/// constructor is what makes a withhold the *only* way to price a retained
-/// flag — an arm built as `new()` plus one of these is a byte-identical
-/// no-op, which is how three arms in `elo.rs` came to measure nothing.
-#[test]
-fn the_withholdable_defaults_are_off_on_the_anchor_and_on_in_production() {
-    let frozen = AdvancedAi::legacy();
-    let production = AdvancedAi::new();
-    for (flag, on_anchor, in_production) in [
-        (
-            "settlement_safety",
-            frozen.settlement_safety,
-            production.settlement_safety,
-        ),
-        (
-            "battlefront_observation",
-            frozen.battlefront_observation,
-            production.battlefront_observation,
-        ),
-        (
-            "amenity_districts",
-            frozen.base.amenity_districts,
-            production.base.amenity_districts,
-        ),
-        (
-            "hut_collection",
-            frozen.base.hut_collection,
-            production.base.hut_collection,
-        ),
-        (
-            "explore_commit",
-            frozen.base.explore_commit,
-            production.base.explore_commit,
-        ),
-        (
-            "village_seeking",
-            frozen.base.village_seeking,
-            production.base.village_seeking,
-        ),
-        (
-            "recon_replacement",
-            frozen.base.recon_replacement,
-            production.base.recon_replacement,
-        ),
-        (
-            "naval_recon",
-            frozen.base.naval_recon,
-            production.base.naval_recon,
-        ),
-        (
-            "come_ashore",
-            frozen.base.come_ashore,
-            production.base.come_ashore,
-        ),
-    ] {
-        assert!(
-                !on_anchor,
-                "{flag} is on for advanced_v1: a withhold arm for it can move                  the frozen rating anchor, and the source-contract re-pin that                  called itself free is not"
-            );
-        assert!(
-                in_production,
-                "{flag} is off in production, so `advanced_without_{flag}` is a                  byte-identical no-op and measures nothing"
-            );
-    }
-    // The four war flags left production on 2026-08-14 (the war-half
-    // withhold passed the corrected-gate matrix: +38, CI +10..+66, seed
-    // stream 18000000; see `promoted_policy_envoy`). Off in BOTH
-    // constructors now: their withhold arms are declared aliases of
-    // `advanced`, and the re-addition treatment is `advanced_war_half`.
-    // One flag is left; the destructure keeps the table shape, so re-adding a
-    // row is a `for ... in [a, b]` again rather than a rewrite.
-    let (flag, on_anchor, in_production) = (
-        "unit_objective_memory",
-        frozen.base.unit_objective_memory,
-        production.base.unit_objective_memory,
-    );
-    assert!(
-        !on_anchor,
-        "{flag} is on for advanced_v1: the war-half removal re-pinned                  the source contract as behaviour-free for the anchor, and                  this is the assertion that keeps that claim honest"
-    );
-    assert!(
-        !in_production,
-        "{flag} is on in production: the war-half removal shipped on a                  corrected-gate PASS, so turning it back on needs its own                  matrix run through `advanced_war_half`, not a default"
     );
 }
 
@@ -2640,64 +1836,6 @@ fn battlefront_frame_keeps_later_reveals_out_of_turn_start_planning() {
     assert!(ai.battlefront_unit_visible(&game, 0, enemy));
 }
 
-/// The screen-flagged gene repairs of 2026-08-19: each gate that was measured
-/// causing losses now needs its firing condition, and stands down without it.
-mod flagged_gene_repairs {
-    use super::*;
-
-    /// `housing-research`: one capped city out of many no longer owns the
-    /// research slot; a majority-capped empire whose relief is already
-    /// producible leaves it to production; only a tech-bound, empire-binding
-    /// cap forces the goal.
-    ///
-    /// One fresh board per assertion: `producible_items` is memoized per
-    /// city, and a test that hand-inserts a tech between two calls would
-    /// read the first call's cached list.
-    #[test]
-    fn housing_research_needs_an_empire_binding_tech_bound_cap() {
-        let board = |capped: usize, pottery: bool| {
-            let mut g = Game::new_full(2, 24, 16, 61, 80, 0, false);
-            if pottery {
-                let granary_tech = g.rules.buildings[&crate::name!("granary")]
-                    .tech
-                    .expect("granary has a tech");
-                g.players[0].techs.insert(granary_tech);
-            }
-            let cities = [
-                found_test_city(&mut g, 0),
-                found_test_city(&mut g, 0),
-                found_test_city(&mut g, 0),
-            ];
-            for cid in cities.into_iter().take(capped) {
-                let housing = g.city_housing(&g.cities[&cid]);
-                g.cities.get_mut(&cid).unwrap().pop = housing.ceil() as i32 + 1;
-            }
-            g
-        };
-        let mut ai = AdvancedAi::new();
-        ai.enable_housing_research();
-        assert_eq!(
-            ai.unreachable_housing_tech(&board(0, false), 0),
-            None,
-            "nobody capped: no goal"
-        );
-        assert_eq!(
-            ai.unreachable_housing_tech(&board(1, false), 0),
-            None,
-            "one capped city of three must not own the research slot"
-        );
-        assert!(
-            ai.unreachable_housing_tech(&board(2, false), 0).is_some(),
-            "a majority-capped, tech-bound empire researches toward housing"
-        );
-        assert_eq!(
-            ai.unreachable_housing_tech(&board(2, true), 0),
-            None,
-            "a granary the capped cities can already order is production's job"
-        );
-    }
-}
-
 fn found_test_city(game: &mut Game, pid: usize) -> u32 {
     let position = game
         .map
@@ -2828,35 +1966,6 @@ fn nuclear_war_fixture() -> (Game, u32, u32, u32, Pos) {
     (game, launch_city, fortress_city, spaceport_city, spaceport)
 }
 
-/// Every lane asks a governor for beakers, because the lane the empire is
-/// in is not evidence that research stopped mattering.
-#[test]
-fn every_lane_tilts_a_citizen_toward_research() {
-    for strategy in [
-        GrandStrategy::Expansion,
-        GrandStrategy::Religion,
-        GrandStrategy::Conquest,
-        GrandStrategy::Recovery,
-        GrandStrategy::Culture,
-        GrandStrategy::Diplomacy,
-    ] {
-        assert_eq!(
-            AdvancedAi::lane_emphasis(strategy, 0.0).science,
-            0.0,
-            "{strategy:?} carried no research tilt before the treatment"
-        );
-        assert!(
-            AdvancedAi::lane_emphasis(strategy, RESEARCH_CITIZEN_TILT).science > 0.0,
-            "{strategy:?} must now ask its citizens for research too"
-        );
-    }
-    assert_eq!(
-        AdvancedAi::lane_emphasis(GrandStrategy::Science, RESEARCH_CITIZEN_TILT).science,
-        0.50,
-        "the Science lane keeps its own larger appetite"
-    );
-}
-
 /// The policy deck carried the same lane-keyed defect as the yield weights:
 /// the Religion list contains no science card, and the deployment genome is
 /// `adv-religious`. The live religion-heavy run finished with Rationalism,
@@ -2978,7 +2087,6 @@ fn a_district_project_waits_behind_the_science_buildings_the_city_can_build() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let library = Item::Building {
         building: crate::name!("library"),
@@ -3029,7 +2137,6 @@ fn a_district_project_waits_behind_the_science_buildings_the_city_can_build() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut targeted = AdvancedAi::targeting(VictoryTarget::Science);
     targeted.refresh_research_weight(&game);
@@ -3062,7 +2169,6 @@ fn a_district_project_waits_behind_the_science_buildings_the_city_can_build() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let recovery_value = targeted.district_project_value(
         &game,
@@ -3114,53 +2220,6 @@ fn a_district_project_waits_behind_the_science_buildings_the_city_can_build() {
 
     assert!(!AdvancedAi::new().buildings_before_projects);
     assert!(!AdvancedAi::legacy().buildings_before_projects);
-}
-
-/// The named Science target must reach the Advanced production reserve even
-/// when the live genome has not enabled that separately screenable opt-in.
-/// BasicAi's science partition is too late to prevent an unrelated district
-/// from winning the queue, so this exercises the actual turn handoff.
-#[test]
-fn a_targeted_science_turn_reserves_the_first_campus_building() {
-    let mut game = Game::new_full(1, 24, 16, 5_416, 250, 1, false);
-    game.victory_conditions = crate::game::VictoryConditions::parse("science,score").unwrap();
-    let city_state = game
-        .players
-        .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
-        .expect("city-state seat")
-        .id;
-    game.record_contact(0, city_state);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("starting settler");
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("found city");
-    let city = game.player_city_ids(0)[0];
-    install_ai_test_district(&mut game, city, "campus");
-    game.players[0].techs.insert(crate::name!("writing"));
-    game.turn = game.max_turns / 2;
-    game.cities.get_mut(&city).unwrap().queue.clear();
-
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.base.book_pos = 4;
-    ai.base.recon_replacement = false;
-    ai.take_turn(&mut game, 0);
-
-    assert!(
-        ai.first_research_building_reserve,
-        "an explicit Science target must activate the research-building reserve"
-    );
-    assert!(
-        matches!(
-            game.cities[&city].queue.first(),
-            Some(Item::Building { building }) if *building == crate::name!("library")
-        ),
-        "Science queue: {:?}",
-        game.cities[&city].queue
-    );
 }
 
 /// Nobel Peace scores Favor generated while its host clock is live.  A
@@ -3342,7 +2401,6 @@ fn saturated_wartime_economy_values_core_infrastructure_and_caps_units() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = ai.counts(&game, 0);
     let warrior = Item::Unit {
@@ -3436,66 +2494,6 @@ fn found_nearby_test_city(game: &mut Game, owner: usize, anchor: Pos) -> u32 {
     game.found_city_for(owner, position, None)
 }
 
-/// A small Pangaea on which the shipped rush has exactly one legal victim
-/// and a starting land melee unit can route to its staging ring.
-fn connected_rush_fixture() -> Game {
-    for seed in 560_000..560_064 {
-        let mut game = Game::new_full(2, 24, 16, seed, 200, 0, false);
-        for pid in 0..2 {
-            let settler = game
-                .player_unit_ids(pid)
-                .into_iter()
-                .find(|unit| game.units[unit].kind == "settler")
-                .expect("each major starts with a settler");
-            let position = game.units[&settler].pos;
-            game.found_city_for(pid, position, None);
-            game.remove_unit(settler);
-        }
-        game.current = 0;
-        game.record_contact(0, 1);
-        let mut rush = AdvancedAi::new();
-        rush.early_rush = true;
-        let Some((target, capital)) = rush.early_rush_victim(&game, 0) else {
-            continue;
-        };
-        if target != 1 {
-            continue;
-        }
-        let objective = game.cities[&capital].pos;
-        let connected = game.player_unit_ids(0).into_iter().any(|unit| {
-            let spec = &game.rules.units[game.units[&unit].kind];
-            spec.class == "military"
-                && spec.is_melee_capable()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && game.wdist(game.units[&unit].pos, objective) > RUSH_STAGING_RANGE
-                && game
-                    .route_step(unit, objective, RUSH_STAGING_RANGE)
-                    .is_some()
-        });
-        if connected {
-            return game;
-        }
-    }
-    panic!("the fixed seed window needs one route-connected rush fixture")
-}
-
-/// Turn the ring immediately outside the selector's staging range into
-/// water. A pre-embarkation land unit then has no route to any tile within
-/// the range, while the capital's geometric distance remains unchanged.
-fn split_capital_from_land_route(game: &mut Game, capital: Pos) {
-    let barrier: BTreeSet<Pos> = game
-        .wdisk(capital, RUSH_STAGING_RANGE + 1)
-        .into_iter()
-        .filter(|position| game.wdist(*position, capital) == RUSH_STAGING_RANGE + 1)
-        .collect();
-    for tile in game.map.tiles.values_mut() {
-        if barrier.contains(&tile.pos) {
-            tile.terrain = crate::name!("ocean");
-            tile.feature = None;
-        }
-    }
-}
-
 /// One city, at war with a rival far too strong to fight, and no enemy
 /// anywhere near home — `assess`'s first arm, with only its power-gap half
 /// true.
@@ -3526,103 +2524,6 @@ fn outgunned_at_war_fixture() -> (Game, AdvancedAi) {
     game.at_war.insert((0, 1));
     game.at_war.insert((1, 0));
     (game, AdvancedAi::new())
-}
-
-fn recovery_hostile_side_fixture() -> Game {
-    let seed = crate::rng::fixture_seed("RECOVERYSIDE", 5_152);
-    let mut game = Game::new(4, 80, 40, seed, 250, 0);
-    game.turn = 80;
-    game.found_city_for(0, (10, 20), None);
-    game.found_city_for(1, (18, 20), None);
-    game.found_city_for(2, (25, 20), None);
-    game.found_city_for(3, (64, 20), None);
-    game.players[2].is_minor = true;
-    game.record_contact(0, 3);
-    std::sync::Arc::make_mut(&mut game.observed_military_power).extend([
-        (0, 100.0),
-        (1, 70.0),
-        (2, 70.0),
-        (3, 500.0),
-    ]);
-    for rival in [1, 2] {
-        game.at_war.insert((0, rival));
-        game.at_war.insert((rival, 0));
-    }
-    game
-}
-
-#[test]
-fn recovery_v2_does_not_sum_weak_fronts_into_extra_recovery() {
-    let mut game = recovery_hostile_side_fixture();
-    assert!(
-        AdvancedAi::new().threatened_city(&game, 0).is_none(),
-        "the power comparison must be the only Recovery trigger"
-    );
-
-    let stock = AdvancedAi::new();
-    assert_eq!(
-        stock.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "the historical rule reads the peaceful 500-power third party"
-    );
-
-    let mut v1 = AdvancedAi::new();
-    v1.enable_recovery_reads_the_war();
-    assert_ne!(
-        v1.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "version one reads only the 70-power major"
-    );
-
-    let mut v2 = AdvancedAi::new();
-    v2.enable_recovery_reads_the_war_2();
-    assert_ne!(
-        v2.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "two individually weaker armies must not be summed into extra Recovery"
-    );
-
-    std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, 140.0);
-    assert_eq!(
-        v1.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "version one still answers a real gap against the major opponent"
-    );
-    assert_eq!(
-        v2.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "version two preserves v1's strongest-current-major trigger"
-    );
-}
-
-#[test]
-fn recovery_v2_keeps_v1s_posture_and_raises_its_research_floor() {
-    let (game, _) = outgunned_at_war_fixture();
-    let mut v1 = AdvancedAi::new();
-    v1.enable_recovery_reads_the_war();
-    assert_eq!(
-        v1.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "the fixture must enter v1's current-opponent Recovery posture"
-    );
-
-    let mut v2 = AdvancedAi::new();
-    v2.enable_recovery_reads_the_war_2();
-    assert_eq!(
-        v2.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "v2 must preserve v1's trigger rather than suppressing Recovery"
-    );
-
-    let beaker = Yields {
-        science: 1.0,
-        ..Yields::default()
-    };
-    assert!(
-        v2.yield_value(beaker, GrandStrategy::Recovery)
-            > v1.yield_value(beaker, GrandStrategy::Recovery),
-        "v2 must value the research that unlocks defensive upgrades more than v1"
-    );
 }
 
 #[test]
@@ -3775,61 +2676,6 @@ fn a_released_recovery_posture_does_not_rearm_next_turn() {
 }
 
 #[test]
-fn connected_rush_matches_the_unconditional_plan_on_pangaea() {
-    let game = connected_rush_fixture();
-    let mut unconditional = AdvancedAi::new();
-    unconditional.early_rush = true;
-    let expected = unconditional.assess(&game, 0);
-    assert!(expected.rush, "the fixture must exercise the treatment");
-
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-    assert_eq!(connected.assess(&game, 0), expected);
-}
-
-#[test]
-fn disconnected_rush_stays_on_the_ordinary_plan() {
-    let mut game = connected_rush_fixture();
-    let capital = game.cities[&game.player_city_ids(1)[0]].pos;
-    split_capital_from_land_route(&mut game, capital);
-
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-    assert_eq!(connected.rush_route_targets, Some(BTreeSet::new()));
-
-    let ordinary = AdvancedAi::new().assess(&game, 0);
-    let selected = connected.assess(&game, 0);
-    assert!(!selected.rush);
-    assert_eq!(selected, ordinary);
-}
-
-#[test]
-fn a_committed_connected_rush_finishes_after_the_route_changes() {
-    let mut game = connected_rush_fixture();
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-
-    let capital = game.cities[&game.player_city_ids(1)[0]].pos;
-    split_capital_from_land_route(&mut game, capital);
-    game.at_war.insert((0, 1));
-    game.turn = RUSH_WINDOW_CLOSES + 1;
-
-    assert_eq!(
-        connected
-            .early_rush_victim(&game, 0)
-            .map(|(target, _)| target),
-        Some(1)
-    );
-    assert!(connected.assess(&game, 0).rush);
-}
-
-#[test]
 fn a_besieged_empire_spends_its_device_to_break_the_siege() {
     let mut game = Game::new_full(2, 24, 16, 91_802, 200, 0, false);
     for pid in 0..2 {
@@ -3860,7 +2706,6 @@ fn a_besieged_empire_spends_its_device_to_break_the_siege() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.advanced_wmd_strikes(&mut game, 0, &plan);
@@ -3888,7 +2733,6 @@ fn nuclear_doctrine_hits_a_rival_spaceport_before_a_harder_city() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -4060,7 +2904,7 @@ fn every_victory_condition_can_be_forced_for_every_major() {
         for pid in g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
         {
             let ai = &mut ais[pid];
@@ -4178,7 +3022,6 @@ fn governor_titles_promote_the_primary_before_widening_the_roster() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     ai.strategic_governors(&mut game, 0, &plan);
@@ -4230,7 +3073,6 @@ fn live_governor_adapter_posts_an_idle_appointee_without_a_new_title() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut control = game.clone();
@@ -4280,7 +3122,6 @@ fn live_governor_adapter_waits_for_a_neutralized_governor() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.live_governor_assignment_adapter = true;
@@ -4316,7 +3157,6 @@ fn governor_path_stays_focused_when_strategy_changes_between_titles() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     ai.strategic_governors(&mut game, 0, &plan(GrandStrategy::Expansion));
@@ -4376,7 +3216,6 @@ fn first_governor_matches_the_empire_strategy() {
             threatened_city: None,
             desired_cities: 3,
             assessed_turn: game.turn,
-            rush: false,
         };
         AdvancedAi::new().strategic_governors(&mut game, 0, &plan);
         assert!(
@@ -4455,7 +3294,7 @@ fn campaign_masks_allied_rivals_and_their_suzerained_city_states() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[1].envoys = vec![(minor, 3)];
@@ -4483,7 +3322,6 @@ fn campaign_masks_allied_rivals_and_their_suzerained_city_states() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert!(
         stale_ai.plan_stale(&game, 0),
@@ -4742,7 +3580,6 @@ fn conquest_army_stages_before_diplomacy_opens_the_war() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -6203,7 +5040,6 @@ fn science_spaceport_queues_follow_the_project_milestones() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let spaceport_item = |board: &Game, city: u32| {
         board
@@ -6508,7 +5344,6 @@ fn science_spaceport_cap_counts_placed_foundations_as_commitments() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     assert_eq!(AdvancedAi::science_spaceport_commitments(&game, 0), 3);
@@ -6594,6 +5429,10 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
     game.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Project {
         project: crate::name!("lagrange_laser_station"),
     }];
+    // `Project_ResourceCosts`: 30 for each station a pad starts.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 60.0);
 
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.science_production(&mut game, 0);
@@ -6625,7 +5464,6 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(
         ai.production_value(&game, 0, cities[0], &duplicate, &plan, &ai.counts(&game, 0))
@@ -6719,7 +5557,6 @@ fn science_spaceport_cap_reclaims_slower_queues_and_vetoes_a_fourth_site() {
         threatened_city: None,
         desired_cities: cities.len(),
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     assert_eq!(
@@ -6811,7 +5648,6 @@ fn district_search_values_unique_families_and_real_housing_need() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let seowon = Item::District {
         district: crate::name!("seowon"),
@@ -6880,7 +5716,6 @@ fn a_targeted_science_specializes_after_allowing_early_harbors() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = ai.counts(&game, 0);
 
@@ -6973,7 +5808,6 @@ fn the_settling_gates_and_the_cascade_disagree_about_the_city_target() {
         // What `assess` yields before the era cadence widens it.
         desired_cities: 3,
         assessed_turn: 10,
-        rush: false,
     };
     assert_eq!(
         shipped.settlement_target(&opening),
@@ -7019,248 +5853,6 @@ fn a_spawned_builder_carries_the_charges_production_priced() {
     assert!(game.builder_charges(0) >= 1);
 }
 
-/// `civvis-20260821T204930Z` lost a Builder stacked with its Warrior on t18:
-/// the Barbarian killed the Warrior, then captured the Builder in the same
-/// hostile phase.  The next Builder stepped out on t22 and was captured before
-/// it completed a job.  A guard is useful, but it is not a reason to send a
-/// civilian into a tile a visible raider can enter next turn.
-#[test]
-fn builder_barbarian_safety_rejects_and_escapes_a_barbarian_capture_envelope() {
-    let setup = || {
-        let (mut game, city, home) = empire_with_a_capital(71_013);
-        for uid in game.units.keys().copied().collect::<Vec<_>>() {
-            if game.units[&uid].owner != 0 {
-                game.remove_unit(uid);
-            }
-        }
-        game.barb_camps.clear();
-        game.barb_naval_camps.clear();
-        for tile in game.map.tiles.values_mut() {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-            tile.resource = None;
-            tile.improvement = Some(crate::name!("farm"));
-            tile.pillaged = false;
-        }
-        game.players[0].techs.extend([
-            crate::name!("mining"),
-            crate::name!("bronze_working"),
-            crate::name!("irrigation"),
-        ]);
-        let target = game
-            .nbrs(home)
-            .into_iter()
-            .find(|position| {
-                game.cities[&city].owned_tiles.contains(position)
-                    && game.rules.is_passable(&game.map.tiles[position])
-                    && !game.rules.is_water(&game.map.tiles[position])
-            })
-            .expect("the capital owns a passable neighbouring tile");
-        game.map.tiles.get_mut(&target).unwrap().improvement = None;
-        game.players[0]
-            .explored
-            .extend(game.map.tiles.keys().copied());
-        // `empire_with_a_capital` is deliberately a compact two-major board.
-        // Recast the cleared opponent as the Barbarian seat, just as the
-        // capture-risk fixtures above do, so the raider follows the real
-        // barbarian branch rather than a generic rival branch.
-        let barb = 1;
-        game.players[barb].is_barbarian = true;
-        game.barb_pid = Some(barb);
-        let raider_at = game
-            .wdisk(target, 1)
-            .into_iter()
-            .find(|position| {
-                game.wdist(*position, target) == 1
-                    && game.wdist(*position, home) > 1
-                    && game.city_at(*position).is_none()
-                    && game.unit_ids_at(*position).is_empty()
-                    && game.rules.is_passable(&game.map.tiles[position])
-                    && !game.rules.is_water(&game.map.tiles[position])
-            })
-            .expect("an open raider tile one step from the Builder job");
-        let raider = game.spawn_test_unit("warrior", barb, raider_at);
-        assert!(
-            game.valid_improvements(0, target)
-                .iter()
-                .any(|improvement| improvement == "farm"),
-            "the exposed tile must be a real Builder job"
-        );
-        (game, home, target, raider)
-    };
-
-    // The untreated controller pursues the only job, even though the target
-    // is inside a Barbarian Warrior's immediate capture reach.
-    let (mut stock_game, home, target, raider) = setup();
-    let builder = stock_game.spawn_test_unit("builder", 0, home);
-    let mut stock = AdvancedAi::new();
-    stock.base.legacy_movement = true; // Historical untreated capture control.
-    assert!(stock.advanced_builder_step(&mut stock_game, 0, builder, GrandStrategy::Expansion));
-    assert_eq!(stock.builder_targets.get(&builder), Some(&target));
-    assert_ne!(
-        stock_game.units[&builder].pos, home,
-        "the untreated Builder starts toward the exposed job"
-    );
-    stock_game.current = 1;
-    assert!(stock_game.can_move(raider, target));
-    stock_game
-        .apply(
-            1,
-            &Action::Move {
-                unit: raider,
-                to: target,
-            },
-        )
-        .expect("the Barbarian can take the exposed Builder in its hostile phase");
-    assert_eq!(
-        stock_game.units[&builder].owner, 1,
-        "the untreated route turns the live-shaped threat into a captured Builder"
-    );
-
-    // With the gene, the same job remains assigned but its unsafe first step
-    // is refused.  Keeping the assignment lets the Builder resume immediately
-    // when the raider moves or a responder clears it, instead of permanently
-    // replacing a productive job with a worse distant one. This is deliberately
-    // the raw civilian risk: a friendly unit beside the target would not make a
-    // Builder safe if that unit can die first.
-    let (mut cautious_game, home, target, raider) = setup();
-    let builder = cautious_game.spawn_test_unit("builder", 0, home);
-    let mut cautious = AdvancedAi::new();
-    cautious.enable_builder_barbarian_safety();
-    let visible = cautious.battlefront_visibility(&cautious_game, 0);
-    assert!(
-        cautious.builder_barbarian_capture_risk(&cautious_game, 0, builder, target, &visible)
-            > BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT,
-        "the fixture must put the only job inside direct capture reach"
-    );
-    assert!(
-        !cautious.advanced_builder_step(&mut cautious_game, 0, builder, GrandStrategy::Expansion),
-        "the safety gene refuses an exposed target instead of donating the Builder"
-    );
-    assert_eq!(cautious_game.units[&builder].pos, home);
-    assert!(
-        cautious.builder_targets.get(&builder) == Some(&target),
-        "the safe hold must retain the productive job for a later clear turn"
-    );
-    cautious_game.current = 1;
-    assert!(cautious_game.can_move(raider, target));
-    cautious_game
-        .apply(
-            1,
-            &Action::Move {
-                unit: raider,
-                to: target,
-            },
-        )
-        .expect("the same Barbarian can enter the exposed job after the safe hold");
-    assert_eq!(
-        cautious_game.units[&builder].owner, 0,
-        "the gene's positive outcome is one preserved Builder rather than one capture"
-    );
-    assert_eq!(
-        cautious_game.units[&builder].charges, 3,
-        "the preserved Builder keeps all of its improvement capacity"
-    );
-
-    // An ordinary major-war threat is not this gene's premise. The first
-    // broader cut suppressed Builder work around every hostile army and its
-    // matched screen trended negative; the live failure was a Barbarian
-    // capture. Recasting the same raider as a major must leave the Builder's
-    // productive route alone.
-    let (mut major_game, home, target, _raider) = setup();
-    major_game.players[1].is_barbarian = false;
-    major_game.barb_pid = None;
-    let builder = major_game.spawn_test_unit("builder", 0, home);
-    let mut untreated_major_game = major_game.clone();
-    let mut untreated_major = AdvancedAi::new();
-    assert!(untreated_major.advanced_builder_step(
-        &mut untreated_major_game,
-        0,
-        builder,
-        GrandStrategy::Expansion
-    ));
-    let mut barbarian_only = AdvancedAi::new();
-    barbarian_only.enable_builder_barbarian_safety();
-    let visible = barbarian_only.battlefront_visibility(&major_game, 0);
-    assert_eq!(
-        barbarian_only.builder_barbarian_capture_risk(&major_game, 0, builder, target, &visible),
-        0.0,
-        "a major-war unit must not trigger the Barbarian-only safety gene"
-    );
-    assert!(barbarian_only.advanced_builder_step(
-        &mut major_game,
-        0,
-        builder,
-        GrandStrategy::Expansion
-    ));
-    assert_eq!(
-        major_game.units[&builder].pos,
-        untreated_major_game.units[&builder].pos
-    );
-    assert_eq!(
-        major_game.units[&builder].moves_left,
-        untreated_major_game.units[&builder].moves_left
-    );
-    assert_eq!(
-        barbarian_only.builder_targets.get(&builder),
-        untreated_major.builder_targets.get(&builder)
-    );
-    assert_eq!(barbarian_only.builder_avoid, untreated_major.builder_avoid);
-
-    // A military unit already standing on a *future* Builder tile does not
-    // erase a direct Barbarian capture threat: it can walk away before the
-    // Builder reaches it. The live t18 guard died first and the Builder was
-    // taken in that same hostile phase, so the gene does not grant an unbound
-    // nearby-escort credit.
-    let (mut guarded_game, home, target, _raider) = setup();
-    let builder = guarded_game.spawn_test_unit("builder", 0, home);
-    guarded_game.spawn_test_unit("warrior", 0, target);
-    let mut guarded = AdvancedAi::new();
-    guarded.enable_builder_barbarian_safety();
-    let visible = guarded.battlefront_visibility(&guarded_game, 0);
-    assert!(
-        guarded.builder_barbarian_capture_risk(&guarded_game, 0, builder, target, &visible)
-            > BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT,
-        "a merely adjacent guard is not a reason to donate a Builder to the raider"
-    );
-
-    // An already exposed Builder retreats to the city before it improves the
-    // tile.  The stock path would spend its charge on the same doomed tile.
-    let (mut retreat_game, home, target, _raider) = setup();
-    let builder = retreat_game.spawn_test_unit("builder", 0, target);
-    let mut retreating = AdvancedAi::new();
-    retreating.enable_builder_barbarian_safety();
-    assert!(retreating.advanced_builder_step(
-        &mut retreat_game,
-        0,
-        builder,
-        GrandStrategy::Expansion
-    ));
-    assert_eq!(retreat_game.units[&builder].pos, home);
-    assert_eq!(
-        retreat_game.units[&builder].charges, 3,
-        "the retreat takes precedence over spending a charge in capture reach"
-    );
-
-    let (mut unsafe_game, _home, target, _raider) = setup();
-    let builder = unsafe_game.spawn_test_unit("builder", 0, target);
-    let mut unsafe_ai = AdvancedAi::new();
-    assert!(unsafe_ai.advanced_builder_step(
-        &mut unsafe_game,
-        0,
-        builder,
-        GrandStrategy::Expansion
-    ));
-    assert_eq!(unsafe_game.units[&builder].charges, 2);
-
-    assert!(GENES.iter().any(|gene| gene.opt_in()
-        && gene.field == "builder_barbarian_safety"
-        && gene.tag == "builder-barbarian-safety"));
-    cautious.disable_builder_barbarian_safety();
-    assert!(!cautious.builder_barbarian_safety);
-}
-
 #[test]
 fn the_civs_own_unique_unit_earns_its_window() {
     let mut game = Game::new_full(1, 20, 14, 71_012, 200, 0, false);
@@ -7282,7 +5874,6 @@ fn the_civs_own_unique_unit_earns_its_window() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let frozen = AdvancedAi::new();
     let counts = frozen.counts(&game, 0);
@@ -7322,19 +5913,13 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("fixture needs a city-state");
     let rival = game
         .players
         .iter()
-        .find(|player| {
-            player.id != 0
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-        })
+        .find(|player| player.id != 0 && player.alive && player.is_major())
         .map(|player| player.id)
         .expect("fixture needs another major");
     let plan = StrategicPlan {
@@ -7344,7 +5929,6 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     // The cleaned production default retains the direct priority route;
     // infrastructure valuation is a separate, evaluator-only arm. This
@@ -7367,12 +5951,6 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
     let mut threatened_plan = plan.clone();
     threatened_plan.threatened_city = Some(city);
     assert!(!treatment.prioritize_envoy_infrastructure(&mut threatened, 0, &threatened_plan));
-
-    let mut rushing = game.clone();
-    rushing.record_contact(0, minor);
-    let mut rush_plan = plan.clone();
-    rush_plan.rush = true;
-    assert!(!treatment.prioritize_envoy_infrastructure(&mut rushing, 0, &rush_plan));
 
     let mut major_war = game.clone();
     major_war.record_contact(0, minor);
@@ -7526,7 +6104,6 @@ fn military_production_keeps_land_sea_and_air_force_gaps_separate() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     let counts = ai.counts(&game, 0);
@@ -7584,7 +6161,6 @@ fn severe_amenity_crisis_reclaims_one_research_grant_for_the_repair_chain() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // Ordinary and frozen controllers leave the historic project loop
@@ -7675,7 +6251,6 @@ fn widespread_amenity_repair_survives_strategic_queue_review() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut live = AdvancedAi::new();
     live.enable_live_bridge_universe();
@@ -7699,7 +6274,7 @@ fn widespread_amenity_repair_survives_strategic_queue_review() {
         .cloned()
         .expect("the repair queue is present before review");
 
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&repair_city].queue.first(),
         Some(&reserved),
@@ -7737,7 +6312,6 @@ fn an_amenity_district_is_worth_the_arena_it_hosts() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
 
@@ -7839,7 +6413,6 @@ fn a_theater_square_owes_its_buildings_the_way_a_campus_does() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
     let amphitheater = Item::Building {
@@ -7936,77 +6509,6 @@ fn a_theater_square_owes_its_buildings_the_way_a_campus_does() {
     assert!(!AdvancedAi::legacy().culture_building_debt);
 }
 
-/// The old non-Culture veto used a Great Work slot as a proxy for the Culture
-/// district. That refuses National History Museum in the Government Plaza and
-/// lets slotless Marae through, neither of which is the actual policy boundary.
-/// `advanced_great_work_veto_by_district` is the isolated, Science-targeted
-/// evaluator treatment; production remains slot-keyed until it is priced.
-#[test]
-fn a_district_keyed_great_work_veto_exempts_the_government_plaza() {
-    let (game, capital, _home) = empire_with_a_capital(71_114);
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let counts = EmpireCounts::default();
-    let amphitheater = Item::Building {
-        building: crate::name!("amphitheater"),
-    };
-    let marae = Item::Building {
-        building: crate::name!("marae"),
-    };
-    let national_history_museum = Item::Building {
-        building: crate::name!("national_history_museum"),
-    };
-
-    let mut slot_keyed = AdvancedAi::targeting(VictoryTarget::Science);
-    let mut district_keyed = AdvancedAi::targeting(VictoryTarget::Science);
-    district_keyed.great_work_veto_by_district = true;
-    slot_keyed.refresh_research_weight(&game);
-    district_keyed.refresh_research_weight(&game);
-
-    assert_eq!(
-        slot_keyed.victory_target(),
-        Some(VictoryTarget::Science),
-        "the control is the deployment launcher’s Science-targeted seat"
-    );
-    assert!(
-        game.rules.buildings[&crate::name!("marae")]
-            .great_work_slots
-            .is_empty(),
-        "Marae is the Theater Square boundary case without a Great Work slot"
-    );
-    assert!(
-        !game.rules.buildings[&crate::name!("national_history_museum")]
-            .great_work_slots
-            .is_empty(),
-        "National History Museum is the Government Plaza boundary case with slots"
-    );
-
-    let value =
-        |ai: &AdvancedAi, item: &Item| ai.production_value(&game, 0, capital, item, &plan, &counts);
-
-    assert_eq!(value(&slot_keyed, &amphitheater), -10_000.0);
-    assert_eq!(value(&district_keyed, &amphitheater), -10_000.0);
-    assert!(
-        value(&slot_keyed, &marae) > -10_000.0,
-        "the historical slot key lets a slotless Theater Square building through"
-    );
-    assert_eq!(value(&district_keyed, &marae), -10_000.0);
-    assert_eq!(value(&slot_keyed, &national_history_museum), -10_000.0);
-    assert!(
-        value(&district_keyed, &national_history_museum) > -10_000.0,
-        "the district key lets an unrelated Government Plaza building be valued"
-    );
-    assert!(!AdvancedAi::new().great_work_veto_by_district);
-    assert!(!AdvancedAi::legacy().great_work_veto_by_district);
-}
-
 #[test]
 fn a_regional_amenity_building_counts_the_cities_it_reaches() {
     // `found_nearby_test_city` sites a city 4–10 tiles out; keep seeding
@@ -8067,7 +6569,6 @@ fn a_regional_amenity_building_counts_the_cities_it_reaches() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
     let ordinary = AdvancedAi::new();
@@ -8186,7 +6687,6 @@ fn widespread_live_amenity_pressure_reserves_one_idle_arena_during_conquest() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let ordinary = AdvancedAi::new();
@@ -8282,7 +6782,7 @@ fn widespread_live_amenity_pressure_reserves_one_idle_arena_during_conquest() {
         "the reserved city's host-observed amenity count recovered"
     );
     assert!(AdvancedAi::widespread_amenity_pressure(&game, 0));
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&arena_city].queue.first(),
         Some(&reserved_arena),
@@ -8308,7 +6808,7 @@ fn widespread_live_amenity_pressure_reserves_one_idle_arena_during_conquest() {
         0,
         &recovery_live.counts(&game, 0)
     ));
-    recovery_live.advanced_production(&mut game, 0, &recovery_plan, false);
+    recovery_live.advanced_production(&mut game, 0, &recovery_plan);
     assert_eq!(
         game.cities[&arena_city].queue.first(),
         Some(&reserved_arena),
@@ -8368,7 +6868,6 @@ fn widespread_live_amenity_pressure_starts_one_idle_entertainment_complex() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let ordinary = AdvancedAi::new();
@@ -8488,7 +6987,6 @@ fn broad_wartime_amenity_pressure_reclaims_one_repeatable_project_before_slots_c
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // A two-city shortfall is still ordinary wartime production, not an
@@ -8656,7 +7154,6 @@ fn support_search_builds_air_defense_only_for_a_real_hostile_air_threat() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.base.book_pos = 4;
@@ -8750,7 +7247,6 @@ fn targeted_science_keeps_the_production_builder_floor_while_work_remains() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let builder = Item::Unit {
         unit: crate::name!("builder"),
@@ -8768,44 +7264,6 @@ fn targeted_science_keeps_the_production_builder_floor_while_work_remains() {
         with_floor > without_floor,
         "a targeted Science game must carry its 0.75-per-city Builder floor into strategic production"
     );
-}
-
-#[test]
-fn never_an_empty_queue_3_waits_for_a_persistent_non_science_stall() {
-    let (mut game, city, _) = empire_with_a_capital(79_124);
-    clear_barbarian_fixture(&mut game);
-    game.at_war.clear();
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::new();
-    ai.enable_never_an_empty_queue_3();
-    ai.base.w.p_builder = -200.0;
-    ai.base.w.p_military = -200.0;
-
-    ai.advanced_production(&mut game, 0, &plan, false);
-    assert!(
-        game.cities[&city].queue.is_empty(),
-        "v3 tolerates the first empty observation"
-    );
-    ai.advanced_production(&mut game, 0, &plan, false);
-    assert!(
-        game.cities[&city].queue.is_empty(),
-        "re-reading one host turn does not invent persistence"
-    );
-
-    game.turn += 1;
-    ai.advanced_production(&mut game, 0, &plan, false);
-    assert!(matches!(
-        game.cities[&city].queue.first(),
-        Some(Item::Unit { unit }) if unit == "builder"
-    ));
 }
 
 /// A tile at exactly `distance` from `home`, chosen deterministically so
@@ -8846,8 +7304,9 @@ fn ships_do_not_satisfy_a_domination_land_army_target() {
     for _ in 0..4 {
         game.spawn_test_unit("warrior", 1, muster);
     }
+    game.at_war.insert((0, 1));
     let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    domination.enable_peacetime_deterrence();
+    domination.enable_army_target_weighs_the_enemy();
     let ground_target = domination.enemy_weighted_army_target(&game, 0, 12);
     assert!(ground_target > 12);
     let land_power = game.land_military_power(0);
@@ -8872,7 +7331,7 @@ fn ships_do_not_satisfy_a_domination_land_army_target() {
     );
 
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_peacetime_deterrence();
+    science.enable_army_target_weighs_the_enemy();
     assert_eq!(science.enemy_weighted_army_target(&game, 0, 12), 12);
 }
 
@@ -8928,7 +7387,6 @@ fn advanced_tactical_picker_skips_embarked_ranged_attacks() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     let _ = ai.advanced_military_step(&mut game, 0, archer, &plan);
@@ -8939,49 +7397,6 @@ fn advanced_tactical_picker_skips_embarked_ranged_attacks() {
     assert_eq!(
         refused_after, refused_before,
         "an embarked ranged unit must not enter the tactical attack scorer"
-    );
-}
-
-/// See `AdvancedAi::recon_declines_the_swing`: an opening Scout does not
-/// trade blows, but it still takes a kill it survives.
-#[test]
-fn an_exploring_scout_does_not_brawl_but_takes_a_kill() {
-    let game = Game::new_full(2, 24, 16, 71_023, 120, 0, false);
-    let scout = &game.rules.units[crate::name!("scout")];
-    let warrior = &game.rules.units[crate::name!("warrior")];
-    let swing = Action::Attack {
-        unit: 1,
-        target: (3, 3),
-    };
-    let shot = Action::Ranged {
-        unit: 1,
-        target: (3, 3),
-    };
-    let mut ai = AdvancedAi::new();
-    assert!(
-        !ai.recon_declines_the_swing(scout, &swing, false, true),
-        "stock: the Scout may swing"
-    );
-    ai.enable_early_conquest_opening();
-    assert!(
-        ai.recon_declines_the_swing(scout, &swing, false, true),
-        "an even fight is declined"
-    );
-    assert!(
-        ai.recon_declines_the_swing(scout, &swing, true, false),
-        "so is a kill it dies taking"
-    );
-    assert!(
-        !ai.recon_declines_the_swing(scout, &swing, true, true),
-        "a kill it survives is taken"
-    );
-    assert!(
-        !ai.recon_declines_the_swing(scout, &shot, false, true),
-        "a recon shot is untouched"
-    );
-    assert!(
-        !ai.recon_declines_the_swing(warrior, &swing, false, true),
-        "a Warrior still swings"
     );
 }
 
@@ -9039,7 +7454,6 @@ fn advanced_tactical_picker_skips_ranged_units_without_attacks() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     let _ = ai.advanced_military_step(&mut game, 0, archer, &plan);
@@ -9088,7 +7502,6 @@ fn army_takes_a_free_settler_after_reaching_its_planned_city_count() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     assert!(ai.base.has_practical_settle_site(&game, 0));
@@ -9144,7 +7557,6 @@ fn the_gene_takes_a_barbarian_held_settler_despite_a_duplicate_settler() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut ai = AdvancedAi::new();
@@ -9219,7 +7631,6 @@ fn threatened_city_does_not_peel_a_defender_for_civilian_rescue() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: unthreatened.turn,
-        rush: false,
     };
     let mut pursuing = AdvancedAi::new();
     pursuing.enable_barbarian_settler_capture();
@@ -9240,7 +7651,6 @@ fn threatened_city_does_not_peel_a_defender_for_civilian_rescue() {
         threatened_city: Some(city),
         desired_cities: 1,
         assessed_turn: threatened.turn,
-        rush: false,
     };
     let mut holding = AdvancedAi::new();
     holding.enable_barbarian_settler_capture();
@@ -9337,11 +7747,6 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
-    };
-    let capture = Action::Attack {
-        unit: attacker,
-        target,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     let _target_observer = game.spawn_test_unit("scout", 0, game.cities[&target_city].pos);
@@ -9363,10 +7768,6 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
         ),
         "the surrounding pressure city should become the campaign objective first"
     );
-    assert_eq!(
-        ai.tactical_attack_value(&game, 0, attacker, &capture, &plan),
-        f64::NEG_INFINITY
-    );
     let mut blocked = game.clone();
     let _ = ai.advanced_military_step(&mut blocked, 0, attacker, &plan);
     assert_eq!(
@@ -9382,9 +7783,6 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
         0,
         target_city
     ));
-    assert!(ai
-        .tactical_attack_value(&supported, 0, attacker, &capture, &plan)
-        .is_finite());
     assert!(ai.advanced_military_step(&mut supported, 0, attacker, &plan));
     assert_eq!(supported.cities[&target_city].owner, 0);
 }
@@ -9433,10 +7831,9 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(
         matches!(
             game.cities[&city].queue.first(),
@@ -9448,7 +7845,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
 
     game.cities.get_mut(&city).unwrap().queue.clear();
     game.spawn_test_unit("archaeologist", 0, game.cities[&city].pos);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(!matches!(
         game.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "archaeologist"
@@ -9494,7 +7891,6 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     let counts = ai.counts(&game, 0);
@@ -9611,7 +8007,6 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let religion_plan = StrategicPlan {
         strategy: GrandStrategy::Religion,
@@ -9681,124 +8076,6 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
 }
 
 #[test]
-fn project_restraint_v2_reads_first_building_debt_instead_of_a_clock() {
-    let mut game = Game::new(2, 24, 16, 7_106, 200, 0);
-    game.game_speed = crate::setup::GameSpeed::Online;
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("starting settler");
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("found city");
-    let city = game.player_city_ids(0)[0];
-    install_ai_test_district(&mut game, city, "campus");
-    game.players[0].techs.insert(crate::name!("writing"));
-    // Keep the valuation above the restraint cap even in an off-lane plan,
-    // so this test observes the gate rather than an already-cheap project.
-    std::sync::Arc::make_mut(&mut game.rules)
-        .projects
-        .get_mut("campus_research_grants")
-        .unwrap()
-        .ongoing_yields
-        .insert("culture".to_string(), 1_000.0);
-    game.turn = 51;
-
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let ordinary = AdvancedAi::new();
-    let mut v1 = AdvancedAi::new();
-    v1.enable_early_project_restraint();
-    let mut v2 = AdvancedAi::new();
-    v2.enable_early_project_restraint_2();
-
-    let scientist_cost = game.gp_cost(0, "scientist");
-    game.players[1]
-        .gpp
-        .insert("scientist".to_string(), scientist_cost - 1.0);
-
-    let stock_debt =
-        ordinary.district_project_value(&game, 0, city, "campus_research_grants", &plan);
-    assert!(
-        stock_debt > EARLY_GPP_PROJECT_FALLBACK_CAP,
-        "the fixture needs a project whose race value can outrun the missing-building penalty"
-    );
-    assert_eq!(
-        v2.district_project_value(&game, 0, city, "campus_research_grants", &plan),
-        EARLY_GPP_PROJECT_FALLBACK_CAP,
-        "v2 must wait while the Campus can build its first Library"
-    );
-
-    let science_plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        ..plan.clone()
-    };
-    let science_stock =
-        ordinary.district_project_value(&game, 0, city, "campus_research_grants", &science_plan);
-    assert_eq!(
-        v2.district_project_value(&game, 0, city, "campus_research_grants", &science_plan,),
-        science_stock,
-        "a Scientist project must remain live for the Science lane even before its Library"
-    );
-
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
-    let cost = game.gp_cost(0, "scientist");
-    game.players[0]
-        .gpp
-        .insert("scientist".to_string(), cost - award);
-    assert!(
-        v2.district_project_value(&game, 0, city, "campus_research_grants", &plan)
-            > EARLY_GPP_PROJECT_FALLBACK_CAP,
-        "any one-project claim must override debt; v1's named exception rejects Euclid"
-    );
-    game.players[0].gpp.insert("scientist".to_string(), 0.0);
-
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .buildings
-        .push(crate::name!("library"));
-    let developed = v2.district_project_value(&game, 0, city, "campus_research_grants", &plan);
-    let developed_stock =
-        ordinary.district_project_value(&game, 0, city, "campus_research_grants", &plan);
-    assert_eq!(developed, developed_stock);
-    assert_eq!(
-        v1.district_project_value(&game, 0, city, "campus_research_grants", &plan),
-        EARLY_GPP_PROJECT_FALLBACK_CAP,
-        "v1's opening timer must remain measurable and unchanged"
-    );
-
-    game.cities.get_mut(&city).unwrap().buildings.clear();
-    game.turn = game.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS);
-    let late_stock =
-        ordinary.district_project_value(&game, 0, city, "campus_research_grants", &plan);
-    assert_eq!(
-        v1.district_project_value(&game, 0, city, "campus_research_grants", &plan),
-        late_stock,
-        "v1 must release the project at its historical deadline"
-    );
-    assert_eq!(
-        v2.district_project_value(&game, 0, city, "campus_research_grants", &plan),
-        EARLY_GPP_PROJECT_FALLBACK_CAP,
-        "v2 must keep reading an unpaid, buildable Library debt after the clock expires"
-    );
-
-    let mut family = AdvancedAi::new();
-    family.enable_early_project_restraint();
-    family.enable_early_project_restraint_2();
-    assert!(!family.early_project_restraint && family.early_project_restraint_2);
-    family.enable_early_project_restraint();
-    assert!(family.early_project_restraint && !family.early_project_restraint_2);
-}
-
-#[test]
 fn bread_and_circuses_value_tracks_real_loyalty_need() {
     let mut game = Game::new(1, 20, 14, 7_105, 160, 0);
     let settler = game
@@ -9834,7 +8111,6 @@ fn bread_and_circuses_value_tracks_real_loyalty_need() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     let safe = ai.district_project_value(&game, 0, city, "bread_and_circuses", &plan);
@@ -9844,54 +8120,6 @@ fn bread_and_circuses_value_tracks_real_loyalty_need() {
         pressured > safe + 700.0,
         "loyalty recovery must transform Bread and Circuses from quiet to forcing"
     );
-}
-
-/// The extra Scout is valuable only inside the one window the gene names:
-/// there must be a living unmet city-state, the seat must not have reached
-/// Early Empire, and the three-eye ceiling must still have room.
-#[test]
-fn early_contact_value_closes_at_the_civic_contact_and_scout_gates() {
-    let mut game = Game::new(2, 24, 16, 90_007_001, 80, 1);
-    let city_state = game
-        .players
-        .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
-        .map(|player| player.id)
-        .expect("one city-state");
-    game.players[0].met.remove(&city_state);
-    game.players[city_state].met.remove(&0);
-
-    let mut ai = AdvancedAi::new();
-    let one_eye = EmpireCounts {
-        scouts: 1,
-        ..EmpireCounts::default()
-    };
-    assert_eq!(ai.early_contact_value(&game, 0, &one_eye), 0.0);
-
-    ai.enable_early_contact_window();
-    assert_eq!(
-        ai.early_contact_value(&game, 0, &one_eye),
-        EARLY_CONTACT_UNMET_VALUE / 2.0
-    );
-
-    let three_eyes = EmpireCounts {
-        scouts: EARLY_CONTACT_SCOUT_MAX,
-        ..EmpireCounts::default()
-    };
-    assert_eq!(ai.early_contact_value(&game, 0, &three_eyes), 0.0);
-
-    game.players[0].civics.insert(crate::name!("early_empire"));
-    assert_eq!(ai.early_contact_value(&game, 0, &one_eye), 0.0);
-    game.players[0].civics.remove(&crate::name!("early_empire"));
-
-    game.players[0].met.insert(city_state);
-    game.players[city_state].met.insert(0);
-    assert_eq!(ai.early_contact_value(&game, 0, &one_eye), 0.0);
-
-    game.players[0].met.remove(&city_state);
-    game.players[city_state].met.remove(&0);
-    game.players[city_state].alive = false;
-    assert_eq!(ai.early_contact_value(&game, 0, &one_eye), 0.0);
 }
 
 #[test]
@@ -9979,56 +8207,6 @@ fn faith_spending_buys_the_victory_aligned_worship_building() {
     );
     assert!(game.cities[&city].buildings.contains(&crate::name!("wat")));
     assert!(game.players[0].faith < 1_000.0);
-}
-
-/// `founder_temple`: a founder outside the Religion lane claims an idle Holy
-/// Site city for the Shrine, and under pressure preempts the queue.
-#[test]
-fn a_founder_outside_the_religion_lane_gets_its_shrine_and_temple_only_with_the_gene() {
-    let mut game = Game::new_full(2, 30, 18, 7_117, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .unwrap();
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-    }
-    game.current = 0;
-    let home = game.player_city_ids(0)[0];
-    install_ai_test_district(&mut game, home, "holy_site");
-    game.players[0].techs.insert(crate::name!("astrology"));
-    game.players[0].religion = Some("Our Faith".to_string());
-    game.players[0].holy_city = Some(home);
-    game.cities.get_mut(&home).unwrap().queue.clear();
-
-    let mut control = game.clone();
-    AdvancedAi::new().founder_temple(&mut control, 0);
-    assert!(
-        control.cities[&home].queue.is_empty(),
-        "off: the idle city is left alone"
-    );
-
-    let mut treated = game.clone();
-    let mut on = AdvancedAi::new();
-    on.enable_founder_temple();
-    on.founder_temple(&mut treated, 0);
-    assert!(
-        matches!(treated.cities[&home].queue.first(), Some(Item::Building { building }) if building == "shrine"),
-        "on: the idle Holy Site city starts its Shrine, got {:?}",
-        treated.cities[&home].queue
-    );
-    // A city with a Temple anywhere: inert.
-    let mut done = game.clone();
-    done.cities.get_mut(&home).unwrap().buildings =
-        vec![crate::name!("shrine"), crate::name!("temple")];
-    on.founder_temple(&mut done, 0);
-    assert!(
-        done.cities[&home].queue.is_empty(),
-        "a Temple anywhere ends the gene's work"
-    );
 }
 
 #[test]
@@ -10143,7 +8321,7 @@ fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
     let valletta = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[valletta].civ = "Valletta".to_string();
@@ -10210,7 +8388,6 @@ fn strategic_gold_purchase_buys_science_tempo_but_preserves_the_reserve() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
 
@@ -10261,7 +8438,6 @@ fn live_gold_purchase_falls_back_to_a_defender_when_walls_are_not_buyable() {
         threatened_city: Some(city),
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut live = AdvancedAi::new();
     live.enable_garrison_under_fire();
@@ -10341,7 +8517,6 @@ fn live_gold_purchase_spends_through_the_reserve_to_save_a_besieged_city() {
         threatened_city: Some(city),
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut live = AdvancedAi::new();
     live.enable_garrison_under_fire();
@@ -10479,77 +8654,6 @@ fn diagnostic_how_often_is_a_city_garrisoned_and_under_loyalty_pressure() {
 }
 
 #[test]
-fn the_garrison_loyalty_arm_actually_slots_limitanei() {
-    let build = |flag: bool| {
-        let mut g = Game::new(2, 24, 16, 91, 200, 0);
-        g.players[0].government = Some("chiefdom".to_string());
-        g.players[0].civics.insert(crate::name!("early_empire"));
-        let mut ai = AdvancedAi::new();
-        ai.garrison_loyalty_policy = flag;
-        ai.strategic_policies(&mut g, 0, GrandStrategy::Expansion);
-        g.players[0].policies.contains(&crate::name!("limitanei"))
-    };
-
-    assert!(
-        build(true),
-        "the arm exists to price `limitanei`; if the flag does not put the card \
-             in a slot the A/B measures control against control"
-    );
-    assert!(
-        !build(false),
-        "control must keep today's behaviour — `limitanei` is slotted 0 times \
-             in 83 live runs and the arm must be the only thing that changes that"
-    );
-}
-
-#[test]
-fn live_loyalty_alarm_prioritizes_praetorium_for_a_falling_governed_city() {
-    // Arretium in civvis-20260831T093436Z was governed by Victor at t168,
-    // stood at 80.75 Loyalty, and was losing 4.73438 per turn. That is an
-    // imminent policy problem even though the old level-only alarm still
-    // considered the city healthy.
-    let (mut game, source, _) = island_colony_game();
-    let city = game.city_at(source).expect("the fixture capital exists");
-    game.turn = 10;
-    game.players[0].government = Some("classical_republic".to_string());
-    game.players[0].civics.extend([
-        crate::name!("political_philosophy"),
-        crate::name!("recorded_history"),
-    ]);
-    game.players[0].governors = vec![city];
-    game.players[0].governor_roster.insert(
-        "victor".to_string(),
-        GovernorState {
-            city: Some(city),
-            assigned_turn: 0,
-            disabled_until: 0,
-            promotions: BTreeSet::new(),
-        },
-    );
-    game.cities.get_mut(&city).unwrap().loyalty = 80.75;
-    std::sync::Arc::make_mut(
-        &mut std::sync::Arc::make_mut(&mut game.host).observed_city_loyalty_per_turn,
-    )
-    .insert(city, -4.73438);
-
-    let frozen = AdvancedAi::new();
-    assert!(!frozen.loyalty_policy_needed(&game, 0));
-    frozen.strategic_policies(&mut game, 0, GrandStrategy::Science);
-    assert!(!game.players[0]
-        .policies
-        .contains(&crate::name!("praetorium")));
-
-    let mut live_game = game.clone();
-    let mut live = AdvancedAi::new();
-    live.base.loyalty_rate_alarm = true;
-    assert!(live.loyalty_policy_needed(&live_game, 0));
-    live.strategic_policies(&mut live_game, 0, GrandStrategy::Science);
-    assert!(live_game.players[0]
-        .policies
-        .contains(&crate::name!("praetorium")));
-}
-
-#[test]
 fn live_wartime_bankruptcy_slots_the_available_maintenance_discount() {
     let build = |live_war_economy: bool, treasury: f64, successor_unlocked: bool| {
         let mut game = Game::new(2, 24, 16, 79_098, 200, 0);
@@ -10637,7 +8741,6 @@ fn live_staged_conquest_preserves_maintenance_runway_before_declaration() {
             threatened_city: None,
             desired_cities: 1,
             assessed_turn: game.turn,
-            rush: false,
         });
         ai.strategic_policies(&mut game, 0, GrandStrategy::Conquest);
         game.players[0].policies.clone()
@@ -10688,9 +8791,8 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(
         g.cities[&city].queue.first(),
         Some(&Item::Unit {
@@ -10791,7 +8893,6 @@ fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
             threatened_city: None,
             desired_cities: 1,
             assessed_turn: game.turn,
-            rush: false,
         });
         ai.strategic_policies(&mut game, 0, GrandStrategy::Science);
         game
@@ -10847,7 +8948,6 @@ fn colonization_earns_its_slot_only_while_a_settler_is_building() {
             threatened_city: None,
             desired_cities: PRODUCTION_CITY_TARGET_FLOOR,
             assessed_turn: game.turn,
-            rush: false,
         });
         ai.strategic_policies(&mut game, 0, GrandStrategy::Science);
         game
@@ -10901,7 +9001,6 @@ fn live_policy_timing_slots_colonization_while_the_city_plan_is_short() {
         threatened_city: None,
         desired_cities: PRODUCTION_CITY_TARGET_FLOOR,
         assessed_turn: game.turn,
-        rush: false,
     });
 
     ai.strategic_policies(&mut game, 0, GrandStrategy::Science);
@@ -11557,7 +9656,6 @@ fn naval_threat_triage_ignores_an_incapable_ship_but_keeps_the_xp_shot() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(treated.advanced_military_step(&mut game, 0, archer, &plan));
     assert!(
@@ -11724,7 +9822,6 @@ fn stacked_escort_plan(game: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     }
 }
 
@@ -12479,7 +10576,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
         }
         let temporary = game.spawn_test_unit("warrior", owner, candidate);
         let mut probe = AdvancedAi::new();
-        probe.enable_settler_threat_detour();
+        probe.enable_live_settler_capture_lessons();
         let visible = probe.battlefront_visibility(&game, 0);
         let safe_runner_up = if game.sees(&visible, candidate)
             && probe.settler_target_has_visible_route_threat(&game, 0, settler, target)
@@ -12515,25 +10612,6 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
         threat_position,
         threat,
     }
-}
-
-/// `one_shot_recovery` lives on `BasicAi`, which is where `healing_step`
-/// reads it, so the registry row has to reach through the controller's base.
-/// The behaviour itself is tested in `src/ai.rs`; this is the wiring.
-#[test]
-fn one_shot_recovery_is_an_off_by_default_native_gene() {
-    assert!(!AdvancedAi::new().base.one_shot_recovery);
-    assert!(!AdvancedAi::legacy().base.one_shot_recovery);
-    let enable = GENES
-        .iter()
-        .find(|gene| gene.tag == "one-shot-recovery")
-        .expect("the gene is published for gene_screen and evaluator arms")
-        .enable;
-    let mut ai = AdvancedAi::new();
-    enable(&mut ai);
-    assert!(ai.base.one_shot_recovery);
-    ai.disable_one_shot_recovery();
-    assert!(!ai.base.one_shot_recovery);
 }
 
 #[test]
@@ -12599,7 +10677,7 @@ fn an_active_major_war_stays_ahead_of_its_suzerained_city_state() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     game.at_war.insert((0, 1));
@@ -12612,280 +10690,6 @@ fn an_active_major_war_stays_ahead_of_its_suzerained_city_state() {
 
     assert_eq!(plan.target_player, Some(1));
     assert_eq!(plan.target_city, game.player_city_ids(1).first().copied());
-}
-
-#[test]
-fn friendly_volley_reprices_a_two_unit_kill_after_the_finisher() {
-    let mut base = Game::new_full(2, 24, 16, 81_700, 80, 0, false);
-    for unit in base.units.keys().copied().collect::<Vec<_>>() {
-        base.remove_unit(unit);
-    }
-    for tile in base.map.tiles.values_mut() {
-        tile.terrain = crate::name!("plains");
-        tile.feature = None;
-        tile.hills = false;
-    }
-    base.current = 0;
-    base.at_war.insert((0, 1));
-    let target = base
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|position| base.nbrs(*position).len() == 6)
-        .expect("fixture needs an interior tile");
-    let firing_lines: Vec<Pos> = base
-        .wdisk(target, 2)
-        .into_iter()
-        .filter(|position| base.wdist(*position, target) == 2)
-        .take(2)
-        .collect();
-    assert_eq!(
-        firing_lines.len(),
-        2,
-        "interior tile needs two firing lines"
-    );
-    let opener = base.spawn_test_unit("archer", 0, firing_lines[0]);
-    let finisher = base.spawn_test_unit("archer", 0, firing_lines[1]);
-    let defender = base.spawn_test_unit("warrior", 1, target);
-    let opening = Action::Ranged {
-        unit: opener,
-        target,
-    };
-    let finish = Action::Ranged {
-        unit: finisher,
-        target,
-    };
-
-    // Discover an exact seeded-damage window rather than hard-coding a
-    // combat-roll amount: the first shot must leave the defender alive
-    // and the next friendly shot must remove it.
-    let game = (2..=100)
-        .find_map(|hp| {
-            let mut candidate = base.clone();
-            candidate.units.get_mut(&defender).unwrap().hp = hp;
-            let mut after_first = candidate.clone();
-            (after_first.apply(0, &opening).is_ok() && after_first.units.contains_key(&defender))
-                .then_some(after_first)
-                .and_then(|mut after_first| {
-                    (after_first.apply(0, &finish).is_ok()
-                        && !after_first.units.contains_key(&defender))
-                    .then_some(candidate)
-                })
-        })
-        .expect("two archers must admit a nonlethal-then-lethal damage window");
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let group = ForceGroup {
-        id: opener,
-        domain: ForceDomain::Land,
-        units: vec![opener, finisher],
-        anchor: game.units[&opener].pos,
-        objective: target,
-        focus_target: Some(target),
-        posture: ForcePosture::Engage,
-        readiness: 1.0,
-        local_strength_ratio: 1.0,
-    };
-    // Opt into the friendly-volley extension under test.
-    let mut ai = AdvancedAi::new();
-    ai.coordinated_finish = true;
-    let first_reply = ai.forcing_reply_penalty(&game, 0, opener, &opening);
-    let (bonus, paired_reply) = ai
-        .friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-        .expect("the engaged force has an immediate friendly finisher");
-    assert_eq!(
-        bonus,
-        ai.base.w.kill_bonus * TACTICAL_VOLLEY_KILL_BONUS_SCALE
-    );
-    assert!(
-            first_reply > paired_reply,
-            "the defender cannot reply after its friendly-volley kill: first={first_reply}, paired={paired_reply}"
-        );
-    assert!(
-        AdvancedAi::legacy()
-            .friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-            .is_none(),
-        "the frozen control keeps the production-only tactical extension off"
-    );
-
-    // Give the first shot a reply price high enough that it would decline
-    // in isolation, while the real two-unit line remains worthwhile.  The
-    // live unit step must then use the extension rather than merely expose
-    // it as a helper.
-    let attack_value = ai.tactical_attack_value(&game, 0, opener, &opening, &plan);
-    let threshold = ai.base.attack_threshold(&game, opener, target);
-    let static_score = attack_value - threshold
-        + ai.base.w.focus_fire * 10.0
-        + if game
-            .unit_ids_at(target)
-            .iter()
-            .any(|unit| game.units[unit].hp <= 35)
-        {
-            16.0
-        } else {
-            0.0
-        };
-    let trade_caution = (1..=128)
-        .map(|value| value as f64)
-        .find(|trade| {
-            static_score - *trade * first_reply <= 0.0
-                && static_score + bonus - *trade * paired_reply > 0.0
-        })
-        .expect("the friendly kill must be distinguishable from its interrupted reply");
-    let mut live = AdvancedAi::new();
-    live.coordinated_finish = true;
-    live.base.w.trade_caution = trade_caution;
-    live.force_groups = vec![group.clone()];
-    let mut played = game.clone();
-    assert!(live.advanced_military_step(&mut played, 0, opener, &plan));
-    assert!(
-        played.units.contains_key(&defender),
-        "the opening shot is deliberately nonlethal"
-    );
-    assert!(matches!(
-        played.log.last(),
-        Some((0, Action::Ranged { unit, target: hit })) if *unit == opener && *hit == target
-    ));
-
-    let mut parallel = ai.clone();
-    parallel.work_pool = Some(Arc::new(WorkPool::new(4)));
-    assert_eq!(
-        Some((bonus, paired_reply)),
-        parallel.friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-    );
-}
-
-#[test]
-fn friendly_volley_chains_two_finishers_onto_a_three_blow_kill() {
-    let mut base = Game::new_full(2, 24, 16, 81_700, 80, 0, false);
-    for unit in base.units.keys().copied().collect::<Vec<_>>() {
-        base.remove_unit(unit);
-    }
-    for tile in base.map.tiles.values_mut() {
-        tile.terrain = crate::name!("plains");
-        tile.feature = None;
-        tile.hills = false;
-    }
-    base.current = 0;
-    base.at_war.insert((0, 1));
-    let target = base
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|position| base.nbrs(*position).len() == 6)
-        .expect("fixture needs an interior tile");
-    let firing_lines: Vec<Pos> = base
-        .wdisk(target, 2)
-        .into_iter()
-        .filter(|position| base.wdist(*position, target) == 2)
-        .take(3)
-        .collect();
-    assert_eq!(
-        firing_lines.len(),
-        3,
-        "interior tile needs three firing lines"
-    );
-    let opener = base.spawn_test_unit("archer", 0, firing_lines[0]);
-    let second = base.spawn_test_unit("archer", 0, firing_lines[1]);
-    let third = base.spawn_test_unit("archer", 0, firing_lines[2]);
-    let defender = base.spawn_test_unit("warrior", 1, target);
-    let opening = Action::Ranged {
-        unit: opener,
-        target,
-    };
-
-    // Discover an exact seeded-damage window rather than hard-coding a
-    // combat-roll amount: after the opening shot no lone teammate may
-    // remove the defender, while either ordering of the remaining two
-    // shots must — so the single-finisher search comes up empty and only
-    // the chain can see the kill.
-    let survives = |position: &Game, shots: &[u32]| -> Option<bool> {
-        let mut speculative = position.clone();
-        for shooter in shots {
-            let action = Action::Ranged {
-                unit: *shooter,
-                target,
-            };
-            if speculative.apply(0, &action).is_err() {
-                return None;
-            }
-        }
-        Some(speculative.units.contains_key(&defender))
-    };
-    let game = (2..=100)
-        .find_map(|hp| {
-            let mut candidate = base.clone();
-            candidate.units.get_mut(&defender).unwrap().hp = hp;
-            let alive_after = |shots: &[u32]| survives(&candidate, shots);
-            (alive_after(&[opener, second])?
-                && alive_after(&[opener, third])?
-                && !alive_after(&[opener, second, third])?
-                && !alive_after(&[opener, third, second])?)
-            .then_some(candidate)
-        })
-        .expect("three archers must admit a three-blow damage window");
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let group = ForceGroup {
-        id: opener,
-        domain: ForceDomain::Land,
-        units: vec![opener, second, third],
-        anchor: game.units[&opener].pos,
-        objective: target,
-        focus_target: Some(target),
-        posture: ForcePosture::Engage,
-        readiness: 1.0,
-        local_strength_ratio: 1.0,
-    };
-    // `coordinated_finish` must open the volley layer on its own — the
-    // war-half bundle that used to carry it stays closed.
-    let mut ai = AdvancedAi::new();
-    ai.coordinated_finish = true;
-    let (bonus, reply) = ai
-        .friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-        .expect("two teammates together finish what neither can alone");
-    assert_eq!(
-        bonus,
-        ai.base.w.kill_bonus * TACTICAL_VOLLEY_KILL_BONUS_SCALE
-    );
-    assert!(reply.is_finite());
-    let mut withheld = AdvancedAi::new();
-    withheld.coordinated_finish = true;
-    withheld.volley_chain = false;
-    assert!(
-        withheld
-            .friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-            .is_none(),
-        "with the chain withheld no lone finisher exists at this window"
-    );
-    assert!(
-        AdvancedAi::new()
-            .friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-            .is_none(),
-        "stock production keeps the volley layer dormant until it is priced"
-    );
-    assert!(
-        AdvancedAi::legacy()
-            .friendly_volley_extension(&game, 0, opener, &opening, &group, &plan)
-            .is_none(),
-        "the frozen control keeps the production-only tactical extension off"
-    );
 }
 
 #[test]
@@ -13027,7 +10831,6 @@ fn forcing_reply_search_avoids_a_poisoned_capture() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut parallel_game = g.clone();
     assert!(ai.advanced_military_step(&mut g, 0, attacker, &plan));
@@ -13430,7 +11233,7 @@ fn disposition_search_liberates_for_diplomacy_but_keeps_a_developed_conquest_pri
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -13549,7 +11352,7 @@ fn occupation_reserves_a_reachable_garrison_during_war() {
     let city = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .and_then(|minor| game.player_city_ids(minor.id).first().copied())
         .unwrap();
     {
@@ -13585,7 +11388,6 @@ fn occupation_reserves_a_reachable_garrison_during_war() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
 
@@ -13719,162 +11521,6 @@ fn occupation_garrison_matches_routing_every_candidate() {
         assigned += usize::from(target.is_some());
     }
     assert!(assigned >= 2, "only {assigned} garrisons assigned");
-}
-
-/// Fires-check for `city_strategy`. The control must stamp nothing at all,
-/// and the treatment must stamp exactly one directive per owned city
-/// carrying the lane in force. A treatment that changes no state cannot
-/// change a decision, so this is the screen that has to pass before any
-/// eval is worth its compute.
-#[test]
-fn city_strategy_stamps_one_directive_per_city_and_the_control_stamps_none() {
-    let mut game = Game::new_full(2, 24, 16, 411_001, 120, 1, false);
-    found_test_city(&mut game, 0);
-    found_test_city(&mut game, 0);
-    let cities = game.player_city_ids(0);
-    assert!(cities.len() >= 2, "need a multi-city seat to type roles");
-
-    let mut control = AdvancedAi::new();
-    control.take_turn(&mut game.clone(), 0);
-    assert!(
-        game.players[0].city_directives.is_empty(),
-        "the shipped agent must not express a directive"
-    );
-
-    let mut treated = AdvancedAi::new();
-    treated.city_strategy = true;
-    treated.take_turn(&mut game, 0);
-
-    let stamped = &game.players[0].city_directives;
-    assert_eq!(
-        stamped.len(),
-        game.player_city_ids(0).len(),
-        "every owned city gets exactly one directive"
-    );
-    for cid in game.player_city_ids(0) {
-        assert!(stamped.contains_key(&cid), "city {cid} was left unstamped");
-    }
-}
-
-/// The whole point of the channel: the same city works different tiles
-/// under different empire objectives. If a Science lane and a Culture lane
-/// produce identical governor weights the directive is decorative.
-#[test]
-fn the_lane_reaches_the_tile_the_citizen_works() {
-    let science = AdvancedAi::lane_emphasis(GrandStrategy::Science, 0.0);
-    let culture = AdvancedAi::lane_emphasis(GrandStrategy::Culture, 0.0);
-    let conquest = AdvancedAi::lane_emphasis(GrandStrategy::Conquest, 0.0);
-    assert!(science.science > culture.science);
-    assert!(culture.culture > science.culture);
-    assert!(conquest.production > science.production);
-
-    let mut game = Game::new_full(2, 24, 16, 411_002, 120, 1, false);
-    let city = found_test_city(&mut game, 0);
-    let shipped = game.citizen_strategy(city);
-
-    game.players[0].city_directives.insert(
-        city,
-        CityDirective {
-            emphasis: science,
-            role: CityRole::Balanced,
-            pressure: 0.0,
-            halt_growth: false,
-        },
-    );
-    let under_science = game.citizen_strategy(city);
-    assert!(
-        under_science.weights.science > shipped.weights.science,
-        "a science empire must want science tiles more than the default does"
-    );
-    // Additive, not a takeover: everything the local evidence said is
-    // still there underneath.
-    assert_eq!(under_science.weights.food, shipped.weights.food);
-    assert_eq!(under_science.weights.culture, shipped.weights.culture);
-
-    game.players[0].city_directives.insert(
-        city,
-        CityDirective {
-            emphasis: culture,
-            role: CityRole::Balanced,
-            pressure: 0.0,
-            halt_growth: false,
-        },
-    );
-    let under_culture = game.citizen_strategy(city);
-    assert!(under_culture.weights.culture > under_science.weights.culture);
-    assert!(under_culture.weights.science < under_science.weights.science);
-}
-
-/// Military awareness is per city, not per empire. A Bastion wants hammers
-/// and refuses to grow into a siege; local pressure raises the hammer
-/// appetite on its own axis, so a city being approached reacts before the
-/// empire-wide alarm names it.
-#[test]
-fn a_pressed_city_wants_hammers_and_a_bastion_stops_growing() {
-    let mut game = Game::new_full(2, 24, 16, 411_003, 120, 1, false);
-    let city = found_test_city(&mut game, 0);
-    let calm = game.citizen_strategy(city);
-
-    game.players[0].city_directives.insert(
-        city,
-        CityDirective {
-            emphasis: Yields::default(),
-            role: CityRole::Balanced,
-            pressure: 0.6,
-            halt_growth: false,
-        },
-    );
-    let approached = game.citizen_strategy(city);
-    assert!(
-        approached.weights.production > calm.weights.production,
-        "a city with a hostile force in reach must want production"
-    );
-    assert_eq!(
-        approached.food_target, calm.food_target,
-        "pressure alone raises hammers; it does not halt growth"
-    );
-
-    game.players[0].city_directives.insert(
-        city,
-        CityDirective {
-            emphasis: Yields::default(),
-            role: CityRole::Bastion,
-            pressure: 0.6,
-            halt_growth: false,
-        },
-    );
-    let besieged = game.citizen_strategy(city);
-    assert!(besieged.weights.production > approached.weights.production);
-    // ⚠ A Bastion wants hammers and KEEPS GROWING. The opposite -- cutting
-    // its food weight and refusing a growth surplus -- reads as obviously
-    // correct and is the single mechanism the per-rung bisect convicted:
-    // isolated over 120 paired maps it scores 43.8%, Elo -44 at p=0.0107,
-    // and costs a fifth of the empire's cities. A besieged city that stops
-    // growing does not become safer, only permanently smaller.
-    assert_eq!(
-        besieged.food_target, calm.food_target,
-        "a bastion must not trade away its own growth"
-    );
-    assert_eq!(besieged.weights.food, calm.weights.food);
-
-    game.players[0].city_directives.insert(
-        city,
-        CityDirective {
-            emphasis: Yields::default(),
-            role: CityRole::Bastion,
-            pressure: 0.6,
-            halt_growth: true,
-        },
-    );
-    let halted = game.citizen_strategy(city);
-    assert!(halted.weights.food < calm.weights.food);
-    assert_eq!(
-        halted.food_target,
-        2.0 * game.cities[&city].pop as f64,
-        "the frozen control still expresses the measured-worse stance"
-    );
-    // Nutrition is never traded away, even under the losing stance.
-    assert!(halted.food_target >= 2.0 * game.cities[&city].pop as f64);
 }
 
 #[test]
@@ -14513,7 +12159,6 @@ fn a_barbarian_raider_at_home_is_answered_without_a_major_war() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.battlefront_observation = false;
@@ -14647,11 +12292,10 @@ fn immediate_kill_priority_finishes_barbarians_and_wartime_units() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     let legal = game.legal_actions_within(0, ActionFamilies::UNITS);
-    let finished = ai.prioritize_immediate_kills(&mut game, 0, &plan, &BTreeSet::new());
+    let finished = ai.prioritize_immediate_kills(&mut game, 0, &plan);
     assert_eq!(
         finished, 2,
         "each available positive exchange must finish its removable target; \
@@ -14749,7 +12393,6 @@ fn advanced_turn_finishes_a_distant_barbarian_before_campaign_filtering() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.advanced_units(&mut game, 0, &plan);
@@ -14858,7 +12501,6 @@ fn a_distant_campaign_unit_stays_staged_while_barbarians_are_at_home() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.battlefront_observation = false;
@@ -15048,346 +12690,6 @@ fn a_fogged_objective_is_not_a_dominated_one() {
     );
 }
 
-#[test]
-fn belief_pressure_remembers_a_hidden_contact_without_reading_current_state() {
-    let mut game = Game::new_full(2, 30, 18, 411_006, 120, 0, false);
-    for unit in game.player_unit_ids(1) {
-        game.remove_unit(unit);
-    }
-    let city = found_test_city(&mut game, 0);
-    let city_pos = game.cities[&city].pos;
-    game.at_war.insert((0, 1));
-
-    let hidden =
-        game.wdisk(city_pos, THREAT_RELIEF_RADIUS)
-            .into_iter()
-            .find(|position| {
-                *position != city_pos
-                    && game.city_at(*position).is_none()
-                    && game.unit_ids_at(*position).is_empty()
-                    && !game.player_visibility(0).contains(position)
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-            })
-            .expect("test city has a hidden passable pressure tile");
-    let enemy = game.spawn_test_unit("warrior", 1, hidden);
-    let scout_candidates =
-        game.wdisk(hidden, 2)
-            .into_iter()
-            .filter(|position| {
-                *position != hidden
-                    && game.city_at(*position).is_none()
-                    && game.unit_ids_at(*position).is_empty()
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-            })
-            .collect::<Vec<_>>();
-    let scout = scout_candidates
-        .into_iter()
-        .find_map(|position| {
-            let scout = game.spawn_test_unit("scout", 0, position);
-            let sees_enemy =
-                game.player_visibility(0).contains(&hidden) && game.unit_visible_to(enemy, 0);
-            if sees_enemy {
-                Some(scout)
-            } else {
-                game.remove_unit(scout);
-                None
-            }
-        })
-        .expect("an adjacent scout can observe the hidden pressure tile");
-
-    let mut ai = AdvancedAi::new();
-    ai.belief_pressure = true;
-    ai.belief.observe(&game, 0);
-    assert!(ai.belief.units.contains_key(&enemy));
-    let observed = AdvancedAi::city_pressure(&game, 0, city);
-    assert!(observed > 0.0, "the scout makes the contact visible");
-    assert_eq!(
-        ai.belief_city_pressure(&game, 0, city),
-        observed,
-        "a refreshed visible sighting must not be counted twice"
-    );
-
-    game.remove_unit(scout);
-    assert!(
-        !game.player_visibility(0).contains(&hidden),
-        "the contact returns to fog once the scout leaves"
-    );
-    ai.belief.observe(&game, 0);
-    assert_eq!(AdvancedAi::city_pressure(&game, 0, city), 0.0);
-    let remembered = ai.belief_city_pressure(&game, 0, city);
-    assert!(remembered > 0.0, "a last-seen hostile affects recovery");
-
-    // Deleting the real hidden unit cannot change the memory term: the
-    // controller is allowed to know what it saw, not what happened later.
-    game.remove_unit(enemy);
-    ai.belief.observe(&game, 0);
-    assert_eq!(ai.belief_city_pressure(&game, 0, city), remembered);
-
-    game.turn += BELIEF_PRESSURE_HORIZON;
-    ai.belief.observe(&game, 0);
-    assert_eq!(
-        ai.belief_city_pressure(&game, 0, city),
-        0.0,
-        "a four-turn-old contact cannot sustain a recovery alarm"
-    );
-}
-
-/// Factual coverage check for the evaluator arm, not an outcome claim.
-/// It asks how often a current major's own observation history adds local
-/// pressure, and how often that addition changes the recovery selector.
-/// Run with `cargo test --profile ci belief_pressure_census -- --ignored
-/// --nocapture` before spending a fresh outcome prefix.
-#[test]
-#[ignore = "factual mechanism census; run explicitly with --nocapture"]
-fn belief_pressure_census() {
-    let mut city_turns = 0u64;
-    let mut memory_city_turns = 0u64;
-    let mut memory_only_city_turns = 0u64;
-    let mut recovery_changes = 0u64;
-
-    for map in 0..12u64 {
-        let mut game = Game::new_full(4, 44, 28, 871_000 + map, 200, 0, false);
-        game.set_fog_memory(false);
-        let mut fleet = AdvancedAi::fleet(&game);
-        for ai in &mut fleet {
-            ai.belief_pressure = true;
-        }
-
-        while game.winner.is_none() && game.turn <= game.max_turns {
-            let pid = game.current;
-            if !game.players[pid].is_minor && !game.players[pid].is_barbarian {
-                // `take_turn` refreshes the live controller at exactly this
-                // point. Clone it to audit that imminent calculation
-                // without mutating the player who will actually act.
-                let mut probe = fleet[pid].clone();
-                probe.belief.observe(&game, pid);
-                let stock = AdvancedAi::new().threatened_city(&game, pid);
-                let remembered = probe.threatened_city(&game, pid);
-                recovery_changes += u64::from(stock != remembered);
-                for city in game.player_city_ids(pid) {
-                    city_turns += 1;
-                    let observed = AdvancedAi::city_pressure(&game, pid, city);
-                    let pressure = probe.belief_city_pressure(&game, pid, city);
-                    if pressure > observed {
-                        memory_city_turns += 1;
-                    }
-                    if observed == 0.0 && pressure > 0.0 {
-                        memory_only_city_turns += 1;
-                    }
-                }
-            }
-            fleet[pid].take_turn(&mut game, pid);
-            if game.winner.is_none() && game.current == pid {
-                let _ = game.apply(pid, &Action::EndTurn);
-            }
-        }
-    }
-
-    println!(
-            "belief-pressure census: {memory_city_turns}/{city_turns} city-turns with memory, \
-             {memory_only_city_turns}/{city_turns} memory-only, {recovery_changes} recovery changes"
-        );
-    assert!(
-        memory_city_turns > 0,
-        "the evaluator arm never receives a hidden remembered contact"
-    );
-}
-
-/// Census, not an assertion: how often each rung of the role ladder fires
-/// over real games, and what share of Bastion stamps are driven by
-/// barbarians alone.
-///
-/// The roles half of `city_strategy` lost 120 maps at Elo -55 while the
-/// emphasis half was a clean null, and the empire it produced was smaller
-/// in every column (cities 2.14 against 2.77). Two candidate mechanisms
-/// survive that: Bastion halting growth on barbarian contact, or
-/// Forge/Specialist pulling citizens off food in empires too small for
-/// `ROLE_MARGIN` to type meaningfully. Guessing between them once already
-/// cost a wrong hypothesis, so this counts instead.
-///
-/// Run with `cargo test --release role_ladder_census -- --nocapture`.
-#[test]
-#[ignore = "census, not an assertion; run explicitly with --nocapture"]
-fn role_ladder_census() {
-    let mut totals = BTreeMap::<&str, u64>::new();
-    let mut lanes = BTreeMap::<&str, u64>::new();
-    let mut barbarian_only_bastions = 0u64;
-    let mut pressured = 0u64;
-    let mut pressure_sum = 0.0f64;
-    let mut extra_hammers = 0.0f64;
-    // Per-turn means hide minority behaviour, and the settler window is a
-    // minority of the game. Band it.
-    let mut band_turns = [0u64; 4];
-    let mut band_bastions = [0u64; 4];
-    let mut city_turns = 0u64;
-    let mut halted_pop = 0u64;
-
-    for map in 0..8u64 {
-        let mut game = Game::new_full(4, 24, 16, 420_000 + map, 200, 1, false);
-        let mut ais: Vec<AdvancedAi> = (0..game.players.len())
-            .map(|_| {
-                let mut ai = AdvancedAi::new();
-                ai.city_strategy = true;
-                ai.city_strategy_emphasis = false;
-                ai
-            })
-            .collect();
-        game.set_fog_memory(false);
-        while game.winner.is_none() && game.turn <= game.max_turns {
-            let pid = game.current;
-            ais[pid].take_turn(&mut game, pid);
-            if game.winner.is_none() && game.current == pid {
-                let _ = game.apply(pid, &Action::EndTurn);
-            }
-            if pid != 0 {
-                continue;
-            }
-            if let Some(plan) = ais[0].plan.as_ref() {
-                *lanes.entry(plan.strategy.as_str()).or_default() += 1;
-            }
-            let directives = game.players[0].city_directives.clone();
-            for (cid, directive) in &directives {
-                let Some(city) = game.cities.get(cid) else {
-                    continue;
-                };
-                city_turns += 1;
-                *totals.entry(directive.role.as_str()).or_default() += 1;
-                let band = match game.turn {
-                    0..=39 => 0,
-                    40..=79 => 1,
-                    80..=139 => 2,
-                    _ => 3,
-                };
-                band_turns[band] += 1;
-                if directive.role == CityRole::Bastion {
-                    band_bastions[band] += 1;
-                }
-                if directive.pressure > 0.0 {
-                    pressured += 1;
-                    pressure_sum += directive.pressure;
-                    extra_hammers += directive.pressure.min(2.0) * 0.80;
-                }
-                if directive.role != CityRole::Bastion {
-                    continue;
-                }
-                halted_pop += city.pop.max(0) as u64;
-                // Recompute the same ratio with barbarians removed. If it
-                // falls under the threshold, the only thing that stamped
-                // this city a Bastion was a barbarian.
-                let major: f64 = game
-                    .units
-                    .values()
-                    .filter(|unit| {
-                        unit.owner != 0
-                            && !game.players[unit.owner].is_barbarian
-                            && game.is_at_war(0, unit.owner)
-                    })
-                    .filter(|unit| game.wdist(city.pos, unit.pos) <= 6)
-                    .filter(|unit| game.rules.units[unit.kind].class == "military")
-                    .map(|unit| {
-                        crate::game::effective_strength(game.unit_strength(unit, false), unit.hp)
-                    })
-                    .sum();
-                let friendly = game.city_strength(*cid)
-                    + game
-                        .units
-                        .values()
-                        .filter(|unit| unit.owner == 0)
-                        .filter(|unit| game.wdist(city.pos, unit.pos) <= 6)
-                        .filter(|unit| game.rules.units[unit.kind].class == "military")
-                        .map(|unit| {
-                            crate::game::effective_strength(game.unit_strength(unit, true), unit.hp)
-                        })
-                        .sum::<f64>();
-                if major / friendly.max(1.0) < BASTION_PRESSURE
-                    && ais[0].plan.as_ref().and_then(|p| p.threatened_city) != Some(*cid)
-                {
-                    barbarian_only_bastions += 1;
-                }
-            }
-        }
-    }
-
-    let plan_turns: u64 = lanes.values().sum();
-    println!("\n=== grand strategy in force, {plan_turns} seat-turns ===");
-    for (lane, count) in &lanes {
-        println!(
-            "  {lane:<12} {count:>6}  ({:>5.1}%)",
-            *count as f64 / plan_turns.max(1) as f64 * 100.0
-        );
-    }
-    println!("\n=== role ladder census: {city_turns} city-turns over 8 maps ===");
-    for (role, count) in &totals {
-        println!(
-            "  {role:<12} {count:>6}  ({:>5.1}%)",
-            *count as f64 / city_turns.max(1) as f64 * 100.0
-        );
-    }
-    println!(
-            "  pressure > 0 on {pressured} of {city_turns} city-turns ({:.1}%), mean {:.2} when it fires",
-            pressured as f64 / city_turns.max(1) as f64 * 100.0,
-            pressure_sum / pressured.max(1) as f64
-        );
-    println!(
-            "  mean production weight added by pressure across ALL city-turns: +{:.3} (shipped weight is 1.55)",
-            extra_hammers / city_turns.max(1) as f64
-        );
-    for (band, label) in ["t1-39", "t40-79", "t80-139", "t140+"].iter().enumerate() {
-        println!(
-            "  {label:<8} bastion on {:>4} of {:>5} city-turns ({:>5.1}%)",
-            band_bastions[band],
-            band_turns[band],
-            band_bastions[band] as f64 / band_turns[band].max(1) as f64 * 100.0
-        );
-    }
-    let bastions = totals.get("bastion").copied().unwrap_or(0);
-    println!(
-        "  of {bastions} bastion stamps, {barbarian_only_bastions} were BARBARIAN-ONLY ({:.1}%)",
-        barbarian_only_bastions as f64 / bastions.max(1) as f64 * 100.0
-    );
-    println!(
-            "  population under a growth halt: {halted_pop} citizen-turns ({:.1}% of all city-turns were halted)\n",
-            bastions as f64 / city_turns.max(1) as f64 * 100.0
-        );
-}
-
-#[test]
-fn city_pressure_matrix_matches_serial_unit_order_exactly() {
-    let mut game = Game::new_full(2, 30, 18, 91_210, 80, 0, false);
-    let first = found_test_city(&mut game, 0);
-    let second = found_test_city(&mut game, 0);
-    let enemy = found_test_city(&mut game, 1);
-    game.at_war.insert((0, 1));
-    let positions = [
-        game.cities[&first].pos,
-        game.cities[&second].pos,
-        game.cities[&enemy].pos,
-    ];
-    for index in 0..64 {
-        game.spawn_test_unit(
-            "warrior",
-            usize::from(index % 3 == 2),
-            positions[index % positions.len()],
-        );
-    }
-    let cities = [first, second];
-    let expected = cities
-        .iter()
-        .map(|city| AdvancedAi::city_pressure(&game, 0, *city))
-        .collect::<Vec<_>>();
-    let mut one = AdvancedAi::new();
-    one.work_pool = Some(Arc::new(WorkPool::new(1)));
-    let mut four = AdvancedAi::new();
-    four.work_pool = Some(Arc::new(WorkPool::new(4)));
-
-    assert_eq!(one.city_pressures(&game, 0, &cities), expected);
-    assert_eq!(four.city_pressures(&game, 0, &cities), expected);
-}
-
 /// Census, not an assertion: how often a city faces a locally competitive
 /// hostile force that `production_value`'s `threatened` flag cannot see.
 ///
@@ -15397,8 +12699,7 @@ fn city_pressure_matrix_matches_serial_unit_order_exactly() {
 /// `danger >= 0.90`, or `>= 0.45` with a breach or a recent hit against a
 /// damaged city. So a second city under siege, or any city with an army
 /// standing next to it that has not struck yet, prioritises no defenses at
-/// all -- which is exactly what `early_rush`'s doc comment describes as the
-/// timing rule that lane plays against.
+/// all.
 ///
 /// Run with `cargo test --release blind_defense_census -- --ignored --nocapture`.
 /// Why do we actually lose cities? Autopsy every loss instead of guessing.
@@ -16606,73 +13907,6 @@ fn expansion_funnel_at(label: &str, players: usize, width: i32, height: i32) {
     println!();
 }
 
-/// Fires-check for `expansion_pays_back`, at both map scales.
-///
-/// The treatment exists to unblock the 31.2% of short city-turns where
-/// `expansion_funnel_blocker_census` measures the shut window as the sole
-/// blocker, so the thing to verify before spending an eval is that it
-/// actually opens on those turns — and that it is not simply "always open",
-/// which would make it a deletion of the gate rather than a payback test.
-///
-/// Run with `cargo test --release expansion_payback_fires -- --ignored --nocapture`.
-#[test]
-#[ignore = "census, not an assertion; run explicitly with --nocapture"]
-fn expansion_payback_fires() {
-    for (label, players, width, height) in [
-        ("eval 4p 24x16", 4usize, 24i32, 16i32),
-        ("large 6p 74x46", 6, 74, 46),
-    ] {
-        let mut agree = 0u64;
-        let mut opened = 0u64;
-        let mut closed = 0u64;
-        for map in 0..6u64 {
-            let mut game = Game::new_full(players, width, height, 480_000 + map, 200, 1, false);
-            let mut ais: Vec<AdvancedAi> =
-                (0..game.players.len()).map(|_| deployed_agent()).collect();
-            let treated = {
-                let mut ai = AdvancedAi::new();
-                ai.expansion_pays_back = true;
-                ai
-            };
-            game.set_fog_memory(false);
-            while game.winner.is_none() && game.turn <= game.max_turns {
-                let pid = game.current;
-                if pid == 0 {
-                    let flat = AdvancedAi::expansion_window_open(&game);
-                    for cid in game.player_city_ids(0) {
-                        let pays = treated.expansion_pays_back_for(&game, 0, cid);
-                        match (flat, pays) {
-                            (a, b) if a == b => agree += 1,
-                            (false, true) => opened += 1,
-                            (true, false) => closed += 1,
-                            _ => {}
-                        }
-                    }
-                }
-                ais[pid].take_turn(&mut game, pid);
-                if game.winner.is_none() && game.current == pid {
-                    let _ = game.apply(pid, &crate::game::Action::EndTurn);
-                }
-            }
-        }
-        let total = agree + opened + closed;
-        println!("\n=== expansion payback vs flat reserve [{label}]: {total} city-turns ===",);
-        println!(
-            "  agree                     {agree:>6}  ({:>5.1}%)",
-            agree as f64 / total.max(1) as f64 * 100.0
-        );
-        println!(
-            "  payback OPENS what the flat reserve shut   {opened:>6}  ({:>5.1}%)",
-            opened as f64 / total.max(1) as f64 * 100.0
-        );
-        println!(
-            "  payback SHUTS what the flat reserve opened {closed:>6}  ({:>5.1}%)",
-            closed as f64 / total.max(1) as f64 * 100.0
-        );
-    }
-    println!();
-}
-
 /// Census, not an assertion: where does an empire's production actually go,
 /// and how much of it would the missing cities have cost?
 ///
@@ -17695,7 +14929,6 @@ pub(super) fn wonder_plan(strategy: GrandStrategy, turn: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: turn,
-        rush: false,
     }
 }
 
@@ -17828,7 +15061,6 @@ fn the_missing_land_eye_claims_one_idle_queue() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
     let is_recon = |game: &Game, cid: u32| {
         matches!(game.cities[&cid].queue.first(),
@@ -17983,6 +15215,53 @@ fn the_expansion_pantheon_keeps_god_king_until_the_pantheon_is_founded() {
     assert!(!AdvancedAi::new().base.expansion_pantheon);
 }
 
+/// The second civic's base review slots Urban Planning over God-King before the
+/// portfolio runs, and `urban-planning-fills-the-slot` then protects it as a
+/// wanted card. Live `civvis-t12-20261222T071533Z` lost the card that way at 11
+/// Faith on t21 and founded on t32. God-King takes the slot back while it is
+/// what pays for the pantheon, and only then.
+#[test]
+fn god_king_takes_urban_plannings_slot_until_the_pantheon_is_paid() {
+    let deck = |treated: bool, pantheon: Option<&str>, faith: f64| {
+        let mut game = Game::new(2, 32, 24, 5_417, 250, 0);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .expect("starting settler");
+        game.apply(0, &Action::FoundCity { unit: settler })
+            .expect("found city");
+        game.players[0].government = Some("chiefdom".to_string());
+        game.players[0]
+            .civics
+            .extend([crate::name!("code_of_laws"), crate::name!("craftsmanship")]);
+        game.players[0].policies = [crate::name!("urban_planning"), crate::name!("discipline")]
+            .into_iter()
+            .collect();
+        game.players[0].pantheon = pantheon.map(str::to_string);
+        game.players[0].faith = faith;
+        let mut ai = AdvancedAi::new();
+        ai.urban_planning_fills_the_slot = true;
+        if treated {
+            ai.enable_expansion_pantheon();
+        }
+        ai.refresh_research_weight(&game);
+        ai.strategic_policies(&mut game, 0, GrandStrategy::Expansion);
+        let held = |card: &str| game.players[0].policies.contains(&Name::new(card));
+        (held("god_king"), held("urban_planning"))
+    };
+
+    assert_eq!(deck(true, None, 11.0), (true, false), "one Faith short");
+    assert_eq!(deck(true, None, 12.0), (false, true), "the price is banked");
+    assert_eq!(
+        deck(true, Some("fertility_rites"), 0.0),
+        (false, true),
+        "a founded pantheon leaves Urban Planning alone"
+    );
+    assert_eq!(deck(false, None, 11.0), (false, true), "gene off");
+}
+
 /// Every Great Person class stays recruitable to the Information era.
 ///
 /// ★★★★★ A CLASS THAT RUNS OUT STOPS BEING AN ECONOMY AND BECOMES FAITH.
@@ -18081,7 +15360,6 @@ fn great_person_housing_plan(game: &Game, strategy: GrandStrategy) -> StrategicP
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     }
 }
 
@@ -18360,6 +15638,8 @@ fn a_due_wonder_engineer_starts_the_cheapest_wonder_for_its_charges() {
         })
         .expect("a flat owned tile");
     game.map.tiles.get_mut(&bank).unwrap().river_edges[0] = true;
+    // Bi Sheng, first in the queue, brings Printing's Eureka and no Wonder.
+    game.retired_great_people.insert("bi_sheng".into());
     let (_, imhotep) = game.current_great_person("engineer").unwrap();
     assert!(
         imhotep.effects.contains_key("wonder_production"),
@@ -18529,7 +15809,7 @@ fn settler_walk_census() {
         let mut ais: Vec<AdvancedAi> = (0..game.players.len())
             .map(|pid| {
                 let mut ai = AdvancedAi::new();
-                if !game.players[pid].is_minor && !game.players[pid].is_barbarian {
+                if game.players[pid].is_major() {
                     ai.enable_engine_repairs();
                     for tag in &opt_ins {
                         let enable = GENES
@@ -18546,7 +15826,7 @@ fn settler_walk_census() {
         let mut known_cities: BTreeSet<u32> = game.cities.keys().copied().collect();
         while game.winner.is_none() && game.turn <= game.max_turns {
             let pid = game.current;
-            let major = !game.players[pid].is_minor && !game.players[pid].is_barbarian;
+            let major = game.players[pid].is_major();
             let mut pre: BTreeMap<u32, f64> = BTreeMap::new();
             if major {
                 for uid in game.player_unit_ids(pid) {
@@ -19142,7 +16422,7 @@ fn air_surge_fixture(seed: u64) -> (Game, u32, u32) {
 
 fn air_surge_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_air_surge();
+    ai.enable_air_surge_2();
     ai
 }
 
@@ -19187,129 +16467,6 @@ fn air_surge_arm(game: &mut Game) {
     assert_eq!(game.strategic_resource_rate(0, "aluminum"), 4.0);
 }
 
-/// An explicit Science race must keep its research lane at peace, where the
-/// surge is elective, but may still use the same package as a defensive
-/// counter against the one civilization already attacking it.
-#[test]
-fn explicit_science_keeps_elective_air_surge_out_but_allows_a_counter() {
-    let (mut game, _, _) = air_surge_fixture(941_116);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_air_surge();
-
-    assert!(!ai.air_surge_open(&game, 0));
-    ai.maintain_air_surge(&game, 0);
-    assert!(!ai.air_surge_active());
-    assert!(ai.air_surge_research_goal(&game, 0).is_none());
-
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    assert!(ai.air_surge_open(&game, 0), "one front remains a counter");
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_active());
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH)
-    );
-}
-
-/// An explicit Culture race has the same protection as Science: an elective
-/// air war must not displace the Theater chain, while the same package remains
-/// available when one major is already attacking us.
-#[test]
-fn explicit_culture_keeps_elective_air_surge_out_but_allows_a_counter() {
-    let (mut game, _, _) = air_surge_fixture(941_117);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_air_surge();
-
-    assert!(!ai.air_surge_open(&game, 0));
-    ai.maintain_air_surge(&game, 0);
-    assert!(!ai.air_surge_active());
-    assert!(ai.air_surge_research_goal(&game, 0).is_none());
-
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    assert!(ai.air_surge_open(&game, 0), "one front remains a counter");
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_active());
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH)
-    );
-}
-
-/// ★★★★ The gate that matters. The seat reaches its closest approach to
-/// Advanced Flight at turn 258 of 300 with 79 turns of research still to pay
-/// (`air_surge_census_at_deployment_scale`, seed 941200). A gate on the
-/// technology count alone would appoint that: a beeline that spends the last
-/// forty turns researching a unit it can never build.
-#[test]
-fn a_chain_that_cannot_finish_in_time_is_never_appointed() {
-    let (mut game, _, _) = air_surge_fixture(941_114);
-    let ai = air_surge_ai();
-    assert!(ai.air_surge_affordable(&game, 0));
-    assert!(ai.air_surge_open(&game, 0));
-
-    let (research, production) = ai.air_surge_launch_estimate(&game, 0);
-    assert!(research > 0 && production > 0, "both halves are priced");
-
-    // Move the end of the game inside the estimate and the appointment goes
-    // away, while every other condition is untouched.
-    game.max_turns = game.turn + research + production;
-    assert!(!ai.air_surge_affordable(&game, 0));
-    assert!(!ai.air_surge_open(&game, 0));
-    assert!(
-        AdvancedAi::air_surge_missing_techs(&game, 0) <= air_surge::AIR_SURGE_TECH_HORIZON,
-        "the technology gate still says yes; only the clock says no"
-    );
-
-    // A richer empire researches and builds the same chain sooner, so the same
-    // clock admits it.
-    game.max_turns = game.turn + research + production + game.standard_duration(60);
-    assert!(ai.air_surge_affordable(&game, 0));
-}
-
-/// The appointment names a target, a city, and the body that will take it —
-/// and it refuses a city the wing cannot reach, which is the one condition
-/// the melee package has no analogue for.
-#[test]
-fn the_appointment_names_a_city_the_wing_can_reach() {
-    let (game, _, objective) = air_surge_fixture(941_103);
-    let ai = air_surge_ai();
-
-    let plan = ai
-        .choose_air_surge(&game, 0)
-        .expect("a reachable rival city is an appointable surge");
-    assert_eq!(plan.target_player, 1);
-    assert_eq!(plan.objective_city, objective);
-    assert_eq!(plan.objective_pos, game.cities[&objective].pos);
-    assert_eq!(plan.phase, air_surge::AirSurgePhase::Beeline);
-    assert_eq!(
-        game.cities[&plan.objective_city].owner, 1,
-        "the objective belongs to the appointed target"
-    );
-    let objective = game.cities[&plan.objective_city].pos;
-    let range = game.rules.units[crate::name!("bomber")].range;
-    assert!(
-        game.player_city_ids(0)
-            .into_iter()
-            .any(|cid| game.wdist(game.cities[&cid].pos, objective) <= range),
-        "the objective must sit under one of our airfields"
-    );
-
-    // Shorten the wing's reach rather than moving city coordinates without
-    // updating their spatial index. No rival city is one tile from a base.
-    let mut short_ranged = game.clone();
-    std::sync::Arc::make_mut(&mut short_ranged.rules)
-        .units
-        .get_mut(&crate::name!("bomber"))
-        .expect("the Bomber exists")
-        .range = 1;
-    assert!(
-        ai.choose_air_surge(&short_ranged, 0).is_none(),
-        "a city no bomber can strike is not an air surge"
-    );
-}
-
 #[test]
 fn gran_colombia_air_surge_uses_the_llanero_on_a_native_menu() {
     let (mut game, _, _) = air_surge_fixture(941_118);
@@ -19350,275 +16507,6 @@ fn gran_colombia_air_surge_uses_the_llanero_on_a_native_menu() {
     );
 }
 
-#[test]
-fn a_faster_second_airfield_can_deliver_the_launch_wing_sooner() {
-    let (mut game, fast, _) = air_surge_fixture(941_129);
-    air_surge_arm(&mut game);
-    let slow = game
-        .player_city_ids(0)
-        .into_iter()
-        .find(|cid| *cid != fast)
-        .unwrap();
-    install_ai_test_district(&mut game, slow, "aerodrome");
-    for cid in game.player_city_ids(0) {
-        game.cities.get_mut(&cid).unwrap().queue.clear();
-    }
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        fast,
-        Yields {
-            production: 100.0,
-            ..Yields::default()
-        },
-    );
-    assert!(game.producible_items(0, fast).iter().any(|item| {
-        matches!(item, Item::District { district, .. } if district == "aerodrome")
-    }));
-    let original = game.clone();
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(ai.air_surge_status.aerodromes_committed, 1);
-    assert!(ai.air_surge_production(&mut game, 0));
-    assert!(
-        matches!(game.cities[&fast].queue.first(), Some(Item::District { district, .. }) if district == "aerodrome"),
-        "the fast city should complete a second airfield and launch wing before the slow base; queued {:?}",
-        game.cities[&fast].queue
-    );
-    let anchor = game.cities[&fast].pos;
-    let third = found_nearby_test_city(&mut game, 0, anchor);
-    game.cities.get_mut(&third).unwrap().pop = 12;
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        third,
-        Yields {
-            production: 300.0,
-            ..Yields::default()
-        },
-    );
-    assert!(
-        game.producible_items(0, third).iter().any(|item| {
-            matches!(item, Item::District { district, .. } if district == "aerodrome")
-        }),
-        "the cap must hold even with an eligible faster third city"
-    );
-    ai.air_surge_production(&mut game, 0);
-    assert_eq!(
-        ai.air_surge_status.aerodromes_committed, 2,
-        "never open a third base"
-    );
-
-    for wing_committed in [false, true] {
-        let mut held = original.clone();
-        if wing_committed {
-            for _ in 0..air_surge::AIR_SURGE_LAUNCH_BOMBERS {
-                held.spawn_test_unit("bomber", 0, held.cities[&slow].pos);
-            }
-        } else {
-            std::sync::Arc::make_mut(&mut held.observed_city_yield_adjustments).insert(
-                slow,
-                Yields {
-                    production: 200.0,
-                    ..Yields::default()
-                },
-            );
-        }
-        let mut held_ai = air_surge_ai();
-        held_ai.maintain_air_surge(&held, 0);
-        held_ai.air_surge_production(&mut held, 0);
-        assert!(
-            !matches!(held.cities[&fast].queue.first(), Some(Item::District { district, .. }) if district == "aerodrome"),
-            "no extra base when the existing base is faster or the launch wing is committed ({wing_committed})"
-        );
-    }
-}
-
-/// With the airfield standing the wing is the next claim, and the package is
-/// priced above every ordinary candidate wherever the strategic scorer runs.
-#[test]
-fn the_wing_follows_the_airfield_and_outbids_the_ordinary_ranking() {
-    let (mut game, _, _) = air_surge_fixture(941_106);
-    air_surge_arm(&mut game);
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    let plan = ai.air_surge_plan.clone().expect("an appointed surge");
-
-    let bomber = Item::Unit {
-        unit: crate::name!("bomber"),
-    };
-    let body = Item::Unit {
-        unit: plan.body_unit,
-    };
-    let bystander = Item::Unit {
-        unit: crate::name!("builder"),
-    };
-
-    let bomber_value = ai
-        .air_surge_production_value(&game, 0, &bomber, 1.0)
-        .expect("the wing is part of the package");
-    let body_value = ai
-        .air_surge_production_value(&game, 0, &body, 1.0)
-        .expect("the escort is part of the package");
-    assert_eq!(
-        ai.air_surge_production_value(&game, 0, &bystander, 1.0),
-        None,
-        "a Builder is not part of the package"
-    );
-    assert!(
-        bomber_value > body_value,
-        "the wing is the scarce half: {bomber_value} vs {body_value}"
-    );
-    assert!(
-        body_value > 7_000.0,
-        "the package must outbid the ordinary ranking, not join it"
-    );
-
-    // Once the wing is complete it stops being priced, so the surge cannot
-    // spend the rest of the game building bombers it does not need.
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..air_surge::AIR_SURGE_BOMBERS {
-        game.spawn_test_unit("bomber", 0, home);
-    }
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(
-        ai.air_surge_production_value(&game, 0, &bomber, 1.0),
-        None,
-        "a complete wing asks for nothing further"
-    );
-}
-
-/// The metal is revealed one technology before the Bomber, so the appointment
-/// cannot price it up front. It waits a bounded number of turns and then gives
-/// the wing up rather than holding the empire's research and queues forever.
-#[test]
-fn the_surge_stands_down_when_no_aluminium_arrives() {
-    let (mut game, _, _) = air_surge_fixture(941_107);
-    game.players[0]
-        .techs
-        .insert(Name::new(air_surge::AIR_SURGE_GOAL_TECH));
-    game.players[0].techs.insert(crate::name!("flight"));
-    game.players[0].techs.insert(crate::name!("radio"));
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    assert!(
-        ai.air_surge_active(),
-        "the surge appoints without the metal"
-    );
-
-    // Inside the grace period it holds: a Builder is still walking to the
-    // deposit `radio` revealed.
-    let breakthrough = game.turn;
-    ai.air_surge_plan.as_mut().expect("live surge").tech_turn = Some(breakthrough);
-    game.turn = breakthrough + game.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE) - 1;
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_active());
-
-    game.turn = breakthrough + game.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE);
-    ai.maintain_air_surge(&game, 0);
-    assert!(
-        !ai.air_surge_active(),
-        "a wing with no metal is not a surge"
-    );
-    assert_eq!(
-        ai.air_surge_census.aborts.get("no Aluminum for the wing"),
-        Some(&1)
-    );
-
-    // ⚠ And it stays down. The lifecycle ends by appointing whenever none is
-    // live, so without the cooldown this stand-down is undone by the call that
-    // recorded it and re-recorded every turn afterwards.
-    ai.maintain_air_surge(&game, 0);
-    assert!(!ai.air_surge_active());
-    assert_eq!(
-        ai.air_surge_census.aborts.get("no Aluminum for the wing"),
-        Some(&1),
-        "one situation is one stand-down"
-    );
-    game.turn += game.standard_duration(air_surge::AIR_SURGE_ABORT_COOLDOWN);
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("aluminum"), 400.0);
-    ai.maintain_air_surge(&game, 0);
-    assert!(
-        ai.air_surge_active(),
-        "the cooldown expires and the metal has arrived"
-    );
-}
-
-/// The first two Bombers and two capture bodies are the launch package. The
-/// other two Bombers and bodies are follow-through for the continent, not a
-/// reason to leave a vulnerable neighbour alive.
-#[test]
-fn the_declaration_launches_at_two_bombers_and_two_capture_bodies() {
-    let (mut game, _, _) = air_surge_fixture(941_108);
-    air_surge_arm(&mut game);
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    let plan = ai.air_surge_plan.clone().expect("an appointed surge");
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    // The formal route to war, as `preferred_war_opening` walks it: the surge
-    // denounces while the wing is being built and declares once the clock has
-    // run. Seeding it here keeps this test about the package, not about the
-    // diplomacy timer.
-    game.players[0].denounced_until.insert(1, game.turn + 25);
-    game.players[0].denounced_since.insert(1, game.turn - 5);
-
-    // One bomber and no escort: the surge owns the war-opening decision and
-    // deliberately spends it on nothing.
-    game.spawn_test_unit("bomber", 0, home);
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(
-        ai.air_surge_plan.as_ref().map(|plan| plan.phase),
-        Some(air_surge::AirSurgePhase::Arm)
-    );
-    assert!(ai.air_surge_opening(&mut game, 0, 1));
-    assert!(
-        !game.is_at_war(0, 1),
-        "an incomplete package must not declare"
-    );
-
-    assert_eq!(
-        AdvancedAi::air_surge_bomber_goal(&game, 0),
-        air_surge::AIR_SURGE_BOMBERS,
-        "+4 Aluminum per turn sustains all four Bombers"
-    );
-    for _ in 1..air_surge::AIR_SURGE_LAUNCH_BOMBERS {
-        game.spawn_test_unit("bomber", 0, home);
-    }
-    for _ in 0..air_surge::AIR_SURGE_LAUNCH_BODIES {
-        game.spawn_test_unit(plan.body_unit.as_str(), 0, home);
-    }
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(
-        ai.air_surge_plan.as_ref().map(|plan| plan.phase),
-        Some(air_surge::AirSurgePhase::Strike),
-        "the initial strike package is owed a declaration"
-    );
-
-    assert!(ai.air_surge_opening(&mut game, 0, 1));
-    assert!(game.is_at_war(0, 1), "the initial package opens the war");
-    assert_eq!(ai.air_surge_census.declarations, 1);
-    assert_eq!(
-        ai.air_surge_plan.as_ref().map(|plan| plan.phase),
-        Some(air_surge::AirSurgePhase::Exploit)
-    );
-    assert_eq!(
-        ai.air_surge_plan
-            .as_ref()
-            .and_then(|plan| plan.declared_turn),
-        Some(game.turn)
-    );
-    assert!(
-        ai.air_surge_production_value(
-            &game,
-            0,
-            &Item::Unit {
-                unit: crate::name!("bomber"),
-            },
-            1.0,
-        )
-        .is_some(),
-        "war starts at two, while +4 Aluminum keeps building toward four"
-    );
-}
-
 /// `--fresh-board` recreates city ids every frame. The objective coordinate
 /// is the stable identity, so an unrelated current-board id cannot make a
 /// still-Macedonian city look as though it changed owner.
@@ -19650,51 +16538,6 @@ fn a_fresh_board_rebinds_the_air_surge_objective_by_coordinate() {
         None,
         "a reconstruction id change is not a capture or a stand-down"
     );
-}
-
-/// From Strike onward the surge owns the grand strategy, exactly as an
-/// appointed timed war does — and deliberately not before, because three
-/// technologies of Conquest posture would pay for the wing with the economy
-/// that has to build it.
-#[test]
-fn the_surge_takes_the_strategy_only_once_it_is_ready_to_launch() {
-    let (mut game, _, _) = air_surge_fixture(941_109);
-    air_surge_arm(&mut game);
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    let surge = ai.air_surge_plan.clone().expect("an appointed surge");
-
-    let mut plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    ai.apply_air_surge_to_strategy(&game, 0, &mut plan);
-    assert_eq!(
-        plan.strategy,
-        GrandStrategy::Science,
-        "the buildout leaves the economy its own plan"
-    );
-
-    ai.air_surge_plan.as_mut().expect("live surge").phase = air_surge::AirSurgePhase::Strike;
-    ai.apply_air_surge_to_strategy(&game, 0, &mut plan);
-    assert_eq!(plan.strategy, GrandStrategy::Conquest);
-    assert_eq!(plan.target_player, Some(surge.target_player));
-    assert_eq!(plan.target_city, Some(surge.objective_city));
-
-    // A home emergency still outranks the appointment.
-    let mut recovering = StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        ..plan.clone()
-    };
-    recovering.target_player = None;
-    ai.apply_air_surge_to_strategy(&game, 0, &mut recovering);
-    assert_eq!(recovering.strategy, GrandStrategy::Recovery);
-    assert_eq!(recovering.target_player, None);
 }
 
 /// A census, not an assertion: play a full game with the gene on, sample the
@@ -19908,389 +16751,6 @@ fn a_damaged_corps_buys_a_guru_only_with_the_v2_gene() {
     );
 }
 
-/// `religious_units_heal_first`: a religious unit heals only on a turn it takes
-/// no action at all — `end_turn` heals when `!acted` and every move sets
-/// `acted` — while `do_spread` scales the pressure a charge adds by `hp/100`.
-/// The gene holds a wounded spreader that is standing in its own Holy Site's
-/// heal ring, and stands aside for a city that cannot wait.
-#[test]
-fn a_wounded_spreader_holds_to_heal_only_with_the_gene() {
-    let mut game = Game::new_full(2, 30, 18, 7_116, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .unwrap();
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-    }
-    game.current = 0;
-    let home = game.player_city_ids(0)[0];
-    let holy_site = install_ai_test_district(&mut game, home, "holy_site");
-    game.cities.get_mut(&home).unwrap().buildings =
-        vec![crate::name!("shrine"), crate::name!("temple")];
-    game.players[0].religion = Some("Our Faith".to_string());
-    game.players[0].holy_city = Some(home);
-    game.players[1].religion = Some("Rival Faith".to_string());
-    // Our faith holds this city comfortably, so nothing here cannot wait.
-    let pressure = &mut game.cities.get_mut(&home).unwrap().pressure;
-    pressure.insert("Our Faith".to_string(), 1_000.0);
-
-    let wounded = game.spawn_test_unit("missionary", 0, holy_site);
-    game.units.get_mut(&wounded).unwrap().hp = 45;
-    game.units.get_mut(&wounded).unwrap().religion = Some("Our Faith".to_string());
-    assert!(
-        game.unit_heal_rate(wounded) > 0,
-        "the fixture must actually stand in a heal ring, or the gene is inert"
-    );
-
-    let off = AdvancedAi::new();
-    assert!(
-        !off.religious_unit_holds_to_heal(&game, 0, wounded),
-        "the gene off never holds"
-    );
-    let mut on = AdvancedAi::new();
-    on.enable_religious_units_heal_first();
-    assert!(
-        on.religious_unit_holds_to_heal(&game, 0, wounded),
-        "a wounded spreader in its own ring waits for the wound to close"
-    );
-    // And the hold is what the step actually does with it. Give the empire a
-    // second city that IS slipping, several tiles away: without the gene the
-    // wounded unit sets off for it at 45 hit points, which is the march this
-    // gene is there to postpone.
-    let mut sites: Vec<Pos> = game
-        .map
-        .tiles
-        .values()
-        .filter(|tile| {
-            game.rules.is_passable(tile)
-                && !game.rules.is_water(tile)
-                && game.city_at(tile.pos).is_none()
-                && game.wdist(tile.pos, holy_site) > 4
-        })
-        .map(|tile| tile.pos)
-        .collect();
-    sites.sort_by_key(|position| (game.wdist(*position, holy_site), *position));
-    game.current = 0;
-    let distant = sites
-        .into_iter()
-        .find(|position| {
-            let settler = game.spawn_test_unit("settler", 0, *position);
-            let founded = game.can_found_city(settler)
-                && game.apply(0, &Action::FoundCity { unit: settler }).is_ok();
-            if !founded {
-                game.remove_unit(settler);
-            }
-            founded
-        })
-        .expect("fixture needs a second settlement site");
-    let slipping = game.city_at(distant).expect("the second city stands");
-    let pressure = &mut game.cities.get_mut(&slipping).unwrap().pressure;
-    pressure.insert("Rival Faith".to_string(), 900.0);
-    assert!(
-        AdvancedAi::city_needs_religious_support(&game, 0, &game.cities[&slipping], "Our Faith"),
-        "the distant city must actually be slipping, or nothing marches"
-    );
-
-    let mut spent = game.clone();
-    assert!(
-        off.advanced_missionary_step(&mut spent, 0, wounded, false),
-        "without the gene the wounded unit marches on the distant city"
-    );
-    let mut held = game.clone();
-    assert!(
-        on.religious_unit_holds_to_heal(&held, 0, wounded),
-        "a city four tiles away is not one this turn's Spread could reach"
-    );
-    assert!(
-        !on.advanced_missionary_step(&mut held, 0, wounded, false),
-        "holding is reported as no action, which is how the unit heals"
-    );
-    assert_eq!(
-        held.units[&wounded].pos, holy_site,
-        "…and it is still standing in the ring that heals it"
-    );
-    assert_eq!(
-        held.units[&wounded].charges, game.units[&wounded].charges,
-        "…having spent no charge"
-    );
-
-    // A healthy unit is never held.
-    let mut whole = game.clone();
-    whole.units.get_mut(&wounded).unwrap().hp = 100;
-    assert!(!on.religious_unit_holds_to_heal(&whole, 0, wounded));
-
-    // Nor is a wounded one whose own city is losing its majority: the
-    // defensive conversion is the whole point of holding a corps.
-    let mut urgent = game.clone();
-    let pressure = &mut urgent.cities.get_mut(&home).unwrap().pressure;
-    pressure.insert("Rival Faith".to_string(), 900.0);
-    assert!(
-        !on.religious_unit_holds_to_heal(&urgent, 0, wounded),
-        "a city under pressure cannot wait three turns"
-    );
-
-    // Nor is one standing where the engine would not heal it anyway.
-    let mut stranded = game.clone();
-    let far = stranded
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|position| stranded.wdist(*position, holy_site) > 3)
-        .expect("the test map is bigger than the heal ring");
-    stranded.units.get_mut(&wounded).unwrap().pos = far;
-    stranded.relocate(wounded, far);
-    assert_eq!(stranded.unit_heal_rate(wounded), 0);
-    assert!(
-        !on.religious_unit_holds_to_heal(&stranded, 0, wounded),
-        "the hold never strands a unit somewhere it would not recover"
-    );
-}
-
-/// `holy_site_where_the_threat_is`: a religious unit is purchasable only in a
-/// city that itself holds a Holy Site, so a founder whose only Holy Site is
-/// its Holy City cannot buy a defender for the city that is actually slipping.
-/// The gene claims the district there; it never touches a city that is not.
-#[test]
-fn the_slipping_city_claims_a_holy_site_only_with_the_gene() {
-    let mut game = Game::new_full(2, 30, 18, 7_116, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .unwrap();
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-    }
-    game.current = 0;
-    let home = game.player_city_ids(0)[0];
-    install_test_holy_site(&mut game, home);
-    // The district itself is gated on Astrology; without it the gene is
-    // correctly inert and the test would be measuring the tech, not the gene.
-    game.players[0].techs.insert(crate::name!("astrology"));
-    game.players[0].religion = Some("Our Faith".to_string());
-    game.players[0].holy_city = Some(home);
-    game.players[1].religion = Some("Rival Faith".to_string());
-    game.cities
-        .get_mut(&home)
-        .unwrap()
-        .pressure
-        .insert("Our Faith".to_string(), 1_000.0);
-
-    // A second city of ours, with no Holy Site, losing its majority.
-    let home_pos = game.cities[&home].pos;
-    let mut sites: Vec<Pos> = game
-        .map
-        .tiles
-        .values()
-        .filter(|tile| {
-            game.rules.is_passable(tile)
-                && !game.rules.is_water(tile)
-                && game.city_at(tile.pos).is_none()
-                && game.wdist(tile.pos, home_pos) > 4
-        })
-        .map(|tile| tile.pos)
-        .collect();
-    sites.sort_by_key(|position| (game.wdist(*position, home_pos), *position));
-    let distant = sites
-        .into_iter()
-        .find(|position| {
-            let settler = game.spawn_test_unit("settler", 0, *position);
-            let founded = game.can_found_city(settler)
-                && game.apply(0, &Action::FoundCity { unit: settler }).is_ok();
-            if !founded {
-                game.remove_unit(settler);
-            }
-            founded
-        })
-        .expect("fixture needs a second settlement site");
-    let slipping = game.city_at(distant).expect("the second city stands");
-    game.cities
-        .get_mut(&slipping)
-        .unwrap()
-        .pressure
-        .insert("Rival Faith".to_string(), 900.0);
-    assert!(
-        !game.city_has_district_family(&game.cities[&slipping], crate::name!("holy_site")),
-        "the slipping city has nowhere to buy a defender"
-    );
-    // The queue leg, not the purchase leg.
-    game.players[0].gold = 0.0;
-    // Make the plot question unambiguous: a fresh pop-1 city's ring can be all
-    // forest and jungle, which the placement rules exclude until Mining and
-    // Bronze Working, and its specialty capacity is one. Clearing the ring and
-    // growing the city keeps this test about the gene rather than the terrain.
-    game.cities.get_mut(&slipping).unwrap().pop = 4;
-    let ring: Vec<Pos> = game.cities[&slipping]
-        .owned_tiles
-        .iter()
-        .copied()
-        .filter(|position| *position != distant && game.wdist(*position, distant) <= 3)
-        .collect();
-    for position in ring {
-        let tile = game.map.tiles.get_mut(&position).unwrap();
-        tile.feature = None;
-        tile.resource = None;
-        tile.improvement = None;
-    }
-    let holy_site_district = crate::ai::BasicAi::civ_district(&game, 0, "holy_site");
-    let site = game
-        .district_sites(slipping, holy_site_district)
-        .into_iter()
-        .next()
-        .expect("the slipping city must have somewhere to put one");
-    assert!(
-        game.can_produce(
-            0,
-            slipping,
-            &Item::District {
-                district: holy_site_district,
-                pos: site
-            }
-        ),
-        "the fixture must be able to build the district, or the gene is untested"
-    );
-
-    let holy_sites = |game: &Game, cid: u32| {
-        game.city_has_district_family(&game.cities[&cid], crate::name!("holy_site"))
-    };
-    let queued_holy_site = |game: &Game, cid: u32| {
-        matches!(
-            game.cities[&cid].queue.first(),
-            Some(Item::District { district, .. }) if *district == holy_site_district
-        )
-    };
-
-    let mut control = game.clone();
-    AdvancedAi::new().holy_site_where_the_threat_is(&mut control, 0);
-    assert!(
-        !queued_holy_site(&control, slipping),
-        "the gene off is an exact no-op"
-    );
-
-    let mut treated = game.clone();
-    let mut on = AdvancedAi::new();
-    on.enable_holy_site_where_the_threat_is();
-    on.holy_site_where_the_threat_is(&mut treated, 0);
-    assert!(
-        queued_holy_site(&treated, slipping),
-        "the city that is losing its majority claims the district"
-    );
-    assert!(
-        holy_sites(&treated, home) && !holy_sites(&treated, slipping),
-        "…and the Holy City keeps the one it already had"
-    );
-
-    // A comfortable empire is untouched: nothing is slipping, nothing claimed.
-    let mut calm = game.clone();
-    calm.cities
-        .get_mut(&slipping)
-        .unwrap()
-        .pressure
-        .insert("Our Faith".to_string(), 5_000.0);
-    let mut quiet = AdvancedAi::new();
-    quiet.enable_holy_site_where_the_threat_is();
-    quiet.holy_site_where_the_threat_is(&mut calm, 0);
-    assert!(
-        !queued_holy_site(&calm, slipping),
-        "a city holding its majority is not a threat to answer"
-    );
-}
-
-/// `enhancer_for_the_corps`: the `EvangelizeBelief` table scores by victory
-/// lane and gives every belief it does not name 100 — the same number for
-/// `scripture`, which multiplies the pressure of every charge, as for a
-/// worship building. The gene scores the five corps enhancers above the lane
-/// pick while the corps has a job, and is inert when it has none.
-#[test]
-fn the_corps_enhancers_outrank_the_lane_pick_only_with_the_gene() {
-    let mut game = Game::new_full(2, 30, 18, 7_116, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .unwrap();
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-    }
-    game.current = 0;
-    let home = game.player_city_ids(0)[0];
-    game.players[0].religion = Some("Our Faith".to_string());
-    game.players[1].religion = Some("Rival Faith".to_string());
-    // Home under conversion pressure: the corps has a job.
-    let pressure = &mut game.cities.get_mut(&home).unwrap().pressure;
-    pressure.insert("Our Faith".to_string(), 1_000.0);
-    pressure.insert("Rival Faith".to_string(), 700.0);
-
-    let off = AdvancedAi::new();
-    let mut on = AdvancedAi::new();
-    on.enable_enhancer_for_the_corps();
-    for belief in [
-        "holy_order",
-        "scripture",
-        "itinerant_preachers",
-        "missionary_zeal",
-        "defender_of_the_faith",
-    ] {
-        assert_eq!(
-            off.corps_enhancer_score(&game, 0, belief),
-            None,
-            "the gene off scores nothing, so the lane table is untouched"
-        );
-        let score = on
-            .corps_enhancer_score(&game, 0, belief)
-            .unwrap_or_else(|| panic!("{belief} is a corps multiplier"));
-        assert!(
-            score >= 300,
-            "{belief} must reach the lane table's own maximum, or it can never win"
-        );
-    }
-    assert!(
-        on.corps_enhancer_score(&game, 0, "holy_order")
-            > on.corps_enhancer_score(&game, 0, "defender_of_the_faith"),
-        "cheaper units outrank a defensive combat bonus"
-    );
-    // A worship building is not a corps multiplier and keeps its lane score.
-    for belief in ["cathedral", "wat", "pagoda", "tithe"] {
-        assert_eq!(on.corps_enhancer_score(&game, 0, belief), None);
-    }
-
-    // A comfortable founder with nothing in the field keeps the lane pick.
-    let mut calm = game.clone();
-    calm.cities
-        .get_mut(&home)
-        .unwrap()
-        .pressure
-        .remove("Rival Faith");
-    assert!(!calm
-        .units
-        .values()
-        .any(|unit| unit.owner == 0 && calm.rules.units[unit.kind].religious_spread > 0.0));
-    assert_eq!(
-        on.corps_enhancer_score(&calm, 0, "scripture"),
-        None,
-        "no city slipping and no campaign in the field: the corps has no job"
-    );
-
-    // …but a campaign in the field is a job on its own.
-    let mut campaigning = calm.clone();
-    let spreader = campaigning.spawn_test_unit("missionary", 0, campaigning.cities[&home].pos);
-    campaigning.units.get_mut(&spreader).unwrap().religion = Some("Our Faith".to_string());
-    assert!(campaigning.units[&spreader].charges > 0);
-    assert_eq!(
-        on.corps_enhancer_score(&campaigning, 0, "scripture"),
-        Some(380)
-    );
-}
-
 // ---------------------------------------------------------------------------
 // The air surge, version two: the science–domination loop. See
 // `advanced/air_surge.rs`, gene `air-surge-2`.
@@ -20340,7 +16800,6 @@ fn district_planning_lane(turn: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: turn,
-        rush: false,
     }
 }
 
@@ -20484,108 +16943,6 @@ fn the_plan_reserves_the_nest_for_the_campus() {
     assert_eq!(
         campus.order, 0,
         "the Science plan claims its Campus before the Industrial cluster or another core"
-    );
-}
-
-/// The menu gains the plan's site and the squatter yields it: a Commercial
-/// Hub offered on the Campus nest is withdrawn while the Hub still holds a
-/// candidate of its own, and the Campus joins the menu at the nest.
-#[test]
-fn the_menu_gains_the_plans_site_and_the_squatter_yields() {
-    let (mut game, city, center) = planning_capital();
-    let nest = game.nbrs(center)[0];
-    raise_mountains_beside(&mut game, nest, 3, |_, pos| pos != center);
-    let mut ai = AdvancedAi::new();
-    ai.enable_district_planning();
-    let plan = district_planning_lane(game.turn);
-    let hub = Name::new("commercial_hub");
-    let other = game
-        .district_sites(city, hub)
-        .into_iter()
-        .find(|pos| *pos != nest)
-        .expect("a second legal hub site");
-    let mut items = vec![
-        Item::District {
-            district: hub,
-            pos: nest,
-        },
-        Item::District {
-            district: hub,
-            pos: other,
-        },
-    ];
-    let _ = ai.district_plan_shape_menu(&game, 0, &plan, city, &mut items);
-    assert!(
-        items
-            .iter()
-            .any(|item| matches!(item, Item::District { district, pos }
-            if district.as_str() == "campus" && *pos == nest)),
-        "the campus joins the menu at the nest"
-    );
-    assert!(
-        !items.contains(&Item::District {
-            district: hub,
-            pos: nest
-        }),
-        "the hub is withdrawn from the reserved nest"
-    );
-    assert!(
-        items
-            .iter()
-            .any(|item| matches!(item, Item::District { district, .. }
-            if district.as_str() == "commercial_hub")),
-        "the hub keeps a candidate of its own"
-    );
-}
-
-/// A reservation only matters if the production picker observes it. With two
-/// available specialty slots, the Science plan reserves Campus plus its next
-/// core district; a flashy but off-plan Entertainment Complex cannot win by
-/// receiving an arbitrary high ordinary score. The Campus itself receives the
-/// plan floor and remains selectable.
-#[test]
-fn the_production_menu_preserves_specialty_slots_for_the_campus_first_plan() {
-    let (mut game, city, _) = planning_capital();
-    game.cities.get_mut(&city).unwrap().pop = 4;
-    let mut ai = AdvancedAi::new();
-    ai.enable_district_planning();
-    let plan = district_planning_lane(game.turn);
-    let rows = ai.city_district_plan(&game, 0, &plan, city);
-    let campus = rows
-        .iter()
-        .find(|row| row.family.as_str() == "campus")
-        .expect("the Science plan reserves its Campus");
-    let campus_site = campus.owned_fallback.unwrap_or(campus.pos);
-    let entertainment_site = game
-        .district_sites(city, crate::name!("entertainment_complex"))
-        .into_iter()
-        .find(|pos| {
-            *pos != campus_site
-                && !rows.iter().any(|row| {
-                    row.pos == *pos || row.owned_fallback.is_some_and(|fallback| fallback == *pos)
-                })
-        })
-        .expect("an unreserved Entertainment Complex site");
-    let items = vec![
-        Item::District {
-            district: campus.district,
-            pos: campus_site,
-        },
-        Item::District {
-            district: crate::name!("entertainment_complex"),
-            pos: entertainment_site,
-        },
-    ];
-    let mut scores = vec![0.0, 9_999.0];
-    ai.district_plan_adjust_menu_scores(&game, &plan, city, &rows, &items, &mut scores);
-    assert!(
-        scores[0] >= 90.0,
-        "the planned Campus receives its start floor"
-    );
-    assert!(
-        scores[1] <= -9_999.0,
-        "an off-plan specialty district cannot spend the last planned slot: {}",
-        scores[1]
     );
 }
 
@@ -20738,7 +17095,6 @@ fn hansa_planning_adds_the_commercial_hub_that_its_adjacency_uses() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let rows = AdvancedAi::new().city_district_plan(&game, 0, &plan, city);
     let hansa = rows
@@ -20758,109 +17114,6 @@ fn hansa_planning_adds_the_commercial_hub_that_its_adjacency_uses() {
         hub.order < hansa.order && game.wdist(hub.pos, hansa.pos) == 1,
         "the Commercial Hub is staged beside and before its Hansa"
     );
-}
-
-/// A very valuable site on unowned ground is bought and a marginal one is
-/// not: three mountains ring a ring-two plot the city does not own, the plan
-/// names it, and the quote clears the raw-adjacency bar, the edge over owned
-/// ground and the Gold floor. With one mountain fewer the same plot is under
-/// the bar and no score is returned.
-#[test]
-fn a_very_valuable_unowned_site_is_bought_and_a_marginal_one_is_not() {
-    let (mut game, city, center) = planning_capital();
-    // A ring-two corner: three of its neighbours sit on ring three, so the
-    // raised mountains touch no owned ring-one plot and the owned ground
-    // keeps only its city-center half-point of adjacency.
-    let target = game
-        .wdisk(center, 2)
-        .into_iter()
-        .find(|pos| {
-            game.wdist(*pos, center) == 2
-                && game.map.tiles[pos].owner_city.is_none()
-                && game
-                    .nbrs(*pos)
-                    .into_iter()
-                    .filter(|n| game.wdist(*n, center) == 3)
-                    .count()
-                    == 3
-        })
-        .expect("a ring-two corner plot");
-    let raised = raise_mountains_beside(&mut game, target, 3, |g, pos| g.wdist(pos, center) == 3);
-    assert_eq!(raised, 3, "three ring-three mountains ring the target");
-    game.players[0].explored.insert(target);
-    game.players[0].gold = 1_500.0;
-    let mut ai = AdvancedAi::new();
-    ai.enable_district_planning();
-    let plan = district_planning_lane(game.turn);
-    let counts = ai.counts(&game, 0);
-    let rows = ai.city_district_plan(&game, 0, &plan, city);
-    let campus = rows
-        .iter()
-        .find(|row| row.family.as_str() == "campus")
-        .expect("the Science lane plans a campus");
-    let cost = game
-        .plot_purchase_cost(0, city, target)
-        .expect("the engine quotes ring-two ground");
-    assert_eq!(campus.pos, target, "the plan names the unowned nest");
-    assert_eq!(campus.purchase, Some(cost), "priced at the engine's quote");
-    assert!(
-        campus.owned_fallback.is_some(),
-        "an unbought head still leaves the menu an owned candidate"
-    );
-    let mut cache = DistrictPlanCache::default();
-    let score =
-        ai.district_plan_plot_score(&game, 0, &plan, &counts, city, target, cost, &mut cache);
-    assert!(
-        score.is_some_and(|s| s >= 120.0),
-        "the buy clears the strategic-purchase floor: {score:?}"
-    );
-    game.apply(
-        0,
-        &crate::game::Action::BuyPlot {
-            city,
-            pos: target,
-            cost,
-        },
-    )
-    .expect("the engine sells the quoted plot");
-    assert_eq!(
-        game.map.tiles[&target].owner_city,
-        Some(city),
-        "the nest is annexed"
-    );
-    assert!(
-        game.district_sites(city, Name::new("campus"))
-            .contains(&target),
-        "the bought plot is immediately a legal campus site"
-    );
-
-    // The marginal twin: one mountain fewer is under the bar.
-    let (mut game, city, center) = planning_capital();
-    let target = game
-        .wdisk(center, 2)
-        .into_iter()
-        .find(|pos| {
-            game.wdist(*pos, center) == 2
-                && game.map.tiles[pos].owner_city.is_none()
-                && game
-                    .nbrs(*pos)
-                    .into_iter()
-                    .filter(|n| game.wdist(*n, center) == 3)
-                    .count()
-                    == 3
-        })
-        .expect("a ring-two corner plot");
-    raise_mountains_beside(&mut game, target, 2, |g, pos| g.wdist(pos, center) == 3);
-    game.players[0].explored.insert(target);
-    game.players[0].gold = 1_500.0;
-    let counts = ai.counts(&game, 0);
-    let cost = game
-        .plot_purchase_cost(0, city, target)
-        .expect("the engine quotes ring-two ground");
-    let mut cache = DistrictPlanCache::default();
-    let score =
-        ai.district_plan_plot_score(&game, 0, &plan, &counts, city, target, cost, &mut cache);
-    assert_eq!(score, None, "two adjacency is not worth Gold");
 }
 
 /// Version 3 funds only the plan's current head for an idle city. It removes
@@ -21086,7 +17339,6 @@ fn wonder_score_tally_never_stacks_and_never_moves_a_gate_it_does_not_own() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = shipped.counts(&game, 0);
     let already_open = shipped.production_value(&game, 0, city, &cheap, &culture, &counts);
@@ -21130,7 +17382,6 @@ fn wonder_score_tally_never_stacks_and_never_moves_a_gate_it_does_not_own() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(
         treated.production_value(&game, 0, city, &cheap, &recovery, &counts) <= -9_999.0,
@@ -21151,7 +17402,6 @@ fn wonder_score_tally_never_stacks_and_never_moves_a_gate_it_does_not_own() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: small.turn,
-        rush: false,
     };
     let counts = treated.counts(&small, 0);
     assert!(
@@ -21287,122 +17537,6 @@ fn a_last_charge_missionary_explores_only_with_the_gene() {
         !untouched.units.contains_key(&missionary),
         "a city our faith has never touched takes the charge"
     );
-}
-
-/// Version two sends a last-charge Missionary along a route a Scout cannot
-/// use: its embarked path crosses a known foreign water border. The destination
-/// remains fog, so this proves the expedition comes from movement and
-/// exploration facts rather than from knowing a city beyond the ocean.
-#[test]
-fn a_last_charge_missionary_expedition_v2_crosses_an_ocean_and_closed_borders() {
-    use super::missionary_field::{MISSIONARY_EXPEDITION_RADIUS, MISSIONARY_EXPLORE_RADIUS};
-
-    let mut game = Game::new_full(2, 74, 46, 4_403, 120, 0, false);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("the expedition owner opens with a Settler");
-    let source = game.units[&settler].pos;
-    let target = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|position| {
-            let distance = game.wdist(source, *position);
-            distance > MISSIONARY_EXPLORE_RADIUS && distance <= MISSIONARY_EXPEDITION_RADIUS
-        })
-        .max_by_key(|position| (game.wdist(source, *position), *position))
-        .expect("the standard map has a distant but explorable shore");
-    for tile in game.map.tiles.values_mut() {
-        tile.terrain = crate::name!("coast");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        tile.owner_city = None;
-        tile.cliff_edges = [false; 6];
-    }
-    game.map.tiles.get_mut(&source).unwrap().terrain = crate::name!("plains");
-    game.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("grassland");
-    game.current = 0;
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("the source shore founds our capital");
-    for unit in game.player_unit_ids(1) {
-        game.remove_unit(unit);
-    }
-    let foreign_shore = game
-        .nbrs(target)
-        .into_iter()
-        .find(|position| *position != source)
-        .expect("the remote shore has a neighbouring tile");
-    game.map.tiles.get_mut(&foreign_shore).unwrap().terrain = crate::name!("plains");
-    let foreign_city = game.found_city_for(1, foreign_shore, Some("Border Port".to_string()));
-    for tile in game.map.tiles.values_mut() {
-        if tile.terrain == "coast" {
-            tile.owner_city = Some(foreign_city);
-        }
-    }
-    game.players[1].borders_enforced = Some(true);
-    game.record_contact(0, 1);
-    game.players[0]
-        .techs
-        .extend([crate::name!("sailing"), crate::name!("shipbuilding")]);
-    game.players[0].religion = Some("Our Faith".to_string());
-    let home = game.player_city_ids(0)[0];
-    game.cities
-        .get_mut(&home)
-        .unwrap()
-        .pressure
-        .insert("Our Faith".to_string(), 1_000.0);
-    game.players[0].explored.clear();
-    let home_sight = game.wdisk(source, 2);
-    game.players[0].explored.extend(home_sight);
-    game.players[0].explored.insert(foreign_shore);
-    assert!(
-        !game.players[0].explored.contains(&target),
-        "the remote shore must be fogged"
-    );
-
-    let scout = game.spawn_test_unit("scout", 0, source);
-    let missionary = game.spawn_test_unit("missionary", 0, source);
-    let unit = game.units.get_mut(&missionary).unwrap();
-    unit.religion = Some("Our Faith".to_string());
-    unit.charges = 1;
-    assert!(
-        game.route_step(missionary, target, 0).is_some(),
-        "religious units retain their closed-border route"
-    );
-    assert!(
-        game.route_step(scout, target, 0).is_none(),
-        "the same foreign water border shuts a Scout out"
-    );
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_missionary_last_charge_explores_2();
-    assert!(ai.advanced_missionary_step(&mut game, 0, missionary, false));
-    let (goal, turns) = ai
-        .missionary_explore_memory(missionary)
-        .expect("the expedition keeps a destination");
-    assert_eq!(goal, Some(target), "the only reachable remote shore wins");
-    assert!(
-        game.wdist(source, target) > MISSIONARY_EXPLORE_RADIUS,
-        "the expedition reaches beyond version one's local horizon"
-    );
-    assert_eq!(
-        turns, 1,
-        "the whole multi-step turn costs one expedition turn"
-    );
-    assert!(
-        game.map
-            .get(game.units[&missionary].pos)
-            .is_some_and(|tile| game.rules.is_water(tile)),
-        "the first move embarks across the ocean instead of spending the charge"
-    );
-    assert_eq!(game.units[&missionary].charges, 1);
 }
 
 #[test]
@@ -21822,189 +17956,6 @@ fn deal_board() -> Game {
 
 // ═══ One war at a time (advanced/one_war.rs) ═══
 
-/// Three majors, cities founded, two armoured bodies each; player 0 at war
-/// with both neighbours and a Conquest plan on player 1.
-fn one_war_board() -> (Game, StrategicPlan) {
-    let mut game = Game::new_full(3, 24, 16, 7_923, 300, 0, false);
-    for pid in 0..3 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .expect("every major starts with a settler");
-        game.found_city_for(pid, game.units[&settler].pos, None);
-        game.remove_unit(settler);
-    }
-    for pid in 0..3 {
-        let home = game.cities[&game.player_city_ids(pid)[0]].pos;
-        for _ in 0..2 {
-            game.spawn_test_unit("modern_armor", pid, home);
-        }
-    }
-    for enemy in [1, 2] {
-        game.record_contact(0, enemy);
-        game.at_war.insert((0, enemy));
-    }
-    game.turn = 60;
-    game.current = 0;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(game.player_city_ids(1)[0]),
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    (game, plan)
-}
-
-fn one_war_peace_deal(game: &Game, from: usize, joint_war_target: Option<usize>) -> DiplomaticDeal {
-    DiplomaticDeal {
-        id: 1,
-        from,
-        to: 0,
-        give_gold: 0.0,
-        request_gold: 0.0,
-        open_borders: false,
-        friendship: false,
-        peace: joint_war_target.is_none(),
-        alliance: None,
-        defensive_pact: false,
-        joint_war_target,
-        promise: None,
-        demand: false,
-        expires: game.turn + 10,
-    }
-}
-
-#[test]
-fn one_war_holds_a_declaration_while_another_war_burns() {
-    let (mut game, _) = one_war_board();
-    game.at_war.remove(&(0, 2));
-    let mut ai = AdvancedAi::new();
-    assert!(
-        !ai.one_war_holds_declaration(&game, 0, 2),
-        "the gene off holds nothing"
-    );
-    ai.enable_one_war_at_a_time();
-    ai.one_war_observe(&game, 0);
-    assert!(
-        ai.one_war_holds_declaration(&game, 0, 2),
-        "a war on 1 holds the declaration on 2"
-    );
-    assert!(
-        !ai.one_war_holds_declaration(&game, 0, 1),
-        "the war already being fought is never held"
-    );
-    game.at_war.remove(&(0, 1));
-    ai.one_war_observe(&game, 0);
-    assert!(ai.one_war.is_none(), "no war, no front");
-    assert!(
-        !ai.one_war_holds_declaration(&game, 0, 2),
-        "at peace nothing is held"
-    );
-}
-
-#[test]
-fn one_war_releases_an_eliminated_front_for_the_next_capital() {
-    let (mut game, old_plan) = one_war_board();
-    game.at_war.remove(&(0, 2));
-    let last_city = game.player_city_ids(1)[0];
-    game.cities.remove(&last_city);
-    assert!(game.players[1].alive && game.is_at_war(0, 1));
-    assert!(game.player_city_ids(1).is_empty());
-
-    let mut ai = AdvancedAi::new();
-    ai.victory_target = Some(VictoryTarget::Domination);
-    ai.enable_one_war_at_a_time();
-    ai.plan = Some(old_plan);
-    ai.one_war_observe(&game, 0);
-    assert_eq!(ai.one_war_front(), None);
-    assert!(ai.one_war_enemies(&game, 0).is_empty());
-    assert!(!ai.one_war_holds_declaration(&game, 0, 2));
-    assert_eq!(
-        ai.assess(&game, 0).target_player,
-        Some(2),
-        "the remaining rival is the campaign front despite the stale war"
-    );
-}
-
-#[test]
-fn one_war_sues_once_the_tide_has_run_against_us_for_long_enough() {
-    let (mut game, _) = one_war_board();
-    game.at_war.remove(&(0, 2));
-    let mut ai = AdvancedAi::new();
-    ai.enable_one_war_at_a_time();
-    ai.one_war_observe(&game, 0);
-    assert_eq!(
-        ai.one_war_peace(&game, 0, 1),
-        None,
-        "an even exchange is no reason"
-    );
-
-    let key = (0usize, 1usize);
-    let mut record = crate::game::WarRecord {
-        conflict: 1,
-        declarer: 0,
-        target: 1,
-        casus_belli: None,
-        joint_war_until: None,
-        aggressor: 0,
-        defender: 1,
-        started: 20,
-        ended: None,
-        losses: BTreeMap::new(),
-        participants: Vec::new(),
-        peace_terms: Vec::new(),
-        highlights: Vec::new(),
-        theater: Vec::new(),
-    };
-    record.losses.insert(
-        0,
-        crate::game::WarLosses {
-            units: 1,
-            ..Default::default()
-        },
-    );
-    game.wars.insert(key, record);
-    game.turn += 1;
-    ai.one_war_observe(&game, 0);
-    let front = ai.one_war.as_ref().unwrap();
-    assert_eq!(front.window_net(), -1);
-    assert_eq!(front.tide_against_since, Some(game.turn));
-    assert_eq!(
-        ai.one_war_peace(&game, 0, 1),
-        None,
-        "one bad turn is not the tide turning"
-    );
-
-    // Patience runs out with nothing in reach: our soldiers are at home,
-    // far from any city of theirs.
-    game.turn += game.standard_duration(super::one_war::ONE_WAR_TIDE_PATIENCE);
-    ai.one_war_observe(&game, 0);
-    assert!(!ai.one_war_prizes_in_reach(&game, 0));
-    assert_eq!(
-        ai.one_war_peace(&game, 0, 1),
-        Some(super::one_war::OneWarPeace::TideTurned)
-    );
-
-    // Two of theirs fall: the window turns, and the clock stops.
-    game.wars.get_mut(&key).unwrap().losses.insert(
-        1,
-        crate::game::WarLosses {
-            units: 2,
-            ..Default::default()
-        },
-    );
-    game.turn += 1;
-    ai.one_war_observe(&game, 0);
-    let front = ai.one_war.as_ref().unwrap();
-    assert!(front.window_net() > 0);
-    assert_eq!(front.tide_against_since, None);
-    assert_eq!(ai.one_war_peace(&game, 0, 1), None);
-}
-
 // ═══ No gifts: the engine allows one (Civilization VI's rule) and the AI never makes one ═══
 
 // ═══ The Diplomacy lane the planner never picks (`diplomatic_lane_forecast`) ═══
@@ -22124,175 +18075,13 @@ fn surprise_mobilization_slots_the_available_land_production_card() {
 
 // ═══ Massing on our frontier at peace (`frontier_massing_alarm`) ═══
 
-/// The blind spot itself: an army parked next to our capital at peace moves
-/// the shipped danger number by exactly nothing.
-#[test]
-fn a_peacetime_army_on_our_doorstep_reads_as_no_danger_at_all() {
-    let mut game = Game::new(3, 30, 20, 7_801, 250, 3);
-    game.current = 0;
-    game.found_city_for(0, (14, 10), None);
-    let city = *game
-        .player_city_ids(0)
-        .first()
-        .expect("the fixture founds a capital");
-    let at = game.cities[&city].pos;
-
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_frontier_massing_alarm();
-
-    let visible = game.player_vision_now(0);
-    let quiet = shipped.city_pressure_with_belief(&game, 0, city, &visible);
-
-    // Walk a rival's army onto the tile beside our capital. No declaration.
-    for step in 0..4 {
-        game.spawn_unit("warrior", 1, (at.0 + 1, at.1 + step));
-    }
-    assert!(!game.is_at_war(0, 1), "fixture: still at peace");
-
-    let visible = game.player_vision_now(0);
-    assert_eq!(
-        shipped.city_pressure_with_belief(&game, 0, city, &visible),
-        quiet,
-        "the shipped threat model does not see an undeclared army at all"
-    );
-    assert!(
-        ai.city_pressure_with_belief(&game, 0, city, &visible) > quiet,
-        "the gene does"
-    );
-}
-
-/// The two conditions that keep it a build-up signal rather than a census of
-/// every neighbour's garrison, and the half-weight.
-#[test]
-fn frontier_massing_counts_a_staging_area_and_not_a_garrison() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_frontier_massing_alarm();
-
-    let mut game = Game::new(3, 30, 20, 7_802, 250, 3);
-    game.current = 0;
-    game.found_city_for(0, (14, 10), None);
-    let ours = *game.player_city_ids(0).first().expect("our capital");
-    let at = game.cities[&ours].pos;
-    let beside = (at.0 + 1, at.1);
-    game.spawn_unit("warrior", 1, beside);
-
-    let visible = game.player_vision_now(0);
-    let staged = ai.frontier_massing_pressure(&game, 0, ours, &visible);
-    assert!(
-        staged > 0.0,
-        "a rival unit on our own ground is a staging area"
-    );
-
-    // A peace treaty is a hard block on declaring, so the same stack stops
-    // counting while one is in force.
-    let mut treaty = game.clone();
-    treaty.peace_treaties.insert((0, 1), treaty.turn + 30);
-    let visible = treaty.player_vision_now(0);
-    assert_eq!(
-        ai.frontier_massing_pressure(&treaty, 0, ours, &visible),
-        0.0,
-        "a rival held by a treaty is not massing for anything this turn"
-    );
-
-    // Half weight: the identical stack, once at war, counts double what it
-    // counted while undeclared.
-    let mut war = game.clone();
-    war.at_war.insert((0, 1));
-    war.at_war.insert((1, 0));
-    let visible = war.player_vision_now(0);
-    let declared = AdvancedAi::city_pressure_with_visibility(&war, 0, ours, &visible);
-    assert!(
-        (declared - 2.0 * staged).abs() < 1e-9,
-        "an undeclared stack is worth half a declared one ({staged} vs {declared})"
-    );
-}
-
 // ═══ The conversion staircase (`conversion_majority_alarm`) ═══
-
-// ═══ The Culture lane's other curve (`culture_lane_forecast`) ═══
-
-fn culture_forecast_market(kind: &str) -> Game {
-    let mut game = Game::new(2, 24, 16, 9_136_200, 250, 0);
-    game.turn = 150;
-    for pid in 0..2 {
-        game.players[pid].civ = "Rome".to_string();
-        game.players[pid].religion = Some("Home Faith".to_string());
-        game.players[pid].culture_lifetime = 1_000.0;
-        let position = game
-            .units
-            .values()
-            .find(|unit| unit.owner == pid && unit.kind == "settler")
-            .unwrap()
-            .pos;
-        game.found_city_for(pid, position, None);
-    }
-    game.grant_great_work(0, kind, 0, "forecast fixture");
-    game
-}
 
 fn g_foreign(game: &Game, pid: usize) -> i64 {
     game.foreign_tourists(pid)
 }
 
 // ═══ The Science threat nobody sees coming (`science_chain_alarm`) ═══
-
-// ═══ A rival's Congress machine (`rival_suzerainty_alarm`) ═══
-
-/// The asymmetry itself: the same empire, the same city-states, read once as
-/// ourselves and once as a rival.
-#[test]
-fn the_same_position_reads_differently_as_ours_and_as_theirs() {
-    // Six majors so the board has room, and city-states to be suzerain of.
-    let mut game = Game::new(3, 46, 30, 9_301, 250, 6);
-    let minors: Vec<usize> = game
-        .players
-        .iter()
-        .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
-        .map(|player| player.id)
-        .collect();
-    assert!(
-        minors.len() >= 5,
-        "fixture needs city-states: {}",
-        minors.len()
-    );
-    // Player 1 is suzerain of five of them. `suzerain_of` wants three envoys
-    // and strictly more than anybody else.
-    for minor in minors.iter().take(5) {
-        game.players[1].envoys.push((*minor, 4));
-    }
-    assert_eq!(
-        minors
-            .iter()
-            .filter(|minor| game.suzerain_of(**minor) == Some(1))
-            .count(),
-        5,
-        "fixture: player 1 holds five suzerainties"
-    );
-    assert_eq!(game.players[1].dvp, 0, "fixture: no points banked");
-
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_rival_suzerainty_alarm();
-
-    // Read as OUR OWN lane, five city-states are worth thirty points.
-    assert_eq!(
-        shipped.lane_progress_table(&game, 1)[3],
-        30,
-        "the own-lane reading already counts them"
-    );
-    // Read as a RIVAL's threat, they are worth nothing at all.
-    assert_eq!(
-        shipped.rival_pressure(&game, 1).1,
-        0,
-        "and the shipped threat reading counts none of them"
-    );
-    assert_eq!(
-        ai.rival_pressure(&game, 1).1,
-        30,
-        "the gene makes the two readings agree"
-    );
-}
 
 // ═══ The score race read as a margin (`early_score_alarm`) ═══
 
@@ -22356,174 +18145,9 @@ fn a_runaway_leader_reads_no_score_threat_until_the_last_quarter() {
     );
 }
 
-// ═══ The conqueror nobody scores (`domination_city_count`) ═══
-
 // ═══ A war we did not declare (`unchosen_war_keeps_the_lane`) ═══
 
-/// `WarRecord::declarer` is the whole of the ownership test, and it reads the
-/// engine's own record rather than a second opinion about who started it.
-#[test]
-fn a_war_is_ours_when_the_engine_says_we_declared_it() {
-    let ai = AdvancedAi::new();
-    let mut peace = Game::new(3, 30, 20, 7_701, 250, 3);
-    assert!(
-        !ai.every_major_war_was_declared_on_us(&peace, 0),
-        "no war at all is not a war declared on us"
-    );
-
-    let mut theirs = peace.clone();
-    install_surprise_war(&mut theirs, 1, 0, 40);
-    assert!(ai.every_major_war_was_declared_on_us(&theirs, 0));
-    assert!(
-        !ai.every_major_war_was_declared_on_us(&theirs, 1),
-        "player 1 chose its own war"
-    );
-
-    // A second front we opened ourselves makes the picture ours again.
-    let mut mixed = theirs.clone();
-    install_surprise_war(&mut mixed, 0, 2, 44);
-    assert!(!ai.every_major_war_was_declared_on_us(&mixed, 0));
-
-    // An unrecorded front fails closed: no evidence, no stand-down.
-    install_surprise_war(&mut peace, 1, 0, 40);
-    peace.wars.clear();
-    assert!(!ai.every_major_war_was_declared_on_us(&peace, 0));
-}
-
-/// The gene reaches the plan. On a board where a city-owning rival opened the
-/// war, our own lane is live and nothing of ours is threatened, the ordinary
-/// planner pins Conquest and the gene hands the plan to the lane.
-#[test]
-fn an_unchosen_war_stops_pinning_the_grand_strategy() {
-    let mut game = Game::new(4, 46, 30, 7_703, 250, 6);
-    for pid in [0, 1] {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .expect("each side starts with a settler");
-        game.found_city_for(pid, game.units[&settler].pos, None);
-        game.remove_unit(settler);
-    }
-    game.turn = 90;
-    game.current = 0;
-    // A live Diplomacy lane: ten of the twenty points reads 50, above
-    // `LIVE_LANE_FLOOR`.
-    game.players[0].dvp = 10;
-    install_surprise_war(&mut game, 1, 0, 60);
-    game.current = 0;
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_unchosen_war_keeps_the_lane();
-    let shipped = AdvancedAi::new();
-
-    assert!(ai.every_major_war_was_declared_on_us(&game, 0));
-    let lane = ai.victory_focus(&game, 0).progress;
-    assert!(lane >= 46, "fixture: the lane is live ({lane})");
-
-    assert_eq!(
-        shipped.assess(&game, 0).strategy,
-        GrandStrategy::Conquest,
-        "a war with a city-owning rival pins Conquest"
-    );
-    let kept = ai.assess(&game, 0);
-    assert_ne!(
-        kept.strategy,
-        GrandStrategy::Conquest,
-        "an unchosen war with a live lane must not pin Conquest"
-    );
-    assert_ne!(
-        kept.strategy,
-        GrandStrategy::Expansion,
-        "and it must hand the plan to the LANE, not to settling"
-    );
-
-    // The same board with the declaration the other way round still pins.
-    let mut ours = game.clone();
-    ours.wars.clear();
-    install_surprise_war(&mut ours, 0, 1, 60);
-    ours.current = 0;
-    assert_eq!(
-        ai.assess(&ours, 0).strategy,
-        GrandStrategy::Conquest,
-        "we declared it, so the war keeps the plan"
-    );
-}
-
 // ═══ The neighbour the elective war never names (`elective_war_in_reach`) ═══
-
-/// The reach test is the campaign planner's own constant, asked of the same
-/// distance, so the branch that declares and the planner that has to
-/// prosecute cannot disagree about who counts as a neighbour.
-#[test]
-fn the_elective_war_reach_is_the_campaign_planners_own() {
-    use crate::ai::advanced::city_campaign::CAMPAIGN_REACH;
-    let ai = {
-        let mut ai = AdvancedAi::new();
-        ai.enable_elective_war_in_reach();
-        ai
-    };
-    let mut game = Game::new(3, 80, 40, 9_901, 250, 0);
-    game.found_city_for(0, (10, 20), None);
-    // A neighbour just inside the reach, and a distant empire well outside it.
-    game.found_city_for(1, (10 + CAMPAIGN_REACH, 20), None);
-    game.found_city_for(2, (10 + CAMPAIGN_REACH * 3, 20), None);
-
-    assert!(
-        ai.rival_is_in_campaign_reach(&game, 0, 1),
-        "a city exactly at the reach is in reach"
-    );
-    assert!(
-        !ai.rival_is_in_campaign_reach(&game, 0, 2),
-        "one three times as far is not"
-    );
-    // An empire with no cities at all is nobody's neighbour.
-    assert!(!ai.rival_is_in_campaign_reach(&game, 0, 2));
-}
-
-/// The defect: a feeble empire on the far side of the map sets the bar the
-/// elective war measures itself against, and the gene takes it out of the
-/// comparison.
-#[test]
-fn the_weakest_empire_on_the_board_is_not_a_neighbour() {
-    use crate::ai::advanced::city_campaign::CAMPAIGN_REACH;
-    let mut game = Game::new(3, 80, 40, 9_902, 250, 0);
-    game.found_city_for(0, (10, 20), None);
-    game.found_city_for(1, (10 + CAMPAIGN_REACH - 1, 20), None);
-    game.found_city_for(2, (10 + CAMPAIGN_REACH * 3, 20), None);
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_elective_war_in_reach();
-
-    // The branch takes `weakest_rival` as the minimum power over the rivals
-    // that survive this filter. Shipped, both rivals survive it; with the
-    // gene, only the neighbour does — so the distant empire can no longer be
-    // the empire an elective war prices itself against.
-    let surviving = |ai: &AdvancedAi| {
-        (1..3)
-            .filter(|rival| {
-                !ai.elective_war_in_reach || ai.rival_is_in_campaign_reach(&game, 0, *rival)
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        surviving(&AdvancedAi::new()),
-        vec![1, 2],
-        "shipped, the whole board sets the bar"
-    );
-    assert_eq!(
-        surviving(&ai),
-        vec![1],
-        "with the gene, only the neighbour does"
-    );
-
-    // And an empire alone on the map has nobody in reach, so the branch it
-    // gates cannot fire at all.
-    let mut lonely = Game::new(3, 80, 40, 9_903, 250, 0);
-    lonely.found_city_for(0, (10, 20), None);
-    lonely.found_city_for(1, (10 + CAMPAIGN_REACH * 3, 20), None);
-    assert!(!ai.rival_is_in_campaign_reach(&lonely, 0, 1));
-}
 
 // ═══ The settler window shuts on a clock (`expansion_pays_back`) ═══
 
@@ -22557,43 +18181,6 @@ fn an_empire_with_no_live_lane_still_takes_its_elective_war() {
     assert!(
         ai.elective_war_yields(&racing, 0),
         "an empire already racing does"
-    );
-}
-
-/// The gate is the same `LIVE_LANE_FLOOR` test the unchosen-war gene uses:
-/// the difference between the two genes is which branch asks, not what is
-/// asked. And the gene off asks nothing at all.
-#[test]
-fn both_war_genes_ask_the_same_question_of_the_lane() {
-    let mut game = Game::new(3, 46, 30, 6_502, 250, 3);
-    game.turn = 90;
-    game.players[0].dvp = 10;
-
-    let shipped = AdvancedAi::new();
-    assert!(
-        !shipped.elective_war_yields(&game, 0),
-        "with the gene off the branch is untouched"
-    );
-
-    let mut elective = AdvancedAi::new();
-    elective.enable_elective_war_yields_to_a_lane();
-    let mut unchosen = AdvancedAi::new();
-    unchosen.enable_unchosen_war_keeps_the_lane();
-
-    // The lane reading is the same object for both, so the two gates agree
-    // about the lane and differ only in what else they require — the
-    // unchosen-war gate also wants the war to have been declared on us.
-    assert!(elective.elective_war_yields(&game, 0));
-    assert!(
-        !unchosen.unchosen_war_holds_the_lane(&game, 0),
-        "no war has been declared on us, so that gate stays shut"
-    );
-    let mut theirs = game.clone();
-    install_surprise_war(&mut theirs, 1, 0, 60);
-    assert!(unchosen.unchosen_war_holds_the_lane(&theirs, 0));
-    assert!(
-        elective.elective_war_yields(&theirs, 0),
-        "and the elective gate reads the lane the same way either way"
     );
 }
 
@@ -22729,68 +18316,6 @@ fn a_live_early_settler_returns_home_after_it_is_pushed_too_far() {
     );
 }
 
-/// A guard below the shared survival floor is not a reason to leave its
-/// Settler inside a Barbarian's capture reach.  This is the narrow
-/// reconstruction of civvis-20260826T205933Z t24: a 27-HP Warrior shared
-/// the Settler's tile, two Barbarians removed it, and then captured the
-/// civilian.  The default policy already says that a sub-40 guard cannot
-/// hold; every civilian-safety path must honor that same definition.
-#[test]
-fn a_wounded_stacked_guard_does_not_cancel_the_settlers_barbarian_escape() {
-    let (mut game, _city, home) = barbarian_field(71_027);
-    for unit in game.player_unit_ids(0) {
-        if game.rules.units[game.units[&unit].kind].class == "military" {
-            game.remove_unit(unit);
-        }
-    }
-    let start = game
-        .wdisk(home, 2)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 2 && open_land(&game, *pos))
-        .expect("open ground two tiles from home");
-    let settler = game.spawn_test_unit("settler", 0, start);
-    let guard = game.spawn_test_unit("warrior", 0, start);
-    game.units.get_mut(&guard).unwrap().hp = STACKED_GUARD_MIN_HP - 1;
-    let raider_at = game
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| {
-            open_land(&game, *pos)
-                && game
-                    .reachable(settler)
-                    .into_iter()
-                    .any(|escape| game.wdist(escape, *pos) >= 3)
-        })
-        .expect("an adjacent raider with a safe two-step escape");
-    let _raider = game.spawn_test_unit("warrior", 1, raider_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge();
-    ai.enable_settler_guard_holds();
-    ai.enable_civilian_out_of_reach();
-    assert!(ai.settler_guard_holds && ai.civilian_out_of_reach);
-    ai.settler_guards.insert(settler, guard);
-    let reach = ai.barbarian_reach(&game, 0, start, 10);
-    assert!(
-        reach.covers(&game, start),
-        "the weakly guarded Settler is inside the Barbarian's capture reach"
-    );
-    assert!(
-        !ai.civilian_safe_at(&game, 0, settler, start, &reach),
-        "a bound guard below {STACKED_GUARD_MIN_HP} HP cannot cancel the escape"
-    );
-    assert_eq!(
-        ai.civilian_flee_step(&mut game, 0, settler),
-        Some(true),
-        "the safety pass takes the available full-turn escape"
-    );
-    let after = game.units[&settler].pos;
-    assert_ne!(after, start, "the Settler leaves the doomed stack");
-    assert!(
-        !reach.covers(&game, after),
-        "the escape leaves the Warrior's capture reach: {after:?}"
-    );
-}
-
 /// A healthy Slinger is still no protection when a visible Barbarian
 /// Warrior can overwhelm it.  The live planner used to bind that co-located
 /// body in `flee_under_lessons` without the survival check, hold the Settler
@@ -22842,121 +18367,6 @@ fn an_outmatched_stacked_guard_does_not_cancel_the_settlers_barbarian_escape() {
         !reach.covers(&game, after),
         "the escape leaves the Warrior's capture reach: {after:?}"
     );
-}
-
-/// The route step into a raider's reach is refused: a settler one tile short
-/// of it either sidesteps to safe ground or holds, and never ends its turn
-/// where the Warrior could stand next turn.
-#[test]
-fn a_settler_never_steps_into_a_raiders_reach_alone() {
-    let (mut game, _city, home) = barbarian_field(71_022);
-    let start = game
-        .wdisk(home, 2)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 2 && open_land(&game, *pos))
-        .expect("open ground two tiles from home");
-    // A target four tiles out and a raider two tiles beyond the first
-    // route step, so the step is in reach and the start is not.
-    let settler = game.spawn_test_unit("settler", 0, start);
-    let (target, next, raider_at) = game
-        .wdisk(start, 4)
-        .into_iter()
-        .filter(|pos| game.wdist(*pos, start) == 4 && open_land(&game, *pos))
-        .find_map(|target| {
-            let next = game.route_step(settler, target, 0)?;
-            let raider_at = game.wdisk(next, 2).into_iter().find(|pos| {
-                game.wdist(*pos, next) == 2
-                    && game.wdist(*pos, start) >= 3
-                    && game.wdist(*pos, home) <= 3
-                    && *pos != target
-                    && open_land(&game, *pos)
-            })?;
-            Some((target, next, raider_at))
-        })
-        .expect("a target whose first step a raider can reach while the start is safe");
-    let _raider = game.spawn_test_unit("warrior", 1, raider_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_civilian_out_of_reach();
-    ai.settlement_safety = false;
-    let reach = ai.barbarian_reach(&game, 0, start, 10);
-    assert!(reach.covers(&game, next) && !reach.covers(&game, start));
-    let _ = ai.settler_step_out_of_reach(&mut game, 0, settler, target);
-    let after = game.units[&settler].pos;
-    assert_ne!(after, next, "the step into the reach is refused");
-    assert!(
-        !reach.covers(&game, after),
-        "the settler ends its turn out of the Warrior's reach: {after:?}"
-    );
-}
-
-/// A builder's only job sits inside a raider's reach: with the gene it is
-/// not a job today and the builder stays in the city; without it the builder
-/// walks out and is taken in the barbarian phase.
-#[test]
-fn a_builder_refuses_a_job_inside_a_raiders_reach() {
-    let setup = || {
-        let (mut game, city, home) = barbarian_field(71_025);
-        let target = game
-            .nbrs(home)
-            .into_iter()
-            .find(|pos| game.cities[&city].owned_tiles.contains(pos) && open_land(&game, *pos))
-            .expect("the capital owns an open neighbouring tile");
-        game.map.tiles.get_mut(&target).unwrap().improvement = None;
-        game.players[0].techs.extend([
-            crate::name!("mining"),
-            crate::name!("bronze_working"),
-            crate::name!("irrigation"),
-        ]);
-        let raider_at = game
-            .wdisk(target, 1)
-            .into_iter()
-            .find(|pos| {
-                game.wdist(*pos, target) == 1
-                    && game.wdist(*pos, home) > 1
-                    && open_land(&game, *pos)
-            })
-            .expect("an open raider tile one step from the job");
-        let raider = game.spawn_test_unit("warrior", 1, raider_at);
-        (game, home, target, raider)
-    };
-
-    let (mut stock_game, home, target, raider) = setup();
-    let builder = stock_game.spawn_test_unit("builder", 0, home);
-    let mut stock = AdvancedAi::new();
-    assert!(stock.advanced_builder_step(&mut stock_game, 0, builder, GrandStrategy::Expansion));
-    assert_ne!(
-        stock_game.units[&builder].pos, home,
-        "the untreated builder walks out"
-    );
-    stock_game.current = 1;
-    if stock_game.can_move(raider, target) && stock_game.units[&builder].pos == target {
-        stock_game
-            .apply(
-                1,
-                &Action::Move {
-                    unit: raider,
-                    to: target,
-                },
-            )
-            .expect("the raider takes the exposed builder");
-        assert_eq!(stock_game.units[&builder].owner, 1);
-    }
-
-    let (mut safe_game, home, target, _raider) = setup();
-    let builder = safe_game.spawn_test_unit("builder", 0, home);
-    let mut safe = AdvancedAi::new();
-    safe.enable_civilian_out_of_reach();
-    let reach = safe.barbarian_reach(&safe_game, 0, home, 10);
-    assert!(
-        reach.covers(&safe_game, target),
-        "the only job is inside the reach"
-    );
-    let _ = safe.advanced_builder_step(&mut safe_game, 0, builder, GrandStrategy::Expansion);
-    assert_eq!(
-        safe_game.units[&builder].pos, home,
-        "the builder stays in the city rather than walking into the reach"
-    );
-    assert_ne!(safe.builder_targets.get(&builder), Some(&target));
 }
 
 /// `builders-work-through-raiders`: the live capture lessons hold a Builder
@@ -23021,14 +18431,6 @@ fn builders_work_through_raiders_frees_the_builder_and_keeps_the_settler_lessons
     assert_ne!(
         free_game.units[&builder].pos, home,
         "with the gene the builder walks out to its job"
-    );
-
-    let mut native = AdvancedAi::new();
-    native.enable_civilian_out_of_reach();
-    native.enable_builders_work_through_raiders();
-    assert!(
-        native.builder_reach_safety_on(),
-        "the native opt-in keeps its builder holds"
     );
 }
 
@@ -23194,323 +18596,7 @@ fn a_neighbour_twelve_tiles_east(met: bool) -> Game {
     game
 }
 
-/// The frontier holds: a city within eight of a met neighbour's prices its
-/// first Walls higher and, with nothing hostile in sight, still wants a
-/// garrison — the capital twelve tiles out does neither.
-#[test]
-fn a_frontier_city_is_walled_and_garrisoned_under_contested_land_first() {
-    use super::contested_land::CONTESTED_LAND_FRONTIER_WALLS;
-    let mut game = a_neighbour_twelve_tiles_east(true);
-    game.found_city_for(0, (16, 10), None);
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_contested_land_first();
-
-    assert_eq!(
-        shipped.contested_land_walls_value(&game, 0, (16, 10), "walls"),
-        0.0
-    );
-    assert_eq!(
-        ai.contested_land_walls_value(&game, 0, (16, 10), "walls"),
-        CONTESTED_LAND_FRONTIER_WALLS
-    );
-    assert_eq!(
-        ai.contested_land_walls_value(&game, 0, (16, 10), "medieval_walls"),
-        0.0,
-        "the first Walls only"
-    );
-    assert_eq!(
-        ai.contested_land_walls_value(&game, 0, (10, 10), "walls"),
-        0.0,
-        "the capital, twelve tiles out, is no frontier"
-    );
-
-    assert!(
-        shipped.base.garrison_assignments(&game, 0, &[]).is_empty(),
-        "the shipped garrison answers live pressure only"
-    );
-    let assigned = ai.base.garrison_assignments(&game, 0, &[]);
-    assert_eq!(
-        assigned.iter().map(|(_, city)| *city).collect::<Vec<_>>(),
-        vec![(16, 10)],
-        "one Warrior walks to the frontier city; the other stays free"
-    );
-    assert!(
-        ai.base
-            .garrison_assignments(&game, 0, &[])
-            .iter()
-            .all(|(_, city)| *city != (10, 10)),
-        "the capital wants none"
-    );
-}
-
 // ---- gold_and_cards: which currency pays for an item ---------------------
-
-/// `native-emergency-purchase`: the frozen controller leaves a bleeding city
-/// to the reserve arithmetic; the gene buys the defender the live doctrine
-/// would, with the treasury below the ordinary reserve.
-#[test]
-fn the_native_emergency_purchase_spends_through_the_reserve() {
-    let (mut game, city, home) = empire_with_a_capital(71_121);
-    let state = game.cities.get_mut(&city).expect("capital exists");
-    state.buildings.push(crate::name!("walls"));
-    state.wall_hp = 100;
-    state.hp = 29;
-    game.turn = 30;
-    game.cities.get_mut(&city).unwrap().last_attacked = 29;
-    let barbarians = game
-        .players
-        .iter()
-        .position(|player| player.is_barbarian)
-        .expect("a barbarian seat");
-    let raiders: Vec<Pos> =
-        game.wdisk(home, 2)
-            .into_iter()
-            .filter(|position| {
-                *position != home
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-                    && game.unit_ids_at(*position).is_empty()
-            })
-            .take(2)
-            .collect();
-    assert_eq!(
-        raiders.len(),
-        2,
-        "fixture needs two raiders beside the capital"
-    );
-    for position in raiders {
-        game.spawn_test_unit("warrior", barbarians, position);
-    }
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: Some(city),
-        desired_cities: 1,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    game.players[0].gold = 1_000.0;
-    let mut native = AdvancedAi::new();
-    native.enable_native_emergency_purchase();
-    let Some(Item::Unit { unit: wanted }) = native.native_emergency_item(&game, 0, city) else {
-        panic!("walls already stand, so the emergency must ask for a defender");
-    };
-    let action = native
-        .legal_purchase_actions(&game, 0)
-        .into_iter()
-        .find(|action| match action {
-            Action::Buy {
-                city: where_,
-                unit,
-                formation,
-                currency,
-            } => *where_ == city && unit == &wanted && *formation == 0 && currency == "gold",
-            _ => false,
-        })
-        .expect("the local defender has a Gold purchase action");
-    let mut quote = game.clone();
-    let before_quote = quote.players[0].gold;
-    quote.apply(0, &action).expect("the defender quote applies");
-    let cost = before_quote - quote.players[0].gold;
-    assert!(
-        cost > 0.0 && cost < 300.0,
-        "fixture must sit below the reserve: {cost}"
-    );
-    game.players[0].gold = cost;
-
-    let stock = AdvancedAi::new();
-    let mut stock_game = game.clone();
-    assert!(
-        !stock.emergency_city_defense_purchase(&mut stock_game, 0, &plan),
-        "off, the native signal is not consulted"
-    );
-    assert!(
-        !stock.advanced_gold_spending(&mut stock_game, 0, &plan),
-        "off, the reserve holds the treasury"
-    );
-    assert_eq!(stock_game.players[0].gold, cost);
-
-    assert!(native.advanced_gold_spending(&mut game, 0, &plan));
-    let bought = game.player_unit_ids(0);
-    assert_eq!(bought.len(), 1, "one defender, bought through the reserve");
-    assert_eq!(game.units[&bought[0]].kind, wanted);
-    assert!(
-        game.players[0].gold < 1.0,
-        "the whole treasury went to the defence"
-    );
-}
-
-/// `government-reach-pays-the-switch`: Communism's eight slots stay against
-/// Corporate Libertarianism's ten, and a seat stuck on four still reaches. See
-/// `advanced/government_reach.rs`.
-#[test]
-fn a_two_slot_gain_does_not_pay_for_the_switch() {
-    let (mut game, _capital, _home) = empire_with_a_capital(71_503);
-    for civic in [
-        "code_of_laws",
-        "political_philosophy",
-        "class_struggle",
-        "corporate_libertarianism",
-    ] {
-        game.players[0].civics.insert(Name::new(civic));
-    }
-    game.players[0].government = Some("communism".to_string());
-
-    let seat = || {
-        let mut ai = AdvancedAi::new();
-        ai.victory_target = Some(VictoryTarget::Science);
-        ai.enable_government_capacity_fallback();
-        ai
-    };
-    let mut off = game.clone();
-    seat().strategic_government(&mut off, 0, GrandStrategy::Science);
-    assert_eq!(
-        off.players[0].government.as_deref(),
-        Some("corporate_libertarianism"),
-        "the shipped fallback takes the two slots: the live t187 switch"
-    );
-
-    let mut armed = seat();
-    armed.enable_government_reach_pays_the_switch();
-    let mut on = game.clone();
-    armed.strategic_government(&mut on, 0, GrandStrategy::Science);
-    assert_eq!(
-        on.players[0].government.as_deref(),
-        Some("communism"),
-        "the seat keeps the listed pick it holds"
-    );
-}
-
-/// ★★★★ SETTLERS WITH NOWHERE TO GO. The city target is a land census; the
-/// map is not obliged to seat it. Live King seat `civvis-20260826T112920Z`
-/// wanted sixteen cities, founded twelve and burned 168 idle settler-turns.
-/// See `AdvancedAi::city_target_meets_the_map`.
-#[test]
-fn the_city_target_is_capped_by_the_sites_the_map_can_seat() {
-    let (game, _capital, home) = empire_with_a_capital(71_507);
-    let ai = AdvancedAi::new();
-
-    let room = ai.map_settlement_room(&game, 0, &[home], 16);
-    assert!(
-        room <= 16,
-        "the walk stops once it has counted what was asked for"
-    );
-
-    // Every counted site stands at least the exclusion distance from the
-    // others, so two plots three tiles apart are one seat, not two.
-    let plenty = ai.map_settlement_room(&game, 0, &[home], 4);
-    assert!(
-        plenty <= 4,
-        "the cap is honoured for a smaller ask as well: {plenty}"
-    );
-    assert!(
-        room >= plenty,
-        "asking for more never seats fewer: {room} against {plenty}"
-    );
-
-    // No origins is no room, and no want is no work.
-    assert_eq!(ai.map_settlement_room(&game, 0, &[], 16), 0);
-    assert_eq!(ai.map_settlement_room(&game, 0, &[home], 0), 0);
-}
-
-/// ★★★★ THE ONLY COUNTER IS RANKED LAST. `governor_priority` reads the grand
-/// strategy and nothing else, so an empire with no religion of its own ranks
-/// Moksha -- whose `citadel_of_god` is the only thing in the ruleset that
-/// stops a foreign faith taking a city it holds -- sixth of seven under
-/// Expansion and seventh under Diplomacy. Live King seat
-/// `civvis-20260826T112920Z` spent fifteen governor titles on Amani, Victor,
-/// Pingala and Reyna while eleven of its twelve cities converted. See
-/// `AdvancedAi::moksha_defends_the_faithless`.
-#[test]
-fn a_religionless_empire_under_conversion_raises_moksha_first() {
-    let (mut game, capital, _home) = empire_with_a_capital(71_701);
-    // A rival founds a faith and presses it into our capital: this is exactly
-    // what `home_conversion_threat` reads.
-    game.players[1].religion = Some("faith_theirs".to_string());
-    {
-        let city = game.cities.get_mut(&capital).unwrap();
-        city.pressure.insert("faith_theirs".to_string(), 400.0);
-        city.atheist_pressure = 0.0;
-    }
-    assert!(
-        game.players[0].religion.is_none(),
-        "the fixture's empire founded nothing"
-    );
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_moksha_defends_the_faithless();
-    assert!(
-        ai.home_conversion_threat(&game, 0).is_some(),
-        "the fixture must present a live conversion threat"
-    );
-
-    // Shipped: Moksha is last under Diplomacy and sixth under Expansion.
-    let shipped_diplomacy = AdvancedAi::governor_priority(GrandStrategy::Diplomacy);
-    assert_eq!(
-        shipped_diplomacy.last(),
-        Some(&"moksha"),
-        "the shipped Diplomacy list ranks the only counter dead last"
-    );
-
-    for strategy in [
-        GrandStrategy::Diplomacy,
-        GrandStrategy::Expansion,
-        GrandStrategy::Recovery,
-        GrandStrategy::Science,
-    ] {
-        let order = ai.governor_priority_for(&game, 0, strategy);
-        assert_eq!(
-            order.first(),
-            Some(&"moksha"),
-            "a religionless empire under conversion raises Moksha first on {strategy:?}"
-        );
-        // Nothing is dropped or duplicated — it is a reordering.
-        let shipped = AdvancedAi::governor_priority(strategy);
-        assert_eq!(order.len(), shipped.len(), "no governor is lost");
-        for name in shipped {
-            assert!(order.contains(name), "{name} survives the reorder");
-        }
-    }
-
-    // An empire with a faith of its own has Missionaries, Apostles and
-    // Inquisitors it can actually buy; it keeps the shipped order.
-    game.players[0].religion = Some("faith_ours".to_string());
-    assert_eq!(
-        ai.governor_priority_for(&game, 0, GrandStrategy::Diplomacy),
-        shipped_diplomacy.to_vec(),
-        "an empire that founded a religion is untouched"
-    );
-    game.players[0].religion = None;
-
-    // No threat, no reorder: the gene reads the board, not a preference.
-    {
-        let city = game.cities.get_mut(&capital).unwrap();
-        city.pressure.clear();
-        city.atheist_pressure = 200.0;
-    }
-    assert!(ai.home_conversion_threat(&game, 0).is_none());
-    assert_eq!(
-        ai.governor_priority_for(&game, 0, GrandStrategy::Diplomacy),
-        shipped_diplomacy.to_vec(),
-        "with nobody converting us the shipped order stands"
-    );
-
-    // Off, it is an exact no-op even with the threat live.
-    {
-        let city = game.cities.get_mut(&capital).unwrap();
-        city.pressure.insert("faith_theirs".to_string(), 400.0);
-        city.atheist_pressure = 0.0;
-    }
-    ai.disable_moksha_defends_the_faithless();
-    assert_eq!(
-        ai.governor_priority_for(&game, 0, GrandStrategy::Diplomacy),
-        shipped_diplomacy.to_vec(),
-        "off, the shipped order is returned unchanged"
-    );
-}
 
 /// The host's projection for a (origin, destination) pair — exported while a
 /// route slot is open — is what the trader chooser prices for that pair; the
@@ -23519,6 +18605,9 @@ fn a_religionless_empire_under_conversion_raises_moksha_first() {
 #[test]
 fn a_host_priced_route_option_is_what_the_trader_chooser_prices() {
     let mut game = Game::new_full(2, 18, 10, 79_002, 200, 0, false);
+    // Two civilizations whose own traits leave a route alone.
+    game.players[0].civ = "Rome".into();
+    game.players[1].civ = "Greece".into();
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -23710,8 +18799,7 @@ fn a_barbarian_scout_is_a_capture_threat_on_the_live_seat() {
     let _settler = game.spawn_test_unit("settler", 0, start);
     let scout = game.spawn_test_unit("scout", 1, scout_at);
 
-    let mut native = AdvancedAi::new();
-    native.enable_civilian_out_of_reach();
+    let native = AdvancedAi::new();
     assert!(
         !native.live_barbarian_scouts_capture,
         "off for every native board"
@@ -23792,8 +18880,7 @@ fn a_live_barbarian_combat_reach_matches_the_host_geometric_floor() {
         })
         .expect("the fixture must leave a geometric four-hex tile outside the exact flood");
 
-    let mut native = AdvancedAi::new();
-    native.enable_civilian_out_of_reach();
+    let native = AdvancedAi::new();
     assert!(
         !native
             .barbarian_reach(&game, 0, geometric, 10)
@@ -23952,7 +19039,6 @@ fn a_lost_settler_retires_the_ground_around_it_for_every_settler() {
 
     // Off, nothing is recorded and nothing is retired.
     let mut native = AdvancedAi::new();
-    native.enable_civilian_out_of_reach();
     native.settler_last_seen.insert(taken, far);
     native.resolve_vanished_settlers(&game, 0);
     assert!(native.settler_capture_scars.is_empty());
@@ -23992,7 +19078,6 @@ fn the_strongest_guard_that_can_reach_the_settler_is_summoned_under_the_lessons(
 
     let pristine = game.clone();
     let mut native = AdvancedAi::new();
-    native.enable_civilian_out_of_reach();
     assert!(native.summon_guard_to(&mut game, 0, settler, start));
     assert_eq!(
         native.settler_guards.get(&settler),
@@ -24075,7 +19160,6 @@ fn a_settler_does_not_cross_scarred_ground_alone() {
     let settler = game.spawn_test_unit("settler", 0, start);
 
     let mut native = AdvancedAi::new();
-    native.enable_civilian_out_of_reach();
     let mut rehearsal = game.clone();
     assert!(
         native.settler_step_out_of_reach(&mut rehearsal, 0, settler, target),
@@ -24231,7 +19315,6 @@ fn the_first_district_outranks_the_filler_under_the_gene() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     assert!(!ai.first_district_first, "the gene ships off");
@@ -24249,7 +19332,7 @@ fn the_first_district_outranks_the_filler_under_the_gene() {
         game.cities[&city].queue.is_empty(),
         "fixture: an idle queue"
     );
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     let started = game.cities[&city].queue.first().cloned();
     assert!(
         matches!(
@@ -24307,10 +19390,9 @@ fn walls_wait_for_the_first_district_under_the_gene() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut control = game.clone();
-    ai.advanced_production(&mut control, 0, &plan, false);
+    ai.advanced_production(&mut control, 0, &plan);
     assert_eq!(
         control.cities[&remote].queue.first(),
         Some(&walls),
@@ -24318,7 +19400,7 @@ fn walls_wait_for_the_first_district_under_the_gene() {
     );
     ai.enable_walls_after_districts();
     assert!(ai.walls_after_districts);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     let started = game.cities[&remote].queue.first().cloned();
     assert!(
         started.is_some() && started.as_ref() != Some(&walls),
@@ -24339,155 +19421,6 @@ fn walls_wait_for_the_first_district_under_the_gene() {
 // taken by Free Cities units (player 62). Median settler age at loss: ten
 // turns. Two opt-in genes answer the first, last and second groups.
 // ---------------------------------------------------------------------------
-
-/// `hostile-memory`: the capture envelope counts every at-war owner, and keeps
-/// pricing a hostile the seat has actually seen for a few turns after it walks
-/// back into the fog — from the tile it was last seen on, never from where it
-/// really is.
-#[test]
-fn a_settler_prices_the_raider_it_saw_and_the_owner_that_is_not_a_barbarian() {
-    assert!(
-        GENES.iter().any(|gene| gene.opt_in()
-            && gene.field == "hostile_memory"
-            && gene.tag == "hostile-memory"),
-        "the gene is registered as an opt-in"
-    );
-    let (mut game, _city, home) = barbarian_field(71_701);
-    game.turn = 20;
-    let start = game
-        .wdisk(home, 2)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 2 && open_land(&game, *pos))
-        .expect("open ground two tiles from home");
-    let settler = game.spawn_test_unit("settler", 0, start);
-    // Where the seat SAW it: one tile off the settler, inside a Warrior's
-    // one-turn reach of the settler's own tile.
-    let seen_at = game
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| open_land(&game, *pos))
-        .expect("open ground beside the settler");
-    // Where it stands NOW: far enough that nothing of ours can see it, so
-    // every arm agrees it is not a visible raider.
-    let hidden_at = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| {
-            game.wdist(*pos, start) >= 12 && game.wdist(*pos, home) >= 12 && open_land(&game, *pos)
-        })
-        .min()
-        .expect("open ground well outside the empire's sight");
-    let raider = game.spawn_test_unit("warrior", 1, hidden_at);
-
-    let mut shipped = AdvancedAi::new();
-    shipped.enable_civilian_out_of_reach();
-    assert!(
-        !shipped
-            .barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS)
-            .covers(&game, start),
-        "a raider nothing of ours can see is not in the shipped envelope"
-    );
-
-    let mut remembering = AdvancedAi::new();
-    remembering.enable_civilian_out_of_reach();
-    remembering.enable_hostile_memory();
-    assert!(
-        !remembering
-            .barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS)
-            .covers(&game, start),
-        "and it is not in the widened one either until the seat has seen it: \
-         the gene remembers sightings, it does not read the fog"
-    );
-
-    // The observation the seat makes before it has moved anything is where the
-    // memory comes from. Put the raider in plain sight for that one call.
-    let watched = game.spawn_test_unit("warrior", 1, seen_at);
-    remembering.observe_turn_start_hostiles(&game, 0);
-    assert_eq!(
-        remembering.hostile_last_seen.get(&(watched as i64)),
-        Some(&super::RememberedHostile {
-            pos: seen_at,
-            when: game.turn,
-            owner: 1,
-            kind: crate::name!("warrior"),
-        }),
-        "the turn-start observation records what the seat could see, and where"
-    );
-    game.remove_unit(watched);
-    // The rest of this fixture uses a separate remembered identity to test
-    // the projection window; do not let the observed unit we removed above
-    // provide an additional recent threat.
-    remembering.hostile_last_seen.remove(&(watched as i64));
-
-    // Now the remembered fact, one turn old, standing in for the unit that
-    // walked out of sight: the tile the settler is on is still priced.
-    remembering.hostile_last_seen.insert(
-        raider as i64,
-        super::RememberedHostile {
-            pos: seen_at,
-            when: game.turn - 1,
-            owner: 1,
-            kind: crate::name!("warrior"),
-        },
-    );
-    assert!(
-        remembering
-            .barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS)
-            .covers(&game, start),
-        "a raider seen beside the settler last turn still covers its tile"
-    );
-    assert!(
-        !shipped
-            .barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS)
-            .covers(&game, start),
-        "and with the gene off the same board reads exactly as it shipped"
-    );
-
-    // The window closes. A sighting older than `HOSTILE_MEMORY_TURNS` is a
-    // rumour, not a threat: by then the settler has usually walked past it.
-    remembering.hostile_last_seen.insert(
-        raider as i64,
-        super::RememberedHostile {
-            pos: seen_at,
-            when: game.turn - civilian_safety::HOSTILE_MEMORY_TURNS - 1,
-            owner: 1,
-            kind: crate::name!("warrior"),
-        },
-    );
-    assert!(
-        !remembering
-            .barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS)
-            .covers(&game, start),
-        "a sighting older than the memory window is forgotten"
-    );
-
-    // The other half: an at-war owner that is not the Barbarian player at all.
-    // `resolve_entered_units` has never asked who owns the unit that steps onto
-    // a civilian, and two of the twenty-eight were Free Cities captures.
-    game.players[1].is_barbarian = false;
-    game.barb_pid = None;
-    let neighbour = game.spawn_test_unit("warrior", 1, seen_at);
-    assert!(
-        shipped
-            .barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS)
-            .is_empty(),
-        "the shipped envelope early-returns on `barb_pid` and models no other owner"
-    );
-    let widened = remembering.barbarian_reach(&game, 0, start, civilian_safety::REACH_SCAN_RADIUS);
-    assert!(
-        widened.covers(&game, start),
-        "a visible at-war major beside the settler takes it exactly as a raider does"
-    );
-    assert_eq!(
-        widened.nearest(&game, start),
-        game.wdist(seen_at, start),
-        "and it is measured from where that unit stands"
-    );
-    let _ = neighbour;
-    let _ = settler;
-}
 
 /// The live mirror rebuilds its foreign roster from visible-only `hostiles[]`.
 /// A barbarian revealed in one frame must therefore remain a capture threat
@@ -24597,7 +19530,6 @@ fn the_science_lane_widens_natively_but_live_verification_stays_bounded() {
     live.disable_rapid_city_expansion_2();
     // The horizon is tested here; the map-cap test owns the practical-site
     // safety behavior separately.
-    live.disable_city_target_meets_the_map();
     live.victory_target = Some(VictoryTarget::Science);
     game.turn = until - 1;
     assert_eq!(
@@ -24689,7 +19621,6 @@ fn verification_and_standard_tournament_share_the_ten_to_fifteen_city_contract()
             // This test pins the policy horizon. The separate map-room test
             // keeps proving that a truly exhausted map can still stop Settler
             // production.
-            ai.disable_city_target_meets_the_map();
             let desired = ai.assess(&game, 0).desired_cities;
             assert!(
                 (SHARED_CITY_TARGET_FLOOR..=SHARED_CITY_TARGET_CEILING).contains(&desired),
@@ -24877,31 +19808,10 @@ fn a_forgotten_owner_walks_its_route_step_and_off_it_stands_still() {
     assert_eq!(off.settler_targets.get(&settler), Some(&far));
 }
 
-// ═══ wounded-out-of-reach ═══════════════════════════════════════════════════
-
-/// `wounded-out-of-reach` is a native opt-in, off in both controllers, with
-/// a published row and two working toggles.
-#[test]
-fn wounded_out_of_reach_is_a_native_opt_in_off_in_both_controllers() {
-    super::test_support::opt_in_off_in_both_controllers("wounded-out-of-reach", |ai| {
-        ai.wounded_out_of_reach
-    });
-}
-
-/// A fixture guard: `false` skips the test the way the sibling raider
-/// fixtures do, unless `CIVVIS_STRICT_FIXTURES` is set, when a fixture that
-/// does not hold is a failure rather than a silent pass.
-fn fixture_holds(condition: bool, what: &str) -> bool {
-    if !condition && std::env::var_os("CIVVIS_STRICT_FIXTURES").is_some() {
-        panic!("fixture does not hold: {what}");
-    }
-    condition
-}
-
 /// A flat plains board with one of our cities two tiles from an exposed
 /// `front` tile and the Barbarian seat alive and at war with us. Every unit
 /// the generator placed is removed so the only units are the test's own.
-fn wounded_out_of_reach_board(seed: u64) -> Option<(Game, Pos, Pos, usize)> {
+fn barbarian_front_board(seed: u64) -> Option<(Game, Pos, Pos, usize)> {
     let mut g = Game::new_full(2, 20, 14, seed, 80, 0, true);
     let barbarian = g.barb_pid?;
     for unit in g.units.keys().copied().collect::<Vec<_>>() {
@@ -24935,120 +19845,6 @@ fn wounded_out_of_reach_board(seed: u64) -> Option<(Game, Pos, Pos, usize)> {
         .find(|position| g.wdist(*position, front) == 2)?;
     g.found_city_for(0, refuge, Some("Refuge".to_string()));
     Some((g, front, refuge, barbarian))
-}
-
-/// A tile two steps from `front` on the far side from `refuge`, for the
-/// raider to stand on: it can reach `front` next turn and not the city.
-fn far_side_of(g: &Game, front: Pos, refuge: Pos) -> Option<Pos> {
-    g.wdisk(front, 2)
-        .into_iter()
-        .filter(|position| g.wdist(*position, front) == 2 && g.wdist(*position, refuge) >= 3)
-        .max_by_key(|position| g.wdist(*position, refuge))
-}
-
-#[test]
-fn settler_site_gate_verdict_needs_a_free_seat_worth_the_floor() {
-    use super::settler_site_gate::{
-        SettlerSiteGateHold as Hold, SETTLER_SITE_GATE_EARLY_FLOOR as EARLY,
-        SETTLER_SITE_GATE_FLOOR as FLOOR, SETTLER_SITE_GATE_SMALL_EMPIRE as SMALL,
-    };
-    let g = Game::new_full(2, 16, 12, 7, 50, 1, false);
-    let (a, near_a, b) = ((2, 2), (3, 2), (10, 2));
-    let verdict = |sites: &[(Pos, f64)], claimed: &[Pos], settlers: usize| {
-        AdvancedAi::settler_site_gate_verdict(&g, sites, claimed, settlers, FLOOR)
-    };
-    assert_eq!(verdict(&[], &[], 0), Err(Hold::NoSite));
-    // The best free seat goes to the Settler this city would start.
-    assert_eq!(verdict(&[(a, 90.0), (b, 60.0)], &[], 0), Ok((a, 90.0)));
-    // A claimed seat is taken, and so is every plot within settlement
-    // spacing of it: two candidate plots one tile apart are one seat.
-    assert_eq!(
-        verdict(&[(a, 90.0), (near_a, 85.0), (b, 60.0)], &[a], 1),
-        Ok((b, 60.0))
-    );
-    // A Settler alive without a target queues ahead of a new one.
-    assert_eq!(verdict(&[(a, 90.0), (b, 60.0)], &[], 1), Ok((b, 60.0)));
-    assert_eq!(
-        verdict(&[(a, 90.0), (b, 60.0)], &[a], 2),
-        Err(Hold::AllClaimed {
-            seats: 1,
-            unseated: 1
-        })
-    );
-    // Run 182050Z's wandering targets were worth 13.8–24.1; its founded
-    // sites 96–140. The floor sits between them, and a seat under it is
-    // not a seat worth a Settler.
-    assert_eq!(
-        verdict(&[(a, 18.9)], &[], 0),
-        Err(Hold::BelowFloor {
-            worth: 18.9,
-            floor: FLOOR
-        })
-    );
-    assert_eq!(verdict(&[(a, FLOOR)], &[], 0), Ok((a, FLOOR)));
-    assert!(Hold::BelowFloor {
-        worth: 18.9,
-        floor: FLOOR
-    }
-    .describe()
-    .contains("18.9"));
-    // A small empire takes the seat run 201841Z's Rome was held off at t16:
-    // worth 29.9 clears the early floor and not the late one.
-    assert_eq!(AdvancedAi::settler_site_gate_floor(SMALL - 1), EARLY);
-    assert_eq!(AdvancedAi::settler_site_gate_floor(SMALL), FLOOR);
-    assert_eq!(
-        AdvancedAi::settler_site_gate_verdict(&g, &[(a, 29.9)], &[], 0, EARLY),
-        Ok((a, 29.9))
-    );
-}
-
-#[test]
-fn settler_site_gate_is_off_by_default_and_reads_the_live_board() {
-    use super::settler_site_gate::SettlerSiteGateHold as Hold;
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.settler_site_gate, "an OptIn gene ships off");
-    ai.enable_settler_site_gate();
-    assert!(ai.settler_site_gate);
-    ai.disable_settler_site_gate();
-    assert!(!ai.settler_site_gate);
-
-    let mut game = Game::new_full(4, 24, 16, 470_001, 200, 1, false);
-    let mut ais: Vec<AdvancedAi> = (0..game.players.len()).map(|_| AdvancedAi::new()).collect();
-    while game.player_city_ids(0).is_empty() && game.turn < 40 && game.winner.is_none() {
-        let pid = game.current;
-        ais[pid].take_turn(&mut game, pid);
-        if game.winner.is_none() && game.current == pid {
-            let _ = game.apply(pid, &crate::game::Action::EndTurn);
-        }
-    }
-    let cid = game.player_city_ids(0)[0];
-    let capital = game.cities[&cid].pos;
-    ai.enable_settler_site_gate();
-    // With no Settler alive the gate is the pure verdict over the capital's
-    // acceptable sites — the walker's own refusals applied, nothing claimed.
-    let sites: Vec<(Pos, f64)> = ai
-        .settle_sites(&game, 0, capital, 11)
-        .into_iter()
-        .filter(|(site, _)| {
-            ai.exhaustion_site_unpriceable(&game, 0, *site).is_none()
-                && !AdvancedAi::inside_rival_sphere(&game, 0, *site)
-        })
-        .collect();
-    assert_eq!(
-        ai.settler_site_gate(&game, 0, capital, 0),
-        AdvancedAi::settler_site_gate_verdict(
-            &game,
-            &sites,
-            &[],
-            0,
-            AdvancedAi::settler_site_gate_floor(game.player_city_ids(0).len())
-        )
-    );
-    // More Settlers alive than the map has seats: the city holds.
-    assert!(matches!(
-        ai.settler_site_gate(&game, 0, capital, 99),
-        Err(Hold::AllClaimed { .. }) | Err(Hold::NoSite)
-    ));
 }
 
 /// Production is the common prerequisite of every named victory lane. The
@@ -25102,7 +19898,6 @@ fn named_victory_targets_make_industrial_production_foundational() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut named = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -25110,10 +19905,6 @@ fn named_victory_targets_make_industrial_production_foundational() {
     named.refresh_research_weight(&game);
     let mut adaptive = named.clone();
     adaptive.victory_target = None;
-    // The deployed ledger may independently select the industrial-chain
-    // treatment. This control isolates the named-lane contract from that
-    // screenable choice.
-    adaptive.disable_industrial_chain_debt();
     assert!(
         named.industrial_production_foundation(&game),
         "an active named lane must carry the production contract"
@@ -25212,12 +20003,6 @@ fn the_walk_clock_counts_turns_out_of_a_city_and_follows_the_unit() {
     assert!(ai.settler_walk_clock.is_empty());
 }
 
-// ── settler-walk-clock-runs-all-game ─────────────────────────────────────
-//
-// See `advanced/settler_walk_deadline.rs`: every stepped turn out of a city
-// counts on the walk clock, and the deadline holds walks begun after the
-// band turn.
-
 /// Reset a test Settler's movement so the next step can act.
 fn rested(game: &mut Game, settler: u32) {
     if let Some(unit) = game.units.get_mut(&settler) {
@@ -25227,7 +20012,7 @@ fn rested(game: &mut Game, settler: u32) {
 }
 
 #[test]
-fn the_walk_deadline_holds_a_late_walk_only_with_the_clock_gene() {
+fn the_walk_deadline_leaves_a_late_walk_alone() {
     let (mut game, settler) = walk_deadline_board(93_207);
     let band = AdvancedAi::expansion_band_turn(&game);
     let deadline = AdvancedAi::settler_walk_deadline_turns(&game);
@@ -25246,90 +20031,6 @@ fn the_walk_deadline_holds_a_late_walk_only_with_the_clock_gene() {
         ai.settler_walk_deadline_step(&mut game, 0, settler),
         None,
         "the shipped deadline leaves a walk begun after the band turn alone"
-    );
-    ai.enable_settler_walk_clock_runs_all_game();
-    let cities = game.cities.len();
-    rested(&mut game, settler);
-    assert_eq!(
-        ai.settler_walk_deadline_step(&mut game, 0, settler),
-        Some(true),
-        "with the gene the late walk founds or steps toward the deadline's site"
-    );
-    assert!(
-        game.cities.len() > cities || game.units.contains_key(&settler),
-        "the Settler founded or is still walking to the site"
-    );
-}
-
-/// The Settler is out on open ground and an enemy major's soldier stands
-/// beside it, so `settler-shelters-from-the-war` takes the turn (it heads
-/// for the capital) before the walk-deadline check runs.
-fn shelter_walk_turns(seed: u64, clock_gene: bool) -> (u32, Vec<String>) {
-    let (mut game, settler) = walk_deadline_board(seed);
-    game.at_war.insert((0, 1));
-    let mut ai = AdvancedAi::new();
-    ai.enable_settler_walk_deadline();
-    ai.enable_settler_shelters_from_the_war();
-    if clock_gene {
-        ai.enable_settler_walk_clock_runs_all_game();
-    }
-    let journal = crate::reasoning::Journal::recording();
-    ai.attach_journal(journal.handle());
-    let soldier = game.spawn_test_unit("warrior", 1, game.units[&settler].pos);
-    for _ in 0..3 {
-        let here = game.units[&settler].pos;
-        assert!(game.city_at(here).is_none(), "the Settler is out of a city");
-        // Keep the soldier beside the Settler, where it is always seen.
-        let beside = game
-            .wdisk(here, 1)
-            .into_iter()
-            .find(|p| {
-                *p != here
-                    && game
-                        .map
-                        .get(*p)
-                        .is_some_and(|t| !game.rules.is_water(t) && game.rules.is_passable(t))
-                    && game.unit_ids_at(*p).is_empty()
-            })
-            .expect("open ground beside the Settler");
-        game.units.get_mut(&soldier).unwrap().pos = beside;
-        rested(&mut game, settler);
-        ai.advanced_settler_step(&mut game, 0, settler);
-        game.turn += 1;
-    }
-    let lines = journal
-        .since(0)
-        .thoughts
-        .iter()
-        .map(|thought| thought.headline.clone())
-        .collect();
-    (ai.settler_turns_out(settler), lines)
-}
-
-#[test]
-fn turns_spent_walking_to_shelter_count_on_the_walk_clock_only_with_the_gene() {
-    let (off, off_lines) = shelter_walk_turns(93_208, false);
-    assert!(
-        off_lines
-            .iter()
-            .any(|line| line.contains("heads for shelter")),
-        "the shelter branch took the turns; journal:\n{}",
-        off_lines.join("\n")
-    );
-    assert_eq!(
-        off, 0,
-        "off, the branch returns before the clock and no turn out is counted"
-    );
-    let (on, on_lines) = shelter_walk_turns(93_208, true);
-    assert!(
-        on_lines
-            .iter()
-            .any(|line| line.contains("heads for shelter")),
-        "the same branch took the turns with the gene"
-    );
-    assert_eq!(
-        on, 2,
-        "on, every stepped turn after the first counts as a turn out"
     );
 }
 
@@ -25557,7 +20258,6 @@ fn science_production_recovers_in_peace_without_war_economy() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let recovery = ai
         .base
@@ -25565,7 +20265,7 @@ fn science_production_recovers_in_peace_without_war_economy() {
         .expect("two cities with Foreign Trade can add a recovery Trader");
     assert!(matches!(&recovery, Item::Unit { unit } if unit == "trader"));
     assert!(ai.live_war_economy_requires_recovery(&game, 0, &ai.counts(&game, 0)));
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&recovery));
 
     // Positive cash flow and a sufficient reserve both leave science free
@@ -25601,7 +20301,7 @@ fn envoy_dividend_board(city_count: usize) -> (Game, Vec<usize>) {
     let states: Vec<_> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     for (minor, name) in states.iter().zip(["Hattusa", "Geneva", "Zanzibar"]) {
@@ -25667,7 +20367,7 @@ fn envoy_dividends_policy_packages_match_actual_placements() {
 #[test]
 fn immediate_kill_priority_rejects_a_poisoned_finish() {
     let (mut g, front, refuge, barbarian) =
-        wounded_out_of_reach_board(91_633).expect("flat barbarian fixture");
+        barbarian_front_board(91_633).expect("flat barbarian fixture");
     let target = g
         .nbrs(front)
         .into_iter()
@@ -25694,7 +20394,6 @@ fn immediate_kill_priority_rejects_a_poisoned_finish() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     let mut after = g.speculative_clone();
@@ -25716,632 +20415,15 @@ fn immediate_kill_priority_rejects_a_poisoned_finish() {
         tactical.units.contains_key(&victim),
         "the ordinary military path must not reopen the rejected finish"
     );
-    assert_eq!(
-        ai.prioritize_immediate_kills(&mut g, 0, &plan, &BTreeSet::new()),
-        0
-    );
+    assert_eq!(ai.prioritize_immediate_kills(&mut g, 0, &plan), 0);
     assert!(g.units.contains_key(&victim));
 
     // Removing the second hostile makes the same blow a safe finish. The
     // killed victim must not remain in a cached attack envelope.
     g.remove_unit(counter);
     assert!(ai.immediate_kill_value(&g, 0, &action, &plan).is_some());
-    assert_eq!(
-        ai.prioritize_immediate_kills(&mut g, 0, &plan, &BTreeSet::new()),
-        1
-    );
+    assert_eq!(ai.prioritize_immediate_kills(&mut g, 0, &plan), 1);
     assert!(!g.units.contains_key(&victim));
-}
-
-fn remembered_naval_escort_field() -> (Game, AdvancedAi, u32, u32, Pos, Pos) {
-    let (mut game, _, home) = barbarian_field(99_132_700);
-    for uid in game.player_unit_ids(0) {
-        game.remove_unit(uid);
-    }
-    game.turn = 30;
-    game.players[0].techs.insert(crate::name!("shipbuilding"));
-    let start = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|pos| {
-            game.wdist(*pos, home) > 4
-                && game.nbrs(*pos).len() == 6
-                && [
-                    (pos.0 + 1, pos.1),
-                    (pos.0 + 2, pos.1),
-                    (pos.0 + 2, pos.1 - 1),
-                ]
-                .iter()
-                .all(|p| game.map.get(*p).is_some() && game.city_at(*p).is_none())
-        })
-        .unwrap();
-    let water = (start.0 + 1, start.1);
-    let target = (start.0 + 2, start.1);
-    let seen = (start.0 + 2, start.1 - 1);
-    for pos in game.nbrs(start) {
-        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
-    }
-    for pos in [water, seen] {
-        let tile = game.map.tiles.get_mut(&pos).unwrap();
-        tile.terrain = crate::name!("coast");
-        tile.improvement = None;
-    }
-    let guard = game.spawn_test_unit("archer", 0, start);
-    let settler = game.spawn_test_unit("settler", 0, target);
-    let mut ai = AdvancedAi::new();
-    ai.enable_hostile_memory();
-    ai.disable_come_ashore(); // Matches the recorded live deployment.
-    ai.bind_settler_guard(&game, settler, guard);
-    ai.hostile_last_seen.insert(
-        999_999,
-        super::RememberedHostile {
-            pos: seen,
-            when: game.turn - 1,
-            owner: 1,
-            kind: crate::name!("caravel"),
-        },
-    );
-    assert!(
-        game.can_move(guard, water),
-        "the risky embarkation is legal"
-    );
-    (game, ai, guard, settler, start, water)
-}
-
-fn remembered_shore_gun_fixture() -> (Game, AdvancedAi, u32, Pos) {
-    let (mut g, front, refuge, barbarian) =
-        wounded_out_of_reach_board(91_623).expect("barbarian fixture");
-    let gun_at = far_side_of(&g, front, refuge).expect("shore opposite refuge");
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != refuge && tile.pos != gun_at {
-            tile.terrain = crate::name!("coast");
-        }
-    }
-    let ours = g.spawn_test_unit("galley", 0, front);
-    g.units.get_mut(&ours).unwrap().hp = 31;
-    let gun = g.spawn_test_unit("field_cannon", barbarian, gun_at);
-    g.turn = 134;
-    let mut ai = AdvancedAi::new();
-    ai.enable_hostile_memory();
-    ai.enable_wounded_out_of_reach();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(
-        ai.hostile_last_seen.contains_key(&(gun as i64)),
-        "the gun must actually have been seen"
-    );
-    g.remove_unit(gun);
-    g.turn = 136;
-    (g, ai, ours, gun_at)
-}
-
-#[test]
-fn a_wounded_galley_leaves_a_remembered_shore_guns_reach() {
-    let (mut g, ai, ours, gun_at) = remembered_shore_gun_fixture();
-    let before = g.units[&ours].pos;
-    assert!(
-        ai.wounded_out_of_reach_step(&mut g, 0, ours).is_some(),
-        "a remembered land gun still threatens a wounded ship on water"
-    );
-    assert!(
-        g.wdist(g.units[&ours].pos, gun_at) > g.wdist(before, gun_at),
-        "if the unseen gun's entire projection cannot be escaped, increase separation"
-    );
-    assert_eq!(g.units[&ours].hp, 31);
-}
-
-#[test]
-fn a_shore_gun_without_an_in_scope_memory_does_not_move_the_ship() {
-    let (g, ai, ours, _) = remembered_shore_gun_fixture();
-    for mode in [
-        "gene-off",
-        "memory-off",
-        "unseen",
-        "expired",
-        "future",
-        "peace",
-        "melee-only",
-    ] {
-        let mut policy = ai.clone();
-        let mut board = g.clone();
-        match mode {
-            "gene-off" => policy.disable_wounded_out_of_reach(),
-            "memory-off" => policy.disable_hostile_memory(),
-            "unseen" => policy.hostile_last_seen.clear(),
-            "expired" => board.turn = 139,
-            "future" => {
-                for record in policy.hostile_last_seen.values_mut() {
-                    record.when = 140;
-                }
-            }
-            "peace" => {
-                assert!(!board.is_at_war(0, 1));
-                for record in policy.hostile_last_seen.values_mut() {
-                    record.owner = 1;
-                }
-            }
-            "melee-only" => {
-                for record in policy.hostile_last_seen.values_mut() {
-                    record.kind = crate::name!("warrior");
-                }
-            }
-            _ => unreachable!(),
-        }
-        let before = board.units[&ours].pos;
-        assert_eq!(
-            policy.wounded_out_of_reach_step(&mut board, 0, ours),
-            None,
-            "{mode}"
-        );
-        assert_eq!(board.units[&ours].pos, before, "{mode}");
-    }
-}
-
-#[test]
-fn hostile_memory_v2_also_remembers_a_shore_guns_firing_reach() {
-    let (mut g, mut ai, ours, gun_at) = remembered_shore_gun_fixture();
-    ai.enable_hostile_memory_2();
-    let before = g.units[&ours].pos;
-    assert!(ai.wounded_out_of_reach_step(&mut g, 0, ours).is_some());
-    assert!(g.wdist(g.units[&ours].pos, gun_at) > g.wdist(before, gun_at));
-}
-
-#[test]
-fn a_shore_guns_hidden_current_position_does_not_change_its_remembered_threat() {
-    let (mut g, mut ai, ours, _) = remembered_shore_gun_fixture();
-    let record = ai
-        .hostile_last_seen
-        .values()
-        .find(|r| r.kind == "field_cannon")
-        .unwrap()
-        .clone();
-    let remote: Vec<Pos> = g
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| {
-            g.wdist(*pos, g.units[&ours].pos) > 7
-                && g.cities.values().all(|city| g.wdist(*pos, city.pos) > 5)
-        })
-        .take(2)
-        .collect();
-    assert_eq!(remote.len(), 2);
-    let hidden = g.spawn_test_unit("field_cannon", record.owner, remote[0]);
-    ai.hostile_last_seen.clear();
-    ai.hostile_last_seen.insert(hidden as i64, record);
-    let mut destinations = Vec::new();
-    for pos in remote {
-        let mut board = g.clone();
-        board.relocate(hidden, pos);
-        assert!(!board.sees(&board.player_vision_frame(0), pos));
-        let mut observed = ai.clone();
-        observed.observe_turn_start_hostiles(&board, 0);
-        assert_eq!(
-            observed.hostile_last_seen[&(hidden as i64)],
-            ai.hostile_last_seen[&(hidden as i64)],
-            "an unseen move must not overwrite the recorded sighting"
-        );
-        assert!(observed
-            .wounded_out_of_reach_step(&mut board, 0, ours)
-            .is_some());
-        destinations.push(board.units[&ours].pos);
-    }
-    assert_eq!(
-        destinations[0], destinations[1],
-        "only the recorded position may be read"
-    );
-}
-
-#[test]
-fn a_never_seen_shore_gun_is_not_added_to_either_hostile_observation() {
-    let (mut g, mut ai, ours, _) = remembered_shore_gun_fixture();
-    let far = g
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|pos| {
-            g.wdist(*pos, g.units[&ours].pos) > 7
-                && g.cities.values().all(|city| g.wdist(*pos, city.pos) > 5)
-        })
-        .unwrap();
-    let hidden = g.spawn_test_unit("field_cannon", g.barb_pid.unwrap(), far);
-    assert!(!g.sees(&g.player_vision_frame(0), far));
-    ai.live_formationless_settler_shadow = true;
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(!ai.hostile_last_seen.contains_key(&(hidden as i64)));
-    assert!(ai
-        .turn_start_hostiles
-        .iter()
-        .all(|record| record.id != hidden));
-}
-
-fn wounded_galley_prepass_fixture() -> (Game, AdvancedAi, u32, u32, StrategicPlan) {
-    let (mut g, front, refuge, barbarian) =
-        wounded_out_of_reach_board(91_619).expect("barbarian fixture");
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != refuge {
-            tile.terrain = crate::name!("coast");
-        }
-    }
-    let target_at = g.nbrs(front).into_iter().find(|p| *p != refuge).unwrap();
-    let unseen_at = g
-        .nbrs(front)
-        .into_iter()
-        .find(|p| *p != refuge && *p != target_at)
-        .unwrap();
-    let ours = g.spawn_test_unit("galley", 0, front);
-    let target = g.spawn_test_unit("galley", barbarian, target_at);
-    let unseen = g.spawn_test_unit("galley", barbarian, unseen_at);
-    g.units.get_mut(&ours).unwrap().hp = 40;
-    g.units.get_mut(&target).unwrap().hp = 24;
-    g.units.get_mut(&unseen).unwrap().hp = 53;
-    g.turn = 173;
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_hostile_memory();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(ai.hostile_last_seen.contains_key(&(unseen as i64)));
-    // A subsequent observed frame has lost sight of the second hull.
-    g.remove_unit(unseen);
-    g.turn = 177;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    (g, ai, ours, target, plan)
-}
-
-#[test]
-fn selected_wounded_galley_withdraws_before_native_kill_plan() {
-    let (g, ai, ours, target, plan) = wounded_galley_prepass_fixture();
-    for planner in [false, true] {
-        let mut treated = ai.clone();
-        treated.enable_wounded_out_of_reach();
-        let mut board = g.clone();
-        let before = board.units[&ours].pos;
-        if planner {
-            treated.enable_battle_planner_2();
-            treated.plan_battle(&mut board, 0, &plan);
-            assert!(treated.battle_planner_ordered.contains(&ours));
-        } else {
-            let reserved = treated.withdraw_before_kill_prepass(&mut board, 0, &plan);
-            assert!(reserved.contains(&ours));
-            treated.prioritize_immediate_kills(&mut board, 0, &plan, &reserved);
-        }
-        assert_ne!(board.units[&ours].pos, before);
-        assert_eq!(board.units[&ours].hp, 40);
-        assert_eq!(board.units[&target].hp, 24);
-        assert!(!board
-            .log
-            .iter()
-            .any(|(_, a)| matches!(a, Action::Attack { unit, .. } if *unit == ours)));
-    }
-}
-
-#[test]
-fn selected_wounded_ship_holds_without_fortify_before_kill_prepasses() {
-    let (mut g, mut ai, ours, target, plan) = wounded_galley_prepass_fixture();
-    let here = g.units[&ours].pos;
-    let victim = g.units[&target].pos;
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != here && tile.pos != victim {
-            tile.terrain = crate::name!("plains");
-        }
-    }
-    assert!(!g.unit_can_fortify(&g.units[&ours]));
-    ai.enable_wounded_out_of_reach();
-    for planner in [false, true] {
-        let mut board = g.clone();
-        let mut treated = ai.clone();
-        if planner {
-            treated.enable_battle_planner_2();
-            treated.plan_battle(&mut board, 0, &plan);
-            assert!(treated.battle_planner_ordered.contains(&ours));
-        } else {
-            let reserved = treated.withdraw_before_kill_prepass(&mut board, 0, &plan);
-            assert!(reserved.contains(&ours));
-            treated.prioritize_immediate_kills(&mut board, 0, &plan, &reserved);
-        }
-        assert_eq!(board.units[&ours].pos, here);
-        assert_eq!(board.units[&ours].hp, 40);
-        assert_eq!(board.units[&target].hp, 24);
-    }
-}
-
-#[test]
-fn wounded_prepass_preserves_the_only_threat_kill_and_city_defense_exception() {
-    let (g, mut ai, ours, target, mut plan) = wounded_galley_prepass_fixture();
-    ai.enable_wounded_out_of_reach();
-    let mut last_threat = g.clone();
-    last_threat.units.get_mut(&target).unwrap().hp = 1;
-    let mut no_memory = ai.clone();
-    no_memory.disable_hostile_memory();
-    no_memory.hostile_last_seen.clear();
-    assert!(no_memory
-        .live_wounded_unit_reservations(&last_threat, 0)
-        .is_empty());
-    assert!(no_memory
-        .withdraw_before_kill_prepass(&mut last_threat, 0, &plan)
-        .is_empty());
-    assert_eq!(
-        no_memory.prioritize_immediate_kills(&mut last_threat, 0, &plan, &BTreeSet::new()),
-        1
-    );
-    assert!(last_threat.units.contains_key(&ours));
-    let mut defending = g.clone();
-    plan.threatened_city = defending.player_city_ids(0).first().copied();
-    assert!(plan.threatened_city.is_some());
-    assert!(ai
-        .withdraw_before_kill_prepass(&mut defending, 0, &plan)
-        .is_empty());
-}
-
-#[test]
-fn a_wounded_ship_may_finish_the_only_visible_shore_gun() {
-    let (mut g, mut ai, ours, gun_at) = remembered_shore_gun_fixture();
-    g.units.get_mut(&ours).unwrap().kind = crate::name!("frigate");
-    let gun = g.spawn_test_unit("field_cannon", g.barb_pid.unwrap(), gun_at);
-    g.units.get_mut(&gun).unwrap().hp = 1;
-    let unseen = ai
-        .hostile_last_seen
-        .iter()
-        .next()
-        .map(|(key, record)| (*key, record.clone()))
-        .unwrap();
-    ai.hostile_last_seen.clear();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(g
-        .legal_actions_within(0, ActionFamilies::UNITS)
-        .iter()
-        .any(|action| { matches!(action, Action::Ranged { unit, .. } if *unit == ours) }));
-    let before = g.units[&ours].pos;
-    assert_eq!(
-        ai.wounded_out_of_reach_step(&mut g, 0, ours),
-        None,
-        "a shot removing the only gun must not retain its speculative casualty as firing memory"
-    );
-    assert_eq!(g.units[&ours].pos, before);
-    assert!(
-        ai.hostile_last_seen.contains_key(&(gun as i64)),
-        "forecasting a kill does not erase the real observed memory"
-    );
-    ai.hostile_last_seen.insert(unseen.0, unseen.1);
-    assert!(
-        ai.wounded_out_of_reach_step(&mut g, 0, ours).is_some(),
-        "removing the visible gun does not remove a different remembered gun"
-    );
-}
-
-fn remembered_chariot_gun_fixture(gun_kind: &str) -> (Game, AdvancedAi, u32, Pos, usize) {
-    let (mut g, front, refuge, barbarian) = wounded_out_of_reach_board(91_631).unwrap();
-    let gun_at = far_side_of(&g, front, refuge).unwrap();
-    let ours = g.spawn_test_unit("heavy_chariot", 0, front);
-    g.units.get_mut(&ours).unwrap().hp = 80;
-    let gun = g.spawn_test_unit(gun_kind, barbarian, gun_at);
-    g.turn = 165;
-    let mut ai = AdvancedAi::new();
-    ai.enable_hostile_memory();
-    ai.enable_wounded_out_of_reach();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(ai.hostile_last_seen.contains_key(&(gun as i64)));
-    g.remove_unit(gun);
-    g.turn = 167;
-    (g, ai, ours, gun_at, barbarian)
-}
-
-#[test]
-fn withdrawal_v2_remembers_the_gun_that_can_kill_a_healthy_chariot() {
-    let (mut g, mut ai, ours, _, _) = remembered_chariot_gun_fixture("field_cannon");
-    let front = g.units[&ours].pos;
-    assert_eq!(ai.wounded_out_of_reach_step(&mut g, 0, ours), None);
-    assert!(!ai.live_wounded_unit_reservations(&g, 0).contains(&ours));
-    ai.enable_wounded_out_of_reach_2();
-    assert!(ai.live_wounded_unit_reservations(&g, 0).contains(&ours));
-    assert!(ai.wounded_out_of_reach_step(&mut g, 0, ours).is_some());
-    assert_ne!(g.units[&ours].pos, front);
-}
-
-#[test]
-fn withdrawal_v2_does_not_invent_lethal_memory_from_weak_or_missing_guns() {
-    for mode in ["weak", "unseen", "expired", "off", "memory-off", "peace"] {
-        let (mut g, mut ai, ours, _, _) = remembered_chariot_gun_fixture(if mode == "weak" {
-            "archer"
-        } else {
-            "field_cannon"
-        });
-        ai.enable_wounded_out_of_reach_2();
-        match mode {
-            "unseen" => ai.hostile_last_seen.clear(),
-            "expired" => g.turn = 170,
-            "off" => ai.disable_wounded_out_of_reach_2(),
-            "memory-off" => ai.disable_hostile_memory(),
-            "peace" => {
-                assert!(!g.is_at_war(0, 1));
-                for record in ai.hostile_last_seen.values_mut() {
-                    record.owner = 1;
-                }
-            }
-            _ => {}
-        }
-        assert_eq!(
-            ai.wounded_out_of_reach_step(&mut g, 0, ours),
-            None,
-            "{mode}"
-        );
-    }
-}
-
-#[test]
-fn withdrawal_v2_prices_one_remembered_gun_instead_of_summing_a_stale_army() {
-    let (mut g, mut ai, ours, _, _) = remembered_chariot_gun_fixture("archer");
-    let record = ai.hostile_last_seen.values().next().unwrap().clone();
-    for key in 100_000..100_010 {
-        ai.hostile_last_seen.insert(key, record.clone());
-    }
-    ai.enable_wounded_out_of_reach_2();
-    assert_eq!(ai.wounded_out_of_reach_step(&mut g, 0, ours), None);
-}
-
-#[test]
-fn withdrawal_v2_keeps_known_defenses_and_the_shore_guns_naval_penalty() {
-    for naval in [false, true] {
-        let (mut g, mut ai, ours, _, barbarian) = remembered_chariot_gun_fixture("field_cannon");
-        let front = g.units[&ours].pos;
-        if naval {
-            g.units.get_mut(&ours).unwrap().kind = crate::name!("galley");
-            g.map.tiles.get_mut(&front).unwrap().terrain = crate::name!("coast");
-        } else {
-            let unit = g.units.get_mut(&ours).unwrap();
-            unit.hp = 100;
-            unit.fortify_turns = 2;
-            let tile = g.map.tiles.get_mut(&front).unwrap();
-            tile.hills = true;
-            tile.feature = Some(crate::name!("forest"));
-        }
-        let nominal = g
-            .nominal_ranged_damage_from_kind(crate::name!("field_cannon"), barbarian, ours, front)
-            .unwrap();
-        assert!(nominal * crate::ai::COMBAT_ROLL_MAX < f64::from(g.units[&ours].hp));
-        ai.enable_wounded_out_of_reach_2();
-        assert_eq!(ai.wounded_out_of_reach_step(&mut g, 0, ours), None);
-    }
-}
-
-#[test]
-fn withdrawal_v2_nominal_shot_matches_an_unmodified_observed_guns_combat_price() {
-    for (gun_kind, defender_kind, sea) in [
-        ("field_cannon", "heavy_chariot", false),
-        ("field_cannon", "galley", true),
-        ("catapult", "heavy_chariot", false),
-    ] {
-        let (mut g, _, ours, gun_at, barbarian) = remembered_chariot_gun_fixture(gun_kind);
-        g.units.get_mut(&ours).unwrap().kind = defender_kind.into();
-        let front = g.units[&ours].pos;
-        if sea {
-            g.map.tiles.get_mut(&front).unwrap().terrain = crate::name!("coast");
-        }
-        let gun = g.spawn_test_unit(gun_kind, barbarian, gun_at);
-        let (attack, defense) = g.ranged_strike_strengths(gun, ours, front).unwrap();
-        let actual_price = crate::game::expected_damage(attack, defense);
-        let nominal = g
-            .nominal_ranged_damage_from_kind(gun_kind.into(), barbarian, ours, front)
-            .unwrap();
-        assert!(
-            (actual_price - nominal).abs() < 1e-9,
-            "{gun_kind} into {defender_kind}: {actual_price} vs {nominal}"
-        );
-    }
-}
-
-#[test]
-fn military_withdrawal_does_not_use_the_civilian_terrain_fallback() {
-    let (mut g, front, refuge, barbarian) = wounded_out_of_reach_board(91_641).unwrap();
-    let lair = far_side_of(&g, front, refuge).unwrap();
-    // Every two-step path crosses a mountain. A Builder on the far side
-    // supplies current sight without screening the Archer from the raider.
-    for pos in g.nbrs(front) {
-        if g.wdist(pos, lair) == 1 {
-            g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
-        }
-    }
-    let observer = g
-        .nbrs(lair)
-        .into_iter()
-        .find(|pos| g.wdist(*pos, front) > 2 && g.map.get(*pos).is_some())
-        .unwrap();
-    g.spawn_test_unit("builder", 0, observer);
-    let ours = g.spawn_test_unit("archer", 0, front);
-    let raider = g.spawn_test_unit("man_at_arms", barbarian, lair);
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_settler_capture_lessons();
-    ai.enable_wounded_out_of_reach();
-    assert!(g.sees(&g.player_vision_frame(0), lair));
-    assert!(!g.threat_reach(raider).contains(&front));
-    assert!(
-        ai.barbarian_reach(&g, 0, front, 8).covers(&g, front),
-        "the host civilian capture fallback remains conservative"
-    );
-    assert_eq!(
-        ai.wounded_out_of_reach_step(&mut g, 0, ours),
-        None,
-        "a visible raider cannot force a military withdrawal through mountains"
-    );
-    assert!(!ai.live_wounded_unit_reservations(&g, 0).contains(&ours));
-
-    let mut open = g.clone();
-    for pos in open.nbrs(front) {
-        if open.wdist(pos, lair) == 1 {
-            open.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
-        }
-    }
-    assert!(open.threat_reach(raider).contains(&front));
-    assert!(
-        ai.wounded_out_of_reach_step(&mut open, 0, ours).is_some(),
-        "an actual open route still forces the exposed shooter to withdraw"
-    );
-
-    ai.enable_hostile_memory();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(ai.hostile_last_seen.contains_key(&(raider as i64)));
-    g.remove_unit(raider);
-    g.turn += 1;
-    assert!(
-        ai.wounded_out_of_reach_step(&mut g, 0, ours).is_some(),
-        "the last-sighting projection remains conservative in fog"
-    );
-}
-
-#[test]
-fn remembered_threat_ties_do_not_trade_this_turns_healing_for_a_better_healing_tile() {
-    let (mut g, front, city, barbarian) = wounded_out_of_reach_board(91_629).unwrap();
-    let next = g
-        .nbrs(front)
-        .into_iter()
-        .find(|p| g.wdist(*p, city) > 1)
-        .unwrap();
-    let gun_at = g
-        .wdisk(front, 2)
-        .into_iter()
-        .find(|p| g.wdist(*p, front) == 2 && g.wdist(*p, next) == 2)
-        .unwrap();
-    for tile in g.map.tiles.values_mut() {
-        tile.terrain = crate::name!("mountain");
-    }
-    for pos in [front, next, gun_at] {
-        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
-    }
-    let cid = g.city_at(city).unwrap();
-    g.map.tiles.get_mut(&next).unwrap().owner_city = Some(cid);
-    let ours = g.spawn_test_unit("warrior", 0, front);
-    g.units.get_mut(&ours).unwrap().hp = 1;
-    let gun = g.spawn_test_unit("crossbowman", barbarian, gun_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_hostile_memory();
-    ai.enable_wounded_out_of_reach();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(ai.hostile_last_seen.contains_key(&(gun as i64)));
-    g.remove_unit(gun);
-    assert_eq!(g.reachable(ours), vec![next]);
-    assert!(g.healing_location(0, next).rate() > g.healing_location(0, front).rate());
-    for version in [1, 2] {
-        let mut policy = ai.clone();
-        if version == 2 {
-            policy.enable_wounded_out_of_reach_2();
-        }
-        let mut board = g.clone();
-        assert!(policy
-            .wounded_out_of_reach_step(&mut board, 0, ours)
-            .is_some());
-        assert_eq!(board.units[&ours].pos, front,
-            "an equally threatened tile is not a withdrawal, even if it would heal faster later (v{version})");
-    }
 }
 
 #[test]
@@ -26406,7 +20488,7 @@ fn production_review_finishes_a_started_wonder_despite_a_better_score() {
         "a threatened city must remain free to interrupt its wonder"
     );
     for _ in 0..3 {
-        ai.advanced_production(&mut game, 0, &plan, false);
+        ai.advanced_production(&mut game, 0, &plan);
         assert_eq!(game.cities[&city].queue.first(), Some(&item));
         game.turn += 1;
     }
@@ -26432,10 +20514,10 @@ fn production_review_finishes_invested_units_but_reviews_unstarted_units() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
     let mut unstarted = game.clone();
-    ai.advanced_production(&mut unstarted, 0, &plan, false);
+    ai.advanced_production(&mut unstarted, 0, &plan);
     assert_ne!(unstarted.cities[&city].queue.first(), Some(&item));
     game.cities.get_mut(&city).unwrap().production = 1.0;
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&item));
     game.cities.get_mut(&city).unwrap().production = 0.0;
     game.cities
@@ -26443,7 +20525,7 @@ fn production_review_finishes_invested_units_but_reviews_unstarted_units() {
         .unwrap()
         .production_progress
         .insert("unit:warrior".into(), 1.0);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&item));
 }
 
@@ -26480,7 +20562,6 @@ fn city_bombardment_does_not_credit_damage_to_its_unharmed_garrison() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let action = Action::Ranged {
         unit: attacker,
@@ -26695,22 +20776,6 @@ fn assigned_culture_can_fund_more_than_two_bands_when_the_tour_is_usable() {
     assert_eq!(game.players[0].faith, 5_000.0 - price);
 }
 
-#[test]
-fn assigned_culture_keeps_faith_spending_during_a_counter_campaign() {
-    let (mut game, _) = great_person_housing_fixture(774_4069);
-    game.players[1].culture_lifetime = 100_000.0;
-    game.players[0].tourism_lifetime = 0.0;
-    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
-    culture.lane_culture_spending = false;
-    let campaign = great_person_housing_plan(&game, GrandStrategy::Conquest);
-    assert!(
-        culture.culture_lane_spends(&game, 0, &campaign),
-        "a temporary counter-campaign does not release an assigned Culture race"
-    );
-    let recovery = great_person_housing_plan(&game, GrandStrategy::Recovery);
-    assert!(!culture.culture_lane_spends(&game, 0, &recovery));
-}
-
 /// `domination-ignores-city-states`: an assigned Domination seat's campaign
 /// ranking leaves city-states out; off, and for any other lane, they stay
 /// candidates exactly as before.
@@ -26789,119 +20854,6 @@ fn domination_specializes_earlier_moves_only_the_domination_clock() {
         .any(|gene| gene.tag == "domination-specializes-earlier" && gene.opt_in()));
 }
 
-/// `gutted-rival-passes-the-edge`: a target at 60% or less of its 30-turn peak
-/// reads as gutted at 1.5 times what it has left, and no other reading does.
-#[test]
-fn gutted_rival_reading_needs_the_fall_and_the_margin() {
-    let edge = |ours: f64, peak: f64, steady: f64| super::one_war::DeclarationEdge {
-        ours,
-        peak,
-        steady,
-        our_production: 99.0,
-        their_production: 319.0,
-    };
-    // Macedon, civvis-20261109T050249Z turn 118.
-    let macedon = edge(360.0, 684.0, 202.0);
-    assert!(macedon.gutted());
-    assert!(
-        !macedon.passes(),
-        "the peak rule holds this war without the gene"
-    );
-    assert!(!edge(360.0, 684.0, 500.0).gutted(), "no fall, no reading");
-    assert!(
-        !edge(250.0, 684.0, 202.0).gutted(),
-        "under 1.5 times what is left"
-    );
-    assert!(super::GENES
-        .iter()
-        .any(|gene| gene.tag == "gutted-rival-passes-the-edge" && gene.opt_in()));
-}
-
-/// `domination-clock-every-rung`: the Domination lane's development half ends
-/// at 30% of the clock at Deity too, and no other lane's clock moves.
-#[test]
-fn domination_clock_every_rung_moves_only_the_domination_clock() {
-    let mut deity = Game::new_full(2, 24, 16, 91_014, 250, 0, false);
-    deity.difficulty = "deity".to_string();
-    deity.turn = 80;
-    let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(
-        !domination.domination_clock_every_rung,
-        "the gene ships off"
-    );
-    assert!(
-        !domination.phase_specialization_active(&deity),
-        "off, turn 80 of 250 is still the development half"
-    );
-    domination.enable_domination_clock_every_rung();
-    assert!(
-        domination.phase_specialization_active(&deity),
-        "on, turn 80 of 250 is past 30% at Deity"
-    );
-    deity.turn = 70;
-    assert!(
-        !domination.phase_specialization_active(&deity),
-        "turn 70 is before 30%"
-    );
-    deity.turn = 80;
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_domination_clock_every_rung();
-    assert_eq!(
-        science.phase_specialization_active(&deity),
-        AdvancedAi::targeting(VictoryTarget::Science).phase_specialization_active(&deity),
-        "only the Domination lane's clock moves"
-    );
-    assert!(super::GENES
-        .iter()
-        .any(|gene| gene.tag == "domination-clock-every-rung" && gene.opt_in()));
-}
-
-/// `threatened_city` and `city_pressures` read the visible hostiles once per
-/// sweep. The per-city pressure computed from that list must be the pressure
-/// the per-city scan computes, bit for bit, with a mix of hostiles near, far,
-/// hidden and at peace, and with the frontier-massing term on and off.
-#[test]
-fn city_pressure_from_one_hostile_read_matches_the_per_city_scan() {
-    let mut game = Game::new(3, 30, 20, 7_801, 250, 3);
-    game.current = 0;
-    game.found_city_for(0, (10, 10), None);
-    game.found_city_for(0, (17, 10), None);
-    let cities = game.player_city_ids(0);
-    assert_eq!(cities.len(), 2);
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    for (dx, dy) in [(1, 0), (2, 1), (4, 0), (6, 2), (9, 0), (12, 3)] {
-        game.spawn_unit("warrior", 1, (10 + dx, 10 + dy));
-    }
-    game.spawn_unit("spearman", 1, (11, 12));
-    game.spawn_unit("warrior", 2, (16, 11));
-    game.spawn_unit("warrior", 0, (10, 11));
-    let visible = game.player_vision_now(0);
-    let hostiles = AdvancedAi::visible_hostile_strengths(&game, 0, &visible);
-    assert!(hostiles.len() >= 2, "fixture: hostiles in sight");
-    let mut ai = AdvancedAi::new();
-    let mut pressed = 0;
-    for massing in [false, true] {
-        if massing {
-            ai.enable_frontier_massing_alarm();
-        }
-        for &city in &cities {
-            let scanned = AdvancedAi::city_pressure_with_visibility(&game, 0, city, &visible);
-            let from_list = AdvancedAi::city_pressure_from_hostiles(&game, 0, city, &hostiles);
-            assert_eq!(scanned.to_bits(), from_list.to_bits(), "city {city}");
-            assert_eq!(
-                ai.city_pressure_with_belief(&game, 0, city, &visible)
-                    .to_bits(),
-                ai.city_pressure_with_belief_from_hostiles(&game, 0, city, &visible, &hostiles)
-                    .to_bits(),
-                "city {city}, massing {massing}"
-            );
-            pressed += usize::from(scanned > 0.0);
-        }
-    }
-    assert!(pressed >= 2, "fixture: at least one city under pressure");
-}
-
 /// A Domination seat at war lends the delegated governor the strategic army
 /// target. The governor's own floor is one body per city, which an empire of
 /// four cities holding five soldiers reads as met — the live King seat held
@@ -26926,7 +20878,6 @@ fn a_domination_war_lends_the_delegated_governor_its_army_target() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let military_queued = |game: &Game| {
         game.player_city_ids(0).iter().any(|cid| {
@@ -27019,7 +20970,6 @@ fn the_delegated_governor_builds_the_granary_but_not_in_the_threatened_city() {
             threatened_city: threatened,
             desired_cities: 4,
             assessed_turn: game.turn,
-            rush: false,
         };
         ai.delegated_cities(&mut game, 0, &plan);
         assert_eq!(
@@ -27064,7 +21014,6 @@ fn an_unthreatened_war_lends_one_unit_a_city_under_the_parity_gene() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.base.book_pos = 4;
@@ -27136,78 +21085,6 @@ fn housing_bound_city_builds_its_granary_is_a_native_opt_in_off_in_both_controll
             ai.housing_bound_city_builds_its_granary
         },
     );
-}
-
-/// See `BasicAi::builders_before_the_lent_floor`: above the genome's own
-/// floor, a unit for the lent margin waits for the Builder backlog.
-#[test]
-fn the_lent_floor_waits_for_the_builder_backlog_only_under_the_gene() {
-    let (mut game, capital, _) = empire_with_a_capital(79_137);
-    clear_barbarian_fixture(&mut game);
-    let home = game.cities[&capital].pos;
-    game.spawn_test_unit("scout", 0, home);
-    game.spawn_test_unit("warrior", 0, home);
-    game.turn = 60;
-    game.players[0].techs.insert(crate::name!("pottery"));
-    // Every owned tile a bare plains hill the empire can mine, so the tile
-    // the capital works is unimproved ground a Builder can work.
-    game.players[0].techs.insert(crate::name!("mining"));
-    let owned: Vec<Pos> = game.cities[&capital]
-        .owned_tiles
-        .iter()
-        .copied()
-        .filter(|position| *position != home)
-        .collect();
-    for position in owned {
-        let tile = game.map.tiles.get_mut(&position).expect("owned tile");
-        tile.terrain = crate::name!("plains");
-        tile.feature = None;
-        tile.hills = true;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.pillaged = false;
-    }
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        capital,
-        crate::rules::Yields {
-            production: 200.0,
-            ..crate::rules::Yields::default()
-        },
-    );
-    assert!(
-        BasicAi::unimproved_worked_tiles(&game, 0) > 0,
-        "fixture: the capital works unimproved ground"
-    );
-    let pick = |ai: &AdvancedAi, builders: usize, held: usize| {
-        ai.base
-            .pick_item(&game, 0, capital, 2, 1, builders, 9, 9, held, held, 0)
-    };
-    let is_builder = |item: &Option<Item>| matches!(item, Some(Item::Unit { unit }) if *unit == crate::name!("builder"));
-    let is_military = |item: &Option<Item>| matches!(item, Some(Item::Unit { unit }) if game.rules.units[unit].class == "military");
-    for gene in [false, true] {
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        ai.base.book_pos = 4;
-        ai.base.w.mil_per_city = 3.0;
-        ai.base.lent_military_floor_base = Some(1.0);
-        ai.disable_recon_replacement();
-        ai.disable_naval_recon();
-        if gene {
-            ai.enable_builders_before_the_lent_floor();
-        }
-        let lent = pick(&ai, 0, 2);
-        if gene {
-            assert!(is_builder(&lent), "the lent margin waits: {lent:?}");
-        } else {
-            assert!(is_military(&lent), "today the lent margin builds: {lent:?}");
-        }
-        let own = pick(&ai, 0, 1);
-        assert!(is_military(&own), "below the genome's own floor: {own:?}");
-        let staffed = pick(&ai, 1, 2);
-        assert!(
-            is_military(&staffed),
-            "one Builder for two cities: {staffed:?}"
-        );
-    }
 }
 
 /// A living major whose cities we have never seen is a holdout at zero for
@@ -27312,45 +21189,6 @@ fn a_stalled_settler_never_picks_a_site_in_a_hostiles_reach() {
             "every pick is under the step-risk limit"
         );
     }
-}
-
-/// `counter-out-of-reach-takes-the-weak`: a denial counter on a rival
-/// stronger than us yields the campaign target when another major stands at
-/// a third of our power or less; not when we out-power the counter rival,
-/// and not without such a neighbour.
-#[test]
-fn an_out_of_reach_counter_yields_to_a_weak_neighbour_only_under_the_gene() {
-    let mut g = Game::new_full(3, 40, 30, 403_134_147, 300, 0, false);
-    for pid in 0..3 {
-        let settler = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|id| g.units[id].kind == "settler")
-            .unwrap();
-        g.found_city_for(pid, g.units[&settler].pos, None);
-    }
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 700.0);
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, 880.0);
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(2, 130.0);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.battlefront_observation = false;
-    assert!(!ai.counter_out_of_reach(&g, 0, 1), "off");
-    ai.enable_counter_out_of_reach_takes_the_weak();
-    assert!(
-        ai.counter_out_of_reach(&g, 0, 1),
-        "weaker than the counter rival, a weak neighbour by"
-    );
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 900.0);
-    assert!(
-        !ai.counter_out_of_reach(&g, 0, 1),
-        "we out-power the counter rival"
-    );
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 700.0);
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(2, 400.0);
-    assert!(
-        !ai.counter_out_of_reach(&g, 0, 1),
-        "no neighbour at a third of our power"
-    );
 }
 
 /// `falling-city-outranks-the-heal`: a recovering melee unit fit to fight
@@ -27864,5 +21702,312 @@ fn an_indonesian_holy_site_never_trades_its_coast_pairs_in_a_resite() {
     assert_ne!(
         site, farm,
         "off Indonesia the Holy Site moves to clean ground"
+    );
+}
+
+/// Hotseat `rhai5-match-20261217T100113Z`: HolyRoller aimed its campaign at
+/// Germany, another CIVVIS seat of the table, from turn 55 and declared on
+/// turn 106. A seat the board marks as a fellow seat is no campaign target at
+/// peace; a war already running stays actionable, and a board with no mark
+/// (every single-player game) reads as before.
+#[test]
+fn a_fellow_seat_is_never_a_campaign_target() {
+    let mut game = Game::new_full(3, 30, 18, 7_112, 300, 0, false);
+    for pid in 0..3 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.current = pid;
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    game.turn = 200;
+    for other in 1..3 {
+        game.record_contact(0, other);
+    }
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(ai.campaign_target_legal(&game, 0, 1));
+    assert!(ai.campaign_target_legal(&game, 0, 2));
+
+    std::sync::Arc::make_mut(&mut game.observed_fellow_seats).insert(1);
+    assert!(!ai.campaign_target_legal(&game, 0, 1));
+    assert!(
+        ai.campaign_target_legal(&game, 0, 2),
+        "an AI rival still is"
+    );
+    assert_ne!(ai.assess(&game, 0).target_player, Some(1));
+
+    // The fellow seat's own campaign never aims back at us.
+    game.current = 1;
+    assert!(!ai.campaign_target_legal(&game, 1, 0));
+    assert_ne!(ai.assess(&game, 1).target_player, Some(0));
+    game.current = 0;
+
+    game.at_war.insert((0, 1));
+    assert!(
+        ai.campaign_target_legal(&game, 0, 1),
+        "a war already running stays actionable, so the seat fights back"
+    );
+    game.at_war.clear();
+
+    std::sync::Arc::make_mut(&mut game.observed_fellow_seats).clear();
+    assert!(ai.campaign_target_legal(&game, 0, 1));
+}
+
+/// From Strike onward the surge owns the grand strategy — and deliberately
+/// not before, because three technologies of Conquest posture would pay for the wing with the economy
+/// that has to build it.
+#[test]
+fn the_surge_takes_the_strategy_only_once_it_is_ready_to_launch() {
+    let (mut game, _, _) = air_surge_fixture(941_109);
+    air_surge_arm(&mut game);
+    let mut ai = air_surge_ai();
+    ai.maintain_air_surge(&game, 0);
+    let surge = ai.air_surge_plan.clone().expect("an appointed surge");
+
+    let mut plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    ai.apply_air_surge_to_strategy(&game, 0, &mut plan);
+    assert_eq!(
+        plan.strategy,
+        GrandStrategy::Science,
+        "the buildout leaves the economy its own plan"
+    );
+
+    ai.air_surge_plan.as_mut().expect("live surge").phase = air_surge::AirSurgePhase::Strike;
+    ai.apply_air_surge_to_strategy(&game, 0, &mut plan);
+    assert_eq!(plan.strategy, GrandStrategy::Conquest);
+    assert_eq!(plan.target_player, Some(surge.target_player));
+    assert_eq!(plan.target_city, Some(surge.objective_city));
+
+    // A home emergency still outranks the appointment.
+    let mut recovering = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        ..plan.clone()
+    };
+    recovering.target_player = None;
+    ai.apply_air_surge_to_strategy(&game, 0, &mut recovering);
+    assert_eq!(recovering.strategy, GrandStrategy::Recovery);
+    assert_eq!(recovering.target_player, None);
+}
+
+/// The metal is revealed one technology before the Bomber, so the appointment
+/// cannot price it up front. It waits a bounded number of turns and then gives
+/// the wing up rather than holding the empire's research and queues forever.
+#[test]
+fn the_surge_stands_down_when_no_aluminium_arrives() {
+    let (mut game, _, _) = air_surge_fixture(941_107);
+    game.players[0]
+        .techs
+        .insert(Name::new(air_surge::AIR_SURGE_GOAL_TECH));
+    game.players[0].techs.insert(crate::name!("flight"));
+    game.players[0].techs.insert(crate::name!("radio"));
+    let mut ai = air_surge_ai();
+    ai.maintain_air_surge(&game, 0);
+    assert!(
+        ai.air_surge_active(),
+        "the surge appoints without the metal"
+    );
+
+    // Inside the grace period it holds: a Builder is still walking to the
+    // deposit `radio` revealed.
+    let breakthrough = game.turn;
+    ai.air_surge_plan.as_mut().expect("live surge").tech_turn = Some(breakthrough);
+    game.turn = breakthrough + game.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE) - 1;
+    ai.maintain_air_surge(&game, 0);
+    assert!(ai.air_surge_active());
+
+    game.turn = breakthrough + game.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE);
+    ai.maintain_air_surge(&game, 0);
+    assert!(
+        !ai.air_surge_active(),
+        "a wing with no metal is not a surge"
+    );
+    assert_eq!(
+        ai.air_surge_census.aborts.get("no Aluminum for the wing"),
+        Some(&1)
+    );
+
+    // ⚠ And it stays down. The lifecycle ends by appointing whenever none is
+    // live, so without the cooldown this stand-down is undone by the call that
+    // recorded it and re-recorded every turn afterwards.
+    ai.maintain_air_surge(&game, 0);
+    assert!(!ai.air_surge_active());
+    assert_eq!(
+        ai.air_surge_census.aborts.get("no Aluminum for the wing"),
+        Some(&1),
+        "one situation is one stand-down"
+    );
+    game.turn += game.standard_duration(air_surge::AIR_SURGE_ABORT_COOLDOWN);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 400.0);
+    ai.maintain_air_surge(&game, 0);
+    assert!(
+        ai.air_surge_active(),
+        "the cooldown expires and the metal has arrived"
+    );
+}
+
+/// ★★★★ The gate that matters. The seat reaches its closest approach to
+/// Advanced Flight at turn 258 of 300 with 79 turns of research still to pay
+/// (`air_surge_census_at_deployment_scale`, seed 941200). A gate on the
+/// technology count alone would appoint that: a beeline that spends the last
+/// forty turns researching a unit it can never build.
+#[test]
+fn a_chain_that_cannot_finish_in_time_is_never_appointed() {
+    let (mut game, _, _) = air_surge_fixture(941_114);
+    let ai = air_surge_ai();
+    assert!(ai.air_surge_affordable(&game, 0));
+    assert!(ai.air_surge_open(&game, 0));
+
+    let (research, production) = ai.air_surge_launch_estimate(&game, 0);
+    assert!(research > 0 && production > 0, "both halves are priced");
+
+    // Move the end of the game inside the estimate and the appointment goes
+    // away, while every other condition is untouched.
+    game.max_turns = game.turn + research + production;
+    assert!(!ai.air_surge_affordable(&game, 0));
+    assert!(!ai.air_surge_open(&game, 0));
+    assert!(
+        AdvancedAi::air_surge_missing_techs(&game, 0) <= air_surge::AIR_SURGE_TECH_HORIZON,
+        "the technology gate still says yes; only the clock says no"
+    );
+
+    // A richer empire researches and builds the same chain sooner, so the same
+    // clock admits it.
+    game.max_turns = game.turn + research + production + game.standard_duration(60);
+    assert!(ai.air_surge_affordable(&game, 0));
+}
+
+/// ★★★★ THE REGISTRY'S PRODUCTION ROWS ARE REAL: a `Kind::Production` gene
+/// names a behaviour `promoted_policy_envoy` really turns on, so withholding
+/// it withholds something; a `Kind::OptIn` gene names one production ships
+/// OFF, so enabling it enables something. The one registry replaced the two
+/// tables these guards used to read (`PRODUCTION_TREATMENTS`,
+/// `PRODUCTION_OPT_INS`) and the question is the same.
+#[test]
+fn production_and_opt_in_rows_are_real() {
+    let source = concat!(
+        include_str!("../advanced.rs"),
+        include_str!("treatment_flags.rs")
+    );
+    let start = source
+        .find("fn promoted_policy_envoy(")
+        .expect("promoted_policy_envoy must exist to be checked");
+    let body = &source[start..];
+    let end = body
+        .find("\n    }\n")
+        .expect("promoted_policy_envoy must be a complete function");
+    let bundle = &body[..end];
+
+    for gene in GENES.iter() {
+        let field = gene.field;
+        // Either form the constructor uses: the toggle, or the field directly.
+        let enabled = bundle.contains(&format!("enable_{field}();"))
+            || bundle.contains(&format!("{field} = true;"));
+        if gene.production() {
+            assert!(
+                enabled,
+                "`{}` is a production gene but promoted_policy_envoy never turns `{field}` \
+                 on, so withholding it withholds nothing",
+                gene.tag
+            );
+        }
+        if gene.opt_in() {
+            assert!(
+                !enabled,
+                "`{}` is an opt-in but promoted_policy_envoy already turns `{field}` on; a \
+                 shipped behaviour is `Kind::Production`",
+                gene.tag
+            );
+        }
+    }
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.lane_space_race, "an opt-in must ship off");
+    for gene in GENES.iter().filter(|gene| gene.opt_in()) {
+        (gene.enable)(&mut ai);
+    }
+    assert!(
+        ai.lane_space_race,
+        "opting in must actually flip the opt-in's flag on"
+    );
+}
+
+/// `gene_screen --rivals oldguard`'s chair is the frozen anchor with the
+/// current controller's unit handling and the live field's first pantheon,
+/// and only that: the anchor keeps every one of those switches off, and the
+/// chair plans as the anchor does.
+#[test]
+fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
+    let anchor = AdvancedAi::legacy();
+    let chair = AdvancedAi::oldguard_rival_chair();
+    let current = AdvancedAi::new();
+    for (name, anchor_on, chair_on, current_on) in [
+        (
+            "barbarian tactics",
+            anchor.base.barbarian_tactics,
+            chair.base.barbarian_tactics,
+            current.base.barbarian_tactics,
+        ),
+        (
+            "adjacent camp clear",
+            anchor.base.adjacent_camp_clear,
+            chair.base.adjacent_camp_clear,
+            current.base.adjacent_camp_clear,
+        ),
+        (
+            "precise evacuation",
+            anchor.base.precise_evacuation,
+            chair.base.precise_evacuation,
+            current.base.precise_evacuation,
+        ),
+        (
+            "current movement",
+            !anchor.base.legacy_movement,
+            !chair.base.legacy_movement,
+            !current.base.legacy_movement,
+        ),
+        (
+            "settlement safety",
+            anchor.settlement_safety,
+            chair.settlement_safety,
+            current.settlement_safety,
+        ),
+    ] {
+        assert!(!anchor_on, "the frozen anchor keeps {name} off");
+        assert!(chair_on, "the oldguard chair carries {name}");
+        assert!(current_on, "{name} is what a current controller carries");
+    }
+    assert!(!anchor.expansion_pantheon && !anchor.base.expansion_pantheon);
+    assert!(
+        chair.expansion_pantheon && chair.base.expansion_pantheon,
+        "a live rival takes Religious Settlements first"
+    );
+    assert!(!anchor.base.fertility_rites_last && !current.base.fertility_rites_last);
+    assert!(
+        chair.base.fertility_rites_last,
+        "a live rival leaves Fertility Rites to us"
+    );
+    // Everything it plans stays the anchor's.
+    assert_eq!(chair.victory_target(), anchor.victory_target());
+    assert_eq!(chair.plan_city_target, anchor.plan_city_target);
+    assert_eq!(chair.land_grab, anchor.land_grab);
+    assert_eq!(
+        chair.battlefront_observation,
+        anchor.battlefront_observation
+    );
+    assert_eq!(
+        chair.base.legacy_defender_purchases,
+        anchor.base.legacy_defender_purchases
     );
 }

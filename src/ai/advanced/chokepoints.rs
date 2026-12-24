@@ -1,53 +1,14 @@
-//! Chokepoint control: five opt-in genes for hard power over the map — the
-//! narrow water passage, the strip of land that joins two seas, the mountain
-//! pass, and what a city, a border, a district and a soldier each do with one.
+//! `encampment-seals-the-pass`: the Encampment goes on the mountain pass.
 //!
-//! Operator goal (2026-08-25): *"a gene for considering control over
-//! chokepoints — controlling with territory an important narrow water
-//! passageway. placing a city on a single wide strip of land to connect 2
-//! bodies of water (through the city, for only me), controlling important
-//! mountain passageways … we want to exercise this hard power control over
-//! the map … add in other considerations too that i did not list."*
-//!
-//! ## The engine facts every gene here rests on
-//!
-//! 1. **A city center IS a canal, and only its owner may use it.**
-//!    `Game::class_can_traverse` lets a naval traversal class stand on
-//!    `water || self.city_at(tile.pos).is_some() || …naval_passage…`, so a
-//!    city on a one-tile land bridge joins the two seas it touches. And
-//!    `can_enter_past` ends with `if let Some(cid) = self.city_at(pos) { if
-//!    self.cities[&cid].owner != u.owner { return false } }` — a foreign hull
-//!    may never enter it, at peace **or** at war (it can only attack the
-//!    city). That is exactly the operator's "through the city, for only me",
-//!    and it is `canal-city` below.
-//! 2. **Mountains are the only impassable terrain** (`data/terrains.json`,
-//!    plus the `ice`/`volcano`/`impact_zone` features), so a pass is a tile
-//!    whose closure lengthens or breaks the land walk around it — the same
-//!    fact `pass-picket` reads, priced here in the steps it costs rather than
-//!    only found.
-//! 3. **Territory is a wall at peace.** `can_enter_past` refuses a tile whose
-//!    `territory_owner_at` is a player the mover has no access to
-//!    (`unit_has_territory_access`: owner, open borders, war, or one of the
-//!    four unit kinds that ignore closed borders). The check reads
-//!    `tile.owner_city` and asks nothing about the terrain, so **owning the
-//!    water of a strait closes it** to every rival without Open Borders, the
-//!    same way owning the land of a pass does. That is what "controlling with
-//!    territory" buys, and `chokepoint-claim` is the only lever the seat has
-//!    over it: `expand_borders` is the engine's own influence-cost picker and
-//!    takes no advice, while `BuyPlot` names a tile (`plot_purchase_cost`:
-//!    unowned, explored, adjacent to the city's own ground, ring ≤ 3).
-//! 4. **An Encampment is a permanent wall.** The same function ends
-//!    `if let Some(cid) = self.encampment_at(pos) { if owner != u.owner {
-//!    return false } }`, and unlike the territory arm there is no war,
-//!    alliance or Open Borders exception — a foreign unit can never stand on
-//!    our unpillaged Encampment. A pass carrying one is shut for the rest of
-//!    the game. That is `encampment-seals-the-pass`.
-//! 5. **A body on the tile is the wall the army has to break.** The stacking
-//!    loop refuses any tile a foreign *military* unit stands on, war or
-//!    peace, so one unit in a one-tile pass is a gate: at peace nothing may
-//!    pass at all, at war the whole column has to kill it first, and it
-//!    fortifies on our own ground where `healing_location` pays the friendly
-//!    rate. That is `chokepoint-garrison`.
+//! **An Encampment is a permanent wall.** `can_enter_past` ends
+//! `if let Some(cid) = self.encampment_at(pos) { if owner != u.owner { return
+//! false } }`, and unlike its territory arm there is no war, alliance or Open
+//! Borders exception: a foreign unit can never stand on our unpillaged
+//! Encampment. Mountains are the only impassable terrain (`data/terrains.json`,
+//! plus the `ice`/`volcano`/`impact_zone` features), so a pass carrying one is
+//! shut for the rest of the game. [`AdvancedAi::encampment_seal_bonus`] is a
+//! term on the Encampment's production value at a gate tile, so the district
+//! lands on the pass instead of on the next free plot.
 //!
 //! ## Reading a chokepoint: arcs, then the detour it costs
 //!
@@ -66,11 +27,8 @@
 //! a detour infinite. A group whose own body inside the window is smaller
 //! than [`MIN_BODY`] is a pond or a spur and is not a side at all.
 //!
-//! The same primitive answers all three questions by swapping the domain:
-//! the land groups around a land tile are a **pass**, the water groups around
-//! a water tile are a **strait**, and the water groups around a *land* tile
-//! are a **canal** — the sea detour a city center standing there would save
-//! us and no one else.
+//! The land groups around a land tile are a **pass**; the water groups around
+//! a water tile are a **strait**.
 //!
 //! ⚠ **Fog-honest, and passability-honest.** A tile whose own ring is not
 //! fully explored is not classified at all: unknown ground reads as a wall,
@@ -80,75 +38,12 @@
 //! `is_water` would read the polar cap as open ocean and call every gap in it
 //! a strait. The values are cached per turn in [`NarrowsAtlas`]; a controller
 //! clone starts empty.
-//!
-//! ## The five genes
-//!
-//! - **`chokepoint-siting`** — [`AdvancedAi::chokepoint_site_bonus`]: a
-//!   settle site is worth more when the ground its own borders will cover
-//!   holds a pass or a strait, weighted by the ring the gate sits in (1.0 out
-//!   to ring 1, which foundation grants; 0.6 and 0.35 for the rings a buy can
-//!   still reach) and capped so it never outbids food.
-//! - **`canal-city`** — [`AdvancedAi::canal_city_bonus`]: fact 1, priced in
-//!   the sea detour the city center saves.
-//! - **`chokepoint-claim`** — [`AdvancedAi::chokepoint_plot_bonus`]: fact 3,
-//!   a term on the Gold plot shortlist for the tile that closes a passage
-//!   somebody else could use.
-//! - **`encampment-seals-the-pass`** — [`AdvancedAi::encampment_seal_bonus`]:
-//!   fact 4, a term on the Encampment's production value at a gate tile, so
-//!   the district lands on the pass instead of on the next free plot.
-//! - **`chokepoint-garrison`** — [`AdvancedAi::chokepoint_garrison_step`]:
-//!   fact 5, a surplus soldier (or a hull, for a strait) holds the gate on
-//!   the approach to one of our cities and fortifies there.
-//!
-//! ⚠ **The garrison holds ground in peace and never in a major war.** A
-//! stand-still posture screened NEGATIVELY at 38,160 seats (the ranking's
-//! *Removed from the code* table records the unit-tactics trio) — "a unit
-//! that stands still in a major war is a unit that is not at the siege, and
-//! the whole regime is decided by tempo". So the step sits exactly where
-//! `pass-picket`'s does, on the peacetime tail of
-//! `advanced_military_step_with_decline`, after every raider, camp, village,
-//! staging and home-return order: a unit reaches it only when nothing above
-//! it wanted it. What it buys there is real anyway — at peace the gate is
-//! shut to rival Settlers and armies outright, and a surprise declaration
-//! finds it already held. A wartime version of this is the versioned sibling
-//! to try next, not this gene.
-//!
-//! ## What was considered and left out
-//!
-//! - **The Canal district** (`data/districts.json`: `naval_passage`, Steam
-//!   Power) cuts the same passage without a city, and `production_value`
-//!   already pays 75–150 for the effect. It arrives around the industrial era
-//!   in a 250-turn screen, so the city center — available from turn one — is
-//!   where the operator's ask actually pays. `canal-city` leaves the district
-//!   arm alone.
-//! - **Culture border growth toward a gate.** `Game::expand_borders` is the
-//!   shipped `PLOT_INFLUENCE_*` picker and takes no advice from any
-//!   controller; the buy is the whole lever, so it is the whole gene.
-//! - **River crossings and high ground.** Real chokepoints in Civilization VI,
-//!   but the engine prices them as a combat modifier on an ordinary tile, not
-//!   as ground that may or may not be entered. They belong to the tactical
-//!   arm, not to map control.
-//! - **Blockading a rival's strait far from home.** Everything here is scoped
-//!   to ground our own cities can reach, because the seat cannot hold what it
-//!   cannot supply, and because a unit posted across the map is a unit that
-//!   is not at home.
-//!
-//! All five are off in `AdvancedAi::new()` and `legacy()`, `Kind::OptIn` rows
-//! in `genes.rs`, and read nothing when off: every entry point returns before
-//! it touches the board. Fires probes under `docs/gene_screens/fires/`.
-
-use crate::shared_sort::SharedSort;
-use std::collections::{BTreeMap, BTreeSet};
 
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;
-use crate::think;
-use crate::Pos;
-
-#[cfg(test)]
-mod detour_tests;
+use crate::{think, Pos};
 
 /// Every question about a chokepoint is asked inside this many tiles of it.
 /// Six is two Settler turns of walking and rather more than the three rings a
@@ -167,34 +62,6 @@ const MIN_DETOUR: f64 = 3.0;
 /// end — not somewhere anything comes from, and not worth sealing off.
 const MIN_BODY: usize = 8;
 
-/// Rings of a candidate site the siting gene reads for gates.
-const SITE_RINGS: i32 = 3;
-/// How much of a gate's worth a site collects, by the ring it sits in.
-/// Foundation grants ring 1; rings 2 and 3 are what `BuyPlot` can still
-/// reach (`Game::plot_purchase_cost`), so they are discounted rather than
-/// refused.
-const SITE_RING_WEIGHT: [f64; 4] = [1.0, 1.0, 0.6, 0.35];
-/// A land pass fully inside the new city's own ground, in site value.
-const SITE_LAND_GATE: f64 = 6.0;
-/// The same for a strait: worth less because closing it needs the water tile
-/// itself to be bought, and because a hull has more ways round than a column.
-const SITE_SEA_GATE: f64 = 4.0;
-/// How many gates one site may collect. Two, so a genuinely commanding neck
-/// scores above a single pass without the disk's every narrow tile adding up.
-const SITE_TILES: usize = 2;
-/// The most the siting gene may add. The scan admits a site at 12 and a good
-/// one runs 30–60, so a gate is a strong tiebreak and never a site on its own.
-const SITE_MAX: f64 = 10.0;
-
-/// A city center joining two seas, in site value. Above [`SITE_MAX`] because
-/// this one is not a preference over ground the border might cover: the
-/// passage exists only if the city center itself stands on that tile.
-const CANAL_CITY_VALUE: f64 = 8.0;
-
-/// A gate worth the whole [`CUT_DETOUR`], on the Gold plot shortlist's scale
-/// (a Luxury resource is 260, a Natural Wonder 320, and the shortlist buys
-/// nothing below 120).
-const CLAIM_VALUE: f64 = 320.0;
 /// A passage nobody else can reach is scenery. Somebody else's city or camp
 /// has to be within this many tiles of the tile before its closure is worth
 /// Gold.
@@ -204,51 +71,54 @@ const CLAIM_RIVAL_RANGE: i32 = 12;
 /// scale (a first Government Plaza is 420, the Conquest Encampment 170).
 const ENCAMPMENT_SEAL_VALUE: f64 = 180.0;
 
-/// The garrison reads gates this far from one of our cities: inside the
-/// ground the empire can actually supply and reinforce.
-const GATE_CITY_RANGE: i32 = 5;
-/// Somebody has to be able to come through it, from this far out.
-const GATE_SOURCE_RANGE: i32 = 14;
-/// Extra steps a gate must cost before a soldier is spent standing on it —
-/// higher than [`MIN_DETOUR`], because a body is worth more than a tiebreak.
-const GATE_MIN_DETOUR: f64 = 5.0;
-/// How many gates the empire mans at once. Two: this is the ground nothing
-/// else wanted a unit for, and an empire that garrisons every neck has no
-/// field army.
-const GATE_POSTS_MAX: usize = 2;
-/// A unit standing in one of our cities leaves it for a gate only while the
-/// city keeps at least this many military units of its own.
-const GATE_MIN_GARRISON: usize = 2;
-/// A unit further than this from a gate is somebody else's business.
-const GATE_UNIT_RANGE: i32 = 8;
-/// Gate candidates kept per post, so an unmannable one does not spend a post.
-const GATE_CANDIDATE_SLACK: usize = 3;
+/// Wartime frontier gate value when an explored city of a major rival we are
+/// actively at war with lies within [`CLAIM_RIVAL_RANGE`] of a strong pass
+/// (`>= WAR_PASS_MIN_DETOUR`) and this city already carries walls. Priced on
+/// `production_value`'s `(7 + turns)` scale (~1,200 raw => ~90-110 final score)
+/// so a walled frontier city seals an active invasion corridor ahead of
+/// routine fillers/projects while still yielding to walls, emergency
+/// defenders, and core survival priorities.
+const WAR_ENCAMPMENT_SEAL_VALUE: f64 = 1_200.0;
 
-/// What one tile is worth as a gate, in each of the three senses. Every field
-/// is extra steps, capped at [`CUT_DETOUR`], and zero when the tile is not a
-/// gate in that sense at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Narrows {
-    /// A land mover's detour when this land tile is closed to it: the pass.
-    pub(super) land: f64,
-    /// A hull's detour when this water tile is closed to it: the strait.
-    pub(super) sea: f64,
-    /// A hull's detour around this LAND tile, which is what a naval passage
-    /// standing on it — a city center — would save: the canal.
-    pub(super) canal: f64,
-}
+/// Minimum detour steps for a frontier pass to earn the elevated wartime seal
+/// bonus (filters out shallow 3-step bends while firing on real passes).
+const WAR_PASS_MIN_DETOUR: f64 = 4.0;
+/// Stronger detour bar before a multi-city capital spends a scarce district
+/// slot on an Encampment ahead of its core Campus/Industrial Zone.
+const CAPITAL_WAR_PASS_MIN_DETOUR: f64 = 8.0;
+/// Minimum detour steps for pre-war frontier pass sealing and ring-2/3
+/// frontier chokepoint tile buyouts. Six extra steps filters out minor bends
+/// and targets genuine narrow mountain corridors.
+const PREWAR_PASS_MIN_DETOUR: f64 = 6.0;
+/// Elevated Encampment seal bonus on a walled non-capital frontier pass facing
+/// a pre-war hostile/denounced or overwhelming neighbor.
+const PREWAR_ENCAMPMENT_SEAL_VALUE: f64 = 700.0;
+/// Rival-to-ours military power ratio for an overwhelming pre-war neighbor.
+const PREWAR_PASS_POWER_RATIO: f64 = 2.0;
+/// Minimum absolute rival military power before [`PREWAR_PASS_POWER_RATIO`]
+/// counts as overwhelming (ignores trivial early Scout power).
+const PREWAR_PASS_MIN_RIVAL_POWER: f64 = 60.0;
+/// Maximum hex distance from a pass tile to a visible non-recon military unit
+/// of a threatening pre-war major when their city sits past `CLAIM_RIVAL_RANGE`
+/// or still in fog.
+const PREWAR_PASS_TROOP_RANGE: i32 = 8;
+/// Maximum build turns for a pass-sealing Encampment claim.
+const PASS_ENCAMPMENT_MAX_TURNS: f64 = 12.0;
+/// Maximum estimated Encampment build turns for buying an unowned ring-2/3
+/// frontier pass tile ahead of sealing it.
+const PASS_BUYOUT_MAX_TURNS: f64 = 15.0;
+/// Maximum Standard-speed Gold price for a ring-2/3 frontier pass tile buyout.
+const PASS_BUYOUT_MAX_BASE_COST: f64 = 200.0;
 
 #[derive(Clone, Copy)]
 struct CachedNarrows {
     land: f64,
     sea: f64,
-    canal: Option<f64>,
 }
 
 const FLAG_PASSABLE: u8 = 1 << 0;
 const FLAG_WATER: u8 = 1 << 1;
 const FLAG_EXPLORED: u8 = 1 << 2;
-const FLAG_OWNED: u8 = 1 << 3;
 
 const TERRAIN_WATER: u8 = 1 << 0;
 const TERRAIN_PASSABLE: u8 = 1 << 1;
@@ -385,12 +255,10 @@ pub(super) struct NarrowsAtlas {
     last_write_chain: u64,
     ground_write_chain: u64,
     ground: Option<crate::world::TileGridWeak>,
-    explored: crate::explored_set::ExploredSet,
+    explored: crate::explored_set::ExploredSnapshot,
     tile_flags: Vec<u8>,
     tiles: Vec<Option<CachedNarrows>>,
-    sites: Vec<Option<f64>>,
     overflow_tiles: FastMap<Pos, CachedNarrows>,
-    overflow_sites: FastMap<Pos, f64>,
 }
 
 impl Clone for NarrowsAtlas {
@@ -422,12 +290,10 @@ impl NarrowsAtlas {
         if self.turn.is_some() && self.same_geometry(g, pid, rules_ptr, tile_count) {
             let tiles_slice = g.map.tiles.values().as_slice();
             let cur_explored = &g.players[pid].explored;
-            let same_explored = *cur_explored == self.explored;
+            let same_explored = self.explored.matches(cur_explored);
 
             let mut changed_narrows: Vec<Pos> = Vec::new();
             let mut too_many_narrows = false;
-            let mut changed_owned: Vec<Pos> = Vec::new();
-            let mut too_many_owned = false;
 
             if let Some(written) = g.map.tiles.writes_since(self.last_write_chain) {
                 for wpos in written {
@@ -438,25 +304,14 @@ impl NarrowsAtlas {
                     let t = &tiles_slice[widx];
                     let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
                         | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                    let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
                     let old = self.tile_flags[widx];
                     if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                        self.tile_flags[widx] =
-                            (old & !(FLAG_PASSABLE | FLAG_WATER | FLAG_OWNED)) | new_pw | new_own;
+                        self.tile_flags[widx] = (old & !(FLAG_PASSABLE | FLAG_WATER)) | new_pw;
                         if !too_many_narrows {
                             if changed_narrows.len() < 64 {
                                 changed_narrows.push(wpos);
                             } else {
                                 too_many_narrows = true;
-                            }
-                        }
-                    } else if (old & FLAG_OWNED) != new_own {
-                        self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
-                        if !too_many_owned {
-                            if changed_owned.len() < 64 {
-                                changed_owned.push(wpos);
-                            } else {
-                                too_many_owned = true;
                             }
                         }
                     }
@@ -489,13 +344,12 @@ impl NarrowsAtlas {
                     let old = self.tile_flags[idx];
                     let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
                         | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                    let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
                     let new_exp = if same_explored {
                         old & FLAG_EXPLORED
                     } else {
                         u8::from(cur_explored.contains(&t.pos)) * FLAG_EXPLORED
                     };
-                    let next = new_pw | new_exp | new_own;
+                    let next = new_pw | new_exp;
                     if next != old {
                         self.tile_flags[idx] = next;
                         if ((old ^ next) & (FLAG_PASSABLE | FLAG_WATER | FLAG_EXPLORED)) != 0 {
@@ -506,12 +360,6 @@ impl NarrowsAtlas {
                                     too_many_narrows = true;
                                 }
                             }
-                        } else if !too_many_owned {
-                            if changed_owned.len() < 64 {
-                                changed_owned.push(t.pos);
-                            } else {
-                                too_many_owned = true;
-                            }
                         }
                     }
                 }
@@ -519,9 +367,7 @@ impl NarrowsAtlas {
 
             if too_many_narrows {
                 self.tiles.fill(None);
-                self.sites.fill(None);
                 self.overflow_tiles.clear();
-                self.overflow_sites.clear();
             } else {
                 if !changed_narrows.is_empty() {
                     for cpos in &changed_narrows {
@@ -530,31 +376,12 @@ impl NarrowsAtlas {
                                 self.tiles[i] = None;
                             }
                         });
-                        g.map.for_each_disk(*cpos, WINDOW + SITE_RINGS, |p| {
-                            if let Some(i) = g.map.tiles.index_of(p) {
-                                self.sites[i] = None;
-                            }
-                        });
                     }
                     self.overflow_tiles.clear();
-                    self.overflow_sites.clear();
-                }
-                if too_many_owned {
-                    self.sites.fill(None);
-                    self.overflow_sites.clear();
-                } else if !changed_owned.is_empty() {
-                    for opos in &changed_owned {
-                        g.map.for_each_disk(*opos, SITE_RINGS, |p| {
-                            if let Some(i) = g.map.tiles.index_of(p) {
-                                self.sites[i] = None;
-                            }
-                        });
-                    }
-                    self.overflow_sites.clear();
                 }
             }
             if !same_explored {
-                self.explored = cur_explored.clone();
+                self.explored = cur_explored.snapshot();
             }
             let wc = g.map.tiles.write_chain();
             self.turn = Some(g.turn);
@@ -582,7 +409,7 @@ impl NarrowsAtlas {
         self.last_write_chain = wc;
         self.ground_write_chain = wc;
         self.ground = Some(g.map.tiles.weak_token());
-        self.explored = cur_explored.clone();
+        self.explored = cur_explored.snapshot();
         self.tile_flags.clear();
         self.tile_flags.reserve(tile_count);
         for t in tiles_slice {
@@ -596,134 +423,11 @@ impl NarrowsAtlas {
             if cur_explored.contains(&t.pos) {
                 f |= FLAG_EXPLORED;
             }
-            if t.owner_city.is_some() {
-                f |= FLAG_OWNED;
-            }
             self.tile_flags.push(f);
         }
         self.tiles.clear();
         self.tiles.resize(tile_count, None);
-        self.sites.clear();
-        self.sites.resize(tile_count, None);
         self.overflow_tiles.clear();
-        self.overflow_sites.clear();
-    }
-
-    /// Keep site bonuses across writes that do not touch `owner_city` (or
-    /// terrain passability/water) when the seat's explored set is unchanged.
-    fn sync_ground(&mut self, g: &Game, pid: usize, pass_tbl: &RulesPassableTable) {
-        if self
-            .ground
-            .as_ref()
-            .is_some_and(|ground| ground.matches(&g.map.tiles))
-        {
-            return;
-        }
-        let cur_wc = g.map.tiles.write_chain();
-        let tiles_slice = g.map.tiles.values().as_slice();
-        if g.players[pid].explored != self.explored {
-            self.sites.fill(None);
-            self.overflow_sites.clear();
-            for (idx, t) in tiles_slice.iter().enumerate() {
-                if t.owner_city.is_some() {
-                    self.tile_flags[idx] |= FLAG_OWNED;
-                } else {
-                    self.tile_flags[idx] &= !FLAG_OWNED;
-                }
-            }
-            self.ground_write_chain = cur_wc;
-            self.ground = Some(g.map.tiles.weak_token());
-            return;
-        }
-        if let Some(written) = g.map.tiles.writes_since(self.ground_write_chain) {
-            let mut full_clear = false;
-            let mut any_own_changed = false;
-            for wpos in written {
-                let Some(widx) = g.map.tiles.index_of(wpos) else {
-                    full_clear = true;
-                    break;
-                };
-                let t = &tiles_slice[widx];
-                let old = self.tile_flags[widx];
-                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
-                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                    full_clear = true;
-                    break;
-                }
-                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
-                if (old & FLAG_OWNED) != new_own {
-                    self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
-                    any_own_changed = true;
-                    g.map.for_each_disk(wpos, SITE_RINGS, |p| {
-                        if let Some(i) = g.map.tiles.index_of(p) {
-                            self.sites[i] = None;
-                        }
-                    });
-                }
-            }
-            if full_clear {
-                self.sites.fill(None);
-                self.overflow_sites.clear();
-                for (idx, t) in tiles_slice.iter().enumerate() {
-                    if t.owner_city.is_some() {
-                        self.tile_flags[idx] |= FLAG_OWNED;
-                    } else {
-                        self.tile_flags[idx] &= !FLAG_OWNED;
-                    }
-                }
-            } else if any_own_changed {
-                self.overflow_sites.clear();
-            }
-        } else {
-            // Different decision view within the same turn: keep cached site
-            // bonuses where `owner_city` and passability/water still match.
-            let mut full_clear = false;
-            let mut changed_owned: Vec<Pos> = Vec::new();
-            let mut too_many_owned = false;
-            for (idx, t) in tiles_slice.iter().enumerate() {
-                let old = self.tile_flags[idx];
-                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
-                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                    full_clear = true;
-                    break;
-                }
-                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
-                if (old & FLAG_OWNED) != new_own {
-                    self.tile_flags[idx] = (old & !FLAG_OWNED) | new_own;
-                    if !too_many_owned {
-                        if changed_owned.len() < 64 {
-                            changed_owned.push(t.pos);
-                        } else {
-                            too_many_owned = true;
-                        }
-                    }
-                }
-            }
-            if full_clear || too_many_owned {
-                self.sites.fill(None);
-                self.overflow_sites.clear();
-                for (idx, t) in tiles_slice.iter().enumerate() {
-                    if t.owner_city.is_some() {
-                        self.tile_flags[idx] |= FLAG_OWNED;
-                    } else {
-                        self.tile_flags[idx] &= !FLAG_OWNED;
-                    }
-                }
-            } else if !changed_owned.is_empty() {
-                for opos in &changed_owned {
-                    g.map.for_each_disk(*opos, SITE_RINGS, |p| {
-                        if let Some(i) = g.map.tiles.index_of(p) {
-                            self.sites[i] = None;
-                        }
-                    });
-                }
-                self.overflow_sites.clear();
-            }
-        }
-        self.ground_write_chain = cur_wc;
-        self.ground = Some(g.map.tiles.weak_token());
     }
 
     #[inline]
@@ -748,77 +452,9 @@ impl NarrowsAtlas {
         let entry = CachedNarrows {
             land: 0.0,
             sea: 0.0,
-            canal: Some(0.0),
         };
         self.overflow_tiles.insert(pos, entry);
         (0.0, 0.0)
-    }
-
-    #[inline]
-    fn get_or_read_full(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pass_tbl: &RulesPassableTable,
-    ) -> Narrows {
-        if let Some(idx) = g.map.tiles.index_of(pos) {
-            let mut entry = match self.tiles[idx] {
-                Some(e) => e,
-                None => AdvancedAi::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
-            };
-            let canal = match entry.canal {
-                Some(c) => c,
-                None => {
-                    let c = AdvancedAi::read_narrows_canal(g, pid, pos, idx, pass_tbl);
-                    entry.canal = Some(c);
-                    c
-                }
-            };
-            self.tiles[idx] = Some(entry);
-            return Narrows {
-                land: entry.land,
-                sea: entry.sea,
-                canal,
-            };
-        }
-        Narrows::default()
-    }
-}
-
-/// One gate the garrison would hold.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Gate {
-    /// The tile held.
-    pub(super) at: Pos,
-    /// Extra steps its closure costs whoever comes through it.
-    pub(super) detour: f64,
-    /// A strait, held by a hull, rather than a pass held by a soldier.
-    pub(super) sea: bool,
-}
-
-/// This turn's gates and who holds them.
-#[derive(Clone, Debug, Default)]
-pub(super) struct GatePlan {
-    /// The turn the plan was drawn for; a step on any other turn has no post.
-    turn: Option<u32>,
-    /// The gates worth holding, best first.
-    gates: Vec<Gate>,
-    /// Post assignments by unit.
-    posts: BTreeMap<u32, Pos>,
-}
-
-impl GatePlan {
-    /// The gates drawn this turn, for explainers and tests.
-    #[cfg(test)]
-    pub(super) fn gates(&self) -> &[Gate] {
-        &self.gates
-    }
-
-    /// The post a unit was sent to, for explainers and tests.
-    #[cfg(test)]
-    pub(super) fn post(&self, uid: u32) -> Option<Pos> {
-        self.posts.get(&uid).copied()
     }
 }
 
@@ -826,14 +462,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // reading the map
     // ------------------------------------------------------------------
-
-    /// What `pos` is worth as a gate, from this turn's atlas.
-    pub(super) fn narrows_at(&self, g: &Game, pid: usize, pos: Pos) -> Narrows {
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        atlas.get_or_read_full(g, pid, pos, &pass_tbl)
-    }
 
     fn narrows_land_sea_at(&self, g: &Game, pid: usize, pos: Pos) -> (f64, f64) {
         let pass_tbl = RulesPassableTable::for_rules(&g.rules);
@@ -858,7 +486,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: 0.0,
-                canal: Some(0.0),
             };
         }
         // ⚠ Fog-honest: unknown ground reads as a wall to both floods below,
@@ -874,7 +501,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: 0.0,
-                canal: Some(0.0),
             };
         }
         if pass_tbl.is_water(tile) {
@@ -888,7 +514,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: Self::gate_detour_with_tile(g, pos, sea),
-                canal: Some(0.0),
             };
         }
         let land = |t: &crate::world::Tile| {
@@ -897,35 +522,7 @@ impl AdvancedAi {
         CachedNarrows {
             land: Self::gate_detour_with_tile(g, pos, land),
             sea: 0.0,
-            canal: None,
         }
-    }
-
-    fn read_narrows_canal(
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pos_idx: usize,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        let explored = &g.players[pid].explored;
-        let tiles = g.map.tiles.values().as_slice();
-        let tile = &tiles[pos_idx];
-        if pass_tbl.is_water(tile) || !pass_tbl.is_passable(tile) || !explored.contains(&pos) {
-            return 0.0;
-        }
-        let sea = |t: &crate::world::Tile| {
-            pass_tbl.is_water(t) && pass_tbl.is_passable(t) && explored.contains(&t.pos)
-        };
-        Self::gate_detour_with_tile(g, pos, sea)
-    }
-
-    /// Extra steps the worst-hit pair of sides pays when `pos` is closed to
-    /// them, capped at [`CUT_DETOUR`]; zero when the tile is not narrow, when
-    /// no pair has two real bodies behind it, or when the way round is short.
-    #[cfg(test)]
-    fn gate_detour(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> f64 {
-        Self::gate_detour_with_tile(g, pos, |tile| member(tile.pos))
     }
 
     fn gate_detour_with_tile(
@@ -1028,15 +625,6 @@ impl AdvancedAi {
         })
     }
 
-    /// One representative of each group of `pos`'s neighbours that satisfy
-    /// `member` and touch each other. Two or more groups is what "narrow"
-    /// means. Grouped by mutual adjacency rather than by ring order, so the
-    /// answer is the same on a cylinder, a bounded arena and a globe.
-    #[cfg(test)]
-    fn arcs_around(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> Neighbors {
-        Self::arcs_around_with_tile(g, pos, &|tile| member(tile.pos))
-    }
-
     fn arcs_around_with_tile(
         g: &Game,
         pos: Pos,
@@ -1093,248 +681,882 @@ impl AdvancedAi {
     // chokepoint-siting
     // ------------------------------------------------------------------
 
-    /// Sync `narrows_atlas` once for an immutable settlement scan so per-site
-    /// chokepoint and canal lookups avoid repeated TLS rule-table lookups and
-    /// `sync_turn` / `sync_ground` checks.
-    pub(super) fn prepare_narrows_for_scan(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> Option<std::sync::Arc<RulesPassableTable>> {
-        if !self.chokepoint_siting && !self.canal_city {
-            return None;
-        }
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        if self.chokepoint_siting {
-            atlas.sync_ground(g, pid, &pass_tbl);
-        }
-        Some(pass_tbl)
-    }
-
-    /// Read both `chokepoint_site_bonus` and `canal_city_bonus` against an
-    /// already-synced `narrows_atlas` (prepared by `prepare_narrows_for_scan`).
-    /// Returned separately so callers preserve exact floating-point addition order.
-    #[inline]
-    pub(super) fn chokepoint_and_canal_bonus_synced(
-        &self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pos_idx: Option<usize>,
-        pass_tbl: &RulesPassableTable,
-    ) -> (f64, f64) {
-        if let Some(idx) = pos_idx {
-            let atlas = self.narrows_atlas.borrow();
-            let choke_hit = if self.chokepoint_siting {
-                atlas.sites[idx]
-            } else {
-                Some(0.0)
-            };
-            let canal_hit = if self.canal_city {
-                atlas.tiles[idx].and_then(|e| e.canal).map(|saved| {
-                    if saved <= 0.0 {
-                        0.0
-                    } else {
-                        CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
-                    }
-                })
-            } else {
-                Some(0.0)
-            };
-            if let (Some(choke), Some(canal)) = (choke_hit, canal_hit) {
-                return (choke, canal);
-            }
-        }
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        let choke = if self.chokepoint_siting {
-            if let Some(idx) = pos_idx {
-                if let Some(bonus) = atlas.sites[idx] {
-                    bonus
-                } else {
-                    let bonus =
-                        Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-                    atlas.sites[idx] = Some(bonus);
-                    bonus
-                }
-            } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-                bonus
-            } else {
-                let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-                atlas.overflow_sites.insert(pos, bonus);
-                bonus
-            }
-        } else {
-            0.0
-        };
-        let canal = if self.canal_city {
-            let saved = if let Some(idx) = pos_idx {
-                let mut entry = match atlas.tiles[idx] {
-                    Some(e) => e,
-                    None => Self::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
-                };
-                let c = match entry.canal {
-                    Some(c) => c,
-                    None => {
-                        let c = Self::read_narrows_canal(g, pid, pos, idx, pass_tbl);
-                        entry.canal = Some(c);
-                        c
-                    }
-                };
-                atlas.tiles[idx] = Some(entry);
-                c
-            } else {
-                0.0
-            };
-            if saved <= 0.0 {
-                0.0
-            } else {
-                CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
-            }
-        } else {
-            0.0
-        };
-        (choke, canal)
-    }
-
-    /// What the gates inside a candidate city's own ground are worth to its
-    /// site value. Zero with the gene off, and zero for a gate somebody
-    /// already owns — a tile inside a border is already held or already lost.
-    pub(super) fn chokepoint_site_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.chokepoint_siting {
-            return 0.0;
-        }
-        // A settle scan prices every candidate, and every settler and every
-        // frame scans again: thirty-seven readings a site each time, 1.4 to
-        // 2.4% of a gene-screen game with the gene drawn (2026-11-22).
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        atlas.sync_ground(g, pid, &pass_tbl);
-        let pos_idx = g.map.tiles.index_of(pos);
-        if let Some(idx) = pos_idx {
-            if let Some(bonus) = atlas.sites[idx] {
-                return bonus;
-            }
-        } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-            return bonus;
-        }
-        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, &pass_tbl);
-        if let Some(idx) = pos_idx {
-            atlas.sites[idx] = Some(bonus);
-        } else {
-            atlas.overflow_sites.insert(pos, bonus);
-        }
-        bonus
-    }
-
-    fn chokepoint_site_bonus_in_atlas(
-        atlas: &mut NarrowsAtlas,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        debug_assert_eq!(SITE_TILES, 2);
-        let tiles_slice = g.map.tiles.values().as_slice();
-        let mut top1 = 0.0f64;
-        let mut top2 = 0.0f64;
-        let mut visit = |tile_pos: Pos| {
-            let Some(tidx) = g.map.tiles.index_of(tile_pos) else {
-                return;
-            };
-            if tiles_slice[tidx].owner_city.is_some() {
-                return;
-            }
-            let ring = g.wdist(pos, tile_pos).clamp(0, SITE_RINGS) as usize;
-            let (land, sea) = atlas.get_or_read_land_sea(g, pid, tile_pos, pass_tbl);
-            let value = (land / CUT_DETOUR * SITE_LAND_GATE + sea / CUT_DETOUR * SITE_SEA_GATE)
-                * SITE_RING_WEIGHT[ring];
-            if value > top1 {
-                top2 = top1;
-                top1 = value;
-            } else if value > top2 {
-                top2 = value;
-            }
-        };
-        let direct_disk = g.map.sphere().is_some()
-            || (!g.map.topology.wraps_east_west()
-                && g.map.topology != crate::world::Topology::Mobius)
-            || g.map.width > 2 * SITE_RINGS;
-        if direct_disk {
-            g.map.for_each_disk(pos, SITE_RINGS, visit);
-        } else {
-            for tile_pos in g.wdisk(pos, SITE_RINGS) {
-                visit(tile_pos);
-            }
-        }
-        (top1 + top2).min(SITE_MAX)
-    }
-
-    #[cfg(test)]
-    fn chokepoint_site_bonus_uncached(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let mut worth: Vec<f64> = Vec::new();
-        for tile in g.wdisk(pos, SITE_RINGS) {
-            if g.map.get(tile).is_none_or(|tile| tile.owner_city.is_some()) {
-                continue;
-            }
-            let ring = g.wdist(pos, tile).clamp(0, SITE_RINGS) as usize;
-            let narrows = self.narrows_at(g, pid, tile);
-            let value = (narrows.land / CUT_DETOUR * SITE_LAND_GATE
-                + narrows.sea / CUT_DETOUR * SITE_SEA_GATE)
-                * SITE_RING_WEIGHT[ring];
-            if value > 0.0 {
-                worth.push(value);
-            }
-        }
-        worth.sort_by_shared(|left, right| right.total_cmp(left));
-        worth
-            .into_iter()
-            .take(SITE_TILES)
-            .sum::<f64>()
-            .min(SITE_MAX)
-    }
-
     // ------------------------------------------------------------------
     // canal-city
     // ------------------------------------------------------------------
-
-    /// What a city center standing on this tile would be worth as a naval
-    /// passage no rival may use. Zero with the gene off.
-    pub(super) fn canal_city_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.canal_city {
-            return 0.0;
-        }
-        let saved = self.narrows_at(g, pid, pos).canal;
-        if saved <= 0.0 {
-            return 0.0;
-        }
-        CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
-    }
 
     // ------------------------------------------------------------------
     // chokepoint-claim
     // ------------------------------------------------------------------
 
-    /// What closing this plot with our own border is worth on the Gold
-    /// shortlist's scale. Zero with the gene off, for a tile that gates
-    /// nothing, and for a passage no one else can reach.
-    pub(super) fn chokepoint_plot_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.chokepoint_claim {
-            return 0.0;
+    /// Whether a met major civilization at peace with `pid` is either
+    /// explicitly hostile/denounced (at parity+ power) or carries overwhelming
+    /// military power (`>= 2x` ours and `>= 60`). Returned as
+    /// `Some(explicitly_hostile)` so callers require visible troops massing
+    /// outside the pass when the neighbor is merely neutral.
+    fn prewar_major_threat_kind(g: &Game, pid: usize, other_pid: usize) -> Option<bool> {
+        let other = g.players.get(other_pid)?;
+        if other_pid == pid
+            || !other.alive
+            || !other.is_major()
+            || !g.has_met(pid, other_pid)
+            || g.is_at_war(pid, other_pid)
+            || g.are_friends(pid, other_pid)
+            || g.are_allied(pid, other_pid)
+        {
+            return None;
         }
-        let (land, sea) = self.narrows_land_sea_at(g, pid, pos);
-        let gate = land.max(sea);
-        if gate <= 0.0 || !Self::a_rival_can_use(g, pid, pos) {
-            return 0.0;
+        let observed = other
+            .observed_diplomatic_state
+            .get(&pid)
+            .map(String::as_str);
+        if matches!(observed, Some("FRIENDLY" | "DECLARED_FRIEND" | "ALLIED")) {
+            return None;
         }
-        CLAIM_VALUE * (gate / CUT_DETOUR).min(1.0)
+        let rel_state = g.relationship_state(other_pid, pid);
+        if rel_state == "friendly" {
+            return None;
+        }
+        let ours = g.military_power(pid).max(1.0);
+        let theirs = g.military_power(other_pid);
+        let overwhelming =
+            theirs >= PREWAR_PASS_POWER_RATIO * ours && theirs >= PREWAR_PASS_MIN_RIVAL_POWER;
+        let denounced = other
+            .denounced_until
+            .get(&pid)
+            .is_some_and(|until| *until > g.turn)
+            || g.players[pid]
+                .denounced_until
+                .get(&other_pid)
+                .is_some_and(|until| *until > g.turn);
+        let explicitly_hostile = denounced
+            || matches!(observed, Some("DENOUNCED" | "UNFRIENDLY"))
+            || matches!(rel_state, "denounced" | "unfriendly");
+        if explicitly_hostile && theirs >= ours {
+            Some(true)
+        } else if overwhelming {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    fn is_threatening_prewar_major(g: &Game, pid: usize, other_pid: usize) -> bool {
+        Self::prewar_major_threat_kind(g, pid, other_pid).is_some()
+    }
+
+    /// Nearest threatening pre-war major (`(rival_pid, distance)`) able to
+    /// march through `pos`. An explicitly hostile/denounced rival qualifies
+    /// via either an explored city within [`CLAIM_RIVAL_RANGE`] or visible
+    /// troops within [`PREWAR_PASS_TROOP_RANGE`]; a neutral overwhelming
+    /// (`>= 2x`) neighbor qualifies only when its visible non-recon military
+    /// units are actually massing within [`PREWAR_PASS_TROOP_RANGE`] of the
+    /// pass (preserving zero impact on peaceful neutral boards). Fog-honest.
+    fn prewar_major_threat_for_pass(g: &Game, pid: usize, pos: Pos) -> Option<(usize, i32)> {
+        let explored = &g.players[pid].explored;
+        let mut best: Option<(i32, usize)> = None;
+        for other in &g.players {
+            let Some(explicitly_hostile) = Self::prewar_major_threat_kind(g, pid, other.id) else {
+                continue;
+            };
+            let troop_dist = g
+                .units
+                .values()
+                .filter(|unit| {
+                    let spec = &g.rules.units[unit.kind];
+                    unit.owner == other.id
+                        && unit.hp > 0
+                        && spec.class == "military"
+                        && spec.promotion_class != "recon"
+                        && spec.domain.as_deref().is_none_or(|d| d == "land")
+                        && g.unit_visible_to(unit.id, pid)
+                        && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE
+                })
+                .map(|unit| g.wdist(unit.pos, pos))
+                .min();
+            let city_dist = if explicitly_hostile {
+                g.cities
+                    .values()
+                    .filter(|city| {
+                        city.owner == other.id
+                            && explored.contains(&city.pos)
+                            && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+                    })
+                    .map(|city| g.wdist(city.pos, pos))
+                    .min()
+            } else {
+                None
+            };
+            let dist = match (city_dist, troop_dist) {
+                (Some(a), Some(b)) => a.min(b),
+                (Some(a), None) => a,
+                (None, Some(b)) => b,
+                (None, None) => continue,
+            };
+            if best.is_none_or(|(old_dist, old_id)| (dist, other.id) < (old_dist, old_id)) {
+                best = Some((dist, other.id));
+            }
+        }
+        best.map(|(dist, rival)| (rival, dist))
+    }
+
+    /// Whether an explored foreign city/camp OR a visible non-recon military
+    /// unit of a threatening pre-war major sits near `city_pos`. Cheap early
+    /// exit for interior cities.
+    fn city_has_pass_threat_nearby(g: &Game, pid: usize, city_pos: Pos) -> bool {
+        if Self::city_has_rival_near_pass(g, pid, city_pos) {
+            return true;
+        }
+        let max_troop_dist = PREWAR_PASS_TROOP_RANGE + 5;
+        g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner != pid
+                && unit.hp > 0
+                && spec.class == "military"
+                && spec.promotion_class != "recon"
+                && spec.domain.as_deref().is_none_or(|d| d == "land")
+                && Self::is_threatening_prewar_major(g, pid, unit.owner)
+                && g.unit_visible_to(unit.id, pid)
+                && g.wdist(unit.pos, city_pos) <= max_troop_dist
+        })
+    }
+
+    /// Whether an unowned ring-2/3 plot `pos` could legally host `district`
+    /// (Encampment-family) once bought by `cid`, mirroring `Game::district_sites`
+    /// without mutating the board.
+    fn unowned_plot_can_place_encampment(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        district: crate::name::Name,
+        pos: Pos,
+    ) -> bool {
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        let Some(tile) = g.map.get(pos) else {
+            return false;
+        };
+        if !g.blocked_districts.is_empty()
+            && g.blocked_districts
+                .get(&cid)
+                .is_some_and(|blocked| blocked.contains(&district))
+        {
+            return false;
+        }
+        if tile.flooded
+            || tile.district.is_some()
+            || tile.district_foundation.is_some()
+            || tile.wonder.is_some()
+            || tile.improvement == Some(crate::name!("national_park"))
+            || !g.rules.is_passable(tile)
+            || g.rules.is_water(tile)
+        {
+            return false;
+        }
+        // Do not buy a tile an enemy military unit is currently occupying.
+        if g.unit_ids_at(pos).iter().any(|id| {
+            let unit = &g.units[id];
+            unit.owner != pid
+                && unit.hp > 0
+                && g.rules.units[unit.kind].class == "military"
+                && g.unit_visible_to(*id, pid)
+        }) {
+            return false;
+        }
+        if !g.plot_fits_placement(pid, district, pos, city.pos) {
+            return false;
+        }
+        let vietnam = g.players[pid].civ == "Vietnam";
+        if let Some(feature) = tile.feature {
+            if g.rules
+                .features
+                .get_interned(feature)
+                .is_some_and(|spec| spec.natural_wonder || spec.blocks_district)
+            {
+                return false;
+            }
+            if !vietnam {
+                let needed = match feature.as_str() {
+                    "forest" => Some(crate::name!("mining")),
+                    "jungle" => Some(crate::name!("bronze_working")),
+                    "marsh" => Some(crate::name!("irrigation")),
+                    _ => None,
+                };
+                if needed.is_some_and(|tech| !g.players[pid].techs.contains(&tech)) {
+                    return false;
+                }
+            }
+        }
+        if let Some(res_spec) = tile
+            .resource
+            .and_then(|res| g.rules.resources.get_interned(res))
+        {
+            let visible = res_spec
+                .tech
+                .as_ref()
+                .is_none_or(|t| g.players[pid].techs.contains(t))
+                && res_spec
+                    .civic
+                    .as_ref()
+                    .is_none_or(|c| g.players[pid].civics.contains(c));
+            if visible {
+                if !matches!(res_spec.class.as_str(), "bonus" | "artifact") {
+                    return false;
+                }
+                if g.rules.improvements[&res_spec.improvement]
+                    .tech
+                    .is_some_and(|tech| !g.players[pid].techs.contains(&tech))
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Ring-2/3 frontier chokepoint tile buyout (`chokepoint-claim` +
+    /// `encampment-seals-the-pass`): an Encampment is illegal on ring 1, so a
+    /// narrow mountain pass (`>= 6.0`-step detour) in ring 2–3 often sits just
+    /// outside initial city borders where `district_sites` and
+    /// `encampment_pass_expand_menu` cannot see it. Buy one unowned ring-2/3
+    /// pass tile facing an active major war or a threatening pre-war major
+    /// whenever emergency defense Gold reserves remain intact and a walled
+    /// frontier city has an open district slot and `<= 12` turns build time to
+    /// seal it.
+    pub(super) fn chokepoint_pass_tile_buyout(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        reserve: f64,
+    ) -> bool {
+        if !self.encampment_seals_the_pass
+            || self.base.minor
+            || self.base.barb
+            || !g.annexes_tiles_with_own_yields(pid)
+        {
+            return false;
+        }
+        let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
+        let Some(spec) = g.rules.districts.get(district) else {
+            return false;
+        };
+        let unlocked = spec
+            .tech
+            .as_ref()
+            .is_none_or(|t| g.players[pid].techs.contains(t))
+            && spec
+                .civic
+                .as_ref()
+                .is_none_or(|c| g.players[pid].civics.contains(c));
+        if !unlocked {
+            return false;
+        }
+        let at_war = g.at_war_with_a_major(pid);
+        let has_prewar = g
+            .players
+            .iter()
+            .any(|p| Self::is_threatening_prewar_major(g, pid, p.id));
+        if !at_war && !has_prewar {
+            return false;
+        }
+        let floor = reserve.max(self.watched_capital_defender_reserve(g, pid).max(0.0));
+        let bank = g.players[pid].gold;
+        if bank + f64::EPSILON <= floor {
+            return false;
+        }
+        let city_ids = g.player_city_ids(pid);
+        let city_count = city_ids.len();
+        if self.counts(g, pid).military < city_count.max(2) {
+            return false;
+        }
+        let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST);
+        struct PassBuyoutPick {
+            is_war: bool,
+            pass: f64,
+            rival_dist: std::cmp::Reverse<i32>,
+            cost_centis: std::cmp::Reverse<i64>,
+            cid_key: std::cmp::Reverse<u32>,
+            pos_key: std::cmp::Reverse<Pos>,
+            cid: u32,
+            pos: Pos,
+            cost: f64,
+            ring: i32,
+        }
+        impl PassBuyoutPick {
+            fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
+                self.is_war
+                    .cmp(&other.is_war)
+                    .then_with(|| self.pass.total_cmp(&other.pass))
+                    .then_with(|| self.rival_dist.cmp(&other.rival_dist))
+                    .then_with(|| self.cost_centis.cmp(&other.cost_centis))
+                    .then_with(|| self.cid_key.cmp(&other.cid_key))
+                    .then_with(|| self.pos_key.cmp(&other.pos_key))
+            }
+        }
+        let mut best: Option<PassBuyoutPick> = None;
+        for cid in city_ids {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            let raising_walls = matches!(
+                city.queue.first(),
+                Some(crate::game::Item::Building { building })
+                    if *building == crate::name!("walls")
+            );
+            let fortified_frontier = city.wall_hp > 0 || raising_walls;
+            if city.hp < super::CITY_MAX_HP
+                || !fortified_frontier
+                || !g.city_accepts_new_district_site(city, district)
+                || !Self::city_has_pass_threat_nearby(g, pid, city.pos)
+            {
+                continue;
+            }
+            if city.queue.iter().any(|item| {
+                matches!(
+                    item,
+                    crate::game::Item::District { district: d, .. }
+                        if g.district_family(*d) == crate::name!("encampment")
+                )
+            }) {
+                continue;
+            }
+            let city_pos = city.pos;
+            let enemy_at_doorstep = g.units.values().any(|enemy| {
+                let espec = &g.rules.units[enemy.kind];
+                enemy.owner != pid
+                    && enemy.hp > 0
+                    && g.is_at_war(pid, enemy.owner)
+                    && espec.class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+                    && g.wdist(enemy.pos, city_pos) <= 3
+            });
+            if enemy_at_doorstep {
+                continue;
+            }
+            let is_capital = city.is_capital;
+            if is_capital && !at_war {
+                continue;
+            }
+            let capital_missing_core = is_capital
+                && city_count >= 2
+                && !city.districts.keys().any(|&d| {
+                    matches!(g.district_family(d).as_str(), "campus" | "industrial_zone")
+                });
+            let prod = g.city_yields(cid).production.max(1.0);
+            let dummy_item = crate::game::Item::District {
+                district,
+                pos: city_pos,
+            };
+            let est_turns = g.item_remaining_cost_for_city(pid, cid, &dummy_item) / prod;
+            if est_turns > PASS_BUYOUT_MAX_TURNS {
+                continue;
+            }
+            // Do not buy another pass tile if this city already owns a strong
+            // legal Encampment pass tile facing the threat.
+            let already_owns_pass = g.district_sites(cid, district).into_iter().any(|pos| {
+                let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                if pass < PREWAR_PASS_MIN_DETOUR {
+                    return false;
+                }
+                let war_ok = at_war && Self::a_war_major_can_use(g, pid, pos);
+                let prewar_ok = !is_capital
+                    && has_prewar
+                    && Self::prewar_major_threat_for_pass(g, pid, pos).is_some();
+                war_ok || prewar_ok
+            });
+            if already_owns_pass {
+                continue;
+            }
+            for pos in g.wdisk(city_pos, 3) {
+                let ring = g.wdist(city_pos, pos);
+                if !(2..=3).contains(&ring) {
+                    continue;
+                }
+                let Some(cost) = g.plot_purchase_cost(pid, cid, pos) else {
+                    continue;
+                };
+                if cost > max_price + f64::EPSILON || bank + f64::EPSILON < floor + cost {
+                    continue;
+                }
+                let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                if pass < PREWAR_PASS_MIN_DETOUR {
+                    continue;
+                }
+                let war_dist = if at_war && Self::a_war_major_can_use(g, pid, pos) {
+                    if capital_missing_core && pass < CAPITAL_WAR_PASS_MIN_DETOUR {
+                        None
+                    } else {
+                        Some(
+                            g.cities
+                                .values()
+                                .filter(|other| {
+                                    other.owner != pid
+                                        && g.players[other.owner].is_major()
+                                        && g.is_at_war(pid, other.owner)
+                                        && g.players[pid].explored.contains(&other.pos)
+                                })
+                                .map(|other| g.wdist(other.pos, pos))
+                                .min()
+                                .unwrap_or(i32::MAX),
+                        )
+                    }
+                } else {
+                    None
+                };
+                let prewar_dist = if war_dist.is_none() && !is_capital && has_prewar {
+                    Self::prewar_major_threat_for_pass(g, pid, pos).map(|(_, d)| d)
+                } else {
+                    None
+                };
+                let (is_war, rival_dist) = match (war_dist, prewar_dist) {
+                    (Some(d), _) => (true, d),
+                    (None, Some(d)) => (false, d),
+                    (None, None) => continue,
+                };
+                if !Self::unowned_plot_can_place_encampment(g, pid, cid, district, pos) {
+                    continue;
+                }
+                let cost_centis = (cost * 100.0).round() as i64;
+                let cand = PassBuyoutPick {
+                    is_war,
+                    pass,
+                    rival_dist: std::cmp::Reverse(rival_dist),
+                    cost_centis: std::cmp::Reverse(cost_centis),
+                    cid_key: std::cmp::Reverse(cid),
+                    pos_key: std::cmp::Reverse(pos),
+                    cid,
+                    pos,
+                    cost,
+                    ring,
+                };
+                if best.as_ref().is_none_or(|old| cand.score_cmp(old).is_gt()) {
+                    best = Some(cand);
+                }
+            }
+        }
+        let Some(PassBuyoutPick {
+            is_war,
+            pass,
+            cid,
+            pos,
+            cost,
+            ring,
+            ..
+        }) = best
+        else {
+            return false;
+        };
+        if g.apply(
+            pid,
+            &crate::game::Action::BuyPlot {
+                city: cid,
+                pos,
+                cost,
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        if self.journal().wants(crate::reasoning::Level::Decision) {
+            let city_name = g
+                .cities
+                .get(&cid)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "the frontier".to_string());
+            think!(self.journal(), Military, Decision,
+                "{} buys ring-{} frontier pass tile {:?} for {:.0} Gold", city_name, ring, pos, cost;
+                "chokepoint-claim / encampment-seals-the-pass: {:.1}-step mountain pass facing {} ({:.0} Gold left above {:.0} reserve)",
+                pass,
+                if is_war { "active major war front" } else { "threatening pre-war major" },
+                g.players[pid].gold,
+                floor; pos);
+        }
+        true
+    }
+
+    /// Peacetime wrapper for [`Self::chokepoint_pass_tile_buyout`] run inside
+    /// `take_turn_inner`'s early purchase pass ahead of generic production
+    /// tiles and backlog builders. Strict no-op during any active major war
+    /// (where buyouts wait for `advanced_gold_spending` after wartime upgrades)
+    /// and preserves full emergency defender, upkeep, watched-capital, and
+    /// opening Builder Gold reserves.
+    pub(super) fn peacetime_chokepoint_pass_tile_buyout(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &super::StrategicPlan,
+    ) -> bool {
+        if !self.encampment_seals_the_pass || plan.threatened_city.is_some() {
+            return false;
+        }
+        if g.at_war_with_a_major(pid) {
+            return false;
+        }
+        let reserve = self
+            .purchase_upkeep_floor(g, pid, 0.0)
+            .max(self.threatened_city_gold_floor(g, pid, plan))
+            .max(self.watched_capital_defender_reserve(g, pid).max(0.0))
+            + self.opening_builder_reserve(g, pid, plan);
+        self.chokepoint_pass_tile_buyout(g, pid, reserve)
     }
 
     // ------------------------------------------------------------------
     // encampment-seals-the-pass
     // ------------------------------------------------------------------
+
+    /// Whether any explored foreign city or barbarian camp lies close enough
+    /// to `city_pos` that an owned plot of that city (up to ring 5) could
+    /// satisfy [`Self::a_rival_can_use`]. Cheap early exit for interior cities.
+    fn city_has_rival_near_pass(g: &Game, pid: usize, city_pos: Pos) -> bool {
+        let max_city_dist = CLAIM_RIVAL_RANGE + 5;
+        let explored = &g.players[pid].explored;
+        g.cities.values().any(|city| {
+            city.owner != pid
+                && explored.contains(&city.pos)
+                && g.wdist(city.pos, city_pos) <= max_city_dist
+        }) || g
+            .barb_camps
+            .keys()
+            .any(|camp| explored.contains(camp) && g.wdist(*camp, city_pos) <= max_city_dist)
+    }
+
+    /// `Game::producible_items` keeps only two fresh sites per district ranked
+    /// by raw yield total; for zero-yield districts like Encampment that means
+    /// the two lowest `(q, r)` plots, silently dropping frontier pass tiles
+    /// before `district_production_value` can score them. When
+    /// `encampment-seals-the-pass` is armed and an Encampment-family district
+    /// is already offered, admit every legal owned frontier pass site
+    /// (`narrows_land_sea_at >= MIN_DETOUR` and within rival range) so it can
+    /// compete in the production menu.
+    pub(super) fn encampment_pass_expand_menu(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        items: &mut Vec<crate::game::Item>,
+    ) {
+        if !self.encampment_seals_the_pass {
+            return;
+        }
+        let Some(district) = items.iter().find_map(|item| match item {
+            crate::game::Item::District { district, .. }
+                if g.district_family(*district) == crate::name!("encampment") =>
+            {
+                Some(*district)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return;
+        };
+        if !Self::city_has_pass_threat_nearby(g, pid, city.pos) {
+            return;
+        }
+        let sites = g.district_sites(cid, district);
+        if sites.len() <= 2 {
+            return;
+        }
+        for pos in sites {
+            let item = crate::game::Item::District { district, pos };
+            if items.contains(&item)
+                || !(Self::a_rival_can_use(g, pid, pos)
+                    || Self::prewar_major_threat_for_pass(g, pid, pos).is_some())
+                || self.narrows_land_sea_at(g, pid, pos).0 < MIN_DETOUR
+                || !g.can_produce(pid, cid, &item)
+            {
+                continue;
+            }
+            items.push(item);
+        }
+    }
+
+    /// Whether an explored city belonging to a major civilization we are
+    /// actively at war with lies within [`CLAIM_RIVAL_RANGE`] of `pos`.
+    fn a_war_major_can_use(g: &Game, pid: usize, pos: Pos) -> bool {
+        let explored = &g.players[pid].explored;
+        g.cities.values().any(|city| {
+            city.owner != pid
+                && g.players[city.owner].is_major()
+                && g.is_at_war(pid, city.owner)
+                && explored.contains(&city.pos)
+                && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+        })
+    }
+
+    /// Idle-queue claim for `encampment-seals-the-pass`: during delegated turns
+    /// (before `advanced_production` takes over after specialization), a walled
+    /// frontier city at war with a major rival whose explored city lies within
+    /// [`CLAIM_RIVAL_RANGE`] of an owned legal Encampment pass tile
+    /// (`narrows_land_sea_at >= MIN_DETOUR`, read via `district_sites` so
+    /// `producible_items`'s 2-tile `(q, r)` cap never hides it) seals the pass
+    /// once core claims have run and its queue is still idle. Defensive wall
+    /// and emergency-unit writers still run after and retain precedence.
+    pub(super) fn claim_encampment_seals_the_pass(&mut self, g: &mut Game, pid: usize) {
+        if !self.encampment_seals_the_pass || !g.at_war_with_a_major(pid) {
+            return;
+        }
+        let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
+        let Some(spec) = g.rules.districts.get(district) else {
+            return;
+        };
+        let unlocked = spec
+            .tech
+            .as_ref()
+            .is_none_or(|t| g.players[pid].techs.contains(t))
+            && spec
+                .civic
+                .as_ref()
+                .is_none_or(|c| g.players[pid].civics.contains(c));
+        if !unlocked {
+            return;
+        }
+        let city_ids = g.player_city_ids(pid);
+        let city_count = city_ids.len();
+        let military = self.counts(g, pid).military;
+        if military < city_count.max(2) {
+            return;
+        }
+        let wall_upgrades = [
+            crate::name!("walls"),
+            crate::name!("medieval_walls"),
+            crate::name!("renaissance_walls"),
+        ];
+        for cid in city_ids {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            if !city.queue.is_empty()
+                || city.hp < super::CITY_MAX_HP
+                || city.wall_hp <= 0
+                || city.wall_hp < g.city_max_wall_hp(city)
+                || !Self::city_has_rival_near_pass(g, pid, city.pos)
+            {
+                continue;
+            }
+            if wall_upgrades
+                .iter()
+                .any(|&building| g.can_produce(pid, cid, &crate::game::Item::Building { building }))
+            {
+                continue;
+            }
+            let city_pos = city.pos;
+            let enemy_at_doorstep = g.units.values().any(|enemy| {
+                let spec = &g.rules.units[enemy.kind];
+                enemy.owner != pid
+                    && enemy.hp > 0
+                    && g.is_at_war(pid, enemy.owner)
+                    && spec.class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+                    && g.wdist(enemy.pos, city_pos) <= 3
+            });
+            if enemy_at_doorstep {
+                continue;
+            }
+            let capital_missing_core = city.is_capital
+                && city_count >= 2
+                && !city.districts.keys().any(|&d| {
+                    matches!(g.district_family(d).as_str(), "campus" | "industrial_zone")
+                });
+            let min_pass = if capital_missing_core {
+                CAPITAL_WAR_PASS_MIN_DETOUR
+            } else {
+                WAR_PASS_MIN_DETOUR
+            };
+            let sites = g.district_sites(cid, district);
+            let best_pass = sites
+                .into_iter()
+                .filter_map(|pos| {
+                    if !Self::a_war_major_can_use(g, pid, pos) {
+                        return None;
+                    }
+                    let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                    if pass < min_pass {
+                        return None;
+                    }
+                    let item = crate::game::Item::District { district, pos };
+                    if !g.can_produce(pid, cid, &item) {
+                        return None;
+                    }
+                    let rival_dist = g
+                        .cities
+                        .values()
+                        .filter(|other| {
+                            other.owner != pid
+                                && g.players[other.owner].is_major()
+                                && g.is_at_war(pid, other.owner)
+                                && g.players[pid].explored.contains(&other.pos)
+                        })
+                        .map(|other| g.wdist(other.pos, pos))
+                        .min()
+                        .unwrap_or(i32::MAX);
+                    Some((
+                        pass,
+                        std::cmp::Reverse(rival_dist),
+                        std::cmp::Reverse(pos),
+                        pos,
+                        item,
+                    ))
+                })
+                .max_by(|a, b| {
+                    a.0.total_cmp(&b.0)
+                        .then_with(|| a.1.cmp(&b.1))
+                        .then_with(|| a.2.cmp(&b.2))
+                });
+            let Some((pass, _, _, pos, item)) = best_pass else {
+                continue;
+            };
+            let prod = g.city_yields(cid).production.max(1.0);
+            let turns = g.item_remaining_cost_for_city(pid, cid, &item) / prod;
+            if turns > 12.0 {
+                continue;
+            }
+            if g.apply(
+                pid,
+                &crate::game::Action::Produce {
+                    city: cid,
+                    item: item.clone(),
+                },
+            )
+            .is_ok()
+            {
+                let city_name = g.cities[&cid].name.clone();
+                think!(self.journal(), Military, Decision,
+                    "{} seals the frontier pass at {:?} with {}", city_name, pos, district;
+                    "encampment-seals-the-pass: {:.1}-step chokepoint detour on an active major war front ({:.1} turns)",
+                    pass, turns; pos);
+            }
+        }
+    }
+
+    /// Pre-war idle-queue claim for `encampment-seals-the-pass`: seals a
+    /// narrow mountain corridor (`>= 6.0`-step detour) before war breaks out
+    /// when a walled non-capital frontier city faces a hostile/denounced or
+    /// overwhelming (`>= 2x` power) non-friend neighbor, preserving standing
+    /// army readiness, wall upgrades, and peaceful safe boards.
+    pub(super) fn claim_prewar_encampment_seals_the_pass(&mut self, g: &mut Game, pid: usize) {
+        if !self.encampment_seals_the_pass {
+            return;
+        }
+        let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
+        let Some(spec) = g.rules.districts.get(district) else {
+            return;
+        };
+        let unlocked = spec
+            .tech
+            .as_ref()
+            .is_none_or(|t| g.players[pid].techs.contains(t))
+            && spec
+                .civic
+                .as_ref()
+                .is_none_or(|c| g.players[pid].civics.contains(c));
+        if !unlocked
+            || !g
+                .players
+                .iter()
+                .any(|p| Self::is_threatening_prewar_major(g, pid, p.id))
+        {
+            return;
+        }
+        let city_ids = g.player_city_ids(pid);
+        let city_count = city_ids.len();
+        let military = self.counts(g, pid).military;
+        if military < city_count.max(2) {
+            return;
+        }
+        let wall_upgrades = [
+            crate::name!("walls"),
+            crate::name!("medieval_walls"),
+            crate::name!("renaissance_walls"),
+        ];
+        for cid in city_ids {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            if city.is_capital
+                || !city.queue.is_empty()
+                || city.hp < super::CITY_MAX_HP
+                || city.wall_hp <= 0
+                || city.wall_hp < g.city_max_wall_hp(city)
+                || !Self::city_has_pass_threat_nearby(g, pid, city.pos)
+            {
+                continue;
+            }
+            if wall_upgrades
+                .iter()
+                .any(|&building| g.can_produce(pid, cid, &crate::game::Item::Building { building }))
+            {
+                continue;
+            }
+            let city_pos = city.pos;
+            let enemy_at_doorstep = g.units.values().any(|enemy| {
+                let espec = &g.rules.units[enemy.kind];
+                enemy.owner != pid
+                    && enemy.hp > 0
+                    && g.is_at_war(pid, enemy.owner)
+                    && espec.class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+                    && g.wdist(enemy.pos, city_pos) <= 3
+            });
+            if enemy_at_doorstep {
+                continue;
+            }
+            let sites = g.district_sites(cid, district);
+            let best_pass = sites
+                .into_iter()
+                .filter_map(|pos| {
+                    let (rival_id, rival_dist) = Self::prewar_major_threat_for_pass(g, pid, pos)?;
+                    let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                    if pass < PREWAR_PASS_MIN_DETOUR {
+                        return None;
+                    }
+                    let item = crate::game::Item::District { district, pos };
+                    if !g.can_produce(pid, cid, &item) {
+                        return None;
+                    }
+                    Some((
+                        pass,
+                        std::cmp::Reverse(rival_dist),
+                        std::cmp::Reverse(pos),
+                        pos,
+                        item,
+                        rival_id,
+                    ))
+                })
+                .max_by(|a, b| {
+                    a.0.total_cmp(&b.0)
+                        .then_with(|| a.1.cmp(&b.1))
+                        .then_with(|| a.2.cmp(&b.2))
+                });
+            let Some((pass, _, _, pos, item, rival_id)) = best_pass else {
+                continue;
+            };
+            let prod = g.city_yields(cid).production.max(1.0);
+            let turns = g.item_remaining_cost_for_city(pid, cid, &item) / prod;
+            if turns > PASS_ENCAMPMENT_MAX_TURNS {
+                continue;
+            }
+            if g.apply(
+                pid,
+                &crate::game::Action::Produce {
+                    city: cid,
+                    item: item.clone(),
+                },
+            )
+            .is_ok()
+            {
+                let city_name = g.cities[&cid].name.clone();
+                let rival_civ = g.players[rival_id].civ.clone();
+                think!(self.journal(), Military, Decision,
+                    "{} pre-war seals the frontier pass at {:?} with {}", city_name, pos, district;
+                    "encampment-seals-the-pass (pre-war): {:.1}-step chokepoint detour facing {} ({:.1} turns)",
+                    pass, rival_civ, turns; pos);
+            }
+        }
+    }
 
     /// What an Encampment on this plot is worth as a permanent wall. Zero
     /// with the gene off and for every other district family.
@@ -1349,269 +1571,102 @@ impl AdvancedAi {
             return 0.0;
         }
         let pass = self.narrows_land_sea_at(g, pid, pos).0;
-        if pass < GATE_MIN_DETOUR || !Self::a_rival_can_use(g, pid, pos) {
+        let prewar_threat = pass >= PREWAR_PASS_MIN_DETOUR
+            && Self::prewar_major_threat_for_pass(g, pid, pos).is_some();
+        if pass < MIN_DETOUR || !(Self::a_rival_can_use(g, pid, pos) || prewar_threat) {
             return 0.0;
         }
-        ENCAMPMENT_SEAL_VALUE * (pass / CUT_DETOUR).min(1.0)
+        let scale = (pass / CUT_DETOUR).min(1.0);
+        let owner_city = g
+            .map
+            .get(pos)
+            .and_then(|tile| tile.owner_city)
+            .and_then(|cid| g.cities.get(&cid));
+        let city_walled =
+            owner_city.is_some_and(|city| city.wall_hp > 0 || g.city_max_wall_hp(city) > 0);
+        let is_capital = owner_city.is_some_and(|city| city.is_capital);
+        if pass >= WAR_PASS_MIN_DETOUR && city_walled && Self::a_war_major_can_use(g, pid, pos) {
+            WAR_ENCAMPMENT_SEAL_VALUE * scale
+        } else if prewar_threat && city_walled && !is_capital {
+            PREWAR_ENCAMPMENT_SEAL_VALUE * scale
+        } else {
+            ENCAMPMENT_SEAL_VALUE * scale
+        }
     }
 
     // ------------------------------------------------------------------
     // chokepoint-garrison
     // ------------------------------------------------------------------
-
-    /// Draw this turn's gates and their garrisons from the start-of-turn
-    /// board, so units planned in parallel agree on them. Nothing is read
-    /// with the gene off.
-    pub(super) fn chokepoint_gate_plan(&mut self, g: &Game, pid: usize) {
-        if !self.chokepoint_garrison {
-            return;
-        }
-        if g.is_arena() || self.base.minor || self.base.barb {
-            self.chokepoint_gates = GatePlan::default();
-            return;
-        }
-        let mut plan = GatePlan {
-            turn: Some(g.turn),
-            ..GatePlan::default()
-        };
-        self.read_gates(g, pid, &mut plan);
-        self.man_the_gates(g, pid, &mut plan);
-        self.chokepoint_gates = plan;
-    }
-
-    /// The gates on the approaches to our own cities, best first.
-    fn read_gates(&self, g: &Game, pid: usize, plan: &mut GatePlan) {
-        let explored = &g.players[pid].explored;
-        // A city-state counts: `is_at_war` derives a client's side from its
-        // suzerain, so the minor on our border is a second army the moment
-        // somebody else's envoys take it. A teammate does not.
-        let sources: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| {
-                city.owner != pid && !g.same_team(pid, city.owner) && explored.contains(&city.pos)
-            })
-            .map(|city| city.pos)
-            .chain(
-                g.barb_camps
-                    .keys()
-                    .copied()
-                    .filter(|camp| explored.contains(camp)),
-            )
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let mut gates: BTreeMap<Pos, (Gate, i32)> = BTreeMap::new();
-        for cid in g.player_city_ids(pid) {
-            let home = g.cities[&cid].pos;
-            let near: Vec<Pos> = sources
-                .iter()
-                .copied()
-                .filter(|source| g.wdist(*source, home) <= GATE_SOURCE_RANGE)
-                .collect();
-            if near.is_empty() {
-                continue;
-            }
-            for at in g.wdisk(home, GATE_CITY_RANGE) {
-                if at == home || !Self::gate_stands(g, pid, at) {
-                    continue;
-                }
-                let (land, sea_detour) = self.narrows_land_sea_at(g, pid, at);
-                let sea = sea_detour > land;
-                let detour = land.max(sea_detour);
-                if detour < GATE_MIN_DETOUR {
-                    continue;
-                }
-                // On the approach, not behind us: the gate has to be nearer
-                // to whoever would come through it than our own city is.
-                if !near
-                    .iter()
-                    .any(|source| g.wdist(at, *source) < g.wdist(home, *source))
-                {
-                    continue;
-                }
-                // A corridor is several tiles long and every one of them
-                // cuts it equally. Hold the one nearest home: the same wall,
-                // inside our own reinforcement and healing. Two of our cities
-                // can read the same tile, and the reading itself is a
-                // property of the tile — only the distance home differs.
-                let reach = g.wdist(at, home);
-                let gate = Gate { at, detour, sea };
-                gates
-                    .entry(at)
-                    .and_modify(|(held, held_reach)| {
-                        if reach < *held_reach {
-                            *held = gate;
-                            *held_reach = reach;
-                        }
-                    })
-                    .or_insert((gate, reach));
-            }
-        }
-        let mut ordered: Vec<(Gate, i32)> = gates.into_values().collect();
-        ordered.sort_by_shared(|(left, left_reach), (right, right_reach)| {
-            right
-                .detour
-                .total_cmp(&left.detour)
-                .then(left_reach.cmp(right_reach))
-                .then(left.at.cmp(&right.at))
-        });
-        // ⚠ Keep more candidates than posts. A strait ranks by its own
-        // detour and an empire with no hull in reach cannot hold one, so
-        // truncating to the post count here would let an unmannable gate
-        // spend a post a land gate could have used. `man_the_gates` stops at
-        // the post count instead, once it has bodies for them.
-        ordered.truncate(GATE_POSTS_MAX * GATE_CANDIDATE_SLACK);
-        plan.gates = ordered.into_iter().map(|(gate, _)| gate).collect();
-    }
-
-    /// Whether a gate can be stood on at all: open ground of ours or nobody's,
-    /// with no city on it.
-    fn gate_stands(g: &Game, pid: usize, at: Pos) -> bool {
-        g.city_at(at).is_none()
-            && g.map.get(at).is_some_and(|tile| {
-                tile.owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .is_none_or(|city| city.owner == pid)
-            })
-    }
-
-    /// Send the nearest unit nothing else has claimed to each gate, best gate
-    /// first, and stop once [`GATE_POSTS_MAX`] of them are manned.
-    fn man_the_gates(&self, g: &Game, pid: usize, plan: &mut GatePlan) {
-        let mut taken: BTreeSet<u32> = BTreeSet::new();
-        let mut manned: Vec<Gate> = Vec::new();
-        for gate in plan.gates.clone() {
-            if manned.len() >= GATE_POSTS_MAX {
-                break;
-            }
-            let best = g
-                .player_unit_ids(pid)
-                .into_iter()
-                .filter(|uid| !taken.contains(uid) && self.gate_unit(g, pid, *uid, gate.sea))
-                .map(|uid| (g.wdist(g.units[&uid].pos, gate.at), uid))
-                .filter(|(distance, _)| *distance <= GATE_UNIT_RANGE)
-                .min();
-            if let Some((_, uid)) = best {
-                taken.insert(uid);
-                plan.posts.insert(uid, gate.at);
-                manned.push(gate);
-            }
-        }
-        // The plan keeps the gates it can actually hold: a candidate nothing
-        // could reach is not this turn's business.
-        if !manned.is_empty() {
-            plan.gates = manned;
-        }
-    }
-
-    /// Whether this unit may be sent to a gate: our own military body of the
-    /// gate's domain, not spoken for by the joint plan or a settler escort,
-    /// and — if it stands in one of our cities — a surplus over the garrison
-    /// that city keeps.
-    fn gate_unit(&self, g: &Game, pid: usize, uid: u32, sea: bool) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if self.distance_scout_available(g, pid, uid) {
-            return false;
-        }
-        let spec = &g.rules.units[unit.kind];
-        if unit.owner != pid || spec.class != "military" {
-            return false;
-        }
-        let naval = spec.domain.as_deref() == Some("sea");
-        if naval != sea || spec.domain.as_deref() == Some("air") {
-            return false;
-        }
-        if !naval && g.is_embarked(unit) {
-            return false;
-        }
-        if self.settler_guards.values().any(|guard| *guard == uid) {
-            return false;
-        }
-        // The city keeps its own defenders; only the surplus walks out.
-        if g.city_at(unit.pos).is_some() {
-            let garrison = g
-                .unit_ids_at(unit.pos)
-                .iter()
-                .filter(|other| {
-                    let other = &g.units[*other];
-                    other.owner == pid && g.rules.units[other.kind].class == "military"
-                })
-                .count();
-            if garrison <= GATE_MIN_GARRISON {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// This unit's gate order for the turn. `Some(true)` when it walked,
-    /// `Some(false)` when it holds the gate, `None` when it has no post and
-    /// the ordinary peacetime step follows.
-    pub(super) fn chokepoint_garrison_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        if !self.chokepoint_garrison || self.chokepoint_gates.turn != Some(g.turn) {
-            return None;
-        }
-        let post = self.chokepoint_gates.posts.get(&uid).copied()?;
-        let here = g.units.get(&uid)?.pos;
-        if here == post {
-            // Holding: nothing foreign may enter a tile our military body
-            // stands on, and the fortify is the engine's own defense bonus
-            // for the fight that has to happen if anyone wants through.
-            // `fortify_or_stop` reports that no turn was spent, exactly as
-            // the picket's own hold does.
-            return Some(self.base.fortify_or_stop(g, pid, uid));
-        }
-        let kind = g.units[&uid].kind;
-        let next = g
-            .route_step(uid, post, 0)
-            .filter(|next| g.can_move(uid, *next))?;
-        if !self.base.path_move(g, pid, uid, next) {
-            return None;
-        }
-        think!(self.journal(), Military, Detail,
-               "{kind} {uid} walks to the gate at {post:?}";
-               "closing that tile costs whoever comes through it {:.0} extra steps, and \
-                nothing foreign may enter a tile one of our military units holds",
-               self.chokepoint_gates
-                   .gates
-                   .iter()
-                   .find(|gate| gate.at == post)
-                   .map(|gate| gate.detour)
-                   .unwrap_or_default();
-               post);
-        Some(true)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
+    use super::super::{AdvancedAi, GrandStrategy, StrategicPlan};
     use super::*;
-    use crate::game::Game;
-    use crate::name;
+    use crate::game::{Game, Item};
+    use crate::hex;
 
-    #[test]
-    fn chokepoint_siting_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-siting", |ai| ai.chokepoint_siting);
+    fn at(col: i32, row: i32) -> Pos {
+        hex::offset_to_axial(col, row)
     }
 
-    #[test]
-    fn canal_city_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("canal-city", |ai| ai.canal_city);
-    }
+    /// Flat grassland map split vertically by a mountain wall at `wall_col`,
+    /// with a single one-tile pass at `(wall_col, gap_row)`.
+    fn mountain_pass_fixture() -> (Game, u32, Pos) {
+        let mut g = Game::new_full(2, 28, 18, 717_001, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.map.clear_rivers();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let wall_col = 15;
+        let gap_row = 10;
+        let pass = at(wall_col, gap_row);
+        for row in 0..g.map.height {
+            let pos = at(wall_col, row);
+            if pos != pass {
+                if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                    tile.terrain = crate::name!("mountain");
+                }
+            }
+        }
+        // Found our city west of the wall so many lower-(q,r) owned tiles sit
+        // behind the city while the frontier mountain pass sits east at higher
+        // coordinates, ensuring `producible_items`'s top-2 (q,r) shortlist
+        // drops the pass tile.
+        let home = at(13, 10);
+        let cid = g.found_city_for(0, home, None);
+        // Rival city east of the pass within CLAIM_RIVAL_RANGE.
+        let rival = at(19, 10);
+        g.found_city_for(1, rival, None);
 
-    #[test]
-    fn chokepoint_claim_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-claim", |ai| ai.chokepoint_claim);
+        g.players[0].techs.insert(crate::name!("bronze_working"));
+        g.players[0].explored.extend(g.map.tiles.keys().copied());
+
+        // Own the full ring-2 disk around home (including the mountain pass).
+        let owned: Vec<Pos> = g
+            .wdisk(home, 2)
+            .into_iter()
+            .filter(|pos| g.map.get(*pos).is_some())
+            .collect();
+        for &pos in &owned {
+            if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                tile.owner_city = Some(cid);
+            }
+        }
+        {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 4;
+            city.owned_tiles = owned;
+        }
+        (g, cid, pass)
     }
 
     #[test]
@@ -1622,473 +1677,452 @@ mod tests {
     }
 
     #[test]
-    fn chokepoint_garrison_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-garrison", |ai| ai.chokepoint_garrison);
+    fn owned_frontier_pass_survives_encampment_menu_pruning_and_triggers_seal_bonus() {
+        let (g, cid, pass) = mountain_pass_fixture();
+        let pass_item = Item::District {
+            district: crate::name!("encampment"),
+            pos: pass,
+        };
+        assert!(
+            g.can_produce(0, cid, &pass_item),
+            "the owned frontier mountain pass must be a legal Encampment site"
+        );
+        let base_menu = g.producible_items(0, cid);
+        let base_encampments: Vec<Pos> = base_menu
+            .iter()
+            .filter_map(|item| match item {
+                Item::District { district, pos } if *district == "encampment" => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            base_encampments.len(),
+            2,
+            "producible_items shortlists only 2 fresh Encampment tiles"
+        );
+        assert!(
+            !base_encampments.contains(&pass),
+            "fixture must reproduce producible_items dropping higher-(q,r) pass {pass:?}: offered {base_encampments:?}"
+        );
+
+        let control = AdvancedAi::new();
+        let mut control_menu = base_menu.clone();
+        control.encampment_pass_expand_menu(&g, 0, cid, &mut control_menu);
+        assert_eq!(
+            control_menu, base_menu,
+            "with encampment-seals-the-pass off, menu expansion is a strict no-op"
+        );
+
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        assert!(
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= MIN_DETOUR,
+            "frontier gap must read as a land pass >= MIN_DETOUR"
+        );
+        assert!(
+            treated.encampment_seal_bonus(&g, 0, "encampment", pass) > 0.0,
+            "frontier pass must earn a positive encampment_seal_bonus"
+        );
+
+        let mut treated_menu = base_menu;
+        treated.encampment_pass_expand_menu(&g, 0, cid, &mut treated_menu);
+        assert!(
+            treated_menu.contains(&pass_item),
+            "owned frontier pass tile must survive Encampment candidate pruning"
+        );
+        assert!(
+            treated_menu.iter().all(|item| g.can_produce(0, cid, item)),
+            "every expanded candidate must be strictly legal"
+        );
+
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 2,
+            assessed_turn: g.turn,
+        };
+        let counts = treated.counts(&g, 0);
+        let pass_score = treated.production_value(&g, 0, cid, &pass_item, &plan, &counts);
+        for &other_pos in &base_encampments {
+            let other_item = Item::District {
+                district: crate::name!("encampment"),
+                pos: other_pos,
+            };
+            let other_score = treated.production_value(&g, 0, cid, &other_item, &plan, &counts);
+            assert!(
+                pass_score > other_score,
+                "pass Encampment at {pass:?} ({pass_score:.1}) must outscore non-pass tile {other_pos:?} ({other_score:.1})"
+            );
+        }
     }
 
-    /// The board every fixture below paints on: two majors who have met, a
-    /// flat fully-explored world of grassland, no units and no camps. The
-    /// hex metric, the wrap and the map's own neighbour lists are the real
-    /// ones — only the terrain is ours.
-    fn flat_board(seed: u64) -> Game {
-        let mut game = Game::new_full(2, 28, 18, seed, 1_000, 0, false);
-        for unit in game.units.keys().copied().collect::<Vec<_>>() {
-            game.remove_unit(unit);
+    #[test]
+    fn resite_bulldozing_districts_keeps_pass_sealing_encampment_on_the_pass() {
+        let (mut g, cid, pass) = mountain_pass_fixture();
+        g.map.tiles.get_mut(&pass).unwrap().improvement = Some(crate::name!("farm"));
+        let mut ai = AdvancedAi::new();
+        ai.enable_encampment_seals_the_pass();
+        ai.enable_districts_price_the_improvement();
+        ai.snapshot_bulldoze_sites(&g, 0);
+        let pass_item = Item::District {
+            district: crate::name!("encampment"),
+            pos: pass,
+        };
+        g.apply(
+            0,
+            &crate::game::Action::Produce {
+                city: cid,
+                item: pass_item.clone(),
+            },
+        )
+        .expect("place Encampment on pass");
+        ai.resite_bulldozing_districts(&mut g, 0);
+        assert_eq!(
+            g.cities[&cid].queue.first(),
+            Some(&pass_item),
+            "districts-price-the-improvement must not move a pass-sealing Encampment off its frontier gate"
+        );
+    }
+
+    #[test]
+    fn wartime_idle_frontier_city_claims_pass_sealing_encampment_when_walled() {
+        let (mut g, cid, pass) = mountain_pass_fixture();
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("walls"));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("water_mill"));
+        // Standing army meets the readiness floor (n_cities + 2 = 3).
+        let home = g.cities[&cid].pos;
+        for pos in [home, at(12, 10), at(12, 9)] {
+            g.spawn_unit("archer", 0, pos);
         }
-        game.barb_camps.clear();
-        game.barb_naval_camps.clear();
-        for tile in game.map.tiles.values_mut() {
-            tile.terrain = name!("grassland");
+
+        let mut control = AdvancedAi::new();
+        control.claim_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&cid].queue.is_empty(),
+            "control with gene off must leave the idle queue untouched"
+        );
+
+        // If an enemy military unit is already within 3 hexes (immediate
+        // siege doorstep), yield the queue to emergency defenders instead of
+        // starting a multi-turn district.
+        let raider = g.spawn_unit("swordsman", 1, at(16, 10));
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&cid].queue.is_empty(),
+            "must not preempt emergency units when hostile soldiers are within 3 hexes"
+        );
+        g.remove_unit(raider);
+
+        // If a wall upgrade (medieval_walls) is buildable, let walls upgrade first.
+        g.players[0].techs.insert(crate::name!("castles"));
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&cid].queue.is_empty(),
+            "must not preempt an available wall-tier upgrade"
+        );
+        g.players[0].techs.remove(&crate::name!("castles"));
+
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert_eq!(
+            g.cities[&cid].queue.first(),
+            Some(&Item::District {
+                district: crate::name!("encampment"),
+                pos: pass,
+            }),
+            "walled frontier city at major war with standing army and clear doorstep must seal the owned mountain pass"
+        );
+    }
+
+    /// Two-city setup for player 0 (safe interior capital + walled non-capital
+    /// frontier city west of the vertical mountain wall with a single narrow
+    /// pass at `pass`) and a met major rival east of the wall.
+    fn prewar_frontier_fixture(own_pass_tile: bool) -> (Game, u32, u32, Pos) {
+        let mut g = Game::new_full(2, 28, 18, 717_002, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.map.clear_rivers();
+        g.game_speed = crate::setup::GameSpeed::Online;
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
             tile.feature = None;
             tile.hills = false;
             tile.resource = None;
             tile.improvement = None;
-            tile.owner_city = None;
-            tile.district = None;
         }
-        for pid in 0..2 {
-            game.players[pid]
-                .explored
-                .extend(game.map.tiles.keys().copied());
-        }
-        game.players[0].met.insert(1);
-        game.players[1].met.insert(0);
-        game.turn = 60;
-        game.current = 0;
-        game
-    }
-
-    /// The tile at an offset column and row of the fixture board.
-    fn at(game: &Game, col: i32, row: i32) -> Pos {
-        let pos = crate::hex::offset_to_axial(col, row);
-        assert!(
-            game.map.tiles.contains_key(&pos),
-            "the fixture board has no tile at column {col}, row {row}"
-        );
-        pos
-    }
-
-    fn paint(game: &mut Game, pos: Pos, terrain: &str) {
-        let tile = game.map.tiles.get_mut(&pos).expect("a painted tile exists");
-        tile.terrain = crate::name::Name::new(terrain);
-        tile.hills = false;
-        tile.feature = None;
-    }
-
-    /// A wall of mountains down one column of every row, with a single gap:
-    /// the mountain pass. Returns the board and the gap.
-    fn mountain_wall(seed: u64, col: i32, gap_row: i32) -> (Game, Pos) {
-        let mut game = flat_board(seed);
-        for row in 0..18 {
-            if row == gap_row {
-                continue;
-            }
-            let pos = at(&game, col, row);
-            paint(&mut game, pos, "mountain");
-        }
-        let gap = at(&game, col, gap_row);
-        (game, gap)
-    }
-
-    /// Two seas the whole width of the world, separated by one row of land:
-    /// every tile of that row is a canal site. Returns the board.
-    fn two_seas(seed: u64, land_row: i32) -> Game {
-        let mut game = flat_board(seed);
-        for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-            let row = pos.1;
-            if row < land_row || (row > land_row && row <= land_row + 6) {
-                paint(&mut game, pos, "coast");
+        let wall_col = 15;
+        let gap_row = 10;
+        let pass = at(wall_col, gap_row);
+        for row in 0..g.map.height {
+            let pos = at(wall_col, row);
+            if pos != pass {
+                if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                    tile.terrain = crate::name!("mountain");
+                }
             }
         }
-        game
-    }
+        let capital_pos = at(6, 10);
+        let frontier_pos = at(13, 10);
+        let rival_pos = at(19, 10);
+        let cap_id = g.found_city_for(0, capital_pos, None);
+        let front_id = g.found_city_for(0, frontier_pos, None);
+        g.found_city_for(1, rival_pos, None);
 
-    /// Start of turn for one unit: full movement, nothing spent.
-    fn fresh(game: &mut Game, uid: u32) {
-        let moves = game.unit_max_moves(uid);
-        let unit = game.units.get_mut(&uid).unwrap();
-        unit.moves_left = moves;
-        unit.attacks_left = 1;
-        unit.moved = false;
-        unit.acted = false;
-    }
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        // Pin the neighbor to a zero-wonder neutral agenda so turn-0
+        // diplomatic opinion starts strictly neutral unless a test raises it.
+        g.players[1].civ = "China".to_string();
+        g.players[0].techs.insert(crate::name!("bronze_working"));
+        g.players[0].explored.extend(g.map.tiles.keys().copied());
 
-    // ------------------------------------------------------------------
-    // reading the map
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn the_gap_in_a_mountain_wall_is_a_pass_and_open_ground_is_not() {
-        let (game, gap) = mountain_wall(717_001, 14, 9);
-        let ai = AdvancedAi::new();
-        let pass = ai.narrows_at(&game, 0, gap);
-        assert_eq!(
-            pass.land, CUT_DETOUR,
-            "the two halves do not reconnect inside the window, so the gap is worth the cap"
-        );
-        assert_eq!(pass.sea, 0.0, "there is no water on this board");
-        assert_eq!(pass.canal, 0.0);
-        let open = at(&game, 4, 9);
-        assert_eq!(
-            ai.narrows_at(&game, 0, open),
-            Narrows::default(),
-            "open ground gates nothing"
-        );
-        // The wall itself is what MAKES the pass; it is not one.
-        let wall = at(&game, 14, 8);
-        assert_eq!(ai.narrows_at(&game, 0, wall), Narrows::default());
-    }
-
-    #[test]
-    fn a_row_of_land_between_two_seas_is_a_canal_and_a_channel_through_it_is_a_strait() {
-        let mut game = two_seas(717_002, 6);
-        let ai = AdvancedAi::new();
-        let bridge = at(&game, 9, 6);
-        let canal = ai.narrows_at(&game, 0, bridge);
-        assert_eq!(
-            canal.canal, CUT_DETOUR,
-            "the two seas never meet, so a city center standing here is the only way through"
-        );
-        assert_eq!(
-            canal.land, 0.0,
-            "a one-tile land bridge has no body of land on either side inside the window, \
-             which is exactly what MIN_BODY refuses"
-        );
-
-        // Cut a channel through the bridge: that water tile is now the only
-        // way a hull passes, which is the strait.
-        let channel = at(&game, 20, 6);
-        paint(&mut game, channel, "coast");
-        let ai = AdvancedAi::new();
-        let strait = ai.narrows_at(&game, 0, channel);
-        assert_eq!(strait.sea, CUT_DETOUR);
-        assert_eq!(strait.land, 0.0);
-        assert_eq!(strait.canal, 0.0);
-
-        // And a land tile far from the channel still reads as a canal site,
-        // because the way round is longer than the window.
-        let ai = AdvancedAi::new();
-        assert_eq!(ai.narrows_at(&game, 0, at(&game, 9, 6)).canal, CUT_DETOUR);
-    }
-
-    #[test]
-    fn the_ice_is_a_wall_and_not_a_sea() {
-        let mut game = two_seas(717_013, 6);
-        let bridge = at(&game, 9, 6);
-        assert_eq!(
-            AdvancedAi::new().narrows_at(&game, 0, bridge).canal,
-            CUT_DETOUR
-        );
-        // Freeze the northern sea. Ice is water the engine refuses to any
-        // hull (`data/features.json`), so there is no longer a second sea to
-        // join, and the ice tiles themselves gate nothing.
-        for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-            if pos.1 < 6 {
-                game.map.tiles.get_mut(&pos).unwrap().feature = Some(name!("ice"));
+        let radius = if own_pass_tile { 2 } else { 1 };
+        let owned: Vec<Pos> = g
+            .wdisk(frontier_pos, radius)
+            .into_iter()
+            .filter(|pos| g.map.get(*pos).is_some())
+            .collect();
+        for &pos in &owned {
+            if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                tile.owner_city = Some(front_id);
+                if pos != frontier_pos && pos != pass && tile.terrain == "grassland" {
+                    tile.hills = true;
+                }
             }
         }
-        let frozen = AdvancedAi::new();
-        assert_eq!(frozen.narrows_at(&game, 0, bridge), Narrows::default());
-        assert_eq!(
-            frozen.narrows_at(&game, 0, at(&game, 9, 3)),
-            Narrows::default(),
-            "a tile nothing may enter is never itself a narrows"
-        );
-    }
-
-    #[test]
-    fn a_tile_whose_own_ring_is_not_charted_is_never_called_a_pass() {
-        let (mut game, gap) = mountain_wall(717_003, 14, 9);
-        let charted = AdvancedAi::new().narrows_at(&game, 0, gap);
-        assert_eq!(charted.land, CUT_DETOUR);
-        let dark = *game
-            .nbrs(gap)
-            .first()
-            .expect("the gap has neighbours on the fixture board");
-        game.players[0].explored.remove(&dark);
-        assert_eq!(
-            AdvancedAi::new().narrows_at(&game, 0, gap),
-            Narrows::default(),
-            "unknown ground reads as a wall to the flood, so a fog edge would be a pass"
-        );
-        assert_eq!(
-            AdvancedAi::new().narrows_at(&game, 1, gap).land,
-            CUT_DETOUR,
-            "the other player has charted it and still sees the pass"
-        );
-    }
-
-    // ------------------------------------------------------------------
-    // the genes
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn every_bonus_is_zero_with_its_gene_off() {
-        let (mut game, gap) = mountain_wall(717_004, 14, 9);
-        let beside = at(&game, 13, 9);
-        game.found_city_for(0, at(&game, 17, 9), None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let off = AdvancedAi::new();
-        assert_eq!(off.chokepoint_site_bonus(&game, 0, beside), 0.0);
-        assert_eq!(off.canal_city_bonus(&game, 0, beside), 0.0);
-        assert_eq!(off.chokepoint_plot_bonus(&game, 0, gap), 0.0);
-        assert_eq!(off.encampment_seal_bonus(&game, 0, "encampment", gap), 0.0);
-        let mut ai = AdvancedAi::new();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert!(ai.chokepoint_gates.gates().is_empty());
-        assert_eq!(ai.chokepoint_garrison_step(&mut game, 0, 0), None);
-    }
-
-    #[test]
-    fn a_site_beside_the_pass_outscores_one_in_open_ground() {
-        let (game, gap) = mountain_wall(717_005, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let beside = at(&game, 13, 9);
-        let open = at(&game, 5, 3);
-        let commanding = ai.chokepoint_site_bonus(&game, 0, beside);
-        assert!(
-            commanding > 0.0 && commanding <= SITE_MAX,
-            "a site whose first ring covers the pass is worth {commanding}"
-        );
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, open), 0.0);
-        // Ring 3 still counts, at its own weight.
-        let far = at(&game, 11, 9);
-        let distant = ai.chokepoint_site_bonus(&game, 0, far);
-        assert!(
-            distant > 0.0 && distant < commanding,
-            "ring 3 is worth {distant} against {commanding} at ring 1"
-        );
-        // A gate already inside somebody's border is not a prize.
-        let mut owned = game.clone();
-        owned.found_city_for(1, gap, None);
-        assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-    }
-
-    /// A site bonus kept from an earlier pricing is the bonus the site prices
-    /// now: on the same map it is answered from memory, and on a map written
-    /// anywhere since (here far from its rings, then inside them, a gate
-    /// taken into a border) it is priced again and is still right.
-    #[test]
-    fn a_kept_site_bonus_is_the_bonus_the_site_prices_now() {
-        let (game, gap) = mountain_wall(717_005, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let beside = at(&game, 13, 9);
-        let first = ai.chokepoint_site_bonus(&game, 0, beside);
-        assert!(first > 0.0);
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
-        assert_eq!(ai.chokepoint_site_bonus_uncached(&game, 0, beside), first);
-        let mut elsewhere = game.clone();
-        let distant = at(&game, 2, 2);
-        assert!(elsewhere.wdist(distant, beside) > SITE_RINGS * 2);
-        elsewhere.map.tiles.get_mut(&distant).unwrap().hills = true;
-        assert_eq!(
-            ai.chokepoint_site_bonus(&elsewhere, 0, beside),
-            ai.chokepoint_site_bonus_uncached(&elsewhere, 0, beside)
-        );
-        let mut owned = game.clone();
-        owned.found_city_for(1, gap, None);
-        assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
-    }
-
-    #[test]
-    fn the_canal_bonus_is_paid_on_the_land_bridge_and_nowhere_else() {
-        let game = two_seas(717_006, 6);
-        let mut ai = AdvancedAi::new();
-        ai.enable_canal_city();
-        let bridge = at(&game, 9, 6);
-        assert_eq!(ai.canal_city_bonus(&game, 0, bridge), CANAL_CITY_VALUE);
-        let inland = at(&game, 9, 15);
-        assert_eq!(ai.canal_city_bonus(&game, 0, inland), 0.0);
-    }
-
-    #[test]
-    fn the_site_bonuses_reach_the_settle_value_the_scan_ranks() {
-        let (game, _) = mountain_wall(717_007, 14, 9);
-        let beside = at(&game, 13, 9);
-        let plain = AdvancedAi::new();
-        let visible = plain.battlefront_visibility(&game, 0);
-        let before = plain.settle_value_visible(&game, 0, beside, &visible);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let after = ai.settle_value_visible(&game, 0, beside, &visible);
-        assert!(
-            after > before,
-            "the gene has to reach the value the site scan ranks: {before} -> {after}"
-        );
-        assert!((after - before - ai.chokepoint_site_bonus(&game, 0, beside)).abs() < 1e-9);
-    }
-
-    #[test]
-    fn a_passage_nobody_can_reach_is_not_worth_gold_or_a_district() {
-        let (mut game, gap) = mountain_wall(717_008, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_claim();
-        ai.enable_encampment_seals_the_pass();
-        assert_eq!(
-            ai.chokepoint_plot_bonus(&game, 0, gap),
-            0.0,
-            "an empty world has nobody to keep out"
-        );
-        assert_eq!(ai.encampment_seal_bonus(&game, 0, "encampment", gap), 0.0);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let ai = {
-            let mut ai = AdvancedAi::new();
-            ai.enable_chokepoint_claim();
-            ai.enable_encampment_seals_the_pass();
-            ai
-        };
-        assert_eq!(ai.chokepoint_plot_bonus(&game, 0, gap), CLAIM_VALUE);
-        assert_eq!(
-            ai.encampment_seal_bonus(&game, 0, "encampment", gap),
-            ENCAMPMENT_SEAL_VALUE
-        );
-        assert_eq!(
-            ai.encampment_seal_bonus(&game, 0, "campus", gap),
-            0.0,
-            "only the district that is a wall is paid for being one"
-        );
-        assert_eq!(
-            ai.chokepoint_plot_bonus(&game, 0, at(&game, 5, 3)),
-            0.0,
-            "open ground closes nothing"
-        );
-    }
-
-    #[test]
-    fn the_garrison_walks_to_the_gate_and_then_holds_it_fortified() {
-        let (mut game, gap) = mountain_wall(717_009, 14, 9);
-        let home = at(&game, 17, 9);
-        // The tile west of the gap cuts the wall just as the gap does, so
-        // the post is decided by the tie-break: the end nearest home.
-        let gate = gap;
-        assert_eq!(
-            AdvancedAi::new()
-                .narrows_at(&game, 0, at(&game, 13, 9))
-                .land,
-            CUT_DETOUR,
-            "the corridor is more than one tile long"
-        );
-        game.found_city_for(0, home, None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let uid = game.spawn_unit("warrior", 0, at(&game, 16, 9));
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(
-            ai.chokepoint_gates.gates().first().map(|gate| gate.at),
-            Some(gate),
-            "the pass on the approach from the neighbour is the gate, held at the \
-             end of the corridor nearest home"
-        );
-        assert_eq!(ai.chokepoint_gates.post(uid), Some(gate));
-
-        fresh(&mut game, uid);
-        let before = game.wdist(game.units[&uid].pos, gate);
-        assert_eq!(ai.chokepoint_garrison_step(&mut game, 0, uid), Some(true));
-        assert!(
-            game.wdist(game.units[&uid].pos, gate) < before,
-            "the walk closes on the gate"
-        );
-
-        // Standing on it, the order is to hold and fortify.
-        game.remove_unit(uid);
-        let holder = game.spawn_unit("warrior", 0, gate);
-        fresh(&mut game, holder);
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(ai.chokepoint_gates.post(holder), Some(gate));
-        assert_eq!(
-            ai.chokepoint_garrison_step(&mut game, 0, holder),
-            Some(false)
-        );
-        assert!(
-            game.units[&holder].fortified,
-            "a body that holds a gate fortifies on it"
-        );
-    }
-
-    #[test]
-    fn a_city_does_not_send_its_own_last_defender_to_a_gate() {
-        let (mut game, gap) = mountain_wall(717_010, 14, 9);
-        let home = at(&game, 17, 9);
-        game.found_city_for(0, home, None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let lone = game.spawn_unit("warrior", 0, home);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(
-            ai.chokepoint_gates.gates().first().map(|gate| gate.at),
-            Some(gap)
-        );
-        assert_eq!(
-            ai.chokepoint_gates.post(lone),
-            None,
-            "the city's whole garrison is not a surplus"
-        );
-        for _ in 0..GATE_MIN_GARRISON {
-            game.spawn_unit("warrior", 0, home);
+        {
+            let frontier = g.cities.get_mut(&front_id).unwrap();
+            frontier.pop = 4;
+            frontier.wall_hp = 100;
+            frontier.buildings.push(crate::name!("walls"));
+            frontier.buildings.push(crate::name!("monument"));
+            frontier.buildings.push(crate::name!("granary"));
+            frontier.buildings.push(crate::name!("water_mill"));
+            frontier.owned_tiles = owned;
         }
-        ai.chokepoint_gate_plan(&game, 0);
-        assert!(
-            ai.chokepoint_gates.post(lone).is_some()
-                || game
-                    .player_unit_ids(0)
-                    .iter()
-                    .any(|uid| ai.chokepoint_gates.post(*uid) == Some(gap)),
-            "with a garrison to spare one body walks out to the gate"
-        );
+        {
+            let capital = g.cities.get_mut(&cap_id).unwrap();
+            capital.pop = 4;
+            capital.wall_hp = 100;
+            capital.buildings.push(crate::name!("walls"));
+        }
+        // Standing army meets the readiness floor (`city_count.max(2) == 2`).
+        g.spawn_unit("archer", 0, capital_pos);
+        g.spawn_unit("archer", 0, frontier_pos);
+        (g, cap_id, front_id, pass)
     }
 
     #[test]
-    fn a_gate_no_body_can_reach_does_not_spend_a_post() {
-        // Two gaps in the same wall, and one soldier who can reach only the
-        // southern one. The northern gate sorts FIRST — it is nearer its own
-        // city — so a plan that spent a post on every candidate in order
-        // would leave the gate we can actually hold unheld.
-        let (mut game, south) = mountain_wall(717_012, 14, 9);
-        let north = at(&game, 14, 2);
-        paint(&mut game, north, "grassland");
-        game.found_city_for(0, at(&game, 17, 9), None);
-        game.found_city_for(0, at(&game, 16, 2), None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let uid = game.spawn_unit("warrior", 0, at(&game, 18, 12));
+    fn prewar_walled_frontier_city_seals_narrow_pass_facing_hostile_or_overwhelming_major() {
+        let (mut g, _cap_id, front_id, pass) = prewar_frontier_fixture(true);
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
         assert!(
-            game.wdist(game.units[&uid].pos, north) > GATE_UNIT_RANGE
-                && game.wdist(game.units[&uid].pos, south) <= GATE_UNIT_RANGE,
-            "the fixture puts exactly one of the two gates in reach"
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= PREWAR_PASS_MIN_DETOUR,
+            "narrow mountain corridor must exceed PREWAR_PASS_MIN_DETOUR"
         );
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(ai.chokepoint_gates.post(uid), Some(south));
+
+        // 1. Safe peaceful board (equal power, not denounced): zero impact.
+        g.spawn_unit("archer", 1, at(19, 10));
+        g.spawn_unit("archer", 1, at(20, 10));
+        treated.claim_prewar_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&front_id].queue.is_empty(),
+            "peaceful peer neighbor must not trigger pre-war Encampment claim"
+        );
+
+        // 2. Declared friend even at >= 2x military power with troops outside
+        // the pass: zero impact.
+        for pos in [at(16, 10), at(17, 10), at(18, 9), at(19, 9)] {
+            g.spawn_unit("swordsman", 1, pos);
+        }
+        // Watch unit on the western approach so troops outside the mountain
+        // pass are genuinely visible through fog of war.
+        g.spawn_unit("scout", 0, at(15, 10));
+        g.players[0].friends_until.insert(1, g.turn + 30);
+        g.players[1].friends_until.insert(0, g.turn + 30);
+        treated.claim_prewar_encampment_seals_the_pass(&mut g, 0);
+        assert!(
+            g.cities[&front_id].queue.is_empty(),
+            "declared friend must not trigger pre-war pass sealing"
+        );
+        g.players[0].friends_until.remove(&1);
+        g.players[1].friends_until.remove(&0);
+
+        // 3. Neutral overwhelming (>= 2x power) neighbor with NO troops
+        // massing near the pass (all soldiers far behind their empire): zero
+        // impact on peaceful neutral boards.
+        {
+            let mut far = g.clone();
+            for uid in far.player_unit_ids(1) {
+                far.remove_unit(uid);
+            }
+            for col in [24, 25, 26, 27] {
+                far.spawn_unit("swordsman", 1, at(col, 9));
+            }
+            far.spawn_unit("swordsman", 1, at(26, 10));
+            assert_eq!(
+                far.relationship_state(1, 0),
+                "neutral",
+                "fixture requires a neutral diplomatic stance"
+            );
+            treated.claim_prewar_encampment_seals_the_pass(&mut far, 0);
+            assert!(
+                far.cities[&front_id].queue.is_empty(),
+                "neutral >= 2x neighbor with no troops massing near the pass must not trigger pre-war sealing"
+            );
+        }
+
+        // 4. Overwhelming (>= 2x power) non-friend neighbor with visible troops
+        // massing outside the pass: walled non-capital frontier city seals the
+        // >= 6.0-step pass pre-war.
+        treated.claim_prewar_encampment_seals_the_pass(&mut g, 0);
         assert_eq!(
-            ai.chokepoint_gates.gates(),
-            &[Gate {
-                at: south,
-                detour: CUT_DETOUR,
-                sea: false,
-            }],
-            "the plan keeps the gates it can hold and no others"
+            g.cities[&front_id].queue.first(),
+            Some(&Item::District {
+                district: crate::name!("encampment"),
+                pos: pass,
+            }),
+            "walled non-capital frontier city must pre-war seal a >= 6.0-step pass facing a >= 2x rival"
+        );
+
+        // 4. Denounced parity rival also qualifies, whereas a capital never
+        // spends its peacetime queue on pre-war pass sealing.
+        let (mut g2, cap_id, front_id2, pass2) = prewar_frontier_fixture(true);
+        g2.spawn_unit("archer", 1, at(19, 10));
+        g2.spawn_unit("archer", 1, at(20, 10));
+        g2.players[1].denounced_until.insert(0, g2.turn + 20);
+        treated.claim_prewar_encampment_seals_the_pass(&mut g2, 0);
+        assert_eq!(
+            g2.cities[&front_id2].queue.first(),
+            Some(&Item::District {
+                district: crate::name!("encampment"),
+                pos: pass2,
+            }),
+            "denounced rival at parity power must trigger pre-war pass sealing on the walled frontier city"
+        );
+        assert!(
+            g2.cities[&cap_id].queue.is_empty(),
+            "capital must stay untouched by pre-war pass sealing"
         );
     }
 
     #[test]
-    fn a_gate_behind_us_is_not_manned() {
-        let (mut game, _) = mountain_wall(717_011, 14, 9);
-        // Our city sits WEST of the wall and so does the neighbour: the pass
-        // is behind us, and nothing comes through it.
-        game.found_city_for(0, at(&game, 11, 9), None);
-        game.found_city_for(1, at(&game, 6, 9), None);
-        game.spawn_unit("warrior", 0, at(&game, 12, 9));
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
+    fn ring_two_frontier_pass_buyout_preserves_reserve_and_enables_same_turn_encampment_claim() {
+        let (mut g, _cap_id, front_id, pass) = prewar_frontier_fixture(false);
+        assert_eq!(
+            g.map.tiles[&pass].owner_city, None,
+            "ring-2 mountain pass starts unowned outside initial city borders"
+        );
+        assert_eq!(g.wdist(g.cities[&front_id].pos, pass), 2);
+        // Overwhelming (>= 2x) rival with visible troops massing outside the pass.
+        for pos in [at(16, 10), at(17, 10), at(18, 9), at(19, 9), at(20, 9)] {
+            g.spawn_unit("swordsman", 1, pos);
+        }
+        g.spawn_unit("scout", 0, at(14, 10));
         assert!(
-            ai.chokepoint_gates.gates().is_empty(),
-            "a gate has to be nearer to whoever comes through it than our own city is"
+            g.military_power(1) >= PREWAR_PASS_POWER_RATIO * g.military_power(0),
+            "fixture requires a >= 2x military power rival"
+        );
+        let cost = g
+            .plot_purchase_cost(0, front_id, pass)
+            .expect("ring-2 pass tile adjacent to ring-1 is purchasable");
+        let reserve = 250.0;
+
+        // 1. Gene off: strict no-op.
+        g.players[0].gold = reserve + cost + 50.0;
+        let control = AdvancedAi::new();
+        assert!(!control.chokepoint_pass_tile_buyout(&mut g, 0, reserve));
+        assert_eq!(g.map.tiles[&pass].owner_city, None);
+
+        // 2. Treasury short of reserve + cost: must keep emergency defense reserve intact.
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        g.players[0].gold = reserve + cost - 1.0;
+        assert!(
+            !treated.chokepoint_pass_tile_buyout(&mut g, 0, reserve),
+            "must not dip below emergency Gold reserve to buy a pass tile"
+        );
+        assert_eq!(g.map.tiles[&pass].owner_city, None);
+
+        // 3. No open district slot (pop 1 with a specialty district already built): skip.
+        g.players[0].gold = reserve + cost + 50.0;
+        {
+            let mut full = g.clone();
+            full.cities.get_mut(&front_id).unwrap().pop = 1;
+            crate::game::install_test_district(&mut full, front_id, "campus");
+            assert!(
+                !treated.chokepoint_pass_tile_buyout(&mut full, 0, reserve),
+                "must not buy a pass tile when the city lacks an open district slot"
+            );
+        }
+
+        // 4. Visible luxury resource blocking Encampment placement on the pass: skip.
+        {
+            let mut blocked = g.clone();
+            blocked.map.tiles.get_mut(&pass).unwrap().resource = Some(crate::name!("ivory"));
+            assert!(
+                !treated.chokepoint_pass_tile_buyout(&mut blocked, 0, reserve),
+                "must not buy a pass tile where a luxury resource blocks Encampment placement"
+            );
+        }
+
+        // 5. Peacetime wrapper is a strict no-op during active major war
+        // (leaving wartime buyouts to `advanced_gold_spending` after upgrades).
+        {
+            let mut war_board = g.clone();
+            war_board.at_war.insert((0, 1));
+            war_board.at_war.insert((1, 0));
+            let plan = StrategicPlan {
+                strategy: GrandStrategy::Recovery,
+                target_player: Some(1),
+                target_city: None,
+                threatened_city: None,
+                desired_cities: 4,
+                assessed_turn: war_board.turn,
+            };
+            assert!(
+                !treated.peacetime_chokepoint_pass_tile_buyout(&mut war_board, 0, &plan),
+                "peacetime pass buyout must never fire ahead of wartime upgrades during active major war"
+            );
+        }
+
+        // 6. Surplus above reserve + open district slot + clean ring-2 pass:
+        // buys the tile while preserving reserve, and same-turn pre-war claim
+        // immediately queues the Encampment on the newly owned pass tile!
+        assert!(
+            treated.chokepoint_pass_tile_buyout(&mut g, 0, reserve),
+            "must buy unowned ring-2 frontier pass tile when reserve remains intact"
+        );
+        assert_eq!(g.map.tiles[&pass].owner_city, Some(front_id));
+        assert!(
+            g.players[0].gold + f64::EPSILON >= reserve,
+            "emergency defense Gold reserve must remain intact after pass buyout"
+        );
+        treated.claim_prewar_encampment_seals_the_pass(&mut g, 0);
+        assert_eq!(
+            g.cities[&front_id].queue.first(),
+            Some(&Item::District {
+                district: crate::name!("encampment"),
+                pos: pass,
+            }),
+            "same-turn pre-war claim must immediately seal the newly purchased ring-2 pass tile"
         );
     }
 }

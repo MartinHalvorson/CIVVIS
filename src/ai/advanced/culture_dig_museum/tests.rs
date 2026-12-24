@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::advanced::{GrandStrategy, StrategicPlan};
 use crate::game::{Action, Item};
 
 fn culture_seat_with_a_city(enabled: bool) -> (AdvancedAi, Game, u32) {
@@ -73,4 +74,66 @@ fn the_delegated_governor_lends_the_flag_only_to_a_culture_seat() {
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.enable_culture_digs_one_museum();
     assert!(!science.dig_museum_lane_active(&game));
+}
+
+/// `slot-kind-tiebreak` on the strategic Gold pass: the Archaeological Museum
+/// is bought while this gene wants one, and the Art Museum after that.
+#[test]
+fn gold_buys_the_dig_museum_once_and_art_museums_after_it() {
+    let dig = crate::name!("archaeological_museum");
+    let art = crate::name!("art_museum");
+    let (mut game, cities) =
+        crate::ai::industrial_zones::tests::producer_empire("STRATEGICGOLDMUSEUM", 475_301, 2);
+    game.players[0].techs = game.rules.techs.keys().copied().collect();
+    game.players[0].civics = game.rules.civics.keys().copied().collect();
+    game.players[0].gold = 9_000.0;
+    game.current = 0;
+    let (city, other) = (cities[0], cities[1]);
+    crate::game::install_test_district(&mut game, city, "theater_square");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("amphitheater"));
+    let entry = |name: &str| {
+        (
+            format!("building:{name}"),
+            crate::game::HostPurchaseEntry {
+                gold: Some(580.0),
+                faith: None,
+            },
+        )
+    };
+    for cid in &cities {
+        let menu = if *cid == city {
+            vec![entry("archaeological_museum"), entry("art_museum")]
+        } else {
+            Vec::new()
+        };
+        std::sync::Arc::make_mut(&mut game.host_purchasable)
+            .insert(*cid, menu.into_iter().collect());
+    }
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+    let bought = |tiebreak: bool, owned: bool| {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_culture_digs_one_museum();
+        ai.disable_culture_digs_every_site();
+        ai.base.slot_kind_tiebreak = tiebreak;
+        let mut board = game.clone();
+        if owned {
+            board.cities.get_mut(&other).unwrap().buildings.push(dig);
+        }
+        assert!(ai.advanced_gold_spending(&mut board, 0, &plan));
+        [dig, art].map(|name| board.cities[&city].buildings.contains(&name))
+    };
+    assert!(bought(true, false)[0], "the one it wants");
+    assert_eq!(bought(true, true), [false, true], "every later one");
+    assert!(bought(false, true)[0], "off: one for digs again");
 }

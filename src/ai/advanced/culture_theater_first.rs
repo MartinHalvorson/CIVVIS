@@ -95,14 +95,7 @@ impl AdvancedAi {
                 .civics
                 .contains(&crate::name!("drama_poetry"))
             || g.players[pid].gold_per_turn < 0.0
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -214,11 +207,14 @@ impl AdvancedAi {
 
     /// Either version is on.
     fn theater_first_active(&self) -> bool {
-        self.culture_seat_theater_first || self.culture_seat_theater_first_2
+        self.culture_seat_theater_first_2
     }
 
     /// Version two's gate: the empire's Theater Squares, standing or queued,
-    /// number fewer than its Campuses, or than one.
+    /// number fewer than its Campuses, or than one. Once a Culture empire of
+    /// four or more cities has funded its two-Campus science foundation
+    /// (matching `culture_other_campuses_cover_foundation`) or reached Flight,
+    /// further Theater Squares are no longer held behind a third Campus.
     pub(super) fn theaters_trail_campuses(g: &Game, pid: usize) -> bool {
         let holds = |city: &crate::game::City, family: &str| {
             g.city_has_district_family(city, Name::new(family))
@@ -227,10 +223,15 @@ impl AdvancedAi {
                         if g.district_family(*district) == family)
                 })
         };
-        let (mut theaters, mut campuses) = (0usize, 0usize);
+        let (mut cities, mut theaters, mut campuses) = (0usize, 0usize, 0usize);
         for city in g.cities.values().filter(|city| city.owner == pid) {
+            cities += 1;
             theaters += usize::from(holds(city, "theater_square"));
             campuses += usize::from(holds(city, "campus"));
+        }
+        if (campuses >= 2 && cities >= 4) || g.players[pid].techs.contains(&crate::name!("flight"))
+        {
+            return true;
         }
         theaters < campuses.max(1)
     }
@@ -294,16 +295,15 @@ impl AdvancedAi {
         }
         match item {
             Item::District { district, .. } if g.district_family(*district) == "campus" => {
-                self.culture_seat_theater_first
-                    && self.free_slot_campus_holds(g, pid, cid, plan, item)
-                    && g.cities[&cid].queue.first() == Some(item)
-                    && !g.city_has_district_family(&g.cities[&cid], crate::name!("theater_square"))
-                    && self.culture_opening_campus_window(
-                        g,
-                        pid,
-                        plan,
-                        Self::theater_major_war(g, pid),
-                    )
+                let v2_balancing = self.culture_seat_theater_first_2
+                    && !g.players[pid].techs.contains(&crate::name!("flight"))
+                    && g.cities.get(&cid).is_some_and(|city| {
+                        city.owner == pid
+                            && plan.threatened_city != Some(cid)
+                            && city.queue.first() == Some(item)
+                            && !g.city_has_district_family(city, crate::name!("campus"))
+                    });
+                v2_balancing
             }
             Item::Building { building } => {
                 [crate::name!("amphitheater"), crate::name!("art_museum")]
@@ -374,6 +374,7 @@ impl AdvancedAi {
                 family != crate::name!("aqueduct")
                     && family != crate::name!("holy_site")
                     && family != crate::name!("theater_square")
+                    && family != crate::name!("government_plaza")
             }
             _ => false,
         }
@@ -419,44 +420,6 @@ impl AdvancedAi {
         Some(turns)
     }
 
-    fn theater_major_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        })
-    }
-
-    /// Version two already balances the two district families. Version
-    /// one could take every available slot while the empire had no Campus.
-    fn culture_opening_campus_window(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        at_major_war: bool,
-    ) -> bool {
-        if !self.culture_seat_theater_first
-            || !(self.campus_claims_the_free_slot || self.campus_claims_the_free_slot_2)
-            || !g.victory_conditions.culture
-            || at_major_war
-            || plan.rush
-            || g.players[pid].techs.contains(&crate::name!("flight"))
-        {
-            return false;
-        }
-        let mut theater = false;
-        for city in g.cities.values().filter(|city| city.owner == pid) {
-            if g.city_has_district_family(city, crate::name!("campus")) {
-                return false;
-            }
-            theater |= g.city_has_district_family(city, crate::name!("theater_square"));
-        }
-        theater
-    }
-
     /// Claim each eligible city's first Theater Square, allowing one early
     /// Campus alongside the Theater economy when both claims are enabled.
     pub(super) fn claim_culture_theaters(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -465,24 +428,18 @@ impl AdvancedAi {
         {
             return;
         }
-        let at_major_war = Self::theater_major_war(g, pid);
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
-        let first_campus = self.culture_opening_campus_window(g, pid, plan, at_major_war);
-        let mut can_start_campus = first_campus && !Self::empire_has_a_campus(g, pid);
+        let mut can_start_campus = false;
         for cid in city_ids {
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
                 continue;
             };
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
-                    || (first_campus && self.free_slot_campus_holds(g, pid, cid, plan, item))
+                    || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
-                    || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                     // See `advanced/acropolis_before_the_deterrent.rs`.
                     // `culture-seat-builds-past-the-deterrent`: see
                     // `advanced/culture_past_the_deterrent.rs`.
@@ -528,6 +485,161 @@ impl AdvancedAi {
             self.claim_first_culture_building(g, pid, plan, at_major_war, building);
         }
         self.claim_culture_faith_source(g, pid, plan);
+        if self.culture_seat_theater_first_2 {
+            self.claim_culture_balancing_campuses(g, pid, plan, at_major_war);
+        }
+    }
+
+    /// When `culture-seat-theater-first-2` is armed without the broad
+    /// free-slot Campus claims, fill the Culture seat's two-Campus science
+    /// foundation once a Theater Square already stands so the empire never
+    /// deadlocks at one Theater Square and zero Campuses.
+    fn claim_culture_balancing_campuses(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        at_major_war: bool,
+    ) {
+        if !g.victory_conditions.culture
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || g.players[pid].techs.contains(&crate::name!("flight"))
+            || Self::theaters_trail_campuses(g, pid)
+        {
+            return;
+        }
+        let has_campus = |game: &Game, city: &crate::game::City| {
+            game.city_has_district_family(city, crate::name!("campus"))
+                || city.queue.iter().any(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if game.district_family(*district) == "campus")
+                })
+        };
+        let mut campuses = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid && has_campus(g, city))
+            .count();
+        if campuses >= 2 {
+            return;
+        }
+        let budget = BasicAi::FIRST_CAMPUS_MAX_TURNS;
+        let min_pop = super::campus_claims_the_free_slot::FREE_SLOT_CAMPUS_MIN_POP;
+        while campuses < 2 {
+            let mut best: Option<(f64, u32, Item)> = None;
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                if city.pop < min_pop
+                    || plan.threatened_city == Some(cid)
+                    || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                    || has_campus(g, city)
+                    || g.city_has_district_family(city, crate::name!("theater_square"))
+                    || city.queue.iter().any(|item| {
+                        matches!(item, Item::District { district, .. }
+                            if g.district_family(*district) == "theater_square")
+                    })
+                {
+                    continue;
+                }
+                if self
+                    .base
+                    .race_site_city(g, pid)
+                    .is_some_and(|(site, _)| site == cid)
+                    || self
+                        .culture_faith_source_target(g, pid, plan)
+                        .is_some_and(|(source, _, _)| source == cid)
+                {
+                    continue;
+                }
+                let Some(campus) = BasicAi::first_campus_item_with_budget(g, pid, cid, budget)
+                else {
+                    continue;
+                };
+                let turns = g.host_production_turns(cid, &campus).unwrap_or_else(|| {
+                    g.item_cost_for(pid, &campus) / g.city_yields(cid).production.max(0.5)
+                });
+                if let Some(item) = city.queue.first() {
+                    if self.early_settler_floor_holds(g, pid, cid, plan)
+                        || self.bound_granary_holds(g, pid, cid, plan, item)
+                        || self.culture_theater_holds(g, pid, cid, plan, item)
+                        || self.deterrent_holds_against_culture(g, pid, item)
+                        || self.idle_route_trader_holds(g, pid, cid, plan, item)
+                        || self.backlog_builder_holds(g, pid, cid, plan, item)
+                        || self.capped_aqueduct_holds(g, pid, cid, plan, item)
+                        || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
+                    {
+                        continue;
+                    }
+                }
+                if best
+                    .as_ref()
+                    .is_none_or(|(old, old_cid, _)| (turns, cid) < (*old, *old_cid))
+                {
+                    best = Some((turns, cid, campus));
+                }
+            }
+            let Some((turns, cid, campus)) = best else {
+                break;
+            };
+            let head = g.cities[&cid].queue.first().cloned();
+            let name = g.cities[&cid].name.clone();
+            if g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: campus.clone(),
+                },
+            )
+            .is_err()
+            {
+                break;
+            }
+            campuses += 1;
+            think!(self.journal(), Cities, Decision,
+                   "{name} claims a balancing {} for the Culture seat", Self::plain_item(&campus);
+                   "culture-seat-theater-first-2: {turns:.1} turns to fund the two-Campus science foundation ahead of {}",
+                   head.map_or_else(|| "an idle queue".to_string(), |item| format!(
+                       "{} (it keeps its progress)", Self::plain_item(&item))));
+        }
+    }
+
+    /// Whether a Culture seat's claimed Theater Square, Amphitheater, or Art
+    /// Museum at the head of `cid` should keep its queue against Settler
+    /// claims: always for an idle Great Person's building, from two cities for
+    /// the empire's first Theater Square, and from four cities for any claimed
+    /// Theater Square or building. False with the gene off or off the Culture
+    /// lane.
+    pub(super) fn culture_queue_holds_settler(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        n_cities: usize,
+    ) -> bool {
+        if !self.theater_first_active()
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        {
+            return false;
+        }
+        let Some(head) = g.cities.get(&cid).and_then(|city| city.queue.first()) else {
+            return false;
+        };
+        if Self::live_gp_cultural_building_commitment(g, pid, cid, head) {
+            return true;
+        }
+        if !self.culture_theater_holds(g, pid, cid, plan, head) {
+            return false;
+        }
+        if n_cities >= 4 {
+            return true;
+        }
+        n_cities >= 2
+            && matches!(head, Item::District { district, .. } if g.district_family(*district) == "theater_square")
+            && !g.cities.values().any(|city| {
+                city.owner == pid
+                    && g.city_has_district_family(city, crate::name!("theater_square"))
+            })
     }
 
     fn culture_needs_first_building(&self, g: &Game, pid: usize, family: Name) -> bool {
@@ -576,7 +688,6 @@ impl AdvancedAi {
         if !self.theater_first_active()
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || plan.threatened_city.is_some()
-            || plan.rush
             || city.hp < CITY_MAX_HP
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || (player.gold_per_turn < 0.0
@@ -708,8 +819,7 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                if !self.claim_open_behind_the_front(cid)
-                    || city.queue.contains(&item)
+                if city.queue.contains(&item)
                     || plan.threatened_city == Some(cid)
                     || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                     || !g.can_produce(pid, cid, &item)
@@ -728,8 +838,6 @@ impl AdvancedAi {
                         && self.campus_building_claim_holds(g, pid, cid, plan, head);
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.capital_monument_holds(g, pid, cid, plan, head)
-                        || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)
                         || self.backlog_builder_holds(g, pid, cid, plan, head)

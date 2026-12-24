@@ -71,7 +71,6 @@
 //! A spreader with nothing it knows left to convert still charts as before.
 //! Off, nothing changes.
 
-use super::religion_seat_charts_the_rivals::SCOUT_SHARE;
 use super::*;
 
 impl AdvancedAi {
@@ -132,89 +131,7 @@ impl AdvancedAi {
 
     /// Either version of the family is on: version two carries version one.
     fn spreads_before_it_charts(&self) -> bool {
-        self.spreaders_spread_before_they_chart || self.spreaders_spread_before_they_chart_2
-    }
-
-    /// `spreaders-spread-before-they-chart-2` is on: the corps' searchers
-    /// share one budget.
-    pub(super) fn searchers_share_one_budget(&self) -> bool {
-        self.spreaders_spread_before_they_chart_2
-    }
-
-    /// The Missionaries of `pid` that `last-charge-joins-the-army` keeps on
-    /// their last charge and that are walking toward a fog goal: the corps'
-    /// searchers that no quota names. Zero with version two off.
-    pub(super) fn last_charge_scouts_out(&self, g: &Game, pid: usize) -> usize {
-        if !self.searchers_share_one_budget() {
-            return 0;
-        }
-        let memory = self.missionary_explore.borrow();
-        g.units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && unit.kind == "missionary"
-                    && memory
-                        .get(&unit.id)
-                        .is_some_and(|entry| entry.goal.is_some())
-                    && self.keeps_its_last_charge(g, pid, unit.id)
-            })
-            .count()
-    }
-
-    /// The corps' one search budget: one in [`SCOUT_SHARE`] of `corps`
-    /// spreaders, at least one.
-    fn search_budget(corps: usize) -> usize {
-        (corps / SCOUT_SHARE).max(1)
-    }
-
-    /// How many seekers the budget leaves, given `seekable` spreaders that
-    /// may seek: the budget over them and the last-charge scouts out, less
-    /// those scouts. `None` with version two off, which leaves the seekers'
-    /// own quota.
-    pub(super) fn seekers_left_by_the_scouts(
-        &self,
-        g: &Game,
-        pid: usize,
-        seekable: usize,
-    ) -> Option<usize> {
-        if !self.searchers_share_one_budget() {
-            return None;
-        }
-        let scouts = self.last_charge_scouts_out(g, pid);
-        Some(Self::search_budget(seekable + scouts).saturating_sub(scouts))
-    }
-
-    /// The corps' charting scouts this turn under version two: the
-    /// under-charted share and the `surplus` clause of
-    /// `religion-seat-charts-the-rivals`, each less this turn's seekers,
-    /// taken from `corps` (sorted fewest charges first) without those
-    /// seekers. A unit on its last charge keeps its place at the head of
-    /// `corps` as in version one, so a last-charge scout already out spends
-    /// a slot there; each searcher is counted once. `None` with version two
-    /// off.
-    pub(super) fn scouts_after_the_searchers(
-        &self,
-        seekers: &[u32],
-        corps: &[(i32, u32)],
-        under_charted: usize,
-        surplus: usize,
-    ) -> Option<Vec<u32>> {
-        if !self.searchers_share_one_budget() {
-            return None;
-        }
-        let quota = under_charted
-            .min(corps.len() / SCOUT_SHARE)
-            .saturating_sub(seekers.len())
-            .max(surplus.saturating_sub(seekers.len()));
-        Some(
-            corps
-                .iter()
-                .map(|(_, id)| *id)
-                .filter(|id| !seekers.contains(id))
-                .take(quota)
-                .collect(),
-        )
+        self.spreaders_spread_before_they_chart
     }
 }
 

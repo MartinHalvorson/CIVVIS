@@ -33,7 +33,7 @@ The tool is `tools/continuous_batch_scheduler.py`; every command below takes
 | --- | --- | --- |
 | Progress | `status` (add `--json` for one machine-readable object) | Read-only. Works while the service holds the lock. Shows games, remaining, games/hour and boundary ETA (once a segment started under this tool version; while the daemon runs, at its pace over the last 30 minutes, with the segment's average beside it, so an hour the games spent held back no longer pushes the ETA out by hours), whether the daemon is running, and any pending cut request. |
 | Refresh the table before the boundary | `cut` (`--in MINUTES` or `--at 2026-09-01T18:00:00Z`, default now, `--note` optional) | Writes `<root>/cut-request.json` with the current batch ID. The running daemon adopts it within a second, stops the games at the requested time, snapshots the validated prefix into `rows-deadline-cutoff.jsonl`, runs the analyzer, and exits `awaiting_publication` (with `--no-publish`). If the batch rotates or seals its cutoff before adoption, the daemon files the request and reason in `cut-request.rejected-*.json`. The successor keeps running. |
-| Publish a frozen batch | `publish --repo <checkout> --goal-games N --machine <id> --publisher-agent <agent>` | One publication pass: claims a fleet task, regenerates the table, validates, commits, opens the PR, arms auto-merge and waits. Only valid in phase `frozen`. Re-run it if it stops early; every stage is idempotent. |
+| Publish a frozen batch | `publish --repo <checkout> --goal-games N --machine <id> --publisher-agent <agent>` | One publication pass: claims a fleet task, regenerates the table, counts the seats' plans for the site's Civ AI Interpretability page (a failure there leaves the page's file as it is and stops nothing), validates, commits, opens the PR, arms auto-merge and waits. Only valid in phase `frozen`. Re-run it if it stops early; every stage is idempotent. |
 | Start the next batch | restart the service: `launchctl kickstart -k gui/$(id -u)/<label>` | The service loads the same arguments, sees `published`, rotates onto the merge commit and starts the next batch at the original goal. |
 
 Pass the same `--goal-games` the service uses. A cut deadline is persisted by
@@ -74,6 +74,12 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
    publishing/<batch>`. Neither plays a game.
    Only the head of the queue publishes; the next handed-off batch waits
    for that merge, so two publications never regenerate the table at once.
+
+   Two machines still can. Whichever publication lands second meets a conflict
+   in every generated file, so the publisher takes main's copies, rotates its
+   own report into them, checks the ledger, pushes and ships again (up to five
+   times in a row, then the usual 30-minute retry). A conflict in any other
+   file is left open in the publication worktree for a person.
    One that stops short of its merge is started again every 30 minutes (each
    stage is idempotent). One whose phase is `blocked` waits for you.
 4. When the child state says `published`, the merge (PR number and all) is
@@ -81,9 +87,15 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
 
 The next batch's binary is built before the boundary, too, because an
 overlapped batch is pinned before the previous merge anyway. When the live
-segment's own pace puts the boundary within an hour, the daemon starts one
+segment's own pace puts the boundary within the lead, the daemon starts one
 `prebuild --state-dir <root>` for it, in the background at `nice 10` (log in
-`<root>/logs/prebuild.log`). It fetches `origin/main`, builds and trains the
+`<root>/logs/prebuild.log`). The lead is an hour until a boundary says
+otherwise: one that had to wait for its prebuild lengthens the next lead by
+three times the wait, up to three hours, and one that found it ready long
+before shortens it (`<root>/prebuild-lead.json`). A prebuild still running 25
+minutes before the boundary is lifted out of the background while the games
+play on (macOS), because it costs them about one core then and all of them at
+the boundary. The prebuild fetches `origin/main`, builds and trains the
 profile-guided binary under `sources/<commit>/` exactly as the boundary would,
 and records it in `<root>/next-source.json`. At the boundary the new batch
 adopts that record once, after checking it: under six hours old, binary
@@ -117,6 +129,7 @@ should not give the tournament 85% of its cores. Three `run` options bound it:
 
 | Option | Effect |
 | --- | --- |
+| `--victory-mask MASK` | The victories each game of a new batch closes, as `gene_screen` reads them. The default is the cycle in `GENE_SCREEN.md`, `cycle:none,diplomatic,diplomatic+religious`; `none` leaves every lane open. Settled when the batch's first segment starts and kept for the batch, since one batch is one header; `status` prints it. Until 2026-12-22 the launching host had to pass it, and three batches were launched without. |
 | `--cpu-share PERCENT` | Game workers = floor(PERCENT% of logical cores), never above the 85% cap; an alternative to `--jobs`. The pinned release build uses the same worker count as its `cargo --jobs`. |
 | `--machine-cpu-ceiling PERCENT` | A governor thread measures the WHOLE host's CPU (`host_statistics` on macOS, `/proc/stat` on Linux) every two seconds and gives the owned games what is left under PERCENT. **Whole workers:** a segment played by several one-thread `gene_screen` processes runs that many of them and stops the others outright (SIGSTOP to the process, never to the group), so a running worker keeps its core, its cache and its clock speed. A cut is the whole overshoot in one window; room is retaken one worker a window, and only when a whole core is free. (`GOVERNOR_PEAK_SECONDS` can measure that room against the busiest the rest of the host has been over a longer stretch; it is 0, the window just ended, because thirty seconds left the games 0-1 workers beside a live game on a host that averaged 40% busy: the game bursts on every turn. The reading's `rest_peak_cores` is that figure.) And only while the running workers are fed: if they received fewer cores than there are of them, none is added, and workers queued more than one deep are stopped (table below). A governor that takes over a running segment starts from no workers and adds one a window. Stopped and running workers trade places every two minutes by CPU time, so every worker's seed window ends at about the same time. A worker another controller parked in darwin-background is stopped, and lifted out of that band when it resumes. **Slices:** a segment that is one process (the stock `--jobs N` segment) is paused with SIGSTOP/SIGCONT, in half-second slices, for as much of the next window as keeps the host at or under PERCENT; headroom is retaken half the way per window. There the games' demand is never taken below their worker count: a low-priority worker resumed on a saturated host is barely scheduled, and a duty sized from that starved reading would let every worker in as soon as the other work paused. Nor is it taken above the worker count plus one core, and a window counts the run the games really got (this thread wakes late on a saturated host): an uncapped mis-timed reading once latched seven workers at a 0.02-0.08 duty for six days (`mbp-m5-max-128`, 2026-10-09..15, demand 144.6 cores on 18). Either way it governs a re-adopted segment after a daemon restart too, resumes the group on release, on segment exit and on SIGTERM, and never pauses when it cannot measure. |
 | `--machine-load-ceiling LOAD` | With one-thread workers: no worker is added within 1 of this one-minute load average, and one is stopped a window at or over it. The average answers over a minute, so the governor steers on where it is heading: the load now, plus the workers running now, less the workers it ran on average over the last minute (the reading's `load_projected`). A load average counts every runnable thread, running or queued, and it is the number other work on a shared host is steered by; CPU does not show it (measured below). `--beside NAME=PERCENT/LOAD` and `--beside-script PATH=PERCENT/LOAD` give a tighter load ceiling while that work is up; the lowest that applies wins. The progress line reads `load=NOW/CEILING`. A sliced one-process segment is not governed by it. |
@@ -159,8 +172,8 @@ agent's threads are kept on the lower cluster at a low clock: the tournament
 is already "efficiency core work", and pays 1.55 times the CPU seconds for
 it. `Interactive` would return that, with the workers then on the Super
 cores at full clock beside whatever else wants them (Nice 15 still puts any
-ordinary thread ahead). Not changed here: it is a choice about heat, battery
-and the live game's neighbours, not a defect. A class is fixed when a thread
+ordinary thread ahead). Which to use depends on whether the host plays live
+games; see the launch rule below. A class is fixed when a thread
 is created, so changing it takes a new segment.
 
 **What that class is given, and why the governor reads it.** The same host,
@@ -197,7 +210,23 @@ whose path holds `/target/` or `gene_screen` when under 20% of the host is
 idle beside a live game. Three probes parked together read an identical 406
 ms a turn at 2.32 GHz. Probe with a copy of the binary under another name.
 
-Launch the launchd job as `ProcessType` `Standard` with a positive `Nice`
+**On a host that plays no live games, launch it as `Interactive` with `Nice`
+15.** Measured 2026-12-17 on an 18-core host with live games halted, same
+batch and source, beside a second screen of ten workers: 775 games an hour as
+`Standard` with 14 workers, 6,800 as `Interactive` with 14 and 6,100 with
+eight. A plain spin loop, eight threads at Nice 10, got 34% of a core each as
+`Standard` and 98% as `Interactive` or from a shell. The starved threads stay
+runnable, so they also push the load average over `--machine-load-ceiling`
+and the governor pauses the games on top. `host_cpu` near 50% with
+`games_cores` under 3 in the progress lines is the sign of it. An
+`Interactive` tournament takes cores from any `Standard` one beside it (that
+second screen lost a third of its rate or more), so give both the same class.
+
+To change a running service: edit the plist, `launchctl bootout` it, SIGTERM
+the game process, `launchctl bootstrap` it. The batch continues on fresh
+seeds and loses only the games in progress.
+
+Beside live games, launch it as `ProcessType` `Standard` with a positive `Nice`
 (15 on `mbp-m5-max-128`), **not** `Background`. Measured 2026-09-30 on that
 host (18 logical cores: 6 Super + 12 Performance): under `Background` every
 game worker ran at scheduler priority 4 on the lower cluster only, and nine

@@ -10,7 +10,9 @@ Frozen historical controller anchors are explicitly outside this contract.
 Every standard tournament chair still draws its own genome and contributes a
 row. Victory objectives are sampled independently per chair, from
 `ai::player::TRAINING_TARGETS`. `gene_screen --target-mix` accepts a weighted
-list (repeat a name to give it additional weight); `civvis` means adaptive.
+list (repeat a name to give it additional weight); `civvis` means adaptive and
+`production` ProdMaxxer's plan, industry first and the victory named late
+(`docs/PRODUCTION_FIRST.md`), in the standard mix since 2026-12-24.
 No Firaxis-style chair is reserved or removed from the six-seat sample.
 The new standard enables native scored competitions so diplomatic objectives
 have their recurring point sources. `--no-native-competitions` is a nonstandard
@@ -24,6 +26,21 @@ research, culture, and military distributions against public live rivals:
 ```sh
 python3 tools/civ6_transfer_calibration.py --live /path/to/run --native /path/to/rows.jsonl
 ```
+
+The tool reads `events.jsonl` or the archived `events.jsonl.gz` if the plain
+file is absent. In ordinary self-play it samples each surviving tournament
+seat. With reserved opponents it samples only the `rival` rows. Each game
+must include the advertised number of distinct rival chairs. Legacy rival
+files without a count reserved one chair. Compare different opponent
+settings in separate invocations.
+
+For reserved opponents, `rival_field` records the setup and `native_targets`
+groups readings by the assigned `rival_target`. Check `rival_openings` for
+the turn-one primary objective of the same survivors at each observation.
+For instance, a Culture draw that opened Science contributes to
+`rival_openings.culture.science`. A missing turn-one trace is `unrecorded`.
+Use ordinary self-play for `--fit-target-mix`. Reserved opponents draw from
+their own distribution, so these files cannot estimate `--target-mix`.
 
 Missing readings remain missing. Repeated combat frames do not multiply a
 turn's weight. Prince and Emperor observations are not pooled. Matching speed
@@ -136,3 +153,6 @@ prior, not fresh validation of the new information boundary.
 Pooled gene estimates also use the newest explicit player epoch that priced
 each gene; old source references remain recorded, but cannot supply posterior
 precision or misleading prior-batch trends for a different observation contract.
+A longer mix is one epoch with the mix before it only where it was shown to move
+no gene's reading; `tools/evidence_floor.py` (`SAME_EPOCH_MIXES`) names each case
+and what was measured.

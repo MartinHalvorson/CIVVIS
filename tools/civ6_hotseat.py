@@ -115,6 +115,7 @@ person-facing install" in docs/CIV6_COMPUTER_CONTROL.md).
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import math
@@ -680,17 +681,72 @@ def default_max_turns(speed: str) -> int:
     return SPEED_TURNS.get(speed, 500)
 
 
-def mod_path(path: Path) -> str:
+def mod_path(path: Path | str, *, windows: bool | None = None) -> str:
     """A path as the mod will put it into SQL (`OrdersDb`, its ATTACH target).
 
     ⚠ The mod's `sqlSafe` (CivvisControlAgent.lua) strips every apostrophe and
     every backslash, so a Windows path would reach ATTACH as
     `C:Usersnamecivvis-civ6-runs...` and the mod would open some other file.
-    Windows and SQLite both accept forward slashes, so on Windows it goes in
-    with those; elsewhere it is `str(path)`, as it always was. A path holding an
-    apostrophe cannot be attached on any system (`civvis_hotseat_app` doctor).
+    Windows and SQLite both accept forward slashes (including paths with spaces
+    such as `C:/Temp/civvis runs/orders.sqlite`, quoted inside `ATTACH DATABASE
+    '...' AS civvis`), so on Windows every backslash becomes a forward slash;
+    elsewhere it is `str(path)`, as it always was. A path holding an apostrophe
+    cannot be attached on any system (`orders_db_path_error`, `doctor`).
     """
-    return path.as_posix() if os.name == "nt" else str(path)
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    return raw.replace("\\", "/") if on_win else raw
+
+
+def orders_db_path_error(path: Path | str, *, windows: bool | None = None) -> str | None:
+    """Return an explicit warning/error when `path` cannot survive the mod's
+    SQLite `ATTACH DATABASE '...'` path handling, or None when it is safe.
+
+    Spaces (e.g. `C:\\Temp\\civvis runs`) are safe because the mod quotes the
+    path in single quotes and converts Windows backslashes to forward slashes.
+    Apostrophes (`'`) are stripped by `sqlSafe` in `CivvisControlAgent.lua` and
+    must be rejected with clear `CIVVIS_HOTSEAT_RUNS` guidance.
+    """
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    normalized = mod_path(path, windows=on_win)
+    example = r"C:\Temp\civvis-runs" if on_win else "~/civvis-runs"
+    if "'" in raw:
+        return (f"{raw} contains an apostrophe ('), which Civ VI's SQLite ATTACH "
+                f"strips from the path: set CIVVIS_HOTSEAT_RUNS to a path without "
+                f"apostrophes (for example {example})")
+    if "\\" in normalized:
+        return (f"{raw} contains a backslash (\\), which Civ VI's SQLite ATTACH "
+                f"strips from the path: set CIVVIS_HOTSEAT_RUNS to a plain path "
+                f"(for example {example})")
+    return None
+
+
+def shipped_mod_genes(args: argparse.Namespace, settings: argparse.Namespace) -> list[str]:
+    """Switch on, in `settings`, the mod keys of the genes the live seats'
+    decider ships in its deployment genome; return those genes.
+
+    A mod-key gene (`civ6_play.MOD_KEY_GENES`: the agent reads it, the decider
+    does not) acts only through its key. The keys were read from the `--with`
+    list alone, and a gene the deployment genome ships is never on that list
+    (`civvis_orders` refuses it), so the decider played it and the mod did
+    not. The ladder asks the decider since 2026-12-12
+    (`civ6_play.apply_shipped_mod_genes`); the hotseat table did not. Hotseat
+    rhai5-match-20261217T100113Z (three CIVVIS seats against three RHAI v5.2
+    rivals, Prince): its decider ships `culture-and-religion-race-the-congress`,
+    and the mod ran with `LaneCongressRacer` false. HolyRoller, the Religious
+    seat, skipped the World Games, the Climate Accords and every Aid Request
+    as `not_this_lane`, banked 584 Favor by turn 220, and stood on 19 of 20
+    Diplomatic Victory points when the Ottomans won on Technology at turn 236.
+
+    Asked of the frozen decider `live_genome` armed (`args.decider_binary`),
+    in a live genome only: `--genome stock` arms no live key, and a table with
+    no decider asks nothing."""
+    binary = getattr(args, "decider_binary", None)
+    if getattr(args, "genome", None) != "live" or binary is None:
+        return []
+    settings.civvis_bin = str(binary)
+    return play.apply_shipped_mod_genes(settings)
 
 
 def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -722,6 +778,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     for tag in dict.fromkeys(tag for tags in lanes.values() for tag in tags if tag not in every):
         flags += ["--civvis-with", tag]
     settings = play.build_parser().parse_args(flags)
+    # ...and the mod keys of the genes the decider's deployment genome ships,
+    # which no `--civvis-with` names (`shipped_mod_genes`).
+    shipped_mod_genes(args, settings)
     if getattr(args, "genome", None) == "live":
         # ...and the mod arms the ladder's tree lists (`deploy/live-mod-arms.txt`,
         # `civ6_play.apply_tree_mod_arms`: the release of a stalled move, the
@@ -863,6 +922,17 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         })
         config.pop("HotseatFastAnimations", None)
         config.pop("HotseatFastRollover", None)
+    if getattr(args, "free_for_all", False):
+        # Keep the controller list for turn routing. No CIVVIS civilization is
+        # protected in the host or marked as a fellow seat on the board.
+        config.update({
+            "HotseatFreeForAll": True,
+            "HotseatSeatsNeverWar": False,
+            "HotseatFellowSeats": False,
+            "HotseatSpiesSpareSeats": False,
+            "HotseatSparesSeatFaith": False,
+            "HotseatBuysSeatFaith": False,
+        })
     # `--person-board` (off unless asked): the person's own board, for a mirror
     # of the game as their seat sees it (CivvisPersonBoard.lua). Read by the
     # installer (`install.hotseat_person_board_wanted`) and by that script.
@@ -1022,6 +1092,42 @@ def resolve_orders_bin(requested: str | None) -> Path | None:
         if path.is_file() and os.access(path, os.X_OK):
             return path
     return None
+
+
+def engine_blocked(binary: Path, run=None) -> str | None:
+    """Why this computer does not run the decider, for a person; None when it does.
+
+    macOS and Windows can refuse a downloaded program, or kill it as it starts. The
+    harness went on without one: every CIVVIS seat then waited for an answer on every
+    turn and played on the mod's few own rules, and nothing said so. Started with no
+    arguments the decider prints its usage and exits (4 ms). A slow start is no
+    refusal, and neither is an exit code of its own.
+
+    ⚠ The window shows the last line, and reads "permission denied" and its like as
+    Civ VI's folder being locked (`civvis_play_app.failure_kind`): not in these words.
+    """
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        code = (run or subprocess.run)([str(binary)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=WARM_TIMEOUT_S, **extra).returncode
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as error:
+        why = f"error {getattr(error, 'winerror', None) or error.errno}"
+    else:
+        # Killed by a signal, or a Windows status like 0xC0000022.
+        if 0 <= code < 0xC0000000:
+            return None
+        why = f"stopped at once, signal {-code}" if code < 0 else f"stopped at once, 0x{code:08X}"
+    if sys.platform == "darwin":
+        ask = ("Open System Settings, Privacy & Security, and allow CIVVIS there if it is listed. "
+               "If not, download CIVVIS again.")
+    elif os.name == "nt":
+        ask = ("Open Windows Security, Virus & threat protection, Protection history, and allow "
+               f"{binary.name} there if it is listed. If not, download CIVVIS again.")
+    else:
+        ask = f"Try it by hand: {binary}"
+    return f"This computer did not run {binary.name}, the program that decides CIVVIS's moves ({why}). {ask}"
 
 
 #: Seconds a warm-up launch (`warm_binary`) may take before it is given up.
@@ -1420,6 +1526,9 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
     args.treatments = record["with"]
     args.lane_treatments = record["lane_forced"]
     args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
+    # The decider these seats play, for `hotseat_config` to ask which mod-key
+    # genes its deployment genome ships (`shipped_mod_genes`).
+    args.decider_binary = binary
     (run_dir / GENOME_RECORD).write_text(json.dumps(record, indent=2))
     return record
 
@@ -2381,7 +2490,7 @@ TABLE = "table.json"
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off",
-            "agent_cheat_level", "firaxis_cheat_level", "rival_mods")
+            "agent_cheat_level", "firaxis_cheat_level", "rival_mods", "free_for_all")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2430,6 +2539,7 @@ def settings_from_config(config: dict) -> dict:
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
+        "free_for_all": bool(config.get("HotseatFreeForAll")),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in sorted(agents, key=int)] or None,
         "victory": config.get("VictoryLane"),
@@ -2911,6 +3021,7 @@ class Journal:
 
     def __init__(self, path: Path, *, skip_state: bool = True):
         self.path, self.offset, self.partial = path, 0, ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.skip_state = skip_state
 
     def read(self) -> list[dict]:
@@ -2920,19 +3031,22 @@ class Journal:
             return []
         if size < self.offset:
             self.offset, self.partial = 0, ""
+            self._decoder.reset()
         if size == self.offset:
             return []
         try:
-            with self.path.open("r", encoding="utf-8", errors="replace") as handle:
+            with self.path.open("rb") as handle:
                 handle.seek(self.offset)
-                chunk = handle.read()
-                self.offset = handle.tell()
+                raw = handle.read()
+                self.offset += len(raw)
         except OSError:
             return []
+        chunk = self._decoder.decode(raw, final=False)
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
         out = []
-        for line in lines:
+        for raw_line in lines:
+            line = raw_line.rstrip("\r")
             if self.skip_state and ('"kind":"state"' in line or '"kind": "state"' in line
                                     or '"kind":"tiles"' in line or '"kind": "tiles"' in line):
                 continue
@@ -3312,6 +3426,9 @@ class Monitor:
     _DIAGNOSTIC_KINDS = frozenset({
         "seat_quiet", "seat_stuck", "seat_between", "frame_rate",
         "controller_wake", "stand_in_stuck", "cover_flush",
+        # The AI reports a stall about 30 s after the local turn ends.
+        # A second activation for Congress can still be waiting on NEXT TURN.
+        "ai_phase_stall", "ai_phase_stall_flush",
     })
 
     def note_progress(self) -> None:
@@ -3773,6 +3890,18 @@ class Monitor:
                                      "size", "speed", "victory_types", "players")}
             self.read_back_victories(seat, event)
             self.read_back_rival_mods(seat, event)
+            if getattr(self.args, "free_for_all", False):
+                teams = event.get("free_for_all_teams")
+                self.seat_info[seat].update(free_for_all=event.get("free_for_all"), teams=teams)
+                if (event.get("free_for_all") is not True or not isinstance(teams, list)
+                        or len(teams) != self.args.players
+                        or not all(type(t) is int and t >= 0 for t in teams)
+                        or len(set(teams)) != len(teams)):
+                    if self.setup_fault is None:
+                        self.setup_fault = "free-for-all requires independent CIVVIS seats and distinct game teams"
+                        self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+                else:
+                    self.say(f"{self.name(seat)}: free-for-all verified, native teams {teams}")
         if kind == "hotseat_seat":
             self.say(f"seat {seat} is {event.get('shown')!r} "
                      f"(asked {event.get('name')!r}, applied {event.get('applied')})")
@@ -3972,6 +4101,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         # The Firaxis AI seats' AI mods: asked for, and what the game said.
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
         "rival_mods_active": monitor.rival_mods_active,
+        "free_for_all": bool(getattr(args, "free_for_all", False)),
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -4711,6 +4841,13 @@ class ModdingLog:
     Players:`, then one `Applying Component - <id> (<action>)` line per mod
     action applied (`CivvisControlAgentUI` is ours), and closed by the next
     `Stage:` line (`Initializing a new game`).
+
+    A block with no closing line is given up after `settle_s` seconds in which
+    the log said nothing more, not `settle_s` after it opened: on a Windows
+    laptop with 4 GB (2026-12-16) our component was applied 34.6 s into the
+    block, after a steady stream of other lines (the longest pause 6.5 s), and
+    a clock started at the opening line told the player to quit a game CIVVIS
+    was in.
     """
 
     LINE = re.compile(r"^\[[\d.]+\]\s?(.*)$")
@@ -4722,7 +4859,11 @@ class ModdingLog:
         self.path = Path(path) if path else env.logs_dir() / "Modding.log"
         self.clock, self.settle_s = clock, settle_s
         self.offset, self.inode = self._stat()
+        # Until the game writes something here (`watch.LogFollower`).
+        self.follower = None if path else watch.LogFollower(self.path)
+        self.opened_wall = time.time()
         self.partial = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.block: dict | None = None
 
     def _stat(self) -> tuple[int, int | None]:
@@ -4734,23 +4875,40 @@ class ModdingLog:
 
     def poll(self) -> list[dict]:
         """The games set up since the last poll, each once."""
+        moved = self.follower.moved() if self.follower is not None else None
+        if moved is not None:
+            self.path, self.partial = moved, ""
+            self._decoder.reset()
+            self.offset, self.inode = self._stat()
+            try:
+                if self.path.stat().st_mtime >= self.opened_wall:
+                    self.offset = 0  # this start's log, all of it news
+            except OSError:
+                pass
         size, inode = self._stat()
         if inode != self.inode or size < self.offset:
             # Civ VI starts a fresh log each launch.
             self.offset, self.inode, self.partial = 0, inode, ""
+            self._decoder.reset()
         chunk = ""
         if size > self.offset:
             try:
-                with self.path.open("r", errors="replace") as handle:
+                with self.path.open("rb") as handle:
                     handle.seek(self.offset)
-                    chunk = handle.read()
-                    self.offset = handle.tell()
+                    raw = handle.read()
+                    self.offset += len(raw)
+                chunk = self._decoder.decode(raw, final=False)
             except OSError:
                 chunk = ""
+        if chunk:
+            self.follower = None
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
+        if chunk and self.block is not None:
+            self.block["at"] = self.clock()  # still being written
         done = []
-        for raw in lines:
+        for raw_line in lines:
+            raw = raw_line.rstrip("\r")
             match = self.LINE.match(raw.strip())
             text = (match.group(1) if match else raw).strip()
             if text == "Stage: Configure Content":
@@ -5046,9 +5204,8 @@ def run_manual(args: argparse.Namespace) -> int:
     run_dir = RUN_ROOT / args.tag
     orders_db = run_dir / "orders.sqlite"
     # The path as the mod is handed it (`mod_path`): forward slashes on Windows.
-    if "'" in str(orders_db) or "\\" in mod_path(orders_db):
-        print(f"{run_dir} has a quote or a backslash in it, which the game cannot open its "
-              "orders database through: set CIVVIS_HOTSEAT_RUNS to a plain path", file=sys.stderr)
+    if path_error := orders_db_path_error(orders_db):
+        print(path_error, file=sys.stderr)
         return 2
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "stop.json").unlink(missing_ok=True)
@@ -5091,6 +5248,9 @@ def run_manual(args: argparse.Namespace) -> int:
         if binary is None:
             log("no civvis_orders binary found; pass --orders-bin or build one "
                 "(cargo build --release --locked --bin civvis_orders)")
+            return 4
+        if (blocked := engine_blocked(binary)) is not None:
+            log(blocked)
             return 4
         binary = freeze_binary(binary, run_dir)
         live_genome(args, binary, run_dir, log)
@@ -5187,7 +5347,10 @@ def run_manual(args: argparse.Namespace) -> int:
 
         targets = {args.tag: run_dir,
                    **{seat_tag: run_dir / seat_tag for seat_tag in seat_by_tag}}
-        demux = watch.HotseatLogDemux(targets, on_wake=_on_wake, on_event=_on_event)
+        demux = watch.HotseatLogDemux(
+            targets, on_wake=_on_wake, on_event=_on_event,
+            on_move=lambda before, now: log(
+                f"Civ VI writes its log in {now.parent}, not in {before.parent}: reading it there"))
         bridges = [demux]
         installed = modinstall.without_unseated_row_bonuses(config)
         monitor.row_bonus_seats = sorted(
@@ -5602,6 +5765,9 @@ def main(argv: list[str] | None = None) -> int:
                          "(the host policy's CIVVIS_VICTORIES_OFF is not read here); each "
                          "is read back from the started game, and an unattended table "
                          "whose game still has one on stops without a result")
+    ap.add_argument("--free-for-all", action="store_true",
+                    help="let CIVVIS seats compete as independent rivals, including wars, "
+                         "espionage, religious pressure and peace decisions. A save keeps its format.")
     ap.add_argument("--rival-mods", default="", metavar="NAME[,...]",
                     help="unattended tables only: the AI mods the Firaxis AI seats play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; tools/civ6_control/"
@@ -5903,6 +6069,7 @@ def run(args: argparse.Namespace) -> int:
         args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
         args.victories_off = list(attach_config.get("VictoriesOff") or [])
         args.rival_mods = list(attach_config.get("RivalMods") or [])
+        args.free_for_all = bool(attach_config.get("HotseatFreeForAll"))
         args.agent_cheat_level = settings_from_config(attach_config)["agent_cheat_level"]
         args.firaxis_cheat_level = settings_from_config(attach_config).get("firaxis_cheat_level")
         # The installed game's own: an install from before these keys had neither.
@@ -5930,9 +6097,8 @@ def run(args: argparse.Namespace) -> int:
     log = Log(run_dir / "hotseat.log")
     orders_db = (Path(attach_config["OrdersDb"]) if attach_config
                  else run_dir / "orders.sqlite")
-    if "'" in str(orders_db) or "\\" in mod_path(orders_db):
-        log(f"{orders_db} has a quote or a backslash in it, which the game cannot open its "
-            "orders database through: set CIVVIS_HOTSEAT_RUNS to a plain path")
+    if path_error := orders_db_path_error(orders_db):
+        log(path_error)
         return 2
     if not gamelock.acquire(args.tag, require_verification_intent=False,
                             honour_operator_halt=False):
@@ -5970,6 +6136,9 @@ def run(args: argparse.Namespace) -> int:
                 "(heavy.sh 4 cargo build --release --locked --bin civvis_orders)")
             return 4
         if not args.attach:
+            if (blocked := engine_blocked(binary)) is not None:
+                log(blocked)
+                return 4
             binary = freeze_binary(binary, run_dir)
         elif (run_dir / ORDERS_NAME).is_file():
             binary = run_dir / ORDERS_NAME

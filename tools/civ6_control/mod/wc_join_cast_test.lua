@@ -145,6 +145,37 @@ o, s, n, rec = choose({ rtype = "WC_RES_PUBLIC_WORKS", review = split, targets =
 check("a tie our vote made: stands", o, nil)
 check("and says why", rec.why, "tie")
 
+-- 6b. Bought votes that change nothing come back. King, live 2026-12-20..22:
+-- three votes on the Melee class every rival had already carried, six on the
+-- ban of a rival's faith, nine on a government four would have carried.
+local advisory = review("WC_RES_MILITARY_ADVISORY", { UNCAST, sel(1, 1, "MELEE", 4), sel(2, 1, "MELEE", 2),
+	sel(3, 1, "SIEGE", 1) })
+local CLASSES = { "MELEE", "SIEGE" }
+o, s, n, rec = choose({ rtype = "WC_RES_MILITARY_ADVISORY", review = advisory, targets = CLASSES,
+	option = 1, selection = 1, votes = 3 })
+check("a carried vote goes back to the free one", tostring(o) .. "/" .. tostring(s) .. "/" .. tostring(n), "1/1/1")
+check("recorded as a trim", rec.choice, "trim")
+check("of three votes to one", rec.before_votes .. "/" .. rec.trim_votes, "3/1")
+local ideology = review("WC_RES_WORLD_IDEOLOGY", { UNCAST, sel(1, 1, "DEMOCRACY", 7), sel(2, 1, "FASCISM", 4),
+	sel(3, 1, "FASCISM", 1), sel(4, 2, "FASCISM", 6) })
+o, s, n, rec = choose({ rtype = "WC_RES_WORLD_IDEOLOGY", review = ideology,
+	targets = { "FASCISM", "DEMOCRACY" }, option = 1, selection = 1, votes = 9 })
+check("the votes the target needs are kept", tostring(o) .. "/" .. tostring(s) .. "/" .. tostring(n), "1/1/3")
+o, s, n, rec = choose({ rtype = "WC_RES_WORLD_IDEOLOGY", review = ideology,
+	targets = { "FASCISM", "DEMOCRACY" }, option = 1, selection = 1, votes = 3 })
+check("a vote that needs all of them stands", o, nil)
+check("and says so", rec.why .. "/" .. tostring(rec.choice), "already/nil")
+o, s, n, rec = choose({ rtype = "WC_RES_MILITARY_ADVISORY", targets = CLASSES, option = 1, selection = 1,
+	votes = 3, review = review("WC_RES_MILITARY_ADVISORY", { UNCAST, sel(1, 1, "MELEE", 4), sel(2, -1, "", 0) }) })
+check("a rival still to vote keeps the bought votes", o, nil)
+o, s, n, rec = choose({ rtype = "WC_RES_TRADE_TREATY", targets = { 0, 1, 2 }, option = 1, selection = 1,
+	votes = 6, review = trade })
+check("votes lost to a target the ballot lacks come back", tostring(o) .. "/" .. tostring(s) .. "/" .. tostring(n), "1/1/1")
+check("and it still says why", rec.why, "not_offered")
+o, s, n, rec = choose({ rtype = "WC_RES_MILITARY_ADVISORY", review = advisory, targets = CLASSES,
+	option = 1, selection = 1, votes = 3, config = {} })
+check("unarmed: nothing is trimmed", o, nil)
+
 -- 7. Unarmed: the reading only.
 o, s, n, rec = choose({ rtype = "WC_RES_LUXURY", review = banCotton, targets = LUX,
 	option = 1, selection = 1, votes = 6, config = {} })

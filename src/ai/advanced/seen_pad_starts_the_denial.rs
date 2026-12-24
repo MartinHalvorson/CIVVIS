@@ -119,70 +119,6 @@ pub(crate) struct SeenPadRacer {
 }
 
 impl AdvancedAi {
-    /// When the existing Science spy would steal instead of preparing, use
-    /// the already posted Spy on a known, unfinished first rival Spaceport.
-    /// This is a native-only observation and a legal Gain Sources order, not
-    /// an early Disrupt or new posting. All standing pads keep priority.
-    pub(super) fn visible_pad_foundation_preparation(
-        &self,
-        g: &Game,
-        pid: usize,
-        spy: u32,
-        legal: &[Action],
-    ) -> Option<Action> {
-        if !self.seen_pad_starts_the_denial
-            || !g.victory_conditions.science
-            || g.host_visible_spaceport_foundations.is_empty()
-            || Self::racer_spy_disrupt_offered(g, spy, legal)
-        {
-            return None;
-        }
-        let agent = g.spies.get(&spy)?;
-        let city = g.cities.get(&agent.city?)?;
-        let rival = city.owner;
-        if agent.owner != pid
-            || agent.captured_by.is_some()
-            || agent.mission.is_some()
-            || agent.ready_turn > g.turn
-            || (agent.sources_city == Some(city.id) && agent.sources_until > g.turn)
-            || rival == pid
-            || !g.players[rival].alive
-            || g.players[rival].is_minor
-            || g.players[rival].is_barbarian
-            || g.players[rival].is_free_city
-            || g.same_team(pid, rival)
-            || !g.has_met(pid, rival)
-            || !g.host_visible_spaceport_foundations.contains(&city.id)
-            || Self::science_denial_stages(g, rival) != 0
-            || Self::seen_pad_we_lead(g, pid, rival)
-        {
-            return None;
-        }
-        let facts = g.host_unit_facts.get(&spy)?;
-        if facts
-            .spy_operation_ends
-            .is_some_and(|ends| ends > g.turn && facts.spy_operation.is_some())
-            || !facts.spy_missions.as_ref()?.contains("gain_sources")
-        {
-            return None;
-        }
-        let quote = facts.spy_targets.as_ref()?.get("gain_sources")?;
-        if quote.pos != city.pos
-            || !quote
-                .success
-                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
-        {
-            return None;
-        }
-        legal
-            .iter()
-            .find(|action| {
-                matches!(action, Action::SpyMission { spy: id, mission, target }
-                if *id == spy && mission == "gain_sources" && *target == city.pos)
-            })
-            .cloned()
-    }
-
     /// Whether this seat leads the space race against `racer`: more space
     /// progress (`racer_space_progress`: projects landed plus the share of a
     /// launched expedition's trip), or as much and at least its Science a turn.
@@ -211,9 +147,8 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && rival.is_major()
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !rival.science_projects.contains("exoplanet_expedition")
             })
@@ -317,7 +252,7 @@ impl AdvancedAi {
 
     /// Rule 1: the pad city `spy`, standing at `current_city`, goes to, and
     /// the racer it belongs to. `None` when the Spy stands in a racer's pad
-    /// city already or in one of `keep`'s cities, when every pad city is
+    /// city already, when every pad city is
     /// held, or with the gene off (`racers` empty). Only cities the host lets
     /// us post to (`legal`) count, and only racers at or above `min_stages`.
     #[allow(clippy::too_many_arguments)]
@@ -327,7 +262,7 @@ impl AdvancedAi {
         spy: u32,
         current_city: Option<u32>,
         racers: &[SeenPadRacer],
-        keep: &BTreeSet<usize>,
+
         legal: &[Action],
         min_stages: usize,
         co_leaders: &[usize],
@@ -336,9 +271,6 @@ impl AdvancedAi {
             return None;
         }
         let here = current_city.and_then(|city| g.cities.get(&city));
-        if here.is_some_and(|city| keep.contains(&city.owner)) {
-            return None;
-        }
         let from = here.map(|city| city.pos);
         let post = |entry: &SeenPadRacer| {
             if min_stages > 0 && Self::science_denial_stages(g, entry.racer) < min_stages {
@@ -422,7 +354,6 @@ impl AdvancedAi {
         pid: usize,
         spy: u32,
         racers: &[SeenPadRacer],
-        keep: &BTreeSet<usize>,
     ) -> bool {
         if racers.is_empty() {
             return false;
@@ -442,7 +373,6 @@ impl AdvancedAi {
                 spy,
                 agent.city,
                 racers,
-                keep,
                 &g.legal_spy_actions(pid, spy),
                 0,
                 &[],

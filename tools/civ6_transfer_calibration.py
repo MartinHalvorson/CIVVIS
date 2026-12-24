@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Measure opponent pace from public live observations and all tournament seats.
+"""Measure opponent pace from public live observations and native trajectories.
 
 Usage: python3 tools/civ6_transfer_calibration.py --live RUN [RUN ...]
        --native ROWS.jsonl [ROWS.jsonl ...]
 
-Reports observed rivals, not just winners. Missing/unmet rivals are coverage
+Self-play includes every tournament seat. With designated rivals, only their
+trajectories represent the opponents. Missing/unmet rivals are coverage
 gaps, not zero-strength opponents. Repeated combat frames do not increase a
 turn's weight. Different speeds/difficulties remain separate cohorts; this
 tool never silently fits away a handicap or changes production policy.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import gzip
 import hashlib
 import json
 import math
@@ -58,7 +60,8 @@ def quantiles(values):
 
 
 def records(file):
-    with Path(file).open(encoding="utf-8") as stream:
+    opener = gzip.open if Path(file).suffix == ".gz" else open
+    with opener(file, "rt", encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             if not line.strip():
                 continue
@@ -81,7 +84,10 @@ def live_samples(directory):
     # as additional independent observations.
     frames = {}
     dimensions = (None, None)
-    for event in records(directory / "events.jsonl"):
+    events = directory / "events.jsonl"
+    if not events.is_file() and (directory / "events.jsonl.gz").is_file():
+        events = directory / "events.jsonl.gz"
+    for event in records(events):
         if event.get("kind") == "tiles":
             dimensions = (event.get("width", dimensions[0]), event.get("height", dimensions[1]))
         turn = event.get("turn")
@@ -105,30 +111,81 @@ def live_samples(directory):
                    "values": {k: v for k, v in values.items() if finite(v)}}
 
 
+def rival_field(header):
+    """Settings that determine which opponents supply the native distribution."""
+    if not (header.get("rivals") or header.get("rival_chairs")):
+        return None
+    # rival_games is a count over this file's seeds, not a setting. Early
+    # firaxis-mix files had one rival before the chair count was recorded.
+    keys = {"rivals", "handicap", "victories", "victory_mask", "seat_pace"}
+    field = {k: v for k, v in header.items()
+             if (k in keys or k.startswith("rival_") and k != "rival_games")
+             and v not in ("", None, False)}
+    field["rival_chairs"] = header.get("rival_chairs") or 1
+    return field
+
+
+def check_chairs(file, field, chairs):
+    if field:
+        count = field["rival_chairs"]
+        for (seed, arm), seats in chairs.items():
+            if len(seats) != count:
+                raise ValueError(f"{file}: seed {seed} arm {arm} expected {count} rival seats, found {len(seats)}")
+
+
 def native_samples(files):
-    seen = set()
+    seen = {}
     contracts = set()
+    fields = set()
     for file in files:
         header = None
+        field = None
+        chairs = collections.defaultdict(set)
         for row in records(file):
             if row.get("kind") == "header":
+                check_chairs(file, field, chairs)
+                chairs.clear()
                 header = row
                 contracts.add((header.get("player_contract") or "legacy", header.get("target_mix")))
                 if len(contracts) != 1:
                     raise ValueError("native inputs mix player contracts or target mixtures; calibrate each epoch separately")
+                field = rival_field(header)
+                fields.add(json.dumps(field, sort_keys=True))
+                if len(fields) != 1:
+                    raise ValueError("native inputs mix rival fields. Calibrate each opponent setup separately.")
                 # A binary/seed pair is not a game identity: difficulty,
                 # profile, contract and target mixture can all differ.
                 header_id = hashlib.sha256(json.dumps(header, sort_keys=True, allow_nan=False).encode()).hexdigest()
                 continue
-            if row.get("kind") != "game": continue
+            kind = row.get("kind")
+            if kind not in ("game", "rival"):
+                continue
             if header is None: raise ValueError(f"{file}: seat before header")
+            extra = {}
+            if field:
+                seats = chairs[row["seed"], row.get("arm", 0)]
+                if kind != "rival":
+                    continue
+                seats.add(row["seat"])
+                target = row.get("rival_target")
+                trace = (row.get("victory_portfolio") or {}).get("trace") or []
+                opening = trace[0].get("primary") if trace and trace[0].get("turn") == 1 else None
+                extra = {"rival_field": field, "opening": opening or "unrecorded"}
+            elif kind == "rival":
+                raise ValueError(f"{file}: rival seat without a rival field in the header")
+            else:
+                target = row.get("player_target")
             for sample in row.get("trajectory", []):
                 if sample.get("alive") is False:
                     continue
-                key = (header_id, row.get("difficulty"), row["seed"], row["seat"],
-                       row.get("player_target"), sample["turn"])
-                if key in seen: continue
-                seen.add(key)
+                key = (header_id, row.get("difficulty"), row["seed"], row["seat"], sample["turn"])
+                values = {k: sample[k] for k in METRICS if finite(sample.get(k))}
+                reading = (target, extra.get("opening"), values)
+                if key in seen:
+                    if seen[key] != reading:
+                        raise ValueError(f"{file}: conflicting observations for one game/seat/turn")
+                    continue
+                seen[key] = reading
                 yield {"cohort": (header.get("speed", "unknown"), row.get("difficulty") or header.get("difficulty") or "prince", sample["turn"]),
                        "profile": {"map": header.get("map"), "width": header.get("width"),
                                    "height": header.get("height"), "players": header.get("players"),
@@ -140,8 +197,9 @@ def native_samples(files):
                        "run": json.dumps([header.get("map"), header.get("width"), header.get("height"),
                                           header.get("speed"), row.get("difficulty") or header.get("difficulty"), row["seed"]]),
                        "seat": row["seat"],
-                       "target": row.get("player_target") or "unrecorded",
-                       "values": {k: sample[k] for k in METRICS if finite(sample.get(k))}}
+                       "target": target or "unrecorded", **extra,
+                       "values": values}
+        check_chairs(file, field, chairs)
 
 
 def summarize(samples):
@@ -153,7 +211,7 @@ def summarize(samples):
         key = (sample["source"], sample["run"], sample["seat"], tuple(sample["cohort"]),
                profile_id, sample.get("model_build"))
         if key in unique:
-            if sample["values"] != unique[key]["values"] or sample["target"] != unique[key]["target"]:
+            if any(sample.get(k) != unique[key].get(k) for k in ("values", "target", "opening")):
                 raise ValueError("conflicting observations for one game/seat/turn; select one authoritative continuation")
             continue
         unique[key] = sample
@@ -178,11 +236,20 @@ def summarize(samples):
         targets = {}
         for target in sorted({r["target"] for r in native}):
             targets[target] = {metric: quantiles([r["values"][metric] for r in native if r["target"] == target and metric in r["values"]]) for metric in METRICS}
+        extra = {}
+        if native and native[0].get("rival_field"):
+            # The draw and the first actual plan can differ, e.g. a Deity
+            # Culture rival switched to Science before its first decision.
+            extra["rival_field"] = native[0]["rival_field"]
+            extra["rival_openings"] = {
+                target: dict(collections.Counter(r["opening"] for r in native if r["target"] == target))
+                for target in targets
+            }
         cohorts.append({"speed": cohort[0], "difficulty": cohort[1], "turn": cohort[2],
                         "profile": profile,
                         "live_runs": len({r["run"] for r in live}), "native_games": len({r["run"] for r in native}),
                         "status": status,
-                        "metrics": metrics, "native_targets": targets})
+                        "metrics": metrics, "native_targets": targets, **extra})
     return {"schema": 2, "scope": "profile-matched public rival pace; not causal policy identification",
             "selection": "met live rivals; known eliminated seats excluded from pace only; older missing survival readings remain unknown; no winner-only filtering",
             "production_policy_changed": False, "cohorts": cohorts}
@@ -198,8 +265,13 @@ def main():
     samples.extend(native_samples(args.native))
     report = summarize(samples)
     if args.fit_target_mix:
-        from civ6_target_mix import fit
-        report["target_mix_calibration"] = fit(samples)
+        if any(row.get("rival_field") for row in samples):
+            report["target_mix_calibration"] = {
+                "status": "insufficient_evidence", "production_policy_changed": False,
+                "reason": "Designated rivals do not sample the tournament's --target-mix. Use self-play to fit it."}
+        else:
+            from civ6_target_mix import fit
+            report["target_mix_calibration"] = fit(samples)
     print(json.dumps(report, indent=2, allow_nan=False))
     return 0 if samples else 2
 

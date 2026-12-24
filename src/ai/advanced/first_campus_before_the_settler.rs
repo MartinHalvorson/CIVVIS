@@ -60,7 +60,7 @@ impl AdvancedAi {
     /// The gene is on, the seat pursues Domination, two cities stand, there
     /// is no rush, threatened city or war with a major, and `cid` is ours,
     /// not freshly attacked and clear of raiders.
-    fn first_campus_before_the_settler_safe(
+    pub(super) fn first_campus_before_the_settler_safe(
         &self,
         g: &Game,
         pid: usize,
@@ -74,20 +74,13 @@ impl AdvancedAi {
             // See `advanced/science_seat_campus_before_the_settler.rs`.
             || self.science_seat_takes_the_first_campus(g))
             && g.player_city_ids(pid).len() >= FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES
-            && !plan.rush
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid
                     && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
                     && !Self::early_settler_raider_near(g, city.pos)
             })
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            && !g.at_war_with_a_major(pid)
     }
 
     /// Whether any city of `pid` holds a Campus standing, as a foundation, or
@@ -114,9 +107,7 @@ impl AdvancedAi {
     /// What a first Campus site yields, the measure the site picker ranks by.
     fn first_campus_site_yield(g: &Game, campus: &Item) -> Option<f64> {
         match campus {
-            Item::District { district, pos } => {
-                Some(g.district_site_yields(*district, *pos).total())
-            }
+            Item::District { district, pos } => Some(g.district_yields(*district, *pos).total()),
             _ => None,
         }
     }

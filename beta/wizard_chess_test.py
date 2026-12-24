@@ -30,9 +30,10 @@ published. Everything here reads and serves it from `beta/` itself, so it
 stays checked while it is off the site.
 
 The played game is run where it can have changed: on a pull request that
-touches what the game is made of (`INPUTS` below), on every push to `main`,
-and whenever this file is run by hand. On any other pull request it is
-skipped with a word saying so (`changed_paths.py`). The rest runs always.
+or a push to `main` that touches what the game is made of (`INPUTS` below), on
+one push in sixteen whatever it changes, and whenever this file is run by hand.
+Otherwise it is skipped with a word saying so (`changed_paths.py`). The rest
+runs always.
 
     python3 beta/wizard_chess_test.py
 """
@@ -80,7 +81,7 @@ VENDORED = {
 #: stands down. It is all but a second of this file's six minutes on a
 #: hosted runner, where a browser draws the hall in software. `Rules` and
 #: `Page` take no time and run on every change; `Page` also reads the site
-#: list and `publish.sh`. `main` runs all of it on every push.
+#: list and `publish.sh`. One push to `main` in sixteen runs all of it.
 INPUTS = (
     "beta/chess.html",
     "beta/chess/",
@@ -89,7 +90,7 @@ INPUTS = (
     "beta/changed_paths.py",
     ".github/workflows/tests.yml",
 )
-UNCHANGED = "this pull request changes nothing Wizard Chess is made of; main plays it on every push"
+UNCHANGED = "this change touches nothing Wizard Chess is made of; one push to main in sixteen plays it anyway"
 
 # ★ THE BOARD IS DRAWN A THIRD AS WIDE AND AS TALL AS IT IS LAID OUT. The
 # browser here has no graphics card and draws every pixel in software, and the
@@ -234,7 +235,7 @@ class Played(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if untouched(*INPUTS):
+        if untouched(*INPUTS, on_a_push_too=True):
             raise unittest.SkipTest(UNCHANGED)
         cls.server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(BETA)))
         cls.server.daemon_threads = True

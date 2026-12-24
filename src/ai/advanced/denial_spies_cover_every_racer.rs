@@ -33,12 +33,12 @@
 //!    co-leader;
 //! 3. each Spy answers one co-leader ([`AdvancedAi::racer_cover_target`]). A
 //!    Spy standing in a co-leader's cities answers that co-leader unless it
-//!    can leave for the best-ranked co-leader no Spy of ours covers: always
+//!    can leave for the best-ranked reachable co-leader no Spy of ours covers: always
 //!    when another Spy of ours shares its co-leader, and when it is alone
 //!    there only for an earlier measured finish, or more progress if either
 //!    clock is missing (Science alone never moves it). Either way it stays
 //!    while it can run the Disrupt Rocketry
-//!    offered where it stands. Any other Spy answers the co-leader with the
+//!    offered where it stands. Any other Spy answers the reachable co-leader with the
 //!    fewest Spies of ours, the best-ranked on a tie.
 //!
 //! The racer a Spy answers then takes the leader's part in every rule of
@@ -175,6 +175,18 @@ impl AdvancedAi {
         };
         let pid = agent.owner;
         let covering = |racer: usize| Self::racer_cover_spies(g, pid, spy, racer);
+        // Space progress can be public while every city is still hidden.
+        // Count only posts this Spy can actually take. The patience check
+        // comes before the menu is read and passes an empty slice.
+        let reachable = |racer: usize| {
+            legal.is_empty()
+                || legal.iter().any(|action| {
+                    matches!(action, Action::AssignSpy { spy: who, city }
+                    if *who == spy && Some(*city) != agent.city
+                        && g.cities.get(city).is_some_and(|c| c.owner == racer)
+                        && !Self::spy_post_is_covered(g, pid, *city))
+                })
+        };
         let here = agent
             .city
             .and_then(|city| g.cities.get(&city))
@@ -198,6 +210,7 @@ impl AdvancedAi {
                                 (Some(there), Some(here)) => there + 1e-9 < here,
                                 _ => Self::racer_space_progress(g, *racer) > standing + 1e-9,
                             })
+                        && reachable(*racer)
                 });
                 match uncovered {
                     Some(next) if !Self::racer_spy_disrupt_runnable(g, spy, legal, refile) => {
@@ -206,11 +219,12 @@ impl AdvancedAi {
                     _ => Some(here),
                 }
             }
-            // `min_by_key` keeps the first of equals: the best-ranked.
+            // Keep the usual leader for mission scoring when no co-leader
+            // can take a Spy. Ties retain the original race order.
             None => co_leaders
                 .iter()
                 .copied()
-                .min_by_key(|racer| covering(*racer)),
+                .min_by_key(|racer| (!reachable(*racer), covering(*racer))),
         }
     }
 

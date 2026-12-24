@@ -161,8 +161,9 @@ do
 end
 
 -- 2d. `WcJoinCompetitions`: a Science, Culture or Religious seat that does not
--- race joins all nine while the Diplomatic victory can be won, and votes as
--- before with that victory off, unread, or the switch off.
+-- race joins all nine while the Diplomatic victory can be won, any other seat
+-- the Aid Requests, and each votes as before with that victory off, unread, or
+-- the switch off.
 do
 	local all = "CLIMATE_ACCORDS@-1 MILITARY_AID_REQUEST@4 NOBEL_PRIZE_LITERATURE@-1 NOBEL_PRIZE_PEACE@-1 "
 		.. "NOBEL_PRIZE_PHYSICS@-1 REQUEST_AID@3 SPACE_STATION@-1 WORLD_FAIR@-1 WORLD_GAMES@-1"
@@ -178,8 +179,21 @@ do
 		check(lane .. " seat votes as before with the switch off",
 			(choose(lane, every(), { diplomaticOn = true })), plain)
 	end
-	check("the switch does nothing for a Domination seat",
-		(choose("domination", every(), { config = on, diplomaticOn = true })), "")
+	-- Every other seat joins the Aid Requests alone.
+	for _, lane in ipairs({ "domination", "score", "civvis" }) do
+		check(lane .. " seat joins the Aid Requests with the victory on",
+			(choose(lane, every(), { config = on, diplomaticOn = true })),
+			"MILITARY_AID_REQUEST@4 REQUEST_AID@3")
+		check(lane .. " seat joins none with the victory off",
+			(choose(lane, every(), { config = on, diplomaticOn = false })), "")
+		check(lane .. " seat joins none with the switch off",
+			(choose(lane, every(), { diplomaticOn = true })), "")
+	end
+	check("a rival at war gets no aid from a Domination seat",
+		(choose("domination", every(), { config = on, diplomaticOn = true, war = { [3] = true } })),
+		"MILITARY_AID_REQUEST@4")
+	check("a run with no lane joins none",
+		(choose(nil, every(), { config = on, diplomaticOn = true })), "")
 end
 
 -- 3. A Culture seat joins the Fair, the Games and the Literature prize.

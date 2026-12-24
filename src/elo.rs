@@ -6,7 +6,7 @@
 //! other for now. What stays is what the rest of the program still uses —
 //! the Elo expectation (`expected`, `win_shares`, which the win-odds
 //! annotation is built on), the built-in agents (`BUILTIN_AIS`,
-//! `builtin_ai`, `builtin_send_ai`), and the provenance report that keeps a
+//! `builtin_ai`), and the provenance report that keeps a
 //! degraded artifact from playing under a trained name. The frozen anchor's
 //! behaviour pin lives on in `main.rs` (`ANCHOR_BEHAVIOUR_FNV`), and
 //! `docs/ELO_REPINS.md` remains its paper trail. Finished genomes are rated
@@ -156,28 +156,6 @@ pub fn seat_ai(spec: &str, seed: u64) -> Box<dyn Ai> {
         (gene.enable)(&mut ai);
     }
     Box::new(ai)
-}
-
-/// `builtin_ai` for a seat that has to cross a thread: the server's session
-/// lives behind a lock, so its agents are `Box<dyn Ai + Send>`.
-pub fn builtin_send_ai(name: &str, seed: u64) -> Box<dyn Ai + Send> {
-    let champion = || crate::evolve::load_champion(ARTIFACT_DIR);
-    match name {
-        "advanced" => Box::new(AdvancedAi::new()),
-        "advanced_domination" => {
-            Box::new(AdvancedAi::targeting(crate::ai::VictoryTarget::Domination))
-        }
-        "advanced_v1" => Box::new(AdvancedAi::legacy()),
-        "advanced_evolved" | "evolved" => {
-            Box::new(champion().map(AdvancedAi::with_weights).unwrap_or_default())
-        }
-        "basic" => Box::new(BasicAi::new()),
-        "random" => Box::new(RandomAi::new(seed)),
-        "strategic" => Box::new(crate::strategic::StrategicAi::with_weights(
-            champion().unwrap_or_default(),
-        )),
-        _ => Box::new(AdvancedAi::new()),
-    }
 }
 
 /// One trained artifact a builtin name reads, and whether it loaded.

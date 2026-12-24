@@ -46,9 +46,7 @@ impl AdvancedAi {
             .filter(|r| {
                 r.id != pid
                     && r.alive
-                    && !r.is_minor
-                    && !r.is_free_city
-                    && !r.is_barbarian
+                    && r.is_major()
                     && g.is_at_war(pid, r.id)
                     && g.military_power(r.id) >= 2.0 * ours
             })
@@ -101,7 +99,6 @@ impl AdvancedAi {
                     || unit.hp < 60
                     || unit.linked_to.is_some()
                     || g.is_embarked(unit)
-                    || self.amphibious_locked(uid)
                     || self.guard_is_reserved_for_civilian(uid)
                 {
                     continue;

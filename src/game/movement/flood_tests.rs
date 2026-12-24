@@ -63,13 +63,16 @@ fn flood_positions_use_the_observation_only_on_its_own_tile() {
 fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
     let mut game = plain();
     let (a, b) = ((8, 7), (9, 7));
+    game.map.tiles.get_mut(&b).unwrap().hills = true;
     let uid = game.spawn_test_unit("warrior", 0, a);
     assert!(game.map.set_river_edge(a, b, true));
+    // Mixed road tiers pay the slower connected route (`min(origin.road, tile.road)`),
+    // while unroaded steps keep directional destination terrain plus the river penalty.
     for (from_road, to_road, outward, back) in [
-        (0, 0, 3.0, 3.0),
-        (0, 4, 3.0, 3.0),
-        (1, 4, 0.5, 1.0),
-        (3, 5, 0.25, 0.75),
+        (0, 0, 4.0, 3.0),
+        (0, 4, 4.0, 3.0),
+        (1, 4, 1.0, 1.0),
+        (3, 5, 0.75, 0.75),
     ] {
         game.map.tiles.get_mut(&a).unwrap().road = from_road;
         game.map.tiles.get_mut(&b).unwrap().road = to_road;
@@ -202,6 +205,11 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
     check_allowances(&game, uid, &[outside, inside]);
     let ordinary = game.unit_max_moves_at(uid, outside);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
+    // `EmergencyBuffs` has no Movement row for a City-State Emergency.
+    game.active_emergencies[0].kind = "city_state".into();
+    check_allowances(&game, uid, &[outside, inside]);
+    assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
+    game.active_emergencies[0].kind = "military".into();
     game.turn += 1;
     check_allowances(&game, uid, &[inside, outside]);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);

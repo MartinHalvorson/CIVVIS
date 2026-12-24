@@ -18,6 +18,7 @@ import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evidence_floor  # noqa: E402
 import genes  # noqa: E402
 
 # Both of the tools this file used to test are one module now; the old names
@@ -827,8 +828,9 @@ class TheOperatorHolds(unittest.TestCase):
         expected_holds = set(gene_ledger.OPERATOR_DEFAULT_OFF)
         self.assertEqual(tuple(sorted(expected_holds)), gene_ledger.OPERATOR_DEFAULT_OFF,
                          "sorted, unique")
-        # 68 at the cut; six were released on 2026-12-03 (see the list).
-        self.assertEqual(len(expected_holds), 62)
+        # 68 at the cut; six were released on 2026-12-03 (see the list), and a
+        # hold goes with its strategy when that leaves the code.
+        self.assertEqual(len(expected_holds), 44)
         self.assertEqual(rules["operator_default_off"], sorted(expected_holds))
         screenable = set(gene_ledger.screenable_tags())
         genome = set(rules["deployment_genome"])
@@ -1101,6 +1103,39 @@ class ThePrecisionWeightedPosterior(unittest.TestCase):
         self.assertAlmostEqual(constant / math.sqrt(3600), 39.09, places=2)
 
 
+class OneEvidenceFloorDecides(unittest.TestCase):
+    """A selection that says the floor chose it is chosen by this tree's floor."""
+
+    @staticmethod
+    def asked(**given) -> argparse.Namespace:
+        return argparse.Namespace(**{
+            "preserve_deployment_defaults": True, "reselect_deployment_defaults": False,
+            "evidence_floor": False, "retained_deployment_genome": '["a-gene"]',
+            "retained_selection_note": None, **given})
+
+    def test_a_carried_floor_selection_is_decided_again_here(self):
+        args = self.asked(retained_selection_note=evidence_floor.NOTE_HEAD + " over the newest 3 reports")
+        self.assertTrue(gene_ledger.floor_decides(args))
+        self.assertTrue(args.reselect_deployment_defaults and args.evidence_floor)
+        self.assertFalse(args.preserve_deployment_defaults)
+        self.assertIsNone(args.retained_deployment_genome)
+        self.assertIsNone(args.retained_selection_note)
+
+    def test_an_operators_kept_selection_is_left_alone(self):
+        for note in (None, "The operator kept this selection through a short first batch."):
+            args = self.asked(retained_selection_note=note)
+            before = dict(vars(args))
+            self.assertFalse(gene_ledger.floor_decides(args))
+            self.assertEqual(vars(args), before)
+
+    def test_a_reselection_is_left_alone(self):
+        args = self.asked(preserve_deployment_defaults=False, reselect_deployment_defaults=True,
+                          evidence_floor=True, retained_deployment_genome=None)
+        before = dict(vars(args))
+        self.assertFalse(gene_ledger.floor_decides(args))
+        self.assertEqual(vars(args), before)
+
+
 class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
     """The checked-in ledger's selection follows its recorded policy.
 
@@ -1127,6 +1162,27 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertEqual(prior, sorted(set(prior)), "sorted, unique")
         tags = gene_ledger.screenable_tags()
         note = rules.get("retained_selection_note")
+        if note and note.startswith(evidence_floor.NOTE_HEAD) and evidence_floor.NOTE_FORM not in note:
+            # Decided by an earlier form of the floor, which this one cannot
+            # re-derive. The next publication is decided by this form.
+            self.assertFalse(holds & set(rules["deployment_genome"]))
+            for family in gene_ledger.families_of(tags):
+                self.assertLessEqual(
+                    len([tag for tag in family if tag in rules["deployment_genome"]]), 1, family)
+            return
+        if note and note.startswith(evidence_floor.NOTE_HEAD) and prior != rules["deployment_genome"]:
+            # A batch publication: the window's re-pick held to the evidence
+            # floor. The ledger keeps the selection it started from, so the
+            # flips, their z and the note come out the same again.
+            genome, said = gene_ledger.evidence_floored(
+                ledger, gene_ledger.retained_deployment_genome_from_batches(batches, tags, prior_on=prior),
+                tuple(prior))
+            self.assertEqual(rules["deployment_genome"], list(genome))
+            self.assertEqual(note, said)
+            self.assertFalse(holds & set(genome))
+            self.assertEqual(rules["hysteresis_held"],
+                             gene_ledger.hysteresis_held(batches, tags, rules["deployment_genome"]))
+            return
         if note:
             # A reporting-only rotation the operator kept instead of re-picking
             # (2026-10-09: the first observed-player batch, 18,660 seats alone
@@ -1656,7 +1712,7 @@ class TheGeneSetDerivation(unittest.TestCase):
         # a gene under review would make this test a hostage to the next cull.
         self.assertIn("war-reinforcement", tags, "Kind::Repair")
         self.assertIn("strategic-wonders", tags, "Kind::Production")
-        self.assertIn("builder-barbarian-safety", tags, "Kind::OptIn")
+        self.assertIn("settler-never-idles", tags, "Kind::OptIn")
         self.assertNotIn("land-grab", tags, "a plain host-only gene is never screened")
 
 
@@ -1819,6 +1875,14 @@ class TheBuildGuard(unittest.TestCase):
             self.assertEqual(gene_ledger.same_reporting_epoch([new], [old, older]), [])
             self.assertEqual(gene_ledger.same_reporting_epoch([new], [same, old]), [same])
             self.assertEqual(gene_ledger.same_reporting_epoch([], [old, older]), [old, older])
+            # Another mix is another epoch, except one shown to move no reading:
+            # ProdMaxxer's plan beside the seven others (2026-12-24).
+            seven = "civvis,science,culture,religion,diplomatic,domination,score"
+            before = batch("before.json", **{**observed, "target_mix": seven})
+            eight = batch("eight.json", **{**observed, "target_mix": seven + ",production"})
+            self.assertEqual(gene_ledger.same_reporting_epoch([eight], [before, same]), [before])
+            self.assertEqual(gene_ledger.player_epoch({**observed, "target_mix": seven + ",production"}),
+                             gene_ledger.player_epoch({**observed, "target_mix": seven}))
             self.assertEqual(
                 gene_ledger.latest_reporting_batches(
                     [new], gene_ledger.same_reporting_epoch([new], [old, older])),
@@ -2423,7 +2487,6 @@ class TheTableIsDerived(unittest.TestCase):
         desc = ranking.descriptions()
         self.assertGreater(len(desc), 50)
         self.assertTrue(desc["recon-replacement"].startswith("Rebuild the recon arm"))
-        self.assertTrue(desc["loyalty-rate-alarm"].startswith("Rank loyalty emergencies"))
 
     def test_reference_doc_windows_keep_the_first_full_match(self):
         """Check the window against unrestricted searches on tricky inputs."""
@@ -2573,7 +2636,7 @@ class TheTableIsDerived(unittest.TestCase):
         ledger = json.loads(ranking.LEDGER_JSON.read_text())
         measured, _ = ranking.load_display_sources(ledger)
         recorded = {g["tag"]: g for g in ledger["genes"]}
-        self.assertGreater(len(recorded), 50)
+        self.assertGreater(len(recorded), 25)
         for cells in self._ranked_rows():
             tag = cell(cells, "Gene").strip("`")
             self.assertEqual(cell(cells, "Diff"), ranking.diff_cell(measured[tag]), tag)
@@ -2639,6 +2702,11 @@ class TheTableIsDerived(unittest.TestCase):
                          {"diff": -0.75, "se": 0.25, "z": -3.0, "n_on": 30, "n_off": 30})
         self.assertIsNone(rows["nulled"]["science_pace"])
         self.assertIsNone(rows["old"]["science_pace"])
+        # A published batch says the counts and the quotient once, on the row.
+        short = dict(gene, science_pace={"diff": -0.75, "se": 0.25})
+        rows = ranking.measurements_from_source({"profile": {"players": 6}, "genes": [short]}, "s.json", "standard")
+        self.assertEqual(rows["paced"]["science_pace"],
+                         {"diff": -0.75, "se": 0.25, "z": -3.0, "n_on": 30, "n_off": 30})
 
     def test_load_sources_preserves_explicit_arm_sizes_without_legacy_pairs(self):
         source = {
@@ -3104,12 +3172,10 @@ class TheLaneGenes(unittest.TestCase):
 
     def test_the_lane_set_is_read_off_victory_lane_rs(self):
         tags = ranking.lane_tags()
-        self.assertGreaterEqual(len(tags), 4)
+        self.assertGreaterEqual(len(tags), 3)
         for tag in (
             "lane-great-people",
-            "lane-policy-deck",
             "lane-space-race",
-            "lane-culture-spending",
         ):
             self.assertIn(tag, tags, tag)
         # Discovered, not listed: a gene joins by being read in the module.
