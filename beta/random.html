@@ -2385,11 +2385,19 @@
     try { data = JSON.parse(document.getElementById("civ-data").textContent); } catch (_) { return; }
     if (!data) return;
     // ⭐ The game rows come packed (`civs_page.packed`, 2026-12-09): one
-    // string, a field to each ";", its figure in each game to each ",",
-    // nothing for -1.
+    // string, a field to each "|", a character a game and one more for each
+    // "~" the field leads with: digits of 88, the highest place of every game
+    // first, of the figure and one.
     const unpackRows = (rows) => (typeof rows !== "string" ? rows : !rows ? []
       : ((columns) => columns[0].map((_, game) => columns.map((figures) => figures[game])))(
-        rows.split(";").map((figures) => figures.split(",").map((cell) => (cell === "" ? -1 : Number(cell))))));
+        rows.replace(/[ !}]/g, (mark) => ({ " ": "<", "!": "\\", "}": "@" })[mark]).split("|").map((field) => {
+          const more = field.lastIndexOf("~") + 1, games = (field.length - more) / (more + 1);
+          return Array.from({ length: games }, (_, game) => {
+            let figure = 0;
+            for (let at = more + game; at < field.length; at += games) figure = figure * 88 + field.charCodeAt(at) - 35;
+            return figure - 1;
+          });
+        })));
     if (data.games) data.games.rows = unpackRows(data.games.rows);
     const GAMES = data.games && Array.isArray(data.games.rows) && data.games.rows.length ? data.games : null;
     if (!GAMES) return;
