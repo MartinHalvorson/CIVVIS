@@ -7,6 +7,20 @@
 
 use super::*;
 
+/// The reply's note: what the decision did and saw, in short pieces.
+pub(super) trait Note {
+    /// Add `name=count`, unless nothing was counted.
+    fn push_count(&mut self, name: &str, count: usize);
+}
+
+impl Note for Vec<String> {
+    fn push_count(&mut self, name: &str, count: usize) {
+        if count > 0 {
+            self.push(format!("{name}={count}"));
+        }
+    }
+}
+
 /// The board as it stood before the turn was taken. Counted afterwards, a
 /// healthy turn reads as an army that cannot move.
 pub(super) struct BeforeTurn {

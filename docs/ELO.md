@@ -1050,12 +1050,16 @@ honest part: after one game it is wider than the gap between any two agents.
 ## The watched table
 
 A world nobody is playing, which is what civvis.ai opens on, is a contest
-between the agents. `Session::deal_watched_table` takes as many of them off the
-top of the published ranking as the world has majors (`strategies::ranked`,
-strongest first) and deals them round the seats by the world's seed
-(`strategies::table`), so each agent holds one civilization and none of them
-always moves first. A table larger than the roster seats the ranking again from
-the top. A battlefield keeps the house fleet: the ratings were measured on whole
+between the agents. `Session::deal_watched_table` seats the top of the published
+ranking (`strategies::ranked`, strongest first) in every seat but one, and gives
+that one to a rated deployment agent from below the cut, drawn by the world's
+seed (`strategies::table`). Until 2026-12-24 the cut was final: ProdMaxxer and
+SiegeTheDay never sat down at six seats, while JackOfAllTrades and ForwardSettle,
+one player since 2026-12-05, held two. A player under two names is now seated
+once, under the first. The seed also deals the agents round the seats, so none of
+them always moves first. An agent waits for its first rating, because a table
+with an unrated seat shows no opening odds. A table larger than the roster seats
+the ranking again from the top. A battlefield keeps the house fleet: the ratings were measured on whole
 games.
 
 Each agent plays exactly as its roster row is written, because that is what its
