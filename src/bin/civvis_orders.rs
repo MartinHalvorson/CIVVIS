@@ -72,6 +72,8 @@ mod spent_traders;
 mod trader_origin_coverage;
 #[path = "civvis_orders/unseen_fights.rs"]
 mod unseen_fights;
+#[path = "civvis_orders/untranslated.rs"]
+mod untranslated;
 #[path = "civvis_orders/walk_steps.rs"]
 mod walk_steps;
 
@@ -152,6 +154,8 @@ mod palace_makes_room_for_the_music;
 #[path = "civvis_orders/peace_priority.rs"]
 mod peace_priority;
 /// The war and the peace that the planner's report asks for.
+#[path = "civvis_orders/paid_diplomacy.rs"]
+mod paid_diplomacy;
 #[path = "civvis_orders/planned_war_and_peace.rs"]
 mod planned_war_and_peace;
 /// The one-turn leases a reply renews for the mod's combat policies.
@@ -5227,34 +5231,6 @@ use civvis::ai::finishing::finish_live_war_units_excluding;
 #[cfg(test)]
 use civvis::ai::finishing::{finish_live_war_units, live_finishing_candidates};
 
-/// The skipped-reason key for a move whose destination is the unit's own tile.
-///
-/// ★★★★ NAME THE ANONYMOUS COUNT. `self_tile_move` is the largest single waste
-/// class on the ladder — **25,387 dropped orders across 43 live runs, on 3,803
-/// turns with at least one** — and as a bare total it cannot say whether that is
-/// one stuck Settler, the whole army, or a Trader with nowhere to go. Those are
-/// completely different repairs, and this project has three times found the
-/// standing hypothesis about an anonymous count to be wrong: `no_params` x221
-/// was one district, `move_refused` x33 was one trader, and 146 blocked upgrades
-/// were two resource gaps rather than gold.
-///
-/// It answered immediately. Replaying five finished runs through the fixed
-/// binary: **249 self-tile moves, 100% military** — warrior 59, heavy_chariot
-/// 53, field_cannon 52, pike_and_shot 32, archer 23, and a tail of galley,
-/// crossbowman, cuirassier, trebuchet, spec_ops and slinger. **Zero settlers,
-/// zero builders, zero traders**, against a prediction of ~2% settlers.
-///
-/// ⚠ Keep the `self_tile_move` PREFIX. Existing readers match on it, and the
-/// unit kind is a suffix so a total is still recoverable by prefix.
-fn self_tile_move_key(mirror_state: &civvis::mirror::LiveMirror, unit: u32) -> String {
-    mirror_state
-        .game
-        .units
-        .get(&unit)
-        .map(|unit| format!("self_tile_move:{}", unit.kind))
-        .unwrap_or_else(|| "self_tile_move".to_string())
-}
-
 /// Turn one live-bridge treatment back off, by the same kebab name the Elo
 /// registry uses for its `live_without_*` arms.
 ///
@@ -5768,8 +5744,7 @@ fn decide(
             });
         }
     }
-    let mut skipped: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let mut skipped_examples: Vec<String> = Vec::new();
+    let mut skipped = untranslated::Tally::default();
     let mut note_bits: Vec<String> = Vec::new();
     note_bits.push_count("builder_operations_held", builder_operations_held);
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
@@ -5901,89 +5876,7 @@ fn decide(
                 }
                 orders.push(value)
             }
-            None => {
-                if skipped_examples.len() < 12 {
-                    skipped_examples.push(format!("{action:?}"));
-                }
-                // Which half failed: the action had no counterpart, or it named a unit
-                // or city this bridge could not map back to Civilization VI. Those are
-                // completely different repairs.
-                let why = match action {
-                    Action::MoveTo { unit, to } | Action::Move { unit, to } => {
-                        if mirror_state
-                            .game
-                            .units
-                            .get(unit)
-                            .is_some_and(|unit| unit.pos == *to)
-                        {
-                            "self_tile_move"
-                        } else if rebuilt_unit_missing(mirror_state, *unit) {
-                            "unit_not_mapped"
-                        } else {
-                            "unit_action_untranslated"
-                        }
-                    }
-                    Action::Attack { unit, .. }
-                    | Action::Ranged { unit, .. }
-                    | Action::Swap { unit, .. }
-                    | Action::AirStrike { unit, .. }
-                    | Action::AirPillage { unit, .. }
-                    | Action::AirRebase { unit, .. }
-                    | Action::AirPatrol { unit, .. }
-                    | Action::FoundCity { unit }
-                    | Action::Improve { unit, .. }
-                    | Action::UpgradeUnit { unit }
-                    | Action::DisbandUnit { unit } => {
-                        if rebuilt_unit_missing(mirror_state, *unit) {
-                            "unit_not_mapped"
-                        } else {
-                            "unit_action_untranslated"
-                        }
-                    }
-                    Action::Fortify { unit } => {
-                        if rebuilt_unit_missing(mirror_state, *unit) {
-                            "unit_not_mapped"
-                        } else {
-                            "fortify_ineligible_on_host"
-                        }
-                    }
-                    Action::Produce { .. } => "produce_not_mapped",
-                    Action::KeepCity { .. }
-                    | Action::RazeCity { .. }
-                    | Action::LiberateCity { .. } => "city_not_mapped",
-                    Action::FoundReligion { .. } => "prophet_not_on_founding_site",
-                    _ => "",
-                };
-                // ★★★★ NAME THE ANONYMOUS COUNT. `self_tile_move` is the largest
-                // single waste class on the ladder — **25,387 dropped orders across
-                // 43 live runs, on 3,803 turns with at least one** — and as a bare
-                // total it cannot say whether that is one stuck Settler, the whole
-                // army, or a Trader with nowhere to go. Those are completely
-                // different repairs, and this project has three times found that
-                // the standing hypothesis about an anonymous count was wrong:
-                // `no_params` x221 was one district, `move_refused` x33 was one
-                // trader, and 146 blocked upgrades were two resource gaps, not gold.
-                //
-                // The expansion half is already measured and it is worth naming:
-                // live settlers cross 0.78 tiles/turn on 2 movement points, stand
-                // still on 45% of their turn-transitions, and **0 of 1455** of those
-                // standstills carry a `move_refused` while 91% fall on a turn whose
-                // journal says the settler is marching. Whether the settler's own
-                // step is computing its own tile is exactly what this key answers.
-                let why = if why.is_empty() {
-                    action_variant(action)
-                } else if why == "self_tile_move" {
-                    match action {
-                        Action::MoveTo { unit, .. } | Action::Move { unit, .. } => {
-                            self_tile_move_key(mirror_state, *unit)
-                        }
-                        _ => why.to_string(),
-                    }
-                } else {
-                    why.to_string()
-                };
-                *skipped.entry(why).or_insert(0) += 1;
-            }
+            None => skipped.record(mirror_state, action),
         }
     }
     let fortify_gated = filter_live_fortify_orders(
@@ -5993,11 +5886,7 @@ fn decide(
         ai_actions_begin,
         state,
     );
-    if fortify_gated > 0 {
-        *skipped
-            .entry("fortify_spent_or_swapped".to_string())
-            .or_insert(0) += fortify_gated;
-    }
+    skipped.add("fortify_spent_or_swapped", fortify_gated);
     if policy_changed {
         let deferred = policy_deck_cards_not_currently_legal(&planned_game, &mirror_state.game, 0);
         if deferred.is_empty() {
@@ -6048,153 +5937,31 @@ fn decide(
         &mut orders,
     );
     note_bits.push_count("alliance_hold:off_lane", held_alliances);
-    let held_favor_sales = hold_planner_favor_sales(plan_facts, state, &mut orders);
-    note_bits.push_count("favor_hold:planner_sales_dropped", held_favor_sales);
-    let favor_value = mirror_state.game.favor_gold_value(0);
-    match append_favor_sale_order(plan_facts, state, &mut orders, favor_value) {
-        None => note_bits.push("favor_sale=1".to_string()),
-        Some(why) => {
-            // Only the holds worth a glance in the ledger: a bank sitting on
-            // a plan that would sell it, with nobody to sell to.
-            if why == "favor_hold:no_buyer" || why == "favor_hold:contender" {
-                note_bits.push(why.to_string());
-            }
-        }
-    }
-    match append_favor_buy_order(
-        ai.favor_bought_before_congress_enabled(),
+    paid_diplomacy::favor(
+        ai,
+        mirror_state,
         state,
+        plan_facts,
         &mut orders,
-    ) {
-        None => note_bits.push("favor_buy=1".to_string()),
-        Some(why) => {
-            // The holds worth a glance: a session at hand and a bank short of
-            // it, with the treasury or the sellers missing.
-            if why == "favor_buy_hold:treasury" || why == "favor_buy_hold:no_seller" {
-                note_bits.push(why.to_string());
-            }
-        }
-    }
-    // `find-the-capital`: passage to a rival whose needed original capital
-    // we have never seen is worth more than the tourism book (28 Gold for a
-    // seat with no tourism, under the lane's 30 Gold minimum ask). See
-    // `AdvancedAi::find_the_capital_passage_gold`.
-    let passage_value = |seat: usize| {
-        let book = mirror_state.game.passage_gold_value(0);
-        ai.find_the_capital_passage_gold(&mirror_state.game, 0, seat)
-            .map_or(book, |floor| book.max(floor))
-    };
-    let mut exploration_targets = border_buy_exploration_targets(
+        &mut note_bits,
+    );
+    paid_diplomacy::passage(
+        ai,
+        mirror_state,
         snapshot,
         state,
-        &mirror_state.game,
-        &mirror_state.game.sealed_border_owners,
+        plan_facts,
+        &mut orders,
+        &mut note_bits,
     );
-    // `unseen-capital-is-unseen`: the lane asks one rival a cadence, the one
-    // with the most explorers at its border, and a rival the book prices
-    // under the 30 Gold minimum ask can only ever hold. Keep the rivals it
-    // would ask, so a rival whose capital we have never seen is not starved
-    // by one whose capital we know: G120134Z t121 held on Babylon's 28 Gold
-    // book with 314 Gold in the bank while France, the culture winner, was
-    // never seen.
-    if ai.unseen_capital_is_unseen() {
-        exploration_targets.retain(|seat, _| passage_value(*seat) >= BORDER_BUY_CEILING_MIN as f64);
-    }
-    // `passage-waits-past-the-opening`: this lane buys no passage before
-    // Online turn 80 either, nor after it from a rival over 1.5x our military;
-    // one journal line per target on the turns the lane would ask. See
-    // `AdvancedAi::passage_hold`.
-    if ai.passage_waits_past_the_opening_enabled() {
-        let asking = state.turn % BORDER_BUY_CADENCE == BORDER_BUY_PHASE;
-        exploration_targets.retain(|seat, _| {
-            !ai.passage_withheld_on_the_bridge(&mirror_state.game, 0, *seat, asking)
-        });
-    }
-    let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
-        && mirror_state.game.victory_conditions.culture
-    {
-        native_band_passage::append_order(
-            snapshot,
-            state,
-            &mut orders,
-            mirror_state.game.passage_gold_value(0),
-            |host| {
-                mirror::host_major_seat_map(
-                    state,
-                    mirror::modeled_major_player_count(&mirror_state.game),
-                )
-                .get(&host)
-                .is_some_and(|seat| ai.passage_hold(&mirror_state.game, 0, *seat).is_none())
-            },
-        )
-    } else {
-        None
-    };
-    if let Some(host) = band_passage {
-        note_bits.push(format!("band_passage={host}"));
-    } else {
-        match append_border_buy_order(
-            &mirror_state.game.sealed_border_owners,
-            &exploration_targets,
-            state,
-            &mut orders,
-            &passage_value,
-        ) {
-            None => note_bits.push("border_buy=1".to_string()),
-            Some(why) => {
-                // Only the holds that mean something is wrong on the ground: a
-                // seal standing while the treasury cannot meet the minimum ask,
-                // or while another deal holds the same rival's working deal.
-                if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
-                    note_bits.push(why.to_string());
-                }
-            }
-        }
-    }
-    // `captives-come-home`: our captured Spies bought back while the network
-    // is short of its slots. See `append_captive_ransom_order`.
-    if ai.captives_come_home_enabled() {
-        let held = state
-            .units
-            .iter()
-            .filter(|unit| unit.kind == "UNIT_SPY")
-            .count();
-        let capacity = state.spy_capacity.unwrap_or(0).max(0) as usize;
-        if ai.captives_come_home_wanted(&mirror_state.game, 0, held, capacity) {
-            // `captives-come-home-2`: Favor beside the Gold. A bank held for
-            // Congress keeps a vote reserve; a rival near a Diplomatic Victory,
-            // or a seat racing Diplomacy itself, keeps all of it.
-            let top_dvp = state
-                .rivals
-                .iter()
-                .map(|rival| rival.dvp.unwrap_or(0))
-                .max()
-                .unwrap_or(0);
-            let reserve = if favor_banked_for_votes(state) {
-                RANSOM_FAVOR_VOTE_RESERVE
-            } else {
-                RANSOM_FAVOR_RESERVE
-            };
-            let favor = (ai.captives_come_home_pays_favor()
-                && top_dvp < RANSOM_FAVOR_DVP_CEILING
-                && !plan_races_diplomacy(plan_facts))
-            .then(|| state.favor.unwrap_or(0.0).floor() as i64 - reserve)
-            .filter(|points| *points >= RANSOM_FAVOR_MIN)
-            .map(|points| points.min(RANSOM_FAVOR_CAP) as u32);
-            match append_captive_ransom_order(state, &mut orders, favor) {
-                None => note_bits.push("captive_ransom=1".to_string()),
-                Some(why) if why != "ransom_hold:no_captor" => note_bits.push(why.to_string()),
-                Some(_) => {}
-            }
-        }
-    }
-    // `tribute-buys-the-friendship`: Gold to the strongest neighbour at peace
-    // while it is too cold for the friendship ask. See `append_tribute_order`.
-    // `tribute-and-friendship-land`: both tributes price a point at what Gold
-    // buys in the world's era. Ten with the gene off.
-    let tribute_gold_per_point = ai
-        .tribute_gold_per_point(state.world_era)
-        .unwrap_or(TRIBUTE_GOLD_PER_POINT);
+    paid_diplomacy::captives(
+        ai,
+        mirror_state,
+        state,
+        plan_facts,
+        &mut orders,
+        &mut note_bits,
+    );
     if let Some(gift) = friend_gift {
         match gift.and_then(|gift| {
             friend_price::append(gift, &mut orders)?;
@@ -6211,29 +5978,8 @@ fn decide(
             Err(why) => note_bits.push(why.to_string()),
         }
     }
-    if friend_gift.is_none() && ai.tribute_buys_the_friendship_enabled() {
-        match append_tribute_order_priced(
-            state,
-            &mut orders,
-            ai.tribute_aims_past_the_line(),
-            tribute_gold_per_point,
-        ) {
-            None => note_bits.push("tribute=1".to_string()),
-            Some(why @ ("tribute_hold:treasury" | "tribute_hold:deal_in_flight")) => {
-                note_bits.push(why.to_string())
-            }
-            Some(_) => {}
-        }
-    }
-    // `tribute-warms-the-neighbour`: Gold to the nearest stronger neighbour
-    // until it can be asked for a friendship. See
-    // `append_neighbour_tribute_order`.
-    if friend_gift.is_none() && ai.tribute_warms_the_neighbour_enabled() {
-        match append_neighbour_tribute_order_priced(state, &mut orders, tribute_gold_per_point) {
-            None => note_bits.push("neighbour_tribute=1".to_string()),
-            Some("neighbour_tribute_hold:no_neighbour") => {}
-            Some(why) => note_bits.push(why.to_string()),
-        }
+    if friend_gift.is_none() {
+        paid_diplomacy::tributes(ai, state, &mut orders, &mut note_bits);
     }
     resource_asks::gun_resource(
         ai,
@@ -6967,18 +6713,7 @@ fn decide(
             mirror_state.dropped_units.join(" ")
         ));
     }
-    if !skipped.is_empty() {
-        let text = skipped
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        note_bits.push(format!("skipped {text}"));
-        note_bits.push(format!(
-            "skipped_examples [{}]",
-            skipped_examples.join(" | ")
-        ));
-    }
+    skipped.note(&mut note_bits);
     board_note::append_board_note(mirror_state, snapshot, &before_turn, &mut note_bits);
 
     policy_leases::append_policy_leases(ai, mirror_state, state, &mut orders);
@@ -11188,28 +10923,6 @@ fn explain_line(thought: &civvis::reasoning::Thought) -> String {
         "[why] t{} {:?}/{:?} {} | {}{}",
         thought.turn, thought.topic, thought.level, thought.headline, thought.detail, focus
     )
-}
-
-/// A short, stable label per action kind, for the skipped tally.
-///
-/// ⚠ NAME EVERY BUCKET. A tally whose biggest entry is `other` cannot be acted on —
-/// over 81 replayed turns it read `untranslatable 849, other 466, buy 122,
-/// government 81`, and the two largest said nothing at all about what was lost.
-/// `Action::Improve` hid in `other` for the whole project and was the reason CIVVIS
-/// ordered builder after builder.
-/// The variant's own name, taken from its Debug form.
-///
-/// ⚠ A HAND-WRITTEN LIST OF LABELS GOES STALE AND LIES. A curated `action_label`
-/// list (since removed) still reported `other = 932` over 81 turns — 11 a turn of
-/// something nobody could name, because the list did not cover every variant and
-/// there is no compiler error for a missing arm behind `_`. Reading the name off
-/// Debug cannot drift.
-fn action_variant(action: &Action) -> String {
-    let text = format!("{action:?}");
-    text.split(|c: char| !c.is_alphanumeric() && c != '_')
-        .next()
-        .unwrap_or("other")
-        .to_string()
 }
 
 #[cfg(test)]
