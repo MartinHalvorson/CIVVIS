@@ -471,10 +471,7 @@ impl Game {
         conqueror: usize,
         razed: bool,
     ) {
-        if !self.players[defeated].is_minor
-            || self.players[defeated].is_barbarian
-            || self.players[defeated].alive
-        {
+        if !self.players[defeated].is_city_state() || self.players[defeated].alive {
             return;
         }
         for observer in 0..self.players.len() {
