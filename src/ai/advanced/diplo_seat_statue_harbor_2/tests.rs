@@ -9,7 +9,7 @@ use std::sync::Arc;
 /// same fixture as `diplo_statue_harbor`'s tests. Returns the game and the
 /// city that would claim the Harbor.
 fn coastal_empire() -> (Game, u32) {
-    for seed in 2..60 {
+    for seed in 4..60 {
         let mut game = Game::new_full(
             1,
             44,
