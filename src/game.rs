@@ -564,6 +564,9 @@ pub use great_commanders::{GreatCommander, Leads};
 mod leader_appeal;
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
+/// other civilizations' cities. See `game/leader_reach.rs`.
+mod leader_reach;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
@@ -571,9 +574,6 @@ mod leader_comforts;
 mod leader_great_works;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
-/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
-/// other civilizations' cities. See `game/leader_reach.rs`.
-mod leader_reach;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
