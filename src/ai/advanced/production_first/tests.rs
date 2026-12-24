@@ -416,7 +416,11 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
 /// plan does, and names the first victory the lobby allows when it closes.
 #[test]
 fn the_plan_opens_on_no_race_and_names_its_victory_late() {
-    let lobby = || Game::new_full(4, 40, 26, 11, 250, 0, false);
+    let lobby = || {
+        let mut game = Game::new_full(4, 40, 26, 11, 250, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game
+    };
     let mut free = AdvancedAi::new();
     free.enable_adaptive_early_victory();
     let mut planned = free.clone();

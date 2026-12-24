@@ -242,6 +242,7 @@ pub(super) fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use civvis::ai::VictoryTarget;
 
     #[test]
     fn replay_uses_the_worker_index_and_never_appends_to_a_screen() {

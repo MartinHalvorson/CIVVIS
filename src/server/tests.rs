@@ -15227,11 +15227,10 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         .filter(|p| p["is_minor"] != json!(true) && p["is_barbarian"] != json!(true))
         .collect();
     assert_eq!(majors.len(), 4);
-    let top: std::collections::BTreeSet<&str> =
-        crate::strategies::table(4, session.game.seed)
-            .iter()
-            .map(|row| row.id)
-            .collect();
+    let top: std::collections::BTreeSet<&str> = crate::strategies::table(4, session.game.seed)
+        .iter()
+        .map(|row| row.id)
+        .collect();
     let mut seated = std::collections::BTreeSet::new();
     let mut rated_odds: Vec<(i64, f64)> = Vec::new();
     let mut shares = 0.0;
