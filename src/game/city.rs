@@ -55,6 +55,8 @@ mod leader_yields;
 mod unique_improvement_pay;
 
 #[cfg(test)]
+mod farmed_floodplain_tests;
+#[cfg(test)]
 mod fight_strength_tests;
 
 /// What a City Center or an Encampment loses to its wounds: a tenth of a point

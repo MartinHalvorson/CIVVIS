@@ -29,6 +29,8 @@ religion opening instead. Play Now also uses the default mix.
 Version 8 gives rivals new ways to handle a shortage of gold or
 production. They can also protect their religion and contest a
 diplomatic victory. Existing games keep their opening strategies.
+Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
+without strategies even when **Choose AI** was set to the default.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -393,6 +395,8 @@ each pair of games. Each side had 15 starts, three in each slot.
 CIVVIS opponents won all six games. Only one of the five science winners
 opened with science. These games tested three of the five openings.
 The maps differed from the version 6 tests, and no human played.
+The Steam description (`rivals/Workshop.txt`) quotes this series. Change it
+there when a newer build has finished one of its own.
 
 ### Single Player check for version 6
 

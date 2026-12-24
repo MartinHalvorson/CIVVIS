@@ -799,6 +799,7 @@ impl Game {
     pub(super) fn receive_great_prophet(&mut self, pid: usize) {
         self.players[pid].prophet_pending = true;
         self.retire_class_policies("prophet");
+        self.send_last_prophet();
     }
 
     fn retire_class_policies(&mut self, kind: &str) {
@@ -1156,6 +1157,7 @@ impl Game {
         let fast_policies_ok =
             has_policies && player.attached_modifiers.is_empty() && !trace_policy_reads;
         let has_governors = !player.governor_roster.is_empty();
+        let prize = self.prize_points(pid);
         let oracle_district_gpp = if self.cities.player_has_any_wonder(pid) {
             self.rules
                 .wonders
@@ -1226,6 +1228,13 @@ impl Game {
                         city_extra.push((kind.to_string(), amount));
                     }
                 };
+                if let Some(prize) = prize {
+                    for (slot, earned) in self.city_prize_points(prize, c) {
+                        if earned {
+                            add_city(Some(slot), "", 1.0);
+                        }
+                    }
+                }
                 if monopolies {
                     let industry_gpp = self.rules.improvements[industry_name]
                         .effects
@@ -2062,6 +2071,7 @@ impl Game {
         );
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.award_nobel_favor(pid);
         let activations = spec.charges
             + if kind == "engineer" {
                 self.empire_wonder_effect(pid, crate::name!("great_engineer_charges")) as usize

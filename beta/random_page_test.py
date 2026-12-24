@@ -31,6 +31,7 @@ import time
 import unittest
 
 import pages_draw_test
+import race_clock
 
 BETA = pathlib.Path(__file__).resolve().parent
 PAGE = (BETA / "random.html").read_text(encoding="utf-8")
@@ -48,12 +49,17 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-clock", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
      ["perf-path-steps", "perf-spans-plot", "perf-batches"]),
 ]
+
+
+def drawn_below() -> list[str]:
+    """What draws the sections under the row of games, victories and days."""
+    return re.search(r"const BELOW = \[([\w, ]+)\];", PAGE)[1].split(", ")
 
 
 def group(key: str) -> str:
@@ -234,8 +240,7 @@ class TheEarlyGap(unittest.TestCase):
             self.assertIn(field, civs_page.FIELDS)
 
     def test_it_is_drawn_with_the_victories_and_follows_the_same_picks(self):
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("gap();", render)
+        self.assertIn("gap", drawn_below())
         self.assertIn('id="civ-gap-figures"', group("civs"))
 
 
@@ -283,8 +288,7 @@ class TheStatue(unittest.TestCase):
     def test_it_counts_only_diplomatic_games_and_is_drawn_with_the_gap(self):
         script = PAGE[PAGE.index("const statue = () =>"):PAGE.index("const BOXES = [")]
         self.assertIn("r[DIPLO] === 1", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("statue();", render)
+        self.assertIn("statue", drawn_below())
         self.assertIn('id="civ-statue-figures"', group("civs"))
 
 
@@ -312,8 +316,7 @@ class TheReligiousRace(unittest.TestCase):
         script = PAGE[PAGE.index("const faith = () =>"):PAGE.index("const BOXES = [")]
         self.assertIn("r[VICTORY] === RELIGIOUS", script)
         self.assertIn("rows = rows.filter(allowed);", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("faith();", render)
+        self.assertIn("faith", drawn_below())
         self.assertIn('id="civ-faith-figures"', group("civs"))
 
 class TheFounding(unittest.TestCase):
@@ -362,8 +365,7 @@ class TheSpaceRace(unittest.TestCase):
         script = PAGE[PAGE.index("const space = () =>"):PAGE.index("// ---- Live screens, gene by gene")]
         self.assertIn("r[VICTORY] === SPACE_LANE", script)
         self.assertIn("rows = rows.filter(allowed);", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("space();", render)
+        self.assertIn("space", drawn_below())
         self.assertIn('id="civ-space-figures"', group("civs"))
 
 
@@ -441,8 +443,7 @@ class TheScienceMakeup(unittest.TestCase):
         # Citizens per city divide by cities the row holds.
         self.assertIn("r[POPULATION100] / r[CITIES100]", script)
         self.assertIn("held = rs.filter((r) => r[CITIES100] > 0)", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("makeup();", render)
+        self.assertIn("makeup", drawn_below())
         self.assertIn('id="civ-makeup-figures"', group("civs"))
 
 
@@ -469,8 +470,7 @@ class TheResearchRace(unittest.TestCase):
         self.assertIn("middle(rs.filter((r) => r[BOOSTED100] >= 0).map((r) => r[BOOSTED100]))", script)
         self.assertIn('panel("Eurekas and Inspirations by turn 100", weeks,', script)
         self.assertIn('"Eurekas by t100", "Inspirations by t100"]', script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("research();", render)
+        self.assertIn("research", drawn_below())
         self.assertIn('id="civ-research-figures"', group("civs"))
 
 
@@ -508,8 +508,7 @@ class TheArmy(unittest.TestCase):
             self.assertIn('"' + name + '"', script)
 
     def test_it_is_drawn_with_the_others(self):
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("army();", render)
+        self.assertIn("army", drawn_below())
         self.assertIn('id="civ-army-figures"', group("civs"))
 
 
@@ -552,8 +551,7 @@ class TheRaids(unittest.TestCase):
             self.assertIn('"' + name + '"', self.SCRIPT)
 
     def test_it_is_drawn_with_the_others(self):
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("raids();", render)
+        self.assertIn("raids", drawn_below())
         self.assertIn('id="civ-raids-figures"', group("civs"))
 
 
@@ -579,8 +577,7 @@ class TheVolume(unittest.TestCase):
         self.assertIn("r[VICTORY] === lane && r[DAY] > newest - 14", script)
         # One top for every panel, so the seats compare.
         self.assertIn("const top = ceiling(Math.max(0, ...weeks.flatMap(", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("volume();", render)
+        self.assertIn("volume", drawn_below())
         self.assertIn('id="civ-volume-figures"', group("civs"))
 
 
@@ -610,8 +607,7 @@ class TheEndings(unittest.TestCase):
         self.assertIn("domination: share(rs, lost(DOM)),", script)
         self.assertIn('"Lost to Domination", "Lost to Score", "Lost otherwise"', script)
         self.assertIn("cell(w.domination), cell(w.score), cell(w.otherwise)", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("ends();", render)
+        self.assertIn("ends", drawn_below())
         self.assertIn('id="civ-ends-figures"', group("civs"))
 
 
@@ -640,8 +636,7 @@ class TheCities(unittest.TestCase):
         self.assertIn("(r) => r[CITIES100] >= ENOUGH", script)
         # A game with no turn-100 mark (-1) is in no band and no share.
         self.assertIn("&& r[CITIES100] >= 0)", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("cities();", render)
+        self.assertIn("cities", drawn_below())
         self.assertIn('id="civ-cities-figures"', group("civs"))
 
 
@@ -697,8 +692,7 @@ class TheLiveScreens(unittest.TestCase):
         self.assertIn("aims.set(r[VICTORY], (aims.get(r[VICTORY]) || 0) + 1)", script)
         self.assertIn(".sort((a, b) => b[1] - a[1])", script)
         self.assertIn("rows = rows.filter(allowed);", script)
-        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
-        self.assertIn("screens();", render)
+        self.assertIn("screens", drawn_below())
         self.assertIn('id="civ-screens-figures"', group("civs"))
 
 
@@ -796,7 +790,7 @@ class VictoriesRead(InChrome):
             self.skipTest("no Chrome on this machine to open the page in")
         self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
         self.dev.call("Page.navigate", {"url": self.address})
-        ready = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.civ-row')" % json.dumps(self.address)
+        ready = "document.readyState === 'complete' && !document.querySelector('html.drawing') && location.href === %s && !!document.querySelector('.civ-row')" % json.dumps(self.address)
         deadline = time.time() + 20
         while time.time() < deadline:
             try:
@@ -1188,6 +1182,162 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual((few["shown"], few["says"], few["dots"]), (True, "No leader has been met in 50 games yet.", []))
         self.assertFalse(drawn(None)["shown"])
 
+    def test_the_lower_sections_are_drawn_once_the_page_shows(self):
+        """Drawn before it showed, they held the whole page back."""
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-below-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        text = json.dumps(self.record())
+        page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+        dev = pages_draw_test.browser(self)
+        # What stands when the page shows, and after what `?` asks be done then.
+        dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """window.look = () => [document.documentElement.classList.contains("drawing"), document.querySelectorAll("#civ-victories .civ-row").length > 0,
+            document.querySelectorAll("#civ-gap-grid .civ-gap-panel").length, document.querySelectorAll("#civ-space-grid .civ-gap-panel").length];
+          addEventListener("DOMContentLoaded", () => { window.shown = look();
+            if (location.search === "?press") { document.querySelector("#rnd-civ-f-diplo [data-value=on]").click(); window.pressed = look(); }
+            if (location.search === "?broken") document.getElementById("civ-gap").remove(); });"""})
+        address = page.as_uri()
+
+        def seen(at: str) -> tuple:
+            pages_draw_test.opened(dev, at, 1280)
+            return dev.evaluate("window.shown"), dev.evaluate("look()")
+
+        shown, after = seen(address)
+        self.assertEqual(shown, [True, True, 0, 0])
+        self.assertEqual(after[:2], [False, True])
+        self.assertGreater(min(after[2:]), 0)
+        # A link to a section, and a page read again where its reader was.
+        dev.call("Page.navigate", {"url": "about:blank"})
+        self.assertEqual(seen(address + "#civ-space"), (after, after))
+        dev.call("Page.navigate", {"url": "about:blank"})
+        self.assertEqual(seen(address)[0], [True, True, 0, 0])
+        dev.evaluate("window.shown = null")
+        dev.call("Page.reload")
+        until = time.time() + 20
+        while time.time() < until and not dev.evaluate("document.readyState === 'complete' && !!window.shown"):
+            time.sleep(0.02)
+        self.assertEqual(dev.evaluate("window.shown"), after)
+        # A press before the last is drawn draws them all, and once.
+        shown, last = seen(address + "?press")
+        self.assertEqual((shown, dev.evaluate("window.pressed"), last), ([True, True, 0, 0], after, after))
+        # One that cannot be drawn does not stop the others.
+        self.assertEqual(seen(address + "?broken")[1], [False, True, 0, after[3]])
+
+    def test_the_clock_says_by_which_turn_a_win_comes_in_time(self):
+        # Rivals win from turn 170 to 200, by Science but for every fourth.
+        games = [(170 + i % 31, False, 2 if i % 4 == 0 else 1) for i in range(310)]
+        games += [(168, True, 4)] * 5 + [(172, True, 3)] * 9 + [(192, True, 1), (140, False, 0), (170, False, 6)]
+        said = race_clock.clock(games, 6, 250, 6)
+
+        def drawn(clock, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-clock-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "race_clock": clock})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const box = document.getElementById("civ-clock"), at = (n) => n.getBoundingClientRect(), field = box.querySelector(".clock-field");
+              if (!field) return { shown: !box.hidden };
+              const f = at(field), of = (n) => (at(n).left - f.left) / f.width, tip = document.getElementById("rnd-civ-tip"), told = () => field.getAttribute("aria-label");
+              const first = told(), key = (name) => field.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+              field.focus(); key("PageUp"); const later = [told(), tip.textContent, of(box.querySelector(".clock-hand"))]; key("ArrowLeft"); const back = told(); field.blur();
+              field.dispatchEvent(new PointerEvent("pointermove", { clientX: f.left, clientY: f.top + 50, bubbles: true })); const pointed = told();
+              box.querySelector("details").open = true;
+              const spots = [...box.querySelectorAll(".clock-axis span"), box.querySelector(".clock-said")].filter((n) => at(n).width).map((n) => [at(n).left, at(n).right]);
+              return { shown: !box.hidden, says: document.getElementById("civ-clock-says").textContent, key: document.getElementById("civ-clock-key").textContent, first, later, back, pointed,
+                layers: [...field.querySelectorAll(".clock-lost")].map((n) => n.style.getPropertyValue("--ink")), line: field.querySelector(".clock-open").getAttribute("d"), half: of(field.querySelector(".clock-half")),
+                rows: [...box.querySelectorAll(".clock-row")].map((row) => ({ says: row.querySelector("p").textContent, high: at(row.querySelector(".clock-strip")).height, bricks: row.querySelector("path").getAttribute("d").split("M").length - 1,
+                  mid: row.querySelector(".clock-mid") && of(row.querySelector(".clock-mid")) })),
+                table: [...box.querySelectorAll("table tr")].map((tr) => [...tr.children].map((td) => td.textContent)), over: document.getElementById("civ-clock-over").textContent,
+                axis: spots.slice(0, -1).every((s, i) => !i || s[0] > spots[i - 1][1]), inside: spots.every((s) => s[0] >= f.left - 1 && s[1] <= f.right + 1),
+                past: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()""")
+        seen = drawn(said)
+        self.assertTrue(seen["shown"])
+        self.assertEqual(said["open"][185 - 100], 48.7)
+        self.assertEqual(seen["says"], "A win at turn 170 comes in time in 97% of games; at turn 185, in half; at turn 200, in 0%.")
+        self.assertEqual(seen["key"], "Lost to Science75%Lost to Culture25%")
+        self.assertEqual(seen["layers"], ["var(--v-science)", "var(--v-culture)"])
+        # The line is the games open, at one step a turn, its half marked.
+        points = [tuple(map(float, point.split(","))) for point in seen["line"][1:].split("L")]
+        self.assertEqual(points, [(i, round(100 - v, 1)) for i, v in enumerate(said["open"])])
+        self.assertAlmostEqual(seen["half"], 85 / 150, delta=0.002)
+        self.assertRegex(seen["first"], r"^Turn 185: 49% of games still open \(\u00b15\.\d\)\. Won by a rival: Science 39%, Culture 13%\.$")
+        # By the keyboard and under the pointer it tells the turn it is on.
+        self.assertTrue(seen["later"][0].startswith("Turn 195: "))
+        self.assertTrue(seen["later"][1].startswith("Turn 195"))
+        self.assertAlmostEqual(seen["later"][2], 95 / 150, delta=0.002)
+        self.assertTrue(seen["back"].startswith("Turn 194: "))
+        self.assertEqual(seen["pointed"], "Turn 100: 100% of games still open. Won by a rival: none.")
+        # CIVVIS's wins, the soonest kind first, a brick each at one height.
+        self.assertEqual([row["says"] for row in seen["rows"]], ["Religious 5 half by turn 168, 100% open", "Diplomatic 9 half by turn 172, 91% open", "Science 1"])
+        self.assertEqual([row["bricks"] for row in seen["rows"]], [5, 9, 1])
+        self.assertEqual([round(row["high"]) - 1 for row in seen["rows"]], [20, 36, 4])
+        self.assertAlmostEqual(seen["rows"][1]["mid"], 72 / 150, delta=0.003)
+        self.assertEqual(seen["table"][0], ["Turn", "Still open", "95% range", "Science", "Culture"])
+        self.assertEqual((seen["table"][1][0], seen["table"][-1][:2]), ("160", ["250", "0%"]))
+        self.assertTrue(seen["over"].startswith("Over 327 finished Deity games, 310 of them won by a rival, "))
+        for width in (1280, 390, 320):
+            seen = drawn(said, width)
+            self.assertLessEqual(seen["past"], 0, width)
+            self.assertTrue(seen["axis"], width)
+            self.assertTrue(seen["inside"], width)
+        self.assertFalse(drawn(None)["shown"])
+        # Few games say so, where the page's others would.
+        self.assertTrue(drawn(race_clock.clock(games[:12], 6, 250, 6))["shown"])
+
+    def test_the_leaders_that_win_are_ranked_by_how_often_and_how(self):
+        def drawn(beat, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-beat-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "rival_winners": beat})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const box = document.getElementById("civ-beat"), at = (n) => n.getBoundingClientRect();
+              return { shown: !box.hidden, says: document.getElementById("civ-beat-says").textContent, key: document.getElementById("civ-beat-key").textContent,
+                lots: [...box.querySelectorAll(".beat-lot")].map((n) => n.textContent), over: document.getElementById("civ-beat-over").textContent,
+                rows: [...box.querySelectorAll(".beat-row")].map((row) => { const track = row.querySelector(".beat-track"), t = at(track), of = (n) => [(at(n).left - t.left) / t.width, at(n).width / t.width];
+                  return { name: row.firstChild.textContent, value: row.querySelector("b").textContent, tip: track.getAttribute("aria-label"),
+                    bars: [...track.querySelectorAll("i:not(.beat-range)")].map((n) => [n.style.getPropertyValue("--ink"), ...of(n)]), range: of(track.querySelector(".beat-range")), all: of(track.querySelector(".beat-all"))[0],
+                    clash: at(row.firstChild).right > at(row.querySelector("b")).left && at(row.firstChild).bottom > at(row.querySelector("b")).top + 1 && at(row.firstChild).top < at(row.querySelector("b")).bottom - 1 }; }),
+                table: (() => { const fold = box.querySelector("details"); fold.open = true; return [...box.querySelectorAll("table tr")].map((tr) => [...tr.children].map((td) => td.textContent)); })(),
+                past: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()""")
+        row = lambda i, rate, how, clear=0: ["Civ " + str(i), "Civ " + str(i) + ", Leader", 100, [rate, max(0, rate - 5), rate + 10], how, clear]  # noqa: E731
+        beat = {"all": 18.0, "fewest": 50, "met": 77, "games": 1505, "kinds": [90, 6, 0, 0, 0, 4], "rows": [
+            row(0, 40.0, [30, 6, 0, 0, 0, 4], 1), *(row(i, 30.0 - i, [30 - i, 0, 0, 0, 0, 0]) for i in range(1, 18)), row(18, 0.0, [0] * 6, 1)]}
+        seen = drawn(beat)
+        self.assertTrue(seen["shown"])
+        self.assertEqual(seen["says"], "Civ 0 won 40% of its games, Civ 18 none. Rivals win mostly by Science.")
+        self.assertEqual(seen["key"], "Science90%Culture6.0%Score4.0%")
+        self.assertEqual(seen["lots"], ["Win most", "Win least"])
+        self.assertEqual([one["name"] for one in seen["rows"]], ["Civ " + str(i) for i in (*range(10), *range(14, 19))])
+        # The bar is the share it won, cut by how, on one scale for them all.
+        first = seen["rows"][0]
+        self.assertEqual([ink for ink, _, _ in first["bars"]], ["var(--v-science)", "var(--v-culture)", "var(--v-score)"])
+        for (_, start, wide), (at, long) in zip(first["bars"], ((0, 30), (30, 6), (36, 4))):
+            self.assertAlmostEqual(start, at / 50, delta=0.004)
+            self.assertAlmostEqual(wide, long / 50, delta=0.004)
+        for one, asked in zip(seen["rows"], [beat["rows"][i] for i in (*range(10), *range(14, 19))]):
+            rate, low, high = asked[3]
+            self.assertAlmostEqual(sum(wide for _, _, wide in one["bars"]), rate / 50, delta=0.006)
+            self.assertAlmostEqual(one["range"][0], low / 50, delta=0.004)
+            self.assertAlmostEqual(one["range"][1], (high - low) / 50, delta=0.004)
+            self.assertAlmostEqual(one["all"], 18 / 50, delta=0.004)
+        self.assertEqual(first["tip"], "Civ 0, Leader: won 40% (35% to 50%) of 100 games: 30 by Science, 6 by Culture, 4 by Score.")
+        self.assertEqual((first["value"], seen["rows"][-1]["value"]), ("40% of 100", "0% of 100"))
+        self.assertEqual(seen["table"][0], ["Leader", "Games", "Won", "95% range", "Science", "Culture", "Score"])
+        self.assertEqual(len(seen["table"]), 20)
+        self.assertEqual(seen["table"][1], ["Civ 0, Leader \u2605", "100", "40%", "35%\u201350%", "30", "6", "4"])
+        self.assertIn("1,505 Deity games that ended in a victory", seen["over"])
+        for width in (390, 320):
+            seen = drawn({**beat, "rows": [["France (Catherine de Medici)", *one[1:]] for one in beat["rows"]]}, width)
+            self.assertLessEqual(seen["past"], 0, width)
+            self.assertFalse(any(one["clash"] for one in seen["rows"]), width)
+        few = drawn({**beat, "rows": beat["rows"][:7]})
+        self.assertEqual((few["lots"], len(few["rows"])), (["Every leader"], 7))
+        none = drawn({**beat, "rows": []})
+        self.assertEqual((none["shown"], none["says"], none["rows"]), (True, "No leader has sat in 50 games yet.", []))
+        self.assertFalse(drawn(None)["shown"])
+
     def test_the_ai_mods_are_set_beside_the_game_s_own_ai(self):
         def drawn(mods, width=1280):
             page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-mods-")) / "index.html"
@@ -1386,7 +1536,7 @@ class Drawn(InChrome):
         self.dev.call("Emulation.setDeviceMetricsOverride",
                       {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
         self.dev.call("Page.navigate", {"url": self.address})
-        ready = ("document.readyState === 'complete' && location.href === %s && "
+        ready = ("document.readyState === 'complete' && !document.querySelector('html.drawing') && location.href === %s && "
                  "!!document.querySelector('#civ-gap-grid .civ-gap-panel')" % json.dumps(self.address))
         deadline = time.time() + 20
         while time.time() < deadline:
@@ -1949,7 +2099,7 @@ class Answered(InChrome):
         deadline = time.time() + 20
         while time.time() < deadline:
             with contextlib.suppress(Exception):  # the page may be between two documents
-                if self.dev.evaluate("document.readyState === 'complete' && !!document.querySelector('#rnd-civ-f-games [data-value=\"%d\"]')" % level):
+                if self.dev.evaluate("document.readyState === 'complete' && !document.querySelector('html.drawing') && !!document.querySelector('#rnd-civ-f-games [data-value=\"%d\"]')" % level):
                     # To another level and back: an answer is not left standing.
                     return self.dev.evaluate("""((level) => {
                         for (const one of [8, 6, level]) document.querySelector(`#rnd-civ-f-games [data-value="${one}"]`).click();
@@ -1968,7 +2118,7 @@ class Answered(InChrome):
             seen = self.said(8, width)
             self.assertEqual(seen["says"], {
                 "gap": "In cities, closing: 1.0 behind at turn 50, from 2.0. In science, no clear change: 30% of the best rival\u2019s at turn 100.",
-                "statue": "CIVVIS won 10 of 100 games with a Diplomatic victory, a rival 1. It built the Statue of Liberty in 6.",
+                "statue": "CIVVIS won 10 of 100 games with a Diplomatic victory. It built the Statue of Liberty in 6.",
                 "faith": "CIVVIS has a religion by turn 35 in 100% of its newest games, from 50%. With one it won 75%, without 0%.",
                 "makeup": "70 science a turn at turn 100, from 50: 6 cities, 50% with a Campus, 6.0 citizens each.",
                 "research": "CIVVIS is behind: 26 technologies at turn 100 to the best met rival\u2019s 40, and 42 to 60 at turn 150.",
@@ -2045,7 +2195,7 @@ class GameTimes(InChrome):
 
     LOOK = """(() => { const at = (id) => document.getElementById(id), words = (box) => [...box.querySelectorAll("text")].map((t) => t.textContent);
       const plot = at("perf-batches-plot").firstChild, spans = at("perf-spans-plot").firstChild;
-      return document.readyState !== "complete" || !location.href.endsWith("%s") || !plot || !spans ? null : {
+      return document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("%s") || !plot || !spans ? null : {
         says: at("perf-batches-say").textContent, now: at("rnd-spans-now").textContent, counted: at("rnd-perf-counted").textContent,
         buttons: [...document.querySelectorAll("#rnd-perf-window button")].filter((b) => b.offsetWidth).map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
         dots: plot.querySelectorAll("circle").length, runs: [...plot.querySelectorAll("path")].filter((p) => p.getAttribute("fill") === "none").length,
@@ -2151,7 +2301,7 @@ class VictoryTiming(InChrome):
                 "levels": {"8": {"windows": {"30": research_page.window([ai], 30), "all": research_page.window([ai], None)}}}}
 
     LOOK = """(() => { const panels = [...document.querySelectorAll("#res-timing .res-panel")];
-      return document.readyState !== "complete" || !location.href.endsWith("timing.html?%d") || panels.length < 6 ? null : {
+      return document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("timing.html?%d") || panels.length < 6 ? null : {
         says: document.getElementById("res-each-says").textContent,
         panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h3").textContent, {
           facts: [...panel.querySelectorAll("dd")].map((line) => line.textContent),
@@ -2233,7 +2383,7 @@ class LevelsApart(InChrome):
         return [{"level": level, "name": names[level], "seats": [{"name": name, "aim": aims[name], "real": real, "sim": sim}
                                                                  for name, (real, sim) in seats.items()]} for level, seats in rows.items()]
 
-    LOOK = """(() => document.readyState !== "complete" || !location.href.endsWith("levels.html?%s") || !document.querySelector(".lev-row") ? null : {
+    LOOK = """(() => document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("levels.html?%s") || !document.querySelector(".lev-row") ? null : {
         says: document.getElementById("elo-levels-says").textContent,
         panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h3").textContent, panel.querySelector("p").textContent,
           [...panel.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [row.firstChild.textContent, ...[...row.querySelectorAll("b")].map((b) => b.textContent), row.querySelectorAll(".is-gap").length])]),
@@ -2358,7 +2508,7 @@ class ScreensDrawn(InChrome):
         self.dev.call("Page.navigate", {"url": self.address + f"?{width}"})
         look = """(() => { const box = document.getElementById("civ-screens-grid");
           const rows = [...box.querySelectorAll(".scr-row:not(.is-head)")];
-          return document.readyState !== "complete" || !location.href.endsWith("?%d") || !rows.length ? null : {
+          return document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("?%d") || !rows.length ? null : {
             shown: rows.filter((row) => row.offsetHeight).length,
             rows: rows.map((row) => ({ name: row.querySelector(".scr-name").firstChild.textContent,
               said: [...row.querySelectorAll(".scr-name small")].map((line) => line.textContent),
@@ -2459,7 +2609,7 @@ class ScreensOfLuck(InChrome):
         while time.time() < deadline and not seen:
             with contextlib.suppress(Exception):  # the page may be between two documents
                 seen = self.dev.evaluate("""(() => { const orange = document.querySelectorAll("#civ-screens-grid .scr-cell.is-worse").length;
-                  return document.readyState === "complete" && orange ? [orange, document.getElementById("civ-screens-says").textContent] : null; })()""")
+                  return document.readyState === "complete" && !document.querySelector("html.drawing") && orange ? [orange, document.getElementById("civ-screens-says").textContent] : null; })()""")
             time.sleep(0.05)
         self.assertEqual(seen, [1, "No gene has clearly helped or hurt. 1 of 20 ranges leaves zero, and luck alone gives about 1."])
 
@@ -2498,7 +2648,7 @@ class FourMarksOfAWin(InChrome):
         return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
                           "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"]}, "self_play": None}
 
-    READ = """document.readyState === "complete" && document.querySelector("#civ-marks-grid figure") && [8, 7, 6, 5].map((level) => {
+    READ = """document.readyState === "complete" && !document.querySelector("html.drawing") && document.querySelector("#civ-marks-grid figure") && [8, 7, 6, 5].map((level) => {
       document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
       const panels = [...document.querySelectorAll("#civ-marks-grid .civ-gap-panel")], texts = (p, s) => p ? [...p.querySelectorAll(s)].map((n) => n.textContent) : [];
       return { says: document.getElementById("civ-marks-says").textContent, none: !document.getElementById("civ-marks-none").hidden,
@@ -2571,7 +2721,7 @@ class WhatOurProductionBuys(InChrome):
                           "spending": {"by": ["level", "diplo", "victories_on", "victory", "won"], "uses": ["district", "building", "settler", "builder", "military"],
                                        "rows": sums}}, "self_play": None}
 
-    READ = """document.readyState === "complete" && document.querySelector("#civ-spent-grid figure") && [["8", "on"], ["7", "on"], ["6", "on"], ["8", "any"]].map(([level, diplo]) => {
+    READ = """document.readyState === "complete" && !document.querySelector("html.drawing") && document.querySelector("#civ-spent-grid figure") && [["8", "on"], ["7", "on"], ["6", "on"], ["8", "any"]].map(([level, diplo]) => {
       document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
       document.querySelector(`#rnd-civ-f-diplo button[data-value="${diplo}"]`).click();
       const panels = [...document.querySelectorAll("#civ-spent-grid .civ-gap-panel")], texts = (p, s) => p ? [...p.querySelectorAll(s)].map((n) => n.textContent) : [];
@@ -2649,7 +2799,7 @@ class WhatTheOldLogsSay(InChrome):
         return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
                           "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"]}, "self_play": None}
 
-    READ = """document.readyState === "complete" && document.querySelector("#civ-army-grid figure") && [8, 7, 6].map((level) => {
+    READ = """document.readyState === "complete" && !document.querySelector("html.drawing") && document.querySelector("#civ-army-grid figure") && [8, 7, 6].map((level) => {
       document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
       const chart = (id, name) => { const panel = [...document.querySelectorAll(id + " .civ-gap-panel")].find((p) => p.querySelector(".civ-gap-name").textContent === name);
         return panel ? { bars: [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent), ticks: [...panel.querySelectorAll(".tick")].map((n) => n.textContent), tip: [...panel.querySelectorAll(".hit")].map((n) => n.dataset.tipText) } : null; };
@@ -2675,7 +2825,7 @@ class WhatTheOldLogsSay(InChrome):
         self.assertEqual(deity["faith"]["bars"], ["5%", "60%"])
         self.assertIn("100 to 149 Faith a turn at turn 100, over 20 games", deity["faith"]["tip"][1])
         self.assertEqual(deity["space"]["bars"], ["10%", "50%"])
-        self.assertEqual(deity["says"][0], "CIVVIS won 9 of 72 games with a Diplomatic victory, a rival 3."
+        self.assertEqual(deity["says"][0], "CIVVIS won 9 of 72 games with a Diplomatic victory."
                                            " Of games that reached turn 150, it won 75% with the Statue of Liberty built and 7% without.")
         self.assertTrue(deity["says"][1].endswith("With 100 Faith a turn or more at turn 100 it won 60%, with less 5%."), deity["says"][1])
 
@@ -2735,7 +2885,7 @@ class WhatGoesWithWinning(InChrome):
         self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
         self.dev.call("Page.navigate", {"url": self.address + f"?{level}-{width}"})
         look = """(() => { const pick = document.querySelector('#rnd-civ-f-games button[data-value="%d"]');
-          if (document.readyState !== "complete" || !location.href.endsWith("?%d-%d") || !pick) return null;
+          if (document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("?%d-%d") || !pick) return null;
           pick.click();
           return { says: document.getElementById("civ-wins-says").textContent, wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
             rows: [...document.querySelectorAll("#civ-wins-rows .win-row:not(.is-head)")].map((row) => ({ name: row.querySelector(".scr-name").firstChild.textContent,
@@ -2782,6 +2932,44 @@ class WhatGoesWithWinning(InChrome):
         self.assertEqual(self.drawn(7)["says"], "No lead here clearly goes with more wins.")
         phone = self.drawn(8, 390)
         self.assertEqual(phone["wide"][0], phone["wide"][1])
+
+
+class TheDiplomaticRace(InChrome):
+    """The lines of the Diplomatic race follow the games aiming for Science.
+    With every game in them they told which victories were aimed for: in
+    December 2026 the points a loss stood short read 3, then 13, and the
+    Science seat's had stayed at 3.5."""
+
+    @classmethod
+    def record(cls) -> dict:
+        fields = ["level", "diplo", "won", "day", "victory", "statue_offered", "statue_started", "statue_built", "dvp_short", "dvp150", "rival_dvp150", "favor150", "ended"]
+        rows = []
+
+        def games(count: int, week: int, aim: int, won: int, short: int, points: int) -> None:
+            for i in range(count):
+                ours = i < won
+                rows.append([8, 1, int(ours), 7 * week + i % 7, aim, 120 if aim == 1 else 0, 0, 0, -1 if ours else short, points, 9, 5, 3 if ours else 1])
+
+        games(20, 0, 1, 1, 15, 3)
+        games(4, 0, 2, 0, 15, 3)
+        games(20, 1, 1, 8, 2, 13)
+        games(40, 1, 2, 0, 14, 3)
+        return {"games": {"fields": fields, "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
+                          "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]}, "self_play": None}
+
+    def test_its_lines_are_of_one_seat_and_its_answer_counts_the_near_misses(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        pages_draw_test.opened(self.dev, self.address, 1280)
+        seen = self.dev.evaluate("""({ says: document.getElementById("civ-statue-says").textContent,
+          lines: Object.fromEntries([...document.querySelectorAll("#civ-statue-grid .civ-gap-panel")].map((panel) => [panel.querySelector(".civ-gap-name").textContent, panel.querySelector(".civ-gap-key").textContent])),
+          weeks: [...document.querySelectorAll("#civ-statue-figures table")[0].querySelectorAll("tbody tr")].map((row) => [row.children[1].textContent, row.lastChild.textContent]) })""")
+        # Twelve of the losses stood two points short, what a session gives.
+        self.assertTrue(seen["says"].startswith("CIVVIS won 9 of 84 games with a Diplomatic victory and lost 12 one World Congress session short of it. "), seen["says"])
+        self.assertIn("15.0 \u2192 2.0", seen["lines"]["Our losses: Diplomatic points short of twenty"])
+        self.assertIn("3.0 \u2192 13.0", seen["lines"]["Diplomatic points at turn 150"])
+        self.assertIn("100% \u2192 100%", seen["lines"]["The Statue of Liberty by the game\u2019s end"])
+        self.assertEqual(seen["weeks"], [["20", "2.0"], ["20", "15.0"]])
 
 
 if __name__ == "__main__":

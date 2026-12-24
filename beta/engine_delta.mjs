@@ -6,11 +6,11 @@
 // downloaded the next build's whole: 3.3 MB over the wire, about 9 s at
 // 3 Mbit/s, for a file that is the one it already holds with a few functions
 // changed and the numbers of the rest moved along. This writes, for each
-// engine the site served lately, what turns it into this build's: about
-// 200-250 KB gzipped (measured 2026-12-05 on three engines of the site, hours
-// apart). `worker.js` (`applyEngineDelta`) reads the old engine out of the
-// browser's cache, applies the difference, checks the result is this build's
-// engine byte for byte, and runs it.
+// engine the site served lately, what turns it into this build's: 0.4 to
+// 1.7 MB in brotli (2026-12-24, engines one publish to a day apart; it was
+// 200-250 KB on 2026-12-05). `worker.js` (`applyEngineDelta`) reads the old
+// engine out of the browser's cache, applies the difference, checks the
+// result is this build's engine byte for byte, and runs it.
 //
 // The format (`CVD1`) is bsdiff's idea with the parts kept apart. The new
 // file is a run of steps; each step is some bytes of its own (`extra`) and
@@ -37,6 +37,13 @@
 // has none and they lie beside it in one of their own (`split`): between
 // the front page's engine and the test lane's of 2026-12-23 they were 0.96
 // of the 2.70 MB a visit would have downloaded.
+//
+// Part of what is sent is only calls and data addresses that moved. Moving
+// them in the old engine first, by a map sent along, was measured on
+// 2026-12-24: 0.49 -> 0.16 MB between builds one publish apart, but 1.05 ->
+// 0.69 and 1.72 -> 1.36 MB between builds hours to a day apart, which is what
+// a visitor of the front page has. It takes a parser of WebAssembly in the
+// browser, and was not worth that.
 //
 // usage: node beta/engine_delta.mjs <lane> [site]
 //

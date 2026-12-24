@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import json
 import os
 import signal
 import subprocess
@@ -241,6 +242,8 @@ def main(argv: list[str] | None = None, *, beta: Path = BETA) -> int:
                         help="how many scripts to run at once")
     parser.add_argument("--list", action="store_true",
                         help="print the scripts that would run, and stop")
+    parser.add_argument("--said", type=Path, metavar="FILE",
+                        help="write which scripts failed to FILE, as JSON, when all have run")
     args = parser.parse_args(argv)
 
     names = start_order(select(test_scripts(beta), args.scripts))
@@ -265,6 +268,8 @@ def main(argv: list[str] | None = None, *, beta: Path = BETA) -> int:
         raise
     passed = report(results, only_alone,
                     wall=time.monotonic() - started, jobs=max(1, args.jobs))
+    if args.said:
+        args.said.write_text(json.dumps({"failed": [result.name for result in results if not result.passed]}), encoding="utf-8")
     return 0 if passed else 1
 
 

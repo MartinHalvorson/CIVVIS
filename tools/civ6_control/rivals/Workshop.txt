@@ -4,6 +4,8 @@
 
 Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves and uses your normal difficulty settings.
 
+[b]How strong are they?[/b] We put version 7 and the original Firaxis AI on the same map in six Deity games, with no human player. Both had the same bonuses. A CIVVIS opponent won all six.
+
 [h2]Start playing[/h2]
 [list]
 [*]Close Civilization VI, click Subscribe and let Steam finish downloading.
@@ -20,6 +22,7 @@ No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing 
 
 [h2]What changed in version 8[/h2]
 [list]
+[*]Fixed a Hot Seat issue that kept computer opponents from using their CIVVIS strategies.
 [*]A rival running low on gold can put citizens to work earning more. During a free policy change, it can also cut unit upkeep with Conscription or Levée en Masse.
 [*]Growing cities can favor production when construction is slow. Rivals can switch to a new government without anarchy and weigh science or culture from city-states when choosing policies.
 [*]Rivals that founded a religion can prioritize a Temple to unlock Apostles.

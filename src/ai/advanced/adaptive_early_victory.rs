@@ -30,6 +30,12 @@
 //!   civilizations it won 86 of 266, against 42 of 250 opening on Religion and
 //!   68 of 267 on Culture.
 //!
+//! In a team one member founds a religion and stays with it; the others play
+//! for Science in a team of three or more and for Culture in a pair
+//! ([`AdvancedAi::team_opening`]). Teams used to open on nothing and turn to
+//! Science at turn 120: at the same tables that won 14 of 47 games with three
+//! a side and this 34 of 46, and 10 of 81 against 62 of 95 with two a side.
+//!
 //! Once assigned, leave other changes to the existing handovers.
 
 use super::*;
@@ -68,14 +74,12 @@ impl AdvancedAi {
         if !us.alive || us.is_minor || us.is_barbarian {
             return;
         }
-        let Some(majors) = Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) else {
-            return;
+        let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
+            None => Self::team_opening(g, pid),
+            Some(majors) if Self::religion_opens(g, pid, majors) => Some(VictoryTarget::Religion),
+            Some(majors) => Self::opening_beside_religion(g, majors),
         };
-        let target = if Self::religion_opens(g, pid, majors) {
-            VictoryTarget::Religion
-        } else if let Some(lane) = Self::opening_beside_religion(g, majors) {
-            lane
-        } else {
+        let Some(target) = target else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,
@@ -97,6 +101,49 @@ impl AdvancedAi {
             rivals += usize::from(player.id != pid);
         }
         Some(rivals)
+    }
+
+    /// The race a seat with teammates opens on: one member founds a religion
+    /// and the rest build together for another victory. A team wins by
+    /// Religion once its opponents follow any faith of its members, and one
+    /// founder is enough to keep the other side from doing it to them.
+    fn team_opening(g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if g.victory_conditions.religious && Self::team_founder(g, pid) == Some(pid) {
+            return Some(VictoryTarget::Religion);
+        }
+        Self::team_lane_beside_the_founder(g, pid)
+    }
+
+    /// The member that races for a Prophet: the one that has it, else the
+    /// first that could. A person on the team plays for what they like, so
+    /// never count on them. `None` once no Prophet is left for the team.
+    fn team_founder(g: &Game, pid: usize) -> Option<usize> {
+        let members: Vec<usize> = g
+            .team_members(pid)
+            .into_iter()
+            .filter(|&id| g.players[id].alive && !g.is_human_seat(id))
+            .collect();
+        let holds =
+            |id: &usize| g.players[*id].religion.is_some() || g.players[*id].prophet_pending;
+        members.iter().copied().find(holds).or_else(|| {
+            members
+                .into_iter()
+                .find(|&id| g.players[id].civ != "Kongo" && !Self::religion_race_lost(g, id))
+        })
+    }
+
+    /// What the members beside the founder play for. Three together finish the
+    /// space race; see the module for the tables.
+    fn team_lane_beside_the_founder(g: &Game, pid: usize) -> Option<VictoryTarget> {
+        use VictoryTarget::{Culture, Diplomacy, Science};
+        let order = if g.team_members(pid).len() >= 3 {
+            [Science, Culture, Diplomacy]
+        } else {
+            [Culture, Diplomacy, Science]
+        };
+        order
+            .into_iter()
+            .find(|lane| g.victory_conditions.is_enabled(lane.as_str()))
     }
 
     /// Whether this seat opens on the Prophet race.
@@ -186,9 +233,7 @@ impl AdvancedAi {
             return;
         }
         let normal = g.game_speed.turn_limit();
-        let Some(majors) = Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) else {
-            return;
-        };
+        let majors = Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1);
         // The host can report the last Prophet gone for one frame as our own
         // arrives, so a lost race has to read lost on a later turn too. A
         // contested one is only left for a victory worth opening on.
@@ -196,9 +241,16 @@ impl AdvancedAi {
             if *self.religion_race_lost_since.get_or_insert(g.turn) == g.turn {
                 return;
             }
-            Self::race_after_religion(g, majors)
+            match majors {
+                Some(majors) => Self::race_after_religion(g, majors),
+                None => Self::team_lane_beside_the_founder(g, pid),
+            }
         } else {
             self.religion_race_lost_since = None;
+            // A team's founder stays: its faith is what holds the other side's.
+            let Some(majors) = majors else {
+                return;
+            };
             if !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
             {

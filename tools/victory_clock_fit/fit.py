@@ -70,7 +70,7 @@ RUST_PATH = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "cl
 HIDDEN = {
     "science_flight": 0, "science_build": 8, "culture": 8, "religion": 8,
     "religion_open": 4, "diplomacy": 8, "diplomacy_open": 4, "domination": 4,
-    "science_unseen": 0,
+    "science_unseen": 0, "science_unmet": 0,
 }
 # A regime with fewer winners' rows than this, or with winners from fewer games, keeps the
 # forecaster's own clock.
@@ -88,7 +88,8 @@ WEIGHTS = {"science_flight": 0.02, "science_build": 0.02, "culture": 0.05, "reli
 # A regime read since those were chosen takes its road's: a Science road read from no city
 # of the seat's (`science_unseen`) counts a seat that did not win by it as the Science
 # regimes do.
-LATER_WEIGHTS = {"science_unseen": WEIGHTS["science_build"]}
+LATER_WEIGHTS = {"science_unseen": WEIGHTS["science_build"],
+                 "science_unmet": WEIGHTS["science_build"]}
 # A mirrored game's rivals are seen through a handful of published figures and there are a
 # hundred and some games of them: a straight line for every regime.
 MIRROR_HIDDEN = {regime: 0 for regime in HIDDEN}
@@ -429,7 +430,8 @@ def loss(measured):
 
 
 ROAD_REGIMES = {
-    "science": ["science_flight", "science_build", "science_unseen"], "culture": ["culture"],
+    "science": ["science_flight", "science_build", "science_unseen", "science_unmet"],
+    "culture": ["culture"],
     "religious": ["religion", "religion_open"], "diplomatic": ["diplomacy", "diplomacy_open"],
     "domination": ["domination"],
 }
@@ -625,13 +627,20 @@ def study(corpus, mine, weight, hidden, log, jobs=1, pairs=False, without=()):
 # at and on clocks made without each game's part, the table's soonest clock is the closer for
 # it by the whole 95% interval, and the clocks it gives the seats that went on to win by the
 # road are no further out than the forecaster's are on that road where it has one.
-FILLING = ("science_unseen",)
+#
+# `science_unmet` reads the same road of a rival the mirror has not met, of whom the game
+# reports nothing: its only readings are the turn and the table, so its clock is when a rival
+# at this table has gone on to win by Science from here. They are judged in this order, each
+# with the ones before it in place and the ones after it left out: a regime that reads
+# something of the rival is not held against one that reads nothing.
+FILLING = ("science_unseen", "science_unmet")
 
 
-def filling(corpus, part, apart, regime, log):
+def filling(corpus, part, apart, regime, log, left_out=()):
     """What a regime of `FILLING` is worth to a fit (`part`, as `study` returns it, with the
     held-out clocks `apart`): the games at the tables published to with its clocks and with
-    the road left empty where it alone reads it."""
+    the road left empty where it alone reads it. The regimes of `left_out` give no clock on
+    either side."""
     road = C.ROAD[C.REGIME_ROAD[regime]]
     game_of = corpus.sample["game"]
     shapes = {tuple(shape) for shape in part["tables"]["published"]}
@@ -639,6 +648,9 @@ def filling(corpus, part, apart, regime, log):
                          in shapes for game in corpus.games]) & ~corpus.own_limit
     rows = at_table[game_of]
     sid = corpus.rows[regime]["sample"]
+    apart = apart.copy()
+    for other in left_out:
+        apart[corpus.rows[other]["sample"], C.ROAD[C.REGIME_ROAD[other]]] = np.nan
     without = apart.copy()
     without[sid, road] = np.nan
     out = {"games": int(at_table.sum()), "rows": int(rows[sid].sum()),
@@ -654,6 +666,13 @@ def filling(corpus, part, apart, regime, log):
                       "mean": float(np.abs(miss).mean()) if miss.size else float("nan"),
                       "bias": float(np.median(miss)) if miss.size else float("nan"),
                       "forecaster": forecaster}
+    # When in a game it is the seat that wins the regime reads: of the road's winners'
+    # readings in each part of the game, how many are its own.
+    won = rows & s["alive"] & (s["turn"] < s["end"]) & s["won"] & (corpus.victory[game_of] == road)
+    out["winners"]["phases"] = {
+        f"t{lo}-{hi if hi < 10_000 else 'end'}": [int((given & (s["turn"] >= lo) & (s["turn"] < hi)).sum()),
+                                                 int((won & (s["turn"] >= lo) & (s["turn"] < hi)).sum())]
+        for lo, hi in score.PHASES}
     low = out["interval"]["soonest_mean"]["gain"][0]
     out["kept"] = bool(out["games"] >= FEWEST_GAMES and low > 0
                        and out["winners"]["rows"] > 0 and out["winners"]["mean"] <= forecaster)
@@ -1336,6 +1355,7 @@ def main():
         # And one from before a regime was read: its fits have no model of it, and none of
         # their games was won by it.
         names.setdefault("science_unseen", C.UNSEEN + C.SHAPE + C.SETUP)
+        names.setdefault("science_unmet", C.UNMET + C.SHAPE + C.SETUP)
         record["regimes"] = emit.REGIMES
         for part in (record, record.get("set_up", {})):
             if "won_at_size" in part:
@@ -1429,9 +1449,13 @@ def main():
         record["mirror"], apart = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs)
         # A regime that fills a road in is judged by what it adds (`filling`), and the fit is
         # made again without one that adds nothing.
-        filled = {regime: filling(host, record["mirror"], apart, regime, log)
-                  for regime in FILLING if regime in record["mirror"]["models"]}
-        dropped = tuple(regime for regime, held in filled.items() if not held["kept"])
+        made = [regime for regime in FILLING if regime in record["mirror"]["models"]]
+        filled, dropped = {}, ()
+        for at, regime in enumerate(made):
+            filled[regime] = filling(host, record["mirror"], apart, regime, log,
+                                     left_out=tuple(made[at + 1:]) + dropped)
+            if not filled[regime]["kept"]:
+                dropped += (regime,)
         if dropped:
             record["mirror"], _ = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs,
                                         without=dropped)
