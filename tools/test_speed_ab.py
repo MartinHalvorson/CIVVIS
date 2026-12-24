@@ -893,6 +893,16 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
                 self.assertIn("ref: ${{ github.sha }}", job)
         self.assertIn('git checkout --detach "$BASELINE"', baseline)
         self.assertNotIn("git checkout --detach", candidate)
+        # Both are the program of the raced commands (`tools/speed_program.py`),
+        # by one tool, the candidate's, and at the same settings: two builds
+        # that differ in more than their source race more than the source.
+        built = [job.index("speed_program.py") for job in (candidate, baseline)]
+        self.assertTrue(all(at < job.index("cargo build --profile ci") for at, job in zip(built, (candidate, baseline))))
+        self.assertLess(baseline.index('cp tools/speed_program.py "$RUNNER_TEMP/speed_program.py"'),
+                        baseline.index('git checkout --detach "$BASELINE"'))
+        self.assertIn('python3 "$RUNNER_TEMP/speed_program.py" "$PWD"\n', baseline)
+        self.assertEqual([re.findall(r"RUSTFLAGS: (.*)", job) for job in (candidate, baseline)],
+                         [["--cap-lints allow"]] * 2)
         order = [candidate.index(marker) for marker in (
             "- name: Build the candidate",
             "run: python3 tools/ci_gate.py --needs paired-cost-baseline",

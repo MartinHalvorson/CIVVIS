@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::GameOptions;
+use crate::game::{GameOptions, VictoryConditions};
 use serde_json::Value;
 
 /// The record `tools/victory_clock_fit/fit.py` wrote beside the table.
@@ -11,13 +11,14 @@ fn record() -> Value {
 }
 
 /// A fit's part of the record: the engine's own games at its top, and the
-/// mirrored games' and the games' with the setup read each under a key of
-/// its own.
+/// mirrored games', the games' with the setup read and the games' only
+/// conquest can win each under a key of its own.
 fn part(record: &Value, fit: Fit) -> &Value {
     match fit {
         Fit::Played => record,
         Fit::Mirrored => &record["mirror"],
         Fit::SetUp => &record["set_up"],
+        Fit::Conquest => &record["conquest"],
     }
 }
 
@@ -1182,6 +1183,218 @@ fn a_rival_a_mirror_has_not_met_is_read_from_the_turn_and_the_table() {
     for fit in [Fit::Played, Fit::SetUp] {
         assert!(!Regime::ScienceUnmet.model(fit).fitted(), "{}", fit.name());
     }
+}
+
+/// A game with only the listed victories open, at one of the tables the
+/// fit of conquests is carried to, each seat with a city founded.
+fn conquest_game(shape: (usize, u32, usize), victories: &str, own: GameOptions) -> Game {
+    let (seats, limit, level) = shape;
+    let mut g = Game::new_with(GameOptions {
+        victory_conditions: VictoryConditions::parse(victories).expect("victories"),
+        ..own
+    });
+    assert_eq!(
+        (seats, limit, Some(level)),
+        (
+            super::seats(&g),
+            g.game_speed.turn_limit(),
+            super::level(&g)
+        )
+    );
+    for pid in 0..seats {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    g
+}
+
+/// The Domination road has a fitted clock in one kind of game: one of the
+/// engine's own, set up as dealt, that only conquest can win (Score on the
+/// turn limit aside), at a table the record's fit of conquests is carried
+/// to. There the clock is that fit's arithmetic on the seat's readings, and
+/// it stands in for the forecaster's conquest clock only: a seat the
+/// forecaster reads no conquest for is given none. With another road open,
+/// on a mirror, under a setup of the player's own or the Mercy Rule, and at
+/// a table the fit is not carried to, the road keeps the forecaster.
+#[test]
+fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_conquests() {
+    let record = record();
+    let conquest = &record["conquest"];
+    let listed = shapes(&conquest["tables"]["published"]);
+    assert_eq!(Fit::Conquest.tables().to_vec(), listed);
+    assert!(listed.windows(2).all(|pair| pair[0] < pair[1]), "sorted");
+    assert_eq!(conquest["kept"].as_bool(), Some(!listed.is_empty()));
+    for regime in Regime::ALL {
+        assert_eq!(
+            regime.model(Fit::Conquest).fitted(),
+            regime == Regime::Domination && !listed.is_empty(),
+            "{}: the fit of conquests reads the Domination road and no other",
+            regime.name()
+        );
+        assert!(
+            !(regime == Regime::Domination
+                && [Fit::Played, Fit::Mirrored, Fit::SetUp]
+                    .iter()
+                    .any(|fit| regime.model(*fit).fitted())),
+            "no other fit has a clock for the Domination road"
+        );
+    }
+    let seated: Vec<usize> = conquest["tables"]["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|seats| seats.as_u64().unwrap() as usize)
+        .collect();
+    for &shape in &listed {
+        assert!(seated.contains(&shape.0), "{shape:?}");
+        assert!(
+            TABLES.contains(&shape),
+            "{shape:?}: the game's other roads are read by the fit of the engine's own games"
+        );
+    }
+    // The fit is made for a kind of game, by its seats, that only conquest
+    // can win and enough games of which were won so; the table's sizes are
+    // those kinds'.
+    let fewest = conquest["fewest_winning_games"].as_u64().unwrap();
+    let mut fitted_at = std::collections::BTreeSet::new();
+    for (name, kind) in conquest["kinds"].as_object().unwrap() {
+        let only = kind["only_conquest"].as_bool().unwrap();
+        let fitted = kind["fitted"].as_bool().unwrap();
+        assert_eq!(
+            fitted,
+            only && kind["won"].as_u64().unwrap() >= fewest,
+            "{name}"
+        );
+        if fitted {
+            fitted_at.insert(kind["seats"].as_u64().unwrap() as usize);
+        }
+    }
+    assert_eq!(seated, fitted_at.into_iter().collect::<Vec<_>>());
+    let Some(&shape) = listed.first() else {
+        return;
+    };
+    let (seats, limit, level) = shape;
+    let own = || {
+        table(
+            seats,
+            speed_of(limit),
+            limit,
+            crate::civ6::DIFFICULTIES[level].civvis,
+        )
+    };
+    let domination = |g: &Game, pid: usize| {
+        let seat = Seat::read(g, pid);
+        turns_left(
+            g,
+            pid,
+            VictoryTarget::Domination,
+            empire_yields(g, pid),
+            &seat,
+        )
+    };
+
+    for victories in ["domination", "domination,score"] {
+        let g = conquest_game(shape, victories, own());
+        assert!(conquest_fitted(&g), "{victories}");
+        assert!(fitted_for(&g), "{victories}");
+        assert_eq!(Fit::of(&g), Fit::Played, "{victories}");
+        let seat = Seat::read(&g, 0);
+        let yields = empire_yields(&g, 0);
+        let read = readings(&g, 0, VictoryTarget::Domination, yields, &seat)
+            .expect("a city, and a capital still to take");
+        assert_eq!(read.regime, Regime::Domination);
+        let turns = Regime::Domination.model(Fit::Conquest).turns(&read.values) * stretch(&g);
+        assert_eq!(domination(&g, 0), Some(turns), "{victories}");
+
+        // Published, the clock stands where the forecaster had one and
+        // nowhere else.
+        let blank = || VictoryEstimate::new(VictoryTarget::Domination, 0.0, "strength");
+        let mut priced = [blank()];
+        priced[0].finish(g.turn, 77.0, 0.3);
+        publish(&g, 0, yields, &mut priced);
+        assert_eq!(
+            priced[0].finish_turn,
+            (0.0..=MAX_CLOCK_TURNS)
+                .contains(&turns)
+                .then(|| f64::from(g.turn) + turns),
+            "{victories}"
+        );
+        let mut unpriced = [blank()];
+        publish(&g, 0, yields, &mut unpriced);
+        assert_eq!(unpriced[0], blank(), "{victories}");
+    }
+
+    let kept_by_the_forecaster = |g: &Game, why: &str| {
+        assert!(!conquest_fitted(g), "{why}");
+        assert_eq!(domination(g, 0), None, "{why}");
+        let yields = empire_yields(g, 0);
+        let mut priced = [VictoryEstimate::new(
+            VictoryTarget::Domination,
+            0.0,
+            "strength",
+        )];
+        priced[0].finish(g.turn, 77.0, 0.3);
+        let before = priced.clone();
+        publish(g, 0, yields, &mut priced);
+        assert_eq!(priced, before, "{why}");
+    };
+    for victories in [
+        "science,domination",
+        "culture,domination",
+        "religious,domination,score",
+        "diplomatic,domination",
+    ] {
+        kept_by_the_forecaster(&conquest_game(shape, victories, own()), victories);
+    }
+    kept_by_the_forecaster(
+        &mirrored(conquest_game(shape, "domination", own())),
+        "a mirrored game",
+    );
+    kept_by_the_forecaster(
+        &conquest_game(
+            shape,
+            "domination",
+            GameOptions {
+                start_era: 1,
+                ..own()
+            },
+        ),
+        "a later start",
+    );
+    kept_by_the_forecaster(
+        &conquest_game(
+            shape,
+            "domination",
+            GameOptions {
+                mercy_rule: Some(0.9),
+                ..own()
+            },
+        ),
+        "the Mercy Rule",
+    );
+    // A table of a size no game was won by conquest at.
+    let wider = (0..crate::civ6::DIFFICULTIES.len())
+        .map(|level| (6, limit, level))
+        .find(|at| TABLES.contains(at) && !listed.contains(at))
+        .expect("a table of six the fit of conquests is not carried to");
+    kept_by_the_forecaster(
+        &conquest_game(
+            wider,
+            "domination",
+            table(
+                6,
+                speed_of(limit),
+                limit,
+                crate::civ6::DIFFICULTIES[wider.2].civvis,
+            ),
+        ),
+        "six seats",
+    );
 }
 
 /// A seat with no city has nowhere to march from, and one holding every

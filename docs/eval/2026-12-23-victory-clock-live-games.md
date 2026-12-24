@@ -85,7 +85,9 @@ games has, and read by it as it ships (`fit.py --values-unseen`). Nothing is
 fitted to them.
 
 **Conquest.** 108 games with conquest the only road, or conquest and Score:
-at two, three, four, six and eight majors, Prince to Deity.
+at two, three, four, six and eight majors, Prince to Deity. Then 798 more,
+753 of them duels at every difficulty and speed and 45 at three majors
+(`fit.py --conquest`).
 
 **The table's age.** The 360 games played after the last refit, on main at
 `b5e98ceb66`, read by the shipped clocks with each regime's level moved to
@@ -1256,16 +1258,122 @@ turn, as before.
 | Conquest alone, duels | 12 | 8 | | 4 |
 
 The roster's agents do not conquer a table of four or more even when nothing
-else wins: there is no game to fit a Domination clock on, and none that such
-a clock would have read. The forecaster puts a conquest clock on 6% of
+else wins: there is no game to fit a Domination clock on there, and none that
+such a clock would have read. The forecaster puts a conquest clock on 6% of
 readings in these games and it is 154 to 172 turns out; it is rarely the
 soonest on the table. With Score on, the game ends on its limit: the
 winner's Score clock is one turn out wherever it has one (half its
 readings) and the soonest clock on the table is 4.4 turns out. That is by
 the export's count, which runs to the wrap past the limit: the Score clock
 named the turn the standings date the game on, and it is now the top
-score's, met or not (the section before). Domination and Score keep the
-forecaster.
+score's, met or not (the section before). Score keeps the forecaster, and so
+does Domination at these tables. The duels are another matter: eight of
+twelve ended by conquest, and the section after plays enough of them to fit
+the road.
+
+### Domination, where only conquest can win
+
+The roster's agents take a table by arms in one kind of game: a duel that
+nothing else can win. Of 777 duels played with Domination the one road open
+(Score on the turn limit aside), at every difficulty and every speed,
+321 ended by conquest. With another road open 1 of 107 duels did, and
+1 of the 3,922 games of every size; where only conquest can win, 7 of 57
+at three majors and 0 of 72 at four to eight.
+
+So the Domination regime has a fit at last, for the games it is won in
+(`fit.py --conquest`, `Fit::Conquest`):
+
+- **Fitted for a kind of game enough of whose games ended by conquest**
+  (twenty, as any regime asks): a kind is a size of table that only conquest
+  can win at. Duels are the one such kind. A game with another road open is
+  never one, however it ended.
+- **The fitted clock stands in for the forecaster's conquest clock, and
+  nowhere else.** A seat the forecaster reads no conquest for is given none.
+  The seat that goes on to conquer has the forecaster's clock on 38% of
+  its readings, 133.9 turns out; the fitted clock on those same readings is
+  71.7 out. Given to every seat it reads, it would cover 100% of them
+  at 83.7 turns out, and the table's soonest clock would be 94.6 out
+  where it is 89.4 given so: early in a duel nothing on the board says who
+  will fall.
+- **Kept when both headline means are closer by the whole 95% interval**, each
+  game read by a fit made without its fifth of the games, and carried to the
+  speeds and difficulties whose own games (forty at least) then read closer.
+- Every other road of the game is read as before, by the fit of the engine's
+  own games. A mirrored game, a setup of the player's own and a game under the
+  Mercy Rule keep the forecaster on the road: the fit saw none.
+
+| Duels only conquest can win, each read without its fifth | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off | Carried |
+|---|---|---|---|---|---|---|---|---|---|
+| Every one | 777 | 321 | 69.9 | 37.4 | +22.7 to +43.2 | 112.5 | 89.4 | +18.3 to +28.3 |  |
+| Online speed | 537 | 209 | 10.9 | 6.5 | +3.6 to +5.4 | 28.0 | 26.2 | +1.4 to +2.3 | yes |
+| Quick speed | 81 | 33 | 11.4 | 8.2 | +1.7 to +5.4 | 39.5 | 34.9 | +3.2 to +6.1 | yes |
+| Standard speed | 69 | 18 | 19.5 | 14.2 | +1.6 to +10.4 | 71.6 | 56.0 | +12.0 to +19.2 | yes |
+| Epic speed | 45 | 25 | 126.3 | 77.4 | +23.8 to +71.3 | 131.6 | 104.1 | +19.5 to +35.8 | yes |
+| Marathon speed | 45 | 36 | 269.0 | 134.7 | +101.7 to +167.0 | 366.2 | 280.9 | +70.3 to +100.0 | yes |
+| Settler | 45 | 27 | 27.3 | 18.9 | +4.6 to +12.4 | 33.6 | 30.5 | +1.6 to +4.5 | yes |
+| Chieftain | 42 | 14 | 43.6 | 29.0 | -0.8 to +29.9 | 45.7 | 35.1 | +5.0 to +16.4 | yes |
+| Warlord | 45 | 18 | 8.9 | 3.1 | +2.9 to +10.2 | 27.9 | 24.3 | +1.8 to +5.5 | yes |
+| Prince | 375 | 153 | 96.3 | 50.4 | +31.4 to +61.2 | 154.9 | 119.8 | +27.6 to +42.3 | yes |
+| King | 75 | 32 | 41.7 | 27.0 | +2.3 to +28.0 | 65.2 | 58.6 | +1.2 to +12.1 | yes |
+| Emperor | 45 | 23 | 35.8 | 23.7 | +5.3 to +18.1 | 45.4 | 44.4 | -0.7 to +2.8 | yes |
+| Immortal | 57 | 24 | 10.6 | 5.5 | +3.0 to +8.1 | 32.4 | 31.2 | -0.4 to +2.6 | yes |
+| Deity | 93 | 30 | 10.0 | 6.5 | +1.2 to +6.5 | 48.9 | 46.1 | +1.2 to +4.6 | yes |
+| Continents map | 75 | 21 | 31.4 | 23.9 | -0.3 to +16.5 | 21.7 | 20.8 | -0.1 to +1.9 |  |
+| Pangaea map | 702 | 300 | 70.6 | 37.6 | +23.2 to +43.5 | 119.7 | 94.8 | +19.7 to +30.3 |  |
+
+Kept, and carried to Online, Quick, Standard, Epic and Marathon speeds and to Settler, Chieftain, Warlord, Prince, King, Emperor, Immortal and Deity: 40 tables of two.
+The forecaster's conquest clock is furthest out at the slower speeds, where
+it counts a march in turns of the fastest one. Marathon is the one speed at
+which the soonest clock would read closer with the fitted clock given to
+every seat (230.7 against 280.9, the winner's own 158.6 against 134.7, on 45
+games): a duel there runs hundreds of turns with no conquest clock on the
+table, and the soonest clock reads the limit meanwhile. One speed of five on
+one of the two measures; the rule is the same at every speed.
+
+| Never fitted on, read by the fit of the duels | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off |
+|---|---|---|---|---|---|---|---|---|
+| Duels, another road open | 107 | 1 | 26.8 | 26.8 | +0.0 to +0.0 | 27.8 | 28.5 | -1.8 to +0.2 |
+| Three majors, another road open | 108 | 0 | 20.5 | 20.5 | +0.0 to +0.0 | 28.9 | 28.2 | +0.0 to +1.6 |
+| Three majors, only conquest can win | 57 | 7 | 9.1 | 10.2 | -8.4 to +6.0 | 5.5 | 12.6 | -8.8 to -5.3 |
+| Four majors, only conquest can win | 24 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 3.9 | -6.7 to -1.7 |
+| Six majors, only conquest can win | 36 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 1.9 | -3.4 to -0.8 |
+| Eight majors, only conquest can win | 12 | 0 | 0.0 | 0.0 |  | 0.0 | 4.8 | -7.9 to -2.0 |
+| Recorded duels of Civilization VI | 46 | 27 | 4.0 | 2.0 | +0.8 to +3.7 | 40.9 | 41.7 | -2.1 to +0.6 |
+
+Not carried past the games it was made on. With another road open a duel
+reads no closer by it (the soonest clock 27.8 to 28.5): nobody conquers
+there, and the forecaster's conquest clock is seldom the soonest on the
+table. At three majors with another road open the soonest clock is 0.7 of a
+turn closer and the winner's own does not move: none of those games ended by
+conquest, and a kind of game is carried on its conquests. Where only
+conquest can win at three majors and more the soonest clock is further out
+by it: the table is not taken, and a clock made on duels that are says it
+will be. The recorded duels of Civilization VI, 27 of 46 of them ended by
+conquest, read closer for the seat that wins (4.0 to 2.0) and no closer on
+the soonest clock (40.9 to 41.7): the game's own rival does not conquer as
+the engine's agents do, and a mirror keeps the forecaster on the road.
+
+Nor is there anything to take away where another road is open. The
+forecaster's own conquest clock is on 1.0% of seat readings in those 3,922
+games, and with no conquest clock at all the table reads the same: the
+soonest clock 13.53 turns out with it and 13.53 without (95% of what taking
+it away takes off: -0.01 to +0.04), the winner's own 12.77 either way.
+
+**A build against its record.** A build of this change played 43 games.
+In 22 duels only conquest can win, at eight tables (Online speed at Settler,
+Prince, Immortal and Deity, Quick, Standard at King, Epic and Marathon, with
+and without Score), every conquest clock it shows is the record's fitted one
+on the build's own readings, to 0.005 of a turn: 635 of them, and 1,916
+readings of a seat the forecaster read no conquest for left without one.
+In the 15 games the fit of conquests does not speak for (five duels with
+another road open, two games at three majors and two at six, two under the
+Mercy Rule, two with a turn limit of its own, two with a later start) the
+road shows the forecaster's clock or none, and every other road what it
+showed before; so do six games at six majors with every road open (two as
+dealt, two with a turn limit three tenths short, two with two victory types
+needed). No clock wrong in the 43. The 433 recorded games of Civilization VI
+that replay show what they showed before the change: 38,107 fitted clocks
+and 3,171 of the forecaster's, none wrong.
 
 ### The stock table's age
 
@@ -1507,7 +1615,15 @@ games' spread allows for chance.
   limit four tenths or more short of the speed's own and three or more
   victory types needed (both end on the turn limit, where the forecaster,
   held to it, calls the turn and has the soonest clock on the table within
-  a turn), Domination, Score.
+  a turn), Domination wherever anything but conquest can win or three or
+  more majors play, Score.
+- **Domination has a fitted clock in the duels only conquest can win**
+  (`Fit::Conquest`): the one kind of game the roster's agents conquer in.
+  It stands in for the forecaster's conquest clock where the forecaster has
+  one, at every speed and difficulty; every other road of the game is read
+  as before. The same clock reads no closer with another road open, at
+  three majors or more, or on the recorded duels of Civilization VI, and is
+  not given there.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **An early clock is not drawn toward the table's usual end.** In the
   first fifty turns the fit's soonest clock reads no closer than the turn a
@@ -1545,6 +1661,12 @@ Open, and why:
   ended on a limit of 120. Held to the limit the mirror's fit reads them
   closer than the forecaster does (thirteen at Deity, eight at Immortal),
   on too few games for the rule.
+- Domination away from the duels only conquest can win has no fit: with
+  another road open one game of 3,922 ended by conquest, and at three majors
+  or more the table is not taken (seven of 57 games at three, none of 72 at
+  four to eight). The recorded duels of Civilization VI end by conquest more
+  often than not, forty-six of them; a clock fitted on them and the clock
+  fitted on the engine's duels both leave the soonest clock no closer.
 - In a game the limit ends, a road read as finishing inside the limit that
   does not is what is left: the table's soonest clock is 1.4 turns out by
   the fit over the 152 games with a shorter limit that ended on it. Reading
@@ -1600,4 +1722,9 @@ Open, and why:
   20261225950000 to 20261225951303) and on 20261231900000 to 20261231908044
   (nine groups, sixty or forty-five games each).
 - Conquest: seeds 20261226000000 to 20261226011019.
+- Duels only conquest can win: seeds 20270106000000 to 20270106005209 (Prince,
+  King and Deity at Online speed, and 45 games at three majors beside them),
+  20270107000000 to 20270107020011 (every difficulty, every speed, Continents,
+  conquest and Score) and 20270108000000 to 20270108005011 (more at Settler,
+  Immortal, Epic and Marathon).
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).
