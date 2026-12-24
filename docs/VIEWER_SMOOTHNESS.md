@@ -536,8 +536,9 @@ Every budget the viewer keeps (`drawCost`, `miniPaintCost`,
   head script sets `lean-fx` where `navigator.deviceMemory` is 4 or less,
   where the system asks for less transparency, or where the page measured
   itself slow within the week; `app_setup.js` ("A page that cannot hold its
-  frame rate") measures it: two 3 s stretches running whose median frame is
-  slower than 40 a second, not counting the load's own. `?fx=full` and
+  frame rate") measures it: two 3 s stretches running with half of their
+  frames later than 25 ms, not counting the load's own; since 2026-12-24 also
+  four with a fifth of them ("Which computers get the lean page"). `?fx=full` and
   `?fx=lean` decide by hand, and Display Settings, Performance options,
   says which it is and why.
 - **The chart on a lean page follows a turning world once a second**
@@ -1525,6 +1526,12 @@ Tried and left out:
   step that rewrites the module.
 - The browser's threshold for optimising a function, from 13 million down to
   200,000: no difference, so little of the time is spent in unoptimised code.
+- The `#[cold]` marks (2026-12-24). 155 functions carry one because a native game on a flat
+  map hardly calls them, and some, the globe's distance first, are among the busiest of a
+  browser's. Without the marks, and with a record made without them, the engine took 0.2% less
+  time in twelve pairs, which is nothing: the record has already said it. With a record made
+  while the marks were there it took 3.5% more time and 5.6% more instructions, which is what a
+  record costs that does not fit the source.
 
 ## Cold code kept out of hot functions (2026-12-24)
 
@@ -4253,6 +4260,94 @@ are fetched after the first turn that could use them; `index.html` does not name
 other, and the turn to its order. Checked live too, in Chromium: the ground read back from the
 graphics card every second or so, on the globe and zoomed in, against one painted afresh, is as
 true with the worker as without. Not measured: a real slow computer.
+
+### A turn's ground is asked for as the turn arrives (2026-12-24)
+
+The worker cost a slow computer turns. A turn that arrived waited for the page's next picture
+to be handed over, and its answer for the picture after that: a refresh of the screen more a
+turn than without a worker. Three Fronts at a quarter of the speed played 17.0 turns a second
+on a lean page and 22.6 on one with full effects, which has no worker.
+
+It is handed over as it arrives now (`workerGroundBakeAhead`, called by `specFetch`), so its
+ground is as a rule there by the picture that would have asked for it. The order is what it was:
+a hand on the map goes first, the turn before stays acknowledged until this one is drawn whole,
+and no other is asked for meanwhile. A turn the worker has nothing to do for is remembered
+(`declined`), so that it is not planned twice.
+
+Both arms at the same moment, each in a browser of its own, lean, 1366x768, before / after:
+
+| | turns a second | map pictures a second | processor time of the page's process a turn |
+| --- | --- | --- | --- |
+| Three Fronts, 1/4 speed, turns 20-70 (6 pairs) | 17.0 / 22.5 | 57.6 / 55.9 | 100 / 89 ms |
+| Front page, 1/4 speed, turns 30-120 (6 pairs) | 12.4 / 13.1 | 55.5 / 55.2 | 170 / 166 ms |
+| Front page, full speed, turns 30-120 (4 pairs) | 15.7 / 15.6 | 60.0 / 60.0 | 108 / 109 ms |
+
+More turns in every pair at a quarter of the speed. The throttle does not reach the worker, so on
+a computer that is slow throughout its answer takes longer than here, and the gain is smaller.
+
+**Measured and left: the worker with full effects as well.** With this in, at a quarter and at a
+third of the speed: 11% and 2% more pictures, 2% and 3% fewer turns, 3% more processor time, and
+40 MB. At half and full speed nothing changed before it. It stays with lean pages.
+
+## Which computers get the lean page (2026-12-24)
+
+**A visit to Doctor Strange made the site lean for a week, on any computer.** A page that measures
+itself as slow writes the day down, and the visits of the next week open lean. Doctor Strange gives a
+world it does not show a few ticks a second, on purpose, and the watcher in that world's page took them
+for the frames of a slow computer. With the page at 60 pictures a second, 7 of its 11 worlds wrote the
+mark within 32 to 35 s, and the front page opened after it was lean: no antialiasing, a chart that
+follows once a second. A page in a box is not measured now, and neither is Doctor Strange itself, where
+lean effects changed nothing: at full, half and quarter speed the pictures a second and the thread's time
+were the same with every page lean as with every page full, and the memory (read at full and quarter
+speed) was no lower. The mark has a new name
+(`civvis-lean-measured`), so the ones already written count for nothing; a computer that is slow is
+measured once more, in 9 s.
+
+**A page at 36 to 50 pictures a second stayed as it was.** It took half of the frames being late to go
+lean, so at a quarter of the speed the front page held 36-51 in 12 of 13 stretches, for as long as it was
+watched, while at 1/4.5 it went lean after 8 s and then held 44-60: the slower computer had the smoother
+page. A stretch with
+a fifth of its frames late now counts for half of one with half of them late.
+
+| speed | late frames, full page | went lean before | goes lean now |
+| --- | --- | --- | --- |
+| 1, 1/2 | 0-2% | no | no |
+| 1/3, 1/3.5 | 1-34%, few stretches running | no | no |
+| 1/4 (two runs) | 2-46%, most over 20% | no | after 14 and 29 s |
+| 1/4.5, 1/6 | 53-92% | after 8 s | after 8 s |
+
+What it is worth there, the two pages at the same moment at a quarter of the speed: 46.8 / 54.8 pictures
+a second (more in 5 of 5), the same turns. In a run with the computer less busy both were near 60, and
+such a page does not go lean. The front page, Three Fronts, the debugger and Edge of Tomorrow at full
+speed had 0 to 3% of their frames late.
+
+## The standings faded in every picture of a running game (2026-12-24)
+
+A cell of the standings had a fade of .12 s on its ground, for the pointer that comes over it.
+The ground of a cell also changes when the lead of its column does, and in play some column's
+lead does nearly every turn. So with ten turns a second a cell or more was fading in every picture
+(`document.getAnimations()`: the UNITS column alone in 76 of 100, and ten more of the eleven),
+and every picture was styled, painted and layered again for it. Lean pages had been without it since
+#7671. Doctor Strange's worlds and Three Fronts had it as well.
+
+The fade runs only while a pointer is over the standings now (`#playerhud:hover .ribbon-stat`).
+A lead that changes hands changes its cell at once.
+
+The front page with full effects, 1366x768, turns 30 to 110, both arms at the same moment, medians
+of 6 rounds, before / after. At a quarter of the speed an unchanged twin ran beside them and
+differed by 1.8% at most (pictures by 1.4%, turns by 0.2%); at full speed there was none:
+
+| | 1/4 speed | full speed |
+| --- | --- | --- |
+| map pictures a second | 35.6 / 39.5 | 60 / 60 |
+| turns a second | 10.1 / 10.6 | 12.5 / 12.4 |
+| longest wait | 150 / 75 ms | 17 / 17 ms |
+| styling, a second | 103 / 80 ms | 30 / 22 ms |
+| page's thread, a turn | 95.8 / 90.2 ms | 24.3 / 22.9 ms |
+| graphics process, a turn | 22.1 / 20.1 ms | 26.9 / 23.2 ms |
+
+Three Fronts at a quarter of the speed: 48.3 / 49.7 pictures and 16.1 / 16.6 turns a second, more
+in five of five.
 
 ## The canvas was asked for its scale for every city and bar (2026-12-24)
 

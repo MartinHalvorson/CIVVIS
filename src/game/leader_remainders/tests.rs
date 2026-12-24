@@ -217,22 +217,6 @@ fn a_maori_unit_on_a_pa_heals_after_it_has_acted() {
 }
 
 #[test]
-fn vietnam_plants_woods_from_medieval_faires() {
-    let may = |civ: &str, civic: Option<&str>| {
-        let (mut g, ..) = seat(civ, None);
-        g.players[0].civics.clear();
-        g.players[0].civics.extend(civic.map(Name::new));
-        let at = beside(&g, HOME);
-        g.builder_operations(0, at)
-            .contains(&"plant_woods".to_string())
-    };
-    assert!(may("Vietnam", Some("medieval_faires")));
-    assert!(!may("Vietnam", None));
-    assert!(!may("Rome", Some("medieval_faires")));
-    assert!(may("Rome", Some("conservation")));
-}
-
-#[test]
 fn trajans_cities_have_a_monument_and_caesars_do_not() {
     for (leader, monument) in [
         (None, true),

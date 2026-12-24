@@ -586,7 +586,7 @@ mod leader_production;
 /// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
 /// other civilizations' cities. See `game/leader_reach.rs`.
 mod leader_reach;
-/// The parts of nine leaders' traits that were still missing. See
+/// The parts of eight leaders' traits that were still missing. See
 /// `game/leader_remainders.rs`.
 mod leader_remainders;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
@@ -4089,6 +4089,8 @@ pub struct TraversalClass {
 pub struct RoutingCache {
     stamp: u64,
     zones: Vec<(TraversalClass, std::sync::Arc<Vec<u32>>)>,
+    /// Geographical land areas for city spacing, independent of unit movement.
+    founding_areas: Option<(u64, Arc<city::founding_range::LandAreas>)>,
     paths: Vec<PlannedRoute>,
     /// Reverse distance fields shared by units with the same traversal and
     /// border access. A large goal set (unexplored tiles, landing sites, or a
@@ -4143,6 +4145,7 @@ impl Clone for RoutingCache {
         Self {
             stamp: self.stamp,
             zones: self.zones.clone(),
+            founding_areas: self.founding_areas.clone(),
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,
@@ -8107,6 +8110,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -11811,6 +11818,10 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// The host's own seats play RHAI v5, by the mod id the game reported at
+    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
+    /// reconstruction. Not carried in a save: the run's seat event has it.
+    pub rivals_play_rhai_5: bool,
     /// Exact foreign Spaceport parents carried by the native plot export.
     /// A nearby reconstructed city is not evidence that it hosts this pad.
     /// No row for inferred or unknown parents, or for the model board.
@@ -13041,6 +13052,7 @@ impl From<GameSer> for Game {
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
@@ -13897,6 +13909,7 @@ impl Game {
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 observed_appeal: Arc::new(BTreeMap::new()),
@@ -17769,12 +17782,6 @@ impl Game {
             || spec
                 .effects
                 .get("requires_river_city")
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            || spec
-                .effects
-                .get("requires_fresh_water_city")
                 .copied()
                 .unwrap_or(0.0)
                 > 0.0

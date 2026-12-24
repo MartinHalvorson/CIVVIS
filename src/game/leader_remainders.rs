@@ -1,4 +1,4 @@
-//! The parts of nine leaders' and civilizations' traits that were still
+//! The parts of eight leaders' and civilizations' traits that were still
 //! missing after the rest of each was in.
 //!
 //! - **Tamar** and **Gorgo**: half a dead unit's Combat Strength as Faith and
@@ -10,11 +10,10 @@
 //! - **Suleiman**: a Janissary costs the city that trains it a citizen.
 //! - **Kupe**: Sailing and Shipbuilding from the start, and a unit on a Pā
 //!   heals after acting.
-//! - **Vietnam** plants Woods from Medieval Faires.
 //! - **Trajan**, not Rome, has the free Monument; **Pericles**, not Greece,
 //!   the Culture of his city-states.
 //!
-//! `docs/FIDELITY.md`, "The rest of nine leaders' abilities", has the logged
+//! `docs/FIDELITY.md`, "The rest of eight leaders' abilities", has the logged
 //! games each was read from.
 
 use super::*;
@@ -122,16 +121,6 @@ impl Game {
         tile.is_some_and(|tile| {
             !tile.pillaged && tile.improvement == Some(crate::name!("maori_pa"))
         }) && self.has_ability(unit.owner, "mana")
-    }
-
-    /// Whether `pid` may plant Woods: Conservation, or Vietnam's
-    /// `TRAIT_PLANT_MEDIEVAL_WOODS`.
-    pub(super) fn may_plant_woods(&self, pid: usize) -> bool {
-        self.tree_effect(pid, "plant_woods") > 0.0
-            || (self.players[pid]
-                .civics
-                .contains(&crate::name!("medieval_faires"))
-                && self.owns_civ_unique(pid, "Vietnam"))
     }
 
     /// `TRAJANS_COLUMN_TRAIT`: a city `pid` founds has a Monument.

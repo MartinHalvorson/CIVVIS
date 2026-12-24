@@ -765,8 +765,16 @@ impl Game {
     /// gives 4 turns for an 8-turn mission and 8 for a 16-turn Counterspy.
     pub(crate) fn spy_mission_duration(&self, spy: &Spy, kind: &str) -> Option<u32> {
         let (base_duration, _) = Self::spy_mission_spec(kind)?;
-        // EspionagePopup.lua:72 shows the complete, already discounted
-        // duration. Only trust this Spy's current offer. After a turn in a
+        let base = self.game_speed.scale(f64::from(base_duration));
+        // Counterspy is a fixed posting. GetTimeToComplete can quote six
+        // turns for a Linguist on Online, but GetSpyOperationEndTurn still
+        // schedules eight. The seven SPY_LINGUIST modifiers each name an
+        // operation, and none names UNITOPERATION_SPY_COUNTERSPY.
+        if kind == "counterspy" {
+            return Some(base as u32);
+        }
+        // EspionagePopup.lua:72 shows the already discounted duration for
+        // operations abroad. Only trust this Spy's current offer. After a turn in a
         // rollout, or with an older export, fall through to the rules.
         if let Some(turns) = self
             .current_spy_offer(spy.id, kind)
@@ -774,10 +782,6 @@ impl Game {
             .filter(|t| (1..=u32::from(u16::MAX)).contains(t))
         {
             return Some(turns);
-        }
-        let base = self.game_speed.scale(f64::from(base_duration));
-        if kind == "counterspy" {
-            return Some(base as u32);
         }
         Some(self.discounted_mission_turns(spy, base).max(1))
     }
