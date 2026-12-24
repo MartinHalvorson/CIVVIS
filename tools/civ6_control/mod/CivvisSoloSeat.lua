@@ -63,35 +63,82 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	});
 	-- Diplomacy. The game tells only the person's interface about a session
 	-- (`DiplomacyStatement`), so this seat never heard its own open: none of 52 offers
-	-- between rivals was ever sent (single-dev1, single-dev2). The agent is told here.
+	-- between rivals was ever sent (single-dev1, single-dev2). And a session opened in
+	-- its turn ends that turn. So the agent only says what it wants here, hears at once
+	-- that it went out, and CivvisSoloMark.lua does it.
 	--
-	-- With another rival: a deal is settled at once, by the rules between computer
-	-- players. A declaration of war through a session changes nothing (single-dev2
-	-- t109), so it is made on the gameplay side. A denouncement, a friendship and a
-	-- mission change nothing either and have no other way in; Civ VI goes on doing
-	-- those for its computer players by itself.
+	-- A deal with another CIVVIS rival waits in `CivvisSoloMail` ("from:to") for that
+	-- rival's own engine, which takes it, refuses it or answers with another on its
+	-- turn, as between two seats of a Hot Seat game. Civ VI's own answer for a computer
+	-- player is not asked: a script cannot tell its yes from its no, and an ACCEPTED
+	-- sent after a no still makes the deal (AI_REFUSE_DEAL, then DiplomacyDealEnacted,
+	-- solo-20261224T075119Z t19). For the same reason nothing is offered to a rival
+	-- Civ VI plays.
 	--
-	-- With the person: a leader's screen ends the turn of the rival behind it, so what
-	-- this seat has to say waits until its turn is played (`speak`, CivvisSoloMark.lua)
-	-- and the agent is told at once that it went out. War is made first, for the attack
-	-- comes with it, and announced last.
+	-- A war declared through a session changes nothing (single-dev2 t109), so it is made
+	-- on the gameplay side, and announced to the person last. A denouncement, a
+	-- friendship and a mission between rivals change nothing either and have no other
+	-- way in; Civ VI goes on doing those for its computer players by itself.
 	CivvisSolo.ASK, CivvisSolo.asking = "CIVVIS_SOLO_ASK", {};
-	function CivvisSolo.toPerson(from, to)
-		return from == CivvisSolo.seat and to == CivvisSolo.shipped.Game.GetLocalPlayer();
+	ExposedMembers.CivvisSoloMail = ExposedMembers.CivvisSoloMail or {};
+	function CivvisSolo.person() return CivvisSolo.shipped.Game.GetLocalPlayer(); end
+	function CivvisSolo.fellow(other)
+		for _, seat in ipairs(CivvisControlConfig.HotseatSeats or {}) do
+			if tonumber(seat) == other then return other ~= CivvisSolo.seat; end
+		end
+		return false;
+	end
+	-- The offer from one rival to another that waits for its answer. One left three
+	-- turns (its engine stopped, or either is gone) is off the table.
+	function CivvisSolo.mail(from, to)
+		local mail = ExposedMembers.CivvisSoloMail;
+		local offer = mail[from .. ":" .. to];
+		if offer ~= nil and math.abs(CivvisSolo.shipped.Game.GetCurrentGameTurn() - offer.turn) > 3 then
+			mail[from .. ":" .. to], offer = nil, nil;
+		end
+		return offer;
+	end
+	-- What our side of the table holds, as plain values: the agent prices its next deal
+	-- on the same table while this one waits.
+	function CivvisSolo.terms(to)
+		local items = {};
+		local deal = CivvisSolo.shipped.DealManager.GetWorkingDeal(DealDirection.OUTGOING, CivvisSolo.seat, to);
+		for item in deal:Items() do
+			local function read(name)
+				local ok, value = pcall(function() return item[name](item); end);
+				return ok and value or nil;
+			end
+			items[#items + 1] = { from = read("GetFromPlayerID"), kind = read("GetType"), sub = read("GetSubType"),
+				value = read("GetValueType"), amount = read("GetAmount"), duration = read("GetDuration") or 0 };
+		end
+		return items;
+	end
+	-- An offer from the mail, read like the game's own deal.
+	function CivvisSolo.deal(offer)
+		local quiet = { __index = function() return function() return nil; end; end };
+		local items = {};
+		for i, term in ipairs(offer.items) do
+			items[i] = setmetatable({ GetFromPlayerID = function() return term.from; end,
+				GetType = function() return term.kind; end, GetSubType = function() return term.sub; end,
+				GetValueType = function() return term.value; end, GetAmount = function() return term.amount; end,
+				GetDuration = function() return term.duration; end }, quiet);
+		end
+		return setmetatable({ GetItemCount = function() return #items; end,
+			Items = function()
+				local i = 0;
+				return function() i = i + 1; return items[i]; end;
+			end }, quiet);
 	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then
 				return CivvisSolo.shipped.DiplomacyManager.RequestSession(from, to, kind, ...);
 			end
-			local person = CivvisSolo.toPerson(from, to);
-			if string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil then
-				if ExposedMembers.CivvisSoloWar(from, to, kind) and person then CivvisSolo.say(to, { kind = kind }); end
-			elseif kind == "MAKE_DEAL" then
-				CivvisSolo.asking[to] = { kind = kind, person = person, beats = 0 };
-				if not person then CivvisSolo.shipped.DiplomacyManager.RequestSession(from, to, kind, ...); end
-			elseif person then
-				CivvisSolo.say(to, { kind = kind });
+			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
+			if kind == "MAKE_DEAL" then
+				CivvisSolo.asking[to] = { beats = 0 };
+			elseif (not war or ExposedMembers.CivvisSoloWar(from, to, kind)) and to == CivvisSolo.person() then
+				CivvisSolo.say(to, kind);
 			end
 		end,
 		CloseSession = function(session)
@@ -104,42 +151,60 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end,
 	});
 	DealManager = CivvisSolo.over(DealManager, {
-		SendWorkingDeal = function(action, from, to)
-			local ask = from == CivvisSolo.seat and CivvisSolo.asking[to] or nil;
-			if ask ~= nil then ask.sent = ask.beats; end
-			if ask == nil or not ask.person then
-				return CivvisSolo.shipped.DealManager.SendWorkingDeal(action, from, to);
+		HasPendingDeal = function(from, to)
+			if from == CivvisSolo.person() or to == CivvisSolo.person() then
+				return CivvisSolo.shipped.DealManager.HasPendingDeal(from, to);
 			end
-			if action == DealProposalAction.PROPOSED or action == DealProposalAction.ADJUSTED then
-				CivvisSolo.say(to, ask);
+			return CivvisSolo.mail(from, to) ~= nil;
+		end,
+		GetWorkingDeal = function(direction, from, to)
+			local offer = direction == DealDirection.OUTGOING and to == CivvisSolo.seat and CivvisSolo.mail(from, to);
+			if offer then return CivvisSolo.deal(offer); end
+			return CivvisSolo.shipped.DealManager.GetWorkingDeal(direction, from, to);
+		end,
+		SendWorkingDeal = function(action, from, to)
+			if from ~= CivvisSolo.seat then return; end
+			local ask = CivvisSolo.asking[to];
+			if ask ~= nil then ask.sent = true; end
+			local P = DealProposalAction;
+			local offers = action == P.PROPOSED or action == P.ADJUSTED;
+			if to == CivvisSolo.person() then
+				if offers then CivvisSolo.say(to, "MAKE_DEAL"); end
+				return;
+			end
+			if not CivvisSolo.fellow(to) then return; end
+			local mail, out, back = ExposedMembers.CivvisSoloMail, from .. ":" .. to, to .. ":" .. from;
+			if action == P.CLOSED then mail[out] = nil; end
+			if action == P.ACCEPTED and mail[back] ~= nil then CivvisSolo.say(to, "ACCEPTED"); end
+			if action == P.ACCEPTED or action == P.REJECTED or action == P.REJECTED_PERMANENT or offers then
+				mail[back] = nil;
+			end
+			if offers then
+				mail[out] = { turn = CivvisSolo.shipped.Game.GetCurrentGameTurn(), items = CivvisSolo.terms(to) };
 			end
 		end,
 	});
-	function CivvisSolo.say(to, ask)
+	function CivvisSolo.say(to, kind)
 		local asks = ExposedMembers.CivvisSoloAsks;
 		if type(asks) ~= "table" then asks = {}; ExposedMembers.CivvisSoloAsks = asks; end
 		local mine = asks[CivvisSolo.seat] or {};
 		asks[CivvisSolo.seat] = mine;
+		local deal = kind == "MAKE_DEAL" or kind == "ACCEPTED";
 		-- An offer waits behind anything else.
-		table.insert(mine, ask.kind == "MAKE_DEAL" and #mine + 1 or 1,
-			{ kind = ask.kind, turn = ExposedMembers.CivvisSoloOpen.turn });
+		table.insert(mine, deal and #mine + 1 or 1, { to = to, kind = kind,
+			turn = ExposedMembers.CivvisSoloOpen.turn, items = deal and CivvisSolo.terms(to) or nil });
 	end
-	-- Tell the agent what the game does not: its session is open, and once its offer
-	-- is out and had a moment to be answered, over.
+	-- Answer the agent in the game's place: its session is open, and once it has said
+	-- its piece, over.
 	function CivvisSolo.answer()
 		for to, ask in pairs(CivvisSolo.asking) do
 			ask.beats = ask.beats + 1;
-			local session = CivvisSolo.ASK;
-			if not ask.person then session = CivvisSolo.shipped.DiplomacyManager.FindOpenSessionID(CivvisSolo.seat, to); end
-			if ask.told ~= true and session ~= nil then
-				ask.told = true;
-				pcall(CivvisOnDiplomacyStatement, CivvisSolo.seat, to, { SessionID = session, StatementType = CivvisSolo.ASK });
+			if ask.beats == 1 then
+				pcall(CivvisOnDiplomacyStatement, CivvisSolo.seat, to, { SessionID = CivvisSolo.ASK, StatementType = CivvisSolo.ASK });
 			end
-			if ask.beats > 100 or (ask.sent ~= nil and ask.beats - ask.sent > (ask.person and 0 or 15)) then
+			if ask.sent or ask.beats > 100 then
 				CivvisSolo.asking[to] = nil;
-				if CivvisTrade.sessions[to] ~= nil then
-					CivvisTrade.close(CivvisSolo.seat, to, "solo_asked");
-				end
+				if CivvisTrade.sessions[to] ~= nil then CivvisTrade.close(CivvisSolo.seat, to, "solo_asked"); end
 			end
 		end
 	end

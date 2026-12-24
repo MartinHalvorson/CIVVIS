@@ -19,8 +19,13 @@ local function fire(list, ...) for _, f in ipairs(list) do f(...) end end
 -- acts without the CIVVIS program (`set.age`: its last beat, nil for none).
 local function game(refuse, set)
 	local g = { slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
-		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {} }
-	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, loaded = {} }
+		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {}, tables = {}, purse = 1000 }
+	function g.table(a, b)
+		local key = a .. ">" .. b
+		g.tables[key] = g.tables[key] or {}
+		return g.tables[key]
+	end
+	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, loaded = {}, enacted = {} }
 	g.hooks = hooks
 	local X = {}
 	g.X = X
@@ -63,7 +68,7 @@ local function game(refuse, set)
 			GetWasEverAliveMajors = function() return { Players[0], Players[1], Players[2], Players[3], Players[4], Players[5] } end,
 		},
 		DiplomacyManager = {
-			FindOpenSessionID = function(a, b) return g.sessions[a .. ">" .. b] end,
+			FindOpenSessionID = function(a, b) return g.sessions[a .. ">" .. b] or g.sessions[b .. ">" .. a] end,
 			CloseSession = function(id)
 				g.closed[#g.closed + 1] = id
 				for k, v in pairs(g.sessions) do if v == id then g.sessions[k] = nil end end
@@ -75,9 +80,37 @@ local function game(refuse, set)
 			GetKeyName = function(key) return "key " .. key end,
 		},
 		DealManager = { SendWorkingDeal = function(action, a, b)
-			g.deals[#g.deals + 1] = a .. ">" .. b .. " " .. action
+			local on = {}
+			for _, item in ipairs(g.table(a, b)) do on[#on + 1] = item.from .. "x" .. item.amount end
+			g.deals[#g.deals + 1] = a .. ">" .. b .. " " .. action .. " " .. table.concat(on, "+") .. (g.slot[a] == 3 and " marked" or "")
+			-- What waits is gone only when turned down in a session the other side asked for.
+			if action == "rejected" and g.pending and g.sessions[b .. ">" .. a] then g.pending = nil end
+			if action == "accepted" then fire(hooks.enacted, a, b) end
+		end, HasPendingDeal = function(a, b) return g.pending == a .. ">" .. b end,
+		ClearWorkingDeal = function(_, a, b) g.tables[a .. ">" .. b] = nil end,
+		GetWorkingDeal = function(_, a, b)
+			local items = g.table(a, b)
+			return { Items = function() local n = 0; return function() n = n + 1; return items[n] end end,
+				GetItemCount = function() return #items end, Validate = function() end, IsValid = function() return true end,
+				AddItemOfType = function(_, kind, from)
+					local item = { from = from, kind = kind, amount = 0, duration = 0 }
+					function item:GetFromPlayerID() return self.from end
+					function item:GetType() return self.kind end
+					function item:GetSubType() return self.sub end
+					function item:GetValueType() return self.value end
+					function item:GetAmount() return self.amount end
+					function item:GetDuration() return self.duration end
+					function item:SetSubType(v) self.sub = v end
+					function item:SetValueType(v) self.value = v end
+					function item:SetDuration(v) self.duration = v end
+					function item:SetAmount(v) self.amount = math.min(v, g.purse) end
+					items[#items + 1] = item
+					return item
+				end }
 		end },
-		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed" },
+		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource" },
+		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
+			REJECTED = "rejected", REJECTED_PERMANENT = "never" },
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
@@ -86,12 +119,14 @@ local function game(refuse, set)
 		UI = { RequestAction = function(action)
 			g.sent[#g.sent + 1] = { action = action, as = g.localPlayer }
 			if g.refuse > 0 then g.refuse = g.refuse - 1; return end
+			if g.pending then return end
 			if g.localPlayer == g.active then g.over = true end
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			OnCombatOccurred = event(hooks.fought) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
-			LocalPlayerTurnEnd = event(hooks.over), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded) },
+			LocalPlayerTurnEnd = event(hooks.over), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
+			DiplomacyDealEnacted = event(hooks.enacted) },
 		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
@@ -101,8 +136,14 @@ local function game(refuse, set)
 	end }) end
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = f end, SetHide = function() end } }), "CivvisSoloLive.lua")
-	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1 } })
+	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1, HotseatSeats = { 1, 2, 4 } } })
 	run("CivvisSoloSeat.lua", g.agent)
+	-- The engine of another seat, to answer it.
+	function g.other(id)
+		local a = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = id, HotseatSeats = { 1, 2, 4 } } })
+		run("CivvisSoloSeat.lua", a)
+		return a
+	end
 	-- The game opens a turn: as a person's when the seat was marked before it.
 	function g.open(id)
 		g.active, g.over, g.human[id] = id, nil, g.slot[id] == 3
@@ -153,85 +194,167 @@ assert(g.X.CivvisSoloOpen == nil, "the next player's turn releases the seat")
 assert(a.Game.GetLocalPlayer() == 0, "and the agent stands down")
 assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
 
--- A refused End Turn is pressed again. A deal stuck with no session to close is
--- withdrawn, both ways, but never one with the person.
-g = game(5); g.toFirst(); g.frame(0.01)
-g.agent.UI.RequestAction("end")
-for _ = 1, 4 do g.frame(0.5) end
-assert(#g.sent == 4 and g.slot[1] == 1 and #g.deals == 0)
-g.frame(0.5); g.frame(0.5)
-assert(#g.sent == 6 and g.over == true, "pressed until the game takes it")
-local freed = "," .. table.concat(g.deals, ",") .. ","
-assert(freed:find(",1>3 closed,3>1 closed,", 1, true) and not freed:find("0", 1, true))
+-- A refused End Turn is pressed again. A deal left waiting holds the turn for good, and
+-- is turned down in a session from the other side; so is the person's, whose screen is
+-- up for no longer than that.
+local function frames(g, n, dt) for _ = 1, n do g.frame(dt or 0.1) end end
+g = game(6); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); frames(g, 60)
+assert(#g.sent >= 7 and g.over == true and #g.deals == 0, "pressed until the game takes it")
+for _, wait in ipairs({ "1>3", "3>1", "1>0" }) do
+	local other = tonumber(wait:match("[03]"))
+	g = game(); g.toFirst(); g.frame(0.01); g.pending = wait
+	g.agent.UI.RequestAction("end"); frames(g, 30)
+	assert(g.over == true and g.pending == nil, wait)
+	assert(#g.talks == 1 and g.talks[1] == other .. ">1 MAKE_DEAL" and #g.closed == 1 and #g.deals == 1, table.concat(g.talks, ","))
+end
+-- The turn ends while it is at it: the session is closed all the same.
+g = game(); g.toFirst(); g.frame(0.01); g.pending = "1>3"; g.agent.UI.RequestAction("end")
+for _ = 1, 40 do if #g.talks > 0 then break end; g.frame(0.05) end
+g.close(1); g.frame(0.1); assert(#g.closed == 1)
 
--- Two CIVVIS rivals in a row: the second stays a computer player until the first
--- presses End Turn, or a deal between them waits for a person who is not there
--- (single-dev1 t38). Refused, the mark comes off while deals are closed.
-g = game(1, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+-- Two CIVVIS rivals in a row: the second stays a computer player until the first's
+-- turn is played, or a deal between them waits for a person who is not there
+-- (single-dev1 t38); then it is marked a moment before End Turn (single-dev5 t1).
+local person = { age = 1, lineup = "mixed" }
+g = game(2, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 assert(g.slot[2] == 1, "seat 2 can be traded with for all of seat 1's turn")
 g.agent.UI.RequestAction("end"); g.frame(0.01)
-assert(#g.sent == 1 and g.slot[2] == 3)
-g.sessions["1>2"] = 12; g.frame(0.5)
-assert(#g.sent == 1 and g.slot[2] == 1, "a deal is open: unmarked, and no press")
-for _ = 1, 12 do g.frame(0.5) end
-assert(g.over == true and g.slot[2] == 3 and #g.closed == 1)
-g.close(1); g.open(2)
+g.frame(0.01)
+assert(#g.sent == 0 and g.slot[2] == 3, "marked, and not pressed in the same breath")
+g.frame(0.2); assert(#g.sent == 1)
+frames(g, 5); assert(#g.sent == 2 and g.slot[2] == 1, "refused twice: unmarked again")
+g.sessions["1>2"] = 12; frames(g, 10)
+assert(#g.sent == 2 and g.slot[2] == 1, "a deal is open: no mark and no press")
+frames(g, 60)
+assert(g.over == true and #g.closed == 1)
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2); g.close(1); g.open(2)
 assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
 
--- What a rival offers the person waits until its turn is played, and its agent
--- hears at once that it went out.
-local function offers(g, to)
-	local a, heard = g.agent, {}
-	a.CivvisTrade = { sessions = { [to] = {} }, close = function(_, other, why) a.CivvisTrade.sessions[other] = nil; heard.closed = why end }
-	a.CivvisOnDiplomacyStatement = function(from, to, k)
-		heard.kind, heard.session = a.DiplomacyManager.GetKeyName(k.StatementType), k.SessionID
-		a.DealManager.SendWorkingDeal("proposed", from, to)
+-- An agent puts something to another player inside a session, and hears at once that it
+-- went out; the agent's own table is used for the next price straight after.
+local function put(g, a, from, to, action, amount)
+	local heard = {}
+	a.CivvisTrade = { sessions = { [to] = {} },
+		close = function(_, other, why) a.CivvisTrade.sessions[other] = nil; heard.closed = why end }
+	a.CivvisOnDiplomacyStatement = function(me, other, k)
+		heard.kind = a.DiplomacyManager.GetKeyName(k.StatementType)
+		a.DealManager.SendWorkingDeal(action, me, other)
+		a.DiplomacyManager.CloseSession(k.SessionID)
 	end
-	a.DiplomacyManager.RequestSession(1, to, "MAKE_DEAL")
-	for _ = 1, 25 do g.frame(0.02) end
-	return heard
+	if amount then
+		a.DealManager.ClearWorkingDeal("out", from, to)
+		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", from):SetAmount(amount)
+	end
+	local talks, closed = #g.talks, #g.closed
+	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL"); a.CivvisSolo.answer()
+	assert(heard.kind == "MAKE_DEAL" and heard.closed == "solo_asked" and #g.talks == talks and #g.closed == closed)
+	if amount then
+		a.DealManager.ClearWorkingDeal("out", from, to)
+		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", to):SetAmount(9)
+	end
 end
-local person = { age = 1, lineup = "mixed" }
+local function offers(g, to) put(g, g.agent, 1, to, "proposed", 50) end
+local function reads(a, from, to)
+	if not a.DealManager.HasPendingDeal(from, to) then return nil end
+	local deal = a.DealManager.GetWorkingDeal("out", from, to)
+	for item in deal:Items() do return item:GetFromPlayerID() .. "x" .. item:GetAmount() .. "/" .. deal:GetItemCount() .. tostring(item:IsLocked()) end
+end
+-- Seat 1 ends its turn and seat 2's opens.
+local function second(g)
+	g.agent.UI.RequestAction("end")
+	for _ = 1, 40 do if g.over then break end; g.frame(0.05) end
+	assert(g.over == true and g.slot[2] == 3, "the turn goes on")
+	g.sent = {}; g.close(1); g.open(2); g.frame(0.01)
+end
+-- To another CIVVIS rival: it waits for that rival's own engine, and nothing of it
+-- reaches Civ VI, which would answer in its place.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-local heard = offers(g, 0)
-assert(heard.kind == "MAKE_DEAL" and heard.closed == "solo_asked")
-assert(#g.talks == 0 and #g.deals == 0 and #g.closed == 0, "nothing reaches the person yet")
-g.agent.UI.RequestAction("end"); g.frame(0.01)
-assert(#g.talks == 1 and g.talks[1] == "1>0 MAKE_DEAL" and #g.sent == 0, "asked last, unmarked")
+local two = g.other(2)
+offers(g, 2); second(g)
+assert(#g.deals == 0 and #g.talks == 0)
+assert(g.agent.DealManager.HasPendingDeal(1, 2) and not g.agent.DealManager.HasPendingDeal(2, 1))
+assert(reads(two, 1, 2) == "1x50/1nil", "seat 2 reads the terms as they were put")
+-- It takes them: then, and only then, the deal is made, at those terms.
+two.DealManager.GetWorkingDeal("out", 2, 1):AddItemOfType("gold", 1):SetAmount(50)
+put(g, two, 2, 1, "accepted")
+two.DealManager.ClearWorkingDeal("out", 2, 1)
+assert(#g.deals == 0 and not two.DealManager.HasPendingDeal(1, 2))
+two.UI.RequestAction("end"); frames(g, 4); assert(#g.sent == 0, "End Turn waits for the deal")
+frames(g, 10)
+assert(g.talks[1] == "2>1 MAKE_DEAL" and table.concat(g.deals, ",") == "2>1 accepted 1x50 marked", table.concat(g.deals, ","))
+assert(#g.closed == 1 and g.slot[2] == 1 and #g.sent >= 1 and table.concat(g.log):find("sent=true made=2:1", 1, true))
+-- It refuses, or answers with terms of its own.
+for _, answer in ipairs({ "rejected", "never", "adjusted" }) do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+	offers(g, 2); second(g)
+	put(g, two, 2, 1, answer, answer == "adjusted" and 70 or nil); frames(g, 10)
+	assert(#g.deals == 0 and #g.talks == 0 and not g.agent.DealManager.HasPendingDeal(1, 2))
+	assert(reads(g.agent, 2, 1) == (answer == "adjusted" and "2x70/1nil" or nil))
+end
+-- Nobody takes what was never offered; an offer can be taken back; one nobody answers
+-- is dropped; and a rival Civ VI plays is offered nothing.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+put(g, g.agent, 1, 2, "accepted", 50); frames(g, 10); assert(#g.deals == 0)
+offers(g, 2); put(g, g.agent, 1, 2, "closed"); assert(not g.agent.DealManager.HasPendingDeal(1, 2))
+offers(g, 2); g.turn = 10; assert(g.agent.DealManager.HasPendingDeal(1, 2))
+g.turn = 11; assert(not g.agent.DealManager.HasPendingDeal(1, 2)); g.turn = 7
+offers(g, 5); frames(g, 10); assert(not g.agent.DealManager.HasPendingDeal(1, 5) and #g.deals == 0 and #g.talks == 0)
+-- Agreed, but the Gold is spent since: no deal at other terms.
+g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; g.purse = 1000
+put(g, g.agent, 1, 2, "accepted", 50); g.purse = 20; frames(g, 12)
+assert(#g.deals == 0 and #g.closed == 1 and g.slot[1] == 1)
+-- The turn ended under it: nothing is left behind.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
+put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] == 92)
+g.close(1); g.open(2); g.frame(0.01)
+assert(g.sessions["1>2"] == nil)
+
+-- What it offers the person waits until its turn is played.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 0); frames(g, 10)
+assert(#g.talks == 0 and #g.deals == 0, "nothing reaches the person yet")
+g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2)
+assert(g.talks[1] == "1>0 MAKE_DEAL" and g.slot[1] == 1 and g.slot[2] == 3 and #g.sent == 0,
+	"asked last, with the next seat ready, for the screen ends the turn")
 g.frame(0.2); assert(#g.deals == 0)
-g.frame(0.2); assert(#g.deals == 1 and g.deals[1] == "1>0 proposed", "the deal follows its screen")
-for _ = 1, 400 do g.frame(0.5) end
+g.frame(0.2); assert(g.deals[1] == "1>0 proposed 1x50", "the deal follows its screen, at the terms it was made at")
+frames(g, 400, 0.5)
 assert(#g.sent == 0 and #g.closed == 0, "nobody hurries the person")
-g.sessions = {}; g.frame(0.5); g.frame(0.5)
+g.sessions = {}; frames(g, 5)
 assert(g.over == true, "and the game goes on when they are done")
 -- One offer a turn from everybody, and not every turn from one.
-g.close(1); g.open(2); g.turn, g.sent = 9, {}; g.toFirst(); g.frame(0.01); offers(g, 0)
-g.agent.UI.RequestAction("end"); g.frame(0.01)
-assert(#g.talks == 1 and #g.sent == 1, "too soon after its last: " .. #g.talks .. " " .. #g.sent)
--- A denouncement always goes out.
+g.close(1); g.slot[3] = 3; g.open(3); g.sent, g.talks = {}, {}
+g.X.CivvisSoloAsks[3] = { { to = 0, kind = "MAKE_DEAL", turn = 7 } }
+g.X.CivvisSoloClose(3, "agent"); frames(g, 4)
+assert(#g.talks == 0 and #g.sent >= 1, "one was made this turn")
+g.close(3); g.open(2); g.turn, g.sent = 9, {}; g.toFirst(); g.frame(0.01); g.talks = {}
+offers(g, 0)
+g.agent.UI.RequestAction("end"); frames(g, 4)
+assert(#g.talks == 0 and #g.sent >= 1, "too soon after its last")
+-- A denouncement always goes out, and before an offer.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
-g.agent.UI.RequestAction("end"); g.frame(0.01)
+offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
+g.agent.UI.RequestAction("end"); frames(g, 3)
 assert(g.talks[1] == "1>0 DENOUNCE")
 -- War is made at once, on the gameplay side, and announced last.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 local ask = g.agent.DiplomacyManager.RequestSession
 ask(1, 0, "DECLARE_SURPRISE_WAR")
 assert(g.war == "1>0 surprise true" and #g.talks == 0)
-g.agent.UI.RequestAction("end"); g.frame(0.01)
+g.agent.UI.RequestAction("end"); frames(g, 3)
 assert(g.talks[1] == "1>0 DECLARE_SURPRISE_WAR" and #g.sent == 0)
--- Between rivals: war with its reason, never one the game forbids; no session for what
--- has no effect; and a deal whose opening the agent hears about.
+-- Between rivals: war with its reason, never one the game forbids, and no session for
+-- what has no effect.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 ask = g.agent.DiplomacyManager.RequestSession
 ask(1, 4, "DECLARE_WAR_OF_RETRIBUTION"); assert(g.war == "1>4 retribution true")
 ask(1, 4, "DECLARE_GOLDEN_AGE_WAR"); assert(g.war == "1>4 golden true")
 ask(1, 5, "DECLARE_SURPRISE_WAR"); assert(g.war == "1>4 golden true", "not on a friend")
-ask(1, 4, "DENOUNCE"); ask(1, 4, "DECLARE_FRIEND")
+ask(1, 4, "DENOUNCE"); ask(1, 4, "DECLARE_FRIEND"); frames(g, 10)
 assert(#g.talks == 0 and g.X.CivvisSoloAsks == nil)
-heard = offers(g, 4)
-assert(g.talks[1] == "1>4 MAKE_DEAL" and g.deals[1] == "1>4 proposed")
-assert(heard.kind == "MAKE_DEAL" and heard.session == 94 and heard.closed == "solo_asked")
 -- With nobody in the seat its screen closes by itself.
 g = game(); g.toFirst(); g.frame(0.01); g.sessions["1>0"] = 40
 g.agent.UI.RequestAction("end")

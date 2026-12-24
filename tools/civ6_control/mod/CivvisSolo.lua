@@ -87,10 +87,8 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 		-- it answers their deals, and is saved, as the computer player it is.
 		person = pid;
 	elseif not mine then
-		-- One of Firaxis' own plays its whole turn in this step. After a CIVVIS
-		-- rival the mark waits for its End Turn (`CivvisSoloPress`): a deal put to a
-		-- marked seat waits for a person who is not there, and held the turn of the
-		-- rival who offered it (seat 3 to seat 4, turn 38 of single-dev1).
+		-- One of Firaxis' own plays its whole turn in this step. After a CIVVIS rival
+		-- the mark waits for the end of that turn (CivvisSoloMark.lua).
 		local nextSeat = following(pid);
 		if nextSeat ~= nil and X.CivvisSoloMark ~= nil then X.CivvisSoloMark(nextSeat, true); end
 	end
@@ -140,8 +138,6 @@ X.CivvisSoloPress = function()
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
-	local nextSeat = following(open.seat);
-	if nextSeat ~= nil then X.CivvisSoloMark(nextSeat, true); open.marked = nextSeat; end
 	local ok, err = pcall(function()
 		PlayerManager.SetLocalPlayerAndObserver(open.seat);
 		X.CivvisSoloEndTurn();

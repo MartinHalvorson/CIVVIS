@@ -50,17 +50,37 @@ local function closeDeals(open)
 	end
 	return closed;
 end
--- A deal can also wait with no session to close ("Adding to pending" and nothing
--- after it). Closing the deal itself, both ways, set such a turn free at once
--- (single-dev1 t38).
-local function withdraw(a, b)
-	pcall(DealManager.SendWorkingDeal, DealProposalAction.CLOSED, a, b);
-	pcall(DealManager.SendWorkingDeal, DealProposalAction.CLOSED, b, a);
-end
-local function withdrawAll(open)
+-- An offer or an answer can also be left waiting with no session to close (the person
+-- put an offer's screen away, or Civ VI's own code asked something), and it holds the
+-- open seat's turn for good: closing or withdrawing it only files it again. Turned
+-- down inside a session asked for from the OTHER side, it is gone and the turn ends at
+-- once (solo-20261224T075119Z t16-t24, 20261224T083122Z t12). One a call; true while
+-- there is one.
+local stuck = nil;
+local function release(open)
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if other ~= open.seat and other ~= Game.GetLocalPlayer() then withdraw(open.seat, other); end
+		if other ~= open.seat and (DealManager.HasPendingDeal(open.seat, other) == true
+				or DealManager.HasPendingDeal(other, open.seat) == true) then
+			stuck = { seat = open.seat, other = other, wait = 0 };
+			DiplomacyManager.RequestSession(other, open.seat, "MAKE_DEAL");
+			return true;
+		end
 	end
+	return false;
+end
+-- Its second half, a moment later: before anything else looks at that session, and
+-- also when asking for it was enough to end the turn.
+local function released(dt)
+	if stuck == nil then return false; end
+	stuck.wait = stuck.wait + dt;
+	if stuck.wait >= 0.05 then
+		local seat, other = stuck.seat, stuck.other;
+		stuck = nil;
+		pcall(DealManager.SendWorkingDeal, DealProposalAction.REJECTED, seat, other);
+		local session = DiplomacyManager.FindOpenSessionID(seat, other);
+		if session ~= nil then DiplomacyManager.CloseSession(session); end
+	end
+	return true;
 end
 
 -- The person is in a leader's screen: that rival's session, or nil. Everybody
@@ -72,67 +92,188 @@ local function talking()
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
 		if other ~= me then
 			local session = DiplomacyManager.FindOpenSessionID(other, me);
-			if session ~= nil then return session, other; end
+			if session ~= nil then return session; end
 		end
 	end
 	return nil;
 end
 local function waitForPerson(dt)
-	local session, other = talking();
+	local session = talking();
 	if session == nil then talked = 0; return false; end
 	talked = talked + dt;
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
 		talked = 0;
 		DiplomacyManager.CloseSession(session);
-		withdraw(other, Game.GetLocalPlayer());
 	end
 	return true;
 end
 
--- What a rival has to say to the person, said when its turn is played: a leader's
--- screen ends the turn of the computer player behind it (single-dev1 t45). One
--- offer a turn from all the rivals together, and each lets some turns pass before
--- its next, or five of them would be at the door every turn. A war or a
--- denouncement is no question and is never held back.
+-- What the open seat has to say (CivvisSoloSeat.lua): the next thing for the person,
+-- or for another rival. What it left unsaid in an earlier turn is dropped.
+local function nextAsk(open, person)
+	local list = X.CivvisSoloAsks ~= nil and X.CivvisSoloAsks[open.seat] or {};
+	for i = #list, 1, -1 do
+		if list[i].turn ~= open.turn then table.remove(list, i); end
+	end
+	for i, ask in ipairs(list) do
+		if (ask.to == Game.GetLocalPlayer()) == person then return table.remove(list, i); end
+	end
+	return nil;
+end
+
+-- Put a deal's terms (CivvisSoloSeat.lua `terms`) on the open seat's side of the table,
+-- item by item as the trade screen does (DiplomacyDealView.lua:870-879, :1336-1342).
+-- False when it cannot be had as agreed: the goods are gone, or the Gold is spent.
+local function lay(from, to, items)
+	DealManager.ClearWorkingDeal(DealDirection.OUTGOING, from, to);
+	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
+	for _, term in ipairs(items) do
+		local item = deal:AddItemOfType(term.kind, term.from);
+		if item == nil then return false; end
+		if term.kind ~= DealItemTypes.GOLD and term.kind ~= DealItemTypes.FAVOR then
+			if term.sub ~= nil then item:SetSubType(term.sub); end
+			if term.value ~= nil then item:SetValueType(term.value); end
+		end
+		item:SetDuration(term.duration);
+		if (term.amount or 0) > 0 then
+			item:SetAmount(term.amount);
+			if item:GetAmount() ~= term.amount then return false; end
+		end
+	end
+	deal:Validate();
+	return deal:IsValid() == true and deal:GetItemCount() > 0;
+end
+
+-- A deal both engines have agreed to is made: the ACCEPTED alone, in a session with the
+-- seat marked again for the moment it takes (or the session would end its turn). No
+-- offer goes before it, for Civ VI would answer that for the other seat, and its answer
+-- is left waiting and holds that seat's turn (eleven ways tried in
+-- solo-20261224T075119Z; this one moved the exact Gold and left nothing behind).
+local deal = nil;
+local made = nil;
+pcall(function()
+	Events.DiplomacyDealEnacted.Add(function(from, to) made = tostring(from) .. ":" .. tostring(to); end);
+end);
+local function shut()
+	local session = DiplomacyManager.FindOpenSessionID(deal.seat, deal.to);
+	if session ~= nil then DiplomacyManager.CloseSession(session); end
+end
+-- True while one is under way.
+local function trade(open, dt)
+	if deal == nil then
+		local ask = nextAsk(open, false);
+		if ask == nil then return false; end
+		deal = { seat = open.seat, turn = open.turn, to = ask.to, items = ask.items, wait = 0, step = 0 };
+		X.CivvisSoloMark(open.seat, true);
+		return true;
+	end
+	deal.wait = deal.wait + dt;
+	if deal.step == 0 and deal.wait >= 0.15 then
+		deal.step, deal.wait, made = 1, 0, nil;
+		DiplomacyManager.RequestSession(deal.seat, deal.to, "MAKE_DEAL");
+	elseif deal.step == 1 and (deal.wait > 0.5 or DiplomacyManager.FindOpenSessionID(deal.seat, deal.to) ~= nil) then
+		deal.sent = deal.wait <= 0.5 and lay(deal.seat, deal.to, deal.items);
+		if deal.sent then DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, deal.seat, deal.to); end
+		deal.step, deal.wait = 2, 0;
+	elseif deal.step == 2 and deal.wait >= 0.15 then
+		shut();
+		deal.step, deal.wait = 3, 0;
+	elseif deal.step == 3 and deal.wait >= 0.1 then
+		X.CivvisSoloMark(open.seat, false);
+		pcall(function()
+			Automation.Log("CIVVIS_SOLO deal seat=" .. deal.seat .. " to=" .. deal.to .. " turn=" .. deal.turn
+				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(made)
+				.. " waits=" .. tostring(DealManager.HasPendingDeal(deal.to, deal.seat)) .. "\n");
+		end);
+		deal = nil;
+	end
+	return true;
+end
+
+-- What it says to the person comes when its turn is played, for a leader's screen
+-- ends the turn of the computer player behind it (single-dev1 t45). One offer a turn
+-- from all the rivals together, and each lets some turns pass before its next, or five
+-- of them would be at the door every turn. A war or a denouncement is no question and
+-- is never held back.
 local offered, offers = nil, {};
 local asked = nil;
 local function speak(open)
-	local list = X.CivvisSoloAsks ~= nil and X.CivvisSoloAsks[open.seat] or nil;
-	if type(list) ~= "table" then return false; end
-	while #list > 0 do
-		local ask = table.remove(list, 1);
+	while true do
+		local ask = nextAsk(open, true);
+		if ask == nil then return false; end
 		local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
 		local last = offers[open.seat];
-		if ask.turn == open.turn and not (offer and (offered == open.turn
+		if not (offer and (offered == open.turn
 				or (last ~= nil and open.turn - last < (tonumber(cfg.SoloOfferTurns) or 6)))) then
 			if offer then offered = open.turn; offers[open.seat] = open.turn; end
-			asked = { seat = open.seat, kind = ask.kind, wait = 0 };
-			DiplomacyManager.RequestSession(open.seat, Game.GetLocalPlayer(), ask.kind);
+			asked = { seat = open.seat, kind = ask.kind, items = ask.items, wait = 0 };
+			DiplomacyManager.RequestSession(open.seat, ask.to, ask.kind);
 			return true;
 		end
 	end
-	return false;
 end
 -- The deal itself follows once its screen is up.
 local function propose(dt)
 	if asked == nil then return; end
 	asked.wait = asked.wait + dt;
 	if asked.wait < 0.3 then return; end
-	local deal = asked;
+	local ask = asked;
 	asked = nil;
-	if deal.kind == "MAKE_DEAL" then
-		pcall(DealManager.SendWorkingDeal, DealProposalAction.PROPOSED, deal.seat, Game.GetLocalPlayer());
+	if ask.kind == "MAKE_DEAL" then
+		local me = Game.GetLocalPlayer();
+		local ok, laid = pcall(lay, ask.seat, me, ask.items);
+		if ok and laid then
+			pcall(DealManager.SendWorkingDeal, DealProposalAction.PROPOSED, ask.seat, me);
+		else
+			-- Nothing to show them after all.
+			local session = DiplomacyManager.FindOpenSessionID(ask.seat, me);
+			if session ~= nil then DiplomacyManager.CloseSession(session); end
+		end
 	end
+end
+
+-- The turn is played: the seat after it is marked, and End Turn pressed until the
+-- game takes it. The next seat is marked no sooner, for a deal put to a marked seat
+-- waits for a person who is not there and held the turn of the rival who offered it
+-- (seat 3 to seat 4, single-dev1 t38); and a moment before End Turn, for a mark set in
+-- the same breath came too late (single-dev5 t1 and t2).
+local function finish(open, dt)
+	open.ending = (open.ending or 0.5) + dt;
+	if open.marked == nil then
+		if open.ending < 0.5 then return; end
+		open.ending = 0;
+		if closeDeals(open) then open.ending = -0.5; return; end
+		open.marked = X.CivvisSoloAfter(open.seat) or false;
+		if open.marked then X.CivvisSoloMark(open.marked, true); return; end
+	elseif open.ending < 0.15 then
+		return;
+	end
+	if speak(open) then open.ending = 0; return; end
+	if (open.presses or 0) >= 2 and (open.freed or 0) < 12 and release(open) then
+		open.freed, open.ending = (open.freed or 0) + 1, 0;
+		return;
+	end
+	X.CivvisSoloPress();
+	if open.presses == nil or open.presses % 2 ~= 0 then open.ending = -0.35; return; end
+	-- Refused twice: the mark comes off, and what is open is looked at again.
+	if open.marked then X.CivvisSoloMark(open.marked, false); end
+	open.marked, open.ending = nil, 0;
 end
 
 -- The game loads a mod's contexts hidden (InGame.lua:347), and a hidden context
 -- gets no frames. This one draws nothing, so showing it costs nothing, and its
 -- frames are the clock an open turn needs: the core publishes almost nothing
 -- while it waits, and the agent acts on what is published.
-local since, seat, peeked, pulsed, pressed = nil, nil, 0, 0, 0;
+local since, seat, peeked, pulsed = nil, nil, 0, 0;
 ContextPtr:SetUpdate(function(dt)
 	propose(dt);
+	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
+	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
+		-- Its turn is over all the same.
+		pcall(shut);
+		deal = nil;
+	end
 	if type(open) ~= "table" then since, seat = nil, nil; return; end
 	-- The mark has done its work once the turn is open, and it comes off for the
 	-- rest of the turn. A deal between two computer players is settled at once; one
@@ -142,23 +283,14 @@ ContextPtr:SetUpdate(function(dt)
 		open.unmarked = true;
 		X.CivvisSoloMark(open.seat, false);
 	end
-	if open.close ~= nil and asked == nil and not waitForPerson(dt) then
-		pressed = pressed + dt;
-		if open.presses == nil or pressed >= 0.5 then
-			pressed = 0;
-			if open.marked ~= nil then
-				-- Refused: the next seat's mark comes off, or a deal with it stays stuck.
-				X.CivvisSoloMark(open.marked, false);
-				open.marked = nil;
-			end
-			local ok, closed = pcall(closeDeals, open);
-			if (ok and closed) then
-				pressed = -0.5;
-			elseif not speak(open) then
-				if (open.presses or 0) >= 4 and open.presses % 4 == 0 then withdrawAll(open); end
-				X.CivvisSoloPress();
-			end
-		end
+	-- Whatever goes wrong in a talk, the turn is still ended.
+	if not busy then
+		local ok, trading = pcall(trade, open, dt);
+		if not ok then deal = nil; end
+		busy = ok and trading;
+	end
+	if not busy and open.close ~= nil and asked == nil and not waitForPerson(dt) then
+		if not pcall(finish, open, dt) then X.CivvisSoloPress(); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
 	if peeked >= 0.02 then
