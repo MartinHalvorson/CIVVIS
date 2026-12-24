@@ -6976,6 +6976,12 @@ function strangeIdle() {
 // running"). Left to the page the line gives a box the shape of a map, three
 // high to five wide, within a share of the window. The line stays under the
 // cards at the top, and leaves a box some room.
+//
+// Boxes of a kind are one size, to the pixel, whatever the window leaves over:
+// as wide as the last column, the two small ones as high as each other. Worlds
+// change places all through a game, and one whose new box was a pixel wider or
+// lower than its old one laid its page out again and painted its map twice that
+// turn (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
 function strangeGeometry() {
   const W = window.innerWidth, H = window.innerHeight;
   const lane = Math.max(170, Math.min(240, W * .13));
@@ -6987,18 +6993,16 @@ function strangeGeometry() {
   const wanted = strange.divide === null ? H - tall : strange.divide * H;
   const least = Math.min(strange.floor, H * .6), most = Math.max(least, H - (stacked ? 2 : 1) * STRANGE_BOX_LEAST - note);
   const cy = Math.round(Math.max(least, Math.min(most, wanted)));
-  const boxes = {}, high = H - cy;
+  const boxes = {}, high = H - cy, left = column => Math.round(column * wide), w = W - left(cols - 1);
+  const small = Math.floor((high - note) / 2);
   shown.forEach((letter, place) => {
-    if (!stacked || place < 2) boxes[letter] = {x: place * wide, y: cy, w: wide, h: high};
-    else {
-      const each = (high - note) / (shown.length - 2);
-      boxes[letter] = {x: 2 * wide, y: cy + (place - 2) * each, w: W - 2 * wide, h: each};
-    }
+    boxes[letter] = !stacked || place < 2 ? {x: left(place), y: cy, w, h: high} :
+      {x: left(2), y: place === 2 ? cy : H - note - small, w, h: small};
   });
   // How far to either side of the followed world the others stand, in lanes.
   const mine = Math.max(0, open.indexOf(strange.follow));
   const reach = Math.max(1, mine, open.length - 1 - mine);
-  return {W, H, gutter: 0, lane, sill: 0, boxes, headless, note: stacked && note ? {x: 2 * wide, y: H - note, w: W - 2 * wide, h: note} : null,
+  return {W, H, gutter: 0, lane, sill: 0, boxes, headless, note: stacked && note ? {x: left(2), y: H - note, w, h: note} : null,
     reach, cx: W / 2, cy, up: Math.max(60, cy - (strange.treeTop ?? 16)), down: H - cy - 12, tauUp: 26, tauDown: 20,
     // How far apart two lanes stand: on the line, and at the far end.
     near: Math.min(42, lane / 2 - 34, (W * .44) / reach), far: Math.min(300, W * .15, (W / 2 - 90) / reach)};
@@ -10132,12 +10136,26 @@ function strangePaint(time) {
 // map alone otherwise (`STRANGE_PANE_STYLE`). The host says which
 // (`pane-huds`, `strangeHudsTell`); the page says back what it shows with
 // its numbers, so a page that loads after being told is told again.
-let strangePaneHudsOn = false, strangePaneStandings = null;
+//
+// A world told so has mostly just been given another box as well, and the
+// browser says that (`resize`) only as it makes its next picture: the page is
+// laid out, framed and painted then, and is not painted before. Its map was
+// painted for the old box, then for the standings, then about ground the
+// standings had pushed it to, and then for the new box (2026-12-24).
+let strangePaneHudsOn = false, strangePaneStandings = null, strangePaneSize = "";
+const strangePaneSizeNow = () => `${window.innerWidth}x${window.innerHeight}`;
 function strangePaneHuds(on) {
   strangePaneHudsOn = on === true;
   document.documentElement.classList.toggle("strange-huds", strangePaneHudsOn);
   if (strangePaneHudsOn && strangePaneStandings && typeof state !== "undefined" && state) {
-    try { strangePaneStandings(); } catch (error) { console.error("doctor strange standings", error); }
+    const show = () => {
+      strangePaneStandings();
+      if (typeof refreshMapArea !== "function" || strangePaneSizeNow() !== strangePaneSize) return;
+      refreshMapArea();
+      if (watchedEmpireAutoFrame) setObservedPlayersView(false);
+    };
+    try { if (typeof paintMapOnceAfter === "function") paintMapOnceAfter(show, true); else show(); }
+    catch (error) { console.error("doctor strange standings", error); }
   }
   debugPaneNumbers();
 }
@@ -10177,6 +10195,9 @@ function strangeTerritoryGoal() {
 
 if (STRANGE_PANE) {
   document.documentElement.classList.add("strange-pane");
+  // The size the page was last laid out at (`strangePaneHuds`).
+  strangePaneSize = strangePaneSizeNow();
+  window.addEventListener("resize", () => { strangePaneSize = strangePaneSizeNow(); });
   // Whether this world is headless: it has no box, and draws and frames
   // nothing until it has one again (`strangeHeadless`).
   const headless = () => { try { return window.parent.strangeHeadlessFor(window) === true; } catch (_) { return false; } };
@@ -10231,6 +10252,22 @@ if (STRANGE_PANE) {
       }
       cameraFlight = null;
       cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
+    };
+  }
+  // A world that finds north, or has been all the way round, turns its map to
+  // it (`syncFoundNorth`) by the way a hand turns one, which is taken for
+  // somebody having moved it: every world but the youngest had stopped framing
+  // its ground (2026-12-24). It is nobody's hand, and the map is turned at once,
+  // for this turn's frame to be about the ground as it now lies.
+  if (typeof syncFoundNorth === "function") {
+    const turnNorth = syncFoundNorth;
+    syncFoundNorth = function (st) {
+      const framed = watchedEmpireAutoFrame;
+      turnNorth(st);
+      if (!framed || watchedEmpireAutoFrame) return;
+      if (cameraFlight && cameraFlight.rot !== undefined) setRot(cameraFlight.rot);
+      cameraFlight = null;
+      watchedEmpireAutoFrame = true;
     };
   }
   // Given a box again, a headless world frames its ground and draws at once.

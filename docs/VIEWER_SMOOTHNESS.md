@@ -3746,6 +3746,55 @@ The spare drawings had been hiding two faults:
 `resize` runs twice in a size on purpose. Without the first the place in view is
 read under the old size, and the map drifts a little with every size.
 
+## A world that changed places was laid out again for one pixel (2026-12-24)
+
+Doctor Strange gives its four boxes out by the table's order, and worlds change
+places all through a game. A third of a 1,366-pixel window is 455.33 pixels, and
+the boxes were rounded edge by edge: 455, 456 and 455 wide, and the two small
+ones 106 and 107 high. So a world that moved to a box of the same kind was told
+a new size, laid its page out again and painted its map again, for one pixel.
+Boxes of a kind are now one size, as wide as the last column (`strangeGeometry`);
+what is left over is a pixel between two boxes.
+
+A world given one of the two large boxes was painted for the old box, again as
+its standings came (`strangePaneHuds`), again about the ground the standings had
+pushed the camera to, and again for the new box. The picture before the last
+showed the wrong ground. It is now painted once, when the browser says the size.
+
+And every world that had found north had stopped framing its ground. The page
+turns the map itself then (`syncFoundNorth`), through the function a hand turns
+it with (`orbitCamera`), and that marks the map as moved by somebody. Of twelve
+boxes looked at in three pauses, eleven stood off their ground, by up to 134
+pixels, or zoomed to between 0.58 and 2.1 times the right scale. All twelve now
+stand on it exactly.
+
+Measured on the same turns of the same worlds, 12 runs each, against two copies
+of the page as it was:
+
+| | before | the same again | after |
+|---|---|---|---|
+| map paintings a world's turn | 1.26 | 1.26 | 1.06 |
+| new sizes a second, full speed | 7.1 | | 1.7 |
+| page scripts, processor ms a turn | 35.7 | 37.6 | 33.4 |
+| layouts a turn | 14.3 | 14.5 | 12.0 |
+| the whole thread, processor ms a turn | 101 | 107 | 105 |
+
+The last row is the honest one: the paintings saved were mostly of small boxes,
+and the whole thread's time did not measurably move. This is worth having for
+the picture, not for the speed.
+
+### Measured and left: a flat map's ground kept between turns
+
+A turn changes 8 to 26 of a flat map's thousand tiles, so the ground of the last
+turn was kept as a picture and only whole-pixel boxes round the changed tiles
+painted over (closed unmerged, #9120). It was made exact to about a pixel in
+81,000 on early turns: that took a fixed order for border, terrain and territory
+colours, each shared side of a hex drawn once, and wiping the boxes first. It
+does not pay. On a slow computer more happens between two drawings of a world,
+less than half of them could be patched at all, and the boxes were 18% of the
+picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
+as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
+
 ## The minimap cost more than the map (2026-12-23)
 
 The minimap's ground was painted as shapes: the outline of every patch of a colour, some
