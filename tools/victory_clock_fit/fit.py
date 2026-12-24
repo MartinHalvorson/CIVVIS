@@ -920,14 +920,20 @@ def closer(held):
                 and any(a < b for b, a in pairs))
 
 
+# Shares of the turns left to the limit a road was tried held from (`score.held`'s `near`).
+NEAR_THE_LIMIT = (0.05, 0.1, 0.2)
+
+
 def last_turn(corpus, sets, groups, log):
     """What the two rules of the game's last turn (`last_turn::hold`, `score.held`) take off
     the clocks the standings show: no clock past the turn limit, and the Score clock for the
     top score of the table. `sets` is the clocks by who reads them (the forecaster, a fit)
     and `groups` the games by name. Each group and reader: the two headline means and how
     much of the winner's road has a clock, as read and as held; the winner's own clock on
-    the readings that had one either way, which is the holding alone; and the winner's
-    readings in the games the limit ended, with the share of them that had no Score clock.
+    the readings that had one either way, which is the holding alone; the winner's
+    readings in the games the limit ended, with the share of them that had no Score clock;
+    and the two means with a road that reads just inside the limit held to it as well
+    (`near_the_limit`, by the share of the turns left: the rule the standings do not have).
     Every game is dated as the standings date it (`score.dated`)."""
     on_time = score.dated(corpus)
     game_of = corpus.sample["game"]
@@ -955,12 +961,20 @@ def last_turn(corpus, sets, groups, log):
                 "past_the_last_turn": score.past_the_last_turn(on_time, clocks, rows),
                 "before": told(before), "after": told(after),
                 "same_readings": both and {key: both[key] for key in ("both", "before", "after")},
+                "near_the_limit": {},
             }
+            for share in NEAR_THE_LIMIT:
+                nearer = score.measure(on_time, score.held(corpus, clocks, share), rows)
+                entry["by"][reader]["near_the_limit"][str(share)] = {
+                    "winner": nearer["winner_mean"], "soonest": nearer["phases"]["all"]["mean"]}
             log(f"  {name} ({entry['games']} games, {entry['on_the_limit']} on the limit), {reader}: "
                 f"winner's clock {before['winner_mean']:.2f} to {after['winner_mean']:.2f} "
                 f"(none for {before['winner_unpriced']:.0%} to {after['winner_unpriced']:.0%}), "
                 f"soonest {before['phases']['all']['mean']:.2f} to {after['phases']['all']['mean']:.2f}"
-                + (f", on the same readings {both['before']:.2f} to {both['after']:.2f}" if both else ""))
+                + (f", on the same readings {both['before']:.2f} to {both['after']:.2f}" if both else "")
+                + "; a road near the limit held too: " + ", ".join(
+                    f"{share} {near['winner']:.2f} and {near['soonest']:.2f}"
+                    for share, near in entry["by"][reader]["near_the_limit"].items()))
     return out
 
 
@@ -1212,10 +1226,13 @@ def set_up(corpus, record, log, jobs, kept=None):
             alone_at_stock[f"{kind} {value}"] = np.array(
                 [stock and kinds == [(kind, value)] for kinds, stock in zip(found, corpus.stock)])
     ran_out = np.array([game["end"] >= game["limit"] for game in corpus.games])
+    shorter = np.array([any(kind == "shorter_turn_limit" for kind, _ in kinds) for kinds in found])
     out["last_turn"] = last_turn(
         corpus, {"forecaster": corpus.published, "fit": apart},
         [("every game", every), ("ended on the limit", ran_out), ("ended before it", ~ran_out),
-         ("as dealt", np.array([not setups_of(game) for game in corpus.games]))]
+         ("as dealt", np.array([not setups_of(game) for game in corpus.games])),
+         ("a shorter turn limit, whatever else is set", shorter),
+         ("... ended on it", shorter & ran_out), ("... ended before it", shorter & ~ran_out)]
         + list(alone_at_stock.items()), log)
     log(f"  read by the fit of the engine's own games: {readers['played']}")
     log(f"  read by the fit that reads the setup: {readers['set_up']}, {readers['together']} at once, "

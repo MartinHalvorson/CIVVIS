@@ -1202,12 +1202,26 @@ count by the export, which is where a Score clock "a turn off" comes from:
 it named the turn exactly.
 
 **What is left in a game the limit ends** is a road read as finishing inside
-the limit that does not. Over the 376 games the table's soonest clock is
-4.9 turns out by the forecaster and 10.8 by the fit. Where the forecaster
-is the one shown it is 0.0 to 0.7 of a turn out (three or more victory types
-needed, a limit four tenths short); where the fit is shown, most games end
-before the limit and the fit is the closer over all of them (three tenths
-short: 9.7 against 13.5).
+the limit that does not. In the 152 games with a shorter turn limit that
+ended on it, the table's soonest clock is 1.4 turns out by the fit and
+1.7 by the forecaster; where three or more victory types are needed
+and every game ends on the limit, 0.0.
+
+**A road read just inside the limit is not held to it.** Tried: a clock
+within a share of the turns left to the limit read as the limit too. By the
+fit, each game read without its fifth, winner's own clock / soonest clock:
+
+| A road is held to the limit from | As dealt (3,982 games) | A shorter turn limit, whatever else is set (570 games) | ... the 152 that ended on it | ... the 418 that ended before |
+|---|---|---|---|---|
+| The limit itself (the rule) | 14.76 / 14.00 | 12.46 / 8.85 | 0.11 / 1.41 | 14.81 / 11.65 |
+| A twentieth of the turns left short of it | 14.78 / 14.00 | 12.60 / 8.86 | 0.11 / 1.18 | 14.98 / 11.75 |
+| A tenth | 14.84 / 14.00 | 13.15 / 9.00 | 0.10 / 0.65 | 15.63 / 12.14 |
+| A fifth | 16.29 / 14.01 | 15.77 / 10.46 | 0.05 / 0.21 | 18.76 / 14.31 |
+
+Every share reads the seat that wins further out, and over the games with a
+shorter limit the soonest clock no closer: what the games that end on
+their limit gain, 1.4 turns at most, the ones that end before it lose.
+The hold is at the limit itself.
 
 **Recorded games with a turn limit of their own, by the mirror's fit.** The
 fit was made on none of them. Held to the limit it reads the 13 at
@@ -1532,9 +1546,10 @@ Open, and why:
   closer than the forecaster does (thirteen at Deity, eight at Immortal),
   on too few games for the rule.
 - In a game the limit ends, a road read as finishing inside the limit that
-  does not is what is left: the table's soonest clock is 4.9 turns out over
-  the 376 such games of the engine's own by the forecaster, and under a
-  turn where the forecaster is the one shown.
+  does not is what is left: the table's soonest clock is 1.4 turns out by
+  the fit over the 152 games with a shorter limit that ended on it. Reading
+  such a road as the limit too was tried at three margins, and costs the
+  games that end before their limit more than it gains.
 
 ## The games
 

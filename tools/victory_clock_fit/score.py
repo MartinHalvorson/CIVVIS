@@ -134,14 +134,19 @@ def measure(corpus, clocks, samples=None, detail=None):
 NO_LIMIT = 100_000
 
 
-def held(corpus, clocks):
+def held(corpus, clocks, near=0.0):
     """`clocks` as the standings show them (`last_turn::hold`): no road's past the game's last
     turn, and the Score road's on the last turn for the top score of the table, met or not,
-    and for nobody else. A game with no turn limit keeps every clock as it was read."""
+    and for nobody else. A game with no turn limit keeps every clock as it was read.
+
+    `near` is the rule the standings do not have, for the study that says why: a road read
+    as finishing inside the limit, within that share of the turns left to it, is read as
+    the limit as well."""
     s = corpus.sample
     limited = (s["limit"] > 0) & (s["limit"] < NO_LIMIT)
     last = (s["limit"] - s["turn"]).astype(float)
-    out = np.where(limited[:, None], np.minimum(clocks, last[:, None]), clocks)
+    reach = np.where(clocks >= (1.0 - near) * last[:, None], last[:, None], clocks)
+    out = np.where(limited[:, None], np.where(np.isfinite(clocks), reach, clocks), clocks)
     score = ROAD["score"]
     crowned = corpus.crowned & corpus.enabled[:, score]
     out[:, score] = np.where(limited, np.where(crowned, last, np.nan), clocks[:, score])

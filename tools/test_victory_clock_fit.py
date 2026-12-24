@@ -1102,6 +1102,39 @@ class RecordTest(unittest.TestCase):
         with open(os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio.rs")) as handle:
             self.assertIn("last_turn::hold(g, pid, &mut clocks);", handle.read())
 
+    def test_a_road_read_just_inside_the_limit_is_not_held_to_it(self):
+        """The rule the standings do not have: a road read as finishing inside the limit,
+        within a share of the turns left to it, read as the limit as well. By the fit, at
+        every share tried the seat that wins is read further out and the two headline means
+        together are no closer, as dealt and with a turn limit cut short: the games that
+        end on their limit gain on the soonest clock, by no more than it was out there, and
+        the ones that end before it lose more."""
+        groups = record()["set_up"]["last_turn"]
+        dealt, short = groups["as dealt"], groups["a shorter turn limit, whatever else is set"]
+        on_it, before_it = groups["... ended on it"], groups["... ended before it"]
+        self.assertEqual(short["games"], on_it["games"] + before_it["games"])
+        self.assertEqual(on_it["on_the_limit"], on_it["games"])
+        self.assertEqual(before_it["on_the_limit"], 0)
+        self.assertGreaterEqual(on_it["games"], 100)
+        self.assertGreaterEqual(before_it["games"], 300)
+        for name, group in (("as dealt", dealt), ("shorter", short), ("before it", before_it)):
+            read = group["by"]["fit"]
+            held = read["after"]
+            self.assertEqual(sorted(read["near_the_limit"]), ["0.05", "0.1", "0.2"], name)
+            for share, near in read["near_the_limit"].items():
+                where = (name, share)
+                self.assertGreater(near["winner"], held["winner"], where)
+                self.assertGreater(near["winner"] + near["soonest"],
+                                   held["winner"] + held["soonest"], where)
+        read = on_it["by"]["fit"]
+        self.assertLess(read["after"]["soonest"], 2.0)
+        for share, near in read["near_the_limit"].items():
+            self.assertLessEqual(near["soonest"], read["after"]["soonest"] + 1e-9, share)
+        # A fifth of the turns left: the seat that wins a game with a shorter limit is read
+        # turns further out, more than the soonest clock was out in the games it ended.
+        self.assertGreater(short["by"]["fit"]["near_the_limit"]["0.2"]["winner"]
+                           - short["by"]["fit"]["after"]["winner"], read["after"]["soonest"])
+
     def test_two_things_that_read_no_closer_together_are_kept_apart(self):
         """Each of two things of the player's own can be carried alone and the two together
         read no closer than the forecaster: a turn limit cut short and a second victory type
@@ -1899,6 +1932,15 @@ class FitTest(unittest.TestCase):
         self.assertTrue(np.array_equal(again, shown, equal_nan=True))
         self.assertEqual(score.past_the_last_turn(games, games.published), 2 / 6)
         self.assertEqual(score.past_the_last_turn(games, shown), 0.0)
+        # The rule the standings do not have, for the study that says why: a road read
+        # inside the limit, within a share of the turns left to it, read as the limit too.
+        # Seat 1 is read 40 turns out with 60 to play: two thirds of the way.
+        self.assertTrue(np.array_equal(score.held(games, games.published, 0.0), shown, equal_nan=True))
+        self.assertEqual(score.held(games, games.published, 0.3)[1, science], 40.0)
+        nearer = score.held(games, games.published, 0.4)
+        self.assertEqual(list(nearer[:4, science][[0, 1, 3]]), [60.0, 60.0, 20.0])
+        self.assertEqual(list(nearer[4:6, science]), [500.0, 40.0])
+        self.assertTrue(np.array_equal(nearer[:, crown], shown[:, crown], equal_nan=True))
         # Dated as the standings date it, the limit's own game ended on turn 160 and its
         # winner's Score clock named the turn; by the export's count it was a turn short.
         on_time = score.dated(games)
