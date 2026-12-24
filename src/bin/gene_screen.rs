@@ -2073,6 +2073,11 @@ struct Row {
     /// "opened with none".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_60: Option<usize>,
+    /// Cities held at the mark `techs_150` reads, turn 99 of an Online game,
+    /// or the final count when the game ended before it. `None` in every file
+    /// written before 2026-12-23, and not written then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cities_150: Option<usize>,
     /// Cities at RAW game turn `LIVE_BAND_GAME_TURN`, the mark the live
     /// ladder reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3800,6 +3805,7 @@ fn play_game_with_target(
     // row then carries the final count, which is what the seat knew then.
     let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
     let mut techs_at_pace: Option<Vec<usize>> = None;
+    let mut cities_at_pace: Option<Vec<usize>> = None;
     // The opening band, read the same way at its own mark. See
     // `OPENING_BAND_STANDARD_TURN`.
     let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
@@ -3920,6 +3926,12 @@ fn play_game_with_target(
         }
         if techs_at_pace.is_none() && g.turn >= pace_turn {
             techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
+            cities_at_pace = Some(
+                g.players
+                    .iter()
+                    .map(|p| g.player_city_ids(p.id).len())
+                    .collect(),
+            );
         }
         if cities_at_band.is_none() && g.turn >= band_turn {
             cities_at_band = Some(
@@ -4105,6 +4117,11 @@ fn play_game_with_target(
             );
             row.cities_60 = Some(
                 cities_at_band
+                    .as_ref()
+                    .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
+            );
+            row.cities_150 = Some(
+                cities_at_pace
                     .as_ref()
                     .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
             );
@@ -4417,6 +4434,7 @@ fn row_for_seat(
         // took the mid-game science-pace and opening-band reads.
         techs_150: None,
         cities_60: None,
+        cities_150: None,
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
@@ -10512,6 +10530,7 @@ mod tests {
             techs: 0,
             techs_150: None,
             cities_60: None,
+            cities_150: None,
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
@@ -11731,19 +11750,20 @@ mod tests {
             "winner":0,"victory":"score","turn":250,"score":900,"score_share":0.3,"rank":2,
             "cities":8,"alive":true,"secs":50.0,"techs":41}"#;
         let old: Row = serde_json::from_str(legacy).unwrap();
-        assert_eq!(old.cities_60, None);
+        assert_eq!((old.cities_60, old.cities_150), (None, None));
         assert_eq!(old.cities, 8, "the end-of-game count is a different number");
         let text = serde_json::to_string(&old).unwrap();
         assert!(
-            !text.contains("cities_60"),
+            !text.contains("cities_60") && !text.contains("cities_150"),
             "an old row stays byte for byte what it was: {text}"
         );
         let mut row = test_row(0, 0, "10", true);
         row.cities_60 = Some(5);
+        row.cities_150 = Some(9);
         let text = serde_json::to_string(&row).unwrap();
-        assert!(text.contains("\"cities_60\":5"), "{text}");
+        assert!(text.contains("\"cities_60\":5,\"cities_150\":9"), "{text}");
         let back: Row = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.cities_60, Some(5));
+        assert_eq!((back.cities_60, back.cities_150), (Some(5), Some(9)));
     }
 
     /// The band mark is the one the live corpus records against, and the two
@@ -14184,6 +14204,8 @@ mod tests {
             for seat in 0..3 {
                 let on = (game + seat) % 2 == 0;
                 let mut row = test_row(game, seat, if on { "1" } else { "0" }, false);
+                row.cities_60 = Some(3);
+                row.cities_150 = Some(if on { 9 } else { 7 });
                 row.cities_taken = Some(if on { 2 } else { 1 });
                 row.cities_lost = Some(0);
                 row.loyalty_revolts = Some(if on { 0 } else { 1 });
@@ -14206,6 +14228,8 @@ mod tests {
                 .0
         };
         for (name, expected) in [
+            ("cities_60", 0.0),
+            ("cities_150", 2.0),
             ("cities_taken", 1.0),
             ("cities_lost", 0.0),
             ("loyalty_revolts", -1.0),
