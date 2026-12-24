@@ -35,7 +35,10 @@ impl AdvancedAi {
         if self.religion_seat_fields_apostles && !has_theology {
             return Some("theology");
         }
-        None
+        (self.religion_seat_reaches_reformed_church
+            && has_theology
+            && !player.civics.contains(&crate::name!("reformed_church")))
+        .then_some("reformed_church")
     }
 }
 

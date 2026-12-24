@@ -7449,6 +7449,10 @@ pub struct AdvancedAi {
     /// Let an active founder corps slot Religious Orders over a lower-ranked
     /// ordinary Economic card. See `religion_seat_slots_the_orders`. Opt-in.
     religion_seat_slots_the_orders: bool,
+    /// `religion-seat-reaches-reformed-church`: a Religion-target founder
+    /// with Theology takes the shortest road to Reformed Church. See
+    /// `advanced/religion_seat_reformed_church.rs`. Off by default.
+    religion_seat_reaches_reformed_church: bool,
     /// `religion-seat-fields-apostles`: a Religion-target founder on the
     /// offensive saves its Faith for an Apostle-led corps. See
     /// `advanced/religion_seat_fields_apostles.rs`. Off by default.

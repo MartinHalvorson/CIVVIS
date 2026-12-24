@@ -4742,6 +4742,12 @@ pub const GENES: &[Gene] = &[
     // never and claimed the Statue too late to land it. See
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "racer-seat-statue-civic-first", field: "racer_seat_statue_civic_first", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_seat_statue_civic_first, disable: AdvancedAi::disable_racer_seat_statue_civic_first },
+    // Deity Religion seats, 2026-12-24 (525 games, corrected barbarians): +8
+    // theological strength wins 15 turns sooner (z 4.4). Reformed Church opens
+    // Theocracy and Religious Orders, +5 each; 111 live seats at Emperor and
+    // above had it at a median t107 to t111. Opt-in; see
+    // `advanced/religion_seat_reformed_church.rs`.
+    Gene { tag: "religion-seat-reaches-reformed-church", field: "religion_seat_reaches_reformed_church", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_reaches_reformed_church, disable: AdvancedAi::disable_religion_seat_reaches_reformed_church },
     Gene { tag: "religion-seat-slots-the-orders", field: "religion_seat_slots_the_orders", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_slots_the_orders, disable: AdvancedAi::disable_religion_seat_slots_the_orders },
     Gene { tag: "religion-seat-keeps-the-guard", field: "religion_seat_keeps_the_guard", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_keeps_the_guard, disable: AdvancedAi::disable_religion_seat_keeps_the_guard },
     // A Religion-target founder claims a Holy Site in each idle city. Unpriced, off.
