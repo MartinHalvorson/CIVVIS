@@ -94,6 +94,15 @@ jobs:
       actions: read
     env:
       CARGO_INCREMENTAL: 0
+      # ★ BOTH PROGRAMS WITHOUT LTO. The five games of a reading take 17 s and
+      # each program minutes to build, so the build is what this check costs.
+      # One runner, 2026-12-24 (#9434), two engines a day's merges apart: 212
+      # to 219 s a program with the profile's thin-local LTO, 175 and 179
+      # without. The games are a seventh slower in both programs alike, and
+      # the reading is the difference: -11.46% with, -11.24% without; one
+      # program against itself, -0.31% and -0.30%. The seconds a turn that the
+      # `ledger:` line prints are not comparable with rows from before this.
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
       # `git-objects-auto-1h.yml` says why.
@@ -267,6 +276,7 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
       # `git-objects-auto-1h.yml` says why.

@@ -884,7 +884,8 @@ so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
 baseline while `paired-cost` compiles the candidate (each as one crate with
-only the two commands that are played, `tools/speed_program.py`), and `paired-cost` reads
+only the two commands that are played, `tools/speed_program.py`, and without
+LTO, which reads the same difference from a shorter build), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
