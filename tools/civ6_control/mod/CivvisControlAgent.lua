@@ -16919,6 +16919,61 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 		verb = action, id = id, phase = "opening" });
 	return true, CivvisTrade.SEAT_DONE[action];
 end;
+-- ★★ HOTSEAT: A PEACE OFFER TO ANOTHER SEAT GOES OUT IN A DEAL SESSION.
+-- `submitMajorPeaceDeal` sent it with no session (`DealSessions` is false in
+-- hotseat, for the AI rivals), and a session-less proposal to a seat is
+-- almost never there when that seat plays. Nine hotseat matches of
+-- 2026-12-17..24, read from the next `deal_probe` of the seat it was sent to:
+-- 7 of 132 peace offers were pending, against 783 of 830 trade proposals,
+-- which `seatOrder` sends inside a MAKE_DEAL session. All four that were
+-- answered ended the war by the next turn. In rhai5-ffa-20261224T133025Z the
+-- Religion and Culture seats asked each other seven times from turn 131 and
+-- were still at war at turn 174. So the finished peace deal is sent the way a
+-- trade is, one session at a time (`peaceSeatBusy`). Off with
+-- `HotseatPeaceInSession = false`.
+CivvisTrade.peaceBySession = function(other)
+	return cfg.Hotseat == true and cfg.HotseatPeaceInSession ~= false
+		and CivvisTrade.seatKind(other) ~= "ai";
+end;
+-- Why no session can carry a peace offer now, or nil. As in `seatOrder`, one
+-- of ours left over from an earlier turn is closed first.
+CivvisTrade.peaceSeatBusy = function(pid, other, turn)
+	local sessions = CivvisTrade.sessions;
+	for subject, open in pairs(sessions) do
+		if type(open) == "table" and open.kind == "hotseat" and open.turn ~= turn then
+			CivvisTrade.close(pid, subject, "stale_hotseat_session");
+		end
+	end
+	if sessions[other] ~= nil then return "deal_session_busy"; end
+	for _, open in pairs(sessions) do
+		if type(open) == "table" and open.kind == "hotseat" then return "deal_session_open"; end
+	end
+	return nil;
+end;
+-- The question never went out: the seat's process reads this row as
+-- `peace_not_asked` and asks again next turn, with no retry wait.
+CivvisTrade.peaceUnasked = function(other, turn, why)
+	emit("deal_session", { turn = turn, target = other, kind = "peace",
+		action = "PROPOSED", phase = "unasked", why = why });
+end;
+-- Our OUTGOING working deal with `other` holds the finished peace. True once
+-- its session is asked for; `seatSend` sends from inside it.
+CivvisTrade.peaceBySeat = function(pid, other, turn)
+	local session = { kind = "hotseat", action = "PROPOSED", verb = "PEACE", round = 1,
+		turn = turn, sent = false, opened_at = try(function() return CivvisClock.now(); end, nil) };
+	CivvisTrade.sessions[other] = session;
+	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
+	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
+		verb = "PEACE", phase = "opening" });
+	if not CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end) then
+		CivvisTrade.sessions[other] = nil;
+		pcall(function() LuaEvents.CivvisDealSession(other, false, 0); end);
+		return false, "deal_throw";
+	end
+	-- The engine may deliver our opening inside the request.
+	if session.failed ~= nil then return false, session.failed; end
+	return true;
+end;
 -- The order arm's entry: `seatOrder`, and a refusal written down as
 -- `deal_refused` (seat, verb, reason) for the next turn's verdict, which the
 -- decider reads (`hotseat_deals::verify`): the `orders` row counts refusals
@@ -17781,6 +17836,11 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 		session = sessionID or -1, sent = sent, why = why, held_ms = heldMs,
 		incoming_items = incomingItems, mirrored = session.mirrored,
 		pending_from_them = theirs, pending_from_us = ours });
+	if session.verb == "PEACE" and not sent then
+		session.failed = why or "not_sent";
+		CivvisTrade.restoreAskMarker("peace", other);
+		CivvisTrade.peaceUnasked(other, session.turn, session.failed);
+	end
 	if sent and CivvisTrade.seatKind(other) == "person" then
 		pcall(CivvisTrade.seatNote, pid, other, session, turn);
 	end
@@ -19569,6 +19629,13 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if DealManager.HasPendingDeal(pid, subject) then
 			return false, 0, "pending";
 		end
+		-- To another seat the offer needs a session (`CivvisTrade.peaceBySession`).
+		local bySession = CivvisTrade.peaceBySession(subject);
+		local busy = bySession and CivvisTrade.peaceSeatBusy(pid, subject, turn) or nil;
+		if busy ~= nil then
+			CivvisTrade.peaceUnasked(subject, turn, busy);
+			return false, 0, busy;
+		end
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
@@ -19690,6 +19757,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
 		-- A priced answer is `CivvisTrade.acceptPeaceCounter`'s.
+		if bySession then
+			local opened, whyNot = CivvisTrade.peaceBySeat(pid, subject, turn);
+			if not opened then
+				if whyNot == "deal_throw" then CivvisTrade.peaceUnasked(subject, turn, whyNot); end
+				return false, 0, whyNot;
+			end
+			return true, concession, "submitted";
+		end
 		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn);
 		if sent == "quarantined" then
 			return false, 0, "quarantined";
