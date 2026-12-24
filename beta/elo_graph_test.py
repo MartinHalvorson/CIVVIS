@@ -104,9 +104,59 @@ class Graph(unittest.TestCase):
         for (board, side), (_, said) in SIDES.items():
             sub, shown, line = self.picked(board, side, """[document.getElementById("elo-over-time-sub").textContent,
                 !document.getElementById("elo-over-time-say").hidden, document.getElementById("elo-over-time-say").textContent]""")
-            self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16. "
-                                  "Compare solid with solid, dashed with dashed; the table above has a scale of its own, Lv 4 Prince at 1000.", (board, side))
+            self.assertEqual(sub, "Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI, the last on Dec 16. "
+                                  "The table above has its own.", (board, side))
             self.assertEqual((shown, line), (said is not None, said or ""), (board, side))
+
+    HALVES = """(() => { const svg = document.querySelector("#elo-plot svg"), box = svg.getBoundingClientRect();
+        const at = (n) => { const r = n.getBoundingClientRect(); return [Math.round(r.top - box.top), Math.round(r.bottom - box.top)]; };
+        return { names: [...svg.querySelectorAll(".elo-half")].map((n) => [n.textContent, ...at(n)]), ours: [...svg.querySelectorAll(".elo-line:not(.is-level)")].map(at),
+            theirs: [...svg.querySelectorAll(".elo-line.is-level")].map(at), labels: [...svg.querySelectorAll(".elo-label")].map((n) => [n.textContent, ...at(n)]),
+            ticks: [...svg.querySelectorAll(".elo-tick")].filter((n) => /^\\d+$/.test(n.textContent)).map((n) => [Number(n.textContent), at(n)[0]]), high: Math.round(box.height),
+            over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()"""
+
+    def test_our_ratings_and_the_levels_are_drawn_on_scales_of_their_own(self):
+        """Until 2026-12-24 they shared an axis: HolyRoller's line stood 50
+        over Lv 8 Deity's, under a sentence that said 14 below."""
+        for width in (1280, 320):
+            opened(self.dev, self.address, width)
+            seen = self.picked("6p", "off", self.HALVES)
+            self.assertEqual([name for name, *_ in seen["names"]],
+                             ["CIVVIS AI, by self-play", "Firaxis AI, by its games in Civilization VI" if width == 1280 else "Firaxis AI, in Civilization VI"])
+            (_, _, first), (_, second, under) = seen["names"]
+            self.assertEqual((len(seen["ours"]), len(seen["theirs"])), (2, 2))
+            for top, end in seen["ours"]:
+                self.assertTrue(first < top <= end < second, (width, seen))
+            for top, end in seen["theirs"]:
+                self.assertTrue(under < top <= end < seen["high"], (width, seen))
+            where = {name: top for name, top, _ in seen["labels"]}
+            self.assertLess(max(where["HolyRoller"], where["MoonshotMaven"]), second)
+            self.assertGreater(min(where["Lv 8 Deity"], where["Lv 4 Prince"]), second)
+            # Each half's numbers run down it once, and no line sits outside.
+            numbers = [value for value, _ in seen["ticks"]]
+            turn = next(i for i in range(1, len(numbers)) if numbers[i] < numbers[i - 1])
+            self.assertEqual((numbers[:turn], numbers[turn:]), (sorted(numbers[:turn]), sorted(numbers[turn:])))
+            self.assertTrue(numbers[0] <= 1450 and 1900 <= numbers[turn - 1] <= 2000 and numbers[turn] <= 500 and numbers[-1] >= 1800, numbers)
+            self.assertLessEqual(seen["over"], 0)
+            # Counted in round numbers, with the bands' wider reach as well.
+            banded = self.picked("6p", "off", "(document.querySelector('#elo-ci-toggle [data-ci=\"on\"]').click(), " + self.HALVES + ")")
+            wide = [value for value, _ in banded["ticks"]]
+            for column in (numbers, wide):
+                for one, two in zip(column, column[1:]):
+                    if two > one:
+                        self.assertEqual((one % (two - one), two - one in (100, 200)), (0, True), column)
+        # The card of a moment lists them half by half, not in one order.
+        read = """(() => { const svg = document.querySelector("#elo-plot svg"); svg.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+            return [...document.getElementById("elo-tip").children].slice(1).map((n) => n.textContent); })()"""
+        opened(self.dev, self.address, 1280)
+        self.assertEqual(self.picked("6p", "off", read), ["CIVVIS AI, by self-play", "1900HolyRoller±110", "1500MoonshotMaven±80",
+                                                          "Firaxis AI, by its games in Civilization VI", "1800Lv 8 Deity±170 · 9 g", "≤500Lv 4 Prince±380 · 9 g"])
+        # With nothing of one kind there is one half, and no gap for the other.
+        view = {side: data for side, (data, _) in SIDES.items()}
+        opened(self.dev, self.written({**view, ("6p", "off"): reading(OURS, {}, {})}), 1280)
+        seen = self.picked("6p", "off", self.HALVES)
+        self.assertEqual(([name for name, *_ in seen["names"]], len(seen["ours"]), len(seen["theirs"])), (["CIVVIS AI, by self-play"], 2, 0))
+        self.assertLess(seen["high"], 330)
 
     def test_a_gap_the_table_cannot_give_is_not_made_up(self):
         # Never met there, or met and always beaten: the table has no figure,
@@ -138,7 +188,7 @@ class Graph(unittest.TestCase):
                     return Math.round(to - from); })]; })()"""
         met = "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself."
         most = "↓ Lv 4 Prince is a ceiling (“at most”): no win over us."
-        why = "↑ The solid lines are floors (“at least”) since Dec 13: the simulator’s Lv 4 Prince, which sets the scale, won no table. " + most
+        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 Prince, which sets the scale, won no table. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
         self.assertEqual((said, floor, arrows), (met, why, 2))
         self.assertGreater(min(room), 20)

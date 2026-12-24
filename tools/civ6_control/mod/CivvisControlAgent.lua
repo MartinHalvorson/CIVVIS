@@ -7701,14 +7701,17 @@ end
 -- its slot kind accepts (Firaxis's own `GreatWork_ValidSubTypes` — it is what
 -- makes Palace slots take all non-artifact kinds) and, when the slot's
 -- building hangs off a district, THAT DISTRICT'S PLOT INDEX — the tile a
--- person must stand on for the engine to take Activate. Wonders keep
--- `plot = nil`: their buildings name no `PrereqDistrict`, so their tile
--- stays unknown and the walk falls back to the engine's own highlight.
+-- person must stand on for the engine to take Activate. A Wonder names no
+-- `PrereqDistrict`; its slots stand on the Wonder's own plot. Without that
+-- plot the Wonder's tile, a DISTRICT_WONDER, read as known-full: in 60 games
+-- the host offered such a tile 261 times, called every one closed, and no
+-- Great Work was ever put in a Wonder. The Great Library stood empty for 100
+-- turns of waiting Writers in run civvis-20261222T183345Z.
 --
 -- `district_plots` is every completed district tile we own, any type: a
 -- highlighted plot in this set WITHOUT a matching empty slot is known-full
--- and never worth walking to; a highlighted plot outside it (a wonder) stays
--- an honest unknown.
+-- and never worth walking to. A Wonder's plot joins it only when the host
+-- names the finished Wonder there; otherwise it stays an honest unknown.
 --
 -- Returns nil when the slot tables are unreadable in this context, and the
 -- callers keep their old behaviour — the `revealed_api` rule.
@@ -7745,6 +7748,7 @@ CivvisGreatWorks.survey = function(player, turn)
 			-- and the collection's per-member accessors vary across builds
 			-- (the same rule the district export follows).
 			local plotByDistrict = {};
+			local plotByWonder = {};
 			local owned = try(function()
 				return Map.GetCityPlots():GetPurchasedPlots(city);
 			end, nil);
@@ -7758,7 +7762,16 @@ CivvisGreatWorks.survey = function(player, turn)
 					end, -1) or -1;
 					local dRow = (dIndex ~= nil and dIndex >= 0)
 						and GameInfo.Districts[dIndex] or nil;
-					if dRow ~= nil and dRow.DistrictType ~= nil then
+					if dRow ~= nil and dRow.DistrictType == "DISTRICT_WONDER" then
+						-- The Wonder's index in `GameInfo.Buildings`.
+						local wonder = try(function()
+							return plot:IsWonderComplete() and plot:GetWonderType();
+						end, nil);
+						if type(wonder) == "number" and wonder >= 0 then
+							plotByWonder[wonder] = plotIndex;
+							survey.district_plots[plotIndex] = true;
+						end
+					elseif dRow ~= nil and dRow.DistrictType ~= nil then
 						plotByDistrict[dRow.DistrictType] = plotIndex;
 						if replaces[dRow.DistrictType] ~= nil then
 							plotByDistrict[replaces[dRow.DistrictType]] = plotIndex;
@@ -7790,7 +7803,8 @@ CivvisGreatWorks.survey = function(player, turn)
 							if acceptSet ~= nil then
 								survey.slots[#survey.slots + 1] = {
 									accepts = acceptSet,
-									plot = buildingInfo.PrereqDistrict ~= nil
+									plot = plotByWonder[buildingInfo.Index]
+										or buildingInfo.PrereqDistrict ~= nil
 										and plotByDistrict[
 											buildingInfo.PrereqDistrict]
 										or nil,
@@ -27261,8 +27275,8 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 	-- whole of run civvis-20260817T010950Z while six Amphitheaters with twelve
 	-- empty slots stood 2-10 tiles away — the run ended with ZERO works. So
 	-- rank the highlights with `CivvisGreatWorks`: a tile with a matching
-	-- empty slot beats an unknown tile (a wonder's — its building names no
-	-- district), and a district known to hold NO matching empty slot is never
+	-- empty slot beats an unknown tile (a Wonder the host cannot name), and a
+	-- district or Wonder known to hold NO matching empty slot is never
 	-- walked to at all. Non-cultural classes and unreadable slot tables keep
 	-- the old nearest-highlight behaviour.
 	local plots = try(function() return gp:GetActivationHighlightPlots(); end, nil);
@@ -27326,7 +27340,7 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 				if pend == nil or pend.x ~= bestX or pend.y ~= bestY then
 					-- `open_slot` says whether the target tile is KNOWN to
 					-- hold a matching empty slot; absent when the survey
-					-- could not say (non-cultural classes, wonder tiles).
+					-- could not say (non-cultural classes, unnamed Wonders).
 					local openKnown = nil;
 					if openPlots ~= nil then openKnown = (bestRank == 0); end
 					emit("gp", { turn = turn, unit = id, individual = individual,
@@ -37738,6 +37752,49 @@ function CivvisSelfPlay.measure(row, player)
 			r:GetUnitResourceDemandPerTurn(kind), r:GetReservedResourceAmount(kind), r:GetResourceStockpileCap(kind) }, "/");
 	end, nil);
 end
+-- A policy request can leave a different deck in place. Read the slots on
+-- the next TurnBegin, after per-slot change events. Only the self-play trial's
+-- turn log sees these readings. Both sides of a comparison are computer seats.
+function CivvisSelfPlay.trialPolicies(row, player)
+	if try(function() return player:IsHuman(); end, nil) ~= false then return; end
+	-- GovernmentScreen.lua:2284-2310. Keep an explicit vacancy and omit
+	-- the whole deck if a slot cannot be read.
+	row.fix_cards = try(function()
+		local culture, cards = player:GetCulture(), {};
+		local size = culture and culture:GetNumPolicySlots();
+		if type(size) ~= "number" or size < 0 then return nil; end
+		for i = 0, size - 1 do
+			local index = culture:GetSlotPolicy(i);
+			local policy = type(index) == "number" and index >= 0 and GameInfo.Policies[index];
+			local name = index == -1 and "-" or (policy and policy.PolicyType);
+			if not name then return nil; end
+			cards[i + 1] = name;
+		end
+		return table.concat(cards, ",");
+	end, nil);
+	-- CityStates.lua:635 and ReportScreen.lua:463-467. These balances can
+	-- have changed since the player chose its cards.
+	row.fix_envoys = try(function()
+		local influence = player:GetInfluence();
+		local n = influence and influence:GetTokensToGive();
+		if type(n) == "number" and n >= 0 then return n; end
+	end, nil);
+	row.fix_suzerains = try(function()
+		local diplo, minors, count = player:GetDiplomacy(), PlayerManager.GetAliveMinors(), 0;
+		if not diplo or not minors then return nil; end
+		for _, minor in ipairs(minors) do
+			local known = diplo:HasMet(minor:GetID());
+			if known == nil then return nil; end
+			if known then
+				local influence = minor:GetInfluence();
+				local holder = influence and influence:GetSuzerain();
+				if type(holder) ~= "number" then return nil; end
+				if holder == row.player then count = count + 1; end
+			end
+		end
+		return count;
+	end, nil);
+end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.
 function CivvisSelfPlay.turnRow()
@@ -37746,8 +37803,14 @@ function CivvisSelfPlay.turnRow()
 	CivvisSelfPlay.lastTurn = turn;
 	turnsPlayed = turnsPlayed + 1;
 	local seat = CivvisSelfPlay.seat;
+	local majors = CivvisSelfPlay.majors();
+	if cfg.FiraxisSelfPlay == true and cfg.AiFixTrial == true then
+		for _, row in ipairs(majors) do
+			if row.player ~= seat then CivvisSelfPlay.trialPolicies(row, Players[row.player]); end
+		end
+	end
 	emit("turn", {
-		turn = turn, self_play = true, majors = CivvisSelfPlay.majors(),
+		turn = turn, self_play = true, majors = majors,
 		local_player = try(function() return Game.GetLocalPlayer(); end, -1),
 		score = try(function() return Players[seat]:GetScore(); end, -1),
 	});

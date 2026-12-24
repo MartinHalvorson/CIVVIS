@@ -366,7 +366,9 @@ function gameStatsMarkup(st) {
   gameStatsDrawn = "";
   // The card's markup is in the page by the time this runs, and can be measured.
   queueMicrotask(gameStatsMount);
-  const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  const wholeFmt = typeof Intl === "object" ? new Intl.NumberFormat("en-US") : null;
+  const fmtInt = n => wholeFmt ? wholeFmt.format(n) : String(n);
+  const count = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
   return `<section class="game-stats${layout.rows === 1 ? " game-stats-one-row" : ""}" aria-label="Game stats">
     <div class="game-stats-head">
       <span class="game-stats-title">Game stats <small>per turn</small></span>
@@ -379,8 +381,8 @@ function gameStatsMarkup(st) {
         <figcaption><span class="gs-civ">${escapeAttr(row.civ)}</span>${
           row.by ? `<span class="gs-by">${escapeAttr(row.by)}</span>` : ``}${
           row.won ? `<span class="gs-won">Winner</span>` : row.out !== null ? `<span class="gs-out">Out on turn ${row.out}</span>` : ``}
-          <small><span>Score ${Math.round(row.score).toLocaleString()}</span><span>${count(row.held, "city", "cities")}</span><span>${
-            row.population.toLocaleString()} pop</span><span>${count(row.wonders, "wonder", "wonders")}</span></small></figcaption>
+          <small><span>Score ${fmtInt(Math.round(row.score))}</span><span>${count(row.held, "city", "cities")}</span><span>${
+            fmtInt(row.population)} pop</span><span>${count(row.wonders, "wonder", "wonders")}</span></small></figcaption>
         <div class="game-stats-plot">${charts[i]}</div>
       </figure>`).join("")}</div>
     <div class="game-stats-tip" hidden></div>
@@ -600,6 +602,9 @@ function gameStatsArea(turns, values, scale, floor) {
   return area ? `<path class="gs-cities" d="${area}"/>` : "";
 }
 
+const GAME_STATS_WHOLE = typeof Intl === "object" ? new Intl.NumberFormat("en-US") : null;
+let gameStatsTipSize = {key: "", w: 0, h: 0};
+
 // Hover: one turn cursor on every chart, so the same turn reads across the
 // civilizations, and that turn's figures for the chart under the pointer.
 function gameStatsHover(event) {
@@ -618,7 +623,9 @@ function gameStatsHover(event) {
     }
     return;
   }
+  // Read both container rects up front before any DOM write.
   const rect = chart.getBoundingClientRect();
+  const host = section.getBoundingClientRect();
   const turns = view.turns, lastIdx = turns.length - 1;
   const t0 = turns[0], t1 = turns[lastIdx];
   const fraction = (event.clientX - rect.left - frame.left) / (frame.right - frame.left);
@@ -636,15 +643,17 @@ function gameStatsHover(event) {
     cursors.forEach(line => {
       line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("visibility", "visible");
     });
-    const figure = value => value === null || value === undefined ? "—" : Math.round(value).toLocaleString();
+    const figure = value => value === null || value === undefined ? "—"
+      : (GAME_STATS_WHOLE ? GAME_STATS_WHOLE.format(Math.round(value)) : String(Math.round(value)));
     tip.innerHTML = `<b>${escapeAttr(row.civ)} · Turn ${turns[index]}</b>` +
       GAME_STATS_SERIES.map(series =>
         `<span><em><i style="--c:${series.color}"></i>${series.label}</em>${figure(row[series.key]?.[index])}</span>`).join("") +
       `<span><em><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</em>${figure(row.cities?.[index])}</span>`;
     tip.hidden = false;
+    gameStatsTipSize = {key: hoverKey, w: tip.offsetWidth, h: tip.offsetHeight};
   }
-  const host = section.getBoundingClientRect();
-  const left = event.clientX - host.left + 14, width = tip.offsetWidth, height = tip.offsetHeight;
+  const width = gameStatsTipSize.w || tip.offsetWidth, height = gameStatsTipSize.h || tip.offsetHeight;
+  const left = event.clientX - host.left + 14;
   tip.style.left = `${Math.max(0, left + width > host.width ? left - width - 28 : left)}px`;
   tip.style.top = `${Math.max(0, Math.min(host.height - height, event.clientY - host.top - height / 2))}px`;
 }

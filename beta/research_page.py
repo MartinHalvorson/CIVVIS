@@ -426,6 +426,9 @@ def run_trees(source: pathlib.Path) -> dict[str, str]:
 #: Kept as an allowlist when building `CIVVIS_FILL_CACHE/summary_extracts`
 #: so 349 MB of ledger summaries (and future large debug keys) stay ~18 MB
 #: and are read from git once per lane instead of 15-20 times.
+#: A key a script asks for and this leaves out reads as missing on the
+#: published pages alone, so `research_page_test` reads the scripts and
+#: holds the two to one another.
 _SUMMARY_KEEP_KEYS = frozenset((
     "speed",
     "max_turns",
@@ -449,10 +452,13 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "launch_marks",
     "space_person_marks",
     "tech_marks",
+    "culture_marks",
     "boosts",
     "reach_marks",
     "raid_marks",
+    "production_spent",
     "forced",
+    "finished_utc",
 ))
 _SUMMARY_EXTRACTS: dict[tuple[str, str, str], dict[str, dict | None]] = {}
 
@@ -830,6 +836,21 @@ BATCH_TABLE = {"players": 6, "map": "continents", "turns": 250, "speed": "online
 RULE_DAYS = 30
 
 
+def rule_batches(found: list[tuple[str, dict]]):
+    """When each batch of `BATCH_TABLE` began, and how its games ended:
+    `(YYYY-MM-DD HH:MM, {the victories off, or "none": {victory: games}})`."""
+    for name, report in found:
+        profile, endings = report["profile"], report.get("endings") or {}
+        began = self_play_page.began(name, report)
+        if not began or any(profile.get(key) != value for key, value in BATCH_TABLE.items()):
+            continue
+        if profile.get("victory_mask") == "":
+            yield began, {"none": {v: (row or {}).get("games", 0) for v, row in (endings.get("by_kind") or {}).items()}}
+        else:
+            yield began, {off: {v: sum((row.get("won_by") or {}).get(v, 0) for row in kinds.values()) for v in VICTORIES}
+                          for off, kinds in (endings.get("by_mask_target") or {}).items()}
+
+
 def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     """How self-play's games ended, a day of batches at a time, apart for the
     victories they allowed: `[the victories off, or "none", [[day, games by
@@ -840,17 +861,7 @@ def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     of the games in the week to 2026-12-22; it won nine in ten of those that
     allowed it, up from three in ten at the start of the month."""
     sets: dict[str, dict[str, list[int]]] = {}
-    for name, report in found:
-        profile, endings = report["profile"], report.get("endings") or {}
-        began = self_play_page.began(name, report)
-        if not began or any(profile.get(key) != value for key, value in BATCH_TABLE.items()):
-            continue
-        if profile.get("victory_mask") == "":
-            ends = {"none": {v: (row or {}).get("games", 0) for v, row in (endings.get("by_kind") or {}).items()}}
-        else:
-            ends = {}
-            for off, kinds in (endings.get("by_mask_target") or {}).items():
-                ends[off] = {v: sum((row.get("won_by") or {}).get(v, 0) for row in kinds.values()) for v in VICTORIES}
+    for began, ends in rule_batches(found):
         for off, won in ends.items():
             day = sets.setdefault(off, {}).setdefault(began[:10], [0] * len(VICTORIES))
             for place, victory in enumerate(VICTORIES):
@@ -861,6 +872,24 @@ def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     since = (newest - datetime.timedelta(days=RULE_DAYS - 1)).isoformat()
     kept = [[off, [[day, *won] for day, won in sorted(days.items()) if day >= since and sum(won)]] for off, days in sets.items()]
     return sorted(([off, days] for off, days in kept if days), key=lambda held: (held[0] != "none", len(held[0]))) or None
+
+
+def culture_turn(found: list[tuple[str, dict]]) -> dict | None:
+    """What the free seats' turn to Culture did (`interpretability_page.
+    CULTURE_SINCE`): the moment of the first batch with it, and for each set
+    with Diplomatic off the games Culture won and all games, in the week of
+    batches before it and in those since. `None` until a batch of each is in."""
+    since = interpretability_page.CULTURE_SINCE
+    week = (datetime.datetime.strptime(since, "%Y-%m-%d %H:%M") - datetime.timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+    sets: dict[str, list[list[int]]] = {}
+    for began, ends in rule_batches(found):
+        for off, won in ends.items():
+            if off != "none" and began >= week:
+                held = sets.setdefault(off, [[0, 0], [0, 0]])[began >= since]
+                held[0] += won.get("culture", 0)
+                held[1] += sum(won.values())
+    told = {off: held for off, held in sets.items() if held[0][1] and held[1][1]}
+    return {"since": since.replace(" ", "T") + "Z", "sets": told} if told else None
 
 
 def self_play_groups(snapshot: dict) -> list[dict]:
@@ -1767,7 +1796,7 @@ def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(cache_dir) / f"research_record_{h}.json"
 
 
-def research(source: pathlib.Path) -> dict | None:
+def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
     cache_path = _research_cache_path(source)
     if cache_path and cache_path.is_file():
@@ -1793,14 +1822,16 @@ def research(source: pathlib.Path) -> dict | None:
     # Every game by the victories it allowed, off the batches' published
     # reports: the hours are a sample, and say so from 2026-12-23 only.
     try:
-        out["self_play_rules"] = self_play_rules(self_play_page.reports(source))
+        batches = self_play_page.reports(source)
+        out["self_play_rules"], out["culture_turn"] = self_play_rules(batches), culture_turn(batches)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
-        out["self_play_rules"] = None
-    # Why nine in ten that allow the Diplomatic victory end by it: the trial
-    # Civ AI Interpretability tells of, once a day drawn is from after it.
-    drawn = [day for _, days in out["self_play_rules"] or [] for day, *_ in days]
-    out["congress_votes"] = interpretability_page.votes(source, max(drawn)) if drawn else None
+        out["self_play_rules"] = out["culture_turn"] = None
+    # Why nine in ten that allow the Diplomatic victory ended by it from
+    # 2026-12-15: the trial Civ AI Interpretability tells of, and the first day
+    # drawn whose games no longer do.
+    drawn = dict(out["self_play_rules"] or []).get("none") or []
+    out["congress_votes"] = interpretability_page.votes(source, [(day, dict(zip(VICTORIES, won))) for day, *won in drawn])
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
@@ -1831,12 +1862,13 @@ def research(source: pathlib.Path) -> dict | None:
     # opening from the snapshot, from its run's summary for a game the
     # snapshot does not hold (a game played since the harness began writing
     # it the way the reader reads now), and off its log for the few neither
-    # holds.
+    # holds. Skip when the caller's target page has no build-order tree slot.
     out["build_orders"] = None
-    try:
-        out["build_orders"] = build_orders_record(source, rows)
-    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
-        print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
+    if include_build_orders or not (out["self_play"] or out["levels"] or out["tournament_rates"]):
+        try:
+            out["build_orders"] = build_orders_record(source, rows)
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+            print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
         result = None
     else:
@@ -2189,9 +2221,9 @@ def for_page(page: str, data: dict | None) -> dict | None:
         if 'id="res-side-tourney"' not in page:
             drop.add("tournament_rates")
         if 'id="res-rules"' not in page:
-            drop.update(("self_play_rules", "congress_votes"))
+            drop.update(("self_play_rules", "congress_votes", "culture_turn"))
         return data if not drop else {key: value for key, value in data.items() if key not in drop}
-    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules", "congress_votes")}
+    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules", "congress_votes", "culture_turn")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
     return out
@@ -2251,17 +2283,19 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
         return 0
+    needs_builds = BUILD_TREE in text
     cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
     data = None
     if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "research_page.json"
+        cache_name = "research_page_with_builds.json" if needs_builds else "research_page.json"
+        cache_path = pathlib.Path(cache_dir) / cache_name
         if cache_path.is_file():
             try:
                 data = json.loads(cache_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
         if data is None:
-            data = research(pathlib.Path(argv[1]))
+            data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
             try:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = cache_path.with_suffix(".tmp")
@@ -2270,7 +2304,7 @@ def main(argv: list[str]) -> int:
             except OSError:
                 pass
     else:
-        data = research(pathlib.Path(argv[1]))
+        data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

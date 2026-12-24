@@ -8,11 +8,10 @@
 A game at the controls takes over a hundred times as long as one in the
 simulator. This says what the time is spent on, so what there is to save can
 be seen. A turn runs from the end of our turn before to the end of this one
-and has three parts (`PARTS`):
+(`rows` says which row that is) and has three parts (`PARTS`):
 
 - **others**: Civilization VI plays the other seats, the city-states and the
-  barbarians, until our units have their moves again (`end_turn_wait` to
-  `moves_restored`);
+  barbarians, until our units have their moves again (`moves_restored`);
 - **deciding**: CIVVIS has the board and has not answered (`state` to the
   `orders` of the same frame, every frame of the turn);
 - **orders**: the rest. Civilization VI carries out what CIVVIS ordered, with
@@ -68,23 +67,46 @@ MIN_GAMES = 20
 KINDS = ("end_turn_wait", "moves_restored", "state", "orders")
 WANTED = re.compile(('"kind": ?"(?:' + "|".join(KINDS) + ')"').encode())
 
+#: A row our control mod wrote, and when. The one it writes of a unit that
+#: settles after the end of the turn was asked for (`turn_retry_settled`) is
+#: not work of ours.
+OURS = re.compile(rb'"ctx": ?"agent"')
+STAMP = re.compile(rb'"utc": ?"([^"]+)"')
+AFTER_ASKING = re.compile(rb'"kind": ?"turn_retry_settled"')
+
 
 def moment(stamp: str) -> float:
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
 
 def rows(recording: bytes) -> list[tuple[str, float, int, int]]:
-    """A recording's rows of `KINDS`: the kind, when, the turn, the frame."""
-    out = []
+    """A recording's rows of `KINDS`: the kind, when, the turn, the frame.
+
+    ⭐ WHEN OUR TURN ENDS (2026-12-24). `end_turn_wait` is written once
+    Civilization VI tells the mod our turn is over, and that can be long after
+    the mod asked: the other seats are played meanwhile. The mod asks in the
+    pass that wrote its last row, so a turn ends at that row. In 16 games of
+    2026-12-23 the row came 0.9 s late in turns 2 to 10, and the other seats
+    then took 0.05 s; where it came at once they took 1.2 s. The two together
+    are the same either way up to turn 75. Taken at `end_turn_wait`, that time
+    was ours: the published reading had the other seats at 0.31 s a turn in
+    turns 1 to 25 and 1.14 s in the next 25."""
+    out, last = [], None
     for line in recording.split(b"\n"):
-        if not WANTED.search(line):
-            continue
-        try:
-            row = json.loads(line)
-            if row.get("kind") in KINDS:
-                out.append((row["kind"], moment(row["utc"]), int(row["turn"]), int(row.get("frame") or 0)))
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
+        if WANTED.search(line):
+            try:
+                row = json.loads(line)
+                if row.get("kind") in KINDS:
+                    late = last if row["kind"] == "end_turn_wait" else None
+                    out.append((row["kind"], late or moment(row["utc"]), int(row["turn"]), int(row.get("frame") or 0)))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+        if OURS.search(line) and not AFTER_ASKING.search(line):
+            stamp = STAMP.search(line)
+            try:
+                last = moment(stamp[1].decode()) if stamp else last
+            except ValueError:
+                continue
     return out
 
 

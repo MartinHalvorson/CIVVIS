@@ -62,10 +62,16 @@ COUNTING = ("-Cprofile-generate", "-Zno-profiler-runtime", "-Cllvm-args=-disable
 #: profile, LLVM weighs the time a hot call would save against its code,
 #: whatever the size, and counts the time eight times over: functions of 220
 #: to 300 KB, and 6 to 10% more work for the browser's own compiler. Counted
-#: once, the engine is faster and smaller. The last says that the sizes of
+#: once, the engine is faster and smaller. The third says that the sizes of
 #: copies were not recorded, or each of 1,400 functions is warned about.
+#: The last two move the blocks a game hardly ever reached out of the functions
+#: it runs, into functions of their own: a browser compiles a hot function whole,
+#: the parts that do not run included. A block that shares more values with the
+#: rest than LLVM's 4 stayed where it was; up to 24 may be handed over. With
+#: them go lower inline limits (`beta/publish.sh`, `inline_limits`).
 GUIDED = ("-Cllvm-args=-inline-savings-multiplier=1", "-Cllvm-args=-inline-savings-profitable-multiplier=1",
-          "-Cllvm-args=-disable-vp=true")
+          "-Cllvm-args=-disable-vp=true", "-Cllvm-args=-hot-cold-split=true",
+          "-Cllvm-args=-hotcoldsplit-max-params=24")
 
 #: Said by the engine that counts: where the counters, the functions they
 #: belong to and the names begin and end. Only ever added to a copy.

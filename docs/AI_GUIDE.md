@@ -452,6 +452,10 @@ Retired on 2026-08-23 (#2357). The gene screen prices behaviours now
   under fog
 - `POST /action` body `{"action": {"type": "end_turn"}}` — applies, runs the
   AI opponents, returns the new state (+`error` string on illegal actions)
+- `POST /travel` body `{"orders": [{"unit": 12, "to": [31, 8]}]}` — walks each
+  unit toward its tile as far as this turn lets it, in the order given, and
+  returns the new state once, with `movement_paths` and, in `walks`, the orders
+  that found no route
 - `GET /rules` — the full ruleset (techs, units, costs, ...)
 - `POST /new` body `{"seed": 7, "num_players": 4}` — fresh game; selecting a
   player count also applies its full stock Civ VI map profile: 2 = Duel

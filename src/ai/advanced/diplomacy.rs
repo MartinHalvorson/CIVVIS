@@ -123,6 +123,28 @@ impl AdvancedAi {
         }
     }
 
+    /// Calibrated Gold tribute reservation price for an incoming peace offer
+    /// from a `denied_partner` in a non-Domination, non-denial, non-breach
+    /// war.
+    ///
+    /// Live Deity ledger (`origin/ledger`, 2026-12-20..24, 35 logs, 28
+    /// verified accepted peaces): 27 of 28 were accepted by rivals stronger
+    /// than our seat (median 5.1x military), with accepted lump-Gold-only
+    /// deals at 10-15 Gold and peace-counter Gold equivalents (`gold + 30*gpt`)
+    /// of median 31 Gold by turn 60 (max 60) and median 60 Gold after turn 60
+    /// (p75 60, max 90), paid from treasuries of median 54-60 Gold. Because
+    /// simulated `DiplomaticDeal` carries lump Gold only (no GPT), price the
+    /// reservation from 15 Gold in Ancient (+10/era, capped at 60 Gold).
+    /// Shipped Civ VI gates war duration on
+    /// `GlobalParameters.DIPLOMACY_WAR_MIN_TURNS` (10) and
+    /// `DIPLOMACY_PEACE_MIN_TURNS` (10)
+    /// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:248,260`) and clears
+    /// war weariness on `WAR_WEARINESS_DECAY_PEACE_DECLARED` (2000, `:617`),
+    /// rather than requiring 260+ Gold from an early-game target.
+    pub(super) fn denied_peace_tribute_price(g: &Game) -> f64 {
+        (15.0 + 10.0 * (g.world_era as f64)).min(60.0)
+    }
+
     pub(super) fn incoming_deal_value(
         &self,
         g: &Game,
@@ -153,6 +175,17 @@ impl AdvancedAi {
 
         let mut value = deal.give_gold - deal.request_gold;
         if deal.peace {
+            let active_conquest_hold = !self.battlefront_observation
+                || deal.give_gold <= deal.request_gold
+                || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                || self.rival_victory_pressure(g, partner).progress >= 78
+                || self.domination_front_crushed(g, pid, partner)
+                || self.domination_siege_is_progressing(g, pid, partner, plan)
+                || self.domination_siege_train_mobilizing(g, pid, partner, plan)
+                || self.sieges.iter().any(|(cid, siege)| {
+                    siege.stage == super::siege_train::SiegeStage::Take
+                        && g.cities.get(cid).is_some_and(|city| city.owner == partner)
+                });
             value += if my_power < partner_power * 0.85 || fatigued {
                 320.0
             } else if denied_partner {
@@ -161,7 +194,14 @@ impl AdvancedAi {
                 // an overwhelmingly stronger attacker into Recovery for one
                 // assessment window; keep refusing its active target's white
                 // peace until the army is actually outmatched or fatigued.
-                -260.0
+                // Realistic Gold tribute in a non-Domination, non-denial,
+                // non-breach war uses the era-scaled price calibrated against
+                // live Deity accepted peaces rather than the 260 Gold wall.
+                if active_conquest_hold {
+                    -260.0
+                } else {
+                    -Self::denied_peace_tribute_price(g)
+                }
             } else if plan.strategy == GrandStrategy::Recovery {
                 320.0
             } else {
@@ -387,6 +427,14 @@ impl AdvancedAi {
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
+                // Quoted the whole market, a seat in another lane spent its
+                // Gold on Great Works, passage and Favor. Those pay a Culture
+                // seat, which trades above. See `player_view/deal_quotes.rs`.
+                .filter(|deal| {
+                    !g.has_deal_quotes(pid)
+                        || deal.direction == "sell"
+                        || !matches!(deal.category.as_str(), "great_work" | "agreement" | "favor")
+                })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
@@ -481,14 +529,11 @@ impl AdvancedAi {
                     && g.has_met(pid, other.id)
                     && Some(other.id) != denied_partner
                     && !g.is_at_war(pid, other.id)
-                    && other.civics.contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.tree_effect(other.id, "research_agreements") > 0.0)
-                    && !other
-                        .alliances
-                        .values()
-                        .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
+                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
+                    && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
                         .get(&other.id)
@@ -1882,7 +1927,7 @@ impl AdvancedAi {
                         || (my_power < g.military_power(*other) * 0.62
                             && (Self::our_cities_falling(g, pid)
                                 || rival_holds_our_city
-                                || (outmatched
+                                || ((outmatched || unchosen_peace.is_some())
                                     && g.military_power(*other) >= 2.5 * my_power.max(1.0)))));
                 if (!self.war_policy_via_board && outmatched)
                     || board_routed
@@ -2672,6 +2717,11 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
+                        let suzerain_mult_bonus = if !shared_from_partner {
+                            self.envoy_suzerain_multiplier_bonus(g, pid, minor.id, strategy)
+                        } else {
+                            0.0
+                        };
                         let price = |(placements, count, yields): (i64, i64, Yields)| {
                             let economic = self.yield_value(yields, strategy) * 14.0;
                             let capture = !ours && count >= 3 && count > rival;
@@ -2681,7 +2731,7 @@ impl AdvancedAi {
                             // unique prize pay only on a reachable takeover
                             // or defense, and a shared prize is not bought twice.
                             let political = if (capture || defend) && !shared_from_partner {
-                                (alignment + unique_alignment) * 10
+                                ((alignment + unique_alignment) * 10
                                     + if capture {
                                         denial
                                             + (suzerain_prize
@@ -2690,18 +2740,21 @@ impl AdvancedAi {
                                                 * needed
                                     } else {
                                         0
-                                    }
+                                    }) as f64
+                                    + suzerain_mult_bonus
                             } else {
-                                0
+                                0.0
                             };
-                            ((economic + political as f64) / placements as f64).round() as i64
+                            ((economic + political) / placements as f64).round() as i64
                         };
                         let dividend = g
                             .envoy_investment_options(pid, minor.id)
                             .into_iter()
                             .map(price)
                             .max();
-                        let saved = dividend.unwrap_or(0);
+                        let saved = dividend
+                            .unwrap_or(0)
+                            .max(self.multi_turn_tier_dividend(g, pid, minor.id, strategy));
                         // `saved-envoys-work-the-takeover`: exactly `saved`
                         // with the gene off.
                         self.saved_envoy_work_score(
@@ -3678,12 +3731,20 @@ impl AdvancedAi {
     /// the live order writer's bounded tribute contract (`25%` of treasury,
     /// capped at `300` Gold). Even turns offer white peace first so a willing
     /// rival ends the war for free; odd turns attach tribute when routed.
+    /// Live `civvis_orders` (`peace_tribute_cap`) permits small early-game
+    /// caps (`10-15` Gold on `40-60` Gold treasuries); modern controllers use
+    /// a `10` Gold floor while frozen `legacy()` keeps `25`.
     pub(crate) fn peace_tribute_offer(&self, g: &Game, pid: usize, other: usize) -> f64 {
         if !self.peace_routed.contains(&other) || g.turn.is_multiple_of(2) {
             return 0.0;
         }
+        let min_offer = if self.battlefront_observation {
+            10.0
+        } else {
+            25.0
+        };
         let offer = (g.players[pid].gold * 0.25).floor().clamp(0.0, 300.0);
-        if offer >= 25.0 {
+        if offer >= min_offer {
             offer
         } else {
             0.0

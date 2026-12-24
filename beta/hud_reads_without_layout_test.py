@@ -269,15 +269,17 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "let paintedFrame = {seed: 7, turn: 161, sequence: 160}, card = {}, counted = [];\n"
             "const document = {getElementById: id => id === 'respawn' ? card : null};\n"
             "const updateBetweenGameCountdownControl = () => {}, syncExhibitionCountdown = st => counted.push(st.restart_in_ms);\n"
+            "const heard = [], syncAlwaysPlayOn = st => heard.push(st.always_play_on);\n"
             + function("app.js", "gameFinished") + "\n" + self.standings_tail() + "\n"
             "const base = {seed: 7, turn: 161, frame_sequence: 160, paused: false, finished: true, winner: 2,\n"
             "  victory_type: 'science', view_player: null, spectate: true, pace: 0, players: [1,2], cities: [1],\n"
             "  units: [1,2], events: [1], restart_in: 5, restart_in_ms: 4900, restart_hold: 1,\n"
             "  between_game_countdown_ms: 5000, ai_reasoning: {thoughts: []}, map: {tiles_changed: []}};\n"
             "const held = (next, cur = {}) => heldFinishedWorld({...base, ...cur}, {...base, restart_in_ms: 3700, restart_in: 4, ...next});\n"
-            "const shown = {...base}, later = {...base, restart_in: 9, restart_in_ms: 8800, restart_hold: 2};\n"
+            "const shown = {...base}, later = {...base, restart_in: 9, restart_in_ms: 8800, restart_hold: 2, always_play_on: true};\n"
             "const out = {count: held({}), counted: [...counted], end: held({restart_in: 1, restart_in_ms: 60})};\n"
             "out.rearmed = heldFinishedWorld(shown, later); out.shown = [shown.restart_in_ms, shown.restart_hold];\n"
+            "out.always = [shown.always_play_on, heard.at(-1)];\n"
             "counted.length = 0;\n"
             "Object.assign(out, {\n"
             "  first: held({}, {finished: false, winner: null, restart_in: undefined}),\n"
@@ -295,6 +297,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out.pop("end"), 60, "the next game waited past the end of the count")
         self.assertEqual(out.pop("rearmed"), 200)
         self.assertEqual(out.pop("shown"), [8800, 2], "the clock belongs to a hold the page does not hold")
+        self.assertEqual(out.pop("always"), [True, True], "Always on turned on elsewhere is not heard under a result")
         self.assertEqual(set(out.values()), {0}, out)
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertIn("if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }", app)
@@ -854,6 +857,73 @@ console.log(JSON.stringify({
         self.assertEqual(out.pop("text"), [True, 2])
         for why, got in out.items():
             self.assertEqual(got, [False, 0], why)
+
+
+class ATurnWritesNothingItHasWritten(unittest.TestCase):
+    """A turn that changes nothing of a control must leave it alone (2026-12-24).
+
+    Chrome's form tracker answers every script that sets a picker, to a new
+    choice or the one it held, by reading all 465 controls on the page: 11 ms on
+    a page at a quarter speed, on most turns. And text written over itself is a
+    new text node, which lays the page out from the document down."""
+
+    PAGE = r"""
+const writes = [];
+const control = (id, extra = {}) => {
+  const own = {value: "", text: "", title: "", hidden: false, disabled: false, dataset: {}, options: [],
+               setAttribute() {}, closest: () => null, ...extra};
+  return {...own,
+    get value() { return own.value; }, set value(next) { writes.push(`${id} value`); own.value = next; },
+    get textContent() { return own.text; }, set textContent(next) { writes.push(`${id} text`); own.text = next; },
+    set innerHTML(next) { writes.push(`${id} html`); },
+    replaceChildren(...list) { writes.push(`${id} options`); this.options = list; }};
+};
+const elements = {viewplayer: control("viewplayer"), "map-search-civ": control("map-search-civ"),
+                  swapmaps: control("swapmaps"), "dbg-agent": control("dbg-agent"), modeline: control("modeline", {style: {}})};
+const document = {activeElement: null, getElementById: id => elements[id] || null,
+                  createElement: () => ({value: "", textContent: ""})};
+const escapeAttr = text => String(text);
+const state = {seed: 7, view_player: null, players: [{id: 0, civ: "Rome"}, {id: 1, civ: "Egypt"}]};
+let viewChanging = false, mapSearchCivId = "", mapLens = null, unitIntel = null, tackMode = false, interfaceMode = null;
+const mapSearchCache = {}, MAP_LENS_INFO = {}, INTERFACE_MODE_NOTE = {};
+const mapSearchKnownCivilizations = st => st.players, districtLensDistrict = () => null;
+const tetrahedronMap = () => false, tetraNetSyncSwapControl = () => false, mobiusSyncSwapControl = () => false;
+const mapProjectionsCanSwap = () => true, mapProjectionsSwapped = () => false, debugOfferName = () => {};
+const turn = seat => { writes.length = 0; syncViewPlayer(); syncMapSearchCivilizations(state); syncMapProjectionSwapControl();
+  modeline(); debugOfferAgents(elements["dbg-agent"], seat); return [...writes]; };
+const first = turn("anvil"), again = turn("anvil");
+state.view_player = 1; mapSearchCivId = "1";
+const moved = turn("hammer");
+// The menu's filters shut and nothing picked: it is not filled, and it is
+// when they are opened.
+const menu = elements["map-search-civ"], filters = {open: false};
+menu.closest = () => filters; mapSearchCivId = menu.value = ""; state.players.push({id: 2, civ: "Mali"});
+const shut = turn("hammer").filter(write => write.startsWith("map-search"));
+filters.open = true;
+const opened = [turn("hammer").filter(write => write.startsWith("map-search")), menu.options.length];
+filters.open = false; mapSearchCivId = "2"; state.players.pop();
+const picked = turn("hammer").filter(write => write.startsWith("map-search"));
+console.log(JSON.stringify({first, again, moved, shut, opened, picked, seat: elements.viewplayer.value, civ: elements["map-search-civ"].value,
+                            swap: elements.swapmaps.textContent}));
+"""
+
+    def test_a_turn_that_changes_nothing_sets_no_control_and_no_words(self):
+        parts = [function("app_standings.js", "setTextIfChanged"), function("app_debugger.js", "debugOfferAgents")]
+        parts += [function("app.js", name) for name in ("syncViewPlayer", "mapSearchCivilizationOptions",
+                                                        "syncMapSearchCivilizations", "syncMapProjectionSwapControl",
+                                                        "modeline")]
+        out = node("\n".join(parts) + self.PAGE)
+        self.assertIn("viewplayer value", out["first"])
+        self.assertIn("swapmaps text", out["first"])
+        self.assertEqual(out["again"], [])
+        # A choice that did move is still shown.
+        self.assertEqual(sorted(out["moved"]), ["dbg-agent value", "map-search-civ value", "viewplayer value"])
+        # For a menu written anew Chrome reads every control on the page, in
+        # case one is to be filled in, so one shut away waits to be opened,
+        # unless it is what the map is searched by.
+        self.assertEqual((out["shut"], out["opened"]), ([], [["map-search-civ options"], 4]))
+        self.assertIn("map-search-civ options", out["picked"])
+        self.assertEqual((out["seat"], out["swap"]), ("1", "Swap maps"))
 
 
 if __name__ == "__main__":

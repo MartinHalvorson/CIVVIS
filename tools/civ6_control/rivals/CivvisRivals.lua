@@ -117,11 +117,11 @@ end
 -- writes what a gameplay script prints to Lua.log, so the seat keeps the reason
 -- too, where a test game reads it (`CivvisSelfPlay.measure`).
 local function order(player, turn, what, give, ...)
-    local ok, why = pcall(give, ...)
-    if ok then return end
+    local ok, result = pcall(give, ...)
+    if ok then return result end
     -- The first line: the game adds a list of the calls under way.
-    player:SetProperty(faultKey, turn .. ": could not " .. what .. ": " .. tostring(why):match("^[^\n]*"))
-    print("CIVVIS AI fix could not " .. what, player:GetID(), tostring(why))
+    player:SetProperty(faultKey, turn .. ": could not " .. what .. ": " .. tostring(result):match("^[^\n]*"))
+    print("CIVVIS AI fix could not " .. what, player:GetID(), tostring(result))
 end
 
 local function assess(player, turn)
@@ -146,7 +146,14 @@ local function assess(player, turn)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
-    return plan(s, old)
+    local choice = plan(s, old)
+    -- A Temple lets a founder buy Apostles. World Rankings counts every
+    -- converted civilization, but the rival must have met the founder.
+    choice.needsTheology = s.enabled.holy and s.founded and s.sites > 0 and s.temples == 0
+        and s.faithId ~= nil and 3 * s.faithWon >= s.majors
+        and (s.mode == "holy" or not victories[s.mode]) and not s.rocketry and not s.launched
+        and choice.support ~= "GUARD" and not choice.lastPoint
+    return choice
 end
 
 local function current(id)
@@ -200,9 +207,14 @@ if civvisGame then
         order(player, turn, "direct civics", directCivics, player, choice)
         order(player, turn, "fear a winner", fear, player, choice, turn)
         order(player, turn, "go to war", joinWar, player, choice)
-        -- Only the interface can change cards or give a city an order, and only during that rival's turn.
+        -- Only the interface can change governments, cards or give a city an order, and only during that rival's turn.
+        -- RequestChangeGovernment is asynchronous: if a switch is pending, skip
+        -- card swaps on this tick so Cards.lua does not write against stale slot types.
         local ui = ExposedMembers or {}
-        order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id)
+        local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
+        if not govPending then
+            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id)
+        end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
     end)
     -- The completion of a world wonder is public. Its location and builder

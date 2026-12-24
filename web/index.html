@@ -1422,7 +1422,13 @@
   /* The hundredths of a second ride on an attribute and are printed here, so
      the fraction can change with every painted frame without being a change
      of words the type fitter has to answer (`paintLiveClock`). */
-  .turn-live b[data-hundredths]::after { content: "." attr(data-hundredths); font-size: .78em; }
+  .live-fraction { position: relative; display: inline-block; font-size: .78em; }
+  /* The width of any fraction, for the figures are tabular. The one shown lies
+     over it in a box whose size and contents are nothing to the page outside,
+     so a new fraction lays out two digits and not the document. */
+  .live-fraction::before { content: ".00"; visibility: hidden; }
+  .live-fraction > span { position: absolute; inset: 0; contain: layout size style; }
+  .live-fraction > span::after { content: "." attr(data-hundredths); }
   .turn-era {
     min-width: 0; overflow: hidden; color: #e1e8e4;
     font-size: clamp(14px, 1vw, 15px); font-weight: 850; letter-spacing: -.01em;
@@ -2935,6 +2941,27 @@
   .winner-content > .winner-actions.winner-actions-sim {
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px); justify-content: center;
   }
+  /* Always on, to the right of One more turn (alwaysPlayOnMarkup,
+     app_standings.js). The two answers stay where they stand without it, one
+     each side of the card's centre line: the empty first column is as wide as
+     the box's own while the card has the room, and gives way to it after. */
+  .winner-always {
+    display: inline-flex; align-items: center; align-self: center; justify-self: start; gap: 7px; min-height: 44px; margin: 0;
+    color: #cbd3ce; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-transform: none;
+    white-space: nowrap; cursor: pointer;
+  }
+  .winner-always input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 260px) minmax(0, 260px) minmax(max-content, 1fr);
+  }
+  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: ""; }
+  #winner .winner-actions-sim:has(> #play-on-one-more-turn:first-child) { grid-template-columns: minmax(0, 260px) max-content; }
+  /* No room to centre on a phone: Charts keeps to its word there, and One more
+     turn has what the box leaves. */
+  @media (max-width: 760px) {
+    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) { grid-template-columns: auto minmax(0, 260px) max-content; }
+    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: none; }
+  }
   /* Playing on is quieter than replacing the world, while both continuation
      rules remain equally legible choices. */
   .winner-playon {
@@ -3061,14 +3088,10 @@
     border: 1px solid #55675f; background: #08110fee;
   }
   .minimap-flip { bottom: 37px; touch-action: none; user-select: none; }
-  /* The flat map keeps its own bearing while the front turns over. */
+  /* The strip's front has north at the top, whatever bearing the flat map keeps. */
   #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])) #compass-needle {
     transform: rotate(0deg) !important;
   }
-  #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])[aria-pressed="true"]) #compass-needle {
-    transform: rotate(180deg) !important;
-  }
-  .minimap-flip[aria-pressed="true"] { color: #f3dfae; }
   .minimap-tetra-net .minimap-swap {
     min-height: 24px; padding: 4px 8px; font-size: clamp(8px, 5.5cqi, 10px);
     color: #f3dfae; background: #0a1719ed; border: 1px solid #8d7a4f;
@@ -4986,6 +5009,20 @@
     position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
     color: var(--stat-color); font-size: var(--type-caption); line-height: 1; opacity: .8;
     text-shadow: 0 1px 2px #000;
+  }
+  /* The final standings' red cross, for a civilization whose capital stands
+     under somebody else. The cell is as narrow as 28px, so the cross takes the
+     caret's place. The spring at the left is as wide as the cross's extra room
+     at the right, which keeps the count on the line the other rows' counts sit
+     on, and it gives way when two digits need the room. */
+  #playerhud .hud-city-toggle:has(.lost-capital-marker) {
+    display: flex; align-items: center; padding-inline: 3px 12px;
+  }
+  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before { content: ""; flex: 0 1 9px; }
+  #playerhud .lost-capital-marker {
+    position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
+    color: #ff5148; font-size: clamp(11px, .8vw, 13px); font-weight: 900; line-height: 1;
+    text-shadow: 0 1px 2px #000c;
   }
   #playerhud .watch-as-link {
     width: calc(100% - 2px); height: 22px; margin: 0 1px; font-size: var(--type-micro);
@@ -7042,6 +7079,9 @@
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  /* A watched table has no leader's opinion to mark, and the place kept for
+     the mark is a sixth of the room a phone has for a civ's name. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down))) .agenda-mark { display: none; }
   /* Every road at once, in as many columns as its own fitter picks. */
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
@@ -7368,14 +7408,15 @@
     <button id="swapmaps" class="minimap-hint minimap-swap" type="button" aria-pressed="false"
       aria-label="Swap maps — show the azimuthal chart on the main map and the globe in the minimap"
       title="Swap maps — show the azimuthal chart on the main map and the globe here" hidden>Swap maps</button>
-    <!-- On a Möbius strip only: rolls the 3D strip inside out to show the side
+    <!-- On a Möbius strip only: rolls the 3D strip over to show the side
          facing away (operator, 2026-12-06: "a 'flip' section that twists the
          mobius strip inside out to see the backside. should be able to flip
-         continuosly to go back and forth"). Press to flip, press again to come
-         back, hold to keep it turning. -->
-    <button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip" type="button" aria-pressed="false"
-      aria-label="Flip — roll the Möbius strip inside out, to see its other side; hold to keep it turning"
-      title="Flip — roll the Möbius strip inside out, to see its other side · hold to keep it turning" hidden>Flip</button>
+         continuosly to go back and forth"). The other side has ground of its
+         own (operator, 2026-12-23: "should be 2 sided"). Press to flip, press
+         again to come back, hold to keep it turning. -->
+    <button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip" type="button"
+      aria-label="Flip — turn the Möbius strip over to the other side of the world; hold to keep it turning"
+      title="Flip — turn the Möbius strip over to the other side of the world · hold to keep it turning" hidden>Flip</button>
     <span class="minimap-hint">Click to travel</span>
   </div>
   <div id="pedia" role="dialog" aria-modal="true" aria-labelledby="pediatitle">

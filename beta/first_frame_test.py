@@ -82,7 +82,7 @@ VIEWER = (
     "web/", "beta/shim.js", "beta/worker.js", "beta/publish.sh",
     "beta/verify.py", "beta/changed_paths.py", "beta/first_frame_test.py",
 )
-ENGINE = ("src/", "Cargo.toml", "Cargo.lock", "build.rs")
+ENGINE = ("src/", "crates/", "Cargo.toml", "Cargo.lock", "build.rs")
 
 #: The lines of `beta/publish.sh` that make the viewer's page a lane's: from
 #: this line to the `PY` that closes it. They are run here as they are there.
@@ -462,7 +462,8 @@ class WhenItStandsDown(unittest.TestCase):
     def test_a_throw_is_held_against_scripts_and_not_against_an_engine_change(self):
         self.assertFalse(engine_changed(["web/assets/app.js", "beta/shim.js"]))
         self.assertFalse(engine_changed([]))
-        for path in ("src/ai/mod.rs", "src/server/state.rs", "Cargo.toml", "Cargo.lock", "build.rs"):
+        for path in ("src/ai/mod.rs", "src/server/state.rs", "crates/civvis-foundation/src/hex.rs",
+                     "Cargo.toml", "Cargo.lock", "build.rs"):
             self.assertTrue(engine_changed(["web/assets/app.js", path]), path)
         self.assertFalse(engine_changed(["web/assets/app.js", "tests/fixtures/src/x.rs", "beta/src.html"]))
 

@@ -443,9 +443,31 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Prince had none, so its games do not move.
     // 2026-12-23: a Lighthouse gives a coastal city 3 Housing in all, and six
     // civilizations' notes name the comforts `game/leader_comforts.rs` pays.
+    // 2026-12-23: Canada's note says what its Tundra now pays; the rule is in
+    // `game/city/last_best_west.rs`.
+    // 2026-12-23: twenty more civilizations carry the `StartBias*` rows the
+    // game ships for them.
+    // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
+    // `game/city/great_mountains.rs`.
+    // 2026-12-23: Nubia's, Korea's, the Khmer's and the Maya's notes say what
+    // their land now pays; the rules are in `game/city/leader_land.rs`.
+    // 2026-12-23: the Maori note says what their standing Woods pay; the rule is
+    // in `game/city/leader_land.rs`.
+    // 2026-12-24: expand the imported modifier catalog to 70 bundles across 15
+    // effects (Phoenicia embarked settler sight, Portugal Porta do Cerco sight,
+    // Rock Band district/improvement level and Tourism Bomb selectors, and
+    // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
+    // duplicate spy_capacity and near_future_governance governor_titles rows
+    // from tree_effects.json.
+    // 2026-12-23: Kongo's and Poland's notes say what their Great Works, policy
+    // slots and borders now do; the rules are in `game/leader_great_works.rs`.
+    // 2026-12-24: the Proselytizer's note says 75%, as its text does; the sum
+    // is in `Game::religious_spread_effect`.
+    // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
+    // them; the rules are in `game/leader_appeal.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3f0418612838ac86"
+        "fnv1a64:53aedcfaae4981fa"
     );
 }
 
@@ -755,6 +777,7 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         policies: Some(&policies),
         technologies: Some(&technologies),
         civics: Some(&civics),
+        ..ModifierContext::default()
     };
     assert!(requirements.matches(&context));
 
@@ -763,6 +786,44 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         ..context
     };
     assert!(!requirements.matches(&dark));
+
+    let unit_requirements: ModifierRequirements = serde_json::from_value(json!({
+        "all": [
+            {"unit_embarked": true},
+            {"unit_tag": "class_settler"}
+        ],
+        "none": [{"unit_wounded": true}]
+    }))
+    .unwrap();
+    assert!(!unit_requirements.matches(&context));
+    let embarked_settler = ModifierContext {
+        unit_embarked: Some(true),
+        unit_wounded: Some(false),
+        unit_kind: Some("settler"),
+        unit_tag: Some("class_settler"),
+        ..context
+    };
+    assert!(unit_requirements.matches(&embarked_settler));
+    assert!(!unit_requirements.matches(&ModifierContext {
+        unit_embarked: Some(false),
+        ..embarked_settler
+    }));
+    assert!(!unit_requirements.matches(&ModifierContext {
+        unit_wounded: Some(true),
+        ..embarked_settler
+    }));
+    assert!(!unit_requirements.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_tag: Some("class_melee"),
+        ..embarked_settler
+    }));
+
+    let all_units_req: ModifierRequirements = serde_json::from_value(json!({
+        "all": [{"unit_tag": "class_all_units"}]
+    }))
+    .unwrap();
+    assert!(!all_units_req.matches(&context));
+    assert!(all_units_req.matches(&embarked_settler));
 
     let files = Rules::shipped_values_with(json!({
         "city_bundle": {
@@ -841,6 +902,47 @@ fn rules_objects_cannot_attach_an_unknown_modifier() {
         error.contains("policies.json.urban_planning attaches missing modifier missing"),
         "{error}"
     );
+
+    let mut bad_civ = Rules::shipped_values();
+    bad_civ.get_mut("civs").unwrap()["Phoenicia"]["contextual_modifiers"] = json!(["missing"]);
+    let error = Rules::from_values(bad_civ).err().unwrap();
+    assert!(
+        error.contains("civs.json.Phoenicia attaches missing contextual modifier missing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn rock_band_district_and_improvement_selectors_compile_cleanly() {
+    let rules = Rules::shipped();
+    assert_eq!(
+        rules.promotions["album_cover_art"].effects[&rock_band_level_district_effect_key("wonder")],
+        1.0
+    );
+    assert_eq!(
+        rules.promotions["arena_rock"].effects[&rock_band_level_district_effect_key("hippodrome")],
+        2.0
+    );
+    assert_eq!(
+        rules.promotions["space_rock"].effects[&tourism_bomb_district_effect_key("seowon")],
+        500.0
+    );
+    assert_eq!(
+        rules.promotions["surf_band"].effects
+            [&tourism_bomb_improvement_effect_key("seaside_resort")],
+        500.0
+    );
+    assert_eq!(
+        rules.promotions["surf_band"].effects
+            [&rock_band_level_improvement_effect_key("seaside_resort")],
+        1.0
+    );
+    assert!(rules.modifiers["rockband_space_rock_campus"]
+        .rock_band_level_district
+        .is_empty());
+    assert!(rules.modifiers["rockband_surf_rock_tourism_bomb"]
+        .tourism_bomb_improvement
+        .is_empty());
 }
 
 fn assert_complete_tree(tree: &SpecMap<TechSpec>, expected: &str, era_counts: [usize; 9]) {

@@ -1,7 +1,7 @@
 //! Zero-dependency local HTTP server for the human-vs-AI browser GUI.
 //! Endpoints: GET / (page), GET /state, GET /machine-metrics, GET /save, GET /rules, GET /pedia,
 //! GET /policy-effects,
-//! POST /action, POST /step, POST /autoplay, POST /view,
+//! POST /action, POST /travel, POST /step, POST /autoplay, POST /view,
 //! POST /spectator-status, POST /next-game-settings, POST /new,
 //! POST /supervisor-new.
 use crate::shared_sort::SharedSort;
@@ -535,6 +535,7 @@ static EMBEDDED_INDEX: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
     page.push_str(EMBEDDED_APP_MOMENTS_JS);
     page.push_str(EMBEDDED_APP_FRONTDOOR_JS);
     page.push_str(EMBEDDED_APP_DEBUGGER_JS);
+    page.push_str(EMBEDDED_GROUND_BAKE_SHARED_JS);
     page
 });
 const EMBEDDED_APP_ARENA_JS: &str = include_str!("../web/assets/app_arena.js");
@@ -548,6 +549,8 @@ const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
 const EMBEDDED_APP_DEBUGGER_JS: &str = include_str!("../web/assets/app_debugger.js");
+const EMBEDDED_GROUND_BAKE_SHARED_JS: &str = include_str!("../web/assets/ground_bake_shared.js");
+const EMBEDDED_GROUND_BAKE_WORKER_JS: &str = include_str!("../web/assets/ground_bake_worker.js");
 const EMBEDDED_FEATURE_ATLAS: &[u8] = include_bytes!("../web/assets/feature-atlas.png");
 const EMBEDDED_ENVIRONMENT_FEATURE_ATLAS: &[u8] =
     include_bytes!("../web/assets/environment-feature-atlas.png");
@@ -1418,6 +1421,10 @@ pub struct Shared {
     /// browser persists and reasserts its choice when the supervisor starts a
     /// fresh process.
     pub between_game_countdown_ms: AtomicU64,
+    /// One more turn left "Always on": when a result's countdown ends, the
+    /// same world plays on to its last civilization instead of a new one
+    /// starting. A viewer preference like the interval, off until asked for.
+    pub always_play_on: AtomicBool,
     /// Set when the between-game countdown is changed while a finished game
     /// is being held on its result screen: the stepper then counts the new
     /// length from that moment rather than from the game's end. A shorter
@@ -3782,6 +3789,16 @@ fn app_setup_js() -> Vec<u8> {
     EMBEDDED_APP_SETUP_JS.as_bytes().to_vec()
 }
 
+fn ground_bake_shared_js() -> Vec<u8> {
+    std::fs::read("web/assets/ground_bake_shared.js")
+        .unwrap_or_else(|_| EMBEDDED_GROUND_BAKE_SHARED_JS.as_bytes().to_vec())
+}
+
+fn ground_bake_worker_js() -> Vec<u8> {
+    std::fs::read("web/assets/ground_bake_worker.js")
+        .unwrap_or_else(|_| EMBEDDED_GROUND_BAKE_WORKER_JS.as_bytes().to_vec())
+}
+
 fn feature_atlas() -> Vec<u8> {
     std::fs::read("web/assets/feature-atlas.png")
         .unwrap_or_else(|_| EMBEDDED_FEATURE_ATLAS.to_vec())
@@ -4992,7 +5009,19 @@ fn auto_step_loop(sh: Arc<Shared>) {
                 let t0 = over_since.unwrap_or_else(Instant::now);
                 let left = final_countdown_ms(&sh).saturating_sub(t0.elapsed().as_millis() as u64);
                 sh.restart_in.store(left, Ordering::Relaxed);
-                if left == 0 && s.may_start_automatic_successor() {
+                // Always on: the count ends in One more turn. The engine
+                // refuses it for a draw and for a world already down to one
+                // civilization, and those are succeeded as ever. A supervised
+                // world is played on here too: its supervisor reads the world
+                // again after the count and leaves a live one standing.
+                let plays_on = left == 0
+                    && sh.always_play_on.load(Ordering::Relaxed)
+                    && s.play_on(PlayOnMode::LastCivStanding);
+                if plays_on {
+                    over_since = None;
+                    watched_turn = None;
+                    sh.restart_in.store(u64::MAX, Ordering::Relaxed);
+                } else if left == 0 && s.may_start_automatic_successor() {
                     // A Tactics match is a series, and the series outlives
                     // the battle: score this one and set the next one's sides
                     // before the world it was played on is replaced.
@@ -5015,8 +5044,10 @@ fn auto_step_loop(sh: Arc<Shared>) {
                     let sequence = sh.frame_sequence.fetch_add(1, Ordering::Relaxed) + 1;
                     completed_frame = Some(spectator_frame(&s.game, sequence));
                 }
-                delay = 200;
-                waiting = true;
+                // Look again when the count ends, not up to a fifth of a
+                // second after it.
+                delay = if left == 0 { 200 } else { left.min(200) };
+                waiting = !plays_on;
             } else {
                 over_since = None;
                 sh.restart_in.store(u64::MAX, Ordering::Relaxed);
@@ -5157,6 +5188,7 @@ fn decorate(o: &mut Value, sh: &Shared) {
     }
     o["pace"] = json!(sh.pace_ms.load(Ordering::Relaxed));
     o["between_game_countdown_ms"] = json!(sh.between_game_countdown_ms.load(Ordering::Relaxed));
+    o["always_play_on"] = json!(sh.always_play_on.load(Ordering::Relaxed));
     o["paused"] = json!(sh.paused.load(Ordering::Relaxed));
     o["frame_sequence"] = json!(sh.frame_sequence.load(Ordering::Relaxed));
     // Both in milliseconds per game turn: what the current pace is actually
@@ -5390,6 +5422,22 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                 "200 OK",
                 "text/javascript; charset=utf-8",
                 &app_frontdoor_js(),
+            );
+        }
+        ("GET", "/assets/ground_bake_shared.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &ground_bake_shared_js(),
+            );
+        }
+        ("GET", "/assets/ground_bake_worker.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &ground_bake_worker_js(),
             );
         }
         ("GET", "/assets/feature-atlas.png") => {
@@ -5637,6 +5685,9 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                     sh.finale_rearm.store(true, Ordering::Relaxed);
                 }
             }
+            if let Some(on) = parsed["always_play_on"].as_bool() {
+                sh.always_play_on.store(on, Ordering::Relaxed);
+            }
             if let Some(v) = parsed["paused"].as_bool() {
                 sh.paused.store(v, Ordering::Relaxed);
             }
@@ -5697,6 +5748,14 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("POST", "/route") => {
             let session = lock_or_recover(&sh.session);
             let answer = crate::routes::route_step(&session, &parsed);
+            drop(session);
+            respond_json(stream, &answer);
+        }
+        // Units under standing orders walk as far as this turn lets them, by the
+        // same steps, and the page is answered once.
+        ("POST", "/travel") => {
+            let mut session = lock_or_recover(&sh.session);
+            let answer = crate::routes::travel(&mut session, &parsed, Session::state);
             drop(session);
             respond_json(stream, &answer);
         }
@@ -6269,6 +6328,7 @@ fn serve_opening_at_pace(
             pace_ms
         }),
         between_game_countdown_ms: AtomicU64::new(DEFAULT_BETWEEN_GAME_COUNTDOWN_MS),
+        always_play_on: AtomicBool::new(false),
         finale_rearm: AtomicBool::new(false),
         finale_hold: AtomicU64::new(0),
         paused: AtomicBool::new(initially_paused),

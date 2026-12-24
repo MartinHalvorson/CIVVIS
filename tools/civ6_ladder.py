@@ -1769,6 +1769,85 @@ def raid_marks(events_path: Path) -> dict | None:
     return raid_reading(events_of(events_path))
 
 
+#: The two halves of the first hundred turns `production_reading` tells apart,
+#: each under its first turn.
+PRODUCTION_SPANS = ((1, 50), (51, 100))
+#: What our Production goes to there. `other` is Traders, Scouts, Spies, the
+#: units of a religion, projects, and a city with nothing on record.
+PRODUCTION_KINDS = ("district", "building", "settler", "builder", "army", "walls", "other")
+WALL_BUILDINGS = frozenset({"BUILDING_WALLS", "BUILDING_CASTLE", "BUILDING_STAR_FORT"})
+UNARMED_UNITS = frozenset({
+    "UNIT_TRADER", "UNIT_SCOUT", "UNIT_SPY", "UNIT_MISSIONARY", "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU",
+    "UNIT_ARCHAEOLOGIST", "UNIT_NATURALIST", "UNIT_ROCK_BAND"})
+
+
+def _production_kind(item) -> str:
+    """Which of `PRODUCTION_KINDS` a city's build is. A wonder is a building."""
+    if not isinstance(item, str) or item in UNARMED_UNITS:
+        return "other"
+    if item in ("UNIT_SETTLER", "UNIT_BUILDER"):
+        return item[5:].lower()
+    if item in WALL_BUILDINGS:
+        return "walls"
+    return {"DISTRICT": "district", "BUILDING": "building", "UNIT": "army"}.get(item.split("_")[0], "other")
+
+
+def production_reading(events) -> dict | None:
+    """What our cities' Production went to, as one run's `events` show it (see
+    `production_spent`). `None` when no board says what a city is building."""
+    opening: dict[int, dict] = {}
+    first: dict[tuple, str] = {}
+    last: dict[tuple, str] = {}
+    for event in events:
+        if (not isinstance(event, dict) or event.get("kind") != "state"
+                or not isinstance(event.get("turn"), int) or event["turn"] > PRODUCTION_SPANS[-1][1] + 1):
+            continue
+        opening.setdefault(event["turn"], event)
+        for city in event.get("cities") or []:
+            if isinstance(city, dict) and isinstance(city.get("producing"), str) and city["producing"]:
+                first.setdefault((event["turn"], city.get("id")), city["producing"])
+                last[(event["turn"], city.get("id"))] = city["producing"]
+    if not last:
+        return None
+    spans = {}
+    for start, end in PRODUCTION_SPANS:
+        spent = dict.fromkeys(PRODUCTION_KINDS, 0.0)
+        turns = [turn for turn in opening if start <= turn <= end]
+        for turn in turns:
+            for city in opening[turn].get("cities") or []:
+                if not isinstance(city, dict):
+                    continue
+                made = (city.get("yields") or {}).get("production")
+                made = _readable_rate(made if made is not None else city.get("production"))
+                at = city.get("id")
+                spent[_production_kind(last.get((turn, at)) or first.get((turn + 1, at)))] += made or 0
+        if turns:
+            spans[str(start)] = {"turns": len(turns), **{kind: round(spent[kind]) for kind in PRODUCTION_KINDS}}
+    return spans or None
+
+
+def production_spent(events_path: Path) -> dict | None:
+    """What our cities' Production went to in turns 1 to 50 and 51 to 100: under
+    each half's first turn, the `turns` on record and the Production of each
+    of `PRODUCTION_KINDS`.
+
+    A city's Production of a turn goes to what it had in hand at the end of
+    it: the opening board shows none where an item was finished that turn (one
+    city turn in six), and the order that follows fills it. Gold and Faith
+    purchases are not Production and are not here.
+
+    ⭐ WHY (2026-12-24). Nothing said what a game's Production bought. Over the
+    Deity games of the Science and Religious seats (2026-11-02 to 12-22) our
+    Production a turn at turn 100 told a win from a loss as well as our
+    districts did and better than our cities or science (a median 118 in the
+    wins, 77 in the losses). In turns 51 to 100 the losses put 23% of it into
+    soldiers and walls and the wins 14%. Of 336 such games no rival had
+    invaded by turn 100, set against those that began the span with like
+    Production, the half that put more into them won 11 points less
+    (4 to 19)."""
+    return production_reading(events_of(events_path))
+
+
 #: The wonders that pay Diplomatic Victory points (Statue of Liberty 4,
 #: Mahabodhi Temple 2, Potala Palace 1), by the live game's name for each and
 #: the name `diplo_wonder_marks` files it under.
@@ -2495,6 +2574,9 @@ SUMMARY_MARKS = (
     # The wonders that pay Diplomatic Victory points: offered, started, built
     # (`beta/civs_page.py`'s chart of the Statue of Liberty).
     ("diplo_wonder_marks", diplo_wonder_marks),
+    # What our cities' Production went to in each half of the first hundred
+    # turns (`beta/civs_page.py`'s chart of what it buys).
+    ("production_spent", production_spent),
 )
 
 
