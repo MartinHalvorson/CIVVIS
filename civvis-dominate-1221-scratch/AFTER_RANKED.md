@@ -10,3 +10,9 @@
 4. 9348: merge main, renumber anchor, suite, ship.
 5. 9431 + 9372 REPLAYED 12-24 12:05 with a GitHub build: circuses 171 -> 0, conversions 18 -> 5 (all explained). Still to do: suite + soak. 9427: same way (hotseat-bundle, release=none), then why_order.py.
 6. TEST (simulation only, never merge while #8568 has no live verdict): the default build takes Walls, Castles and Star Forts LAST among buildings unless the city is threatened. In BasicAi::pick_item's cheapest-first list (src/ai/production_choice.rs, `buildable.sort_by_shared`). Read cities, Production, science at t60/t100, cities lost, alive at t100; two separate rounds of maps. Prototype READY: walls_last.patch in this folder, already applied in ~/civvis-leader-tourism-follows-the-host-4cd9 on b301c178d5 (never compiled). It reuses the tag `walls-after-districts` (on the live list; its own effect is pinned on), so screen that tag on/off. Old prototypes: old_prototype_1223.patch.
+
+## Added 12:52
+- #9329: main merged (3d455e93c6), anchor v97 = 16,992 / 0x83ee_1377_9f97_680b measured by GitHub. Full suite + soak still to run on that merge.
+- #9431, #9372 (stacked), #9427: main merged 12:43. collaboration-policy failed on GitHub's own rate limit (403), rerun.
+- #9476 Twilight Valor (new): suite + soak + anchor; collides with #9329 on the rules fingerprint: whichever merges second runs `tools/rules_fingerprint.py --write`.
+- Then a simulation: a seat at war on its own land in a Dark Age takes Twilight Valor (never commit before the result).

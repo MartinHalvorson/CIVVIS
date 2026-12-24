@@ -1,7 +1,0 @@
-The self-play audit asks whether every menu item may be built
-
-A city whose AI picks an item the engine refuses builds nothing that turn. The
-idle check waits 25 turns and never saw it.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

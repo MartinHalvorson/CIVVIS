@@ -1,0 +1,9 @@
+Twilight Valor, the Dark Age card for an army that attacks
+
++5 Combat Strength for melee, anti-cavalry, cavalry, naval melee and recon units
+when they attack, and no healing outside our own land, as the database of the
+game has it. The War Cart carries none of the class tags and gets nothing. No AI
+asks for the card.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
