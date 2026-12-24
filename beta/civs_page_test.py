@@ -725,7 +725,8 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(len(civs_page.ENDINGS), len(civs_page.TARGET_NAMES))
 
     def test_a_row_per_game_with_its_level_switch_result_day_cities_and_faith(self):
-        # "e" was played against an AI mod (T12): in no row and not finished.
+        # "e" was played against an AI mod nobody rates: in no row and not
+        # finished.
         games = [("a", ["a"], True, "2026-11-20", 8), ("b", ["b"], False, "2026-11-22", 8),
                  ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6),
                  ("e", ["e"], True, "2026-11-19", 8)]
@@ -743,7 +744,7 @@ class TheRecord(unittest.TestCase):
                     "a": {"cities50": 6, "rival_cities50": 5, "science100": 81, "victory": 1,
                           "screen": "free-shot-is-taken", "arm": 1},
                     "b": {"screen": "", "arm": -1},
-                    "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": True}}), \
+                    "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": ["deity-plus-plus"]}}), \
                 mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}), \
                 mock.patch.object(civs_page.research_page, "summaries", side_effect=lambda source, tags, read: (
                     {"a": "on", "b": "religion_off"} if read is civs_page.research_page.rate_table else {})), \
@@ -804,6 +805,81 @@ class TheRecord(unittest.TestCase):
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research, *scouting, *spent, religion_off]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
+        self.assertIsNone(out["modded"])
+
+    def test_the_games_against_a_rated_mod_stand_apart(self):
+        # From 2026-12-13 nearly every live game was against an AI mod, and
+        # the page counted none. "a" and "f" were against Civilization VI's
+        # own AI; "b" (by its summary) and "c" (by its ledger row) against a
+        # mod the ELO Rankings rate, "d" against two at once, "e" against one
+        # nobody rates, and "g" with a rated one ended before it read a thing.
+        games = [("a", ["a"], True, "2026-12-01", 8), ("b", ["b"], False, "2026-12-13", 8), ("c", ["c"], True, "2026-12-12", 7),
+                 ("d", ["d"], True, "2026-12-14", 8), ("e", ["e"], True, "2026-12-14", 8), ("f", ["f"], False, "2026-12-02", 8),
+                 ("g", ["g"], False, "2026-12-14", 8)]
+        cities = {"cities": [1, 12], "pantheon": None, "religion": None}
+        with mock.patch.object(civs_page, "finished_games", return_value=games) as finished, \
+                mock.patch.object(civs_page, "summary_marks", return_value={}), \
+                mock.patch.object(civs_page, "summary_invasions", return_value={}), \
+                mock.patch.object(civs_page, "progress", return_value={
+                    "b": {"victory": 1, "cities50": 4, "rival_mods": ["real-strategy"], "screen": "free-shot-is-taken", "arm": 1}, "d": {"rival_mods": ["rhai", "ai-plus"]},
+                    "e": {"rival_mods": ["deity-plus-plus"]}, "g": {"rival_mods": ["rhai"]}}), \
+                mock.patch.object(civs_page.research_page, "switches", return_value={}), \
+                mock.patch.object(civs_page.research_page, "summaries", return_value={}), \
+                mock.patch.object(civs_page, "_held_openings", return_value={}):
+            out = civs_page.game_rows(BETA.parent, [run("a", "win"), run("b", "defeat"), run("c", "win", rival_mods=["rhai-5"])],
+                                      {key: cities for key in "abcdef"}, {})
+        # Their ledger rows no longer say so to `finished_games`, which would
+        # leave them out.
+        self.assertFalse(any("rival_mods" in row for row in finished.call_args.args[0]))
+        at = lambda table, name: [row[table["fields"].index(name)] for row in table["rows"]]
+        self.assertEqual((at(out, "level"), at(out, "day"), at(out, "won")), ([8, 8], [0, 1], [1, 0]))
+        self.assertEqual(out["finished"], {"8": 2})
+        modded = out["modded"]
+        self.assertEqual(modded["fields"], [*out["fields"], "rival_mod"])
+        self.assertEqual((at(modded, "level"), at(modded, "day"), at(modded, "won"), at(modded, "cities50")), ([7, 8], [11, 12], [1, 0], [-1, 4]))
+        self.assertEqual([modded["mods"][mod - 1] for mod in at(modded, "rival_mod")], ["RHAI v5.222 Beta", "Real Strategy v2.3.1"])
+        self.assertEqual((modded["first"], modded["finished"], modded["newest"]), ("2026-12-01", {"7": 1, "8": 2}, {"7": 11, "8": 12}))
+        # A rule dealt at random is as fairly tried against a mod: the live
+        # screens read these too, by the file's own list of them.
+        self.assertEqual((at(modded, "screen"), at(modded, "arm"), modded["screens"], modded["blocks"]), ([0, 1], [-1, 1], ["free-shot-is-taken"], []))
+
+    def test_the_games_against_mods_go_in_a_file_of_their_own(self):
+        # Only a visitor who picks them is sent them: 25 KB of 258 packed.
+        def made() -> dict:
+            fields = ["level", "won", "day", "cities50", "launches"]
+            return {"games": {"fields": fields, "first": "2026-12-01", "rows": [[8, 1, 0, 6, 0]], "finished": {"8": 1}, "level": 8,
+                              "modded": {"fields": [*fields, "rival_mod"], "first": "2026-12-01", "rows": [[8, 0, 9, 4, 0, 2]], "mods": ["One", "Two"],
+                                         "finished": {"8": 1}, "newest": {"8": 9}}}}
+        asks = '<script>const unpackRows = 0, PAGE = [GAMES.modded, "level", "won", "day", "cities50"];</script>'
+        kept, beside = civs_page.set_apart(civs_page.for_page(made(), asks), asks)
+        self.assertEqual(kept["games"]["modded"], {"rest": "mods.json", "newest": {"8": 9}})
+        # Cut to the fields the page reads, as the rows it opens on are, and
+        # the mod kept, which the slot has no use for.
+        self.assertEqual(kept["games"]["fields"], ["level", "won", "day", "cities50"])
+        self.assertEqual(beside["fields"], ["level", "won", "day", "cities50", "rival_mod"])
+        self.assertEqual((beside["mods"], beside["finished"], beside["first"]), (["One", "Two"], {"8": 1}, "2026-12-01"))
+        self.assertIsInstance(beside["rows"], str)
+        # Civ Analytics asks for none, and is given none.
+        plain = asks.replace("GAMES.modded", "GAMES")
+        kept, beside = civs_page.set_apart(civs_page.for_page(made(), plain), plain)
+        self.assertIsNone(beside)
+        self.assertNotIn("modded", kept["games"])
+        self.assertNotIn(civs_page.ASKS_FOR_THE_MODS, PAGE)
+        # Unreviewed asks; with no such game there is no file.
+        self.assertIn(civs_page.ASKS_FOR_THE_MODS, (BETA / "random.html").read_text(encoding="utf-8"))
+        none = made()
+        none["games"]["modded"] = None
+        self.assertIsNone(civs_page.set_apart(civs_page.for_page(none, asks), asks)[1])
+        self.assertEqual(civs_page.set_apart(None, asks), (None, None))
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(asks + (BETA / "random.html").read_text(encoding="utf-8"), encoding="utf-8")
+            with mock.patch.object(civs_page, "record", return_value=made()), contextlib.redirect_stderr(io.StringIO()), \
+                 mock.patch.dict("os.environ", clear=False) as env:
+                env.pop("CIVVIS_FILL_CACHE", None)
+                self.assertEqual(civs_page.main(["civs_page.py", scratch, str(page)]), 0)
+            self.assertEqual(json.loads((page.parent / "mods.json").read_text(encoding="utf-8"))["mods"], ["One", "Two"])
+            self.assertIn('"rest":"mods.json"', page.read_text(encoding="utf-8"))
 
     def test_capital_settlement_pools_online_games_through_turn_five(self):
         rows = [run("a", "win"), run("b", "defeat"), run("b-cont1", "defeat"),
@@ -1026,6 +1102,23 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out[fourth]["cities50"], 4)
         self.assertNotIn("rival_mods", out[first])
         self.assertNotIn("rival_mods", out[second])
+
+    def test_a_reload_whose_first_run_left_no_summary_does_not_say_its_turn_100(self):
+        """Resumed at turn 187, it read its board there for turn 100's: "our"
+        49 technologies stood among games with 26 until 2026-12-24."""
+        lost, kept = "civvis-20261107T010000Z", "civvis-20261107T020000Z"
+        late = {"tech_marks": {"100": {"techs": 49, "rival_techs": 76}, "150": {"techs": 49, "rival_techs": 76}},
+                "boosts": {"at_t100": {"techs_boosted": 0, "civics_inspired": 0}}, "victory_target": "culture",
+                "economy_marks": {"150": {"cities": 7, "science": 80, "rival_science": 200}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = ledger(scratch, [run(lost + "-cont1", "rival_victory"), run(kept + "-cont1", "rival_victory")],
+                          {lost + "-cont1": ([], late), kept: ([], {"victory_target": "culture"}), kept + "-cont1": ([], late)})
+            out = civs_page.progress(repo, [(tag, [tag, tag + "-cont1"], False, "2026-11-07") for tag in (lost, kept)])
+        read = lambda tag: [out[tag][field] for field in ("techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100")]
+        self.assertEqual(read(lost), [-1] * 6)
+        self.assertEqual(read(kept), [49, 76, 49, 76, 0, 0])
+        # Its other word stands, for the marks that say when they were read.
+        self.assertEqual((out[lost]["victory"], out[lost]["dvp150"]), (civs_page.TARGETS.index("culture") + 1, -1))
 
 
 class TheSnapshots(unittest.TestCase):

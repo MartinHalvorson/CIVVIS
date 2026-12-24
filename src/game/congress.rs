@@ -895,9 +895,28 @@ impl Game {
         (strict, tally)
     }
 
-    pub(super) fn convene_congress(&mut self) {
+    /// Drop the resolutions that have run out. A World Ideology's extra place
+    /// goes with it, and so does the card in it.
+    pub(super) fn expire_congress_effects(&mut self) {
+        let turn = self.turn;
+        let ideology = self
+            .active_congress_effects
+            .iter()
+            .find(|effect| effect.expires <= turn && effect.resolution == "world_ideology")
+            .map(|effect| effect.target.clone());
         self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+            .retain(|effect| effect.expires > turn);
+        if let Some(government) = ideology {
+            for pid in 0..self.players.len() {
+                if self.players[pid].government.as_deref() == Some(&government) {
+                    self.trim_policies_to_slots(pid);
+                }
+            }
+        }
+    }
+
+    pub(super) fn convene_congress(&mut self) {
+        self.expire_congress_effects();
         let mut candidates = self.regular_congress_candidates();
         if candidates.is_empty() {
             return;
@@ -960,8 +979,7 @@ impl Game {
         if self.online_congress() {
             self.initialize_online_congress();
         }
-        self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+        self.expire_congress_effects();
         if self
             .congress
             .as_ref()

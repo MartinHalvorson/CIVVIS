@@ -904,14 +904,7 @@ impl AdvancedAi {
                 .iter()
                 .any(|(first, second)| *first == pid || *second == pid),
         };
-        let at_major_war = at_war
-            && g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            });
+        let at_major_war = at_war && g.at_war_with_a_major(pid);
         // A zero treasury turns a negative cash flow into an immediate
         // empire-wide Amenity penalty before recovery production can finish a
         // Commercial Hub. The live war governor already knows it must keep

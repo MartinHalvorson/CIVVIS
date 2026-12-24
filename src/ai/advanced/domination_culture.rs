@@ -131,13 +131,7 @@ impl AdvancedAi {
             return None;
         }
         // The rear-city test last: it reads the hostiles in reach.
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let pressed = self.hint_city_in_reach_of_war(g, pid, cid);
         (!(at_major_war && pressed)).then_some((monument, turns, !at_major_war && !pressed))
     }

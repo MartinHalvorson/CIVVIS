@@ -58,6 +58,8 @@ mod unique_improvement_pay;
 mod farmed_floodplain_tests;
 #[cfg(test)]
 mod fight_strength_tests;
+#[cfg(test)]
+mod improvement_neighbour_tests;
 
 /// What a City Center or an Encampment loses to its wounds: a tenth of a point
 /// for each hundredth of its health gone, ten at the most.
@@ -157,6 +159,7 @@ struct CityYieldNames {
     farm: Name,
     farm_food: Name,
     hacienda: Name,
+    outback_station: Name,
     seastead: Name,
     plantation: Name,
     fishing_boats: Name,
@@ -322,6 +325,7 @@ impl CityYieldNames {
             farm: Name::new("farm"),
             farm_food: Name::new("farm_food"),
             hacienda: Name::new("hacienda"),
+            outback_station: Name::new("outback_station"),
             seastead: Name::new("seastead"),
             plantation: Name::new("plantation"),
             fishing_boats: Name::new("fishing_boats"),
@@ -2068,6 +2072,7 @@ struct AdjYieldMaskData {
     rules: Arc<crate::rules::Rules>,
     has_any: bool,
     has_any_hacienda: bool,
+    has_any_outback: bool,
     has_any_seastead: bool,
     bits: Vec<u64>,
     triggers: Vec<u32>,
@@ -2126,6 +2131,11 @@ impl AdjYieldNeighborMask {
     #[inline]
     fn has_any_hacienda(&self) -> bool {
         self.data.has_any_hacienda
+    }
+
+    #[inline]
+    fn has_any_outback(&self) -> bool {
+        self.data.has_any_outback
     }
 
     #[inline]
@@ -2618,6 +2628,7 @@ impl Game {
         let names = CityYieldNames::get();
         let nazca_line = names.nazca_line;
         let hacienda = names.hacienda;
+        let outback = names.outback_station;
         let seastead = names.seastead;
         let rules_ptr = Arc::as_ptr(&self.rules);
         let written_unchanged = |written: &[(u64, u64, Option<Pos>)],
@@ -2632,6 +2643,7 @@ impl Game {
                     let imp = tile.improvement;
                     if Self::tile_triggers_adj_yield(tile, tables, nazca_line) != data.triggers(idx)
                         || (!data.has_any_hacienda && imp == Some(hacienda))
+                        || (!data.has_any_outback && imp == Some(outback))
                         || (!data.has_any_seastead && imp == Some(seastead))
                     {
                         return false;
@@ -2651,8 +2663,8 @@ impl Game {
                     }
                     // When only a small set of tiles was written since `cached`,
                     // inspect only those tiles; if none toggled `feature_has_adj`,
-                    // `nazca_line`, `hacienda`, or `seastead`, reuse the existing
-                    // bitset without scanning the whole map.
+                    // `nazca_line`, `hacienda`, `outback_station`, or `seastead`,
+                    // reuse the existing bitset without scanning the whole map.
                     if let Some(written) =
                         self.map.tiles.single_writes_since_chain(cached.write_chain)
                     {
@@ -2708,7 +2720,7 @@ impl Game {
         }
         let data = match reused_data {
             Some(data) => data,
-            None => self.build_adj_yield_mask_data(tables, tiles, nazca_line, hacienda, seastead),
+            None => self.build_adj_yield_mask_data(tables, tiles, names),
         };
         if state_id != 0 && !tls_hit_exact {
             ADJ_YIELD_MASK_TLS.with(|cell| {
@@ -2754,9 +2766,7 @@ impl Game {
         &self,
         tables: &WorkedYieldTables,
         tiles: &[crate::world::Tile],
-        nazca_line: Name,
-        hacienda: Name,
-        seastead: Name,
+        names: &CityYieldNames,
     ) -> Arc<AdjYieldMaskData> {
         let tile_count = tiles.len();
         let has_adj = tables.feature_has_adj.as_slice();
@@ -2765,18 +2775,21 @@ impl Game {
         let mut triggers: Vec<u32> = Vec::new();
         let mut has_any = false;
         let mut has_any_hacienda = false;
+        let mut has_any_outback = false;
         let mut has_any_seastead = false;
         for (idx, tile) in tiles.iter().enumerate() {
             if let Some(imp) = tile.improvement {
-                if imp == hacienda {
+                if imp == names.hacienda {
                     has_any_hacienda = true;
-                } else if imp == seastead {
+                } else if imp == names.outback_station {
+                    has_any_outback = true;
+                } else if imp == names.seastead {
                     has_any_seastead = true;
                 }
             }
             let is_trigger = match tile.feature {
                 Some(f) if has_adj.get(f.id() as usize).copied().unwrap_or(false) => true,
-                _ => tile.improvement == Some(nazca_line),
+                _ => tile.improvement == Some(names.nazca_line),
             };
             if is_trigger {
                 if !has_any {
@@ -2805,6 +2818,7 @@ impl Game {
             rules: Arc::clone(&self.rules),
             has_any,
             has_any_hacienda,
+            has_any_outback,
             has_any_seastead,
             bits,
             triggers,
@@ -3612,6 +3626,7 @@ impl Game {
         let nazca_line = names.nazca_line;
         let farm_name = names.farm;
         let hacienda_name = names.hacienda;
+        let outback_name = names.outback_station;
         let seastead_name = names.seastead;
         let fishery_name = names.fishery;
         let lake_name = names.lake;
@@ -3679,6 +3694,8 @@ impl Game {
                 ),
                 None => (false, None, false, false, false),
             };
+        let count_outbacks = matches!(imp_kind, Some(ImpYieldKind::Pasture))
+            && adj_mask.is_none_or(AdjYieldNeighborMask::has_any_outback);
         let need_fresh_water = !tile.has_river()
             && match city_ctx {
                 Some((_, ctx)) => ctx.fresh_water_tile_food != 0.0,
@@ -3696,12 +3713,14 @@ impl Game {
         let mut lines = 0usize;
         let mut adjacent_farms = 0usize;
         let mut adjacent_haciendas = 0usize;
+        let mut adjacent_outbacks = 0usize;
         let mut adjacent_seasteads = 0usize;
         let mut adjacent_sea_resources = 0usize;
         let mut adjacent_fresh_water = false;
         let mut adjacent_preserve = false;
         let need_any_neighbor_extra = count_farms
             || count_haciendas
+            || count_outbacks
             || count_seasteads
             || count_sea_resources
             || need_fresh_water
@@ -3731,6 +3750,9 @@ impl Game {
                             }
                             if count_haciendas && imp == hacienda_name {
                                 adjacent_haciendas += 1;
+                            }
+                            if count_outbacks && imp == outback_name {
+                                adjacent_outbacks += 1;
                             }
                             if count_seasteads && imp == seastead_name {
                                 adjacent_seasteads += 1;
@@ -3780,6 +3802,20 @@ impl Game {
                         yields.production += t.pasture_production;
                     } else {
                         self.add_pasture_research(pid, &mut yields);
+                    }
+                    // `Pasture_Outback_Production` asks who owns the Pasture
+                    // for Steam Power and nobody for the Outback Station.
+                    if adjacent_outbacks > 0
+                        && self.players[pid]
+                            .techs
+                            .contains(&crate::name!("steam_power"))
+                    {
+                        yields.production += adjacent_outbacks as f64
+                            * self.rules.improvements[outback_name]
+                                .effects
+                                .get("adjacent_pasture_production_after_steam_power")
+                                .copied()
+                                .unwrap_or(0.0);
                     }
                 }
                 ImpYieldKind::Quarry => {
@@ -4385,11 +4421,16 @@ impl Game {
                         .count() as f64;
             }
             ImpYieldKind::Mound => {
+                // `OtherDistrictAdjacent` takes a City Center, as it does for
+                // the Monastery below.
                 let effects = &self.rules.improvements["mound"].effects;
                 let adjacent_districts = self
                     .nbrs(pos)
                     .iter()
-                    .filter(|neighbor| self.map.tiles[neighbor].district.is_some())
+                    .filter(|neighbor| {
+                        self.map.tiles[neighbor].district.is_some()
+                            || self.city_at(**neighbor).is_some()
+                    })
                     .count() as f64;
                 if self.players[pid]
                     .techs
@@ -4429,24 +4470,23 @@ impl Game {
             }
             ImpYieldKind::ColossalHead => {
                 let effects = &self.rules.improvements["colossal_head"].effects;
-                let adjacent_woods_rainforest = self
-                    .nbrs(pos)
-                    .iter()
-                    .filter(|neighbor| {
-                        matches!(
-                            self.map.tiles[neighbor].feature.as_deref(),
-                            Some("forest" | "jungle")
-                        )
-                    })
-                    .count() as f64;
+                let beside = |feature: Name| {
+                    self.nbrs(pos)
+                        .iter()
+                        .filter(|neighbor| self.map.tiles[neighbor].feature == Some(feature))
+                        .count() as f64
+                };
+                let woods = beside(crate::name!("forest"));
+                let rainforest = beside(crate::name!("jungle"));
                 yields.faith += if self.players[pid].civics.contains(&crate::name!("humanism")) {
-                    adjacent_woods_rainforest
+                    (woods + rainforest)
                         * effects
                             .get("adjacent_woods_rainforest_faith_after_humanism")
                             .copied()
                             .unwrap_or(0.0)
                 } else {
-                    (adjacent_woods_rainforest / 2.0).floor()
+                    // A row for each feature: one of each is no pair.
+                    ((woods / 2.0).floor() + (rainforest / 2.0).floor())
                         * effects
                             .get("adjacent_woods_rainforest_pair_faith")
                             .copied()
@@ -5039,15 +5079,21 @@ impl Game {
                         .get("adjacent_mountain_food")
                         .copied()
                         .unwrap_or(0.0);
-                if self.nbrs(pos).iter().any(|neighbor| {
-                    self.map.tiles[neighbor].district.is_some_and(|district| {
-                        self.district_is_family(district, crate::name!("aqueduct"))
+                let adjacent_aqueducts = self
+                    .nbrs(pos)
+                    .iter()
+                    .filter(|neighbor| {
+                        self.map.tiles[neighbor].district.is_some_and(|district| {
+                            self.district_is_family(district, crate::name!("aqueduct"))
+                        })
                     })
-                }) {
-                    yields.production += effects
-                        .get("adjacent_aqueduct_production")
-                        .copied()
-                        .unwrap_or(0.0);
+                    .count() as f64;
+                if adjacent_aqueducts > 0.0 {
+                    yields.production += adjacent_aqueducts
+                        * effects
+                            .get("adjacent_aqueduct_production")
+                            .copied()
+                            .unwrap_or(0.0);
                 } else if tile.has_river()
                     || self.nbrs(pos).iter().any(|neighbor| {
                         self.map.tiles[neighbor].terrain == lake_name
@@ -5059,30 +5105,35 @@ impl Game {
                         .copied()
                         .unwrap_or(0.0);
                 }
-                let adjacent_farms = self
+                // Terrace Farms feed each other as Farms do, on the same civic
+                // and technology, and take nothing from a Farm.
+                let adjacent_terraces = self
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].improvement == Some(farm_name)
+                        self.map.tiles[neighbor].improvement == Some(crate::name!("terrace_farm"))
                             && !self.map.tiles[neighbor].pillaged
                     })
                     .count() as f64;
-                yields.food += if self.players[pid]
+                if self.players[pid]
                     .techs
                     .contains(&crate::name!("replaceable_parts"))
                 {
-                    adjacent_farms
+                    yields.food += adjacent_terraces
                         * effects
-                            .get("adjacent_farm_food_after_replaceable_parts")
+                            .get("adjacent_terrace_farm_food_after_replaceable_parts")
                             .copied()
-                            .unwrap_or(0.0)
-                } else {
-                    (adjacent_farms / 2.0).floor()
+                            .unwrap_or(0.0);
+                } else if self.players[pid]
+                    .civics
+                    .contains(&crate::name!("feudalism"))
+                {
+                    yields.food += (adjacent_terraces / 2.0).floor()
                         * effects
-                            .get("adjacent_farm_pair_food")
+                            .get("adjacent_terrace_farm_pair_food_after_feudalism")
                             .copied()
-                            .unwrap_or(0.0)
-                };
+                            .unwrap_or(0.0);
+                }
             }
             _ => {}
         }

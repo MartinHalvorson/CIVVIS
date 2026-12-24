@@ -1,6 +1,20 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<script data-lost-script>
+  // One of the page's own scripts did not arrive: ask for the page once more,
+  // or it stands there with no map. Only while it is still being read, so no
+  // game is cut off, and once in half a minute (beta/lost_script_test.py).
+  addEventListener("error", (event) => {
+    const src = event.target && event.target.tagName === "SCRIPT" && event.target.src;
+    if (!src || document.readyState !== "loading" || new URL(src).origin !== location.origin) return;
+    try {
+      if (Date.now() - sessionStorage.getItem("civvis-lost-script-v1") < 30000) return;
+      sessionStorage.setItem("civvis-lost-script-v1", Date.now());
+    } catch (_) { return; }
+    location.reload();
+  }, true);
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CIVVIS · Civ VI Simulator</title>
@@ -7787,6 +7801,7 @@
           <option value="planet" selected>Planet</option>
           <option value="tetrahedron">Tetrahedron</option>
           <option value="mobius">Möbius strip</option>
+          <option value="portals">Portals</option>
         </select></label>
         <!-- The Map menu in four parts (operator, 2026-12-03: "lets add
              another subcatoegires of menus to the maps option: original (ones
@@ -7824,7 +7839,6 @@
           <optgroup label="Geometric" data-group="geometric">
           <option value="tetrahedron">Tetrahedron</option>
           <option value="mobius_strip">Möbius Strip</option>
-          <option value="portals">Portals</option>
           </optgroup>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">

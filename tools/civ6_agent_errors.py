@@ -10,6 +10,10 @@ Usage::
 
     python3 tools/civ6_agent_errors.py              # the last 40 games
     python3 tools/civ6_agent_errors.py --runs 200
+    python3 tools/civ6_agent_errors.py --ledger     # every computer's games, once pulled
+
+Experiments are left out as civ6_events.py leaves them out; ``--experiments``
+reads them too, and so does naming a ``--root``.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
+from civ6_events import add_game_choice, chosen_games, left_out_note, open_log
 
 
 @dataclass
@@ -35,7 +39,7 @@ class Site:
 def read_game(path: Path, run: str, sites: dict[str, Site]) -> int:
     """Fold one game's reports into ``sites``; return how many it held."""
     held = 0
-    with path.open(errors="replace") as handle:
+    with open_log(path) as handle:
         for line in handle:
             if "agent_error" not in line:
                 continue
@@ -56,9 +60,8 @@ def read_game(path: Path, run: str, sites: dict[str, Site]) -> int:
     return held
 
 
-def census(root: Path, runs: int) -> tuple[int, int, list[Site]]:
+def census(logs: list[Path]) -> tuple[int, int, list[Site]]:
     """(games read, games reporting, sites worst-first)."""
-    logs = sorted(root.glob("*/events.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)[:runs]
     sites: dict[str, Site] = collections.OrderedDict()
     reporting = sum(1 for path in logs if read_game(path, path.parent.name, sites))
     ranked = sorted(sites.values(), key=lambda site: (-len(site.games), -site.worst, site.message))
@@ -67,11 +70,11 @@ def census(root: Path, runs: int) -> tuple[int, int, list[Site]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--runs", type=int, default=40, help="newest games to read")
-    parser.add_argument("--root", type=Path, default=RUN_ROOT)
+    add_game_choice(parser, runs=40)
     args = parser.parse_args()
-    read, reporting, sites = census(args.root, args.runs)
-    print(f"{read} games read, {reporting} reported errors, {len(sites)} distinct messages")
+    logs, left_out = chosen_games(args, smallest=0)
+    read, reporting, sites = census(logs)
+    print(f"{read} games read, {reporting} reported errors, {len(sites)} distinct messages{left_out_note(left_out)}")
     for site in sites:
         turn = "?" if site.first_turn is None else site.first_turn
         print(f"{len(site.games):4} games  {site.worst:>7}+ times  t{turn:<4} {site.where:6} {site.message}")

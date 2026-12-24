@@ -9855,6 +9855,11 @@ pub struct Player {
 }
 
 impl Player {
+    /// A full civilization: not a city-state, the Barbarians or the Free Cities.
+    pub fn is_major(&self) -> bool {
+        !self.is_minor && !self.is_barbarian && !self.is_free_city
+    }
+
     fn new(id: usize, civ: &str, is_minor: bool) -> Player {
         Player {
             id,
@@ -15538,6 +15543,14 @@ impl Game {
         Some(mask)
     }
 
+    /// Whether `pid` is at war with a living major civilization. A war with a
+    /// city-state, the Barbarians or the Free Cities does not count.
+    pub fn at_war_with_a_major(&self, pid: usize) -> bool {
+        self.players
+            .iter()
+            .any(|other| other.alive && other.is_major() && self.is_at_war(pid, other.id))
+    }
+
     #[inline]
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
         if a == b {
@@ -17134,7 +17147,7 @@ impl Game {
                     && self
                         .alliance_partner(pid, "military", 2)
                         .is_some_and(|partner| {
-                            self.at_war_with_any_major(pid) || self.at_war_with_any_major(partner)
+                            self.at_war_with_a_major(pid) || self.at_war_with_a_major(partner)
                         })
                 {
                     bonus += 0.15;

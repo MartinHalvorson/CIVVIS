@@ -41,11 +41,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn wonder_clearance_site(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.base.garrison_under_fire
-            || g.players.iter().any(|p| {
-                p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-            })
-        {
+        if !self.base.garrison_under_fire || g.at_war_with_a_major(pid) {
             return None;
         }
         let request = self.wonder_clearance.get(&uid)?;
@@ -152,9 +148,7 @@ impl AdvancedAi {
             || self.wonder_clearance.values().any(|r| r.until > g.turn)
             || !self.clearance_site_legal(g, pid, uid, site)
             || self.settle_value(g, pid, site) < MIN_SITE_VALUE
-            || g.players.iter().any(|p| {
-                p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return false;
         }
