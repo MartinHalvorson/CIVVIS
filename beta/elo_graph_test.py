@@ -35,7 +35,7 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
     agent rated `first` there: its id, name, rating, games, and the gap it has
     to have over each of the others to lead them."""
     return {
-        "agents": [{"id": key, "name": name, "tilt": "", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
+        "agents": [{"id": key, "name": name, "tilt": "", "player": f"Lv 4 (Prince) CIVVIS {name}", "version": "26-12-9", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
                    for key, (name, elo, margin) in agents.items()],
         "fits": 2,
         "firaxis": {
@@ -54,11 +54,11 @@ SIDES = {
     # they are read from, whichever board's self-play is drawn: on the
     # four-player board a hardest level that is only a bound has nothing said.
     ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")}),
-                    "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
     ("6p", "on"): (reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")}),
-                   "HolyRoller, our best by self-play, is 148 above Lv 8 Deity in Civilization VI itself. That is clear of its ±70 margin."),
+                   "HolyRoller, our best by self-play, is 148 above Lv 8 (Deity) in Civilization VI itself. That is clear of its ±70 margin."),
     ("4p", "off"): (reading(OURS, THEIRS, {}),
-                    "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
 
@@ -76,7 +76,7 @@ def table(sides: dict) -> dict:
                   "elo": {key: figure(m["holy"][0], m["holy"][2]) if "holy" in m else None for key, m in met.items()}, "self": {}},
                  *({"kind": "agent", "id": m["first"][0], "cheat": 0, "name": m["first"][1], "note": "",
                     "elo": {key: {**figure(m["first"][2], ""), "games": m["first"][3]}}, "self": {}} for key, m in met.items() if "first" in m),
-                 {"kind": "level", "level": 8, "cheat": 4, "name": "Firaxis AI", "note": "Lv 8 Deity",
+                 {"kind": "level", "level": 8, "cheat": 4, "name": "Firaxis", "note": "",
                   "elo": {key: figure(*m["deity"]) if "deity" in m else None for key, m in met.items()}, "self": {}}],
     }
 
@@ -122,12 +122,12 @@ class Graph(unittest.TestCase):
 
     def test_our_ratings_and_the_levels_are_drawn_on_scales_of_their_own(self):
         """Until 2026-12-24 they shared an axis: HolyRoller's line stood 50
-        over Lv 8 Deity's, under a sentence that said 14 below."""
+        over Lv 8 (Deity)'s, under a sentence that said 14 below."""
         for width in (1280, 320):
             opened(self.dev, self.address, width)
             seen = self.picked("6p", "off", self.HALVES)
             self.assertEqual([name for name, *_ in seen["names"]],
-                             ["CIVVIS AI, by self-play", "Firaxis AI, by its games in Civilization VI" if width == 1280 else "Firaxis AI, in Civilization VI"])
+                             ["Lv 4 (Prince) CIVVIS, by self-play", "Firaxis, by its games in Civilization VI" if width == 1280 else "Firaxis, in Civilization VI"])
             (_, _, first), (_, second, under) = seen["names"]
             self.assertEqual((len(seen["ours"]), len(seen["theirs"])), (2, 2))
             for top, end in seen["ours"]:
@@ -136,7 +136,7 @@ class Graph(unittest.TestCase):
                 self.assertTrue(under < top <= end < seen["high"], (width, seen))
             where = {name: top for name, top, _ in seen["labels"]}
             self.assertLess(max(where["HolyRoller"], where["MoonshotMaven"]), second)
-            self.assertGreater(min(where["Lv 8 Deity"], where["Lv 4 Prince"]), second)
+            self.assertGreater(min(where["Lv 8 (Deity)"], where["Lv 4 (Prince)"]), second)
             # Each half's numbers run down it once, and no line sits outside.
             numbers = [value for value, _ in seen["ticks"]]
             turn = next(i for i in range(1, len(numbers)) if numbers[i] < numbers[i - 1])
@@ -154,19 +154,19 @@ class Graph(unittest.TestCase):
         read = """(() => { const svg = document.querySelector("#elo-plot svg"); svg.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
             return [...document.getElementById("elo-tip").children].slice(1).map((n) => n.textContent); })()"""
         opened(self.dev, self.address, 1280)
-        self.assertEqual(self.picked("6p", "off", read), ["CIVVIS AI, by self-play", "1900HolyRoller±110", "1500MoonshotMaven±80",
-                                                          "Firaxis AI, by its games in Civilization VI", "1800Lv 8 Deity±170 · 9 g", "≤500Lv 4 Prince±380 · 9 g"])
+        self.assertEqual(self.picked("6p", "off", read), ["Lv 4 (Prince) CIVVIS, by self-play", "1900Lv 4 (Prince) CIVVIS HolyRoller±110", "1500Lv 4 (Prince) CIVVIS MoonshotMaven±80",
+                                                          "Firaxis, by its games in Civilization VI", "1800Lv 8 (Deity) Firaxis±170 · 9 g", "≤500Lv 4 (Prince) Firaxis±380 · 9 g"])
         # With nothing of one kind there is one half, and no gap for the other.
         view = {side: data for side, (data, _) in SIDES.items()}
         opened(self.dev, self.written({**view, ("6p", "off"): reading(OURS, {}, {})}), 1280)
         seen = self.picked("6p", "off", self.HALVES)
-        self.assertEqual(([name for name, *_ in seen["names"]], len(seen["ours"]), len(seen["theirs"])), (["CIVVIS AI, by self-play"], 2, 0))
+        self.assertEqual(([name for name, *_ in seen["names"]], len(seen["ours"]), len(seen["theirs"])), (["Lv 4 (Prince) CIVVIS, by self-play"], 2, 0))
         self.assertLess(seen["high"], 330)
 
     def test_a_gap_the_table_cannot_give_is_not_made_up(self):
         # Never met there, or met and always beaten: the table has no figure,
         # or a bound, and a gap from either would be a number about nothing.
-        few = "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 Deity."
+        few = "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 (Deity)."
         for met in ({"deity": (1983.4, "")}, {"holy": (1200.0, 300, "upper"), "deity": (1983.4, "")}, {"holy": (1970.2, 61, ""), "deity": (2400.0, "lower")}):
             opened(self.dev, self.written({**{side: data for side, (data, _) in SIDES.items()}, ("6p", "off"): reading(OURS, THEIRS, met)}), 1280)
             self.assertEqual(self.picked("6p", "off", 'document.getElementById("elo-over-time-say").textContent'), few, met)
@@ -206,9 +206,9 @@ class Graph(unittest.TestCase):
                 // The newest fit's level has room of its own before the edge.
                 [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
                     return Math.round(to - from); })]; })()"""
-        met = "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself."
-        most = "↓ Lv 4 Prince is a ceiling (“at most”): no win over us."
-        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 Prince, which sets the scale, won no table. " + most
+        met = "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself."
+        most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over us."
+        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won no table. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
         self.assertEqual((said, floor, arrows), (met, why, 2))
         self.assertGreater(min(room), 20)
@@ -257,8 +257,9 @@ class Graph(unittest.TestCase):
             self.assertLessEqual(hidden, 0, width)
             self.assertEqual(stacked, width < 1160, width)
             self.assertEqual([row[0][1] for row in rows], [day[:10] + " 00:00" for day in DAYS], width)
-            self.assertEqual(rows[1][1:], [["Lv 8 Deity", "1800±170"], ["Lv 4 Prince", "≤500±380"]], width)
-            self.assertEqual(sorted(rows[3][1:]), [["HolyRoller", "1900±110"], ["Lv 4 Prince", "≤500±380"], ["Lv 8 Deity", "1800±170"], ["MoonshotMaven", "1500±80"]], width)
+            self.assertEqual(rows[1][1:], [["Lv 8 (Deity) Firaxis", "1800±170"], ["Lv 4 (Prince) Firaxis", "≤500±380"]], width)
+            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS HolyRoller 26-12-9", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-9", "1500±80"],
+                                                      ["Lv 4 (Prince) Firaxis", "≤500±380"], ["Lv 8 (Deity) Firaxis", "1800±170"]], width)
 
     def test_ci_bands_respect_one_sided_bounds(self):
         opened(self.dev, self.address, 1280)
@@ -273,7 +274,7 @@ class Graph(unittest.TestCase):
             return {count: paths.length, princeY: Math.round(princeY), firstBandTopY: Math.round(firstBandTopY)};
         })()""")
         self.assertEqual(bands["count"], 4)
-        # Lv 4 Prince is an upper bound ("≤500±380"): its band must sit at/below
+        # Lv 4 (Prince) is an upper bound ("≤500±380"): its band must sit at/below
         # the ceiling line, never extending above the ceiling (smaller SVG y).
         self.assertEqual(bands["firstBandTopY"], bands["princeY"])
 

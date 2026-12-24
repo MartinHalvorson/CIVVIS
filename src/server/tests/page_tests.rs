@@ -2109,7 +2109,7 @@ fn a_rated_table_shows_who_plays_and_their_rating() {
     // than on every repaint.
     assert!(EMBEDDED_INDEX.contains("--hud-player-min: var(--hud-ident-min); --hud-elo-min: 30px;"));
     assert!(EMBEDDED_INDEX.contains(
-        "{key:\"player\", label:\"Player\", block:\"identity\", min:\"--hud-player-min\", width:1.85},"
+        "{key:\"player\", label:\"Level-Player-Version\", block:\"identity\", min:\"--hud-player-min\", width:1.85},"
     ));
     assert!(EMBEDDED_INDEX.contains("let moved = syncRatedPlayerFloors(hud);"));
     assert!(EMBEDDED_INDEX.contains(
@@ -2127,7 +2127,7 @@ fn a_rated_table_shows_who_plays_and_their_rating() {
     ));
     assert!(EMBEDDED_INDEX.contains("for (const key of playerHudShedOrder()) {"));
     // The mirror of a Civilization VI game names its seats without rating
-    // them ("8 Deity AI Firaxis"), and those names are what the operator reads
+    // them ("Lv 8 (Deity) Firaxis"), and those names are what the operator reads
     // the column for, so a named table holds Player as a rated one does. The
     // first cut shed the column at a 1728 px window the moment the mirror
     // stopped borrowing the site agents' ratings (real page, 2026-11-13).

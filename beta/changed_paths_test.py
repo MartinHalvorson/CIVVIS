@@ -277,7 +277,7 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
 
     def test_the_page_its_parts_its_test_and_what_the_test_stands_on(self):
         inputs = self.inputs()
-        for path in ("beta/chess.html", "beta/chess/game.js", "beta/chess/rules.js", "beta/verify.py",
+        for path in ("beta/chess.html", "beta/chess/game.js", "beta/chess/rules.js", "beta/headless.py",
                      "beta/chess/vendor/stockfish-18-lite-single.wasm", "beta/wizard_chess_test.py",
                      "beta/changed_paths.py", ".github/workflows/tests.yml"):
             with self.subTest(path=path):
@@ -299,7 +299,7 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
             seen.add(name)
             self.assertTrue(touches(f"beta/{name}.py", inputs), f"beta/{name}.py is imported and is not an input")
             waiting += re.findall(r"(?m)^\s*(?:from|import) ([A-Za-z_]\w*)", file.read_text(encoding="utf-8"))
-        self.assertGreaterEqual(seen, {"wizard_chess_test", "verify", "changed_paths"})
+        self.assertGreaterEqual(seen, {"wizard_chess_test", "headless", "changed_paths"})
 
     def test_the_page_loads_nothing_from_outside_its_inputs(self):
         """What makes the skip sound: the page is its own folder and file.
