@@ -183,7 +183,10 @@ fn thin_wartime_gold_claims_hub_in_safe_rear_city_but_healthy_gold_holds() {
         None => {
             game.players[1].alive = true;
             game.players[1].is_minor = false;
+            // The board has no rival, so its Free Cities seat becomes one.
+            assert!(game.players[1].is_free_city);
             game.players[1].is_barbarian = false;
+            game.players[1].is_free_city = false;
             1
         }
     };

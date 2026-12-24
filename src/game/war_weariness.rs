@@ -169,13 +169,7 @@ impl Game {
         if self.players[pid].war_weariness <= 0.0 {
             return;
         }
-        let at_war = self.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && self.is_at_war(pid, other.id)
-        });
+        let at_war = self.at_war_with_a_major(pid);
         self.add_war_weariness(
             pid,
             if at_war {

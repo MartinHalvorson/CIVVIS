@@ -98,7 +98,9 @@ import re
 import statistics
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="interpretability-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("interpretability-data")
 
 #: The snapshot of the seats' plans, in the source tree.
 PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
@@ -848,12 +850,8 @@ def interpretability(source: pathlib.Path) -> dict | None:
     return out if any(out.values()) else None
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, found = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if found else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

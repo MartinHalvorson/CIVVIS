@@ -71,7 +71,7 @@ impl AdvancedAi {
         let card = crate::name!("bastions");
         if (!g.players[pid].policies.contains(&card) && !g.policy_available(pid, card))
             || (!g.host_observed.is_empty() && g.host_policy_change_window(pid) != Some(true))
-            || !Self::at_war_with_a_major(g, pid)
+            || !g.at_war_with_a_major(pid)
         {
             return None;
         }

@@ -44,13 +44,7 @@ impl BasicAi {
         if self.minor || self.barb || !city.is_capital || city.owner != pid {
             return false;
         }
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };

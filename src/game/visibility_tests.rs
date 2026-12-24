@@ -1136,13 +1136,28 @@ fn natural_wonders_block_sight_only_where_civilization_vi_says_they_do() {
             "{wonder} is flat ground for line of sight"
         );
     }
-    for wonder in ["mount_everest", "yosemite", "uluru", "pamukkale"] {
+    // Chocolate Hills and Gobustan read as open ground until 2026-12-24: five
+    // Archer shots over the first were refused in single-20261224T140811Z.
+    for wonder in [
+        "mount_everest",
+        "yosemite",
+        "uluru",
+        "pamukkale",
+        "chocolate_hills",
+        "gobustan",
+        "piopiotahi",
+    ] {
         game.map.tiles.get_mut(&blocker).unwrap().feature = Some(Name::new(wonder));
         assert!(
             !game.unit_visible_tiles(warrior).contains(&target),
             "{wonder} is cover"
         );
     }
+
+    // Piopiotahi is as tall as Woods, not as a Mountain: a Hill sees over it.
+    game.map.tiles.get_mut(&origin).unwrap().hills = true;
+    assert!(game.unit_visible_tiles(warrior).contains(&target));
+    game.map.tiles.get_mut(&origin).unwrap().hills = false;
 
     // Everest at level 2 over flat ground is visible past anything a Hill or
     // Woods can offer, and is itself cover a wooded Hill cannot see over.

@@ -151,15 +151,7 @@ impl AdvancedAi {
                 g.players.get(rival).is_some_and(|p| p.alive && p.is_minor)
                     && g.is_at_war(pid, rival)
             });
-            if !city_state_front
-                || g.players.iter().any(|p| {
-                    p.id != pid
-                        && p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && g.is_at_war(pid, p.id)
-                })
-            {
+            if !city_state_front || g.at_war_with_a_major(pid) {
                 return None;
             }
         }

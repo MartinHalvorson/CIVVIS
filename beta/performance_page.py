@@ -118,6 +118,7 @@ is on /test once it is on main, and on the front page once it is promoted.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import math
 import os
@@ -126,10 +127,11 @@ import re
 import sys
 
 import control_times
+import page_slot
 import self_play_hours
 import speedup_timeline
 
-SLOT = re.compile(r'(<script type="application/json" id="performance-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("performance-data")
 
 #: The snapshot of the self-play games' times, in the source tree.
 SELF_PLAY = pathlib.Path("data/performance/self_play_times.json")
@@ -766,12 +768,8 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return data
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

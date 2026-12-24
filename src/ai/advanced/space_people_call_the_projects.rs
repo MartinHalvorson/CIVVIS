@@ -431,13 +431,7 @@ impl AdvancedAi {
         if g.players[pid].gold_per_turn < -0.5 && g.players[pid].gold < recovery_reserve {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let settlers = self.counts(g, pid).settlers;
         let expansion_settled = n_cities >= 4
             && (n_cities + settlers >= self.settlement_target(plan)

@@ -60,7 +60,6 @@ use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
 use crate::rules::BoostSpec;
-use crate::shared_sort::SharedSort;
 use crate::think;
 
 /// The furthest an Inspiration may be, in standard turns, and still hold its
@@ -166,7 +165,7 @@ impl AdvancedAi {
                     .flat_map(|cid| g.cities[&cid].districts.keys().copied().collect::<Vec<_>>())
                     .map(|district| g.district_family(district))
                     .collect();
-                Self::culture_road_queue_turns(g, pid, 1, |item| {
+                Self::road_queue_turns(g, pid, 1, |item| {
                     matches!(item, Item::District { district, .. } if {
                         let family = g.district_family(*district);
                         !owned.contains(&family)
@@ -179,14 +178,14 @@ impl AdvancedAi {
             }
             _ => {
                 if let Some(unit) = trigger.strip_prefix("units_of:") {
-                    Self::culture_road_queue_turns(
+                    Self::road_queue_turns(
                         g,
                         pid,
                         remaining,
                         |item| matches!(item, Item::Unit { unit: queued } if *queued == unit),
                     )
                 } else if let Some(building) = trigger.strip_prefix("building:") {
-                    Self::culture_road_queue_turns(g, pid, remaining, |item| {
+                    Self::road_queue_turns(g, pid, remaining, |item| {
                         matches!(item, Item::Building { building: queued }
                             if *queued == building
                                 || g.building_is_family(*queued, Name::new(building)))
@@ -214,37 +213,6 @@ impl AdvancedAi {
             }
         }
         kinds.values().map(|count| count / 2).sum()
-    }
-
-    /// Turns until `count` of our cities finish a queue head `wanted` names,
-    /// read from the host's own count when the export carried it.
-    fn culture_road_queue_turns(
-        g: &Game,
-        pid: usize,
-        count: i64,
-        wanted: impl Fn(&Item) -> bool,
-    ) -> Option<f64> {
-        let mut turns: Vec<f64> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| {
-                let item = g.cities[&cid].queue.first()?;
-                if !wanted(item) {
-                    return None;
-                }
-                let turns = g.host_production_turns(cid, item).unwrap_or_else(|| {
-                    (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item))
-                        .max(0.0)
-                        / g.city_yields(cid).production.max(0.5)
-                });
-                Some(turns.ceil().max(1.0))
-            })
-            .collect();
-        turns.sort_by_shared(f64::total_cmp);
-        usize::try_from(count)
-            .ok()
-            .filter(|count| *count >= 1)
-            .and_then(|count| turns.get(count - 1).copied())
     }
 
     /// Live turns until `tech` is known, when it is in research or will be

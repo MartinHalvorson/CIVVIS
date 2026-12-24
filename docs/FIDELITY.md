@@ -5582,6 +5582,38 @@ None of those had a Terrace Farm beside it, so the Food is from the shipped rows
 alone. The live board already took each worked Mountain's pay from the host. What
 changes there is a plan that looks ahead, across an era or a new Terrace Farm.
 
+## What an improvement is paid for its neighbours (2026-12-24)
+
+All 90 rows of `Improvement_Adjacencies` were read against the engine. Four
+improvements were paid for the wrong neighbours:
+
+- **Terrace Farm.** Its two Food rows name the Terrace Farm, with Feudalism for
+  the pair and Replaceable Parts for each. The engine counted Farms, from the
+  start. In `civvis-t12-20261222T134952Z` one kept its 3 Food when a Farm rose
+  beside it. Each Aqueduct pays 2 Production; the engine paid once.
+- **Pasture.** Each Outback Station beside it pays 1 Production after Steam
+  Power. The engine had no such rule. In `single-20261224T124449Z` the Pasture
+  beside a station went from 3 to 4 and the one without stayed at 2. A rival's
+  Pasture gained the same from Australia's station, so the row asks nobody's
+  civilization.
+- **Mound.** `OtherDistrictAdjacent` takes the City Center, as the Monastery's
+  row does. After Replaceable Parts in `civvis-t12-20261222T123730Z-cont1`, plots
+  with no feature:
+
+  | Beside it | Food over the bare plot | Plot-turns |
+  |---|---:|---:|
+  | nothing | 0 | 44 |
+  | City Center | 1 | 2 |
+  | City Center and one district | 2 | 14 |
+  | City Center and two districts | 3 | 18 |
+
+- **Colossal Head.** Woods and Rainforest are two rows, so before Humanism one of
+  each makes no pair. No seat of ours owned one; this follows the rows alone.
+
+Not settled: whether a row that names a district also takes its unique
+replacement. The game has rows of its own for the Lavra and the Observatory beside
+a Mahavihara and none for the Seowon. The engine pays all three.
+
 ## Canada's Tundra (2026-12-23)
 
 `TRAIT_LEADER_LAST_BEST_WEST` opens flat Tundra to Farms, and Tundra Hills with

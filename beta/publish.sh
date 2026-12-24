@@ -957,7 +957,12 @@ preload = "" if "const ENGINE_DELTAS = null;" in shim_source else (
 # the first visit after every deploy. The links are read by the browser,
 # with the page's first bytes, and by any other host that sends them ahead.
 shim_named = '\n<link rel="preload" href="shim.js" as="script">'
-page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"></script>', 1)
+# One script goes ahead of the shim: the one that asks for the page again when
+# a script of it was lost on the way, the shim too. A revision from before it
+# (the stable lane's, for a while) has the shim right after its <head>.
+lost = re.search(r'<head>\n<script data-lost-script>.*?</script>', page, re.DOTALL)
+top = lost.group(0) if lost else head
+page = page.replace(top, top + shim_named + preload + '\n<script src="shim.js"></script>', 1)
 
 # The viewer's own scripts are at the end of the page, after ~380 KB of style,
 # so a browser learned of them only once the whole page had arrived (measured

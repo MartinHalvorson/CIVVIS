@@ -98,6 +98,7 @@ stderr, and never costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import itertools
 import json
@@ -106,7 +107,9 @@ import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="self-play-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("self-play-data")
 
 REPORTS = pathlib.Path("docs/gene_screens")
 LEDGER = pathlib.Path("docs/gene_ledger.json")
@@ -697,12 +700,8 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return {**data, "tournaments": trimmed}
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
