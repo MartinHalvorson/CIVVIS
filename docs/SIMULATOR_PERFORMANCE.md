@@ -58,20 +58,31 @@ globe now.
   centres of 1.4 KB (`KeptRings`, `crates/civvis-foundation/src/sphere.rs`).
 
 Counted with `civvis site-bench` for 100 turns on `mbp-m5-max-128`, both arms
-at once, three seeds twice, at load 45 to 70. Both arms of each row were built
-alike (thin LTO off, 16 codegen units). Every pair played the same game and
-wrote the same documents:
+at once and built alike (thin LTO off, 16 codegen units), on a busy host. Every
+pair, over six seeds, played the same game and wrote the same documents:
 
 | | Instructions | Cycles |
 |---|---:|---:|
 | Nearby enemies only | -1.7% | -2.0% |
 | Kept rings, on top of it | -1.3% | -1.1% |
-| Both, on three other seeds | **-3.0%** | **-2.5%** |
+| Both, as merged (three seeds, twice) | **-3.0%** | **-3.1%** |
 
-Flat maps play as before: the first change measures a cylinder exactly as it
-did, and the second is not reached. A 60-turn site game with
-`CIVVIS_ENVELOPE_AUDIT` set, which works every kept reach out again and
-compares, reported nothing.
+The browser's own module, both from `wasm-qualify`, in Node 25, by the main
+thread's processor time (`process.threadCpuUsage`, which a busy host does not
+stretch as it does the clock): turns 1 to 100 of three seeds, twice, take
+**2.3%** less in a new process and **3.3%** less in one that has played a game
+already. The new module was ahead in all 12 pairs.
+
+Flat maps pay nothing, but the first version did. It asked which kind of board
+it was on at every enemy and cost a flat game 0.17% of its instructions; the
+board is asked for once now, outside the walk (`ReachRuler::any_reaching`), and
+15 pairs read -0.1%. A 60-turn site game with `CIVVIS_ENVELOPE_AUDIT` set, which
+works every kept reach out again and compares, reported nothing.
+
+Two things for whoever reads `site-bench` next. Its checkpoints, which hash the
+save and the document, are 9% of what it counts and no visitor pays for them.
+And the globe is not what makes the site dearer than the tournament: dealt the
+same way on a flat map, the site's game costs 7% less, no more.
 
 ## 2026-12-22: a volley is fired before the rest of the turn is planned
 
