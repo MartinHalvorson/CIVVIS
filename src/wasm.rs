@@ -594,9 +594,8 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         ("POST", "/action") => with_session(|session| {
             let spectating = session.params.spectate;
             let turn = session.game.turn;
-            let outcome = crate::routes::action(session, &parsed, |session| {
-                state_for_page(session, &parsed)
-            });
+            let outcome =
+                crate::routes::action(session, &parsed, |session| state_for_page(session, &parsed));
             let autosave = outcome.autosave_due(spectating);
             let mut out = outcome.out;
             // The native build autosaves to disk at the top of every turn. The
