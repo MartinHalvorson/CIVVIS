@@ -91,7 +91,7 @@ impl AdvancedAi {
                 }
             }
             for uid in g.unit_ids_at(pos) {
-                let unit = &g.units[&uid];
+                let unit = &g.units[uid];
                 if unit.owner != pid && !seen {
                     continue;
                 }
