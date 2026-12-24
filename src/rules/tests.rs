@@ -501,6 +501,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
+    // say what `game/leader_grants.rs` now gives them.
+    // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
+    // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
+    // fortify whoever stands on them.
     // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
     // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
     // removes them.
@@ -508,7 +513,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `RequiresUnit`), for villages that borders take.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:81fabf85e2704541"
+        "fnv1a64:891c3d22aedb9bac"
     );
 }
 
