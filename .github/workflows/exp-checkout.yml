@@ -17,8 +17,12 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
       - run: |
-          git log -1 --format='%H %cI'
-          mv .git/objects ~/git-objects; du -sm ~/git-objects; find ~/git-objects -type f | head
+          kept="$HOME/git-objects"
+          mkdir -p "$kept/template/objects/info" "$kept/template/info"
+          mv .git/objects "$kept/objects"
+          echo "$kept/objects" > "$kept/template/objects/info/alternates"
+          touch "$kept/template/info/exclude"
+          du -sm "$kept"; ls /usr/share/git-core/templates
       - uses: actions/cache/save@v4
         with:
           path: ~/git-objects
@@ -27,26 +31,34 @@ jobs:
     needs: keep
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        round: [1, 2, 3]
+        kept: [git-objects-, no-such-thing-]
+        depth: [1, 0]
     steps:
       - id: objects
         uses: actions/cache/restore@v4
+        continue-on-error: true
+        timeout-minutes: 1
         with:
           path: ~/git-objects
-          key: git-objects-none
-          restore-keys: git-objects-
-      - if: steps.objects.outputs.cache-matched-key != ''
-        run: echo "GIT_ALTERNATE_OBJECT_DIRECTORIES=$HOME/git-objects" >> "$GITHUB_ENV"
+          key: ${{ matrix.kept }}none
+          restore-keys: ${{ matrix.kept }}
       - uses: actions/checkout@v4
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
             !/docs/eval/
             !/docs/gene_screens/
+          filter: blob:none
+          fetch-depth: ${{ matrix.depth }}
       - run: |
+          echo "variable: [${GIT_TEMPLATE_DIR:-none}]"; cat .git/objects/info/alternates || true; ls .git/info .git/hooks | head -4 || true
           git status --short | head -3; git ls-files -t | grep -c '^H'; du -sm .git; git fsck --connectivity-only 2>&1 | tail -2
-          git -c core.checkStat=minimal diff --stat HEAD | tail -1; git show HEAD:Cargo.toml | head -2
-          env -u GIT_ALTERNATE_OBJECT_DIRECTORIES git show HEAD:Cargo.toml | head -1
-          a=$(date +%s.%N); env -u GIT_ALTERNATE_OBJECT_DIRECTORIES git grep -c fn HEAD -- src/game.rs || true; echo "ARM without the variable $(echo "$(date +%s.%N) - $a" | bc)"
+          git show HEAD:Cargo.toml | head -1; git grep -c fn HEAD -- src/game.rs
+          a=$(date +%s.%N); git clone -q --no-checkout . /tmp/c1; git -C /tmp/c1 show HEAD:src/game.rs | wc -l; echo "ARM a local clone $(echo "$(date +%s.%N) - $a" | bc)"
+          a=$(date +%s.%N); git worktree add -q --detach --no-checkout /tmp/w1 HEAD; git -C /tmp/w1 show HEAD:src/game.rs | wc -l; echo "ARM a worktree $(echo "$(date +%s.%N) - $a" | bc)"
+          git init -q /tmp/fresh && ls /tmp/fresh/.git
