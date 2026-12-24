@@ -6427,6 +6427,7 @@ var WORKER_GROUND_BAKE = {
   bakeSeq: 0,
   pending: null,
   ready: null,
+  declined: null,
   stats: {
     dispatched: 0,
     completed: 0,
@@ -7307,6 +7308,22 @@ function workerGroundBakeQueueSkippedDelta(st) {
   wb.syncedTiles = tiles;
 }
 
+// A turn's ground is asked for as the turn arrives. Asked for by the picture after
+// that, and drawn by the picture after the answer, a turn cost a refresh of the
+// screen more than it does without a worker. A hand on the map comes first, as in
+// `specFrame`, and what is no new turn of this world is left to that.
+function workerGroundBakeAhead() {
+  const st = specPending, now = performance.now();
+  if (!st || !state || panelsOwed || !workerGroundBakeEnabled() || st.seed !== state.seed ||
+      gameFinished(st) || gameFinished(state) || samePausedSnapshot(state, st)) return;
+  if (now < turnGivesWayUntil && (handOnCamera(now) || now - handDragAt < HAND_ON_CAMERA_MS)) return;
+  try {
+    adoptTiles(st);
+    if (workerGroundBakeHold(st)) specPending = null;
+    else WORKER_GROUND_BAKE.declined = st;   // not asked a second time by `specFrame`
+  } catch (e) {}   // `specFrame` meets the same, and knows what to do
+}
+
 // Whether a turn waits for its ground: that is painted beside the page, which
 // goes on with the turn before it and gets this one back when it is done.
 function workerGroundBakeHold(st) {
@@ -7320,6 +7337,7 @@ function workerGroundBakeHold(st) {
   if (wb.ready && wb.ready.st === st && wb.ready.worldGen === wb.worldGen)
     return false;
   if (wb.ready) workerGroundBakeDropReady();
+  if (wb.declined === st) { wb.declined = null; return false; }
 
   const plan = PLANET_GPU?.map && !PLANET_GPU.soft && workerGroundBakePainters() && workerGroundBakePlan(st);
   if (!plan) {

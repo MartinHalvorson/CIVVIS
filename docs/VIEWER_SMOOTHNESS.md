@@ -1525,6 +1525,12 @@ Tried and left out:
   step that rewrites the module.
 - The browser's threshold for optimising a function, from 13 million down to
   200,000: no difference, so little of the time is spent in unoptimised code.
+- The `#[cold]` marks (2026-12-24). 155 functions carry one because a native game on a flat
+  map hardly calls them, and some, the globe's distance first, are among the busiest of a
+  browser's. Without the marks, and with a record made without them, the engine took 0.2% less
+  time in twelve pairs, which is nothing: the record has already said it. With a record made
+  while the marks were there it took 3.5% more time and 5.6% more instructions, which is what a
+  record costs that does not fit the source.
 
 ## Cold code kept out of hot functions (2026-12-24)
 
@@ -4253,6 +4259,34 @@ are fetched after the first turn that could use them; `index.html` does not name
 other, and the turn to its order. Checked live too, in Chromium: the ground read back from the
 graphics card every second or so, on the globe and zoomed in, against one painted afresh, is as
 true with the worker as without. Not measured: a real slow computer.
+
+### A turn's ground is asked for as the turn arrives (2026-12-24)
+
+The worker cost a slow computer turns. A turn that arrived waited for the page's next picture
+to be handed over, and its answer for the picture after that: a refresh of the screen more a
+turn than without a worker. Three Fronts at a quarter of the speed played 17.0 turns a second
+on a lean page and 22.6 on one with full effects, which has no worker.
+
+It is handed over as it arrives now (`workerGroundBakeAhead`, called by `specFetch`), so its
+ground is as a rule there by the picture that would have asked for it. The order is what it was:
+a hand on the map goes first, the turn before stays acknowledged until this one is drawn whole,
+and no other is asked for meanwhile. A turn the worker has nothing to do for is remembered
+(`declined`), so that it is not planned twice.
+
+Both arms at the same moment, each in a browser of its own, lean, 1366x768, before / after:
+
+| | turns a second | map pictures a second | processor time of the page's process a turn |
+| --- | --- | --- | --- |
+| Three Fronts, 1/4 speed, turns 20-70 (6 pairs) | 17.0 / 22.5 | 57.6 / 55.9 | 100 / 89 ms |
+| Front page, 1/4 speed, turns 30-120 (6 pairs) | 12.4 / 13.1 | 55.5 / 55.2 | 170 / 166 ms |
+| Front page, full speed, turns 30-120 (4 pairs) | 15.7 / 15.6 | 60.0 / 60.0 | 108 / 109 ms |
+
+More turns in every pair at a quarter of the speed. The throttle does not reach the worker, so on
+a computer that is slow throughout its answer takes longer than here, and the gain is smaller.
+
+**Measured and left: the worker with full effects as well.** With this in, at a quarter and at a
+third of the speed: 11% and 2% more pictures, 2% and 3% fewer turns, 3% more processor time, and
+40 MB. At half and full speed nothing changed before it. It stays with lean pages.
 
 ## The canvas was asked for its scale for every city and bar (2026-12-24)
 
