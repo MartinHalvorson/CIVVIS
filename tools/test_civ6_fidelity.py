@@ -249,6 +249,33 @@ class ManifestLoadOrderIsHonored(unittest.TestCase):
                 database.tables["Units"][("UNIT_TEST",)]["Maintenance"], "3"
             )
 
+    def test_a_file_that_only_a_game_mode_loads_is_left_out(self):
+        """Dramatic Ages retires a card in a file whose name shows no mode."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "Data"
+            data.mkdir()
+            for name in ("Demo_RemoveData_Expansion1.xml", "Demo_Policies.xml"):
+                (data / name).write_text("<GameInfo/>", encoding="utf-8")
+            (root / "Demo.modinfo").write_text(
+                "<Mod><ActionCriteria>"
+                "<Criteria id='Demo_Mode'><ConfigurationValueMatches>"
+                "<ConfigurationId>GAMEMODE_DEMO</ConfigurationId><Value>1</Value>"
+                "</ConfigurationValueMatches></Criteria>"
+                "<Criteria id='Demo_XP2'><RuleSetInUse>RULESET_EXPANSION_2"
+                "</RuleSetInUse></Criteria></ActionCriteria><InGameActions>"
+                "<UpdateDatabase id='mode' criteria='Demo_Mode'>"
+                "<File>Data/Demo_RemoveData_Expansion1.xml</File></UpdateDatabase>"
+                "<UpdateDatabase id='xp2' criteria='Demo_XP2'>"
+                "<File>Data/Demo_Policies.xml</File></UpdateDatabase>"
+                "</InGameActions></Mod>",
+                encoding="utf-8",
+            )
+            paths = civ6_fidelity.content_pack_database_files(root)
+            self.assertEqual([path.name for path in paths], ["Demo_Policies.xml"])
+
     def test_an_expansion_overlay_stays_before_later_core_content(self):
         """The shipped Expansion 1 manifest makes this order intentional."""
         import tempfile

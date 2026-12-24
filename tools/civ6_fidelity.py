@@ -552,6 +552,18 @@ def load_cache_database(path: Path, *, require_gathering_storm: bool = True) -> 
     return database
 
 
+def game_mode_criteria(manifest: ET.Element) -> set[str]:
+    """The manifest's criteria that hold only with an optional game mode on."""
+    return {
+        criteria.attrib.get("id", "")
+        for criteria in manifest.iterfind("ActionCriteria/Criteria")
+        if any(
+            (node.text or "").strip().startswith("GAMEMODE_")
+            for node in criteria.iterfind("ConfigurationValueMatches/ConfigurationId")
+        )
+    }
+
+
 def content_pack_database_files(pack_root: Path) -> list[Path]:
     """Return a content pack's gameplay files in the order Civ VI loads them.
 
@@ -598,7 +610,15 @@ def content_pack_database_files(pack_root: Path) -> list[Path]:
         if in_game_actions is not None
         else []
     )
+    optional_modes = game_mode_criteria(root)
     for action in actions:
+        if action.attrib.get("criteria") in optional_modes:
+            # Not every such file says `_MODE`: Dramatic Ages retires Twilight
+            # Valor in `Byzantium_Gaul_RemoveData_Expansion1.xml`.
+            seen.update(
+                pack_root / (node.text or "").strip() for node in action.findall("File")
+            )
+            continue
         action_files: list[tuple[int, int, Path]] = []
         for index, file_node in enumerate(action.findall("File")):
             relative = (file_node.text or "").strip()
