@@ -210,9 +210,7 @@ impl Game {
         {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
-        if kind == "apostle"
-            && self.empire_wonder_effect(owner, crate::name!("apostles_gain_martyr")) > 0.0
-        {
+        if kind == "apostle" && self.unit_modifier_grants_promotion(&u, "martyr") {
             u.promotions.insert(crate::name!("martyr"));
         }
         self.next_id += 1;

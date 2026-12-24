@@ -1334,7 +1334,7 @@ class QuickDealsEndsTheLaunchBar(unittest.TestCase):
 
 
 def final_standings_block() -> str:
-    """The watched result's two functions and the table's list of figures, as
+    """The watched result's functions and the table's list of figures, as
     `app_standings.js` has them."""
     standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
     block = standings[standings.index("function watchedResultHeadline(st, winnerIds, verdict) {"):]
@@ -1390,27 +1390,40 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then player and civilization, star, how.
+// Two lines: the turn, bar, time; then how, which civilization, played by whom.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Agent0 (Rome) ✦ Science", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.includes('<span class="winner-who">Agent0 (Rome)</span>') && line.endsWith('<span class="winner-kind">Science</span></strong>'), "who won it and how are the line under it");
-check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the second line");
+check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(!line.includes("✦"), "with a dash and no star");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
+check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; ✦ Mercy Rule - Science",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
-// The line under the title: the count, the pause that holds it in gold, the wait between games.
-const hold = watchedResultHold();
-const parts = ['id="respawn"', 'class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => hold.indexOf(part));
-check(parts.every(at => at > 0) && parts[0] < parts[1] && parts[1] < parts[2], `the hold reads count, pause, wait: ${hold}`);
-check(hold.includes(">Pause</button>") && !hold.includes("New Game"), "its one button is Pause");
+// The line under the title is the count alone; the menu under the table is what
+// can be done about it, in the operator's order.
+check(watchedResultCount() === '<span class="winner-countdown" id="respawn" role="timer"></span>', "the count stands alone");
+const won = {winner:0, last_civ_standing:null};
+const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
+const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
+  'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
+check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads one more turn, charts, new game, pause, wait: ${parts}`);
+// Always on is in One more turn's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>One more turn<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
+// Gold: what happens next, and Pause.
+const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
+check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
+alwaysPlayOn = true;
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, one more turn is next");
+for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
+  check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
+alwaysPlayOn = false;
 
 // The table.
 const table = finalStandingsMarkup(st, [0]);
@@ -1479,11 +1492,13 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     "lets split [it] into 2 lines. top line is player (civ) - victory type.
     second line is Turn N (dot symbol) 9.86s", then "lets use | instead of
     dot on the turn and time line and have the | centered", then "maybe have
-    turn|time on top. then player (civ) victory type. then the countdown pause
-    dropdown time line. we can drop "new game" and have pause / unpause be the
-    gold box. charts, then one more turn can remain at the bottom below the
-    table". A played game's card keeps its Victory or Defeat, its "wins" and
-    its verdict.
+    turn|time on top. then player (civ) victory type". Operator 2026-12-24:
+    "reorder the end game menu to: one more turn, charts, new game, pause,
+    between game countdown dropdown", "we should have the "next action" be
+    gold", "pause can always be gold", "move always on cleanly inside the one
+    more turn box", "make the table text a tad larger and more readable", and
+    of the second line "victory type - Civ (small text: played by) Player". A
+    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1493,8 +1508,8 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     def test_the_card_is_the_lines_the_count_and_the_standings(self):
         headline = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      w.innerHTML = `<div class=\"winner-content\">\n        ${headline}")]
         watched, played = headline.split("\n        : `", 1)
-        # The count, which is where Game paused is said, stands under the lines with its Pause.
-        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()"), watched)
+        # The count, which is where Game paused is said, stands under the lines.
+        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()"), watched)
         self.assertNotIn("winner-kicker", watched)
         self.assertNotIn("winner-verdict", watched)
         for kept in ('<span class="winner-kicker">${kicker}</span>', '" wins"', '<span class="winner-verdict">${verdict}</span>'):
@@ -1506,38 +1521,41 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
         self.assertEqual(final_standings_block().count('id="respawn"'), 1)
-        # Under the table Charts, then One more turn, and no New Game anywhere.
-        self.assertIn("? `${gameStatsButton(st)}${oneMoreTurn}`\n", self.app)
-        self.assertNotIn("finale-new-game", self.app)
-        # The wait between games is in the watched card's line, so only a
-        # played card has it at the foot, and a card left with no answers
-        # draws no row for them.
+        # Under the table the menu: One more turn, Charts, then what every
+        # watched result has (watchedResultMenu, checked in node above).
+        self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
+        # The wait between games is in the watched card's menu, so only a
+        # played card has it at the foot.
         self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
-        self.assertIn("        ${winnerActions && `<span class=", result)
-        # A watched draw is held by the same line, and its Pause is labelled at once.
+        self.assertIn("        ${winnerActions}\n", result)
+        # A watched draw has the same count and menu, and its Pause is labelled at once.
         draw = self.app[self.app.index('<span class="winner-kicker">Battle drawn</span>'):self.app.index("recordSimulationResult(st, signature, []);")]
-        self.assertIn("${SPEC ? watchedResultHold() : `<button", draw)
+        self.assertIn("${SPEC ? watchedResultCount() + watchedResultMenu(st) : `<button", draw)
         self.assertIn("      updateSpecPauseButtons();\n", draw)
         self.assertNotIn("Played by", self.app)
         self.assertNotIn("winner-player", self.app)
 
-    def test_always_on_stands_right_of_one_more_turn_and_starts_off(self):
+    def test_always_on_is_in_one_more_turns_box_and_starts_off(self):
         """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
-        of one more turn", "default off but can be turned on"."""
-        self.assertIn("One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}`\n", self.app)
+        of one more turn", "default off but can be turned on", "move always on
+        cleanly inside the one more turn box"."""
         standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
-        block = standings[standings.index("const ALWAYS_PLAY_ON_KEY = "):standings.index("// The figures of the standings the table carries")]
+        block = standings[standings.index("function markNextAction() {"):standings.index("// The figures of the standings the table carries")]
         script = r"""
 const kept = new Map(), sent = [];
 const localStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key)};
 let box = null, painted = 0, answer = async () => ({});
-const document = {getElementById: id => id === "always-one-more-turn" ? box : null};
+// The two that wear the gold in turn.
+const gold = {"play-on-box": false, "finale-new-game": true};
+const golden = id => ({classList: {toggle: (name, on) => { if (name === "primary") gold[id] = on; }}});
+const document = {getElementById: id => id === "always-one-more-turn" ? box : id in gold ? golden(id) : null};
+const next = () => Object.keys(gold).filter(id => gold[id]).join();
 const paintExhibitionCountdown = () => { painted++; };
 const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
 const check = (ok, note) => { if (!ok) throw new Error(note); };
-const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON",
+const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON", "state",
   __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
-  localStorage, document, paintExhibitionCountdown, fetchJSON);
+  localStorage, document, paintExhibitionCountdown, fetchJSON, won);
 const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
 (async () => {
   let p = page();
@@ -1549,6 +1567,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   let told; answer = () => new Promise(done => { told = done; });
   const telling = p.chooseAlwaysPlayOn(true);
   check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
+  check(next() === "play-on-box", "the gold is on One more turn at once");
   check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
   p.syncAlwaysPlayOn(says(false));
   check(p.on(), "an answer that left before the server heard does not untick it");
@@ -1564,6 +1583,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   box = {checked: true}; await new Promise(done => setTimeout(done));
   p.syncAlwaysPlayOn(says(false));
   check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
+  check(next() === "finale-new-game", "and the gold goes back to New game");
   p.syncAlwaysPlayOn({server_instance: 1});
   check(!p.on(), "a state that does not say changes nothing");
   await p.chooseAlwaysPlayOn(false);
@@ -1588,45 +1608,46 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
-        # Pause stands on the same centre line, between equal columns, and is
-        # as wide as Unpause in both its readings.
-        self.assertIn("  .winner-content > .winner-hold {\n"
-                      "    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;", self.page)
-        for rule in ("  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }\n",
-                     "  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }\n",
-                     "  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }\n"):
+        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        # The count keeps its height when it reads Game paused, and Pause its
+        # width when it reads Unpause, so nothing moves under the pointer.
+        # Gold is a colour alone: the words are one size with it or without.
+        for rule in ("  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }\n",
+                     "  .winner-actions-sim > #finale-pause { min-width: 112px; }\n",
+                     "    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;\n"):
             self.assertEqual(self.page.count(rule), 1, rule)
-        # The narrow card's two-line sides come after the rules they weigh as much as.
-        self.assertLess(self.page.index("  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {\n"),
-                        self.page.index("  @container winner-hold (max-width: 560px) {\n"))
-        # With the charts open the verdict folds into a band: the title, the
-        # hold, the answers; and the standings give way to the charts.
-        self.assertIn('      "title hold  actions"\n'
-                      '      "stats stats stats";\n', self.page)
+        # With the charts open the verdict folds into a band: the title and
+        # the count, the menu on a line of its own until there is room for all
+        # three on one; and the standings give way to the charts.
+        two = '      "title   count"\n      "actions actions"\n      "stats   stats";\n'
+        one = '        "title count actions"\n        "stats stats stats";\n'
+        self.assertLess(self.page.index(two), self.page.index(one))
+        self.assertIn("  @container winner-stats (min-width: 1500px) {\n", self.page)
         self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        # Fifteen columns of a long game's figures ask for about 1,020 px:
-        # measured in Chrome, 2026-12-20, with four digits a yield and five
-        # for the military. At 1010px the last column, the score the rows are
-        # ordered by, was cut by 50 to 75 px in every window.
-        self.assertIn("width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+        # Fifteen columns of a long game's figures ask for 1,087 px at their
+        # widest (the steps below), and the card's own sides for 50.
+        self.assertIn("width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
 
-    def test_a_narrower_window_takes_the_room_from_the_gaps_between_columns(self):
-        # A window that cannot give the card its 1080px closes the gaps first,
-        # in two steps, so the table still fits down to a 1280 px window. The
-        # steps come after the rule they narrow, and they leave the star's
-        # slot in the FPT column alone (its rule weighs more).
-        cells = "  .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }\n"
-        first = "  @media (max-width: 1399px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n"
-        second = "  @media (max-width: 1319px) { .final-standings th, .final-standings td { padding-inline: 3px; } }\n"
-        for rule in (cells, first, second):
+    def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
+        # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
+        # px type, which a 1280 px window has with its panel open, then 989,
+        # 1031 and 1087 px in the three steps up. Each step comes after the
+        # rule it widens, and they leave the star's slot in the FPT column
+        # alone (its rule weighs more).
+        steps = ["    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;\n",
+                 "  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }\n",
+                 "  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }\n",
+                 "  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
+                 "  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
+        for rule in steps:
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertLess(self.page.index(cells), self.page.index(first))
-        self.assertLess(self.page.index(first), self.page.index(second))
+        self.assertEqual(sorted(steps, key=self.page.index), steps)
+        # Only a card with less room than the first scrolls it sideways.
+        self.assertIn("  @container final-standings (max-width: 936px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
         self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
 
     def test_the_winner_is_boxed_and_a_leader_tiled(self):

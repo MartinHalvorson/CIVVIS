@@ -647,12 +647,52 @@ impl Game {
         Ok(())
     }
 
+    /// Shipped multi-turn deal duration (`STANDARD_DEAL_TURNS` = 30 on
+    /// Standard speed, scaled by game speed; `DiplomacyDealView.lua:84`).
+    pub(crate) fn diplomatic_deal_turns(&self) -> u32 {
+        self.standard_duration(STANDARD_DEAL_TURNS).max(1)
+    }
+
+    /// Net positive Gold per turn `pid` can commit to a new recurring deal
+    /// without going negative, accounting for recurring contracts signed
+    /// earlier on this same turn (prior-turn contracts are already included in
+    /// `players[pid].gold_per_turn` by `settle_gold_budget`).
+    pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
+        let Some(player) = self.players.get(pid) else {
+            return 0.0;
+        };
+        let same_turn_committed: f64 = self
+            .active_trade_deals
+            .iter()
+            .filter(|deal| deal.started == self.turn && deal.ends > self.turn)
+            .map(|deal| {
+                let outgoing = if deal.from == pid {
+                    deal.offer.gold_per_turn
+                } else if deal.to == pid {
+                    deal.request.gold_per_turn
+                } else {
+                    0.0
+                };
+                let incoming = if deal.to == pid {
+                    deal.offer.gold_per_turn
+                } else if deal.from == pid {
+                    deal.request.gold_per_turn
+                } else {
+                    0.0
+                };
+                outgoing - incoming
+            })
+            .sum();
+        (player.gold_per_turn - same_turn_committed).max(0.0)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn do_propose_deal(
         &mut self,
         pid: usize,
         other: usize,
         give_gold: f64,
+        give_gpt: f64,
         request_gold: f64,
         open_borders: bool,
         friendship: bool,
@@ -668,15 +708,19 @@ impl Game {
             || self.players[pid].is_minor
             || self.players[pid].is_barbarian
             || !give_gold.is_finite()
+            || !give_gpt.is_finite()
             || !request_gold.is_finite()
             || give_gold < 0.0
+            || give_gpt < 0.0
             || request_gold < 0.0
-            || give_gold > self.players[pid].gold
+            || give_gold + give_gpt > self.players[pid].gold
+            || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
             || request_gold > self.players[other].gold
             || (peace && !self.is_at_war(pid, other))
             || (peace && self.emergency_war_pair(pid, other))
             || (peace && self.peace_available_at(pid, other).is_some())
-            || ((friendship || open_borders || alliance.is_some()) && self.is_at_war(pid, other))
+            || ((friendship || open_borders || alliance.is_some() || (give_gpt > 0.0 && !peace))
+                && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
             || (friendship
                 && (self.players[pid]
@@ -706,7 +750,7 @@ impl Game {
         // nothing here — see `validate_trade`); one that only asks is a demand
         // and goes through `Action::DemandGold`; an exchange goes through the trade
         // lane, where both sides must gain.
-        let gift = give_gold > 0.0 && request_gold <= 0.0;
+        let gift = (give_gold > 0.0 || give_gpt > 0.0) && request_gold <= 0.0;
         if !open_borders && !friendship && !peace && alliance.is_none() && !gift {
             return Err("economic exchanges must use mutually favorable trade terms".into());
         }
@@ -717,6 +761,7 @@ impl Game {
             from: pid,
             to: other,
             give_gold,
+            give_gpt,
             request_gold,
             open_borders,
             friendship,
@@ -746,7 +791,14 @@ impl Game {
         // not make it vanish simply because a precondition changed.
         let deal = self.pending_deals[index].clone();
         if deal.expires < self.turn
-            || self.players[deal.from].gold < deal.give_gold
+            || !deal.give_gold.is_finite()
+            || !deal.give_gpt.is_finite()
+            || !deal.request_gold.is_finite()
+            || deal.give_gold < 0.0
+            || deal.give_gpt < 0.0
+            || deal.request_gold < 0.0
+            || self.players[deal.from].gold < deal.give_gold + deal.give_gpt
+            || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
             || self.players[deal.to].gold < deal.request_gold
         {
             return Err("deal can no longer be fulfilled".into());
@@ -805,6 +857,15 @@ impl Game {
                 self.civ_name(deal.to)
             ));
         }
+        if deal.give_gpt > 0.0 {
+            peace_terms.push(format!(
+                "{} paid {} Gold/turn for {} turns to {}",
+                self.civ_name(deal.from),
+                deal.give_gpt.round() as i64,
+                self.diplomatic_deal_turns(),
+                self.civ_name(deal.to)
+            ));
+        }
         if deal.request_gold > 0.0 {
             peace_terms.push(format!(
                 "{} paid {} Gold to {}",
@@ -828,6 +889,28 @@ impl Game {
         }
         self.players[deal.from].gold += deal.request_gold - deal.give_gold;
         self.players[deal.to].gold += deal.give_gold - deal.request_gold;
+        if deal.give_gpt > 0.0 {
+            // Mirror `do_trade`: settle the first installment immediately on
+            // signing and track the remaining installments through
+            // `active_trade_deals` for `diplomatic_deal_turns()` total turns,
+            // so war declaration (`cancel_trade_deals_with`) and elimination
+            // cancel the recurring stream automatically.
+            self.transfer_gold(deal.from, deal.to, deal.give_gpt);
+            let id = self.next_deal_id;
+            self.next_deal_id = self.next_deal_id.saturating_add(1);
+            self.active_trade_deals.push(ActiveTradeDeal {
+                id,
+                from: deal.from,
+                to: deal.to,
+                offer: DealItems {
+                    gold_per_turn: deal.give_gpt,
+                    ..DealItems::default()
+                },
+                request: DealItems::default(),
+                started: self.turn,
+                ends: self.turn + self.diplomatic_deal_turns(),
+            });
+        }
         if Self::diplomatic_deal_is_gift(&deal) {
             self.record_gift(deal.from, deal.to);
             self.score_aid_gold_gift(deal.from, deal.to, deal.give_gold);
@@ -995,7 +1078,7 @@ impl Game {
     /// A diplomatic deal that only hands over Gold: legal as a gift, worth
     /// nothing to the relationship, counted on the ledger.
     pub(in crate::game) fn diplomatic_deal_is_gift(deal: &DiplomaticDeal) -> bool {
-        deal.give_gold > 0.0
+        (deal.give_gold > 0.0 || deal.give_gpt > 0.0)
             && deal.request_gold <= 0.0
             && !deal.open_borders
             && !deal.friendship
