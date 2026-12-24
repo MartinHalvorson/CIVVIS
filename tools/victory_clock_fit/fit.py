@@ -888,10 +888,29 @@ def set_up(corpus, record, log, jobs, kept=None):
                 "before": brief(score.measure(corpus, corpus.published, rows)),
                 "after": brief(score.measure(corpus, apart, rows))}
     log(f"  things of the player's own at once: carried {out['together']['carried']} (played {counts})")
+    # More at once than that, the fit may still be the closer on the roads the forecaster has
+    # a clock of its own for: a far-off clock where the forecaster shows none is what the
+    # rule holds against it. As many as every count past the carried one reads closer so.
+    priced = np.where(np.isfinite(corpus.published), apart, corpus.published)
+    more = out["together"]["where_priced"] = {"held_out": {}, "carried": out["together"]["carried"]}
+    for count in counts:
+        if count <= out["together"]["carried"]:
+            continue
+        games = np.array([stock and each and len(kinds) == count
+                          for kinds, stock, each in zip(found, corpus.stock, whole)])
+        held = scored(corpus, priced, games,
+                      f"{count} things at once, by the fit where the forecaster has a clock", log)
+        held["closer"] = closer(held)
+        more["held_out"][str(count)] = held
+        if not (held["closer"] and count == more["carried"] + 1):
+            break
+        more["carried"] = count
+    log(f"  ... and where the forecaster has a clock: carried {more['carried']}")
     # Who reads one thing set alone: the fit of the engine's own games where it is carried
     # (`setups`) and reads no further than this fit does, this fit wherever else it is carried.
     lone = record["setups"]["carried"]
-    readers = {"played": [], "set_up": [], "together": out["together"]["carried"]}
+    readers = {"played": [], "set_up": [], "together": out["together"]["carried"],
+               "together_where_priced": more["carried"]}
     for kind in SETUPS:
         values = sorted(int(name.split()[1]) for name in out["held_out"] if name.split()[0] == kind)
         groups = [(1, values)] if kind in WHOLE_SETUPS else [(value, [value]) for value in values]
@@ -947,7 +966,8 @@ def readers_without(record):
             played += [[kind, 1]] if far else []
         else:
             played += [[kind, value] for value in range(2 if kind == "required_victories" else 1, int(far) + 1)]
-    return {"played": played, "set_up": [], "together": 1, "every_table": False}
+    return {"played": played, "set_up": [], "together": 1, "together_where_priced": 1,
+            "every_table": False}
 
 
 def borrowed(host, mine, record, log):
@@ -1081,10 +1101,12 @@ def main():
         if host.names != names:
             raise SystemExit("the mirrored games were replayed by another build: the readings differ")
         every = ~host.own_limit
-        log(f"{len(host.games)} games, {int(host.own_limit.sum())} of them left out for a turn limit "
-            f"of their own: {summary(host, every)}")
+        log(f"{len(host.games)} games ({host.unread} more recorded without a board to replay), "
+            f"{int(host.own_limit.sum())} of them left out for a turn limit of their own: "
+            f"{summary(host, every)}")
         record["mirror"], _ = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs)
         record["mirror"]["corpus"]["own_turn_limit"] = int(host.own_limit.sum())
+        record["mirror"]["corpus"]["without_readings"] = host.unread
         # Why a mirrored game has a fit of its own: the same boards by the fit of the engine's
         # own games, whose seats it has all of where a mirror has one and the rest by report.
         record["mirror"]["held_out"]["played_fit"] = scored(

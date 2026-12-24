@@ -4207,6 +4207,10 @@ impl Game {
                 .copied()
                 .unwrap_or(0)
         };
+        let adj = adj
+            + seat_gift()
+                .filter(|_| self.is_handicap_exempt(city.owner))
+                .map_or(0, |gift| gift.amenities);
         // When no outer memo scope is active and the luxury split is not yet
         // cached, check the fast board-state cache first for stored cities so
         // repeated queries read both luxury and local amenities with zero

@@ -506,6 +506,7 @@ impl Game {
         self.process_influence(pid);
         self.check_city_state_quests(pid);
         self.irradiate_units(pid);
+        self.gift_builders(pid);
         let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
         if has_units {
             self.reset_player_units_for_turn(pid);
