@@ -149,16 +149,19 @@ def _contents(folder: Path) -> dict[str, bytes]:
 
 def mod_in_place(log) -> tuple[Path, bool]:
     """The folder whose files play, and whether it changed just now (Civ VI looks for
-    mods only as it starts): the subscribed CIVVIS AI fix once it carries them, else a
-    mod of their own in the folder Civ VI reads a player's mods from."""
+    mods only as it starts): a CIVVIS AI fix that carries them, subscribed or put in the
+    folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
+    both: two copies would each open every rival's turn."""
     own = solo.own_folder()
-    root = subscriptions()
-    for found in (root.glob(f"*/{solo.BODY}.lua") if root is not None and root.is_dir() else ()):
-        spare = own.is_dir()
-        if spare:
-            install._remove(own)
-        log(f"CIVVIS AI fix from Steam plays: {found.parent}")
-        return found.parent, spare
+    for root in (subscriptions(), own.parent):
+        for found in sorted(root.glob(f"*/{solo.BODY}.lua")) if root is not None and root.is_dir() else ():
+            if found.parent == own:
+                continue
+            spare = own.is_dir()
+            if spare:
+                install._remove(own)
+            log(f"CIVVIS AI fix plays: {found.parent}")
+            return found.parent, spare
     before = _contents(own)
     solo.build(own)
     log(f"the CIVVIS Single Player mod is at {own}")

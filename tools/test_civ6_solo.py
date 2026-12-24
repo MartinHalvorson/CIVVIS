@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,14 +72,17 @@ class InPlace(unittest.TestCase):
         (folder / "CivvisSolo.lua").write_text("-- an older version")
         self.assertEqual(solo.mod_in_place(said.append), (folder, True))
 
-    def test_the_subscribed_copy_plays_alone(self) -> None:
-        own, _changed = solo.mod_in_place(lambda _line: None)
-        steam = self.root / "steam" / "3859997201"
-        steam.mkdir(parents=True)
-        (steam / f"{solo.solo.BODY}.lua").write_text("-- the item's own")
-        self.assertEqual(solo.mod_in_place(lambda _line: None), (steam, True))
-        self.assertFalse(own.exists(), "two copies would open each turn twice")
-        self.assertEqual(solo.mod_in_place(lambda _line: None), (steam, False))
+    def test_an_ai_fix_that_carries_them_plays_alone(self) -> None:
+        for folder in ("steam/3859997201", "Mods/CivvisAiFix"):
+            with self.subTest(folder=folder):
+                own, _changed = solo.mod_in_place(lambda _line: None)
+                item = self.root / folder
+                item.mkdir(parents=True)
+                (item / f"{solo.solo.BODY}.lua").write_text("-- the item's own")
+                self.assertEqual(solo.mod_in_place(lambda _line: None), (item, True))
+                self.assertFalse(own.exists(), "two copies would open each turn twice")
+                self.assertEqual(solo.mod_in_place(lambda _line: None), (item, False))
+                shutil.rmtree(item)
 
 
 class Said(unittest.TestCase):
