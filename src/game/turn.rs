@@ -308,7 +308,13 @@ impl Game {
                                 || (u.attacks_left < attacks
                                     && self.promotion_effect(u, heal_after_attack_name) > 0.0)
                                 || (u.air_patrol
-                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0))
+                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0)
+                                // `MAMLUK_HEAL_EVERY_MOVE`.
+                                || self.rules.units[u.kind]
+                                    .effects
+                                    .get_name(crate::name!("heal_after_action"))
+                                    .unwrap_or(0.0)
+                                    > 0.0)
                         {
                             self.unit_heal_rate(uid)
                         } else {
