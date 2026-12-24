@@ -2286,12 +2286,10 @@ impl Game {
         }
         if source.embarked != destination.embarked && terms.amphibious <= 0.0 && !terms.has_knarr {
             cost += self.embarkation_surcharge_for_flood(
-                origin,
+                source,
                 source_index,
-                source.embarked,
                 cur_embark_fac,
-                tile,
-                dest_index,
+                (tile, dest_index),
                 city_slots,
             );
         }
@@ -2308,14 +2306,14 @@ impl Game {
     #[inline(never)]
     fn embarkation_surcharge_for_flood(
         &self,
-        origin: &Tile,
+        source: StepPosition<'_>,
         source_index: usize,
-        source_embarked: bool,
         cur_embark_fac: &mut Option<bool>,
-        tile: &Tile,
-        dest_index: usize,
+        destination: (&Tile, usize),
         city_slots: &[u32],
     ) -> f64 {
+        let origin = source.tile;
+        let (tile, dest_index) = destination;
         let from_fac = *cur_embark_fac.get_or_insert_with(|| {
             (origin.district.is_some()
                 || pos_map::CityIndex::names_a_city(city_slots.get(source_index)))
@@ -2324,7 +2322,7 @@ impl Game {
         if from_fac {
             return 0.0;
         }
-        if !source_embarked {
+        if !source.embarked {
             return 2.0;
         }
         let to_fac = (tile.district.is_some()

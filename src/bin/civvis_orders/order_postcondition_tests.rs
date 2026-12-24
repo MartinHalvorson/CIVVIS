@@ -3402,7 +3402,7 @@ fn improve_verifies_on_improvement_replacement_started() {
             &before,
             &after,
             &cleared_tiles,
-            &[started.clone()]
+            std::slice::from_ref(&started),
         ),
         Verdict::Verified
     );

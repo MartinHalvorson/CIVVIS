@@ -45,6 +45,12 @@ pub(super) struct HostUnitOrderKey {
     pub(super) builder_charges: Option<i32>,
 }
 
+struct SameTurnBuilderWork {
+    frame: u32,
+    site: Option<(i32, i32)>,
+    verb: String,
+}
+
 enum ProductionFocus {
     Requested,
     Starved,
@@ -74,7 +80,7 @@ pub(super) struct HostMoveRefusals {
     /// queued work order is still pending behind its walk, a fresh `MOVE_TO`
     /// only hits `move_unit_spent` / `move_no_moves_this_turn`. Cleared if the
     /// host explicitly reports refusing that site/verb.
-    same_turn_builder_work: std::collections::BTreeMap<i64, (u32, Option<(i32, i32)>, String)>,
+    same_turn_builder_work: std::collections::BTreeMap<i64, SameTurnBuilderWork>,
     /// `MOVE_TO`s sent this turn onto a plot another of our units stood on,
     /// with the plot each was sent from. The host silently drops such a
     /// request while the occupant is still there, even when the occupant was
@@ -267,12 +273,10 @@ impl HostMoveRefusals {
             };
             if order.kind == "unit"
                 && frame > 0
-                && self.same_turn_builder_work.get(&unit).is_some_and(
-                    |(sent_frame, site, prev_verb)| {
-                        *sent_frame < frame
-                            && !builder_work_was_refused(state, unit, *site, prev_verb)
-                    },
-                )
+                && self.same_turn_builder_work.get(&unit).is_some_and(|work| {
+                    work.frame < frame
+                        && !builder_work_was_refused(state, unit, work.site, &work.verb)
+                })
                 && (matches!(verb, "MOVE_TO" | "CAPTURE" | "FORTIFY" | "SWAP")
                     || is_turn_ending_builder_work(verb))
             {
@@ -376,8 +380,14 @@ impl HostMoveRefusals {
                     .pos
                     .or_else(|| planned_move_dest.get(&unit).copied())
                     .or_else(|| own_unit(state, unit).map(|actor| (actor.x, actor.y)));
-                self.same_turn_builder_work
-                    .insert(unit, (frame, site, verb.to_string()));
+                self.same_turn_builder_work.insert(
+                    unit,
+                    SameTurnBuilderWork {
+                        frame,
+                        site,
+                        verb: verb.to_string(),
+                    },
+                );
             }
 
             if matches!(
