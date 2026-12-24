@@ -2689,8 +2689,8 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
     state
         .cities
         .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| (city.amenities_needed - city.amenities).max(0.0))
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
 }
 
@@ -2833,8 +2833,8 @@ fn luxury_copies_wanted(state: &civvis::mirror::StateSnapshot) -> usize {
     let worst = state
         .cities
         .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| city.amenities_needed - city.amenities)
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| needed - amenities)
         .fold(0.0, f64::max);
     (amenity_deficit(state) / LUXURY_CITIES_PER_COPY)
         .max(worst)
