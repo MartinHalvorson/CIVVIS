@@ -6403,6 +6403,44 @@ and nothing for a unit that moved.
 Not measured: whether Kabul's double award joins the other bonuses or multiplies
 them, and how a rival's difficulty bonus rounds.
 
+## Combat rules taken from their own rows (2026-12-24)
+
+Sixteen places where the engine had a rule narrower or wider than its row:
+
+| Rule | Shipped | The engine had |
+|---|---|---|
+| Battlecry | `BATTLECRY_OPPONENT_REQUIREMENTS`: melee, ranged and anti-cavalry | no anti-cavalry, which the promotion's text leaves out too |
+| Hold the Line | `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry, so not the War Cart | no Keshig, and the War Cart |
+| Cockpit Armor, Evasive Maneuvers | `OPPONENT_IS_ANTI_AIR_REQUIREMENT`, no side named | in defense only |
+| Garrison | in a district, or an improvement with a defense of its own (Fort, Great Wall, Roman Fort, Pa, Alcazar) | districts only |
+| Priority Target | `ABILITY_BYPASS_COMBAT_UNIT`: `CLASS_AIRCRAFT`, `CLASS_SNIPER` | two jets and the Spec Ops |
+| Air strikes | 3 experience on a district; a kill pays what any kill pays | neither |
+| An ally's land | heals like one's own: 15 on land, 20 at sea | 5 and 0 |
+| Norway's melee ships | `MELEE_SHIP_HEAL_NEUTRAL`, 10 | 0 |
+| The Maori in a Pa | `TRAIT_MAORI_PA` heals a unit that moved or fought | not modelled |
+| Walls of an Encampment | open to Basil's cavalry and Akkad's infantry as a city's are | a Ram only |
+| Barbary Corsair | `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0 | 3 |
+| Janissary | `PrereqPopulation` 2, and a Citizen of a city its owner founded | free |
+| Minas Geraes | `AntiAirCombat` 95 | none |
+| Polder | `MovementChange` 2 | entered for 1 |
+| Oppidum | `PlunderType` none | the Industrial Zone's 25 Science |
+| Contamination | `NUKES_3` lets a Legion clean it, for a charge | Builders and Military Engineers |
+
+**Corps and Armies** follow in every game what the live bridge already followed: the
+unit that gives the order stays on its plot and takes the better experience, the two
+must stand on neighbouring plots, and Health is the average of the two current values,
+a half rounded up (473 combines and 453 readbacks of live games, 112 refusals on one
+plot). A simulated game used to keep the veteran, move it to the other plot and weigh
+Health by the number of units.
+
+Two of these have no row that says so outright. That the War Cart is outside Hold the
+Line follows from its tags, and that a Legion with no charge left stays on the board
+from its other builds.
+
+Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
+rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
+gives it to the defensible districts only, and the logs have not been asked yet.
+
 ## Two bonuses that were half there (2026-12-24)
 
 | | Shipped | The engine before |

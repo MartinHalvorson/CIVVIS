@@ -147,6 +147,8 @@ pub(crate) struct MovementTables {
     terrain_move_cost: Vec<f64>,
     feature_impassable: Vec<bool>,
     feature_move_cost: Vec<f64>,
+    /// `Improvements.MovementChange`, which only the Polder has.
+    improvement_move_cost: Vec<(Name, f64)>,
     passage_improvement: PassageTable,
     district_flags: Vec<u8>,
     wonder_naval_passage: Vec<bool>,
@@ -585,6 +587,14 @@ impl MovementTables {
             terrain_move_cost,
             feature_impassable,
             feature_move_cost,
+            improvement_move_cost: rules
+                .improvements
+                .iter()
+                .filter_map(|(&name, spec)| {
+                    let change = spec.effects.get_name(crate::name!("movement_change"))?;
+                    Some((name, change))
+                })
+                .collect(),
             passage_improvement,
             district_flags,
             wonder_naval_passage,
@@ -691,6 +701,13 @@ impl MovementTables {
             } else {
                 Self::feature_move_cost_fallback(rules, f)
             };
+        }
+        if let Some(improvement) = t.improvement {
+            for &(name, change) in &self.improvement_move_cost {
+                if name == improvement {
+                    c += change;
+                }
+            }
         }
         c
     }

@@ -279,10 +279,9 @@ impl Game {
     }
 
     pub(super) fn unit_has_priority_target(&self, unit: &Unit) -> bool {
-        matches!(
-            unit.kind.as_str(),
-            "spec_ops" | "jet_fighter" | "jet_bomber"
-        )
+        // `ABILITY_BYPASS_COMBAT_UNIT`: `CLASS_AIRCRAFT` and `CLASS_SNIPER`.
+        unit.kind == crate::name!("spec_ops")
+            || self.rules.units[unit.kind].domain.as_deref() == Some("air")
     }
 
     pub(crate) fn priority_support_target_at(&self, pid: usize, pos: Pos) -> Option<u32> {
@@ -4184,8 +4183,14 @@ impl Game {
                 spec.bonus_pillage.clone(),
             )
         } else {
-            let family = self.district_family(Name::new(source));
-            let spec = &self.rules.districts[family];
+            // An Oppidum pays nothing where its Industrial Zone would.
+            let source = Name::new(source);
+            let own = &self.rules.districts[source];
+            let spec = if own.plunder_type.is_some() {
+                own
+            } else {
+                &self.rules.districts[self.district_family(source)]
+            };
             (
                 spec.plunder_type.clone().unwrap_or_default(),
                 spec.plunder_amount,
@@ -4338,7 +4343,10 @@ impl Game {
     pub(crate) fn can_clear_contamination(&self, pid: usize, uid: u32) -> bool {
         self.units.get(&uid).is_some_and(|unit| {
             unit.owner == pid
-                && matches!(unit.kind.as_str(), "builder" | "military_engineer")
+                && matches!(
+                    unit.kind.as_str(),
+                    "builder" | "military_engineer" | "legion"
+                )
                 && unit.charges > 0
                 && unit.moves_left > 0.0
                 && self.fallout_at(unit.pos)
@@ -4355,7 +4363,9 @@ impl Game {
         unit.charges -= 1;
         unit.moves_left = 0.0;
         unit.acted = true;
-        if unit.charges <= 0 {
+        // A Legion out of charges is still a Legion.
+        let spent = unit.charges <= 0 && self.rules.units[unit.kind].class != "military";
+        if spent {
             self.remove_unit(uid);
         }
         Ok(())
@@ -4378,9 +4388,15 @@ impl Game {
         {
             return Err("unit cannot coastal raid that tile".into());
         }
+        // `CORSAIR_LESS_MOVEMENT_RAID`, `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0.
+        let advanced = self.rules.units[unit.kind]
+            .effects
+            .get_name(crate::name!("advanced_coastal_raid"))
+            .unwrap_or(0.0);
+        let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
         self.pillage_tile(pid, uid, target, true, true)?;
         let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = (unit.moves_left - 3.0).max(0.0);
+        unit.moves_left = (unit.moves_left - movement).max(0.0);
         unit.acted = true;
         Ok(())
     }
@@ -4945,8 +4961,8 @@ impl Game {
                 return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
             }
         }
-        if unit == "settler"
-            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+            || (city.pop < 2 && self.unit_needs_two_citizens(unit_name))
         {
             return None;
         }
@@ -5100,8 +5116,8 @@ impl Game {
                 return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
             }
         }
-        if unit == "settler"
-            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+            || (city.pop < 2 && self.unit_needs_two_citizens(*unit_name))
         {
             return None;
         }
@@ -5491,8 +5507,8 @@ impl Game {
                 }
             }
         }
-        if unit == "settler" && self.cities[&cid].pop < 2 {
-            return Err("city too small for settler".into());
+        if self.cities[&cid].pop < 2 && self.unit_needs_two_citizens(Name::new(unit)) {
+            return Err(format!("city too small for {unit}"));
         }
         let item = if formation == 0 {
             Item::Unit {
@@ -5592,7 +5608,7 @@ impl Game {
                 .strategic_resources
                 .insert(Name::new(&resource), stock - amount);
         }
-        if unit == "settler" && self.settler_consumes_population(pid, cid) {
+        if self.unit_takes_a_citizen(pid, cid, Name::new(unit)) {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         bump(&mut self.players[pid], &format!("trained:{unit}"));
@@ -6294,12 +6310,8 @@ impl Game {
     /// Return the resulting formation size if these two units may combine.
     pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
-        // Firaxis treats two combat units stacked on one host plot as
-        // separate units that must unstack before consolidating. The native
-        // archive contains 112 same-plot refusals and no verified combines
-        // there. The standalone simulation keeps its existing rule.
-        let native_stack =
-            a.pos == b.pos && pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
+        // Two combat units on one plot have to unstack before they combine: the
+        // live archive has 112 refusals there and no combine.
         if a.owner != pid
             || b.owner != pid
             || a.id == b.id
@@ -6311,8 +6323,7 @@ impl Game {
             || b.linked_to.is_some()
             || a.moves_left <= 0.0
             || b.moves_left <= 0.0
-            || native_stack
-            || self.wdist(a.pos, b.pos) > 1
+            || self.wdist(a.pos, b.pos) != 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")
             || !self.rules.units[a.kind].can_formations
@@ -6333,45 +6344,23 @@ impl Game {
             .ok_or_else(|| "units cannot form a Corps or Army".to_string())?;
         let ua = self.units[&a].clone();
         let ub = self.units[&b].clone();
-        let native = pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
-        let a_key = (ua.xp, ua.level, ua.promotions.len(), Reverse(ua.id));
-        let b_key = (ub.xp, ub.level, ub.promotions.len(), Reverse(ub.id));
-        // On all 473 archived native Corps/Army combines with two distinct
-        // starting plots and no movement callback, Firaxis kept the command's
-        // actor on its own plot, including when the consumed partner had more
-        // XP. At Ulundi t111 the old target-plot projection invented a garrison.
-        // The standalone resolver keeps its older veteran and target plot.
-        let (survivor, consumed, destination) = if native {
-            (a, b, ua.pos)
-        } else if a_key >= b_key {
-            (a, b, ub.pos)
-        } else {
-            (b, a, ub.pos)
-        };
-        let hp = if native {
-            // All 453 same-turn native readbacks use the two current HP
-            // values, not constituent weights, and round a half upward.
-            (ua.hp + ub.hp + 1) / 2
-        } else {
-            let a_constituents = ua.formation as i32 + 1;
-            let b_constituents = ub.formation as i32 + 1;
-            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents)
-        };
+        // On all 473 archived Corps and Army combines of live games with two
+        // distinct starting plots and no movement callback, the command's actor
+        // stayed on its own plot, also when the consumed partner had more XP.
+        // All 453 same-turn readbacks average the two current HP values, not
+        // the constituents', and round a half upward.
+        let (survivor, consumed) = (a, b);
+        let hp = (ua.hp + ub.hp + 1) / 2;
         let promotions = ua.promotions.union(&ub.promotions).cloned().collect();
         let xp_bonus_pct = ua.xp_bonus_pct.max(ub.xp_bonus_pct);
         let damage_dealt = ua.damage_dealt.saturating_add(ub.damage_dealt);
         let production_cost = self.unit_accounting_cost(&ua) + self.unit_accounting_cost(&ub);
         self.remove_combined_unit(consumed);
-        if self.units[&survivor].pos != destination {
-            self.relocate(survivor, destination);
-        }
         let unit = self.units.get_mut(&survivor).unwrap();
         unit.formation = formation;
-        if native {
-            // Veteran experience transfers even though the actor's ID lives on.
-            unit.xp = ua.xp.max(ub.xp);
-            unit.level = ua.level.max(ub.level);
-        }
+        // Veteran experience transfers even though the actor's ID lives on.
+        unit.xp = ua.xp.max(ub.xp);
+        unit.level = ua.level.max(ub.level);
         unit.damage_dealt = damage_dealt;
         unit.production_cost = production_cost;
         unit.hp = hp;

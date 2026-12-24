@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::PillageReward;
 
-fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
     controlled_game_of(2, seed)
 }
 
@@ -3017,8 +3017,9 @@ fn air_strikes_and_priority_targeting_damage_support_units_exactly() {
     stacked.apply(0, &priority).unwrap();
     assert_eq!(stacked.units[&medic].hp, 35);
     assert_eq!(stacked.units[&escort].hp, 100);
+    // `ABILITY_BYPASS_COMBAT_UNIT` is for every aircraft, the first included.
     let biplane = stacked.spawn_unit("biplane", 0, base);
-    assert!(!stacked.legal_actions(0).contains(&Action::PriorityTarget {
+    assert!(stacked.legal_actions(0).contains(&Action::PriorityTarget {
         unit: biplane,
         target,
     }));
@@ -3770,7 +3771,8 @@ fn corps_armies_and_linked_escorts_preserve_their_rules() {
     assert_eq!(g.units[&veteran].formation, 2);
     assert_eq!(g.units[&veteran].damage_dealt, 27);
     assert_eq!(g.units[&veteran].production_cost, 120.0);
-    assert_eq!(g.units[&veteran].hp, 70);
+    // The two current values averaged, a half rounded up: (60 + 90) / 2.
+    assert_eq!(g.units[&veteran].hp, 75);
     assert!(g.units[&veteran]
         .promotions
         .contains(&Name::new("amphibious")));

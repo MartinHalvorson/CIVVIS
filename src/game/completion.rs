@@ -469,7 +469,7 @@ impl Game {
                     self.units.get_mut(&placed).unwrap().charges +=
                         self.governor_effect(pid, cid, crate::name!("builder_charges")) as i32;
                 }
-                if unit == "settler" && self.settler_consumes_population(pid, cid) {
+                if self.unit_takes_a_citizen(pid, cid, *unit) {
                     self.cities.get_mut(&cid).unwrap().pop -= 1;
                 }
                 bump(&mut self.players[pid], &format!("trained:{unit}"));

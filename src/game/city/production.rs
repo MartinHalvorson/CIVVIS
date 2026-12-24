@@ -2123,6 +2123,9 @@ impl Game {
             }
         }
         let names = ProductionNames::get();
+        if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+            return false;
+        }
         if unit == names.settler
             && (player.is_minor
                 || city.pop < 2
@@ -2459,6 +2462,9 @@ impl Game {
                 {
                     return false;
                 }
+            }
+            if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+                return false;
             }
             // A city-state is permanently one city. This is an engine rule rather
             // than an AI preference so captured, granted, and externally commanded

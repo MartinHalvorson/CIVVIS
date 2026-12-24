@@ -17686,7 +17686,7 @@ impl Game {
                         let tile = &self.map.tiles.values().as_slice()[idx];
                         if sums[1] != 0.0
                             && (self.city_by_pos.get_index(idx).is_some()
-                                || (tile.district.is_some() && !tile.pillaged))
+                                || self.gives_garrison_cover(tile))
                         {
                             s += sums[1];
                         }
@@ -18782,6 +18782,27 @@ impl Game {
     /// from drifting apart as governor promotions evolve.
     pub fn settler_consumes_population(&self, pid: usize, cid: u32) -> bool {
         self.governor_effect(pid, cid, crate::name!("settler_no_population")) <= 0.0
+    }
+
+    /// `Units.PrereqPopulation`, which is 2 for the Settler and the Janissary
+    /// and unset for the rest: a city of one Citizen trains neither.
+    pub(crate) fn unit_needs_two_citizens(&self, unit: Name) -> bool {
+        unit == crate::name!("settler")
+            || self.rules.units.get_interned(unit).is_some_and(|spec| {
+                spec.effects
+                    .get_name(crate::name!("costs_a_citizen_of_founded_cities"))
+                    .is_some_and(|citizens| citizens > 0.0)
+            })
+    }
+
+    /// Whether training `unit` here takes a Citizen: any Settler without
+    /// Magnus's Provision, and a Janissary in a city its owner founded
+    /// (`JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES`).
+    fn unit_takes_a_citizen(&self, pid: usize, cid: u32, unit: Name) -> bool {
+        if unit == crate::name!("settler") {
+            return self.settler_consumes_population(pid, cid);
+        }
+        self.unit_needs_two_citizens(unit) && self.cities[&cid].original_owner == pid
     }
 
     fn sync_governor_cities(&mut self, pid: usize) {
@@ -20122,6 +20143,9 @@ mod visibility_tests;
 
 #[cfg(test)]
 mod combat_scenarios;
+
+#[cfg(test)]
+mod combat_row_rules_tests;
 
 #[cfg(test)]
 mod gdr_armor_tests;

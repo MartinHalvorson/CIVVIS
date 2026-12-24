@@ -3323,3 +3323,14 @@ The engine before this change measures **v99**. The corrected engine measures
 **MEASURED**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
+
+## v101 (2026-12-24) — combat rules taken from their own rows
+
+`docs/FIDELITY.md`, the section of that name: seventeen combat and unit rules,
+among them how Corps form, where allied land heals, what Battlecry counts
+against, and the Citizen a Janissary costs.
+
+The engine before this change measures **v100**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
