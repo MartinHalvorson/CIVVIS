@@ -79,11 +79,8 @@ impl Game {
                 self.rules
                     .improvements
                     .get_interned(improvement)
-                    .and_then(|spec| {
-                        spec.effects
-                            .get_name(crate::name!("maori_heal_after_action"))
-                    })
-                    .is_some_and(|heals| heals > 0.0)
+                    .and_then(|spec| spec.effects.get("maori_heal_after_action"))
+                    .is_some_and(|heals| *heals > 0.0)
             })
             && self.owns_civ_unique(owner, "Maori")
     }
