@@ -66,13 +66,6 @@ pub(super) const FRIENDSHIP_RENEW_WINDOW: u32 = 2;
 /// Conquest counter is barred: we are declared friends".
 pub(super) const FRIENDSHIP_RACE_CEILING: i32 = 45;
 
-/// `friendship-refuses-the-racer`: a rival whose culture race is projected to
-/// finish within this many turns reads as racing. A declared friendship lasts
-/// thirty standard turns and the Conquest counter needs about fifteen more to
-/// stage and march, so a race finishing inside both is one the friendship
-/// would bar.
-pub(super) const FRIENDSHIP_CULTURE_HORIZON: f64 = 45.0;
-
 // `friendship-only-with-the-stronger`: a friendship is offered (and renewed)
 // only to a rival whose military power is at least ours. Live Emperor, the
 // four games after `befriend-the-strongest` was armed (2026-10-18): of 1,483
@@ -80,23 +73,6 @@ pub(super) const FRIENDSHIP_CULTURE_HORIZON: f64 = 45.0;
 // weaker than us; civvis-20261018T084359Z kept Greece and France, two cities
 // each at turn 120, friends from turn 105 to the end and lost a Technology
 // race at 240 holding no rival capital.
-
-// `friendship-spares-the-target`: no friendship is offered (or renewed) to
-// the rival the strategic plan's campaign is aimed at. Live Emperor pins g-m
-// (25 games, 2026-10-18): 46 of 153 friendship offers went to the current
-// campaign target. civvis-20261018T125943Z aimed its campaign at China from
-// turn 81 while renewing the friendship at 93 and 114; China stood at 7
-// military power against our 579 at turn 100, a declared friend.
-
-/// `friendship-spares-the-prey`: a rival whose military power is below this
-/// share of ours is not offered (or re-offered) a friendship. Live Emperor,
-/// 2026-10-18 (44 pin-era games): at turn 100, 20 games held a rival under 0.4
-/// times our power, and in 11 of them that rival was our declared friend, out
-/// of reach (China at 0.01 in civvis-20261018T125943Z, Kongo at 0.10, France at
-/// 0.27, Poland at 0.28). Of the 9 we were at war with, 3 lost a city to us.
-/// Half, not the parity of `friendship-only-with-the-stronger`: the domination
-/// win 090059Z kept India at 0.87 a friend while it took America.
-pub(super) const FRIENDSHIP_PREY_RATIO: f64 = 0.5;
 
 // `friendship-spares-the-converter`: no friendship is offered (or renewed) to
 // a rival whose founded faith leads the religion race (the most cities
@@ -145,30 +121,16 @@ impl AdvancedAi {
             && g.players
                 .iter()
                 .filter(|other| {
-                    other.id != rival
-                        && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
-                        && other.religion.is_some()
+                    other.id != rival && other.alive && other.is_major() && other.religion.is_some()
                 })
                 .all(|other| g.cities_following_religion(other.id) <= following)
     }
 
     /// `friendship-ends-at-the-race`: whether `rival`'s best race reads
     /// [`FRIENDSHIP_RACE_CEILING`] or more, or the counter reads it urgent.
-    /// `friendship-refuses-the-racer`: or its culture race is projected to
-    /// finish within [`FRIENDSHIP_CULTURE_HORIZON`]. A friendship outlives
-    /// the reading it was offered on: native King Domination seat 30700004
-    /// offered Gaul friendship at t105 and t126, under the ceiling, then read
-    /// "the Conquest counter is barred: we are declared friends" at 61% and
-    /// lost to Gaul's Culture at t169.
     pub(super) fn friend_is_racing(&self, g: &Game, rival: usize) -> bool {
         self.rival_pressure(g, rival).1 >= FRIENDSHIP_RACE_CEILING
             || self.urgent_victory_threat(g, rival)
-            || (self.friendship_refuses_the_racer
-                && self
-                    .projected_culture_finish(g, rival)
-                    .is_some_and(|turns| turns <= FRIENDSHIP_CULTURE_HORIZON))
     }
 
     /// `friendship-keeps-the-peace`: on, and the seat aims at a victory other
@@ -199,6 +161,15 @@ impl AdvancedAi {
             .collect()
     }
 
+    /// Whether `pid` must refuse a Declared Friendship or Alliance with
+    /// `other` because an active `city_campaign` plan already targets `other`
+    /// (so the seat never plans a campaign and offers a 20-turn friendship to
+    /// the same rival on the same turn). Never bars protective pacts with
+    /// unplanned rivals or stronger threats.
+    pub(super) fn campaign_bars_pact(&self, g: &Game, pid: usize, other: usize) -> bool {
+        self.campaign_target(g, pid) == Some(other)
+    }
+
     /// Why `other` is not offered a friendship this turn, or `None` when it
     /// is a candidate. [`Self::propose_protective_friendship`] filters on it,
     /// and `friendship-keeps-the-peace` journals the reason a lapsed friend is
@@ -220,8 +191,7 @@ impl AdvancedAi {
         let rival = &g.players[other];
         if other == pid
             || !rival.alive
-            || rival.is_minor
-            || rival.is_barbarian
+            || !rival.is_major()
             || !g.has_met(pid, other)
             || g.same_team(pid, other)
         {
@@ -259,6 +229,9 @@ impl AdvancedAi {
             .observed_diplomatic_state
             .get(&pid)
             .filter(|state| *state != "FRIENDLY")
+            // `friendship-asks-the-neutral`: a Neutral rival is asked too.
+            // False with the gene off.
+            .filter(|_| !self.neutral_rival_may_be_asked(g, pid, other))
         {
             // `friendship-keeps-the-peace`: our clock reads a friendship
             // lapsed the turn before the host ends it, so on that turn the
@@ -272,20 +245,21 @@ impl AdvancedAi {
                 "their attitude toward us is colder than FRIENDLY, and the host befriends only from FRIENDLY"
             });
         }
+        // `friendship-asks-the-neutral`: our Delegation first, and one ask a
+        // Neutral spell. Never reached with the gene off.
+        if self.neutral_rival_may_be_asked(g, pid, other) {
+            if let Some(wait) = self.neutral_friendship_wait(g, pid, other) {
+                return Some(wait);
+            }
+        }
         // `friendship-ends-at-the-race`: a rival racing to win is left to the
         // counter once the friendship lapses. `friendship-outlasts-the-gated-race`:
         // not while `denial-war-needs-the-lane-edge` would refuse that war.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
-        // `racer-friend-lapses-at-the-edge`: on that seat too, once our army
-        // clears the denial war's edge against the racer.
         if self.friendship_ends_at_the_race
-            && (!self.score_keeps_friends_on(g)
-                || self.racer_friend_lapses_at_the_edge_at(g, pid, other))
+            && !self.score_keeps_friends_on(g)
             && self.friend_is_racing(g, other)
-            && self
-                .gated_race_keeps_the_friend(g, pid, other, lapsed)
-                .is_none()
         {
             return Some(if self.score_keeps_friends_on(g) {
                 "racer-friend-lapses-at-the-edge: they are racing to win and our army clears the denial edge, so they are left to the counter"
@@ -293,30 +267,13 @@ impl AdvancedAi {
                 "friendship-ends-at-the-race: they are racing to win, so they are left to the counter"
             });
         }
-        // `friendship-spares-the-prey`: a rival this much weaker is a conquest
-        // to make, not a war to forestall.
-        if self.friendship_spares_the_prey
-            && !keeps_the_peace
-            && g.military_power(other) < FRIENDSHIP_PREY_RATIO * g.military_power(pid)
-        {
-            return Some("friendship-spares-the-prey: a conquest to make");
-        }
-        // `friendship-spares-the-target`: the rival the campaign is aimed at
-        // is a war to open, not one to forbid.
-        if self.friendship_spares_the_target
-            && self.plan.as_ref().and_then(|plan| plan.target_player) == Some(other)
-        {
-            return Some("friendship-spares-the-target: the campaign is aimed at them");
-        }
-        // `first-capital-before-the-walls`: a declared friendship forbids the
-        // war the opening is for. `false` with the gene off.
-        if self.first_capital_spares_friendship(g, pid, other) {
-            return Some("first-capital-before-the-walls: their capital is the opening's target");
-        }
         // `edge-unit-rushes-from-the-capital`: a declared friendship forbids
         // the war the rush is for. `false` off the rush.
         if self.edge_rush_spares_friendship(g, other) {
             return Some("edge-unit-rushes-from-the-capital: a friendship forbids the rush's war");
+        }
+        if self.campaign_bars_pact(g, pid, other) {
+            return Some("an active city campaign targets them");
         }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
         // make, not a war to forestall.
@@ -374,7 +331,15 @@ impl AdvancedAi {
         if !asks
             || (!keeps_friends
                 && g.turn % FRIENDSHIP_CADENCE != pid as u32 % FRIENDSHIP_CADENCE
-                && lapsed.is_empty())
+                && lapsed.is_empty()
+                // `friendship-asks-the-neutral`: the reading lasts one turn,
+                // so a Neutral rival no gate holds back is asked at once.
+                && !g.players.iter().any(|other| {
+                    self.neutral_rival_may_be_asked(g, pid, other.id)
+                        && self
+                            .friendship_block(g, pid, other.id, keeps_the_peace, &lapsed)
+                            .is_none()
+                }))
         {
             return;
         }
@@ -391,6 +356,12 @@ impl AdvancedAi {
                 lapsed
                     .contains(&a.id)
                     .cmp(&lapsed.contains(&b.id))
+                    // `friendship-asks-the-neutral`: then a Neutral rival, who
+                    // may be Unfriendly next turn. Equal (so unchanged) off.
+                    .then_with(|| {
+                        self.neutral_rival_may_be_asked(g, pid, a.id)
+                            .cmp(&self.neutral_rival_may_be_asked(g, pid, b.id))
+                    })
                     // `score-seat-keeps-friends`: the nearest neighbour next.
                     // Equal (so unchanged) off.
                     .then_with(|| {
@@ -431,8 +402,7 @@ impl AdvancedAi {
                     .filter(|other| {
                         other.id != pid
                             && other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
+                            && other.is_major()
                             && g.has_met(pid, other.id)
                     })
                     .filter_map(|other| {
@@ -448,26 +418,36 @@ impl AdvancedAi {
             }
             return;
         };
-        if g.apply(
-            pid,
-            &Action::ProposeDeal {
-                player: partner,
-                give_gold: 0.0,
-                request_gold: 0.0,
-                open_borders: false,
-                friendship: true,
-                peace: false,
-                alliance: None,
-            },
-        )
-        .is_ok()
-            && self.journal().wants(crate::reasoning::Level::Decision)
-        {
+        // `friendship-asks-the-neutral`: false with the gene off.
+        let neutral = self.neutral_rival_may_be_asked(g, pid, partner);
+        let offered = g
+            .apply(
+                pid,
+                &Action::ProposeDeal {
+                    player: partner,
+                    give_gold: 0.0,
+                    give_gpt: 0.0,
+                    request_gold: 0.0,
+                    open_borders: false,
+                    friendship: true,
+                    peace: false,
+                    alliance: None,
+                },
+            )
+            .is_ok();
+        if offered && neutral {
+            self.neutral_friendships_asked
+                .borrow_mut()
+                .insert(partner, g.turn);
+        }
+        if offered && self.journal().wants(crate::reasoning::Level::Decision) {
             let civ = g.players[partner].civ.clone();
-            if let Some(power) = self.gated_race_keeps_the_friend(g, pid, partner, &lapsed) {
-                self.journal_gated_race_renewal(g, partner, power);
-            }
-            if keeps_friends {
+            if neutral {
+                think!(self.journal(), Diplomacy, Decision,
+                    "Offering friendship to {civ}";
+                    "friendship-asks-the-neutral: they read Neutral, and most rivals turn \
+                     Unfriendly the turn after we meet; a friend may not declare war on us");
+            } else if keeps_friends {
                 let tiles = Self::score_friend_distance(g, pid, partner);
                 let power = g.military_power(partner);
                 think!(self.journal(), Diplomacy, Decision,

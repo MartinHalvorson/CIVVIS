@@ -367,6 +367,46 @@ class HotseatLogDemuxTest(unittest.TestCase):
             self.assertEqual(watch.relay_for([bridge], 0.03, 0.01), 1)
             self.assertIn('"kind":"state"', (root / "run" / "events.jsonl").read_text())
 
+    def test_windows_crlf_and_split_crlf_never_duplicate_in_tail_or_demux(self) -> None:
+        """Windows Civ VI logs may end in CRLF (`\\r\\n`), and a write can split
+        between `\\r` and `\\n` or terminate an already-relayed JSON line with `\\r\\n`."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "Automation.log"
+            log.write_bytes(b"")
+            tail = watch.LogTail(log)
+            demux = watch.HotseatLogDemux({"hs-p1": root / "p1"}, log_path=log)
+            try:
+                # 1) Normal CRLF + UTF-8 non-ASCII + unterminated trailing JSON
+                ev1 = PREFIX + '{"kind":"seat","run":"hs-p1","city":"Orléans"}\r\n'
+                ev2 = PREFIX + '{"kind":"state","run":"hs-p1","turn":1}'
+                with log.open("ab") as h:
+                    h.write((ev1 + ev2).encode("utf-8"))
+                self.assertEqual([e["kind"] for e in tail.poll()], ["seat", "state"])
+                self.assertEqual(demux.pump(), 2)
+
+                # 2) Terminating `\r\n` arrives for ev2, followed by ev3 ending in lone `\r`
+                ev3 = PREFIX + '{"kind":"orders","run":"hs-p1","turn":1}\r'
+                with log.open("ab") as h:
+                    h.write(b"\r\n" + ev3.encode("utf-8"))
+                self.assertEqual([e["kind"] for e in tail.poll()], ["orders"])
+                self.assertEqual(demux.pump(), 1)
+
+                # 3) Matching `\n` arrives for ev3, followed by ev4 with full `\r\n`
+                ev4 = PREFIX + '{"kind":"await","run":"hs-p1","turn":1}\r\n'
+                with log.open("ab") as h:
+                    h.write(b"\n" + ev4.encode("utf-8"))
+                self.assertEqual([e["kind"] for e in tail.poll()], ["await"])
+                self.assertEqual(demux.pump(), 1)
+            finally:
+                demux.close()
+
+            raw_out = (root / "p1" / "events.jsonl").read_bytes()
+            self.assertNotIn(b"\r", raw_out, "relayed events.jsonl stays LF-terminated")
+            rows = [json.loads(r) for r in raw_out.decode("utf-8").splitlines()]
+            self.assertEqual([r["kind"] for r in rows], ["seat", "state", "orders", "await"])
+            self.assertEqual(rows[0]["city"], "Orléans")
+
 
 class HeldLastRecordTest(unittest.TestCase):
     """`Automation.Log` writes a record's newline only when the next record comes.

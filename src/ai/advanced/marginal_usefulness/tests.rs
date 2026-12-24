@@ -149,7 +149,6 @@ fn a_needed_builder_does_not_cancel_itself_by_satisfying_its_own_quota() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let wrong = ai.production_value(&g, 0, city, &item, &plan, &ai.counts(&g, 0));
     let correct = ai.production_value(
@@ -164,7 +163,7 @@ fn a_needed_builder_does_not_cancel_itself_by_satisfying_its_own_quota() {
         correct > wrong * 5.0,
         "a single queued Builder is not surplus: {correct} vs {wrong}"
     );
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&item));
 }
 
@@ -193,11 +192,10 @@ fn a_city_reconsiders_a_low_value_commitment_in_the_actual_production_path() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let counts = ai.counts_without_city_queue(&g, 0, city);
     let before = ai.production_value(&g, 0, city, &old, &plan, &counts);
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     let selected = g.cities[&city].queue.first().unwrap();
     assert_ne!(
         selected, &old,

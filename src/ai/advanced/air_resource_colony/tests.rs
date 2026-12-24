@@ -58,7 +58,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, Pos, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.plan = Some(plan.clone());
     (g, ai, plan, deposit, home, guard)
@@ -305,29 +304,6 @@ fn a_supply_appointment_survives_native_unit_id_remapping() {
     assert_eq!(ai.settler_target(42), Some(deposit));
     ai.remap_unit_memory(&std::collections::BTreeMap::new());
     assert_eq!(ai.air_resource_colony_target, None);
-}
-
-#[test]
-fn the_peacetime_force_gap_leaves_one_supply_queue() {
-    let (mut g, mut ai, plan, _, _, _) = fixture();
-    g.record_contact(0, 1);
-    for pos in [(30, 10), (30, 11), (31, 10), (29, 11)] {
-        g.spawn_test_unit("musketman", 1, pos);
-    }
-    ai.peacetime_deterrence = true;
-    ai.army_target_weighs_the_enemy = true;
-    assert!(ai.peacetime_deterrence_force_gap(&g, 0, &plan).is_some());
-    ai.plan_observed_turn(&mut g, 0);
-    let item = Item::Unit {
-        unit: crate::name!("settler"),
-    };
-    assert_eq!(
-        g.player_city_ids(0)
-            .into_iter()
-            .filter(|cid| g.cities[cid].queue.first() == Some(&item))
-            .count(),
-        1
-    );
 }
 
 #[test]

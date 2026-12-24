@@ -20,36 +20,25 @@ use crate::game::adjacency::{
     AdjacencyNames, CompactAdjacencyRule, NeighborAdjacencySummary, NeighborDistricts,
 };
 use crate::rules::AdjacencyCount;
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+pub(in crate::game) use leader_adjacency::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
+use std::sync::{Arc, OnceLock};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct DistrictYieldBoardKey {
-    rules_ptr: usize,
-    cities_gen: u64,
-    cities_loc_stamp: u64,
-    cities_len: usize,
-    players_epoch: u64,
-    turn: u32,
-    war_sig: u64,
+mod leader_adjacency;
+
+#[inline(always)]
+fn is_gaul_civ(civ: &str) -> bool {
+    civ.as_bytes() == b"Gaul"
 }
 
-struct DistrictYieldBoardSlot {
-    key: DistrictYieldBoardKey,
-    rules_weak: Weak<crate::rules::Rules>,
-    tiles_state_id: u64,
-    entries: crate::fast_map::FastMap<(Name, usize, u64), Yields>,
-}
-
-thread_local! {
-    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[Option<DistrictYieldBoardSlot>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
-}
-
-#[inline]
-fn district_yields_audit_enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_DISTRICT_YIELDS_AUDIT").is_some())
+#[cold]
+#[inline(never)]
+fn add_multi_yield_rule(ys: &mut [f64; 6], n: f64, bonus: &Yields) {
+    ys[0] += (n * bonus.food).trunc();
+    ys[1] += (n * bonus.production).trunc();
+    ys[2] += (n * bonus.gold).trunc();
+    ys[3] += (n * bonus.science).trunc();
+    ys[4] += (n * bonus.culture).trunc();
+    ys[5] += (n * bonus.faith).trunc();
 }
 
 #[derive(Clone, Copy, Default)]
@@ -58,12 +47,48 @@ struct CachedDistrictInfo {
     has_adjacency: bool,
     specialty: bool,
     has_building_yields: bool,
+    policy_slot: u8,
     yields: Yields,
     foreign_continent_gold: f64,
     building_yields: Yields,
 }
 
+#[derive(Clone, Copy)]
+struct CachedAdjMeta {
+    dname: Name,
+    policy_slot: u8,
+    nearby_general: u8,
+    city_centers: u8,
+    flags: u8,
+}
+
+impl CachedAdjMeta {
+    const FLAG_GAUL: u8 = 1;
+    const FLAG_SPECIALTY: u8 = 2;
+    const FLAG_HAS_NAMED: u8 = 4;
+
+    #[inline(always)]
+    fn new(
+        dname: Name,
+        policy_slot: u8,
+        nearby: NeighborDistricts,
+        city_centers: usize,
+        gaul: bool,
+        specialty: bool,
+    ) -> Self {
+        let flags = u8::from(gaul) | (u8::from(specialty) << 1) | (u8::from(nearby.has_named) << 2);
+        Self {
+            dname,
+            policy_slot,
+            nearby_general: nearby.general as u8,
+            city_centers: city_centers as u8,
+            flags,
+        }
+    }
+}
+
 pub(crate) struct CachedDistrictAdj {
+    names: &'static AdjacencyNames,
     district_family: Vec<Option<Name>>,
     district_info: Vec<CachedDistrictInfo>,
     any_district_has_building_yields: bool,
@@ -73,7 +98,9 @@ pub(crate) struct CachedDistrictAdj {
     feature_tag: Vec<u8>,
     resource_class: Vec<u8>,
     terrain_water: Vec<bool>,
+    terrain_tag: Vec<u8>,
     policy_adj_pct: Vec<[f64; 6]>,
+    policy_adj_mask: [u64; 6],
     /// Indexed by `rules.beliefs.pantheon` position (`player_fast.pantheon_idx`):
     /// amounts matching `PANTHEON_HOLY_SITE_ADJACENCY` order.
     pantheon_holy_site_adj: Vec<Option<[f64; 3]>>,
@@ -92,8 +119,12 @@ impl CachedDistrictAdj {
     pub(in crate::game) const FEAT_PAMUKKALE: u8 = 6;
     pub(in crate::game) const FEAT_NATURAL_WONDER: u8 = 7;
     pub(in crate::game) const FEAT_NW_BIT: u8 = 0x80;
+    const TERR_MOUNTAIN: u8 = 1;
+    const TERR_COAST_OR_LAKE: u8 = 2;
+    const TERR_WATER: u8 = 4;
 
     fn build(rules: &crate::rules::Rules) -> Self {
+        let adj_names = AdjacencyNames::get();
         let mut district_family: Vec<Option<Name>> = Vec::new();
         let mut district_info: Vec<CachedDistrictInfo> = Vec::new();
         let mut any_district_has_building_yields = false;
@@ -143,11 +174,27 @@ impl CachedDistrictAdj {
             };
             let has_building_yields = building_yields != Yields::default();
             any_district_has_building_yields |= has_building_yields;
+            let policy_slot = if cur == adj_names.campus {
+                0
+            } else if cur == adj_names.holy_site {
+                1
+            } else if cur == adj_names.commercial_hub {
+                2
+            } else if cur == adj_names.harbor {
+                3
+            } else if cur == adj_names.theater_square {
+                4
+            } else if cur == adj_names.industrial_zone {
+                5
+            } else {
+                u8::MAX
+            };
             district_info[id] = CachedDistrictInfo {
                 present: true,
                 has_adjacency: !spec.adjacency.is_empty(),
                 specialty: spec.specialty,
                 has_building_yields,
+                policy_slot,
                 yields: spec.yields,
                 foreign_continent_gold,
                 building_yields,
@@ -172,7 +219,6 @@ impl CachedDistrictAdj {
                 rules_by_district[id] = Some(compact.into_boxed_slice());
             }
         }
-        let adj_names = AdjacencyNames::get();
         let mut feature_natural_wonder: Vec<bool> = Vec::new();
         let mut feature_tag: Vec<u8> = Vec::new();
         for (&fname, spec) in &rules.features {
@@ -240,13 +286,27 @@ impl CachedDistrictAdj {
             }
         }
         let mut terrain_water: Vec<bool> = Vec::new();
+        let mut terrain_tag: Vec<u8> = Vec::new();
         for (&tname, spec) in &rules.terrains {
+            let id = tname.id() as usize;
+            let mut ttag = 0u8;
             if spec.water {
-                let id = tname.id() as usize;
                 if id >= terrain_water.len() {
                     terrain_water.resize(id + 1, false);
                 }
                 terrain_water[id] = true;
+                ttag |= Self::TERR_WATER;
+            }
+            if tname == adj_names.mountain {
+                ttag |= Self::TERR_MOUNTAIN;
+            } else if tname == adj_names.coast || tname == adj_names.lake {
+                ttag |= Self::TERR_COAST_OR_LAKE;
+            }
+            if ttag != 0 {
+                if id >= terrain_tag.len() {
+                    terrain_tag.resize(id + 1, 0);
+                }
+                terrain_tag[id] = ttag;
             }
         }
         let adj_keys = [
@@ -258,6 +318,7 @@ impl CachedDistrictAdj {
             adj_names.industrial_zone_adj_pct,
         ];
         let mut policy_adj_pct: Vec<[f64; 6]> = Vec::new();
+        let mut policy_adj_mask = [0u64; 6];
         for (&pname, spec) in &rules.policies {
             if spec.effects.is_empty() {
                 continue;
@@ -268,6 +329,7 @@ impl CachedDistrictAdj {
                 if let Some(val) = spec.effects.get_name(key) {
                     if val != 0.0 {
                         row[slot] = val;
+                        policy_adj_mask[slot] |= 1u64 << (pname.id() & 63);
                         any = true;
                     }
                 }
@@ -311,6 +373,7 @@ impl CachedDistrictAdj {
             }
         }
         Self {
+            names: adj_names,
             district_family,
             district_info,
             any_district_has_building_yields,
@@ -320,7 +383,9 @@ impl CachedDistrictAdj {
             feature_tag,
             resource_class,
             terrain_water,
+            terrain_tag,
             policy_adj_pct,
+            policy_adj_mask,
             pantheon_holy_site_adj,
             building_holy_site_woods_adj,
         }
@@ -334,15 +399,19 @@ impl CachedDistrictAdj {
             .filter(|info| info.present)
     }
 
-    #[inline]
+    #[inline(always)]
     fn policy_adj_sum(&self, policies: &BTreeSet<Name>, slot: usize) -> f64 {
-        if self.policy_adj_pct.is_empty() || policies.is_empty() {
+        let mask = self.policy_adj_mask[slot];
+        if mask == 0 || policies.is_empty() {
             return 0.0;
         }
         let mut sum = 0.0;
         for &p in policies {
-            if let Some(row) = self.policy_adj_pct.get(p.id() as usize) {
-                sum += row[slot];
+            let pid = p.id() as usize;
+            if (mask & (1u64 << (pid & 63))) != 0 {
+                if let Some(row) = self.policy_adj_pct.get(pid) {
+                    sum += row[slot];
+                }
             }
         }
         sum
@@ -379,6 +448,14 @@ impl CachedDistrictAdj {
             .get(terrain.id() as usize)
             .copied()
             .unwrap_or(false)
+    }
+
+    #[inline(always)]
+    fn terrain_tag(&self, terrain: Name) -> u8 {
+        self.terrain_tag
+            .get(terrain.id() as usize)
+            .copied()
+            .unwrap_or(0)
     }
 
     #[inline]
@@ -441,18 +518,7 @@ impl Game {
         wall_hp: i32,
     ) -> f64 {
         let city = &self.cities[&cid];
-        let strongest_built = self.players[city.owner]
-            .counters
-            .get("strongest_unit_built")
-            .map(|value| *value as f64)
-            .unwrap_or_else(|| {
-                self.units
-                    .values()
-                    .filter(|unit| unit.owner == city.owner)
-                    .map(|unit| self.rules.units[unit.kind].strength)
-                    .fold(20.0, f64::max)
-            });
-        let mut strength = (strongest_built - 10.0).max(10.0);
+        let mut strength = self.militia_or_garrison_strength(city.owner, pos);
         if wall_hp > 0 && !city.buildings.is_empty() {
             strength += 3.0
                 * city
@@ -468,8 +534,8 @@ impl Game {
         }
         strength += self.policy_effect(city.owner, crate::name!("city_defense"));
         strength += self.city_state_envoy_strength(city.owner);
-        let damaged = (10.0 - hp.clamp(0, 100) as f64 / 10.0).round();
-        (strength - damaged).max(0.0)
+        strength += self.handicap_combat_strength(city.owner);
+        (strength - super::district_wounds(hp, 100)).max(0.0)
     }
 
     pub(in crate::game) fn district_under_siege(&self, owner: usize, position: Pos) -> bool {
@@ -515,6 +581,7 @@ impl Game {
         current
     }
 
+    #[inline]
     pub(in crate::game) fn district_is_family(
         &self,
         district: impl AsName,
@@ -531,33 +598,59 @@ impl Game {
         if family == crate::name!("city_center") {
             return true;
         }
-        city.districts
-            .keys()
-            .any(|district| self.district_is_family(district, family))
+        if city.districts.0.is_empty() {
+            return false;
+        }
+        let mut target: Option<Name> = None;
+        for (district, positions) in &city.districts.0 {
+            if positions.is_empty() {
+                continue;
+            }
+            if *district == family {
+                return true;
+            }
+            let t = *target.get_or_insert_with(|| self.district_family(family));
+            if *district == t || self.district_family(*district) == t {
+                return true;
+            }
+        }
+        false
     }
 
     /// Completed specialty districts, including pillaged ones. They still
     /// occupy population slots and count toward development in `gene_screen`.
     pub fn city_specialty_district_count(&self, city: &City) -> usize {
-        city.districts
-            .keys()
-            .filter(|district| self.rules.districts[district].specialty)
-            .count()
+        let mut count = 0usize;
+        for (district, positions) in &city.districts.0 {
+            if !positions.is_empty() && self.rules.districts[district].specialty {
+                count += positions.len();
+            }
+        }
+        count
     }
 
     /// Whether a policy with REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS
     /// would pay here. The one, two and three district bonuses require
     /// functioning districts, including the city's unique replacements.
     pub(crate) fn city_has_active_specialty_districts(&self, city: &City, minimum: usize) -> bool {
-        city.districts
-            .iter()
-            .filter(|(district, position)| {
-                self.rules.districts[district].specialty
-                    && self.district_is_active(city, district, **position)
-            })
-            .take(minimum)
-            .count()
-            == minimum
+        if minimum == 0 {
+            return true;
+        }
+        let mut active = 0usize;
+        for (district, positions) in &city.districts.0 {
+            if positions.is_empty() || !self.rules.districts[district].specialty {
+                continue;
+            }
+            for &position in positions {
+                if self.district_is_active(city, district, position) {
+                    active += 1;
+                    if active >= minimum {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     pub(in crate::game) fn city_foundation_count(
@@ -565,13 +658,49 @@ impl Game {
         city: &City,
         family: Option<Name>,
     ) -> usize {
-        city.owned_tiles
-            .iter()
-            .filter_map(|position| self.map.tiles[position].district_foundation.as_ref())
-            .filter(|foundation| {
-                family.is_none_or(|family| self.district_is_family(foundation.district, family))
-            })
-            .count()
+        if city.owned_tiles.is_empty() {
+            return 0;
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        let dense_flat = self.map.sphere().is_none()
+            && self.map.tiles.is_complete_dense()
+            && matches!(
+                self.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
+        let width = self.map.width;
+        let height = self.map.height;
+        let wraps = self.map.topology == crate::world::Topology::Cylinder;
+        let slots = self.map.tiles.slot_slice();
+        let target_fam = family.map(|f| self.district_family(f));
+        let mut count = 0usize;
+        for &pos in &city.owned_tiles {
+            let tile = if dense_flat && (pos.1 as u32) < (height as u32) {
+                let mut col = pos.0 + (pos.1 >> 1);
+                if (col as u32) < (width as u32) {
+                    &tiles[slots[(pos.1 * width + col) as usize] as usize]
+                } else if wraps {
+                    col = col.rem_euclid(width);
+                    &tiles[slots[(pos.1 * width + col) as usize] as usize]
+                } else {
+                    &self.map.tiles[&pos]
+                }
+            } else {
+                &self.map.tiles[&pos]
+            };
+            if let Some(foundation) = tile.district_foundation.as_ref() {
+                let matches = match target_fam {
+                    None => true,
+                    Some(tf) => {
+                        foundation.district == tf || self.district_family(foundation.district) == tf
+                    }
+                };
+                if matches {
+                    count += 1;
+                }
+            }
+        }
+        count
     }
 
     pub fn city_has_district_or_foundation_family(&self, city: &City, family: impl AsName) -> bool {
@@ -603,27 +732,55 @@ impl Game {
         if family == crate::name!("city_center") {
             return true;
         }
-        city.districts.iter().any(|(district, position)| {
-            self.district_is_family(district, family)
-                && self.district_is_active(city, district, *position)
-        })
+        if city.districts.0.is_empty() {
+            return false;
+        }
+        let mut target: Option<Name> = None;
+        for (district, positions) in &city.districts.0 {
+            if positions.is_empty() {
+                continue;
+            }
+            let matches = if *district == family {
+                true
+            } else {
+                let t = *target.get_or_insert_with(|| self.district_family(family));
+                *district == t || self.district_family(*district) == t
+            };
+            if matches
+                && positions
+                    .iter()
+                    .any(|&position| self.district_is_active(city, district, position))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     pub(in crate::game) fn city_district_effect(&self, city: &City, effect: &str) -> f64 {
-        if !self.rules.effect_index.districts(effect) {
+        if !self.rules.effect_index.districts(effect) || city.districts.0.is_empty() {
             return 0.0;
         }
-        city.districts
-            .iter()
-            .filter(|(district, position)| self.district_is_active(city, district, **position))
-            .map(|(district, _)| {
-                self.rules.districts[district]
-                    .effects
-                    .get(effect)
-                    .copied()
-                    .unwrap_or(0.0)
-            })
-            .sum()
+        let mut sum = 0.0;
+        for (district, positions) in &city.districts.0 {
+            if positions.is_empty() {
+                continue;
+            }
+            let per = self.rules.districts[district]
+                .effects
+                .get(effect)
+                .copied()
+                .unwrap_or(0.0);
+            if per == 0.0 {
+                continue;
+            }
+            for &position in positions {
+                if self.district_is_active(city, district, position) {
+                    sum += per;
+                }
+            }
+        }
+        sum
     }
 
     #[cfg(test)]
@@ -636,7 +793,7 @@ impl Game {
         city: &City,
         family: Name,
     ) -> Yields {
-        if family == crate::name!("city_center") || city.districts.is_empty() {
+        if family == crate::name!("city_center") || city.districts.0.is_empty() {
             return Yields::default();
         }
         with_district_adj_cache(&self.rules, |cache| {
@@ -645,11 +802,11 @@ impl Game {
                     return Yields::default();
                 }
                 let wanted = c.family(family);
-                let Some((district, position)) = city
-                    .districts
-                    .iter()
-                    .find(|(district, _)| c.family(**district) == wanted)
-                else {
+                let Some((district, position)) = city.districts.0.iter().find_map(|(d, ps)| {
+                    ps.first()
+                        .filter(|_| c.family(*d) == wanted)
+                        .map(|p| (d, p))
+                }) else {
                     return Yields::default();
                 };
                 if let Some(info) = c.info(*district) {
@@ -662,11 +819,11 @@ impl Game {
                     return info.building_yields;
                 }
             }
-            let Some((district, position)) = city
-                .districts
-                .iter()
-                .find(|(district, _)| self.district_is_family(*district, family))
-            else {
+            let Some((district, position)) = city.districts.0.iter().find_map(|(d, ps)| {
+                ps.first()
+                    .filter(|_| self.district_is_family(*d, family))
+                    .map(|p| (d, p))
+            }) else {
                 return Yields::default();
             };
             if !self.district_is_active(city, *district, *position) {
@@ -703,10 +860,21 @@ impl Game {
         city: &City,
         family: impl AsName,
     ) -> Option<Pos> {
-        city.districts.iter().find_map(|(district, position)| {
-            self.district_is_family(district, family)
-                .then_some(*position)
-        })
+        if city.districts.is_empty() {
+            return None;
+        }
+        let family = family.as_name();
+        let mut target: Option<Name> = None;
+        for (&district, &position) in &city.districts {
+            if district == family {
+                return Some(position);
+            }
+            let t = *target.get_or_insert_with(|| self.district_family(family));
+            if district == t || self.district_family(district) == t {
+                return Some(position);
+            }
+        }
+        None
     }
 
     pub(in crate::game) fn city_active_district_family_position(
@@ -714,14 +882,27 @@ impl Game {
         city: &City,
         family: impl AsName,
     ) -> Option<Pos> {
-        city.districts.iter().find_map(|(district, position)| {
-            (self.district_is_family(district, family)
-                && self.district_is_active(city, district, *position))
-            .then_some(*position)
-        })
+        if city.districts.is_empty() {
+            return None;
+        }
+        let family = family.as_name();
+        let mut target: Option<Name> = None;
+        for (&district, &position) in &city.districts {
+            let matches = if district == family {
+                true
+            } else {
+                let t = *target.get_or_insert_with(|| self.district_family(family));
+                district == t || self.district_family(district) == t
+            };
+            if matches && self.district_is_active(city, district, position) {
+                return Some(position);
+            }
+        }
+        None
     }
 
-    pub(crate) fn district_housing(&self, district: &str, position: Pos) -> f64 {
+    #[cfg(test)]
+    pub(in crate::game) fn district_housing(&self, district: &str, position: Pos) -> f64 {
         let river_goddess =
             self.pantheon_river_holy_site(district, position, "river_holy_site_housing");
         let spec = &self.rules.districts[district];
@@ -817,10 +998,15 @@ impl Game {
             && self.map.tiles.index_of(position).is_some_and(|index| {
                 let tiles = self.map.tiles.values().as_slice();
                 let fissure = crate::name!("geothermal_fissure");
-                self.map
-                    .neighbor_indices(index)
-                    .as_slice()
-                    .iter()
+                let fallback_nbrs;
+                let nbrs = match self.map.cached_neighbor_indices() {
+                    Some(adj) => adj[index].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(index);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                nbrs.iter()
                     .any(|&neighbor_index| tiles[neighbor_index as usize].feature == Some(fissure))
             });
         spec.amenity + river_goddess + if has_geothermal { geothermal } else { 0.0 }
@@ -866,8 +1052,56 @@ impl Game {
         })
     }
 
+    pub(super) fn district_yields_for_city(
+        &self,
+        city: &City,
+        dname: Name,
+        dpos: Pos,
+        index: Option<usize>,
+    ) -> Yields {
+        let idx_opt = index.or_else(|| self.map.tiles.index_of(dpos));
+        if let Some(idx) = idx_opt {
+            let tile = &self.map.tiles.values().as_slice()[idx];
+            if tile.owner_city == Some(city.id) {
+                if self.query_memo.keeps_rival_yields.get()
+                    && !tile.pillaged
+                    && tile.district == Some(dname)
+                {
+                    let encampment_disabled = city.encampment_pillaged
+                        && self.district_is_family(dname, crate::name!("encampment"));
+                    if !encampment_disabled {
+                        if let Some(kept) =
+                            self.kept_district_yields(city.owner, city.id, dname, dpos)
+                        {
+                            return kept;
+                        }
+                        let ys = crate::game::remembered(
+                            &self.query_memo.district_yields,
+                            (dname, dpos),
+                            || {
+                                self.district_yields_uncached_at(
+                                    dname,
+                                    dpos,
+                                    Some((idx, Some(city))),
+                                )
+                            },
+                        );
+                        self.keep_district_yields(city.owner, city.id, dname, dpos, ys);
+                        return ys;
+                    }
+                }
+                return crate::game::remembered(
+                    &self.query_memo.district_yields,
+                    (dname, dpos),
+                    || self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city)))),
+                );
+            }
+        }
+        self.district_yields(dname, dpos)
+    }
+
     #[inline]
-    fn district_neighbors_at(
+    pub(super) fn district_neighbors_at(
         &self,
         dpos: Pos,
     ) -> (
@@ -879,13 +1113,15 @@ impl Game {
             return (None, neighbors);
         };
         let tiles = self.map.tiles.values().as_slice();
-        for (slot, &neighbor_index) in self
-            .map
-            .neighbor_indices(index)
-            .as_slice()
-            .iter()
-            .enumerate()
-        {
+        let fallback_nbrs;
+        let nbr_slice = match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(index);
+                fallback_nbrs.as_slice()
+            }
+        };
+        for (slot, &neighbor_index) in nbr_slice.iter().enumerate() {
             neighbors[slot] = Some(&tiles[neighbor_index as usize]);
         }
         (Some(&tiles[index]), neighbors)
@@ -903,60 +1139,37 @@ impl Game {
         self.district_yields_uncached_at(dname, dpos, None)
     }
 
-    fn district_yield_board_key(&self) -> DistrictYieldBoardKey {
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mut war_sig = (self.wars.len() as u64)
-            .wrapping_mul(MUL)
-            .wrapping_add(self.at_war.len() as u64);
-        for &(a, b) in &self.at_war {
-            war_sig = (war_sig ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
-            war_sig ^= war_sig >> 29;
-        }
-        DistrictYieldBoardKey {
-            rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            cities_gen: self.cities.generation(),
-            cities_loc_stamp: self.cities.location_stamp(),
-            cities_len: self.cities.len(),
-            players_epoch: self.players.epoch_beyond_sight(),
-            turn: self.turn,
-            war_sig,
-        }
-    }
-
-    fn district_yield_owner_sig(&self, owner_city: Option<&City>) -> u64 {
-        let Some(city) = owner_city else {
-            return 0;
+    /// Direct district yield evaluation for a candidate site or foundation in
+    /// `city` when the caller already holds the tile slice, tile index, and
+    /// precomputed Nan Madol city-state bonus flag.
+    #[inline]
+    pub(in crate::game) fn district_yields_for_city_site(
+        &self,
+        city: &City,
+        dname: Name,
+        dpos: Pos,
+        index: usize,
+        nan_madol: bool,
+        tiles: &[crate::world::Tile],
+    ) -> Yields {
+        let owner_city = if tiles[index].owner_city == Some(city.id) {
+            Some(city)
+        } else {
+            tiles[index]
+                .owner_city
+                .and_then(|city_id| self.cities.get(&city_id))
         };
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mut h = (u64::from(city.id) << 16)
-            ^ (city.owner as u64)
-            ^ (u64::from(city.encampment_pillaged) << 48);
-        let player = &self.players[city.owner];
-        h = (h ^ u64::from(player.anarchy_turns)).wrapping_mul(MUL);
-        h = (h ^ (player.governor_roster.len() as u64)).wrapping_mul(MUL);
-        h = (h ^ (player.policies.len() as u64)).wrapping_mul(MUL);
-        for &p in &player.policies {
-            h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
-        }
-        h = (h ^ (city.buildings.len() as u64)).wrapping_mul(MUL);
-        for &b in &city.buildings {
-            h = (h ^ u64::from(b.id())).wrapping_mul(MUL);
-        }
-        h = (h ^ (city.pillaged_buildings.len() as u64)).wrapping_mul(MUL);
-        for &b in &city.pillaged_buildings {
-            h = (h ^ u64::from(b.id())).wrapping_mul(MUL);
-        }
-        if self.cities.player_has_any_wonder(city.owner) {
-            self.cities.with_ids_for_owner(city.owner, |cids| {
-                for &cid in cids {
-                    let c = &self.cities[&cid];
-                    for &w in c.wonders.keys() {
-                        h = (h ^ u64::from(w.id())).wrapping_mul(MUL);
-                    }
-                }
-            });
-        }
-        h ^ (h >> 29)
+        let nan_madol_override = owner_city
+            .is_some_and(|c| c.owner == city.owner)
+            .then_some(nan_madol);
+        self.district_yields_compute_at_inner(
+            dname,
+            dpos,
+            index,
+            owner_city,
+            tiles,
+            nan_madol_override,
+        )
     }
 
     fn district_yields_uncached_at(
@@ -982,111 +1195,17 @@ impl Game {
                 (index, owner_city)
             }
         };
-        let cur_state_id = self.map.tiles.state_id();
-        let can_cache = cur_state_id != 0
-            && !self.query_memo.policy_reads_on.get()
-            && owner_city.is_none_or(|c| self.players[c.owner].attached_modifiers.is_empty());
-        if can_cache {
-            let board_key = self.district_yield_board_key();
-            let owner_sig = self.district_yield_owner_sig(owner_city);
-            let entry_key = (dname, index, owner_sig);
-            let cached = DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == board_key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                let slot = slots[0].as_mut().unwrap();
-                if slot.tiles_state_id != cur_state_id {
-                    let mut kept_incremental = false;
-                    if let Some(written) = self.map.tiles.writes_since_state(slot.tiles_state_id) {
-                        if written.len() <= 32 {
-                            let mut dirty = [usize::MAX; 32 * 7];
-                            let mut dirty_len = 0usize;
-                            for p in written {
-                                if let Some(wi) = self.map.tiles.index_of(p) {
-                                    if dirty_len < dirty.len() {
-                                        dirty[dirty_len] = wi;
-                                        dirty_len += 1;
-                                    }
-                                    for &nb in self.map.neighbor_indices(wi).as_slice() {
-                                        if dirty_len < dirty.len() {
-                                            dirty[dirty_len] = nb as usize;
-                                            dirty_len += 1;
-                                        }
-                                    }
-                                }
-                            }
-                            let dirty_slice = &dirty[..dirty_len];
-                            slot.entries
-                                .retain(|&(_, tidx, _), _| !dirty_slice.contains(&tidx));
-                            slot.tiles_state_id = cur_state_id;
-                            kept_incremental = true;
-                        }
-                    }
-                    if !kept_incremental {
-                        slot.entries.clear();
-                        slot.tiles_state_id = cur_state_id;
-                    }
-                }
-                slot.entries.get(&entry_key).copied()
-            });
-            if let Some(hit) = cached {
-                if district_yields_audit_enabled() {
-                    let fresh =
-                        self.district_yields_compute_at(dname, dpos, index, owner_city, tiles);
-                    assert_eq!(
-                        hit, fresh,
-                        "CIVVIS_DISTRICT_YIELDS_AUDIT: stale cached district yield for {dname} at {dpos:?}"
-                    );
-                }
-                return hit;
-            }
-            let ys = self.district_yields_compute_at(dname, dpos, index, owner_city, tiles);
-            DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == board_key && s.rules_weak.strong_count() > 0)
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    let slot = slots[0].as_mut().unwrap();
-                    if slot.tiles_state_id != cur_state_id {
-                        slot.entries.clear();
-                        slot.tiles_state_id = cur_state_id;
-                    }
-                    if slot.entries.len() < 1024 {
-                        slot.entries.insert(entry_key, ys);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    let mut entries = crate::fast_map::FastMap::default();
-                    entries.insert(entry_key, ys);
-                    slots[0] = Some(DistrictYieldBoardSlot {
-                        key: board_key,
-                        rules_weak: Arc::downgrade(&self.rules),
-                        tiles_state_id: cur_state_id,
-                        entries,
-                    });
-                }
-            });
-            return ys;
-        }
-        self.district_yields_compute_at(dname, dpos, index, owner_city, tiles)
+        self.district_yields_compute_at_inner(dname, dpos, index, owner_city, tiles, None)
     }
 
-    fn district_yields_compute_at(
+    fn district_yields_compute_at_inner(
         &self,
         dname: Name,
         dpos: Pos,
         index: usize,
         owner_city: Option<&City>,
         tiles: &[crate::world::Tile],
+        nan_madol_override: Option<bool>,
     ) -> Yields {
         with_district_adj_cache(&self.rules, |cache| {
             let cached_info = cache.and_then(|c| c.info(dname));
@@ -1113,27 +1232,38 @@ impl Game {
             let names = AdjacencyNames::get();
             let mut coast_or_lake = tile.terrain == names.coast || tile.terrain == names.lake;
             if has_adjacency {
-                let neighbor_indices = self.map.neighbor_indices(index);
+                let fallback_nbrs;
+                let neighbor_indices = match self.map.cached_neighbor_indices() {
+                    Some(adj) => adj[index].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(index);
+                        fallback_nbrs.as_slice()
+                    }
+                };
                 let mut neighbors = [None; 6];
                 let owner = owner_city.map(|city| city.owner);
-                let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
+                let gaul = owner.is_some_and(|pid| is_gaul_civ(&self.players[pid].civ));
                 let mut nearby = NeighborDistricts::default();
                 let mut city_centers = 0usize;
                 let mut summary = NeighborAdjacencySummary {
                     has_cached_counts: cache.is_some(),
                     ..NeighborAdjacencySummary::default()
                 };
-                for (slot, &neighbor_index) in neighbor_indices.as_slice().iter().enumerate() {
-                    let ni = neighbor_index as usize;
-                    let nb = &tiles[ni];
-                    neighbors[slot] = Some(nb);
-                    if nb.terrain == names.mountain {
-                        summary.mountains += 1;
-                    } else if nb.terrain == names.coast || nb.terrain == names.lake {
-                        coast_or_lake = true;
-                    }
-                    if let Some(feature) = nb.feature {
-                        if let Some(c) = cache {
+                let city_slots = self.city_by_pos.slots().as_slice();
+                let dense_city_slots = city_slots.len() == tiles.len();
+                let tile_owner_city = tile.owner_city;
+                if let Some(c) = cache {
+                    for (slot, &neighbor_index) in neighbor_indices.iter().enumerate() {
+                        let ni = neighbor_index as usize;
+                        let nb = &tiles[ni];
+                        neighbors[slot] = Some(nb);
+                        let ttag = c.terrain_tag(nb.terrain);
+                        if (ttag & CachedDistrictAdj::TERR_MOUNTAIN) != 0 {
+                            summary.mountains += 1;
+                        } else if (ttag & CachedDistrictAdj::TERR_COAST_OR_LAKE) != 0 {
+                            coast_or_lake = true;
+                        }
+                        if let Some(feature) = nb.feature {
                             let tag = c.feature_tag(feature);
                             if tag != 0 {
                                 match tag & 0x7F {
@@ -1154,36 +1284,13 @@ impl Game {
                                     summary.natural_wonders += 1;
                                 }
                             }
-                        } else if feature == names.forest {
-                            summary.forests += 1;
-                        } else if feature == names.jungle {
-                            summary.jungles += 1;
-                        } else if feature == names.reef {
-                            summary.reefs += 1;
-                        } else if feature == names.great_barrier_reef {
-                            summary.reefs += 1;
-                            summary.gbrs += 1;
-                            summary.has_possible_natural_wonder = true;
-                        } else if feature == names.geothermal_fissure {
-                            summary.geothermals += 1;
-                        } else if feature == names.pamukkale {
-                            summary.pamukkales += 1;
-                            summary.has_possible_natural_wonder = true;
-                        } else if feature != names.marsh
-                            && feature != names.floodplains
-                            && feature != names.ice
-                            && feature != names.oasis
-                        {
-                            summary.has_possible_natural_wonder = true;
                         }
-                    }
-                    if nb.wonder.is_some() {
-                        summary.wonders += 1;
-                    }
-                    if let Some(resource) = nb.resource {
-                        summary.resources += 1;
-                        if let Some(c) = cache {
-                            if c.is_water_terrain(nb.terrain) {
+                        if nb.wonder.is_some() {
+                            summary.wonders += 1;
+                        }
+                        if let Some(resource) = nb.resource {
+                            summary.resources += 1;
+                            if (ttag & CachedDistrictAdj::TERR_WATER) != 0 {
                                 summary.sea_resources += 1;
                             }
                             match c.resource_tag(resource) {
@@ -1196,15 +1303,13 @@ impl Game {
                                 _ => {}
                             }
                         }
-                    }
-                    if let Some(imp) = nb.improvement {
-                        summary.improvement_mask |= 1u64 << (imp.id() & 63);
-                    }
-                    let named = nb.district.is_some() && !nb.pillaged;
-                    nearby.has_named |= named;
-                    if nb.district.is_some() || nb.district_foundation.is_some() {
-                        summary.has_district_or_foundation = true;
-                        if let Some(c) = cache {
+                        if let Some(imp) = nb.improvement {
+                            summary.improvement_mask |= 1u64 << (imp.id() & 63);
+                        }
+                        let named = nb.district.is_some() && !nb.pillaged;
+                        nearby.has_named |= named;
+                        if nb.district.is_some() || nb.district_foundation.is_some() {
+                            summary.has_district_or_foundation = true;
                             if named {
                                 if let Some(district) = nb.district {
                                     let fam = c.family(district);
@@ -1212,30 +1317,50 @@ impl Game {
                                 }
                             }
                         }
-                    }
-                    if nb.owner_city.is_some() {
-                        summary.has_owner_city = true;
-                    }
-                    let center_cid = self.city_by_pos.get_index(ni);
-                    if center_cid.is_some() && nb.owner_city == center_cid {
-                        city_centers += 1;
-                    }
-                    if !gaul {
-                        let cid = if named { nb.owner_city } else { center_cid };
-                        if (named || cid.is_some())
-                            && !owner.is_some_and(|pid| {
-                                cid.is_some_and(|c| {
-                                    Some(c) != tile.owner_city
-                                        && self
-                                            .cities
-                                            .owner_of(c)
-                                            .is_some_and(|other_owner| other_owner != pid)
+                        if nb.owner_city.is_some() {
+                            summary.has_owner_city = true;
+                        }
+                        let raw_center = if dense_city_slots {
+                            city_slots[ni]
+                        } else {
+                            city_slots.get(ni).copied().unwrap_or(u32::MAX)
+                        };
+                        let center_cid = (raw_center != u32::MAX).then_some(raw_center);
+                        if center_cid.is_some() && nb.owner_city == center_cid {
+                            city_centers += 1;
+                        }
+                        if !gaul {
+                            let cid = if named { nb.owner_city } else { center_cid };
+                            if (named || cid.is_some())
+                                && !owner.is_some_and(|pid| {
+                                    cid.is_some_and(|c| {
+                                        Some(c) != tile_owner_city
+                                            && self
+                                                .cities
+                                                .owner_of(c)
+                                                .is_some_and(|other_owner| other_owner != pid)
+                                    })
                                 })
-                            })
-                        {
-                            nearby.general += 1;
+                            {
+                                nearby.general += 1;
+                            }
                         }
                     }
+                } else {
+                    self.scan_district_neighbors_uncached(
+                        neighbor_indices,
+                        tiles,
+                        names,
+                        owner,
+                        gaul,
+                        tile_owner_city,
+                        city_slots,
+                        &mut neighbors,
+                        &mut coast_or_lake,
+                        &mut nearby,
+                        &mut city_centers,
+                        &mut summary,
+                    );
                 }
                 #[cfg(debug_assertions)]
                 {
@@ -1245,31 +1370,40 @@ impl Game {
                         (expected.general, expected.has_named)
                     );
                 }
-                let (family, spec_ref) = match (cache, cached_info) {
-                    (Some(c), Some(_)) => (c.family(dname), None),
-                    _ => {
-                        let s = *spec_opt.get_or_insert_with(|| &self.rules.districts[dname]);
-                        (self.district_family_from_spec(dname, s), Some(s))
-                    }
-                };
-                ys.add(self.district_adjacency_with_summary_owner_opt(
-                    dname,
-                    spec_ref,
-                    cached_info,
-                    tile,
-                    owner_city,
-                    gaul,
-                    None,
-                    None,
-                    family,
-                    &neighbors,
-                    &summary,
-                    Some(nearby),
-                    Some(city_centers),
-                    true,
-                    names,
-                    cache,
-                ));
+                if let (Some(c), Some(info)) = (cache, cached_info) {
+                    let meta = CachedAdjMeta::new(
+                        dname,
+                        info.policy_slot,
+                        nearby,
+                        city_centers,
+                        gaul,
+                        info.specialty,
+                    );
+                    ys.add(self.district_adjacency_cached_fast(
+                        tile, owner_city, &neighbors, &summary, c, meta,
+                    ));
+                } else {
+                    let s = *spec_opt.get_or_insert_with(|| &self.rules.districts[dname]);
+                    let family = self.district_family_from_spec(dname, s);
+                    ys.add(self.district_adjacency_with_summary_owner_opt(
+                        dname,
+                        Some(s),
+                        cached_info,
+                        tile,
+                        owner_city,
+                        gaul,
+                        None,
+                        None,
+                        family,
+                        &neighbors,
+                        &summary,
+                        Some(nearby),
+                        Some(city_centers),
+                        true,
+                        names,
+                        cache,
+                    ));
+                }
             }
             if let Some(city) = owner_city {
                 let owner = city.owner;
@@ -1290,25 +1424,131 @@ impl Game {
                 if foreign_gold != 0.0 && self.on_foreign_continent(owner, dpos) {
                     ys.gold += foreign_gold;
                 }
-                if self.player_can_have_cs_bonus(owner)
-                    && self.grants_city_state_unique_bonus(owner, "Nan Madol")
-                {
-                    if !has_adjacency && !coast_or_lake {
-                        for &neighbor_index in self.map.neighbor_indices(index).as_slice() {
-                            let terrain = tiles[neighbor_index as usize].terrain;
-                            if terrain == names.coast || terrain == names.lake {
-                                coast_or_lake = true;
-                                break;
+                if !has_adjacency || coast_or_lake {
+                    let has_nan_madol = match nan_madol_override {
+                        Some(v) => v,
+                        None => {
+                            self.player_can_have_cs_bonus(owner)
+                                && self.grants_city_state_unique_bonus(owner, "Nan Madol")
+                        }
+                    };
+                    if has_nan_madol {
+                        if !has_adjacency && !coast_or_lake {
+                            let fallback_nbrs;
+                            let nbrs = match self.map.cached_neighbor_indices() {
+                                Some(adj) => adj[index].as_slice(),
+                                None => {
+                                    fallback_nbrs = self.map.neighbor_indices(index);
+                                    fallback_nbrs.as_slice()
+                                }
+                            };
+                            for &neighbor_index in nbrs {
+                                let terrain = tiles[neighbor_index as usize].terrain;
+                                if terrain == names.coast || terrain == names.lake {
+                                    coast_or_lake = true;
+                                    break;
+                                }
                             }
                         }
-                    }
-                    if coast_or_lake {
-                        ys.culture += 2.0;
+                        if coast_or_lake {
+                            ys.culture += 2.0;
+                        }
                     }
                 }
             }
             ys
         })
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn scan_district_neighbors_uncached<'a>(
+        &self,
+        neighbor_indices: &[u32],
+        tiles: &'a [crate::world::Tile],
+        names: &AdjacencyNames,
+        owner: Option<usize>,
+        gaul: bool,
+        tile_owner_city: Option<u32>,
+        city_slots: &[u32],
+        neighbors: &mut [Option<&'a crate::world::Tile>; 6],
+        coast_or_lake: &mut bool,
+        nearby: &mut NeighborDistricts,
+        city_centers: &mut usize,
+        summary: &mut NeighborAdjacencySummary,
+    ) {
+        for (slot, &neighbor_index) in neighbor_indices.iter().enumerate() {
+            let ni = neighbor_index as usize;
+            let nb = &tiles[ni];
+            neighbors[slot] = Some(nb);
+            if nb.terrain == names.mountain {
+                summary.mountains += 1;
+            } else if nb.terrain == names.coast || nb.terrain == names.lake {
+                *coast_or_lake = true;
+            }
+            if let Some(feature) = nb.feature {
+                if feature == names.forest {
+                    summary.forests += 1;
+                } else if feature == names.jungle {
+                    summary.jungles += 1;
+                } else if feature == names.reef {
+                    summary.reefs += 1;
+                } else if feature == names.great_barrier_reef {
+                    summary.reefs += 1;
+                    summary.gbrs += 1;
+                    summary.has_possible_natural_wonder = true;
+                } else if feature == names.geothermal_fissure {
+                    summary.geothermals += 1;
+                } else if feature == names.pamukkale {
+                    summary.pamukkales += 1;
+                    summary.has_possible_natural_wonder = true;
+                } else if feature != names.marsh
+                    && feature != names.floodplains
+                    && feature != names.ice
+                    && feature != names.oasis
+                {
+                    summary.has_possible_natural_wonder = true;
+                }
+            }
+            if nb.wonder.is_some() {
+                summary.wonders += 1;
+            }
+            if nb.resource.is_some() {
+                summary.resources += 1;
+            }
+            if let Some(imp) = nb.improvement {
+                summary.improvement_mask |= 1u64 << (imp.id() & 63);
+            }
+            let named = nb.district.is_some() && !nb.pillaged;
+            nearby.has_named |= named;
+            if nb.district.is_some() || nb.district_foundation.is_some() {
+                summary.has_district_or_foundation = true;
+            }
+            if nb.owner_city.is_some() {
+                summary.has_owner_city = true;
+            }
+            let center_cid = city_slots.get(ni).copied().filter(|&id| id != u32::MAX);
+            if center_cid.is_some() && nb.owner_city == center_cid {
+                *city_centers += 1;
+            }
+            if !gaul {
+                let cid = if named { nb.owner_city } else { center_cid };
+                if (named || cid.is_some())
+                    && !owner.is_some_and(|pid| {
+                        cid.is_some_and(|c| {
+                            Some(c) != tile_owner_city
+                                && self
+                                    .cities
+                                    .owner_of(c)
+                                    .is_some_and(|other_owner| other_owner != pid)
+                        })
+                    })
+                {
+                    nearby.general += 1;
+                }
+            }
+        }
     }
 
     /// Every line of a district's adjacency ledger, in ruleset order, so the
@@ -1357,7 +1597,7 @@ impl Game {
         dname: Name,
         dpos: Pos,
         assume: Option<&crate::game::adjacency::PlanAssumption>,
-        detail: Option<&mut Vec<AdjacencySource>>,
+        mut detail: Option<&mut Vec<AdjacencySource>>,
         planner: Option<usize>,
     ) -> Yields {
         let spec = &self.rules.districts[dname];
@@ -1369,9 +1609,69 @@ impl Game {
         };
         let family = self.district_family_from_spec(dname, spec);
         let nearby = planner.map(|pid| self.neighbor_districts(Some(pid), &neighbors, assume));
-        self.district_adjacency_with_neighbors_inner(
-            dname, spec, tile, assume, detail, family, &neighbors, nearby, true,
-        )
+        let mut paid = self.district_adjacency_with_neighbors_inner(
+            dname,
+            spec,
+            tile,
+            assume,
+            detail.as_deref_mut(),
+            family,
+            &neighbors,
+            nearby,
+            true,
+        );
+        // A standing city's rule is already in. A plot nobody owns yet is
+        // judged for the player who would found there.
+        if let Some(pid) = planner.filter(|_| tile.owner_city.is_none()) {
+            let names = AdjacencyNames::get();
+            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+                let summary = with_district_adj_cache(&self.rules, |cache| {
+                    NeighborAdjacencySummary::from_neighbors_cached(
+                        &neighbors,
+                        names,
+                        cache,
+                        assume.is_some_and(|plan| plan.foundations),
+                    )
+                });
+                self.add_leader_adjacency(
+                    rule,
+                    tile,
+                    &neighbors,
+                    &summary,
+                    Some(pid),
+                    assume,
+                    nearby,
+                    None,
+                    family,
+                    names,
+                    None,
+                    detail.as_deref_mut(),
+                    &mut paid,
+                );
+            }
+            if let Some(appeal) = self.appeal_adjacency(pid, family, dpos) {
+                Self::pay_appeal_adjacency(appeal, detail, &mut paid);
+            }
+        }
+        paid
+    }
+
+    /// Add Australia's Appeal line, with its row in the ledger if one is kept.
+    fn pay_appeal_adjacency(
+        paid: Yields,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        adj.add(paid);
+        if let Some(detail) = detail {
+            detail.push(AdjacencySource {
+                source: "appeal".to_string(),
+                count: 1,
+                percent: 0.0,
+                yields: paid,
+                raw: paid,
+            });
+        }
     }
 
     /// Base adjacency of a placed district, excluding the final percentage
@@ -1645,6 +1945,14 @@ impl Game {
                         .count()
                 }
             }
+            AdjacencyCount::Coast => {
+                let names = AdjacencyNames::get();
+                neighbors
+                    .iter()
+                    .flatten()
+                    .filter(|t| t.terrain == names.coast || t.terrain == names.lake)
+                    .count()
+            }
             AdjacencyCount::Nothing => 0,
         }
     }
@@ -1661,6 +1969,7 @@ impl Game {
         rules: &[CompactAdjacencyRule],
         multi_yields: &[Yields],
         summary: &NeighborAdjacencySummary,
+        counts: &[u8; 18],
         neighbors: &[Option<&crate::world::Tile>; 6],
         nearby: NeighborDistricts,
         city_centers: Option<usize>,
@@ -1668,42 +1977,93 @@ impl Game {
         cache: Option<&CachedDistrictAdj>,
     ) -> Yields {
         debug_assert!(tile.owner_city.is_none());
-        let mut adj = Yields::default();
+        let mut ys = [0.0f64; 6];
+        let has_cached = summary.has_cached_counts;
         for rule in rules {
-            let tiles = self.count_adjacency_kind(
-                tile,
-                neighbors,
-                summary,
-                None,
-                Some(assume),
-                Some(nearby),
-                city_centers,
-                rule.kind,
-                cache,
-            );
+            let tiles = if rule.count_slot < CompactAdjacencyRule::SLOT_SCALAR_COUNT {
+                let c = counts[rule.count_slot as usize];
+                if c == 0 {
+                    continue;
+                }
+                if c != u8::MAX {
+                    c as usize
+                } else {
+                    self.count_adjacency_kind(
+                        tile,
+                        neighbors,
+                        summary,
+                        None,
+                        Some(assume),
+                        Some(nearby),
+                        city_centers,
+                        rule.kind,
+                        cache,
+                    )
+                }
+            } else if rule.count_slot == CompactAdjacencyRule::SLOT_IMPROVEMENT {
+                match rule.kind {
+                    AdjacencyCount::Improvement(imp)
+                        if (summary.improvement_mask & (1u64 << (imp.id() & 63))) == 0 =>
+                    {
+                        continue;
+                    }
+                    _ => self.count_adjacency_kind(
+                        tile,
+                        neighbors,
+                        summary,
+                        None,
+                        Some(assume),
+                        Some(nearby),
+                        city_centers,
+                        rule.kind,
+                        cache,
+                    ),
+                }
+            } else if rule.count_slot == CompactAdjacencyRule::SLOT_FAMILY {
+                if !nearby.has_named || !summary.has_district_or_foundation {
+                    continue;
+                }
+                match rule.kind {
+                    AdjacencyCount::Family(wanted)
+                        if has_cached
+                            && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0 =>
+                    {
+                        continue;
+                    }
+                    _ => self.count_adjacency_kind(
+                        tile,
+                        neighbors,
+                        summary,
+                        None,
+                        Some(assume),
+                        Some(nearby),
+                        city_centers,
+                        rule.kind,
+                        cache,
+                    ),
+                }
+            } else {
+                continue;
+            };
             if tiles == 0 {
                 continue;
             }
             let n = tiles as f64;
-            match rule.yield_slot {
-                0 => adj.food += (n * rule.amount).trunc(),
-                1 => adj.production += (n * rule.amount).trunc(),
-                2 => adj.gold += (n * rule.amount).trunc(),
-                3 => adj.science += (n * rule.amount).trunc(),
-                4 => adj.culture += (n * rule.amount).trunc(),
-                5 => adj.faith += (n * rule.amount).trunc(),
-                _ => {
-                    let bonus = &multi_yields[rule.multi_index as usize];
-                    adj.food += (n * bonus.food).trunc();
-                    adj.production += (n * bonus.production).trunc();
-                    adj.gold += (n * bonus.gold).trunc();
-                    adj.science += (n * bonus.science).trunc();
-                    adj.culture += (n * bonus.culture).trunc();
-                    adj.faith += (n * bonus.faith).trunc();
-                }
+            let slot = rule.yield_slot as usize;
+            if slot < 6 {
+                ys[slot] += (n * rule.amount).trunc();
+            } else {
+                add_multi_yield_rule(&mut ys, n, &multi_yields[rule.multi_index as usize]);
             }
         }
-        adj
+        Yields {
+            food: ys[0],
+            production: ys[1],
+            gold: ys[2],
+            science: ys[3],
+            culture: ys[4],
+            faith: ys[5],
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1756,7 +2116,7 @@ impl Game {
             return Yields::default();
         }
         let names = AdjacencyNames::get();
-        let gaul = owner_city.is_some_and(|city| self.players[city.owner].civ == "Gaul");
+        let gaul = owner_city.is_some_and(|city| is_gaul_civ(&self.players[city.owner].civ));
         let include_foundations = assume.is_some_and(|plan| plan.foundations);
         with_district_adj_cache(&self.rules, |cache| {
             let summary = NeighborAdjacencySummary::from_neighbors_cached(
@@ -1824,6 +2184,225 @@ impl Game {
         )
     }
 
+    #[inline]
+    fn district_adjacency_cached_fast(
+        &self,
+        tile: &crate::world::Tile,
+        owner_city: Option<&City>,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        summary: &NeighborAdjacencySummary,
+        cache: &CachedDistrictAdj,
+        meta: CachedAdjMeta,
+    ) -> Yields {
+        let Some(compact_rules) = cache
+            .rules_by_district
+            .get(meta.dname.id() as usize)
+            .and_then(|slot| slot.as_deref())
+        else {
+            return Yields::default();
+        };
+        let counts: [u8; 18] = [
+            1,
+            u8::from(tile.has_river()),
+            summary.mountains,
+            summary.forests,
+            summary.jungles,
+            summary.reefs,
+            summary.gbrs,
+            summary.geothermals,
+            summary.pamukkales,
+            summary.wonders,
+            summary.resources,
+            meta.nearby_general,
+            meta.city_centers,
+            summary.natural_wonders,
+            summary.sea_resources,
+            summary.strategic_resources,
+            summary.luxury_resources,
+            // No district's own rules count coast.
+            0,
+        ];
+        let mut ys = [0.0f64; 6];
+        for rule in compact_rules {
+            let tiles = if rule.count_slot < CompactAdjacencyRule::SLOT_SCALAR_COUNT {
+                let c = counts[rule.count_slot as usize];
+                if c == 0 {
+                    continue;
+                }
+                c as usize
+            } else if rule.count_slot == CompactAdjacencyRule::SLOT_IMPROVEMENT {
+                match rule.kind {
+                    AdjacencyCount::Improvement(imp) => {
+                        if (summary.improvement_mask & (1u64 << (imp.id() & 63))) == 0 {
+                            continue;
+                        }
+                        neighbors
+                            .iter()
+                            .flatten()
+                            .filter(|t| t.improvement == Some(imp))
+                            .count()
+                    }
+                    _ => continue,
+                }
+            } else if rule.count_slot == CompactAdjacencyRule::SLOT_FAMILY {
+                if (meta.flags & CachedAdjMeta::FLAG_HAS_NAMED) == 0
+                    || !summary.has_district_or_foundation
+                {
+                    continue;
+                }
+                match rule.kind {
+                    AdjacencyCount::Family(wanted) => {
+                        if (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0 {
+                            continue;
+                        }
+                        neighbors
+                            .iter()
+                            .flatten()
+                            .filter(|t| {
+                                !t.pillaged
+                                    && t.district
+                                        .is_some_and(|district| cache.family(district) == wanted)
+                            })
+                            .count()
+                    }
+                    _ => continue,
+                }
+            } else {
+                continue;
+            };
+            if tiles == 0 {
+                continue;
+            }
+            let n = tiles as f64;
+            let slot = rule.yield_slot as usize;
+            if slot < 6 {
+                ys[slot] += (n * rule.amount).trunc();
+            } else {
+                add_multi_yield_rule(&mut ys, n, &cache.multi_yields[rule.multi_index as usize]);
+            }
+        }
+        let mut adj = Yields {
+            food: ys[0],
+            production: ys[1],
+            gold: ys[2],
+            science: ys[3],
+            culture: ys[4],
+            faith: ys[5],
+        };
+        if let Some(city) = owner_city {
+            let pid = city.owner;
+            let family = cache.family(meta.dname);
+            let names = cache.names;
+            if (meta.flags & (CachedAdjMeta::FLAG_GAUL | CachedAdjMeta::FLAG_SPECIALTY))
+                == (CachedAdjMeta::FLAG_GAUL | CachedAdjMeta::FLAG_SPECIALTY)
+            {
+                let nearby = NeighborDistricts {
+                    general: usize::from(meta.nearby_general),
+                    has_named: (meta.flags & CachedAdjMeta::FLAG_HAS_NAMED) != 0,
+                };
+                self.add_gaul_mine_adjacency(
+                    tile,
+                    neighbors,
+                    summary,
+                    Some(pid),
+                    None,
+                    Some(nearby),
+                    Some(usize::from(meta.city_centers)),
+                    family,
+                    names,
+                    Some(cache),
+                    None,
+                    &mut adj,
+                );
+            }
+            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+                self.add_leader_adjacency(
+                    rule,
+                    tile,
+                    neighbors,
+                    summary,
+                    Some(pid),
+                    None,
+                    Some(NeighborDistricts {
+                        general: usize::from(meta.nearby_general),
+                        has_named: (meta.flags & CachedAdjMeta::FLAG_HAS_NAMED) != 0,
+                    }),
+                    Some(usize::from(meta.city_centers)),
+                    family,
+                    names,
+                    Some(cache),
+                    None,
+                    &mut adj,
+                );
+            }
+            if let Some(paid) = self.appeal_adjacency(pid, family, tile.pos) {
+                adj.add(paid);
+            }
+            if summary.mountains > 0
+                && (family == names.commercial_hub
+                    || family == names.industrial_zone
+                    || family == names.theater_square)
+                && self.cities.player_has_any_wonder(pid)
+            {
+                self.add_mountain_wonder_adjacency(
+                    pid,
+                    family,
+                    summary.mountains,
+                    names,
+                    None,
+                    &mut adj,
+                );
+            }
+            if family == names.holy_site {
+                self.add_holy_site_extra_adjacency(
+                    pid,
+                    city,
+                    neighbors,
+                    summary.forests,
+                    names,
+                    Some(cache),
+                    None,
+                    &mut adj,
+                );
+            }
+            if adj != Yields::default() || self.query_memo.policy_reads_on.get() {
+                let player = &self.players[pid];
+                let mut percent = if player.attached_modifiers.is_empty()
+                    && !self.query_memo.policy_reads_on.get()
+                {
+                    if player.policies.is_empty()
+                        || player.anarchy_turns > 0
+                        || meta.policy_slot == u8::MAX
+                    {
+                        0.0
+                    } else {
+                        cache.policy_adj_sum(&player.policies, meta.policy_slot as usize)
+                    }
+                } else {
+                    self.slow_policy_adj_percent(pid, family, names)
+                };
+                if ((family == names.commercial_hub || family == names.harbor)
+                    && !player.governor_roster.is_empty())
+                    || (family == names.theater_square && !player.alliances.is_empty())
+                {
+                    percent += self.governor_and_vilnius_adj_percent(pid, city.id, family, names);
+                }
+                if percent != 0.0 {
+                    let scale = percent / 100.0;
+                    adj.add(Yields {
+                        food: adj.food * scale,
+                        production: adj.production * scale,
+                        gold: adj.gold * scale,
+                        science: adj.science * scale,
+                        culture: adj.culture * scale,
+                        faith: adj.faith * scale,
+                    });
+                }
+            }
+        }
+        adj
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn district_adjacency_with_summary_owner_opt(
         &self,
@@ -1858,167 +2437,119 @@ impl Game {
             None
         };
         if let Some((compact_rules, multi_yields)) = fast_rules {
+            let counts = summary.count_slots(tile.has_river(), nearby, city_centers);
             let has_cached = summary.has_cached_counts;
+            let mut ys = [0.0f64; 6];
             for rule in compact_rules {
-                let tiles = match rule.kind {
-                    AdjacencyCount::Itself => 1,
-                    AdjacencyCount::River => usize::from(tile.has_river()),
-                    AdjacencyCount::Mountain => summary.mountains as usize,
-                    AdjacencyCount::Forest => summary.forests as usize,
-                    AdjacencyCount::Jungle => summary.jungles as usize,
-                    AdjacencyCount::NaturalWonder if has_cached => summary.natural_wonders as usize,
-                    AdjacencyCount::Reef => summary.reefs as usize,
-                    AdjacencyCount::GreatBarrierReef => summary.gbrs as usize,
-                    AdjacencyCount::GeothermalFissure => summary.geothermals as usize,
-                    AdjacencyCount::Pamukkale => summary.pamukkales as usize,
-                    AdjacencyCount::District if nearby.is_some() => nearby.unwrap().general,
-                    AdjacencyCount::CityCenter if city_centers.is_some() => city_centers.unwrap(),
-                    AdjacencyCount::Wonder => summary.wonders as usize,
-                    AdjacencyCount::SeaResource if has_cached => summary.sea_resources as usize,
-                    AdjacencyCount::StrategicResource if has_cached => {
-                        summary.strategic_resources as usize
+                let tiles = if rule.count_slot < CompactAdjacencyRule::SLOT_SCALAR_COUNT {
+                    let c = counts[rule.count_slot as usize];
+                    if c == 0 {
+                        continue;
                     }
-                    AdjacencyCount::LuxuryResource if has_cached => {
-                        summary.luxury_resources as usize
+                    if c != u8::MAX {
+                        c as usize
+                    } else {
+                        self.count_adjacency_kind(
+                            tile,
+                            neighbors,
+                            summary,
+                            owner,
+                            assume,
+                            nearby,
+                            city_centers,
+                            rule.kind,
+                            cache,
+                        )
                     }
-                    AdjacencyCount::Resource => summary.resources as usize,
-                    AdjacencyCount::Improvement(imp)
-                        if (summary.improvement_mask & (1u64 << (imp.id() & 63))) == 0 =>
-                    {
-                        0
+                } else if rule.count_slot == CompactAdjacencyRule::SLOT_IMPROVEMENT {
+                    match rule.kind {
+                        AdjacencyCount::Improvement(imp)
+                            if (summary.improvement_mask & (1u64 << (imp.id() & 63))) == 0 =>
+                        {
+                            continue;
+                        }
+                        _ => self.count_adjacency_kind(
+                            tile,
+                            neighbors,
+                            summary,
+                            owner,
+                            assume,
+                            nearby,
+                            city_centers,
+                            rule.kind,
+                            cache,
+                        ),
                     }
-                    AdjacencyCount::Family(_) if nearby.is_some_and(|n| !n.has_named) => 0,
-                    AdjacencyCount::Family(wanted)
-                        if !summary.has_district_or_foundation
-                            || (has_cached
-                                && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0) =>
-                    {
-                        0
+                } else if rule.count_slot == CompactAdjacencyRule::SLOT_FAMILY {
+                    if nearby.is_some_and(|n| !n.has_named) || !summary.has_district_or_foundation {
+                        continue;
                     }
-                    _ => self.count_adjacency_kind(
-                        tile,
-                        neighbors,
-                        summary,
-                        owner,
-                        assume,
-                        nearby,
-                        city_centers,
-                        rule.kind,
-                        cache,
-                    ),
+                    match rule.kind {
+                        AdjacencyCount::Family(wanted)
+                            if has_cached
+                                && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0 =>
+                        {
+                            continue;
+                        }
+                        _ => self.count_adjacency_kind(
+                            tile,
+                            neighbors,
+                            summary,
+                            owner,
+                            assume,
+                            nearby,
+                            city_centers,
+                            rule.kind,
+                            cache,
+                        ),
+                    }
+                } else {
+                    continue;
                 };
                 if tiles == 0 {
                     continue;
                 }
                 let n = tiles as f64;
-                match rule.yield_slot {
-                    0 => adj.food += (n * rule.amount).trunc(),
-                    1 => adj.production += (n * rule.amount).trunc(),
-                    2 => adj.gold += (n * rule.amount).trunc(),
-                    3 => adj.science += (n * rule.amount).trunc(),
-                    4 => adj.culture += (n * rule.amount).trunc(),
-                    5 => adj.faith += (n * rule.amount).trunc(),
-                    _ => {
-                        let bonus = &multi_yields[rule.multi_index as usize];
-                        adj.food += (n * bonus.food).trunc();
-                        adj.production += (n * bonus.production).trunc();
-                        adj.gold += (n * bonus.gold).trunc();
-                        adj.science += (n * bonus.science).trunc();
-                        adj.culture += (n * bonus.culture).trunc();
-                        adj.faith += (n * bonus.faith).trunc();
-                    }
-                }
-            }
-        } else {
-            let spec = spec.unwrap_or_else(|| &self.rules.districts[dname]);
-            // What each key counts, read when the ruleset loaded (see
-            // `Rules::district_adjacency_counts`); a ruleset edited after that
-            // reads the key here instead.
-            let kinds = self.rules.district_adjacency_counts.get_interned(dname);
-            debug_assert!(
-                kinds.is_none_or(|kinds| kinds.len() == spec.adjacency.len()),
-                "the adjacency count table is built in `spec.adjacency`'s own key order"
-            );
-            for (index, (key, bonus)) in spec.adjacency.iter().enumerate() {
-                let kind = kinds
-                    .and_then(|kinds| kinds.get(index).copied())
-                    .unwrap_or_else(|| self.rules.adjacency_count_of(key));
-                let tiles = self.count_adjacency_kind(
-                    tile,
-                    neighbors,
-                    summary,
-                    owner,
-                    assume,
-                    nearby,
-                    city_centers,
-                    kind,
-                    cache,
-                );
-                // An absent source pays nothing and has no ledger line. One
-                // matching tile can still be worth a fraction in the ledger.
-                if tiles == 0 {
-                    continue;
-                }
-                let n = tiles as f64;
-                // Every source has its own TilesRequired bucket in Civ VI.
-                // Fractions from different sources therefore never combine.
-                if let Some(detail) = detail.as_mut() {
-                    let paid = Yields {
-                        food: (n * bonus.food).trunc(),
-                        production: (n * bonus.production).trunc(),
-                        gold: (n * bonus.gold).trunc(),
-                        science: (n * bonus.science).trunc(),
-                        culture: (n * bonus.culture).trunc(),
-                        faith: (n * bonus.faith).trunc(),
-                    };
-                    adj.add(paid);
-                    detail.push(AdjacencySource {
-                        source: key.clone(),
-                        count: tiles,
-                        percent: 0.0,
-                        yields: paid,
-                        // Half-point sources bank their remainder, so show
-                        // the unrounded figure too: a Campus beside three
-                        // districts has 1.5 science and the next one pays.
-                        raw: Yields {
-                            food: n * bonus.food,
-                            production: n * bonus.production,
-                            gold: n * bonus.gold,
-                            science: n * bonus.science,
-                            culture: n * bonus.culture,
-                            faith: n * bonus.faith,
-                        },
-                    });
+                let slot = rule.yield_slot as usize;
+                if slot < 6 {
+                    ys[slot] += (n * rule.amount).trunc();
                 } else {
-                    if bonus.food != 0.0 {
-                        adj.food += (n * bonus.food).trunc();
-                    }
-                    if bonus.production != 0.0 {
-                        adj.production += (n * bonus.production).trunc();
-                    }
-                    if bonus.gold != 0.0 {
-                        adj.gold += (n * bonus.gold).trunc();
-                    }
-                    if bonus.science != 0.0 {
-                        adj.science += (n * bonus.science).trunc();
-                    }
-                    if bonus.culture != 0.0 {
-                        adj.culture += (n * bonus.culture).trunc();
-                    }
-                    if bonus.faith != 0.0 {
-                        adj.faith += (n * bonus.faith).trunc();
-                    }
+                    add_multi_yield_rule(&mut ys, n, &multi_yields[rule.multi_index as usize]);
                 }
             }
+            adj = Yields {
+                food: ys[0],
+                production: ys[1],
+                gold: ys[2],
+                science: ys[3],
+                culture: ys[4],
+                faith: ys[5],
+            };
+        } else {
+            self.district_adjacency_slow_rules(
+                dname,
+                spec,
+                tile,
+                owner,
+                assume,
+                detail.as_deref_mut(),
+                neighbors,
+                summary,
+                nearby,
+                city_centers,
+                cache,
+                &mut adj,
+            );
         }
         if let Some(city) = owner_city {
             let pid = city.owner;
-            let is_specialty = cached_info.map(|i| i.specialty).unwrap_or_else(|| {
-                spec.unwrap_or_else(|| &self.rules.districts[dname])
-                    .specialty
-            });
-            if is_specialty && gaul {
-                let mines = self.count_adjacency_kind(
+            if gaul
+                && cached_info.map(|i| i.specialty).unwrap_or_else(|| {
+                    spec.unwrap_or_else(|| &self.rules.districts[dname])
+                        .specialty
+                })
+            {
+                self.add_gaul_mine_adjacency(
                     tile,
                     neighbors,
                     summary,
@@ -2026,195 +2557,59 @@ impl Game {
                     assume,
                     nearby,
                     city_centers,
-                    AdjacencyCount::Improvement(names.mine),
+                    family,
+                    names,
                     cache,
+                    detail.as_deref_mut(),
+                    &mut adj,
                 );
-                let minor = (mines as f64 * 0.5).trunc();
-                let mut paid = Yields::default();
-                if family == names.campus {
-                    paid.science = minor;
-                } else if family == names.holy_site {
-                    paid.faith = minor;
-                } else if family == names.commercial_hub || family == names.harbor {
-                    paid.gold = minor;
-                } else if family == names.theater_square {
-                    paid.culture = minor;
-                } else if family == names.industrial_zone {
-                    paid.production = minor;
-                }
-                adj.add(paid);
-                if let Some(detail) = detail.as_deref_mut() {
-                    if mines > 0 && paid != Yields::default() {
-                        detail.push(AdjacencySource {
-                            source: "gaul_mine".to_string(),
-                            count: mines,
-                            percent: 0.0,
-                            yields: paid,
-                            raw: paid,
-                        });
-                    }
-                }
+            }
+            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+                self.add_leader_adjacency(
+                    rule,
+                    tile,
+                    neighbors,
+                    summary,
+                    owner,
+                    assume,
+                    nearby,
+                    city_centers,
+                    family,
+                    names,
+                    cache,
+                    detail.as_deref_mut(),
+                    &mut adj,
+                );
+            }
+            if let Some(paid) = self.appeal_adjacency(pid, family, tile.pos) {
+                Self::pay_appeal_adjacency(paid, detail.as_deref_mut(), &mut adj);
             }
             if summary.mountains > 0
                 && (family == names.commercial_hub
                     || family == names.industrial_zone
                     || family == names.theater_square)
                 && self.cities.player_has_any_wonder(pid)
-                && self.empire_wonder_effect(pid, names.mountain_wonder_adj) > 0.0
             {
-                let mut paid = Yields::default();
-                if family == names.commercial_hub {
-                    paid.gold = summary.mountains as f64;
-                } else if family == names.industrial_zone {
-                    paid.production = summary.mountains as f64;
-                } else if family == names.theater_square {
-                    paid.culture = summary.mountains as f64;
-                }
-                adj.add(paid);
-                if let Some(detail) = detail.as_deref_mut() {
-                    if paid != Yields::default() {
-                        detail.push(AdjacencySource {
-                            source: "wonder_mountain".to_string(),
-                            count: usize::from(summary.mountains),
-                            percent: 0.0,
-                            yields: paid,
-                            raw: paid,
-                        });
-                    }
-                }
+                self.add_mountain_wonder_adjacency(
+                    pid,
+                    family,
+                    summary.mountains,
+                    names,
+                    detail.as_deref_mut(),
+                    &mut adj,
+                );
             }
             if family == names.holy_site {
-                // ★ Desert Folklore, Dance of the Aurora and Sacred Path are
-                // ONE modifier over three plot tests, so this is one predicate
-                // rather than three special cases:
-                // `MODIFIER_ALL_CITIES_TERRAIN_ADJACENCY` for the first two and
-                // `MODIFIER_ALL_CITIES_FEATURE_ADJACENCY` for the third, each
-                // DistrictType `DISTRICT_HOLY_SITE`, YieldType `YIELD_FAITH`,
-                // Amount 1, subject `CITY_FOLLOWS_PANTHEON_REQUIREMENTS`.
-                // A fourth row of this shape is data, not code.
-                //
-                // ⚠ Desert Folklore and Dance of the Aurora each ship TWO rows
-                // — `..._FAITHDESERTADJACENCY` and `..._FAITHDESERTHILLSADJACENCY`
-                // over `TERRAIN_DESERT` and `TERRAIN_DESERT_HILLS` — which is
-                // one terrain here because CIVVIS carries hills as a flag on
-                // the plot rather than as a terrain of its own. No id in this
-                // family appears in `Expansion2_RemoveData.xml`.
-                if self.players[pid].pantheon.is_some() {
-                    let fast_amounts = cache.and_then(|c| {
-                        self.player_civ_and_pantheon_idx(pid)
-                            .and_then(|(_, p_idx)| p_idx)
-                            .and_then(|idx| c.pantheon_holy_site_adj.get(idx).copied())
-                    });
-                    if let Some(opt_row) = fast_amounts {
-                        if let Some(row) = opt_row {
-                            for (&(plot, _, plot_name), &amount) in
-                                pantheon_holy_site_entries().iter().zip(row.iter())
-                            {
-                                if amount == 0.0 {
-                                    continue;
-                                }
-                                let tiles = neighbors
-                                    .iter()
-                                    .flatten()
-                                    .filter(|t| {
-                                        t.terrain == plot_name || t.feature == Some(plot_name)
-                                    })
-                                    .count();
-                                let paid = Yields {
-                                    faith: tiles as f64 * amount,
-                                    ..Yields::default()
-                                };
-                                adj.add(paid);
-                                if let Some(detail) = detail.as_deref_mut() {
-                                    if tiles > 0 {
-                                        detail.push(AdjacencySource {
-                                            source: format!("pantheon_{plot}"),
-                                            count: tiles,
-                                            percent: 0.0,
-                                            yields: paid,
-                                            raw: paid,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    } else if let Some(pantheon) = self.player_pantheon_spec(pid) {
-                        if !pantheon.effects.is_empty() {
-                            for &(plot, effect_name, plot_name) in pantheon_holy_site_entries() {
-                                let amount = pantheon.effects.get_name(effect_name).unwrap_or(0.0);
-                                if amount == 0.0 {
-                                    continue;
-                                }
-                                let tiles = neighbors
-                                    .iter()
-                                    .flatten()
-                                    .filter(|t| {
-                                        t.terrain == plot_name || t.feature == Some(plot_name)
-                                    })
-                                    .count();
-                                let paid = Yields {
-                                    faith: tiles as f64 * amount,
-                                    ..Yields::default()
-                                };
-                                adj.add(paid);
-                                if let Some(detail) = detail.as_deref_mut() {
-                                    if tiles > 0 {
-                                        detail.push(AdjacencySource {
-                                            source: format!("pantheon_{plot}"),
-                                            count: tiles,
-                                            percent: 0.0,
-                                            yields: paid,
-                                            raw: paid,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if summary.forests > 0 && !city.buildings.is_empty() {
-                    let per_wood = if let Some(c) = cache {
-                        if c.building_holy_site_woods_adj.is_empty() {
-                            0.0
-                        } else {
-                            let mut sum = 0.0;
-                            for b in &city.buildings {
-                                let v = c
-                                    .building_holy_site_woods_adj
-                                    .get(b.id() as usize)
-                                    .copied()
-                                    .unwrap_or(0.0);
-                                if v != 0.0
-                                    && !city.pillaged_buildings.contains(b)
-                                    && self.building_district_is_active(city, b)
-                                {
-                                    sum += v;
-                                }
-                            }
-                            sum
-                        }
-                    } else {
-                        self.city_building_effect(city, names.holy_site_woods_adj)
-                    };
-                    if per_wood != 0.0 {
-                        let paid = Yields {
-                            faith: summary.forests as f64 * per_wood,
-                            ..Yields::default()
-                        };
-                        adj.add(paid);
-                        if let Some(detail) = detail.as_deref_mut() {
-                            if paid.faith != 0.0 {
-                                detail.push(AdjacencySource {
-                                    source: "building_woods".to_string(),
-                                    count: usize::from(summary.forests),
-                                    percent: 0.0,
-                                    yields: paid,
-                                    raw: paid,
-                                });
-                            }
-                        }
-                    }
-                }
+                self.add_holy_site_extra_adjacency(
+                    pid,
+                    city,
+                    neighbors,
+                    summary.forests,
+                    names,
+                    cache,
+                    detail.as_deref_mut(),
+                    &mut adj,
+                );
             }
             // The six adjacency-card families include unique replacements.
             // When base adjacency is zero (and policy read tracing is off),
@@ -2223,70 +2618,41 @@ impl Game {
                 && (adj != Yields::default() || self.query_memo.policy_reads_on.get())
             {
                 let player = &self.players[pid];
-                let fast_policy = cache.is_some()
-                    && player.attached_modifiers.is_empty()
-                    && !self.query_memo.policy_reads_on.get();
-                let mut percent = if fast_policy {
-                    if player.policies.is_empty() || player.anarchy_turns > 0 {
-                        0.0
-                    } else {
-                        let slot = if family == names.campus {
-                            0
-                        } else if family == names.holy_site {
-                            1
-                        } else if family == names.commercial_hub {
-                            2
-                        } else if family == names.harbor {
-                            3
-                        } else if family == names.theater_square {
-                            4
-                        } else if family == names.industrial_zone {
-                            5
-                        } else {
-                            usize::MAX
-                        };
-                        if slot != usize::MAX {
-                            cache.unwrap().policy_adj_sum(&player.policies, slot)
-                        } else {
+                let mut percent = match cache {
+                    Some(c)
+                        if player.attached_modifiers.is_empty()
+                            && !self.query_memo.policy_reads_on.get() =>
+                    {
+                        if player.policies.is_empty() || player.anarchy_turns > 0 {
                             0.0
+                        } else {
+                            let slot = match cached_info {
+                                Some(info) if info.policy_slot != u8::MAX => {
+                                    info.policy_slot as usize
+                                }
+                                Some(_) => usize::MAX,
+                                None if family == names.campus => 0,
+                                None if family == names.holy_site => 1,
+                                None if family == names.commercial_hub => 2,
+                                None if family == names.harbor => 3,
+                                None if family == names.theater_square => 4,
+                                None if family == names.industrial_zone => 5,
+                                None => usize::MAX,
+                            };
+                            if slot != usize::MAX {
+                                c.policy_adj_sum(&player.policies, slot)
+                            } else {
+                                0.0
+                            }
                         }
                     }
-                } else if !player.policies.is_empty()
-                    || !player.attached_modifiers.is_empty()
-                    || self.query_memo.policy_reads_on.get()
-                {
-                    if family == names.campus {
-                        self.policy_effect(pid, names.campus_adj_pct)
-                    } else if family == names.holy_site {
-                        self.policy_effect(pid, names.holy_site_adj_pct)
-                    } else if family == names.commercial_hub {
-                        self.policy_effect(pid, names.commercial_hub_adj_pct)
-                    } else if family == names.harbor {
-                        self.policy_effect(pid, names.harbor_adj_pct)
-                    } else if family == names.theater_square {
-                        self.policy_effect(pid, names.theater_square_adj_pct)
-                    } else if family == names.industrial_zone {
-                        self.policy_effect(pid, names.industrial_zone_adj_pct)
-                    } else {
-                        0.0
-                    }
-                } else {
-                    0.0
+                    _ => self.slow_policy_adj_percent(pid, family, names),
                 };
-                if (family == names.commercial_hub || family == names.harbor)
-                    && !player.governor_roster.is_empty()
-                    && player
-                        .governor_roster
-                        .values()
-                        .any(|s| s.city == Some(city.id))
+                if ((family == names.commercial_hub || family == names.harbor)
+                    && !player.governor_roster.is_empty())
+                    || (family == names.theater_square && !player.alliances.is_empty())
                 {
-                    percent += self.governor_effect(pid, city.id, names.commercial_harbor_adj_pct);
-                }
-                if family == names.theater_square
-                    && !player.alliances.is_empty()
-                    && self.grants_city_state_unique_bonus(pid, "Vilnius")
-                {
-                    percent += 50.0 * self.highest_active_alliance_level(pid) as f64;
+                    percent += self.governor_and_vilnius_adj_percent(pid, city.id, family, names);
                 }
                 if percent != 0.0 {
                     let scale = percent / 100.0;
@@ -2300,23 +2666,459 @@ impl Game {
                     };
                     adj.add(bonus);
                     if let Some(detail) = detail.as_mut() {
-                        if bonus != Yields::default() {
-                            detail.push(AdjacencySource {
-                                source: "adjacency_bonus".to_string(),
-                                count: 0,
-                                percent,
-                                yields: bonus,
-                                raw: bonus,
-                            });
-                        }
+                        Self::push_adjacency_bonus_detail(detail, percent, bonus);
                     }
                 }
             }
         }
         adj
     }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn add_gaul_mine_adjacency(
+        &self,
+        tile: &crate::world::Tile,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        summary: &NeighborAdjacencySummary,
+        owner: Option<usize>,
+        assume: Option<&crate::game::adjacency::PlanAssumption>,
+        nearby: Option<NeighborDistricts>,
+        city_centers: Option<usize>,
+        family: Name,
+        names: &AdjacencyNames,
+        cache: Option<&CachedDistrictAdj>,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        let mines = self.count_adjacency_kind(
+            tile,
+            neighbors,
+            summary,
+            owner,
+            assume,
+            nearby,
+            city_centers,
+            AdjacencyCount::Improvement(names.mine),
+            cache,
+        );
+        let minor = (mines as f64 * 0.5).trunc();
+        let mut paid = Yields::default();
+        if family == names.campus {
+            paid.science = minor;
+        } else if family == names.holy_site {
+            paid.faith = minor;
+        } else if family == names.commercial_hub || family == names.harbor {
+            paid.gold = minor;
+        } else if family == names.theater_square {
+            paid.culture = minor;
+        } else if family == names.industrial_zone {
+            paid.production = minor;
+        }
+        adj.add(paid);
+        if let Some(detail) = detail {
+            if mines > 0 && paid != Yields::default() {
+                detail.push(AdjacencySource {
+                    source: "gaul_mine".to_string(),
+                    count: mines,
+                    percent: 0.0,
+                    yields: paid,
+                    raw: paid,
+                });
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_mountain_wonder_adjacency(
+        &self,
+        pid: usize,
+        family: Name,
+        mountains: u8,
+        names: &AdjacencyNames,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        if self.empire_wonder_effect(pid, names.mountain_wonder_adj) <= 0.0 {
+            return;
+        }
+        let mut paid = Yields::default();
+        if family == names.commercial_hub {
+            paid.gold = mountains as f64;
+        } else if family == names.industrial_zone {
+            paid.production = mountains as f64;
+        } else if family == names.theater_square {
+            paid.culture = mountains as f64;
+        }
+        adj.add(paid);
+        if let Some(detail) = detail {
+            if paid != Yields::default() {
+                detail.push(AdjacencySource {
+                    source: "wonder_mountain".to_string(),
+                    count: usize::from(mountains),
+                    percent: 0.0,
+                    yields: paid,
+                    raw: paid,
+                });
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn add_holy_site_extra_adjacency(
+        &self,
+        pid: usize,
+        city: &City,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        forests: u8,
+        names: &AdjacencyNames,
+        cache: Option<&CachedDistrictAdj>,
+        mut detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        // ★ Desert Folklore, Dance of the Aurora and Sacred Path are
+        // ONE modifier over three plot tests, so this is one predicate
+        // rather than three special cases.
+        if self.players[pid].pantheon.is_some() {
+            let fast_amounts = cache.and_then(|c| {
+                self.player_civ_and_pantheon_idx(pid)
+                    .and_then(|(_, p_idx)| p_idx)
+                    .and_then(|idx| c.pantheon_holy_site_adj.get(idx).copied())
+            });
+            if let Some(opt_row) = fast_amounts {
+                if let Some(row) = opt_row {
+                    for (&(plot, _, plot_name), &amount) in
+                        pantheon_holy_site_entries().iter().zip(row.iter())
+                    {
+                        if amount == 0.0 {
+                            continue;
+                        }
+                        let tiles = neighbors
+                            .iter()
+                            .flatten()
+                            .filter(|t| t.terrain == plot_name || t.feature == Some(plot_name))
+                            .count();
+                        let paid = Yields {
+                            faith: tiles as f64 * amount,
+                            ..Yields::default()
+                        };
+                        adj.add(paid);
+                        if let Some(detail) = detail.as_deref_mut() {
+                            if tiles > 0 {
+                                detail.push(AdjacencySource {
+                                    source: format!("pantheon_{plot}"),
+                                    count: tiles,
+                                    percent: 0.0,
+                                    yields: paid,
+                                    raw: paid,
+                                });
+                            }
+                        }
+                    }
+                }
+            } else if let Some(pantheon) = self.player_pantheon_spec(pid) {
+                if !pantheon.effects.is_empty() {
+                    for &(plot, effect_name, plot_name) in pantheon_holy_site_entries() {
+                        let amount = pantheon.effects.get_name(effect_name).unwrap_or(0.0);
+                        if amount == 0.0 {
+                            continue;
+                        }
+                        let tiles = neighbors
+                            .iter()
+                            .flatten()
+                            .filter(|t| t.terrain == plot_name || t.feature == Some(plot_name))
+                            .count();
+                        let paid = Yields {
+                            faith: tiles as f64 * amount,
+                            ..Yields::default()
+                        };
+                        adj.add(paid);
+                        if let Some(detail) = detail.as_deref_mut() {
+                            if tiles > 0 {
+                                detail.push(AdjacencySource {
+                                    source: format!("pantheon_{plot}"),
+                                    count: tiles,
+                                    percent: 0.0,
+                                    yields: paid,
+                                    raw: paid,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if forests > 0 && !city.buildings.is_empty() {
+            let per_wood = if let Some(c) = cache {
+                if c.building_holy_site_woods_adj.is_empty() {
+                    0.0
+                } else {
+                    let mut sum = 0.0;
+                    for b in &city.buildings {
+                        let v = c
+                            .building_holy_site_woods_adj
+                            .get(b.id() as usize)
+                            .copied()
+                            .unwrap_or(0.0);
+                        if v != 0.0
+                            && !city.pillaged_buildings.contains(b)
+                            && self.building_district_is_active(city, b)
+                        {
+                            sum += v;
+                        }
+                    }
+                    sum
+                }
+            } else {
+                self.city_building_effect(city, names.holy_site_woods_adj)
+            };
+            if per_wood != 0.0 {
+                let paid = Yields {
+                    faith: forests as f64 * per_wood,
+                    ..Yields::default()
+                };
+                adj.add(paid);
+                if let Some(detail) = detail {
+                    if paid.faith != 0.0 {
+                        detail.push(AdjacencySource {
+                            source: "building_woods".to_string(),
+                            count: usize::from(forests),
+                            percent: 0.0,
+                            yields: paid,
+                            raw: paid,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn slow_policy_adj_percent(&self, pid: usize, family: Name, names: &AdjacencyNames) -> f64 {
+        let player = &self.players[pid];
+        if player.policies.is_empty()
+            && player.attached_modifiers.is_empty()
+            && !self.query_memo.policy_reads_on.get()
+        {
+            return 0.0;
+        }
+        if family == names.campus {
+            self.policy_effect(pid, names.campus_adj_pct)
+        } else if family == names.holy_site {
+            self.policy_effect(pid, names.holy_site_adj_pct)
+        } else if family == names.commercial_hub {
+            self.policy_effect(pid, names.commercial_hub_adj_pct)
+        } else if family == names.harbor {
+            self.policy_effect(pid, names.harbor_adj_pct)
+        } else if family == names.theater_square {
+            self.policy_effect(pid, names.theater_square_adj_pct)
+        } else if family == names.industrial_zone {
+            self.policy_effect(pid, names.industrial_zone_adj_pct)
+        } else {
+            0.0
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn governor_and_vilnius_adj_percent(
+        &self,
+        pid: usize,
+        cid: u32,
+        family: Name,
+        names: &AdjacencyNames,
+    ) -> f64 {
+        let player = &self.players[pid];
+        let mut percent = 0.0;
+        if (family == names.commercial_hub || family == names.harbor)
+            && !player.governor_roster.is_empty()
+            && player.governor_roster.values().any(|s| s.city == Some(cid))
+        {
+            percent += self.governor_effect(pid, cid, names.commercial_harbor_adj_pct);
+        }
+        if family == names.theater_square
+            && !player.alliances.is_empty()
+            && self.grants_city_state_unique_bonus(pid, "Vilnius")
+        {
+            percent += 50.0 * self.highest_active_alliance_level(pid) as f64;
+        }
+        percent
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_adjacency_bonus_detail(detail: &mut Vec<AdjacencySource>, percent: f64, bonus: Yields) {
+        if bonus != Yields::default() {
+            detail.push(AdjacencySource {
+                source: "adjacency_bonus".to_string(),
+                count: 0,
+                percent,
+                yields: bonus,
+                raw: bonus,
+            });
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn district_adjacency_slow_rules(
+        &self,
+        dname: Name,
+        spec: Option<&crate::rules::DistrictSpec>,
+        tile: &crate::world::Tile,
+        owner: Option<usize>,
+        assume: Option<&crate::game::adjacency::PlanAssumption>,
+        mut detail: Option<&mut Vec<AdjacencySource>>,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        summary: &NeighborAdjacencySummary,
+        nearby: Option<NeighborDistricts>,
+        city_centers: Option<usize>,
+        cache: Option<&CachedDistrictAdj>,
+        adj: &mut Yields,
+    ) {
+        let spec = spec.unwrap_or_else(|| &self.rules.districts[dname]);
+        // What each key counts, read when the ruleset loaded (see
+        // `Rules::district_adjacency_counts`); a ruleset edited after that
+        // reads the key here instead.
+        let kinds = self.rules.district_adjacency_counts.get_interned(dname);
+        debug_assert!(
+            kinds.is_none_or(|kinds| kinds.len() == spec.adjacency.len()),
+            "the adjacency count table is built in `spec.adjacency`'s own key order"
+        );
+        for (index, (key, bonus)) in spec.adjacency.iter().enumerate() {
+            let kind = kinds
+                .and_then(|kinds| kinds.get(index).copied())
+                .unwrap_or_else(|| self.rules.adjacency_count_of(key));
+            let tiles = self.count_adjacency_kind(
+                tile,
+                neighbors,
+                summary,
+                owner,
+                assume,
+                nearby,
+                city_centers,
+                kind,
+                cache,
+            );
+            // An absent source pays nothing and has no ledger line. One
+            // matching tile can still be worth a fraction in the ledger.
+            if tiles == 0 {
+                continue;
+            }
+            let n = tiles as f64;
+            // Every source has its own TilesRequired bucket in Civ VI.
+            // Fractions from different sources therefore never combine.
+            if let Some(detail) = detail.as_mut() {
+                let paid = Yields {
+                    food: (n * bonus.food).trunc(),
+                    production: (n * bonus.production).trunc(),
+                    gold: (n * bonus.gold).trunc(),
+                    science: (n * bonus.science).trunc(),
+                    culture: (n * bonus.culture).trunc(),
+                    faith: (n * bonus.faith).trunc(),
+                };
+                adj.add(paid);
+                detail.push(AdjacencySource {
+                    source: key.clone(),
+                    count: tiles,
+                    percent: 0.0,
+                    yields: paid,
+                    // Half-point sources bank their remainder, so show
+                    // the unrounded figure too: a Campus beside three
+                    // districts has 1.5 science and the next one pays.
+                    raw: Yields {
+                        food: n * bonus.food,
+                        production: n * bonus.production,
+                        gold: n * bonus.gold,
+                        science: n * bonus.science,
+                        culture: n * bonus.culture,
+                        faith: n * bonus.faith,
+                    },
+                });
+            } else {
+                if bonus.food != 0.0 {
+                    adj.food += (n * bonus.food).trunc();
+                }
+                if bonus.production != 0.0 {
+                    adj.production += (n * bonus.production).trunc();
+                }
+                if bonus.gold != 0.0 {
+                    adj.gold += (n * bonus.gold).trunc();
+                }
+                if bonus.science != 0.0 {
+                    adj.science += (n * bonus.science).trunc();
+                }
+                if bonus.culture != 0.0 {
+                    adj.culture += (n * bonus.culture).trunc();
+                }
+                if bonus.faith != 0.0 {
+                    adj.faith += (n * bonus.faith).trunc();
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 #[path = "districts/owned_adjacency_tests.rs"]
 mod owned_adjacency_tests;
+
+#[cfg(test)]
+mod board_cache_tests {
+    use super::*;
+
+    #[test]
+    fn board_cache_distinguishes_governor_harbormaster_across_clones() {
+        let mut g = Game::new_full(2, 28, 18, 91_780, 200, 0, false);
+        g.turn = 20;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let city_a = g.found_city_for(0, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+        let site = g.nbrs(g.cities[&city_a].pos)[0];
+        let tile = g.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.river_edges = [true, false, false, false, false, false];
+        tile.owner_city = Some(city_a);
+        tile.district = Some(crate::name!("commercial_hub"));
+
+        let mut reyna_base = GovernorState {
+            city: Some(city_a),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        };
+        g.players[0]
+            .governor_roster
+            .insert("reyna".to_string(), reyna_base.clone());
+
+        // Two speculative clones share the exact same rules, map state_id,
+        // city generation, turn, governor_roster.len(), and players_epoch
+        // after one mutation each, differing only in Reyna's Harbormaster
+        // promotion. The board cache must return 2.0 gold vs 4.0 gold.
+        let mut without_promo = g.speculative_clone();
+        without_promo.players[0]
+            .governor_roster
+            .insert("reyna".to_string(), reyna_base.clone());
+        let mut with_promo = g.speculative_clone();
+        reyna_base.promotions.insert("harbormaster".to_string());
+        with_promo.players[0]
+            .governor_roster
+            .insert("reyna".to_string(), reyna_base);
+
+        let hub = crate::name!("commercial_hub");
+        assert_eq!(without_promo.district_yields(hub, site).gold, 2.0);
+        assert_eq!(with_promo.district_yields(hub, site).gold, 4.0);
+        assert_eq!(without_promo.district_yields(hub, site).gold, 2.0);
+    }
+}

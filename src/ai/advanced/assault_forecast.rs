@@ -25,8 +25,8 @@
 //! Stage -> Invest gate is a conjunction of them patched by a dozen genes;
 //! none of it is a probability of taking the city.
 //!
-//! **The model** is the battle solver's Game-free board
-//! (`battle_solver::model`): exact dice with the wound penalty, walls routing
+//! **The model** is a Game-free board
+//! (`fight_model::model`): exact dice with the wound penalty, walls routing
 //! blows by `city_take_damage`'s rule, the city's strike, its heal unless
 //! besieged, garrison, zones of control and capture, with every strength read
 //! once from the engine (`Game::melee_pair_bases` and its kin). The board is
@@ -37,13 +37,10 @@
 //! reaches, at the end of the turn that route takes (movement costs from
 //! `Game::battle_step_cost`, a reverse search from the edge), and is never
 //! dropped while it can arrive inside the horizon. The forecast drives
-//! `Sim::side_turn` itself and places arrivals on its state. Two switches
-//! on the board are its own and off on every solver board, so the solver's
-//! play is unchanged: `march_on_objective` (our side walks to the city when
-//! no enemy soldier is left; without it nobody moved on an empty city) and
-//! `melee_breach_share` (our melee wait for the walls to fall to the train's
-//! `MELEE_WALL_FRACTION`, as the taker does). The enemy acts every turn, not
-//! on the solver's half ([`KNOBS`]).
+//! `Sim::side_turn` itself and places arrivals on its state. Our side walks
+//! to the city when no enemy soldier is left, our melee wait for the walls
+//! to fall to the train's `MELEE_WALL_FRACTION` as the taker does
+//! (`melee_breach_share`), and the enemy acts every turn ([`KNOBS`]).
 //!
 //! **What it is short of** is found by running the same rollouts again with
 //! one hypothetical unit added, spawned on a clone of the board so the engine
@@ -56,7 +53,7 @@
 //! out of reach, units out of sight, ships and aircraft, a Battering Ram or
 //! Siege Tower being killed on its way (it works from the turn its walk
 //! would bring it beside the city), and promotions earned during the fight.
-//! Its enemy is the solver's greedy one. On 1,200 posed sieges
+//! Its enemy is greedy on blow value. On 1,200 posed sieges
 //! (`docs/ASSAULT_FORECAST.md`) it is right where it reads under 20% (4%
 //! taken) and overconfident above 80% (44% taken as #5195 ran them, 81% with
 //! the seats kept solvent): read it as "this force could take this city", not
@@ -80,10 +77,10 @@ use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use super::battle_solver::model::{
-    Board, CitySpec, Objective, Posture, Sim, State, Unit, Weights, F_CAPTURES, F_IGNORES_ZOC,
-    F_MELEE, F_MOVE_AND_FIRE, F_RANGED, F_SIEGE, F_WALL_SUPPORTED, F_ZOC, IMPASSABLE, MP, NO_CITY,
-    NO_TILE, NO_UNIT, OURS, SUPPORT_RAM, SUPPORT_TOWER, THEIRS,
+use super::fight_model::model::{
+    Board, CitySpec, Sim, State, Unit, Weights, F_CAPTURES, F_IGNORES_ZOC, F_MELEE,
+    F_MOVE_AND_FIRE, F_RANGED, F_SIEGE, F_WALL_SUPPORTED, F_ZOC, IMPASSABLE, MP, NO_CITY, NO_TILE,
+    NO_UNIT, OURS, SUPPORT_RAM, SUPPORT_TOWER, THEIRS,
 };
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
@@ -103,7 +100,7 @@ pub(crate) const GROUND_RADIUS: i32 = 4;
 pub(crate) const HOSTILE_REACH: i32 = 8;
 /// The farthest a member may stand and still be routed in.
 pub(crate) const ROUTE_REACH: i32 = 24;
-/// Members read, nearest the city first; the solver's own cap.
+/// Members read, nearest the city first.
 pub(crate) const MAX_MEMBERS: usize = 20;
 const MAX_HOSTILES: usize = 24;
 /// The least gain in P(capture within the horizon) that names a unit the
@@ -113,10 +110,6 @@ pub(crate) const SHORT_OF_GAIN: f32 = 0.05;
 const GATHERED_TURNS: u8 = 3;
 /// A held-out unit's entry round.
 const NEVER: u8 = u8::MAX;
-/// A city's worth to the solver's score, which the forecast never reads; set
-/// as `battle_solver::extract` sets it so the board is the solver's board.
-const CITY_BASE_VALUE: f32 = 220.0;
-const CITY_POP_VALUE: f32 = 45.0;
 
 /// `siege-goes-on-the-forecast`: Stage moves to Invest at or above this
 /// P(capture within [`GO_HORIZON`]).
@@ -282,7 +275,7 @@ pub(crate) struct HopelessRun {
     pub(crate) down_until: u32,
 }
 
-/// The forecast's own settings on the solver's board.
+/// The forecast's own settings on the model's board.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Knobs {
     /// `Board::melee_breach_share`.
@@ -293,7 +286,7 @@ pub(crate) struct Knobs {
 
 /// What the forecast plays: our melee wait for the breach as the train's
 /// taker does (`siege_train::MELEE_WALL_FRACTION`), and the enemy acts on
-/// every turn rather than the solver's half: on 1,200 posed sieges that
+/// every turn rather than half of them: on 1,200 posed sieges that
 /// scored the better Brier at 12, 10 and 5 turns (`docs/ASSAULT_FORECAST.md`).
 pub(crate) const KNOBS: Knobs = Knobs {
     melee_breach_share: super::siege_train::MELEE_WALL_FRACTION as f32,
@@ -395,7 +388,7 @@ pub(super) fn forecast_goes_and_holds() -> bool {
 }
 
 /// A land soldier the model plays: no ships, aircraft or embarked units, as
-/// `battle_solver::extract` reads one.
+/// `assault_forecast` reads one.
 fn plays_on_land(g: &Game, uid: u32) -> bool {
     let unit = &g.units[&uid];
     let spec = &g.rules.units[unit.kind];
@@ -678,7 +671,7 @@ pub(super) struct AirVolley {
     pub(super) health: i16,
 }
 
-/// A siege laid out on the solver's board.
+/// A siege laid out on the model's board.
 struct Posed {
     board: Board,
     /// Start of every rollout: units not yet on the board are dead and off
@@ -847,7 +840,6 @@ impl<'a> CorpsPoseCache<'a> {
                 } else {
                     0.0
                 },
-                value: CITY_BASE_VALUE + CITY_POP_VALUE * city.pop as f32,
                 zoc: true,
             });
             city_ids.push(*id);
@@ -1281,12 +1273,7 @@ impl<'a> CorpsPoseCache<'a> {
             ranged_def,
             city_melee,
             city_ranged,
-            reach0: vec![Vec::new(); n],
-            los0: Vec::new(),
-            has_los: false,
-            march_on_objective: true,
             melee_breach_share: knobs().melee_breach_share,
-            host: Vec::new(),
         };
         let state = State::new(&board, units, self.city_state.clone());
         let member_rounds = &enter[..member_count];
@@ -1606,7 +1593,6 @@ fn pose_layout(
             } else {
                 0.0
             },
-            value: CITY_BASE_VALUE + CITY_POP_VALUE * city.pop as f32,
             zoc: true,
         });
         city_ids.push(*id);
@@ -1692,14 +1678,7 @@ fn pose_layout(
         ranged_def,
         city_melee,
         city_ranged,
-        reach0: vec![Vec::new(); n],
-        los0: Vec::new(),
-        has_los: false,
-        // A city with no soldier left beside it is still to be walked to.
-        march_on_objective: true,
         melee_breach_share: knobs().melee_breach_share,
-        // No host traits: the forecast's enemy is the solver's greedy one.
-        host: Vec::new(),
     };
     let state = State::new(&board, units.clone(), city_state.clone());
     let member_rounds = &enter[..member_count];
@@ -1939,7 +1918,6 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
     layout.posed.board.melee_def = melee_def;
     layout.posed.board.ranged_att = ranged_att;
     layout.posed.board.ranged_def = ranged_def;
-    layout.posed.board.reach0 = vec![Vec::new(); new_n];
     layout.posed.state = State::new(
         &layout.posed.board,
         layout.units.clone(),
@@ -2088,7 +2066,7 @@ fn play_out_inner(
     } else {
         &posed.enter
     };
-    // In `battle_solver`, only an `OURS` unit with `F_CAPTURES` can capture a
+    // In `fight_model`, only an `OURS` unit with `F_CAPTURES` can capture a
     // city (`strike_city_melee`). Reinforcements placed at `at == round` act
     // starting on `round + 1`, so a capturer can only take the city within
     // `max_round` if it starts alive on board (`at == 0`) or arrives before
@@ -2108,13 +2086,11 @@ fn play_out_inner(
             };
         }
     }
-    let objective = Objective::Capture(posed.city as u8);
     let weights = Weights {
         enemy_aggression: knobs().enemy_aggression,
         ..Weights::default()
     };
-    let mut sim = Sim::new(&posed.board, &posed.state, weights, objective);
-    let init_enemy_worth = sim.current_enemy_worth();
+    let mut sim = Sim::new(&posed.board, &posed.state, weights, Some(posed.city as u8));
     let n = posed.state.units.len();
     let mut deferred_ours = 0usize;
     let mut deferred_theirs = 0usize;
@@ -2135,10 +2111,9 @@ fn play_out_inner(
     on_board.resize(n, false);
     let mut tally = Tally::default();
     for run in 0..rollouts {
-        sim.reset_with_enemy_worth(
+        sim.reset(
             &posed.state,
             mix(seed ^ u64::from(run + 1).wrapping_mul(0xA24B_AED4_963E_E407)),
-            init_enemy_worth,
         );
         let mut rem_ours = deferred_ours;
         let mut rem_theirs = deferred_theirs;
@@ -2198,7 +2173,7 @@ fn play_out_inner(
                 sim.s.city_wall[city] = (sim.s.city_wall[city] - volley.walls).max(0);
                 sim.s.city_hp[city] = (sim.s.city_hp[city] - volley.health).max(1);
             }
-            sim.side_turn(OURS, Posture::Press);
+            sim.side_turn(OURS);
             if sim.s.city_side[posed.city] == OURS {
                 taken = Some(round);
                 break;
@@ -2232,7 +2207,7 @@ fn play_out_inner(
                 }
             }
             sim.begin_side(THEIRS);
-            sim.side_turn(THEIRS, Posture::Press);
+            sim.side_turn(THEIRS);
             if rem_theirs > 0 {
                 for (i, &at) in enter.iter().enumerate() {
                     // A unit the board had no room for tries again next turn.

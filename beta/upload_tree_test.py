@@ -350,7 +350,8 @@ class WhereItRuns(unittest.TestCase):
     def test_the_publish_writes_the_copies_this_reads(self):
         publish = (BETA / "publish.sh").read_text(encoding="utf-8")
         self.assertIn('> "$out/civvis.wasm.gz"', publish)
-        self.assertIn('*.wasm|*.js|*.json|*.css) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" ;;', publish)
+        self.assertIn('case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac\n'
+                      '    brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &', publish)
 
     def test_the_site_is_checked_and_kept_whole_and_then_uploaded_without(self):
         workflow = (ROOT / ".github/workflows/to-test-auto-30.yml").read_text(encoding="utf-8")

@@ -47,8 +47,7 @@ fn first_converts() -> (Game, AdvancedAi, u32) {
     g.players[0].faith = 565.0;
     g.current = 0;
     g.turn = 98;
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_counterweight_spends_the_bank();
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(
         !g.civ_follows_religion(0, "Buddhism"),
         "no majority over us yet"

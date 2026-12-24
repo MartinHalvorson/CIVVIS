@@ -28,15 +28,16 @@ def content_version(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def replace_regex_once(text: str, pattern: str, replacement: str, label: str) -> str:
+def replace_regex_once(text: str, pattern: str, replacement, label: str) -> str:
     matches = list(re.finditer(pattern, text))
     if len(matches) != 1:
         raise ValueError(f"expected exactly one unversioned {label}; found {len(matches)}")
     m = matches[0]
-    return text[:m.start()] + replacement + text[m.end():]
+    body = replacement(m) if callable(replacement) else replacement
+    return text[:m.start()] + body + text[m.end():]
 
 
-WORKER_SOURCE_RE = re.compile(r"const WORKER_SOURCE\s*=\s*null;")
+WORKER_SOURCE_RE = re.compile(r"(const\s+|,\s*)WORKER_SOURCE\s*=\s*null(?=[;,])")
 
 
 def carry_worker(shim: str, worker: str) -> str:
@@ -48,14 +49,16 @@ def carry_worker(shim: str, worker: str) -> str:
     the engine's thread starts when the shim runs. `json.dumps` writes a
     JavaScript string literal (every character outside ASCII escaped), and
     `</script` cannot occur in a file served as a script of its own."""
-    if not WORKER_SOURCE_RE.search(shim):
+    matches = list(WORKER_SOURCE_RE.finditer(shim))
+    if not matches:
         return shim
-    return replace_regex_once(
-        shim,
-        WORKER_SOURCE_RE.pattern,
-        f"const WORKER_SOURCE = {json.dumps(worker)};",
-        "worker source slot in shim.js",
-    )
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one unversioned worker source slot in shim.js; found {len(matches)}")
+    m = matches[0]
+    prefix = m.group(1)
+    space = " " if prefix.startswith("const") else ""
+    replacement = f"{prefix}WORKER_SOURCE{space}={space}{json.dumps(worker)}"
+    return shim[:m.start()] + replacement + shim[m.end():]
 
 
 def replace_once(text: str, needle: str, replacement: str, label: str) -> str:
@@ -118,14 +121,14 @@ def version_lane(lane: pathlib.Path) -> None:
     shim = shim_path.read_text(encoding="utf-8")
     shim = replace_regex_once(
         shim,
-        r'const WASM_URL\s*=\s*new URL\("civvis\.wasm",\s*here\)\.href;',
-        f'const WASM_URL = new URL("civvis.wasm?v={wasm_version}", here).href;',
+        r'(const\s+|,\s*)WASM_URL\s*=\s*new URL\("civvis\.wasm",\s*here\)\.href(?=[;,])',
+        lambda m: f'{m.group(1)}WASM_URL = new URL("civvis.wasm?v={wasm_version}", here).href',
         "WASM URL in shim.js",
     )
     shim = replace_regex_once(
         shim,
-        r'const WORKER_URL\s*=\s*new URL\("worker\.js",\s*here\)\.href;',
-        f'const WORKER_URL = new URL("worker.js?v={worker_version}", here).href;',
+        r'(const\s+|,\s*)WORKER_URL\s*=\s*new URL\("worker\.js",\s*here\)\.href(?=[;,])',
+        lambda m: f'{m.group(1)}WORKER_URL = new URL("worker.js?v={worker_version}", here).href',
         "worker URL in shim.js",
     )
     shim = carry_worker(shim, worker_path.read_text(encoding="utf-8"))
@@ -185,6 +188,7 @@ def version_lane(lane: pathlib.Path) -> None:
             version_references(lane_page, lane / page_dir)
 
     prefetch_engine(lane, wasm_version)
+    prefetch_pages(lane)
 
 
 #: What every page of a lane but the simulator carries, so that a visitor who
@@ -237,6 +241,48 @@ def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
         snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version}
         end = text.rfind("</body>")
         text = text[:end] + snippet + text[end:] if end != -1 else text + snippet
+        page_path.write_text(text, encoding="utf-8")
+        carried += 1
+    return carried
+
+
+#: What every page of a lane carries, so that the page a visitor is about to
+#: open is already in the browser when they press: speculation rules that
+#: fetch a page of this site once the pointer has rested on its link (Chrome
+#: and Edge at `moderate`: about 200 ms of hover, or the press itself on a
+#: touch screen). A page here is HTML with everything it draws inside it, so
+#: with the document in hand the next page is drawn at once. Measured
+#: 2026-12-23 in Chrome against a server that answers in 300 ms with this
+#: site's own `Cache-Control` (`max-age=0, must-revalidate`): the next page's
+#: first paint fell from 320 ms to 12 ms.
+#:
+#: It is `prefetch`, the document alone, and never `prerender`: a prerendered
+#: simulator would start its world and its WebGL context on a hover. No page
+#: is fetched for a link that opens elsewhere, downloads, or carries a query
+#: (an address that asks for something). The browser keeps two such pages at
+#: most, fetches none when the visitor has asked it to save data or has
+#: turned preloading off, and a browser that does not know the rules reads
+#: past them.
+PAGE_PREFETCH = """<script type="speculationrules" data-page-prefetch>
+{"prefetch":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*\\\\?(.+)"}},{"not":{"selector_matches":"[download], [target=_blank]"}}]},"eagerness":"moderate"}]}
+</script>
+"""
+
+
+def prefetch_pages(lane: pathlib.Path) -> int:
+    """Give every page of the lane the rules that fetch the next page ahead
+    (`PAGE_PREFETCH`), the simulator's included: its links to the other pages
+    are a visitor's way on from it. Discovered, not listed, as
+    `prefetch_engine` does. Returns how many pages carry them."""
+    carried = 0
+    for page_path in sorted(lane.glob("**/index.html")):
+        if page_path.relative_to(lane).parts[0] == "assets":
+            continue
+        text = page_path.read_text(encoding="utf-8")
+        if "data-page-prefetch" in text:
+            continue
+        end = text.rfind("</body>")
+        text = text[:end] + PAGE_PREFETCH + text[end:] if end != -1 else text + PAGE_PREFETCH
         page_path.write_text(text, encoding="utf-8")
         carried += 1
     return carried

@@ -54,25 +54,15 @@ impl AdvancedAi {
             return false;
         }
         let Some(founder) = g.players.iter().find(|p| {
-            p.id != pid
-                && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
-                && p.religion.as_deref() == Some(faith)
+            p.id != pid && p.alive && p.is_major() && p.religion.as_deref() == Some(faith)
         }) else {
             return false;
         };
-        let living = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .count() as i32;
+        let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
         let others: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| {
-                p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-            })
+            .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
             .map(|p| p.id)
             .collect();
         let dominated = others
@@ -98,7 +88,7 @@ impl AdvancedAi {
         let threat = g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
             .filter_map(|p| p.religion.as_deref())
             .filter(|faith| self.first_convert_live(g, pid, faith))
             .map(|faith| {
@@ -108,8 +98,7 @@ impl AdvancedAi {
                     .filter(|p| {
                         p.id != pid
                             && p.alive
-                            && !p.is_minor
-                            && !p.is_barbarian
+                            && p.is_major()
                             && p.religion.as_deref() != Some(faith)
                             && g.civ_follows_religion(p.id, faith)
                     })
@@ -118,14 +107,6 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(a.2)))
             .map(|(_, _, faith)| faith.to_owned());
-        if self.counterweight_faith_is_no_threat {
-            if let Some(stronger) = threat
-                .as_deref()
-                .and_then(|faith| Self::stronger_faith_than(g, pid, faith))
-            {
-                return Some(stronger);
-            }
-        }
         threat
     }
 

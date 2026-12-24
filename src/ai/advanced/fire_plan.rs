@@ -53,7 +53,7 @@ use crate::game::{expected_damage, Action, Game};
 use crate::Pos;
 
 /// Planned damage over the target's hit points before a shooter is spared
-/// for the next kill. The engine's roll is uniform on 0.8–1.2 of the
+/// for the next kill. The engine's roll runs 19% either side of the
 /// centre, so a plan at exactly the centre fails half the time; fifteen
 /// percent over it is the cheapest margin that makes the miss the
 /// exception.

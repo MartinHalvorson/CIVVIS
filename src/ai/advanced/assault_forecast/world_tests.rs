@@ -4,7 +4,7 @@
 //! Ignored: it plays paired whole worlds. Run with
 //! `cargo test --profile ci --lib forecast_worlds -- --ignored --nocapture`.
 //!
-//! The board is `priced_risk::driver_tests`' (PR #5196): four players, 44x28,
+//! The board is PR #5196's (once `priced_risk::driver_tests`): four players, 44x28,
 //! Online, 200 turns; seat 0 plays Domination without the handicap and
 //! carries `deploy/live-force-on.txt` plus the live tactical genes, against
 //! rivals that keep theirs. The same seed in four arms:
@@ -200,7 +200,7 @@ fn world(shape: Shape, seed: u64, arm: Arm) -> WorldRow {
             if pid == 0 {
                 majors += 1;
                 measured_seat(arm)
-            } else if g.players[pid].is_minor || g.players[pid].is_barbarian {
+            } else if !g.players[pid].is_major() {
                 AdvancedAi::new()
             } else {
                 let target = shape.rivals[(majors - 1) % shape.rivals.len()];

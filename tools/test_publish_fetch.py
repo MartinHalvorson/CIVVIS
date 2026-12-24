@@ -332,6 +332,8 @@ class TheWorkflowUsesIt(unittest.TestCase):
     def test_the_publish_checks_out_one_commit_and_then_runs_the_script(self):
         job = self.publish_job()
         self.assertIn("      - uses: actions/checkout@v4\n"
+                      "        with:\n"
+                      "          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}\n"
                       "      - name: Fetch what the two lanes read\n"
                       "        run: bash .github/scripts/publish-fetch.sh\n", job)
         self.assertEqual(job.count("actions/checkout@"), 1)

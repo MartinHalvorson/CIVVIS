@@ -46,7 +46,6 @@ fn fixture() -> (Game, [u32; 4], StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, cities, plan, zoo)
 }

@@ -96,7 +96,10 @@ fn the_original_finish_remains_when_the_city_cannot_guarantee_the_kill() {
                 let host = Arc::make_mut(&mut g.host);
                 Arc::make_mut(&mut host.observed_city_ranged_strength).insert(battery, 17.0);
                 let strengths = g.city_unit_strike_strengths(battery, target).unwrap();
-                assert!(finishing_damage_at_strengths(strengths, 0.8) < g.units[&target].hp);
+                assert!(
+                    finishing_damage_at_strengths(strengths, crate::game::BLOW_LOW_SHARE)
+                        < g.units[&target].hp
+                );
             }
             "no walls" => g.cities.get_mut(&battery).unwrap().wall_hp = 0,
             "already fired" => g.cities.get_mut(&battery).unwrap().struck = true,

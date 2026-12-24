@@ -58,7 +58,7 @@ impl AdvancedAi {
         pid: usize,
         threatened_city: Option<u32>,
     ) -> bool {
-        if !self.threatened_city_buys_its_defender && !self.threatened_city_buys_its_defender_2 {
+        if !self.threatened_city_buys_its_defender_2 {
             return false;
         }
         let native_menu = pid == crate::game::MIRRORED_SEAT
@@ -192,14 +192,7 @@ impl AdvancedAi {
         let majors: BTreeSet<usize> = g
             .players
             .iter()
-            .filter(|r| {
-                r.id != pid
-                    && r.alive
-                    && !r.is_minor
-                    && !r.is_barbarian
-                    && !r.is_free_city
-                    && !g.same_team(pid, r.id)
-            })
+            .filter(|r| r.id != pid && r.alive && r.is_major() && !g.same_team(pid, r.id))
             .map(|r| r.id)
             .collect();
         if majors.iter().any(|&rival| g.is_at_war(pid, rival)) {

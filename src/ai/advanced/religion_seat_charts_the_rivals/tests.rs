@@ -523,6 +523,15 @@ fn a_corps_far_past_its_known_work_sends_the_surplus_to_chart() {
         "the eighth stays for the city in sight"
     );
 
+    // Eight promoted spreaders with four charges each used to send all
+    // eight away (30 spare charges divided by three). Keep one at work.
+    let mut promoted = game.clone();
+    for id in &corps {
+        promoted.units.get_mut(id).unwrap().charges = 4;
+    }
+    assert!(on.religion_seat_scout_charts(&mut promoted, 0, corps[6], "Buddhism", true));
+    assert!(!on.religion_seat_scout_charts(&mut promoted, 0, corps[7], "Buddhism", true));
+
     // Work that asks as much as the corps holds leaves only the one scout.
     let mut busy = game.clone();
     std::sync::Arc::make_mut(&mut busy.observed_city_faiths).insert(

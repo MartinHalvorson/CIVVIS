@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Classify a pull-request diff for CIVVIS's fast validation lane.
 
-Only documentation, repository tooling, top-level Markdown, and the workflow
-file of an experiment that is never merged are allowed to skip Rust
-compilation.  Every other path defaults to the full Rust suite.  The
+Only documentation, repository tooling, the published site, top-level
+Markdown, and the workflow file of an experiment that is never merged are
+allowed to skip Rust compilation.  Every other path defaults to the full Rust suite.  The
 allowlist is deliberately narrow: a new kind of tracked file must pay for the
 full suite until somebody has explicitly shown that it cannot affect the Rust
 artifact.
@@ -20,14 +20,33 @@ import posixpath
 import re
 import sys
 from collections.abc import Iterable
+from pathlib import Path
 
 
-# The tooling suite in collaboration-policy.yml covers every ``tools/test_*.py``
-# file, and cargo-test still runs its repository-integrity ratchets for this
+# The tooling suite in repository-ratchets covers every ``tools/test_*.py``
+# file, and that job still runs the repository-integrity ratchets for this
 # lane.  These are therefore safe *candidates* for omitting only Rust's clean
 # compilation and nextest run.  Everything outside this small set is fail-closed
 # into the Rust suite.
-FAST_PREFIXES = ("docs/", "tools/")
+#
+# ``beta/`` is the published site: its pages, the scripts that fill them and
+# their tests, which `published-build` runs on every pull request, this lane
+# or not (`beta/run_tests.py`). Until 2026-12-23 a word on a page ran the
+# Rust suite, 1,530 s of runner time, because tests of the server read the
+# pages; what they held is in `beta/site_pages_test.py` now.
+FAST_PREFIXES = ("docs/", "tools/", "beta/")
+
+# The two files of ``beta/`` that Rust still reads: the shim, which stands in
+# for the server in the browser, and the router. `tools/test_ci_scope_site.py`
+# reads every Rust source and fails unless this is exactly that list.
+SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/shim.js"))
+
+# The records the site's charts are drawn from that are kept in the tree. The
+# rest of ``data/`` is the game's rules and the engine's own files, so each
+# folder and file is spelled out. The same test fails when a Rust source
+# names one.
+SITE_DATA = ("data/interpretability/", "data/performance/", "data/research/")
+SITE_DATA_FILES = frozenset(("data/chronology.json", "data/tournaments.json"))
 
 # ★ A workflow that exists to measure something on a runner, on a draft pull
 # request that is closed with its figures and never merged
@@ -67,19 +86,17 @@ READ_BY_RUST = frozenset((
     "docs/AI_GUIDE.md",
     "docs/ASSAULT_FORECAST.md",
     "docs/HOST_ENEMY_MODEL.md",
-    "docs/SIMULATOR_PERFORMANCE.md",
     "docs/SIM_DEBUGGER.md",
     "docs/SPECTATOR_DEPLOY.md",
     "docs/civ6_ladder.json",
     "docs/core_state_classes.json",
-    "docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-diplomacy-game.md",
-    "docs/eval/2026-11-05-same-turn-wall-handoff.native.json",
     "docs/gene_ledger.json",
     "tools/civ6_control/mod/CivvisControlAgent.lua",
     "tools/civ6_control/vocab.json",
     "tools/civ6_unit_flag_plates.py",
     "tools/civ6_unit_glyphs.py",
     "tools/fixtures/native_repair_postconditions.json",
+    "tools/victory_clock_fit/clock_model.json",
 ))
 
 
@@ -107,7 +124,10 @@ def fast_by_its_folder(path: str) -> bool:
     ):
         return False
     if normalized.startswith(FAST_PREFIXES):
-        return True
+        return posixpath.normpath(normalized) not in SITE_FILES_RUST_READS
+    # Only as Git spells it: `data/research/../rules.json` is refused above.
+    if normalized.startswith(SITE_DATA) or normalized in SITE_DATA_FILES:
+        return normalized.endswith(".json")
     if EXPERIMENT_WORKFLOW.fullmatch(normalized):
         return True
     return "/" not in normalized and normalized.endswith(".md")
@@ -122,6 +142,39 @@ def requires_rust_gate(paths: Iterable[str]) -> bool:
     """
     changed = list(paths)
     return not changed or any(not is_fast_path(path) for path in changed)
+
+
+#: Where the Rust that cargo builds is kept.
+RUST_FOLDERS = ("src", "crates", "tests", "benches", "examples")
+
+
+def rust_code(root: Path) -> str:
+    """Every line of Rust under `root` that is not a comment."""
+    sources = [root / "build.rs"]
+    for folder in RUST_FOLDERS:
+        sources += sorted((root / folder).rglob("*.rs"))
+    return "\n".join(
+        line
+        for source in sources
+        if source.is_file()
+        for line in source.read_text(encoding="utf-8", errors="replace").splitlines()
+        if not line.lstrip().startswith("//")
+    )
+
+
+def named_in_rust(paths: Iterable[str], root: Path) -> list[str]:
+    """The paths that some line of Rust under `root` spells out.
+
+    A file Rust compiles in (`include_str!("../../docs/gene_ledger.json")`)
+    or a test opens is named by its path from the root, whatever folder it is
+    in, so a change to it is a change to what Rust sees. A mention in a
+    comment is not one. A push to `main` is held to this and a pull request
+    is not: on a push nothing after it looks again until the next change that
+    runs the suite. No Rust found at all is a tree that cannot be judged, and
+    names everything.
+    """
+    code = rust_code(root)
+    return [path for path in paths if not code or path in code]
 
 
 def read_paths(data: bytes, *, nul_delimited: bool) -> list[str]:
@@ -141,9 +194,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="read NUL-delimited paths from stdin (the git-safe form)",
     )
+    parser.add_argument(
+        "--named-in-rust",
+        metavar="ROOT",
+        type=Path,
+        help="also run the suite for a file that a Rust source under ROOT names",
+    )
     args = parser.parse_args(argv)
     paths = read_paths(sys.stdin.buffer.read(), nul_delimited=args.paths0)
-    print("rust_gate=" + ("true" if requires_rust_gate(paths) else "false"))
+    needed = requires_rust_gate(paths)
+    if not needed and args.named_in_rust is not None:
+        named = named_in_rust(paths, args.named_in_rust)
+        # On stderr: stdout is the step's output file.
+        for path in named:
+            print(f"{path}: a Rust source names it", file=sys.stderr)
+        needed = bool(named)
+    print("rust_gate=" + ("true" if needed else "false"))
     return 0
 
 

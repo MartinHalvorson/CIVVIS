@@ -204,7 +204,8 @@ pub struct StateEnvoyCount {
 }
 
 /// The host's climate, as `GameClimate` answers the shipped ClimateScreen.
-/// `level` is `GetClimateChangeLevel` (0–7), -1 when it could not be read;
+/// `level` is `GetClimateChangeLevel` (0 up, past 30 in a long game), -1 when
+/// it could not be read; CO2 is in the host's points (`Game::CO2_PER_POINT`);
 /// every other field is `None` where its accessor was missing.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateClimate {
@@ -216,6 +217,14 @@ pub struct StateClimate {
     pub co2_total: Option<f64>,
     #[serde(default)]
     pub co2_ours: Option<f64>,
+    /// `GetCO2FootprintModifier`: the percentage by which lost Woods,
+    /// Rainforest and Marsh lift the world's total, and nobody's own.
+    #[serde(default)]
+    pub co2_surcharge_pct: Option<f64>,
+    /// What the rest of the world emitted a turn since the turn before. Not
+    /// exported: `climate_history` reads it off two boards.
+    #[serde(skip)]
+    pub co2_rivals_per_turn: Option<f64>,
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
     #[serde(default)]
@@ -706,6 +715,10 @@ pub struct StateCity {
     /// Absent for ordinary growth preferences and after a completed release.
     #[serde(default)]
     pub food_focus_rescue_turn: Option<u32>,
+    /// Citizens the city had when the bridge favoured its Food at exactly zero
+    /// surplus. Absent for every other request and on older mods.
+    #[serde(default)]
+    pub food_focus_stalled_pop: Option<i32>,
     /// The same readings for a Production preference
     /// (`settler-pump-leans-on-production`). `None` from a mod that takes no
     /// Production focus, which is every mod before that half lands.
@@ -765,9 +778,9 @@ pub struct StateCity {
     /// said nothing — a mirror built before this export would otherwise read as a
     /// perfectly happy empire, which is the instrument inventing good news.
     ///
-    /// The `>= 0.0` test used by [`host_amenity_report`] rejects both, because every
-    /// comparison against `NAN` is false. Any new reader must do the same; `!= -1.0`
-    /// alone would let `NAN` through.
+    /// ⚠ **BELOW ZERO IS ALSO A READING.** War Weariness takes a city's Amenities to
+    /// -1 and further, so their sign cannot tell a failed read. Read both fields
+    /// through [`StateCity::amenity_ledger`], which can.
     #[serde(default = "unknown_metric")]
     pub amenities: f64,
     #[serde(default = "unknown_metric")]
@@ -865,6 +878,23 @@ pub struct StateCity {
     /// revolting to whoever is pressing on it.
     #[serde(default = "unknown_strength")]
     pub loyalty: f64,
+}
+
+impl StateCity {
+    /// The Amenities this city has and the Amenities it needs, or `None` when
+    /// the host reported neither.
+    ///
+    /// What a city needs is never below zero, so a negative need is the mod's
+    /// `-1` for a read that failed; the mod reads both numbers from the same
+    /// object. What a city has does go below zero, when War Weariness takes
+    /// more than the city is given: 680 of 40,448 city-turns in 60 live games,
+    /// down to -4, each the exact sum of its reported sources.
+    pub fn amenity_ledger(&self) -> Option<(f64, f64)> {
+        (self.amenities.is_finite()
+            && self.amenities_needed.is_finite()
+            && self.amenities_needed >= 0.0)
+            .then_some((self.amenities, self.amenities_needed))
+    }
 }
 
 /// The native city-state lease of one unit, with its original host player id.
@@ -1410,6 +1440,27 @@ pub struct StateOpinionModifier {
     pub score: f64,
 }
 
+/// The host's own numbers for a leader's change of heart
+/// (`DiplomaticStateTransitions`) and for what Gold buys of it (the
+/// `TradeValuePerModifierPoint` of `STANDARD_DIPLOMATIC_ONE_SIDED_TRADES`). A
+/// rival mod may move them: RHAI v5 warms an Unfriendly leader at 10, not 5,
+/// and asks 35 Gold a point, not 10. Read by `civvis_orders::friend_price`.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct StateAttitudeRules {
+    /// Unfriendly must turn Neutral at this opinion.
+    #[serde(default)]
+    pub unfriendly_warms_at: Option<f64>,
+    /// Neutral may turn Unfriendly only at or under this opinion.
+    #[serde(default)]
+    pub neutral_cools_to: Option<f64>,
+    /// Neutral may turn Friendly from this opinion.
+    #[serde(default)]
+    pub neutral_warms_from: Option<f64>,
+    /// Trade value that buys one point of opinion.
+    #[serde(default)]
+    pub gold_per_point: Option<f64>,
+}
+
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateRival {
     #[serde(default)]
@@ -1470,6 +1521,12 @@ pub struct StateRival {
     /// into [`Game::observed_person_rivals`] by [`apply_person_rivals`].
     #[serde(default)]
     pub person: Option<bool>,
+    /// Hotseat only: whether another CIVVIS seat of this table plays this
+    /// rival (`fellow_seat`, written by the mod from `HotseatSeats` on a
+    /// hotseat install). `None` on every other export. Mirrored into
+    /// [`Game::observed_fellow_seats`] by [`apply_fellow_seats`].
+    #[serde(default)]
+    pub fellow_seat: Option<bool>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's
@@ -1761,6 +1818,13 @@ pub struct StateMinor {
     /// inference from war status. None is an older or unreadable export.
     #[serde(default)]
     pub can_send_envoy: Option<bool>,
+    /// The host's `CanLevyMilitary`: false while an earlier levy of this army
+    /// still runs. None is an older or unreadable export.
+    #[serde(default)]
+    pub can_levy: Option<bool>,
+    /// The host's `GetLevyMilitaryCost`, for the whole army, unseen units too.
+    #[serde(default)]
+    pub levy_cost: Option<f64>,
     #[serde(default = "minus_one")]
     pub suzerain: i32,
     /// Whether this city-state holds Early Empire and so enforces its border
@@ -2248,6 +2312,13 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The turn `world_era` was first read on. Not exported: `era_history`
+    /// reads it off the event log.
+    #[serde(skip)]
+    pub world_era_since: Option<u32>,
+    /// See [`StateAttitudeRules`]. `None` on an older export.
+    #[serde(default)]
+    pub attitude_rules: Option<StateAttitudeRules>,
     /// `Game.GetEras():GetNextEraCountdown()`: the turns left AFTER this one in
     /// the world era (0 on its last turn), negative before the countdown has
     /// started. `None` on an older export. The model's
@@ -2465,6 +2536,19 @@ pub struct StateSnapshot {
     /// events. Merged in by [`state_from_events`] for the same reason as `seat`.
     #[serde(default)]
     pub refused_sites: std::collections::BTreeSet<crate::Pos>,
+    /// The Great People this seat has activated, by CIVVIS's name for each, from
+    /// the run's `gp` events. Merged in by [`state_from_events`].
+    #[serde(default)]
+    pub great_people_used: std::collections::BTreeSet<String>,
+    /// Where each of them was used, AXIAL, once for every charge: some leave
+    /// their gift in one city.
+    #[serde(default)]
+    pub great_people_used_at: Vec<(String, crate::Pos)>,
+    /// The policy cards a preview last showed each host player to hold, under
+    /// the government it still has, from the run's `preview` events. Merged in
+    /// by [`state_from_events`].
+    #[serde(default)]
+    pub previewed_cards: std::collections::BTreeSet<(usize, crate::game::PreviewedCard)>,
     /// Tiles Civilization VI refused to improve, AXIAL, from `improve_refused`
     /// events that do not name the improvement.
     #[serde(default)]

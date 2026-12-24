@@ -64,7 +64,6 @@ fn the_prepass_holds_the_stronger_garrison_through_the_unit_turn() {
         threatened_city: Some(city),
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_units(&mut g, 0, &plan);
     assert_eq!(g.units[&eagle].pos, HOME);
@@ -99,5 +98,25 @@ fn the_shooter_keeps_ordinary_centres() {
         );
         assert_eq!(c.units[&archer].pos, HOME, "{case}");
         assert_ne!(c.units[&eagle].pos, HOME, "{case}");
+    }
+}
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn the_stronger_garrison_stays_whatever_the_seat_aims_at() {
+    let (game, mut ai, _, eagle, _, _) = breach();
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        ai.victory_target = target;
+        assert_eq!(
+            ai.unstack_city_centres(&mut game.clone(), 0),
+            (1, vec![eagle]),
+            "{target:?}"
+        );
     }
 }

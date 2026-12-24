@@ -205,7 +205,7 @@ person-played games throughput scaleup: answer".
 
 | Figure | What it is | From |
 | --- | --- | --- |
-| Self-play speed | How many times faster one game on one core is than a game by hand, as a range out to the fastest game on record: `522x – 3,000x`. | The self-play stop, and the record videos named by the ledger's `head` (`fastest`). |
+| Self-play speed | How many times faster one game on one core is than a game by hand, as a range out to the fastest game on record while that one is faster: `522x – 3,000x`. The middle game passed it on 2026-12-22 and the figure is one number, `3,600x`. | The self-play stop, and the record videos named by the ledger's `head` (`fastest`). |
 | Self-play games throughput | The games a second one machine plays on every core, with a day of games at that rate: `0.41 games/s`, `35,000 games a day`. | The every-core stop. |
 | Person-played games throughput scale-up | How many times as many games one machine plays as a person by hand: the page's one number until then, `7,299x`. | The every-core stop's multiplier. |
 
@@ -228,10 +228,34 @@ The first stop is the one every other is divided into.
 | Stop | What plays the game | How it is timed |
 | --- | --- | --- |
 | Human Player (me) (`hand`) | One person, in Civilization VI: the project owner. | His own figure for a game: five hours. The stop says so under its figures, in his words: "Some are faster, some are slower. I'm a bit on the slower side but 5h seems reasonable." |
-| CIVVIS → Firaxis computer control (`control`) | Civilization VI itself, Firaxis's game, with CIVVIS at the controls of one seat. | The computer control benchmark (`beta/control_times.py`, [`docs/CONTROL_GAME_TIME.md`](CONTROL_GAME_TIME.md)): the middle game of the games played to a victory in the last seven days, each timed end to end, from launching the game to its ending. The stop names it (`"benchmark": "control"`), so a finished game moves the stop with the next publish. A clone without the run ledger shows the newest reading written in the ledger instead. |
+| CIVVIS → Firaxis computer control (`control`) | Civilization VI itself, Firaxis's game, with CIVVIS at the controls of one seat. | The computer control benchmark (`beta/control_times.py`, [`docs/CONTROL_GAME_TIME.md`](CONTROL_GAME_TIME.md)): the middle game of the games played to a victory in the last seven days, or in the days it takes to hold 50, each timed end to end, from launching the game to its ending. The stop names it (`"benchmark": "control"`), so a finished game moves the stop with the next publish. A clone without the run ledger shows the newest reading written in the ledger instead. |
 | Firaxis self-play (`firaxis_self_play`) | Civilization VI itself with Firaxis's own AI in every seat. | One game played by the verification lane between two of its own (`tools/civ6_play.py --firaxis-self-play`): the lane's setup at Lv 8, our seat handed to the game's autoplay manager on its first turn. Timed end to end by the harness's run clock, the clock the computer control games are timed by. See [Timing a Firaxis self-play game](#timing-a-firaxis-self-play-game). |
-| CIVVIS self-play (`self_play`) | The simulator, one core: every seat a CIVVIS AI agent. | The mean of twelve games, `gene_screen --jobs 1` with its defaults, from each game's `secs`. |
-| Parallel games, M5 Max, all 18 cores (`all_cores`) | CIVVIS self-play on every core of one machine at once. | Sixty seconds over the record of `data/performance/games_per_minute.json` (`docs/GAMES_PER_MINUTE.md`): the time from one finished game to the next. |
+| CIVVIS self-play (`self_play`) | The simulator, one core: every seat a CIVVIS AI agent. | The middle game of the best self-play benchmark hour (`"hour": "game"`, see [The benchmark hour](#the-benchmark-hour)). Before one was faster: the mean of twelve games, `gene_screen --jobs 1` with its defaults, from each game's `secs`. |
+| Parallel games, M5 Max, all 18 cores (`all_cores`) | CIVVIS self-play on every core of one machine at once. | Sixty seconds over the record of `data/performance/games_per_minute.json` (`docs/GAMES_PER_MINUTE.md`), or the best self-play benchmark hour where that is faster (`"hour": "machine"`): the time from one finished game to the next. |
+
+### The benchmark hour
+
+The two simulator stops take the self-play benchmark hours
+([`docs/SELF_PLAY_HOUR.md`](SELF_PLAY_HOUR.md)) as their newest reading. A
+test run by hand is only as new as the day somebody ran it: those of
+2026-12-10 (27 s a game, 31 games a minute) stood on the page for twelve days
+while the tournament on the same machine came to play six times as many.
+
+An hour is `full` when its workers kept at least half of the machine's
+processors busy and finished a hundred games or more
+(`self_play_hours.FULL_SHARE`, `FULL_GAMES`). One the tournament was held
+back in, while Civilization VI played or on battery, says nothing of what the
+machine can play. The full hour that finished the most games is the reading
+(`self_play_hours.best`), of the machine the stop names (`chip`), and both
+stops read the same one:
+
+- `"hour": "game"`: the middle of that hour's games, each on one core.
+- `"hour": "machine"`: the hour over the games finished in it.
+
+It is taken where it is newer and faster than the stop's reading before it.
+A clone without the hours shows the readings in the ledger. A stop's goal
+says the day it was first met, by a reading or by a full hour: `goal 10 s,
+1,800x: met 12-15`.
 
 The last stop is a rate, not one game's time: eighteen games are in play at
 once and one finishes every few seconds. It is the stop the page's number is
@@ -260,7 +284,7 @@ An amortized entry has two measures, its games per second (the multiplier
 over the baseline's seconds) and its time per game. It leads with its games
 per second, and its time per game stands in brackets under them with the word
 amortized: `4.1 games/s`, `(247 ms a game, amortized)`. That holds under a
-game a second as well, so the M5 Max as it runs today reads `0.41 games/s`,
+game a second as well, so the M5 Max as it ran in November read `0.41 games/s`,
 `(2.5 s a game, amortized)`, and its goal is worded the same way, `goal 1
 game/s`. Until 2026-11-24 an entry under a game a second led with its time;
 the project owner asked for the M5 Max's stop to lead with its games that
@@ -286,6 +310,18 @@ not timed itself. The line draws its stop as a broken ring and says
 "worked out, not yet timed", and the tables over it mark its row. A timed
 reading added after it takes its place, and the mark goes with it.
 
+### A game timed next to another
+
+A stop with `"beside": {"of", "ratio", "taken", "from"}` was timed next to
+another stop on one build, and has that ratio of the other's newest time
+(`speedup_timeline.beside`), marked as worked out. `deity_sim` is timed next to
+`self_play`: both play the one engine, so what makes one faster makes the other
+faster. Timed by hand alone, it stood at its 27 s of 2026-11-24 while self-play
+went from 34.5 s to 5 s, and the table had the quicker game as five times the
+slower. A timed reading of its own, later than the other's newest, takes the
+place of the ratio. To take the ratio again, play the two commands of "Adding a
+reading" at one time on one build and divide the median `secs`.
+
 Firaxis self-play began as such a reading on 2026-11-24, 549 s, worked out
 from the turns Firaxis's AI takes in our own computer control games. The same
 day the lane played one for real, and the timed reading took its place:
@@ -309,7 +345,19 @@ own, in `~/civvis-civ6-runs/firaxis-selfplay/<tag>/summary.json`, under
 `firaxis_self_play`: whether the autoplay took the seat, how the game ended
 and on which turn, `play_seconds` from the first turn to the victory,
 `run_seconds` for the whole run, and the machine's load at both ends. It is
-not a game of ours, so it writes no ladder row and nothing to the run ledger.
+not a game of ours, so it writes no ladder row and no result to the run
+ledger, and no rating reads it.
+
+It is counted, though. Since 2026-12-20 a finished one puts one line on the
+automated testing record (`hotseat_testing.jsonl` on the `ledger` branch,
+`tools/hotseat_testing_ledger.py record <run folder>`): a table with no
+CIVVIS seat, the turn it ended on, and both times. Home and Charts/General
+count those lines as **Firaxis self-play**, the row that stands for what
+self-play could do before CIVVIS (the project owner, that day: "Firaxis
+self-play should represent the previous potential speed/ability of self-play
+games within firaxis. say like 6 firaxis ais competing in a hotseat game or
+whatever"). The harness starts the record in the background as the run ends;
+the same command puts an older run's folder on it.
 
 The reading in the ledger is `run_seconds`, the whole run, so that it stands
 beside the computer control games' end-to-end time. The first game, run
@@ -625,20 +673,18 @@ of it the measured run reaches.
 
 The two theoretical rows for self-play differ because of where and when
 their speed was measured. The one-core reading is taken on the host as it
-works, beside a live game and the tournament. A game alone has the machine
+works, with a game on most of the other cores. A game alone has the machine
 to itself, and eighteen times its speed is the ceiling a run is held
-against. No machine reaches it whole: the run's workers had 14.7 of the 18
+against. No machine reaches it whole: the workers have 14 to 16 of the 18
 cores, and twelve of the eighteen are of the slower class
 (`docs/GAMES_PER_MINUTE.md`). Deity self-play has a theoretical row and no
 experimental one, because no run has played it on every core.
 
-Each row carries the day of its reading, and the rows need not be of one
-build. The one-core readings of 2026-11-24 are two days newer than the
-every-core run and the game alone, and the simulator got faster in between,
-so eighteen times the one-core reading stands above both and the share the
-run reaches of it is short by that much. A new every-core run and a new game
-alone on the same build put the three back in step. Both need the machine to
-itself.
+The self-play rows are of one build, because the one-core reading and the
+run are the same benchmark hour. A game alone counts only while it is no
+older than the one-core reading: one of an older, slower build is no ceiling
+for this one, and a run would reach several times all of it. Each row carries
+the day of its reading. A new game alone needs the machine to itself.
 
 Three ledger keys are read by these tables alone:
 
@@ -722,14 +768,24 @@ Over each chart stands the pace its readings have kept
 (`speedup_timeline.pace`): how many times faster the newest is than the
 first, over how long, and from a week's span up the time in which a game's
 time halves at that pace. Readings within two parts in a hundred of each
-other are called steady.
+other are called steady. A pace that is over is not given as one still kept:
+a line that has got no faster for three weeks says since when, in place of
+its halving (`control_times.still`, for the computer control games and the
+benchmark hours), and a line that ended a fortnight before its chart says on
+which day.
 
 | Stop | What its chart draws |
 | --- | --- |
 | CIVVIS → Firaxis computer control | The middle game of every day of the computer control benchmark's record (a day is drawn from three games up). Its pace is from the middle game of the record's first seven days to that of its last seven, because one day is a noisy thing to measure a pace by. A clone without the record draws the readings in the ledger. |
 | Firaxis self-play | The stop's readings in the ledger. |
 | CIVVIS self-play | Its one-core benchmark readings, and beside them the self-play tournament's finished batches, the middle game of each on the day it ended (`data/performance/self_play_times.json`; `"tournament": true` on the stop). The tournament plays the same game seven or more at a time on a busy machine, so it reads slower, and it reaches back to October. A third line is the self-play benchmark hours ([`docs/SELF_PLAY_HOUR.md`](SELF_PLAY_HOUR.md)), each as the processor seconds one game took. |
-| Parallel games | Every run of `data/performance/games_per_minute.json`. The pace is kept over the records among them. A second line is the same benchmark hours as the time from one finished game to the next, which is the rate the machine keeps with the live game and everything else running beside the tournament. |
+| Parallel games | Every run of `data/performance/games_per_minute.json`. The pace is kept over the records among them. A second line is the full benchmark hours as the time from one finished game to the next. The hours the tournament was held back in are not drawn: they stood four tenfolds over the rest and set the chart's scale and its pace. |
+
+The benchmark hours' pace is from the middle hour of their first seven days
+to the middle hour of their last seven, once they span two weeks
+(`speedup_timeline.weekly`): one hour's figure moves by a third with the
+build and with what else the machine is doing. A stop's goal is a line across
+its chart, with the day it was met.
 
 So a stop's chart grows by itself with every reading added to the ledger and
 every run recorded.
@@ -744,7 +800,8 @@ been pushed, and the page says where a stop started once it has moved.
 
 `all_cores` has no readings to add. Record a run with
 `tools/games_per_minute.py --record` and the page follows it when it is
-a record.
+a record, and both self-play stops follow the benchmark hours by themselves.
+A reading written for `self_play` is the fallback for a clone without them.
 
 `control` needs none either: every computer control game is timed, and the
 stop reads the benchmark's record when the site is published. Its readings

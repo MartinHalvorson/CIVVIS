@@ -1,0 +1,19 @@
+{
+  "about": "Games played on a computer with 2.5 times the work it could do, or more (beta/control_times.py BUSY), from before the ledger's result line said so (`load`, civ6_play.run_load). Each figure is the median one minute load average in the game's recording over the computer's 16 processors.",
+  "read": "2026-12-23: every game of the chart timed by the harness's own clock that took 4.5 s a turn or more, 231 of them, and 51 that were faster.",
+  "games": {
+    "civvis-t11-20261216T030430Z": 2.88,
+    "civvis-t11-20261216T033220Z": 3.42,
+    "civvis-t11-20261216T041222Z": 3.33,
+    "civvis-t11-20261216T044030Z": 2.7,
+    "civvis-t11-20261216T051158Z": 3.0,
+    "civvis-t11-20261216T054425Z": 3.62,
+    "civvis-t11-20261216T062147Z": 4.36,
+    "civvis-t11-20261216T071536Z": 4.28,
+    "civvis-t11-20261216T081546Z": 5.84,
+    "civvis-t11-20261216T091725Z": 4.51,
+    "civvis-t11-20261216T095939Z": 5.1,
+    "civvis-t11-20261216T105335Z": 2.66,
+    "civvis-t7-20261204T165108Z": 2.67
+  }
+}

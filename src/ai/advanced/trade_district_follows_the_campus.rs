@@ -205,6 +205,32 @@ pub(super) enum TradeClaim {
 }
 
 impl AdvancedAi {
+    /// The cities of `pid` away from the front: not the plan's threatened
+    /// city, not attacked within
+    /// [`super::hint_runs_the_claims::HINT_ATTACK_MEMORY`] turns, and under no
+    /// visible or remembered hostile pressure.
+    fn cities_away_from_the_front(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> BTreeSet<u32> {
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let visible = g.player_vision_frame(pid);
+        let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                let hit =
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory;
+                plan.threatened_city != Some(*cid)
+                    && !hit
+                    && Self::city_pressure_from_hostiles(g, pid, *cid, &hostiles) <= 0.0
+            })
+            .collect()
+    }
+
     /// The district and building whose pair opens a city's district claim on
     /// this seat: [`SCIENCE_TRADE_ANCHOR`] on a Science or Diplomatic seat
     /// with `trade-district-follows-the-campus`, [`CULTURE_TRADE_ANCHOR`] on
@@ -232,13 +258,7 @@ impl AdvancedAi {
             || self.culture_trade_district_follows_the_theater
             || self.trade_district_before_the_library)
             && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && g.is_at_war(pid, other.id)
-            })
+            && !g.at_war_with_a_major(pid)
     }
 
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of
@@ -384,7 +404,7 @@ impl AdvancedAi {
             let Item::District { district, pos } = &item else {
                 return None;
             };
-            let gold = g.district_site_yields(*district, *pos).gold;
+            let gold = g.district_yields(*district, *pos).gold;
             Some((item, gold))
         };
         match (offer("commercial_hub"), offer("harbor")) {
@@ -491,15 +511,7 @@ impl AdvancedAi {
             || self.charting_hull_holds(g, pid, cid, plan, head)
             || self.backlog_builder_holds(g, pid, cid, plan, head)
             || self.capped_aqueduct_holds(g, pid, cid, plan, head)
-            || self.capped_neighborhood_holds(g, pid, cid, plan, head)
             || Self::queued_wall_breaker(g, head)
-            // `science-universities-pass-the-claims`' University. Always
-            // false with that gene off.
-            || self.science_university_holds(g, pid, cid, plan, head)
-            // `trade-district-spares-the-claimed-zone`: an Industrial Zone or
-            // Workshop the producer claim holds. Always false with that gene
-            // off. See `advanced/trade_district_spares_the_claimed_zone.rs`.
-            || self.trade_claim_spares_the_zone(g, pid, cid, plan, head)
         {
             return false;
         }
@@ -580,7 +592,6 @@ impl AdvancedAi {
                 Some(std::cmp::Ordering::Equal | std::cmp::Ordering::Greater)
             )
             || g.active_routes(pid) < 1
-            || plan.rush
             || g.max_turns.saturating_sub(g.turn) < 36
             || Self::empire_has_a_campus(g, pid)
         {
@@ -590,12 +601,7 @@ impl AdvancedAi {
             .players
             .iter()
             .find(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && !other.is_free_city
-                    && g.has_met(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.has_met(pid, other.id)
             })?
             .id;
         if !g.observed_yield_adjustments.contains_key(&rival) {
@@ -615,9 +621,7 @@ impl AdvancedAi {
         let turns = g.host_production_turns(cid, &campus)?;
         (turns > 0.0
             && turns <= limit
-            && self
-                .rear_cities_under_the_war_hold(g, pid, plan)
-                .contains(&cid))
+            && self.cities_away_from_the_front(g, pid, plan).contains(&cid))
         .then_some((campus, turns))
     }
 
@@ -649,7 +653,12 @@ impl AdvancedAi {
             let Some((item, kind, turns)) = self.trade_claim_item(g, pid, cid, plan) else {
                 continue;
             };
-            if self.early_settler_floor_holds(g, pid, cid, plan) {
+            // An expansion reservation can span several cities. Two
+            // Settlers still go ahead of the empire's first trade district.
+            let opening = kind == TradeClaim::District
+                && settlers >= 3
+                && self.first_trade_during_expansion(g, pid, cid, plan, turns);
+            if !opening && self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
             let city = &g.cities[&cid];
@@ -662,7 +671,9 @@ impl AdvancedAi {
             }
             match city.queue.first() {
                 Some(head) => {
-                    if *head == item || !self.trade_claim_may_pass(g, pid, cid, plan, head, kind) {
+                    if *head == item
+                        || (!opening && !self.trade_claim_may_pass(g, pid, cid, plan, head, kind))
+                    {
                         continue;
                     }
                 }
@@ -750,6 +761,7 @@ impl AdvancedAi {
     }
 }
 
+mod first_route;
 mod native_wartime_market;
 
 #[cfg(test)]

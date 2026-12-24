@@ -60,9 +60,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, [u32; 3]) {
     theirs.population = Some(30);
     theirs.city_count = Some(5);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
     ai.enable_culture_counter_declares();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
@@ -71,7 +69,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, [u32; 3]) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.urgent_victory_threat(&g, 1));
     assert!(

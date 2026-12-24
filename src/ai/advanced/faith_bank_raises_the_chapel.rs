@@ -14,9 +14,8 @@
 //! Recovery plan, above a reserve of about 180 Faith. But it only buys what
 //! the host sells, and the Chapel is rarely there to make the host sell
 //! soldiers:
-//! - `reserve_government_plaza` (`plaza-in-the-district-list`) claims the
-//!   Plaza's tier buildings only from an idle, unthreatened queue, and the
-//!   turn skips it entirely while the war holds the claims;
+//! - no ordinary claim queues the Plaza's tier buildings while the war holds
+//!   the claims;
 //! - so a seat at war, the one that needs the soldiers, never queues the
 //!   Chapel.
 //!
@@ -200,12 +199,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        // `faith-bank-founds-the-plaza`: the claimed Plaza itself holds the
-        // same way. `false` with that gene off. See
-        // `advanced/faith_bank_founds_the_plaza.rs`.
-        if self.faith_plaza_claim_holds(g, pid, cid, plan, item) {
-            return true;
-        }
         // The production valuation asks this of every item through the upkeep
         // wait, so the item's kind is read before anything else.
         let plaza = crate::name!("government_plaza");

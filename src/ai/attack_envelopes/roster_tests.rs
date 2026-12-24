@@ -12,7 +12,7 @@ fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
     let cid = g.found_city_for(0, site, None);
     let fold = |game: &Game| {
         let actual = BasicAi::envelope_city_fingerprint(game);
-        // Preserve the previous reach key bit for bit.
+        // The reach key's fold, finished like every sight key.
         let mut expected = FINGERPRINT_SEED;
         for city in game.cities.values() {
             for value in [
@@ -25,7 +25,7 @@ fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
                 expected ^= expected >> 29;
             }
         }
-        assert_eq!(actual, expected);
+        assert_eq!(actual, crate::game::vision_avalanche(expected));
         actual
     };
     let stamp = fold(&g);
@@ -78,7 +78,7 @@ fn flags_links_and_signed_coordinates_occupy_distinct_fields() {
 }
 
 #[test]
-fn sensitive_positions_include_the_peer_and_every_neighbor_even_at_seams() {
+fn sensitive_positions_include_the_peer_and_two_rings_even_at_seams() {
     let mut g = Game::new_full(2, 24, 16, 56_932, 100, 0, false);
     let uid = g.player_unit_ids(0)[0];
     let peer = g.player_unit_ids(1)[0];
@@ -102,10 +102,15 @@ fn sensitive_positions_include_the_peer_and_every_neighbor_even_at_seams() {
             all,
         ] {
             let got = BasicAi::envelope_sensitive_tiles(&g, &g.units[&uid], &flood);
+            // Two rings: a unit two tiles out can stop a step out of the
+            // flood with its zone of control.
             let mut expected = BTreeSet::new();
             for pos in [home, other].into_iter().chain(flood) {
                 expected.insert(pos);
-                expected.extend(g.nbrs(pos));
+                for near in g.nbrs(pos) {
+                    expected.insert(near);
+                    expected.extend(g.nbrs(near));
+                }
             }
             assert!(got.iter().copied().eq(expected));
         }

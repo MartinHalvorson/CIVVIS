@@ -40,7 +40,6 @@ fn two_fronts(target: VictoryTarget) -> (Game, AdvancedAi, StrategicPlan, u32, u
         threatened_city: Some(city),
         desired_cities: g.player_city_ids(0).len(),
         assessed_turn: g.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(target);
     assert!(g.military_power(0) >= g.military_power(1) * 0.62);

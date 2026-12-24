@@ -38,9 +38,9 @@ impl Reader {
     /// Empty for anything but a `MoveTo` whose walk the trail shows reaching
     /// its hex in two hops or more: a single hop, a walk cut short, and a
     /// unit with no trail all leave the action as the one order it was.
-    pub(super) fn steps_before(
+    pub(super) fn steps_before<'a>(
         &mut self,
-        trails: &[UnitMoveTrail],
+        trails: impl IntoIterator<Item = &'a UnitMoveTrail>,
         turn: u32,
         action: &Action,
     ) -> Vec<Pos> {
@@ -50,7 +50,7 @@ impl Reader {
             _ => return Vec::new(),
         };
         let hops: Vec<Pos> = trails
-            .iter()
+            .into_iter()
             .filter(|trail| trail.unit == unit && trail.turn == turn)
             .flat_map(|trail| trail.path.iter().skip(1).copied())
             .collect();

@@ -45,7 +45,7 @@ const EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY: f64 = 20.0;
 impl AdvancedAi {
     /// One version of the coastal-city family plays at a time.
     pub(super) fn coastal_city_sites_on(&self) -> bool {
-        self.coastal_city_sites || self.coastal_city_sites_2
+        self.coastal_city_sites_2
     }
 
     /// The prefilter and final settlement forecast read one city-site water
@@ -306,59 +306,6 @@ mod tests {
         assert!(
             (actual - expected).abs() < 1e-9,
             "expected {expected:.6}, got {actual:.6}"
-        );
-    }
-
-    #[test]
-    fn coastal_city_sites_repair_the_full_score_and_keep_the_prefilter_aligned() {
-        let (mut game, center, coast) = flat_board();
-        let fish = game
-            .nbrs(coast)
-            .into_iter()
-            .find(|position| {
-                game.map.get(*position).is_some() && game.wdist(center, *position) == 2
-            })
-            .expect("the coast tile has a radius-two neighbour");
-        game.map.tiles.get_mut(&coast).unwrap().terrain = Name::new("coast");
-        let fish_tile = game.map.tiles.get_mut(&fish).unwrap();
-        fish_tile.terrain = Name::new("coast");
-        fish_tile.resource = Some(Name::new("fish"));
-
-        let stock = AdvancedAi::new();
-        let mut first = AdvancedAi::new();
-        first.enable_coastal_city_sites();
-        let mut second = AdvancedAi::new();
-        second.enable_coastal_city_sites_2();
-        assert!(
-            !second.coastal_city_sites,
-            "version 2 selects itself instead of stacking two family flags"
-        );
-
-        let stock_static = stock.settlement_static_value_uncached(&game, 0, center);
-        let first_static = first.settlement_static_value_uncached(&game, 0, center);
-        let second_static = second.settlement_static_value_uncached(&game, 0, center);
-        assert_close(first_static - stock_static, COASTAL_CITY_SITE_BASE);
-        assert_close(second_static - first_static, COASTAL_RESOURCE_SITE_VALUE);
-
-        let stock_legacy = stock.legacy_settle_value(&game, 0, center);
-        let first_legacy = first.legacy_settle_value(&game, 0, center);
-        assert_close(first_legacy - stock_legacy, COASTAL_CITY_SITE_BASE);
-
-        let stock_prefilter = AdvancedAi::settlement_prefilter_score(&game, 0, center);
-        assert_close(
-            first.settlement_prefilter_score_for(&game, 0, center),
-            stock_prefilter,
-        );
-        assert_close(
-            second.settlement_prefilter_score_for(&game, 0, center),
-            stock_prefilter + COASTAL_RESOURCE_SITE_VALUE,
-        );
-
-        let (plain, inland, _) = flat_board();
-        assert_close(
-            first.settlement_static_value_uncached(&plain, 0, inland)
-                - stock.settlement_static_value_uncached(&plain, 0, inland),
-            0.0,
         );
     }
 

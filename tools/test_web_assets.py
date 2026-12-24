@@ -62,6 +62,22 @@ def page_scripts() -> list[str]:
     return re.findall(r'<script (?:src|data-lazy-script)="/assets/([A-Za-z0-9_.-]+\.js)"', html)
 
 
+def worker_scripts() -> list[str]:
+    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts,
+    and the `*_shared.js` one a page fetches when it is asked to use the worker."""
+    found: set[str] = set()
+    for name in page_scripts():
+        path = ASSETS / name
+        if path.is_file():
+            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_(?:worker|shared)\.js)"',
+                                    path.read_text(encoding="utf-8")))
+    return sorted(found)
+
+
+def all_client_scripts() -> list[str]:
+    return [*page_scripts(), *(name for name in worker_scripts() if name not in set(page_scripts()))]
+
+
 def embedded_scripts() -> set[str]:
     text = SERVER.read_text(encoding="utf-8")
     return set(re.findall(r'include_str!\("\.\./web/assets/([A-Za-z0-9_.-]+\.js)"\)', text))
@@ -87,27 +103,27 @@ class TheScriptChainAgrees(unittest.TestCase):
         self.assertIn("app.js", scripts, "the page stopped loading the renderer")
 
     def test_every_script_the_page_loads_exists_on_disk(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             self.assertTrue(
                 (ASSETS / name).is_file(),
-                f"index.html loads /assets/{name}, which is not in web/assets/",
+                f"client references /assets/{name}, which is not in web/assets/",
             )
 
     def test_every_script_the_page_loads_is_embedded_in_the_binary(self):
-        missing = [n for n in page_scripts() if n not in embedded_scripts()]
+        missing = [n for n in all_client_scripts() if n not in embedded_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs does not include_str! them, "
+            f"client references {missing} but server.rs does not include_str! them, "
             f"so a published build ships a page that cannot find its own script.",
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in page_scripts() if n not in served_scripts()]
+        missing = [n for n in all_client_scripts() if n not in served_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs has no "
+            f"client references {missing} but server.rs has no "
             f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
             f"paints without them.",
         )
@@ -120,11 +136,11 @@ class TheScriptChainAgrees(unittest.TestCase):
     def test_nothing_is_embedded_that_the_page_never_loads(self):
         # Dead weight in the binary, and a sign a script was removed from the
         # page without being removed from the server.
-        orphans = sorted(embedded_scripts() - set(page_scripts()))
+        orphans = sorted(embedded_scripts() - set(all_client_scripts()))
         self.assertEqual(
             orphans,
             [],
-            f"server.rs embeds {orphans}, which index.html never loads",
+            f"server.rs embeds {orphans}, which neither index.html nor any client script loads",
         )
 
 
@@ -258,7 +274,7 @@ class EveryScriptParses(unittest.TestCase):
     """`node --check` is the cheapest real check this client has ever had."""
 
     def test_each_script_the_page_loads_parses(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             done = subprocess.run(
                 [NODE, "--check", str(ASSETS / name)],
                 capture_output=True,
@@ -980,85 +996,19 @@ MOBIUS_SCENARIOS = r"""
 const S = 36, SQ3 = Math.sqrt(3);
 const localStorage = {getItem() { return null; }, setItem() {}};
 const REDUCED_MOTION_QUERY = {matches: true};
-let state = null;
+const MAPW = 960, MAPH = 720, key = p => p.join(",");
+let state = null, cameraFlight = null, cameraZoom = null, drawn = 0;
+const draw = () => { drawn++; }, drawMini = () => {}, takeCameraControl = () => {};
 const cam = {x: 0, y: 0, scale: 1};
 __SOURCE__
 function expect(condition, message) { if (!condition) throw Error(message); }
-const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-const near = (a, b) => a.every((value, index) => Math.abs(value - b[index]) < 1e-9);
+const close = (a, b) => Math.abs(a - b) < 1e-6;
+const near = (a, b) => a.every((value, index) => close(value, b[index]));
 const axial = (col, row) => [col - Math.floor(row / 2), row];
-const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
-mobiusSync({map: {shape: "mobius", width: 11, height: 7}});
-expect(MOBIUS_H === 7 && MOBIUS_W === 11, "a strip is taken up");
-// On the sheet a position is itself, and its key is the plain one.
-expect(same(mobiusFold(axial(3, 4)), axial(3, 4)), "on the sheet");
-expect(mobiusKey(axial(3, 4)) === axial(3, 4).join(","), "plain key");
-expect(!mobiusOffSheet(axial(0, 3)) && !mobiusOffSheet(axial(10, 3)), "both end columns are on it");
-expect(mobiusOffSheet(axial(-1, 3)) && mobiusOffSheet(axial(11, 3)), "and the next ones are not");
-// East past the last column is the first column, upside down.
-for (let row = 0; row < 7; row++) {
-  expect(same(mobiusFold(axial(11, row)), axial(0, 6 - row)), "east of the east edge, row " + row);
-  expect(same(mobiusFold(axial(-1, row)), axial(10, 6 - row)), "west of the west edge, row " + row);
-  expect(same(mobiusFold(axial(3 + 22, row)), axial(3, row)), "twice round is home");
-  for (const turns of [-2, -1, 1, 2])
-    expect(same(mobiusFold(mobiusImage(axial(3, row), turns)), axial(3, row)), "a copy folds back");
-}
-// The north-east corner touches the south-west one, and every tile off the
-// two walls has six different neighbours, each of which has it back.
-expect(mobiusDist(axial(10, 0), axial(0, 6)) === 1, "corner to corner");
-expect(mobiusDist(axial(10, 0), axial(0, 0)) > 1, "not the corner across the seam's other end");
-for (let row = 1; row < 6; row++) for (let col = 0; col < 11; col++) {
-  const at = axial(col, row);
-  const around = DIRS.map(d => mobiusFold([at[0] + d[0], at[1] + d[1]]));
-  expect(new Set(around.map(p => p.join(","))).size === 6, "six neighbours at " + at);
-  for (const other of around) {
-    expect(mobiusDist(at, other) === 1 && mobiusDist(other, at) === 1, "a step is one apart");
-    expect(DIRS.some(d => same(mobiusFold([other[0] + d[0], other[1] + d[1]]), at)), "and back");
-  }
-}
-// The map-space glide puts a copy where its position says it is.
-for (const turns of [-1, 1, 2]) {
-  const at = axial(2, 5), copy = mobiusImage(at, turns);
-  const point = mobiusGlide({x: S * SQ3 * (at[0] + at[1] / 2), y: S * 1.5 * at[1]}, turns);
-  expect(Math.abs(point.x - S * SQ3 * (copy[0] + copy[1] / 2)) < 1e-6
-      && Math.abs(point.y - S * 1.5 * copy[1]) < 1e-6, "glide " + turns);
-}
-// Ghost columns: the west four columns again east of the east edge, the east
-// four west of the west edge, each with its edges read north for south.
-const tiles = [];
-for (let row = 0; row < 7; row++) for (let col = 0; col < 11; col++)
-  tiles.push({pos: axial(col, row), river_edges: [true, false, false, false, false, false],
-              cliff_edges: [false, true, false, false, false, false]});
-const sheet = mobiusSheetTiles(tiles);
-expect(sheet.length === tiles.length + 2 * 4 * 7, "eight columns of ghosts");
-expect(mobiusSheetTiles(tiles) === sheet, "kept while the tiles are the same");
-for (const ghost of sheet.slice(tiles.length)) {
-  expect(mobiusOffSheet(ghost.pos), "a ghost is off the sheet");
-  expect(mobiusCellIsDrawn(ghost.pos), "and in a column that is drawn");
-  expect(ghost.river_edges[0] && !ghost.river_edges[3], "east is still east");
-  expect(ghost.cliff_edges[5] && !ghost.cliff_edges[1], "north-east is south-east");
-}
-expect(!mobiusCellIsDrawn(axial(-5, 3)) && !mobiusCellIsDrawn(axial(15, 3)), "no further than four columns");
-// A unit in those columns is drawn twice and is one unit.
-const units = [{id: 1, pos: axial(1, 2)}, {id: 2, pos: axial(5, 3)}, {id: 3, pos: axial(9, 5)}];
-const drawn = mobiusWithGhosts(units);
-expect(drawn.length === 5, "two of three stand in columns drawn twice");
-expect(drawn[3].id === 1 && same(drawn[3].pos, axial(12, 4)) && drawn[3].mobiusGhost === 1, "east");
-expect(drawn[4].id === 3 && same(drawn[4].pos, axial(-2, 1)) && drawn[4].mobiusGhost === -1, "west");
-// A route over the seam is chained straight on into the ghost columns.
-const from = mobiusUnitMapPoint(axial(10, 2), null, null, 0);
-const over = mobiusUnitMapPoint(mobiusFold(axial(11, 2)), from.x, from.y, 0);
-expect(over.turn === 1 && Math.abs(over.x - from.x - S * SQ3) < 1e-6 && Math.abs(over.y - from.y) < 1e-6,
-       "one column on, not ten back");
-// A camera panned past the seam goes on from the far end, turned over, and
-// the drag that took it there is carried with it.
-cam.x = mobiusSeamX(true) + 3 * S * SQ3; cam.y = S * 1.5;
-const drag = {cx: cam.x + 10, cy: cam.y + 20, lastX: cam.x, lastY: cam.y};
-expect(mobiusPanCut(drag), "cut over the seam");
-expect(Math.abs(cam.x - (mobiusSeamX(true) + 3 * S * SQ3 - mobiusPeriod())) < 1e-6, "at the west end");
-expect(Math.abs(cam.y - (mobiusMirrorY() - S * 1.5)) < 1e-6, "upside down");
-expect(Math.abs(drag.cx - cam.x - 10) < 1e-6 && Math.abs(drag.cy - cam.y - 20) < 1e-6, "drag carried");
-expect(!mobiusPanCut(), "and no further cut on the sheet");
+mobiusSync({map: {shape: "mobius", width: 90, height: 25}});
+expect(MOBIUS_H === 25 && MOBIUS_W === 90, "a strip is taken up");
+expect(mobiusMainIsStrip(), "fresh strip opens in 3D");
+expect(close(mobiusLap(), 45 * S * SQ3), "a lap is half the sheet: one side");
 // The 3D band stands upright across the front, north at the top and east to
 // the right, nearer the viewer than anything else.
 const point = [0, 0, 0], other = [0, 0, 0];
@@ -1077,46 +1027,96 @@ for (let step = -20; step <= 20; step++) {
 // The whole half twist is behind: at the back the band lies flat.
 mobiusStripModel(Math.PI - 1e-9, 1, 0, point);
 expect(Math.abs(point[2]) < 1e-6 && point[1] > 0, "flat at the very back");
-// One side: a lap on with across reversed is the same point of the band.
+// A lap on with across reversed is the same place on the band, which is the
+// tile behind; and flipped, every point has gone to the other side of the
+// middle line.
 for (const round of [-2.5, -1, 0, 0.7, 3]) for (const across of [-1, -0.3, 0.8]) {
   mobiusStripModel(round, across, 0, point);
   mobiusStripModel(round + 2 * Math.PI, -across, 0, other);
-  expect(near(point, other), "a lap on is the other face, " + round + " " + across);
-  // Flipped, the band is where it was and every point has gone to the other
-  // side of the middle line: the face that was away is toward the viewer.
+  expect(near(point, other), "a lap on is behind, " + round + " " + across);
   mobiusStripModel(round, across, Math.PI, point);
   mobiusStripModel(round, -across, 0, other);
   expect(near(point, other), "flipped, " + round + " " + across);
 }
-mobiusStripModel(0, 1, Math.PI, point);
-expect(point[2] < -0.5, "flipped, north is at the bottom of the front");
-// Flip goes over, and pressed again comes back.
-expect(mobiusStripFace() === 0, "starts on the first side");
+// The band is opaque. Of the two tiles at a place exactly one faces the
+// viewer, whichever way the band is turned, and they are half the sheet apart.
+const tiles = [];
+for (let row = 0; row < 25; row++) for (let col = 0; col < 90; col++) tiles.push({pos: axial(col, row)});
+const cells = mobiusStripCells(tiles), at = new Map(cells.map((cell, index) => [cell.k, index]));
+expect(cells.length === 90 * 25 && mobiusStripCells(tiles) === cells, "one cell to a tile, kept");
+const entries = cells.map(() => ({points: []}));
+for (const roll of [0, .64, Math.PI / 2, -2.2]) for (const phase of [0, .31, Math.PI, 7.5]) {
+  mobiusStripRoll = roll;
+  const frame = mobiusStripFrame(MAPW, MAPH, 1, mobiusStripPitch);
+  mobiusProjectColumns(frame, phase);
+  cells.forEach((cell, index) => mobiusProjectCell(cell, entries[index], frame.scale));
+  for (let row = 0; row < 25; row++) for (let col = 0; col < 45; col++) {
+    const one = entries[at.get(key(axial(col, row)))], two = entries[at.get(key(axial(col + 45, 24 - row)))];
+    expect(close(one.x, two.x) && close(one.y, two.y), "two tiles to a place");
+    expect(one.facing > 0 !== two.facing > 0, "and one of them is seen: " + [col, row, roll, phase]);
+  }
+  // The sheet's ends are joined the right way up.
+  for (let row = 0; row < 25; row++) {
+    const east = entries[at.get(key(axial(89, row)))].points, west = entries[at.get(key(axial(0, row)))].points;
+    for (const [i, j] of [[0, 8], [2, 6]])
+      expect(close(east[i], west[j]) && close(east[i + 1], west[j + 1]), "the seam at row " + row);
+  }
+}
+mobiusStripRoll = 0;
+// Ground nobody has seen is blank band, not a hole to see the back through.
+const known = mobiusStripCells(tiles.slice(0, 100));
+expect(known.length === 90 * 25, "every place has a cell");
+expect(known.filter(cell => !cell.tile).length === 90 * 25 - 100, "blank where there is no tile");
+expect(new Set(known.map(cell => cell.k)).size === 90 * 25, "each once");
+// Flip takes the camera to the other side: half the world on, upside down
+// from where it was, and the picture it left is the picture it arrives from.
+cam.x = 10 * S * SQ3; cam.y = S * 1.5 * 4;
+const place = () => { const f = mobiusStripFrame(MAPW, MAPH, 3, mobiusStripPitch);
+  return mobiusStripPoint(f, mobiusStripPhase(), 12 * S * SQ3, S * 1.5 * 6, []); };
+const before = place();
+mobiusCameraLaps(1);
+expect(close(cam.x, 55 * S * SQ3) && close(cam.y, S * 1.5 * 20), "behind it");
+expect(near(place(), before), "the same picture");
+mobiusCameraLaps(-1);
 mobiusFlip();
-expect(mobiusStripFace() === 1 && Math.abs(mobiusStripRoll - Math.PI) < 1e-12, "flipped over");
-mobiusFlip();
-expect(mobiusStripFace() === 0 && Math.abs(mobiusStripRoll - 2 * Math.PI) < 1e-12, "and back");
-// A new world starts the right way up.
-mobiusSync({seed: 9, map: {shape: "mobius", width: 11, height: 7}});
+expect(mobiusSettleCamera() === true, "the other side");
+expect(close(cam.x, 55 * S * SQ3) && close(cam.y, S * 1.5 * 20) && close(mobiusStripRoll, 0), "flipped over");
+mobiusFlip(); mobiusSettleCamera();
+expect(close(cam.x, 10 * S * SQ3) && close(cam.y, S * 1.5 * 4) && close(mobiusStripRoll, 0), "and back");
+expect(mobiusSettleCamera() === false, "at rest it stays");
+// Going somewhere takes the short way: along the band, over the sheet's
+// ends, or through it to the other side.
+for (const [col, side] of [[20, 0], [85, 0], [50, 1], [60, 1], [44, 1]]) {
+  cam.x = 10 * S * SQ3; cam.y = S * 18; mobiusStripRoll = mobiusRollTarget = 0;
+  const x = mobiusFace(col * S * SQ3);
+  expect(Math.abs(x - cam.x) <= mobiusLap() / 2 + 3 * S, "a short way to " + col);
+  expect(close(cam.x, (side ? (x > 55 * S * SQ3 || cam.x > 0 ? 55 : -35) : 10) * S * SQ3), "column " + col + " on side " + side);
+  expect(close(mobiusStripRoll, 0), "upright on arrival");
+}
+// A drag carried over the ends of the sheet goes on from the same place.
+cam.x = 91 * S * SQ3; const drag = {cx: cam.x + 10, cy: cam.y + 20};
+mobiusSettleCamera(drag);
+expect(close(cam.x, S * SQ3) && close(drag.cx - cam.x, 10) && close(drag.cy - cam.y, 20), "drag carried");
+// A new world starts the right way up, and any other world is left alone.
+mobiusStripRoll = 1;
+mobiusSync({seed: 9, map: {shape: "mobius", width: 90, height: 25}});
 expect(mobiusStripRoll === 0, "a new strip is not flipped");
-// Any other world is left alone.
 mobiusSync({map: {shape: "flat", width: 8, height: 11}});
-expect(MOBIUS_H === 0 && mobiusSheetTiles(tiles) === tiles && mobiusWithGhosts(units) === units,
-       "a flat world has no ghosts");
+expect(MOBIUS_H === 0 && !mobiusMainIsStrip() && !mobiusFlip(), "a flat world has no other side");
 console.log("mobius checks passed");
 """
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
-class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
-    """Operator, 2026-12-03: "for say the top 4 and bottom 4 rows, these can
-    be a copy of each other. so a unit can appear twice on the map"; and
-    2026-12-06: the strip closes east to west like a 4P flat world, stands
-    upright at the front with its twist behind, and flips inside out. The
-    page's seam arithmetic is the engine's (`hex::mobius_canon`), checked here
-    on its own, and the 3D band's shape after it."""
+class AMobiusStripHasTwoSides(unittest.TestCase):
+    """Operator, 2026-12-23: "the mobius strip map right now appears
+    transparent. same map front and back. this should not be the case. should
+    be 2 sided." The world is both sides of the band end to end, on a sheet
+    that wraps like any flat map, and the 3D band shows the side that faces
+    the viewer. 2026-12-06: it stands upright at the front with its twist
+    behind, and flips over."""
 
-    def test_the_seam_the_ghost_rows_and_the_second_copy(self):
+    def test_the_band_its_two_sides_and_the_flip(self):
         source = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
         done = subprocess.run(
             [NODE, "-e", MOBIUS_SCENARIOS.replace("__SOURCE__", source)],
@@ -1125,19 +1125,97 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("mobius checks passed", done.stdout)
 
+    def test_spin_zoom_and_pick_go_round_both_sides(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        strip = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        spin = app[app.index("function spinAvailable()"):app.index("function updateSpinButton()")]
+        advance = app[app.index("function advanceWorldSpin(dt)"):app.index("const WORLD_SPIN_MAX_STEP_MS")]
+        zoom = app[app.index("function zoomAt("):app.index("function advanceUserCameraMotion(")]
+        check = r"""
+const assert = require("assert/strict"), S = 36, SQ3 = Math.sqrt(3);
+const cam = {x:0, y:0, scale:.2}, key = pos => pos.join(",");
+const window = {};
+const REDUCED_MOTION_QUERY = {matches:false}, tetraNetIsOpen = () => false;
+const mapWrapsX = () => wraps, draw = () => {}, drawMini = () => {};
+let wraps = false, SPEC = true, WORLD_SPIN = true, cameraFollowManual = false, cameraFlight = null;
+let dragState = null, touchGesture = null, cameraZoom = null, worldSpinPeriodMs = 36000;
+const state = {seed:42, map:{shape:"mobius", width:90, height:25}};
+mobiusSync(state);
+const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-7, a + " differs from " + b);
+if (saved === "0") {
+  // The flat sheet turns when it wraps, as any flat map does.
+  assert.ok(!mobiusMainIsStrip() && !spinAvailable());
+  wraps = true;
+  assert.ok(spinAvailable());
+  process.exit(0);
+}
+assert.ok(mobiusMainIsStrip() && spinRunning());
+cam.y = S * 3;
+const frame = () => mobiusStripFrame(960, 720, mobiusZoom, mobiusStripPitch);
+const project = (x, y) => mobiusStripPoint(frame(), mobiusStripPhase(), x, y, []);
+const lap = mobiusLap(), start = project(0, cam.y);
+for (let side = 1; side <= 2; ++side) {
+  for (let step = 0; step < 90; ++step) {
+    // Every half-column of both sides passes through the upright front.
+    close(project(cam.x, cam.y)[0], 480);
+    assert.ok(advanceWorldSpin(worldSpinPeriodMs / 90));
+  }
+  // Once round is the other side, the same way up, and twice is home.
+  close(cam.x, side === 1 ? lap : 0);
+  close(cam.y, S * 3);
+  project(cam.x, S * 3).forEach((v,i) => close(v, start[i]));
+}
+for (const hold of [() => dragState = {}, () => cameraFlight = {}, () => state.view_player = 1,
+                    () => REDUCED_MOTION_QUERY.matches = true, () => SPEC = false]) {
+  hold();
+  assert.ok(!advanceWorldSpin(20));
+  dragState = cameraFlight = state.view_player = null;
+  REDUCED_MOTION_QUERY.matches = false; SPEC = true;
+}
+REDUCED_MOTION_QUERY.matches = true;
+zoomAt(1.35);
+close(mobiusZoom, 1.35);
+zoomAt(10);
+close(mobiusZoom, 8);
+zoomAt(.01);
+close(mobiusZoom, 1);
+// A press reads the tile that is seen, and never the one behind it.
+const cell = (col,row) => ({pos:[col - Math.floor(row/2), row]});
+const pair = mobiusStripCells([cell(3, 2), cell(48, 22)]).slice(0, 2);
+for (const [from, seen, hidden] of [[3, pair[0], pair[1]], [48, pair[1], pair[0]]]) {
+  cam.x = from * S * SQ3;
+  mobiusProjectColumns(frame(), mobiusStripPhase());
+  const entry = {points:[]}, behind = {points:[]};
+  mobiusProjectCell(seen, entry, frame().scale);
+  mobiusProjectCell(hidden, behind, frame().scale);
+  assert.ok(entry.facing > .5 && behind.facing < -.5);
+  close(entry.x, behind.x); close(entry.y, behind.y);
+  mobiusStripHits.main = {drawn:[entry]};
+  assert.deepEqual(mobiusStripHit("main", entry.x, entry.y), seen.tile.pos);
+  // Blank band stops a press too, and answers nothing.
+  mobiusStripHits.main = {drawn:[{...entry, cell:{...seen, tile:null}}]};
+  assert.equal(mobiusStripHit("main", entry.x, entry.y), null);
+}
+"""
+        for preference in (None, "0"):
+            storage = "const saved = " + json.dumps(preference) + ", localStorage = {getItem:() => saved};"
+            done = subprocess.run(
+                [NODE, "-"], input=storage + strip + spin + advance + zoom + check,
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+
     def test_the_flip_button_is_in_the_minimap(self):
         page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
         self.assertRegex(page, r'<button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip"')
+        self.assertIn("turn the Möbius strip over to the other side of the world", page)
 
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
-        self.assertIn("mobiusFollowCut(subject);", camera)
-        self.assertIn("mobiusUnitMapPoint(p, nearX, nearY,", camera)
-        for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
-                     "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
-                     "mobiusVeilSeams();", "mobiusCameraCut(pos);",
-                     "mobiusSwap() ||", "mobiusPanCut(dragState);", "mobiusPanCut();",
+        self.assertIn("mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x", camera)
+        for call in ("if (mobiusDrawMain()) return;", "mobiusDrawMini()", "mobiusSwap() ||",
+                     "stopWorldSpin(); mobiusFace(S * SQ3 * (pos[0] + pos[1] / 2));",
                      "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):
             self.assertIn(call, app)
 
@@ -1255,41 +1333,402 @@ class QuickDealsEndsTheLaunchBar(unittest.TestCase):
                       "  body.civ6-frame #launchbar > #tradebtn { display: grid; }\n", self.page)
 
 
-class AWatchedResultReadsTurnThenWinnerAndHow(unittest.TestCase):
-    """A watched game's result card: the turn, then "Civ ✦ Science", then who played it.
+def final_standings_block() -> str:
+    """The watched result's functions and the table's list of figures, as
+    `app_standings.js` has them."""
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    block = standings[standings.index("function watchedResultHeadline(st, winnerIds, verdict) {"):]
+    return block[:block.index("// --------------------------------------------- a live game shows its standings")]
+
+
+FINAL_STANDINGS_SCENARIOS = r"""
+const escapeAttr = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+  .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const titleCase = n => (n || "").replace(/\b\w/g, c => c.toUpperCase());
+const reportedTurn = st => st.turn;
+let took = "9.86s";
+const liveClockResult = () => took;
+const finaleCountdownChoiceMarkup = () => "[between games]";
+let battlefield = false;
+const worldStandingsInPlay = () => !battlefield;
+const metPlayer = player => player.met !== false;
+const playerHudEloValue = player => player.ai_elo ?? null;
+const playerEloLabel = player => player.ai_elo === undefined ? "—" : String(player.ai_elo);
+const playerEloTitle = player => `Elo ${player.ai_elo}`;
+const playerClosestVictory = player => player.closest || null;
+const closestVictoryTurnsLabel = turns => String(turns);
+const closestVictoryTitle = () => "the planner's estimate";
+const CLOSEST_VICTORY_PLAN_CLASS = {science:"science", religious:"religion"};
+const foundedReligionMarker = player => player.founded_religion_exists ? "*" : "";
+const ribbonStat = value => String(Math.round(Number(value) || 0));
+const ribbonScore = ribbonStat;
+const pcol = id => `#00000${id}`, hudJerseyInk = () => "#ffffff";
+const PLAYER_HUD_HEAD_EXPLAIN = {cities:"How many cities this civ holds.", faith:"Faith per turn. * means it founded a religion."};
+const playerHudStats = player => [
+  ["cities", "CITY", player.cities, `Cities controlled: ${player.cities}`],
+  ["population", "POP", 99, "not a column of this table"],
+  ["production", "PROD", player.production, "Production"], ["science", "SCI", player.science, "Science"],
+  ["culture", "CUL", player.culture, "Culture"], ["tourism", "TOUR", player.tourism, "Tourism"],
+  ["faith", "FPT", player.faith, "Faith", foundedReligionMarker(player)], ["gold", "GPT", player.gold, "Gold"],
+  ["military", "MIL", player.military, "Military"], ["suzerain", "SUZ", player.suzerain, "Suzerain"],
+  ["wonders", "WNDR", player.wonders, "Wonders"], ["score", "SCORE", player.score, "Score"],
+];
+__BLOCK__
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const seat = (id, civ, score, more = {}) => ({id, civ, score, alive:true, ai_username:`Agent${id}`, ai_elo:1000 + id,
+  cities:3, production:10, science:10, culture:10, tourism:0, faith:0, gold:5, military:20, suzerain:0, wonders:0, ...more});
+const capital = (owner, founder) => ({is_capital:true, owner, original_owner:founder});
+// Rome won on Science from third on score; Korea leads the score and the
+// science; Egypt founded a religion, lost its capital to Rome and holds
+// Nubia's; Nubia is out of the game; a city-state and the barbarians are no
+// rows of it.
+const st = {turn:187, players:[
+  seat(0, "Rome", 700, {closest:{victory:"science", turns:0}, cities:6}),
+  seat(1, "Korea", 900, {science:44, closest:{victory:"science", turns:12}}),
+  seat(2, "Egypt", 800, {founded_religion_exists:true, faith:31, cities:2}),
+  seat(3, "Nubia", 100, {alive:false, cities:0}),
+  {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
+], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
+
+// Two lines: the turn, bar, time; then how, which civilization, played by whom.
+const line = watchedResultHeadline(st, [0], "Science victory");
+const said = line.replace(/<[^>]+>/g, "");
+check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
+check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
+  "the turn, the bar and the time are the first line, each its own part");
+check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(!line.includes("✦"), "with a dash and no star");
+took = null;
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
+  "a game this page did not time says its turn, with no bar after it");
+check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
+const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
+  "a table that names nobody says the civ, escaped, and a notation is kept whole");
+
+// The line under the title is the count alone; the menu under the table is what
+// can be done about it, in the operator's order.
+check(watchedResultCount() === '<span class="winner-countdown" id="respawn" role="timer"></span>', "the count stands alone");
+const won = {winner:0, last_civ_standing:null};
+const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
+const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
+  'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
+check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads one more turn, charts, new game, pause, wait: ${parts}`);
+// Always on is in One more turn's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>One more turn<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
+// Gold: what happens next, and Pause.
+const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
+check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
+alwaysPlayOn = true;
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, one more turn is next");
+for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
+  check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
+alwaysPlayOn = false;
+
+// The table.
+const table = finalStandingsMarkup(st, [0]);
+const rows = table.split("<tr").slice(2).map(row => row.replace(/<[^>]+>/g, "|"));
+check(rows.length === 4, `four majors, got ${rows.length}`);
+check(["Korea", "Egypt", "Rome", "Nubia"].every((civ, at) => rows[at].includes(`|${civ}|`)), "rows stand in the order of the final score");
+const heads = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>")).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
+check(heads.join(",") === "Civ,Player,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
+// The winner's row is the one boxed, wherever its score puts it.
+const tagged = table.split("<tr").slice(2).map(row => row.slice(0, row.indexOf(">")));
+check(tagged[2].includes('class="final-winner"') && tagged.filter(tag => tag.includes("final-winner")).length === 1, "only the winner's row is boxed");
+check(tagged[3].includes("final-dead") && !tagged[0].includes("final-dead"), "a defeated civilization's row is marked");
+// The highest figure of a column stands in the tile, ties included, and no
+// tile where the highest is nothing.
+const cell = (row, kind) => { const from = row.indexOf(`<td class="final-stat ${kind}"`); return row.slice(from, row.indexOf("</td>", from)); };
+const byCiv = Object.fromEntries(table.split("<tr").slice(2).map(row => [row.match(/>([A-Z][a-z]+)<\/span>/)[1], row]));
+check(cell(byCiv.Korea, "science").includes('<b class="category-leader">44</b>'), "the highest science is tiled");
+check(!cell(byCiv.Rome, "science").includes("category-leader"), "and no other");
+check(cell(byCiv.Korea, "score").includes('<b class="category-leader">900</b>'), "the highest score is tiled");
+check(["Korea", "Egypt", "Rome", "Nubia"].every(civ => cell(byCiv[civ], "production").includes('<b class="category-leader">10</b>')),
+  "a tie tiles every seat that shares it");
+check(!table.includes('<b class="category-leader">0</b>'), "a column nobody scores in has no leader");
+check(cell(byCiv.Nubia, "elo").includes('<b class="category-leader">1003</b>'), "the highest rating is tiled");
+// The star and the cross, and their unseen slots on the other rows.
+check(cell(byCiv.Egypt, "faith").includes('<span class="founded-religion-marker" title="Founded a religion"'), "a founder's faith carries the star");
+check(cell(byCiv.Korea, "faith").includes('<span class="founded-religion-marker absent" aria-hidden="true">'), "the other rows keep its slot, unseen");
+check(cell(byCiv.Egypt, "cities").includes('<span class="lost-capital-marker" title="Lost its capital"') &&
+  cell(byCiv.Nubia, "cities").includes('<span class="lost-capital-marker" title="Lost its capital"'),
+  "a capital under somebody else is the cross, whatever capital its founder holds instead");
+check(cell(byCiv.Rome, "cities").includes('lost-capital-marker absent') && cell(byCiv.Korea, "cities").includes('lost-capital-marker absent'),
+  "a civilization that holds its own capital has none, whatever else it took");
+check(cell(byCiv.Egypt, "cities").indexOf("<b>2</b>") < cell(byCiv.Egypt, "cities").indexOf("lost-capital-marker"), "the cross follows the count");
+check(byCiv.Korea.includes('<span class="ai-plan science">Science -12</span>') && byCiv.Egypt.includes('<td class="final-closest"') && byCiv.Egypt.includes(">—</td>"),
+  "the closest victory and its turns, or a dash");
+check(!table.includes("|99|") && !table.includes(">99<"), "a figure the table has no column for is not in it");
+
+// Nobody founded and nobody lost: neither mark, and no slot for one.
+const quiet = {turn:5, players:[seat(0, "Rome", 10), seat(1, "Korea", 20)], cities:[capital(0, 0), capital(1, 1)]};
+const plain = finalStandingsMarkup(quiet, [1]);
+check(!plain.includes("founded-religion-marker") && !plain.includes("lost-capital-marker"), "no marks, no slots");
+// An unrated table has no rating column.
+const unrated = {turn:5, players:[{...seat(0, "Rome", 10), ai_elo:undefined}, {...seat(1, "Korea", 20), ai_elo:undefined}], cities:[]};
+check(!finalStandingsMarkup(unrated, [1]).includes(">Elo<") && !finalStandingsMarkup(unrated, [1]).includes("final-stat elo"), "no Elo column without ratings");
+// A seat nobody has met is no row, and an arena has no table.
+const fogged = {turn:5, players:[seat(0, "Rome", 10), {...seat(1, "Korea", 20), met:false}], cities:[]};
+check(!finalStandingsMarkup(fogged, [0]).includes("Korea"), "an unmet seat is not listed");
+battlefield = true;
+check(finalStandingsMarkup(st, [0]) === "", "a Tactics arena gets no table");
+console.log("final standings checks passed");
+"""
+
+
+class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
+    """A watched game's result card: two lines, the count and its Pause, the standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
-    whatever the win is. then the player line". A played game's card keeps
-    its Victory or Defeat, its "wins" and its verdict.
+    whatever the win is. then the player line". Operator 2026-12-20: "lets
+    refine the between game screen. Turn N (symbol) Player (Civ) (symbol)
+    Victory type. game paused can be moved to be above this. below the line,
+    lets list the players in the final score order. we can place a box around
+    the winner so they stand out. cols can be Civ, Player, Start ELO, now ELO
+    (if we are using these games to update ELO), closest victory-turns,
+    cities, prod, sci, cul, tour, fpt, gpt, mil, suz, wonders, score. we can
+    box the leading cols like we do in the player hud". Operator 2026-12-23:
+    "lets split [it] into 2 lines. top line is player (civ) - victory type.
+    second line is Turn N (dot symbol) 9.86s", then "lets use | instead of
+    dot on the turn and time line and have the | centered", then "maybe have
+    turn|time on top. then player (civ) victory type". Operator 2026-12-24:
+    "reorder the end game menu to: one more turn, charts, new game, pause,
+    between game countdown dropdown", "we should have the "next action" be
+    gold", "pause can always be gold", "move always on cleanly inside the one
+    more turn box", "make the table text a tad larger and more readable", and
+    of the second line "victory type - Civ (small text: played by) Player". A
+    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
         self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.page = INDEX.read_text(encoding="utf-8")
 
-    def test_the_card_is_turn_winner_star_kind_then_player(self):
+    def test_the_card_is_the_lines_the_count_and_the_standings(self):
         headline = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      w.innerHTML = `<div class=\"winner-content\">\n        ${headline}")]
         watched, played = headline.split("\n        : `", 1)
-        self.assertLess(watched.index('class="winner-meta winner-turn">Turn ${reportedTurn(st)}'), watched.index('class="winner-title"'))
-        self.assertIn('${winnerName} <span class="winner-mark" aria-hidden="true">✦</span> '
-                      '<span class="winner-kind">${verdict.replace(/ victory$/, "")}</span></strong>', watched)
+        # The count, which is where Game paused is said, stands under the lines.
+        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()"), watched)
         self.assertNotIn("winner-kicker", watched)
         self.assertNotIn("winner-verdict", watched)
         for kept in ('<span class="winner-kicker">${kicker}</span>', '" wins"', '<span class="winner-verdict">${verdict}</span>'):
             self.assertIn(kept, played)
-        card = self.app[self.app.index("        ${headline}"):self.app.index("${SPEC ? `<span class=\"winner-countdown\"", self.app.index("        ${headline}"))]
-        self.assertLess(card.index("${headline}"), card.index("winner-player"))
-        self.assertIn('${SPEC ? `` : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        card = self.app[self.app.index("        ${headline}"):self.app.index("        ${reignSummary(st)}", self.app.index("        ${headline}"))]
+        # Under the line the standings, where a played card says its turn.
+        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        # One count on the card, and no line of its own for who played it.
+        result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
+        self.assertNotIn('id="respawn"', result)
+        self.assertEqual(final_standings_block().count('id="respawn"'), 1)
+        # Under the table the menu: One more turn, Charts, then what every
+        # watched result has (watchedResultMenu, checked in node above).
+        self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
+        # The wait between games is in the watched card's menu, so only a
+        # played card has it at the foot.
+        self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
+        self.assertIn("        ${winnerActions}\n", result)
+        # A watched draw has the same count and menu, and its Pause is labelled at once.
+        draw = self.app[self.app.index('<span class="winner-kicker">Battle drawn</span>'):self.app.index("recordSimulationResult(st, signature, []);")]
+        self.assertIn("${SPEC ? watchedResultCount() + watchedResultMenu(st) : `<button", draw)
+        self.assertIn("      updateSpecPauseButtons();\n", draw)
+        self.assertNotIn("Played by", self.app)
+        self.assertNotIn("winner-player", self.app)
 
-    def test_the_star_rides_in_the_line_and_the_band_follows(self):
-        self.assertIn("  .winner-content > .winner-turn { margin: 0 0 12px; }\n", self.page)
-        self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
-        # With the charts open the verdict folds into a band: the turn and
-        # the line on top, who played it under them.
-        self.assertIn('      "turn   title  title  title   count actions"\n'
-                      '      "player player player player  count choice"\n', self.page)
+    def test_always_on_is_in_one_more_turns_box_and_starts_off(self):
+        """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
+        of one more turn", "default off but can be turned on", "move always on
+        cleanly inside the one more turn box"."""
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        block = standings[standings.index("function markNextAction() {"):standings.index("// The figures of the standings the table carries")]
+        script = r"""
+const kept = new Map(), sent = [];
+const localStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key)};
+let box = null, painted = 0, answer = async () => ({});
+// The two that wear the gold in turn.
+const gold = {"play-on-box": false, "finale-new-game": true};
+const golden = id => ({classList: {toggle: (name, on) => { if (name === "primary") gold[id] = on; }}});
+const document = {getElementById: id => id === "always-one-more-turn" ? box : id in gold ? golden(id) : null};
+const next = () => Object.keys(gold).filter(id => gold[id]).join();
+const paintExhibitionCountdown = () => { painted++; };
+const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON", "state",
+  __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
+  localStorage, document, paintExhibitionCountdown, fetchJSON, won);
+const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
+(async () => {
+  let p = page();
+  check(!p.on() && !p.playsOnByItself(won), "it starts off");
+  check(p.alwaysPlayOnMarkup().includes(">Always on</label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
+  p.syncAlwaysPlayOn(says(false));
+  check(sent.length === 0, "a visitor who never ticked it says nothing");
+  // Ticked: kept in this browser, told to the server, and the count's words change at once.
+  let told; answer = () => new Promise(done => { told = done; });
+  const telling = p.chooseAlwaysPlayOn(true);
+  check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
+  check(next() === "play-on-box", "the gold is on One more turn at once");
+  check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
+  p.syncAlwaysPlayOn(says(false));
+  check(p.on(), "an answer that left before the server heard does not untick it");
+  told({}); await telling; answer = async () => ({});
+  check(!p.playsOnByItself({winner: null, last_civ_standing: null}), "a world still in play is not a result");
+  check(!p.playsOnByItself({winner: 1, last_civ_standing: 1}), "the last civilization has no further turn");
+  // The next visit opens with it on, and tells a server that has not heard, once.
+  p = page(); sent.length = 0;
+  check(p.on() && p.alwaysPlayOnMarkup().includes(" checked"), "it is kept");
+  p.syncAlwaysPlayOn(says(false)); await null; await null;
+  check(sent.length === 1 && p.on(), "a fresh server is told");
+  // After that the server is what is shown: somebody else watching it turned it off.
+  box = {checked: true}; await new Promise(done => setTimeout(done));
+  p.syncAlwaysPlayOn(says(false));
+  check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
+  check(next() === "finale-new-game", "and the gold goes back to New game");
+  p.syncAlwaysPlayOn({server_instance: 1});
+  check(!p.on(), "a state that does not say changes nothing");
+  await p.chooseAlwaysPlayOn(false);
+  check(!kept.has("civvis-always-one-more-turn") && !page().on(), "unticked, it is off for the next visit too");
+})().catch(error => { console.error(error); process.exit(1); });
+""".replace("__BLOCK__", json.dumps(block))
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # The count says what it ends in.
+        self.assertIn('words = playsOn ? "One more turn in" : "Next game in";', self.app)
+
+    def test_the_line_and_the_band(self):
+        # The turn and the time are a line of their own over the winner.
+        self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
+        # The bar between them is on the card's centre line: equal columns on
+        # its two sides, the turn against it and the time against it. In the
+        # band, which reads from its left, the three follow one another.
+        centred = ("  .winner-title .winner-turn:has(.winner-bar) { display: grid; "
+                   "grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }\n"
+                   "  .winner-turn > :first-child { text-align: right; }\n"
+                   "  .winner-turn > :last-child { text-align: left; }\n")
+        band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
+        for rule in (centred, band):
+            self.assertEqual(self.page.count(rule), 1, rule)
+        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        # The count keeps its height when it reads Game paused, and Pause its
+        # width when it reads Unpause, so nothing moves under the pointer.
+        # Gold is a colour alone: the words are one size with it or without.
+        for rule in ("  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }\n",
+                     "  .winner-actions-sim > #finale-pause { min-width: 112px; }\n",
+                     "    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;\n"):
+            self.assertEqual(self.page.count(rule), 1, rule)
+        # With the charts open the verdict folds into a band: the title and
+        # the count, the menu on a line of its own until there is room for all
+        # three on one; and the standings give way to the charts.
+        two = '      "title   count"\n      "actions actions"\n      "stats   stats";\n'
+        one = '        "title count actions"\n        "stats stats stats";\n'
+        self.assertLess(self.page.index(two), self.page.index(one))
+        self.assertIn("  @container winner-stats (min-width: 1500px) {\n", self.page)
+        self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
+
+    def test_the_card_is_as_wide_as_the_standings_need(self):
+        wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
+        # Fifteen columns of a long game's figures ask for 1,087 px at their
+        # widest (the steps below), and the card's own sides for 50.
+        self.assertIn("width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+
+    def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
+        # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
+        # px type, which a 1280 px window has with its panel open, then 989,
+        # 1031 and 1087 px in the three steps up. Each step comes after the
+        # rule it widens, and they leave the star's slot in the FPT column
+        # alone (its rule weighs more).
+        steps = ["    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;\n",
+                 "  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }\n",
+                 "  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }\n",
+                 "  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
+                 "  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
+        for rule in steps:
+            self.assertEqual(self.page.count(rule), 1, rule)
+        self.assertEqual(sorted(steps, key=self.page.index), steps)
+        # Only a card with less room than the first scrolls it sideways.
+        self.assertIn("  @container final-standings (max-width: 936px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
+        self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
+
+    def test_the_winner_is_boxed_and_a_leader_tiled(self):
+        self.assertIn("  .final-standings tr.final-winner > * {\n", self.page)
+        self.assertIn("  .final-stat b.category-leader {\n"
+                      "    border-radius: 4px; background: #000000a6; box-shadow: inset 0 0 0 1.5px var(--stat-color);\n", self.page)
+        # The tile is the masthead's.
+        self.assertIn("    border-radius: 4px; background: #000000a6;\n"
+                      "    box-shadow: inset 0 0 0 1.5px var(--stat-color, currentColor);\n", self.page)
+
+    def test_the_star_is_larger_and_the_cross_is_the_size_of_the_figures(self):
+        # Operator 2026-12-20: "make the fpt * bit bigger", "red x can be
+        # normal text size. maybe add a tad of space between the city and
+        # the X".
+        star = self.page[self.page.index("  .final-stat .founded-religion-marker {"):]
+        self.assertIn("font-size: 1.7em;", star[:star.index("}")])
+        cross = self.page[self.page.index("  .final-stat .lost-capital-marker {"):]
+        cross = cross[:cross.index("}")]
+        self.assertIn("margin-left: .3em;", cross)
+        self.assertIn("color: #ff5148;", cross)
+        self.assertNotIn("font-size", cross)
+        self.assertIn("  .final-stat .absent { visibility: hidden; }\n", self.page)
+        # The masthead's own star is the size of its figures, where it was
+        # four fifths of one.
+        masthead = self.page[self.page.index("  #playerhud .founded-religion-marker {"):]
+        self.assertIn("font-size: 1em;", masthead[:masthead.index("}")])
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_line_and_the_table_as_they_are_built(self):
+        done = subprocess.run(
+            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", final_standings_block())],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("final standings checks passed", done.stdout)
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_time_is_the_live_clocks_or_nothing(self):
+        clock = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        clock = clock[clock.index("let liveClock = {"):clock.index("// The plate is only rebuilt when")]
+        script = r"""
+let now = 0, banked = null, state = null, specPaused = false, SPEC = true;
+Date.now = () => now;
+const window = {}, livePause = {available:false}, gameFinished = st => st.done === true, turnGauge = () => "";
+const document = {querySelector: () => null};
+const sessionStorage = {setItem: (_, v) => { banked = v; }, getItem: () => banked};
+""" + clock + r"""
+const check = (ok, note) => { if (!ok) throw new Error(`${note}: ${liveClockResult()}`); };
+let shown = null;
+const see = (at, seed, turn, more = {}) => {
+  now = at; state = {seed, turn, paused:false, ...more}; specPaused = state.paused;
+  syncLiveClock(state, seed !== shown); shown = seed;
+};
+const reload = () => { liveClock = {seed: undefined, ms: 0, runningSince: null, whole: false}; shown = null; };
+see(1000, 1, 1); see(6000, 1, 90); see(10862, 1, 187, {done:true});
+check(liveClockResult() === "9.86s", "a game watched whole has its time");
+now = 14000; check(liveClockResult() === "9.86s", "which does not grow while the result is up");
+reload(); see(15000, 1, 187, {done:true});
+check(liveClockResult() === "9.86s", "and is still there after a reload");
+see(20000, 2, 1); see(25000, 2, 50, {paused:true}); see(95000, 2, 50); see(100000, 2, 99, {done:true});
+check(liveClockResult() === "10.00s", "a pause is left out of it");
+see(200000, 3, 1); see(272340, 3, 250, {done:true});
+check(liveClockResult() === "1:12.34", "a minute reads as the plate has it");
+banked = null; reload(); see(300000, 4, 40); see(305000, 4, 99, {done:true});
+check(liveClockResult() === null, "a game joined at turn 40 has none");
+reload(); see(306000, 4, 99, {done:true});
+check(liveClockResult() === null, "nor after a reload");
+banked = null; reload(); see(400000, 5, 1, {done:true});
+check(liveClockResult() === null, "nor a clock that never ran");
+console.log("result time checks passed");
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("result time checks passed", done.stdout)
+
+    def test_five_seconds_between_games_by_default(self):
+        # Operator 2026-12-20: "lets default back to 5s pause". Three seconds
+        # stays the default between Tactics battles alone.
+        self.assertIn("  const ms = tactics ? 3_000 : 5_000;\n", self.app)
+        self.assertEqual(self.page.count('<option value="5000" selected>5s</option>'), 2)
+        self.assertNotIn('<option value="3000" selected>', self.page)
 
 
 class TheDedicatedDisplayShowsTheHud(unittest.TestCase):
@@ -1303,7 +1742,8 @@ class TheDedicatedDisplayShowsTheHud(unittest.TestCase):
         # and the paths should stand "closest to victory based on our
         # estimation".
         source = (REPO / "web" / "assets" / "app.js").read_text(encoding="utf-8")
-        draw = source[source.index("function drawPlayerHud() {"):]
+        self.assertIn("  if (!trackerIsDrawn) drawVictoryTracker();\n", source)
+        draw = source[source.index("function drawVictoryTracker() {"):]
         draw = draw[:draw.index("\n}\n")]
         self.assertIn("patchHudMarkup(victoryHud, overview);", draw)
         self.assertNotIn("victoryHud.innerHTML", draw)
@@ -1532,6 +1972,7 @@ const REDUCED_MOTION_QUERY = {matches:false};
 let COSR = 1, SINR = 0, state, globe = false, geometry = false, planetFallback = 0;
 let cam = {x:0, y:0, scale:1}, cameraFlight = null, cameraZoom = null;
 let watchedEmpireSubjectsCache = {};
+let planetFacingOwed = false;
 const key = pos => pos.join(",");
 const xy = ([c, r]) => [c - Math.floor(r / 2), r];
 const WW = () => state.map.width * S * SQ3;
@@ -1541,10 +1982,9 @@ const mapWrapsX = () => state.map.wrap_x;
 const mapWrapsY = () => false;
 const planetMap = () => globe;
 const planetReady = () => geometry;
-// No scene here is a Möbius strip (web/assets/app_mobius.js has those).
-const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
+const planetWholeScale = () => .05;
 const mapProjectionY = () => .8;
 const observedFrameRect = () => ({left:100, right:960, top:140, bottom:730});
 const mapFocusPoint = () => ({x:515, y:431});
@@ -1627,6 +2067,338 @@ check(planetFallback === 1 && cam.scale > 0, "a ready Pangaea globe frames land,
         done = subprocess.run([NODE, "-e", stubs + block + scenarios], capture_output=True,
                               text=True, timeout=20)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AWatchedGlobeOpensOnItsCivilizations(unittest.TestCase):
+    """Operator, 2026-12-22: "lets try to always roughly start the spinning
+    planet view on www.civvis.ai viewing a landmass with civs [...] sometimes
+    it starts viewing ocean and misses most of the game", and then "starting
+    viewing the right side of the major landmass might work well as the planet
+    spins".
+
+    A globe in the stage is half a world, and the whole-world shot used to face
+    the middle of the sheet whatever lay under it. These run the real framing
+    and the real camera arithmetic on a small globe of two continents with the
+    middle of the sheet in open ocean."""
+
+    def test_the_whole_world_shot_faces_the_land_most_civilizations_live_on(self):
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        start = camera.index("function fitPlanetView()")
+        framing = camera[start:camera.index("function setFullWorldView()", start)]
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def between(first: str, after: str) -> str:
+            begin = app.index(first)
+            return app[begin:app.index(after, begin)]
+
+        arithmetic = (
+            between("function planetCameraBase()", "// A ground plane can be foreshortened")
+            + between("function planetTiltBasis(", "function planetCamera()")
+            + between("const dot3 = ", "// The globe's radius on screen")
+            + between("function planetSpin(", "// The axis and angle that move the surface")
+            + between("function statePlayerAnchor(", "function observedPlayerAnchors()")
+        )
+        stubs = r"""
+const S = 25, SQ3 = Math.sqrt(3), COLUMNS = 72, ROWS = 19;
+let state = null, PLANET = null, geometry = true, chart = false;
+let WORLD_SPIN = false, turns = true;
+let cam = {x:0, y:0, scale:1, rot:0, tilt:0}, cameraFlight = null, cameraZoom = null;
+const key = pos => pos.join(",");
+const WW = () => S * SQ3 * state.map.width;
+const isWater = tile => ["ocean", "coast", "lake"].includes(tile.terrain);
+const planetMap = () => true;
+const planetReady = () => geometry;
+const planetMainUsesChart = () => chart;
+const clampCameraTilt = tilt => tilt;
+const spinAvailable = () => turns;
+const planetWholeScale = () => 1;
+const clearCameraInertia = () => {};
+const skyReturnHome = () => {};
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+const RAD = Math.PI / 180;
+// A globe ruled every five degrees of longitude and ten of latitude. Column 36
+// is longitude zero: the middle of the sheet, where every world used to open.
+const column = longitude => Math.round((longitude + 180) / 5) % COLUMNS;
+const row = latitude => Math.round((90 - latitude) / 10);
+const at = (longitude, latitude = 0) => [column(longitude), row(latitude)];
+function globe() {
+  const cells = new Map();
+  for (let c = 0; c < COLUMNS; c++) for (let r = 0; r < ROWS; r++) {
+    const longitude = (5 * c - 180) * RAD, latitude = (90 - 10 * r) * RAD;
+    const nbrs = [[(c + 1) % COLUMNS, r], [(c + COLUMNS - 1) % COLUMNS, r]];
+    if (r > 0) nbrs.push([c, r - 1]);
+    if (r < ROWS - 1) nbrs.push([c, r + 1]);
+    cells.set(key([c, r]), {pos:[c, r], nbrs:nbrs.map(key),
+      center:[Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude),
+              Math.sin(latitude)]});
+  }
+  return {cells};
+}
+// `lands` are [west, east, south, north] in degrees; a civilization is the
+// places its cities stand, or with none, where its settler is.
+function world(lands, civs, extras = {}) {
+  const tiles = [];
+  for (let c = 0; c < COLUMNS; c++) for (let r = 0; r < ROWS; r++) {
+    const longitude = 5 * c - 180, latitude = 90 - 10 * r;
+    const dry = lands.some(([west, east, south, north]) =>
+      longitude >= west && longitude <= east && latitude >= south && latitude <= north);
+    tiles.push({pos:[c, r], terrain:dry ? "plains" : "ocean"});
+  }
+  const cities = [], units = [];
+  civs.forEach((civ, id) => {
+    for (const place of civ.cities || []) cities.push({owner:id, pos:at(...place), is_capital:!cities.some(c => c.owner === id)});
+    if (civ.settler) units.push({owner:id, pos:at(...civ.settler)});
+  });
+  return {spectate:true, view_player:null, map:{width:COLUMNS, height:ROWS, tiles}, cities, units,
+          players:civs.map((civ, id) => ({id, alive:civ.alive !== false, is_minor:!!civ.minor})), ...extras};
+}
+const facing = () => cam.x / WW() * 360 - 180;
+const near = (degrees, wanted, slack = 2.01) =>
+  Math.abs(((degrees - wanted + 540) % 360) - 180) <= slack;
+function open(next) { state = next; cam.x = -1; fitPlanetView(); return facing(); }
+PLANET = globe();
+
+// Two continents and an ocean under the middle of the sheet. Three peoples
+// live on the eastern one and one on the western.
+const EAST = [70, 130, -30, 30], WEST = [-100, -40, -30, 30];
+const start = () => world([EAST, WEST], [
+  {settler:[80, 0]}, {settler:[100, 10]}, {settler:[120, -10]}, {settler:[-70, 0]},
+]);
+check(near(open(start()), 100), "a world held still does not face the land most of its civilizations live on: " + facing());
+check(cam.y === S * 1.5 * (ROWS - 1) / 2, "the camera left the equator");
+
+// A world about to turn opens east of that, by as far east as they reach: the
+// easternmost of them is in the middle of the picture.
+WORLD_SPIN = true;
+check(near(open(start()), 120), "a turning world does not open on the east side of that land: " + facing());
+const wide = world([[20, 170, -40, 40], WEST], [
+  {settler:[50, 0]}, {settler:[100, 0]}, {settler:[150, 0]}, {settler:[-70, 0]},
+]);
+check(near(open(wide), 145), "a wider land is not met further east, or is met past forty-five degrees: " + facing());
+// Never so far that the bearing itself has left the middle of the picture.
+const ring = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-175, 0]},
+]);
+check(near(open(ring), 145, 4.01), "the lead is not held to forty-five degrees: " + facing());
+// Ground already behind the world is not what the opening is waiting for.
+const behind = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-140, 0]},
+]);
+check(near(open(behind), 115), "ground behind the world pulled the opening east: " + facing());
+// One city is still arriving rather than already leaving.
+check(near(open(world([EAST], [{cities:[[100, 0]]}])), 115), "a single city is centred and so already leaving: " + facing());
+// Ground beside a pole hardly moves, and asks for no more lead than that.
+check(near(open(world([[70, 130, -30, 80]], [{settler:[100, 0]}, {settler:[160, 80]}])), 115, 4.01),
+      "ground at the pole dragged the opening east: " + facing());
+// The control turned off, a reader who asked for less motion, a watched seat:
+// nothing is going to carry the ground anywhere, so it is simply faced.
+turns = false;
+check(near(open(start()), 100), "a world that cannot turn opens off its own bearing: " + facing());
+turns = true; WORLD_SPIN = false;
+
+// The same number of peoples on each: the larger land has it.
+const even = world([[70, 130, -30, 30], [-100, -80, -10, 10]], [{settler:[-90, 0]}, {settler:[100, 0]}]);
+check(near(open(even), 100), "an even count is not settled by the size of the land: " + facing());
+// More peoples outweigh more cities: two capitals against one empire of three.
+const crowded = world([EAST, WEST], [
+  {cities:[[-90, 0], [-70, 0], [-50, 0]]}, {cities:[[95, 0]]}, {cities:[[105, 0]]},
+]);
+check(near(open(crowded), 100), "the land with more cities beat the land with more civilizations: " + facing());
+// Land is what is looked for: two peoples afloat do not outweigh one ashore.
+const afloat = world([EAST], [{settler:[-60, 0]}, {settler:[-60, 0]}, {settler:[100, 0]}]);
+check(near(open(afloat), 100), "peoples at sea were counted as a landmass: " + facing());
+// A founded civilization is its cities, wherever its units have wandered, and
+// the fallen and the city-states are nobody's reason to look anywhere.
+const settled = world([EAST, WEST], [
+  {cities:[[-100, 0], [-60, 0], [-50, 0], [-40, 0]], settler:[100, 0]},
+  {cities:[[-45, 0]]}, {settler:[80, 0]},
+  {settler:[100, 0], alive:false}, {cities:[[110, 0], [120, 10]], minor:true},
+]);
+settled.units.push({owner:0, pos:at(120, 0)});
+check(near(open(settled), -52, 4.01), "an empire is not all of its cities, or the land they stand on lost to a wandering unit, the fallen or a city-state: " + facing());
+// Watching through one seat's eyes, the world is framed on that seat's land.
+check(near(open({...start(), view_player:3}), -70), "one seat's world does not face that seat: " + facing());
+// What a seat has not seen is not land, and joins no two lands into one.
+const charted = world([EAST, [135, 170, -30, 30]], [{settler:[80, 0]}, {settler:[80, 0]}, {settler:[80, 0]},
+                                                    {cities:[[90, 0], [110, 0], [160, 0]]}], {view_player:3});
+for (const tile of charted.map.tiles)
+  if (tile.pos[0] >= column(135) && tile.pos[0] <= column(145)) tile.terrain = "unknown";
+check(near(open(charted), 100), "ground nobody has seen joined two lands: " + facing());
+// A people still at sea have no land to be counted on and are faced as they are.
+check(near(open(world([WEST], [{settler:[40, 0]}])), 40), "a people at sea are not faced: " + facing());
+
+// The camera's own pitch looks further up the same meridian, and a rolled
+// camera is still asked which bearing shows the most of them.
+cam.tilt = .5;
+check(near(open(start()), 100), "the pitch moved the bearing: " + facing());
+cam.rot = Math.PI / 3;
+const rolled = open(start());
+const shown = longitude => {
+  const out = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:longitude * RAD})).out;
+  return [80, 100, 120].reduce((sum, where, index) =>
+    sum + dot3(out, PLANET.cells.get(key(at(where, [0, 10, -10][index]))).center), 0);
+};
+check(shown(rolled) > 2.4, "a rolled camera does not face them squarely: " + shown(rolled));
+for (const aside of [-30, -20, -10, 10, 20, 30])
+  check(shown(rolled) > shown(rolled + aside), `a pitched and rolled camera sees more of them ${aside} degrees round`);
+// A camera looking straight down the pole has nothing carried across it.
+cam.rot = 0; cam.tilt = Math.PI / 2; WORLD_SPIN = true;
+check(near(open(start()), 0, .01), "a camera over the pole chose a bearing: " + cam.x);
+cam.tilt = 0; WORLD_SPIN = false;
+// A chart is flat on the stage whatever the pitch, and is centred the same way.
+chart = true; cam.tilt = .5;
+check(near(open(start()), 100), "the chart is not centred on them: " + facing());
+chart = false; cam.tilt = 0;
+
+// Nobody to face leaves the old opening, and so does a globe whose cells have
+// not arrived, which owes the frame until they have.
+check(near(open(world([EAST], [{alive:false, settler:[100, 0]}])), 0, .01), "an empty world left the middle of the sheet");
+check(!planetFacingOwed, "a globe with its cells owes a frame");
+geometry = false;
+check(near(open(start()), 0, .01) && planetFacingOwed, "a globe without its cells does not wait for them");
+geometry = true;
+check(near(open(start()), 100) && !planetFacingOwed, "the frame owed was not paid when the cells arrived");
+"""
+        done = subprocess.run([NODE, "-e", stubs + arithmetic + framing + scenarios],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_the_frame_owed_is_taken_when_the_globe_arrives(self):
+        """`fitPlanetView` owes the frame while the cells are missing; the two
+        ends of that are in different scripts, so each is held here."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = app.index("async function ensurePlanetGeometry()")
+        arrival = app[start:app.index("\n}\n", start)]
+        self.assertRegex(arrival, r"if \([^{;]*\bplanetFacingOwed\b[^{;]*\)\s*setObservedPlayersView\(false\);")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        start = camera.index("function setObservedPlayersView(smooth = false)")
+        self.assertIn("planetFacingOwed = false;", camera[start:camera.index("\n}\n", start)])
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheWholePlanetOnlyJustFits(unittest.TestCase):
+    """Operator, 2026-12-22: "lets zoom in the default view on the planet a tad
+    more. the whole planet (+ atmosphere) should be in view but just barely.
+    this makes action on the planet a bit more visible".
+
+    The whole-world shot is measured from the middle of the map area, where the
+    globe is drawn, to the nearest edge nothing stands on, and is taken again
+    when the map area changes under it."""
+
+    def setUp(self):
+        self.camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+    def cut(self, source, first, after):
+        start = source.index(first)
+        return source[start:source.index(after, start)]
+
+    def test_the_atmosphere_reaches_the_nearest_open_edge(self):
+        fit = self.cut(self.camera, "const PLANET_ATMOSPHERE_REACH", "// Moving to a simpler display mode")
+        stubs = r"""
+let MAPW = 956, MAPH = 686, open = null, globe = true, net = false;
+let cam = {x:123, y:45, scale:1}, cameraFlight = null, cameraZoom = null;
+const WORLD = 5000, WW = () => WORLD;
+const planetMap = () => globe, tetraNetIsOpen = () => net;
+const planetStageCenter = () => [MAPW / 2, MAPH / 2];
+const mapFocusBounds = () => open || {left:0, right:MAPW, top:0, bottom:MAPH};
+let floor = 0;
+const planetScaleClamp = scale => Math.max(floor, scale);
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+// How far the outside of the atmosphere is drawn from the middle, in pixels.
+const reach = scale => scale * WORLD / (2 * Math.PI) * PLANET_ATMOSPHERE_REACH;
+const fits = (wanted, why) => {
+  const got = reach(planetWholeScale());
+  check(Math.abs(got - wanted) < 1e-6, `${why}: ${got}, not ${wanted}`);
+};
+fits(343, "a wide map area is not filled from top to bottom");
+MAPW = 390; MAPH = 506;
+fits(195, "a tall map area is not filled from side to side");
+MAPW = 1000; MAPH = 800;
+open = {left:0, right:1000, top:60, bottom:800};
+fits(340, "a masthead over the map area covers the top of the world");
+open = {left:0, right:1000, top:0, bottom:750};
+fits(350, "a panel along the bottom covers the world");
+open = {left:180, right:1000, top:0, bottom:800};
+fits(320, "a deck over the left of the map area covers the world");
+open = {left:0, right:830, top:0, bottom:800};
+fits(330, "a rail over the right of the map area covers the world");
+open = {left:0, right:1000, top:300, bottom:800};
+fits(200, "panels that no zoom can clear shrank the world past half its size");
+open = {left:0, right:1000, top:500, bottom:800};
+fits(200, "panels over the middle of the map area lost the world");
+open = null; floor = 9;
+check(planetWholeScale() === 9, "the whole-world shot is let past the zoom's own stops");
+floor = 0;
+
+// The map area changes under a framed world: the zoom follows, and nothing
+// else about the camera does.
+cam.scale = planetWholeScale();
+MAPW = 700; MAPH = 500;
+keepWholePlanetInView();
+check(Math.abs(reach(cam.scale) - 250) < 1e-6, "a smaller map area cuts the world off");
+MAPW = 1600; MAPH = 1000;
+keepWholePlanetInView();
+check(Math.abs(reach(cam.scale) - 500) < 1e-6, "a larger map area leaves the world small");
+check(cam.x === 123 && cam.y === 45, "a turning world lost its place");
+// Whoever has the camera keeps it.
+const left = (why, change, back) => {
+  cam.scale = planetWholeScale();
+  change();
+  const before = cam.scale;
+  MAPH = 600; keepWholePlanetInView();
+  check(cam.scale === before, why);
+  back?.(); MAPH = 1000;
+};
+left("a viewer's own zoom was taken away", () => { cam.scale *= 1.4; });
+left("a flight was interrupted", () => { cameraFlight = {}; }, () => { cameraFlight = null; });
+left("a zoom under way was interrupted", () => { cameraZoom = {}; }, () => { cameraZoom = null; });
+left("a flat map was zoomed", () => { globe = false; }, () => { globe = true; });
+left("an unfolded map was zoomed", () => { net = true; }, () => { net = false; });
+// Nothing has been framed yet: there is no shot to keep.
+planetWholeShot = null; cam.scale = 1;
+keepWholePlanetInView();
+check(cam.scale === 1, "a camera nobody has placed was moved");
+"""
+        done = subprocess.run([NODE, "-e", stubs + fit + scenarios],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def reach(self):
+        return float(re.search(r"const PLANET_ATMOSPHERE_REACH = ([\d.]+);", self.camera).group(1))
+
+    def test_the_reach_is_where_the_atmosphere_stops_being_painted(self):
+        painted = re.search(r"cx\.arc\(centerX, centerY, radius \* ([\d.]+), 0, Math\.PI \* 2\);\n"
+                            r"\s*cx\.moveTo\(centerX \+ rimInner, centerY\);", self.app)
+        self.assertEqual(float(painted.group(1)), self.reach())
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        shader = self.cut(palette, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
+        self.assertEqual(float(re.search(r"float rClip = uRadius \* ([\d.]+);", shader).group(1)), self.reach())
+
+    def test_every_whole_world_shot_is_that_one(self):
+        shot = self.cut(self.camera, "function fitPlanetView()", "\n}\n")
+        self.assertIn("cam.scale = planetWholeScale();", shot)
+        widest = self.cut(self.camera, "function observedPlanetViewGoal(", "\n}\n")
+        self.assertIn("const wholeWorld = planetWholeScale();", widest)
+
+    def test_the_shot_follows_the_map_area(self):
+        """Asked once the area has its new size, and only when that changed."""
+        sync = self.cut(self.app, "function syncMapViewport()", "\n}\n")
+        kept = sync.index("if (changed && state) keepWholePlanetInView();")
+        self.assertLess(sync.index("MAPW = viewWidth; MAPH = viewHeight;"), kept)
+        self.assertLess(kept, sync.index("return changed;"))
+
+    def test_the_sky_bar_stands_on_the_whole_world_shot(self):
+        """The bar about the sky comes down while home fills the frame, and the
+        shot a world opens on is not that."""
+        up, comes_up = re.search(r"stage \* \(SKY_NAV_UP \? ([\d.]+) : ([\d.]+)\);", self.app).groups()
+        self.assertGreater(float(comes_up), 1 / self.reach())
+        self.assertGreater(float(up), float(comes_up))
 
 
 VICTORY_FIT_SCENARIOS = r"""
@@ -1739,6 +2511,85 @@ def live_standings_block() -> str:
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALostCapitalWearsItsCrossInTheMasthead(unittest.TestCase):
+    """Operator, 2026-12-23: "we should use the X notation in the player hud for
+    when players lose their capital", the final standings' red cross."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        cls.standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        cls.page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+
+    def rule(self, selector: str) -> str:
+        self.assertEqual(self.page.count(selector), 1, selector)
+        body = self.page[self.page.index(selector) + len(selector):]
+        return body[:body.index("}")]
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_count_of_a_civilization_without_its_capital_wears_it(self):
+        index = self.app[self.app.index("function capitalIndex() {"):]
+        index = index[:index.index("\n}\n") + 3]
+        shared = self.standings[self.standings.index("function lostItsCapital("):]
+        shared = shared[:shared.index("\n}\n") + 3]
+        cell = self.app[self.app.index('        if (kind === "cities") {'):]
+        cell = cell[:cell.index('        if (kind === "p10_happiness")')]
+        script = r"""
+const escapeAttr = text => String(text), ribbonStat = String, kind = "cities", isLeader = false;
+let hudOpenCityList = null, state = null;
+__INDEX__
+__SHARED__
+const draw = (p, capitals, value = 3, label = `Cities controlled: ${value}`) => { __CELL__ };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const city = (owner, original_owner, is_capital = true) => ({owner, original_owner, is_capital});
+const civ = (id, name) => ({id, civ:name});
+// Rome took Egypt's capital, Egypt holds Nubia's, and China has founded none.
+state = {cities:[city(0, 0), city(0, 1), city(1, 2), city(1, 1, false)]};
+let capitals = capitalIndex();
+for (const [id, name] of [[1, "Egypt"], [2, "Nubia"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(html.includes('<b>3</b><span class="lost-capital-marker" aria-hidden="true">✕</span></button>'), `${name} wears the cross after its count`);
+  check(!html.includes("hud-city-caret"), `${name}'s cross has the caret's place`);
+  check(html.includes("· ✕ Lost its capital ·") && html.includes("; lost its capital;"), `${name}'s cell says so in words`);
+  check(html.includes('data-hud-action="cities"') && html.includes("List the cities of"), `${name}'s count still opens its cities`);
+}
+for (const [id, name] of [[0, "Rome"], [3, "China"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(!html.includes("lost-capital-marker") && !/lost its capital/i.test(html), `${name} lost none`);
+  check(html.includes('<span class="hud-city-caret" aria-hidden="true">▸</span></button>'), `${name} keeps the caret`);
+}
+// Retaken, the cross goes.
+state.cities[1].owner = 1;
+check(!draw(civ(1, "Egypt"), capitalIndex()).includes("lost-capital-marker"), "a capital retaken");
+console.log("masthead cross checks passed");
+""".replace("__INDEX__", index).replace("__SHARED__", shared).replace("__CELL__", cell)
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("masthead cross checks passed", done.stdout)
+
+    def test_it_is_the_final_standings_cross(self):
+        masthead = self.rule("  #playerhud .lost-capital-marker {")
+        table = self.rule("  .final-stat .lost-capital-marker {")
+        for shared in ("color: #ff5148;", "font-weight: 900;"):
+            self.assertIn(shared, masthead)
+            self.assertIn(shared, table)
+        # One rule says who lost a capital, and one line explains the mark at
+        # the head of both columns.
+        self.assertIn("lostItsCapital({founded, seat}, player.id)", self.standings)
+        self.assertIn("lostItsCapital(capitals, p.id)", self.app)
+        self.assertEqual(self.standings.count("✕ means it lost its capital."), 1)
+
+    def test_the_count_keeps_its_line(self):
+        # Out of flow, with a spring at the left as wide as the extra room at
+        # the right: one digit stands where the other rows' do.
+        self.assertIn("position: absolute; inset-inline-end: 1px;",
+                      self.rule("  #playerhud .lost-capital-marker {"))
+        self.assertIn("padding-inline: 3px 12px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker) {"))
+        self.assertIn("flex: 0 1 9px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before {"))
+
+
 class ALiveGameShowsItsStandings(unittest.TestCase):
     """Operator, 2026-12-11: "please show player hud and victory tracker by
     default in testing mode". The window beside a live game on the M4 Max
@@ -1810,6 +2661,64 @@ class TheVictoryTrackerReadsAMeterOnlyNearTheEnd(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory road turns checks passed", done.stdout)
+
+
+CLOSEST_VICTORY_SCENARIOS = r"""
+let state = null;
+__GAME__
+__VERDICT__
+const turnCapLabel = () => "250";
+__BLOCK__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const rome = {id:0, victory_eta:[["science", 0]]};
+const korea = {id:1, victory_eta:[["science", 12], ["culture", 40]]};
+// While the game runs, both read as estimates.
+state = {turn:187, winner:null, winners:[], finished:false};
+eq(closestVictoryTitle(korea),
+  "Closest victory: Science in about 12 turns (turn 199) · then Culture 40 · estimated from this board and the pace of past games",
+  "a live estimate");
+// Won: the winner's reads as won, the loser's stays an estimate.
+state = {turn:187, victory_turn:187, winner:0, winners:[0], finished:true, victory_type:"science"};
+eq(playerClosestVictory(rome), {victory:"science", turns:0}, "the winner is at 0 turns");
+eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner's title");
+eq(closestVictoryTitle(korea).startsWith("Closest victory: Science in about 12 turns"), true, "the loser's title");
+// A team wins together, and a server that names no list still names a winner.
+state.winners = [0, 1];
+eq(closestVictoryTitle(korea), "Won: Science victory on turn 187", "a winning teammate");
+delete state.winners;
+eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner without a list");
+// An ending no road is named for reads in words.
+state = {turn:300, winner:0, winners:[0], finished:true, victory_type:"last_civ_standing"};
+eq(playerClosestVictory({id:0, victory_eta:[["last_civ_standing", 0]]}), {victory:"last civ standing", turns:0}, "words, not a key");
+eq(playerClosestVictory({id:0}), null, "no road, no reading");
+console.log("closest victory checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
+    """Turns to victory for a civilization that has won are 0 (operator,
+    2026-12-22). The server sends that; the page says it was won."""
+
+    def test_the_reading_and_its_title(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def function(name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        title_case = next(line for line in source.splitlines() if line.startswith("function titleCase("))
+        script = (CLOSEST_VICTORY_SCENARIOS
+                  .replace("__GAME__", function("gameFinished") + function("reportedTurn"))
+                  .replace("__VERDICT__", title_case + "\n" + function("victoryVerdict"))
+                  .replace("__BLOCK__", function("playerClosestVictory") +
+                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle")))
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("closest victory checks passed", done.stdout)
 
 
 CULTURE_RANK_SCENARIOS = r"""
@@ -2434,6 +3343,97 @@ console.log("defeated order checks passed");
         self.assertIn("defeated order checks passed", done.stdout)
 
 
+class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
+    """Operator, 2026-12-22: "lets add a 10turns/s speed. and lets convert
+    turns/s < 1 to s/turn. so 2, 5, 10 instrad of 0.5, 0.2, 0.1".
+
+    A cap's value is its whole-turn budget in milliseconds, and its name is
+    worked out from that value here, so a cap cannot be renamed, or a new one
+    added, with a name that says something else."""
+
+    def offered(self) -> list[tuple[int, str]]:
+        page = INDEX.read_text(encoding="utf-8")
+        block = re.search(r'<select id="specspeed".*?</select>', page, re.S)
+        self.assertIsNotNone(block, "#specspeed is not on the page")
+        caps = re.findall(r'<option value="(\d+)"[^>]*>([^<]*)</option>', block.group(0))
+        self.assertEqual(len(caps), block.group(0).count("<option"), "an option the test cannot read")
+        return [(int(ms), label.strip()) for ms, label in caps]
+
+    def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
+        for ms, label in self.offered():
+            if ms == 0:
+                wanted = "Max"
+            elif ms <= 1000:
+                self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
+                rate = 1000 // ms
+                wanted = f"{rate} turn{'' if rate == 1 else 's'}/s"
+            else:
+                self.assertEqual(ms % 1000, 0, f"{ms} ms is not a whole number of seconds a turn")
+                wanted = f"{ms // 1000} s/turn"
+            self.assertEqual(label, wanted, f"the {ms} ms cap")
+
+    def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
+        budgets = [ms for ms, _ in self.offered()]
+        self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
+        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_a_visitor_who_kept_the_four_second_cap_still_watches_slowly(self):
+        """0.25 turns/s, four seconds a turn, became 5 s/turn. A browser that
+        kept the old pick would find it off the list and open at Max, forty
+        times faster than the game its owner asked for. This runs the viewer's
+        own `restorePace` and the shim's own `openingSettings` over the list
+        the page offers."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        shim = (REPO / "beta/shim.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin) + len(end)]
+
+        restore = cut(app, "function paceOffered(", "\n}\n") + cut(app, "function restorePace() {", "\n}\n")
+        opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
+                   + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
+                   + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  const ALWAYS_PLAY_ON_KEY", "\n")
+                   + cut(shim, "  function openingSettings() {", "\n  }\n"))
+        script = r"""
+const offered = JSON.parse(process.argv[1]);
+let kept = null;
+const localStorage = {getItem: () => kept};
+const window = {CIVVIS_PUBLISHED_SITE: true};
+function viewer(stored) {
+  kept = stored;
+  const select = {value: "", options: offered.map(ms => ({value: String(ms)}))};
+  const document = {getElementById: () => select};
+  const PACE_KEY = "civvis-watch-pace", PUBLISHED_SITE_PACE_MS = 0;
+  let paceChoice = null, pacePreference = null;
+  eval(process.argv[2] + "\nrestorePace();");
+  if (paceChoice !== pacePreference || String(paceChoice) !== select.value)
+    throw Error("the control, the choice and the preference disagree");
+  return paceChoice;
+}
+function page(stored) {
+  kept = stored;
+  const OPENING_PRESET = null, FINALE_OPTIONS_MS = new Set([5000]);
+  return eval("(() => {" + process.argv[3] + "\nreturn openingSettings().ms; })()");
+}
+const cases = [["4000", 5000], ["5000", 5000], ["100", 100], ["2000", 2000], ["10000", 10000],
+               ["0", 0], [null, 0], ["", 0], ["250", 0], ["nonsense", 0]];
+for (const [stored, pace] of cases) {
+  for (const [who, read] of [["the viewer", viewer], ["the page", page]]) {
+    const got = read(stored);
+    if (got !== pace) throw Error(`${who}, having kept ${JSON.stringify(stored)}, opens at ${got} and not ${pace}`);
+  }
+}
+"""
+        offered = json.dumps([ms for ms, _ in self.offered()])
+        done = subprocess.run([NODE, "-e", script, offered, restore, opening],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-2000:])
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):
     def test_fresh_visitors_spin_with_two_turn_trails_and_saved_choices_win(self):
@@ -2505,6 +3505,7 @@ let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 const spinSpeedBar = null;
 function mapWrapsX() { return wraps; }
+const mobiusMainIsStrip = () => false;
 let unfolded = false;
 function tetraNetIsOpen() { return unfolded; }
 const attributes = {};
@@ -2605,6 +3606,7 @@ let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = nul
 let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 function mapWrapsX() { return wraps; }
+const mobiusMainIsStrip = () => false;
 let unfolded = false;
 function tetraNetIsOpen() { return unfolded; }
 const window = {addEventListener() {}};
@@ -2793,7 +3795,29 @@ expect(near(onBoard.y, board.top + SKY_LABEL_TOP * scale), "board name is off it
 const zoomed = {left:-400, right:400, top:-250, bottom:250};
 const held = paint(flat, rise, 1300, zoomed, 1);
 expect(near(held.y, zoomed.top + SKY_LABEL_TOP), "board name did not keep its place on screen");
+anim.skyLaunches.length = 0;
+
+// A film that comes down to land keeps its name up for as long as the landing
+// takes, and a launch played four times as fast lands four times as fast.
+const lander = flight(), quick = flight();
+quick.rate = 4;
+const comingDown = {...film({x:100, y:100}, false), lands:true, hover:0};
+paint(lander, comingDown, 900); paint(quick, comingDown, 900);
+expect(lander.labelPause === SKY_TOUCHDOWN_MS && near(quick.labelPause, SKY_TOUCHDOWN_MS / 4) && !!quick.touchdown,
+       "a landing's name does not keep the landing's own time: " + lander.labelPause + ", " + quick.labelPause);
+anim.skyLaunches.length = 0;
+// The name a rocket leaves at the edge is there to be read, at any pace.
+const hurried = flight();
+hurried.rate = 4;
+paint(hurried, film({x:300, y:560}), 950);
+expect(hurried.labelPause === SKY_LABEL_PAUSE, "a hurried launch took its name away sooner: " + hurried.labelPause);
 """
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+        code += launches[launches.index("function skyLaunchMs("):
+                         launches.index("// All launch views use one silhouette vocabulary.")]
+        if "const SKY_TOUCHDOWN_MS" not in code:
+            start = source.index("const SKY_TOUCHDOWN_MS")
+            code += source[start:source.index("\n", start) + 1]
         done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=15)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -2804,6 +3828,13 @@ expect(near(held.y, zoomed.top + SKY_LABEL_TOP), "board name did not keep its pl
         project = source[start:source.index("// ------------------------------------------------------- turning it by hand", start)]
         start = source.index("const PLANET_MAJOR_CITY_LABEL_SCALE")
         names = source[start:source.index("// While the GPU turns the ground on every display refresh", start)]
+        # Where each territory's name belongs is worked out in the setup script.
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        ground = setup[setup.index("let PLANET_EMPIRE_GROUND = null;"):]
+        for name in ("planetEmpireLabelSpots", "planetEmpireGroundSpots"):
+            start = ground.index(f"function {name}(")
+            names += "\n" + ground[start:ground.index("\n}\n", start) + 3]
+        names += "\nlet PLANET_EMPIRE_GROUND = null;\n"
         scenarios = r'''
 let T = 1000;
 const performance = {now:() => T};
@@ -3045,7 +4076,7 @@ const value = () => {
   let hundredths = "00", words = "0";
   Object.defineProperty(dataset, "hundredths", {
     get: () => hundredths, set: next => { hundredths = next; writes.hundredths++; }});
-  return {isConnected: true, dataset,
+  return {isConnected: true, dataset, nextElementSibling: {firstElementChild: {dataset}},
     get textContent() { return words; },
     set textContent(next) { words = next; writes.words++; }};
 };
@@ -3270,10 +4301,15 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
         self.assertIn(
             "responsiveTypeMutationObserver.observe(root, {subtree:true, childList:true, characterData:true});",
             self.source)
-        self.assertIn('`<b data-live-time data-hundredths="${liveTime.hundredths}">${liveTimeText}</b></div>`',
+        self.assertIn('`<b><span data-live-time>${liveTimeText}</span>` +\n'
+                      '        `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`',
                       self.source)
-        self.assertIn('.turn-live b[data-hundredths]::after { content: "." attr(data-hundredths); font-size: .78em; }',
-                      self.page)
+        self.assertIn('.live-fraction > span::after { content: "." attr(data-hundredths); }', self.page)
+        # It changes with every painted frame, and printed text that changes is
+        # laid out from the document down unless its box is sealed: placed, with
+        # a size and contents that are nothing to the page outside.
+        self.assertIn(".live-fraction > span { position: absolute; inset: 0; contain: layout size style; }", self.page)
+        self.assertIn('.live-fraction::before { content: ".00"; visibility: hidden; }', self.page)
         # What a screen reader is told stays in whole seconds, with the unit a
         # bare number under a minute does not carry.
         self.assertIn("(liveTime ? `live time ${liveTime.spoken}; ` : ``) +", self.source)
@@ -3846,6 +4882,8 @@ expect(skyOrbitSlot([b, c], a) === -1, "a civilization with no craft was given a
         start = launches.index("const SKY_LASER_SEAT")
         block = (self.STUBS + self.fn("districtIconPositions") + self.fn("citySpaceportPos")
                  + self.fn("statePlayerAnchor")
+                 + launches[launches.index("const SKY_LAUNCH_TOP_RATE"):
+                            launches.index("// All launch views use one silhouette vocabulary.")]
                  + launches[start:launches.index("// How much of one station is out of its rocket")])
         scenarios = r'''
 const RULES = {districts:{spaceport:{}, campus:{}, cosmodrome:{replaces:"spaceport"}}};
@@ -3921,6 +4959,189 @@ const civ = {id:5};
 expect(skyOrbiter({mission:"satellite"}, civ) === civ, "a satellite did not fly to its civilization's orbit");
 '''
         self.run_node(block + scenarios)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALaunchKeepsUpWithTheGame(unittest.TestCase):
+    """Operator, 2026-12-22: "lets make the rocket launch animations faster on
+    faster game speeds. maybe up to 4x the current speed at max speed", and the
+    same day "cut the new speed in half for rocket launches on max speed".
+
+    A launch is a wall-clock film of about three seconds up and three down, and
+    a world watched at Max plays a whole game in about ten. These run the
+    queueing, the landing's clock and the fly-by themselves, out of the scripts
+    the page loads."""
+
+    def test_a_launch_is_played_up_to_twice_as_fast_the_faster_the_world_is_watched(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin)]
+
+        def fn(name: str) -> str:
+            return cut(app, f"function {name}(", "\n}\n") + "\n}\n"
+
+        def line(start: str) -> str:
+            return cut(app, start, "\n") + "\n"
+
+        code = (
+            cut(launches, "const SKY_LAUNCH_TOP_RATE", "// All launch views use one silhouette vocabulary.")
+            + cut(launches, "const SKY_LASER_SEAT", "// How much of one station is out of its rocket")
+            + cut(app, "const SKY_CHAIN = {", "// A mission lifts off from the Spaceport")
+            + fn("districtIconPositions") + fn("citySpaceportPos") + fn("statePlayerAnchor")
+            + fn("skyLaunchOrigin") + fn("queueSkyLaunches") + fn("activeSkyLaunches")
+            + fn("skyExpeditionArrived")
+            + line("const SKY_TOUCHDOWN_MS") + line("const SKY_LANDING_MISSION") + fn("skyLandingUnderway")
+            + line("const SKY_LABEL_TOP") + line("const SKY_FLYBY_MS") + line("const SKY_FLYBY_TOP")
+            + fn("skyLaunchFlyby")
+        )
+        stubs = r"""
+let state = null;
+const livePause = {available:false};
+const anim = {skyLaunches:[]};
+const SHOW_ROCKET_ANIMATIONS = true, REDUCED_MOTION_QUERY = {matches:false};
+const RULES = {districts:{spaceport:{}}};
+const performance = {now:() => 0};
+const skyCoastLaw = clock => clock;
+function skyWidgetBoxes() { return []; }
+function expect(condition, message) { if (!condition) throw Error(message); }
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+"""
+        scenarios = r"""
+// The page's own caps, as milliseconds a turn. Max is none.
+const watched = pace => ({spectate:true, pace});
+expect(skyLaunchRate(watched(0)) === 2, "Max is not twice the film: " + skyLaunchRate(watched(0)));
+expect(near(skyLaunchRate(watched(100)), 5 / 3), "ten turns a second is not five thirds: " + skyLaunchRate(watched(100)));
+for (const pace of [1000, 2000, 5000, 10000])
+  expect(skyLaunchRate(watched(pace)) === 1, `a world at ${pace} ms a turn does not play the film as it was cut`);
+const ladder = [1000, 500, 200, 100, 0].map(pace => skyLaunchRate(watched(pace)));
+for (let index = 1; index < ladder.length; index++)
+  expect(ladder[index] > ladder[index - 1], "a faster world does not launch faster: " + ladder);
+expect(skyLaunchRate(watched(1)) < 2, "a capped world launches as fast as Max");
+// A seat somebody is playing, a live Civilization VI game and a world that
+// has not said its pace are all played as the film was cut.
+expect(skyLaunchRate({spectate:false, pace:0}) === 1, "a played seat's launch is hurried");
+expect(skyLaunchRate({spectate:true}) === 1 && skyLaunchRate(null) === 1, "an unknown pace hurried a launch");
+livePause.available = true;
+expect(skyLaunchRate(watched(0)) === 1, "a live game's launch is hurried");
+livePause.available = false;
+
+const seat = (projects, extras = {}) => ({id:2, alive:true, science_projects:projects, ...extras});
+const frame = (pace, projects, extras) => ({seed:7, spectate:true, pace, players:[seat(projects, extras)],
+  cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
+function launched(pace, mission = "launch_moon_landing") {
+  anim.skyLaunches.length = 0;
+  queueSkyLaunches(frame(pace, []), frame(pace, [mission]), 1000);
+  expect(anim.skyLaunches.length === 1, "one mission is not one launch");
+  return anim.skyLaunches[0];
+}
+// The Moon flight is 2.8 s of film: all of it at one turn a second, three fifths
+// at ten, half at Max. The record ends when the flight does.
+for (const [pace, rate] of [[1000, 1], [100, 5 / 3], [0, 2]]) {
+  const moon = launched(pace);
+  expect(near(moon.rate, rate) && near(moon.duration, 2800 / rate) && near(moon.endsAt, 1000 + 2800 / rate),
+         `the Moon flight at ${pace} ms a turn: ` + JSON.stringify(moon));
+}
+// The landing that follows runs on the same clock as the flight that brought it.
+// (The painter leaves the landing's length on the record as `labelPause`.)
+const touchDown = launch => { launch.touchdown = {}; launch.labelPause = 2800 / launch.rate; return launch; };
+let moon = touchDown(launched(0));
+let landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
+expect(landing && near(landing.progress, .25), "at Max the landing is not half of its film: " + landing?.progress);
+moon = touchDown(launched(1000));
+landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
+expect(landing && near(landing.progress, .125), "at one turn a second the landing is not its own film: " + landing?.progress);
+
+// An expedition's arrival is a landing with no flight before it, and its
+// record lasts exactly as long as that landing does.
+anim.skyLaunches.length = 0;
+const far = {exoplanet_distance:50, victories:{science:{distance_target:50}}};
+queueSkyLaunches(frame(0, ["exoplanet_expedition"], {exoplanet_distance:49, victories:far.victories}),
+                 frame(0, ["exoplanet_expedition"], far), 5000);
+const arrival = anim.skyLaunches.find(launch => launch.mission === "arrival");
+expect(arrival && arrival.rate === 2 && near(arrival.labelPause, 1400), "the arrival is not hurried: " + JSON.stringify(arrival));
+expect(near(skyLandingUnderway(2, "exo", 5700).progress, .5), "the arrival's landing is out of step with its record");
+expect(activeSkyLaunches(6399).includes(arrival) && !activeSkyLaunches(6400).includes(arrival),
+       "the arrival's record does not end with its landing");
+
+// A rocket going by another world crosses the frame at its own launch's rate.
+const stage = {left:0, top:0, right:800, bottom:500};
+const passing = {t0:100, rate:2}, unhurried = {t0:100};
+skyLaunchFlyby(passing, stage, 20); skyLaunchFlyby(unhurried, stage, 20);
+expect(near(passing.duration, 1100) && near(passing.endsAt, 1200), "a fly-by at Max: " + JSON.stringify(passing));
+expect(unhurried.duration === 2200 && unhurried.endsAt === 2300, "a fly-by with no rate is not the film as cut");
+
+// Laser stations finished together go up one after another, the gaps between
+// them shortened with the flights.
+anim.skyLaunches.length = 0;
+const stations = count => ({id:2, laser_stations:count});
+const sky = pace => ({spectate:true, pace, cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
+queueSkyLaserLaunches(sky(0), sky(0), stations(3), stations(0), 1000);
+expect(anim.skyLaunches.length === 3 &&
+       anim.skyLaunches.every((launch, index) => launch.rate === 2 && near(launch.t0, 1000 + index * 450) &&
+         near(launch.duration, 1600) && near(launch.endsAt, launch.t0 + 1600)),
+       "a volley at Max: " + JSON.stringify(anim.skyLaunches));
+"""
+        done = subprocess.run([NODE, "-e", stubs + code + scenarios], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
+    def test_a_landing_site_is_chosen_for_as_long_as_that_landing_will_take(self):
+        """A site has to face the viewer until its flag has stood a while, on a
+        world that turns the whole time. A landing played four times as fast is
+        down four times sooner, so the world has turned less by then, and ground
+        the slower landing would have lost round the back is still a seat."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin)]
+
+        code = (
+            cut(launches, "function skyLaunchMs(", "// All launch views use one silhouette vocabulary.")
+            + cut(app, "const SKY_SITE_STAYS_MS", "\n") + "\n"
+            + cut(app, "const SKY_SITE_CHOICES", "\n") + "\n"
+            + cut(app, "const SKY_TOUCHDOWN_MS", "\n") + "\n"
+            + cut(app, "function skySettleLandingSite(", "\n}\n") + "\n}\n"
+        )
+        scenarios = r"""
+const MAPW = 1000, MAPH = 800, SKY_LANDER_SCALE = .8;
+const WORLD_SPIN = true, SPEC = true, worldSpinPeriodMs = 36000;
+const SKY_LAUNCH_FLIGHTS = {moon:{body:"moon", rocket:"saturn_v"}};
+const SKY_SETTLED_SITES = new Map();
+function spinAvailable() { return true; }
+function skyGroundFade() { return 1; }
+function skyOnCanvas() { return true; }
+function skyRocketGeometry() { return {length:10}; }
+function skyLandingMarkSize() { return 10; }
+function skyWidgetBoxes() { return []; }
+function skyBodyCamera() { return {longitude:0}; }
+function skyLandingSite() { return [1, 0, 0]; }
+function hash2() { return .5; }
+// Every lens the chooser looks through, as how long from now it is for.
+let waits = [];
+function planetProject(site, lens) {
+  waits.push(Math.round(-lens.longitude / (2 * Math.PI) * worldSpinPeriodMs));
+  return {x:500, y:400, z:1};
+}
+function expect(condition, message) { if (!condition) throw Error(message); }
+function looked(launch) {
+  waits = [];
+  skySettleLandingSite(launch, {id:2}, {id:"moon", r:100, x:500, y:400}, [], 1000);
+  return waits.join(",");
+}
+// Still two seconds out: now, at arrival, flag up, and four seconds standing.
+expect(looked({t0:0, duration:3000}) === "0,2000,4800,8800",
+       "a landing played as cut is not looked ahead to its own end: " + looked({t0:0, duration:3000}));
+expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
+       "a landing played four times as fast is looked ahead as if it were slow: " +
+       looked({t0:0, duration:3000, rate:4}));
+"""
+        done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
@@ -4363,7 +5584,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
 
         The card is built without the charts; its Charts button puts them in
         and takes them out. A watched game's count is the simulation's, so
-        opening the charts holds the result with Pause here."""
+        opening the charts holds the result with Pause."""
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertNotIn("${gameStatsMarkup(st)}", app)
         # Both rows of answers, a watched game's and a played one's.

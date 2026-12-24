@@ -55,18 +55,14 @@ impl AdvancedAi {
             return None;
         }
         let own = g.players[pid].religion.as_deref();
-        let living = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .count() as i32;
+        let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
         let match_point = 100 * (living - 1) / living.max(1);
         let early_warning = (100 * (living - 2) / living.max(1))
             .max(50)
             .min(match_point);
         g.players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
             .filter_map(|founder| {
                 let faith = founder.religion.as_deref()?;
                 if Some(faith) == own {
@@ -172,8 +168,8 @@ impl AdvancedAi {
             } else {
                 g.players[pid].gold
             };
-            // `purchases-keep-the-upkeep-reserve`: a Gold Shrine leaves the
-            // army's bill behind; the Faith branch is not guarded.
+            // A Gold Shrine leaves the held upgrade bills behind; the Faith
+            // branch is not guarded.
             let floor = if currency == "gold" {
                 self.purchase_upkeep_floor(g, pid, 0.0)
             } else {

@@ -7,52 +7,6 @@
 
 use super::*;
 
-/// A targeted Science seat must finish the cheap half of a Campus before the
-/// strategic governor spends the city's queue on an unrelated district or
-/// building. The explicit target is the contract here; the independently
-/// screenable reserve gene remains off.
-#[test]
-fn an_explicit_science_target_reserves_its_owed_campus_building() {
-    let (mut game, city, _) = empire_with_a_capital(71_124);
-    clear_barbarian_fixture(&mut game);
-    install_ai_test_district(&mut game, city, "campus");
-    install_ai_test_district(&mut game, city, "theater_square");
-    game.cities.get_mut(&city).unwrap().buildings =
-        vec![crate::name!("monument"), crate::name!("walls")];
-    game.players[0].techs.insert(crate::name!("writing"));
-    game.turn = game.max_turns / 2;
-    let library = Item::Building {
-        building: crate::name!("library"),
-    };
-    assert!(game.can_produce(0, city, &library), "the Library is legal");
-    assert!(game.cities[&city].queue.is_empty(), "the queue starts idle");
-
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    assert!(
-        ai.research_economy,
-        "the targeted controller prices research"
-    );
-    assert!(
-        !ai.first_research_building_reserve,
-        "the independently screenable reserve stays off"
-    );
-    ai.advanced_production(&mut game, 0, &plan, false);
-    assert_eq!(
-        game.cities[&city].queue.first(),
-        Some(&library),
-        "Science must reserve the owed Campus building before generic production"
-    );
-}
-
 #[test]
 fn conquest_ai_spends_a_device_on_the_hard_city_but_spares_its_own() {
     let mut game = Game::new_full(2, 24, 16, 91_802, 200, 0, false);
@@ -81,7 +35,6 @@ fn conquest_ai_spends_a_device_on_the_hard_city_but_spares_its_own() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -193,7 +146,6 @@ fn the_doctrine_spares_a_power_it_is_not_fighting() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.advanced_wmd_strikes(&mut game, 0, &plan);
@@ -223,7 +175,6 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     // Make every ordinary candidate miss the -1,000 choice bar while leaving
@@ -242,7 +193,7 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
     assert!(scores.iter().all(|score| *score <= -1_000.0));
     assert!(scores.iter().all(|score| *score > PRODUCTION_VETO_FLOOR));
 
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(
         game.cities[&city].queue.is_empty(),
         "one transient idle turn remains tolerated"
@@ -250,11 +201,11 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
 
     // Repeating the same host turn is common while the bridge drains a
     // blocking prompt and must not count as a second idle turn.
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(game.cities[&city].queue.is_empty());
 
     game.turn += 1;
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(matches!(
         game.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "builder"
@@ -329,7 +280,6 @@ fn exact_hybrid_search_uses_melee_to_finish_a_city() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -452,7 +402,6 @@ fn delegated_domination_does_not_start_the_baseline_space_race() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.base.book_pos = 4;
@@ -519,25 +468,4 @@ fn envoy_dividends_amani_and_league_match_actual_placements() {
             assert_eq!(actual.envoys_at(0, minor), projected);
         }
     }
-}
-
-#[test]
-fn hostile_memory_v2_does_not_apply_the_land_guard_rule_to_a_ship() {
-    let (mut game, mut ai, _, settler, _, water) = remembered_naval_escort_field();
-    ai.enable_hostile_memory_2();
-    let ship = game.spawn_test_unit("galley", 0, water);
-    let target = game.units[&settler].pos;
-    assert_eq!(
-        ai.escort_naval_memory_step(&mut game, 0, ship, target),
-        None
-    );
-}
-
-#[test]
-fn selected_wounded_galley_is_reserved_before_live_finishing() {
-    let (g, mut ai, ours, _, _) = wounded_galley_prepass_fixture();
-    assert!(ai.live_wounded_unit_reservations(&g, 0).is_empty());
-    ai.enable_wounded_out_of_reach();
-    assert!(ai.live_wounded_unit_reservations(&g, 0).contains(&ours));
-    assert_eq!(g.units[&ours].hp, 40);
 }

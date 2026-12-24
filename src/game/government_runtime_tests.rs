@@ -545,7 +545,7 @@ fn monarchy_counts_active_wall_levels_and_multiplies_influence() {
 }
 
 #[test]
-fn theocracy_faith_per_population_requires_a_governor() {
+fn theocracy_faith_per_population_requires_an_established_governor() {
     let (mut game, city) = one_city(774_504);
     game.cities.get_mut(&city).unwrap().pop = 2;
     game.players[0].government = Some("theocracy".to_string());
@@ -559,8 +559,12 @@ fn theocracy_faith_per_population_requires_a_governor() {
         .civics
         .insert(crate::name!("state_workforce"));
     game.do_appoint_governor(0, "pingala", city).unwrap();
-    let baseline = without_government(&game);
-    assert!((game.city_yields(city).faith - baseline.city_yields(city).faith - 1.0).abs() < 1e-9);
+    let faith = |game: &Game| {
+        game.city_yields(city).faith - without_government(game).city_yields(city).faith
+    };
+    assert!(faith(&game).abs() < 1e-9, "arrived, not established");
+    game.turn += game.rules.governors["pingala"].establish_turns;
+    assert!((faith(&game) - 1.0).abs() < 1e-9);
 }
 
 #[test]
@@ -581,6 +585,7 @@ fn communism_gates_population_production_but_multiplies_science_empire_wide() {
         .civics
         .insert(crate::name!("state_workforce"));
     game.do_appoint_governor(0, "pingala", city).unwrap();
+    game.turn += game.rules.governors["pingala"].establish_turns;
     let baseline = without_government(&game);
     assert!(
         (game.city_yields(city).production - baseline.city_yields(city).production - 1.2).abs()
@@ -872,4 +877,74 @@ fn synthetic_technocracy_powers_cities_boosts_projects_and_reduces_tourism() {
         .insert(crate::name!("pyramids"), city_position);
     let baseline = without_government(&game);
     assert!((game.tourism_per_turn(0) - baseline.tourism_per_turn(0) * 0.90).abs() < 1e-9);
+}
+
+/// `GovernmentTierRequirement` (`Expansion1_Buildings.xml`): the Plaza's
+/// buildings wait for a Tier 1, Tier 2 and Tier 3 government. Both answers are
+/// asked, the single-item check and the whole menu, and the menu is asked
+/// before each change of government, so a kept menu cannot answer for a new one.
+#[test]
+fn plaza_buildings_wait_for_their_government_tier() {
+    let (mut game, city) = one_city(774_519);
+    install_test_district(&mut game, city, "government_plaza");
+    let offered = |game: &Game, building: &str| {
+        let item = Item::Building {
+            building: Name::new(building),
+        };
+        let single = game.can_produce(0, city, &item);
+        let menu = game.producible_items(0, city).contains(&item);
+        assert_eq!(single, menu, "{building}: the check and the menu agree");
+        menu
+    };
+    let adopt = |game: &mut Game, government: &str| {
+        game.players[0].government = Some(government.to_string());
+        game.players[0]
+            .past_governments
+            .insert(government.to_string());
+        // An action clears this memo; the caches behind it stay warm.
+        game.query_memo.producible.borrow_mut().clear();
+    };
+    let finish = |game: &mut Game, building: &str| {
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+        game.query_memo.producible.borrow_mut().clear();
+    };
+
+    adopt(&mut game, "chiefdom");
+    assert!(!offered(&game, "ancestral_hall"));
+    adopt(&mut game, "classical_republic");
+    assert!(offered(&game, "ancestral_hall"));
+
+    finish(&mut game, "ancestral_hall");
+    assert!(!offered(&game, "foreign_ministry"));
+    assert!(!offered(&game, "intelligence_agency"));
+    adopt(&mut game, "monarchy");
+    assert!(offered(&game, "foreign_ministry"));
+    assert!(offered(&game, "intelligence_agency"));
+
+    finish(&mut game, "foreign_ministry");
+    assert!(!offered(&game, "royal_society"));
+    // A tier once reached stays reached.
+    adopt(&mut game, "democracy");
+    adopt(&mut game, "autocracy");
+    assert!(offered(&game, "royal_society"));
+}
+
+/// Every building of the Plaza names its tier, and nothing else does.
+#[test]
+fn only_the_plaza_buildings_name_a_government_tier() {
+    let game = Game::new_full(1, 24, 16, 774_520, 120, 0, false);
+    let mut tiers = std::collections::BTreeMap::<u8, usize>::new();
+    for (name, spec) in game.rules.buildings.iter() {
+        let plaza = spec.district == Some(crate::name!("government_plaza"));
+        assert_eq!(spec.government_tier > 0, plaza, "{name}");
+        if plaza {
+            *tiers.entry(spec.government_tier).or_default() += 1;
+        }
+    }
+    // Sweden's Queen's Bibliotheque is the fourth of the second tier.
+    assert_eq!(tiers, [(1, 3), (2, 4), (3, 3)].into());
 }

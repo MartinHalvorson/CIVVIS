@@ -43,6 +43,22 @@ def gathering_storm_database() -> civ6_fidelity.Database:
 class EveryUnitColumnHasAnAnswer(unittest.TestCase):
     """`WMDCapable` sat in an unread column, so no Bomber could carry a device."""
 
+    def test_a_unit_without_a_strategic_resource_spends_none(self):
+        """`Units_XP2` gives the Toa an amount, 5, and `Units` gives it no resource."""
+        projected = civ6_fidelity.project_units(database_with({
+            "Units": [
+                {"UnitType": "UNIT_MAORI_TOA", "PrereqTech": "TECH_CONSTRUCTION"},
+                {"UnitType": "UNIT_SWORDSMAN", "StrategicResource": "RESOURCE_IRON"},
+            ],
+            "Units_XP2": [
+                {"UnitType": "UNIT_MAORI_TOA", "ResourceCost": "5"},
+                {"UnitType": "UNIT_SWORDSMAN", "ResourceCost": "20"},
+            ],
+        }))
+        toa, swordsman = projected["toa"], projected["swordsman"]
+        self.assertEqual((toa["tech"], toa["requires_resource"], toa["resource_cost"]), ("construction", "", 0))
+        self.assertEqual((swordsman["requires_resource"], swordsman["resource_cost"]), ("iron", 20))
+
     def test_a_column_nobody_answered_for_is_reported(self):
         rows = [{"UnitType": "UNIT_X", "BrandNewRule": "1"}, {"Cost": "1"}]
         self.assertEqual(civ6_fidelity.unaccounted_unit_columns(rows), ["BrandNewRule"])
@@ -122,6 +138,26 @@ class TheReferenceIsChecked(unittest.TestCase):
                 empty, require_gathering_storm=False
             )
             self.assertEqual(allowed.tables, {})
+
+    def test_the_newest_database_wins_over_the_first_path(self):
+        """The old user directory outlives the move to the new one."""
+        import os
+        import tempfile
+        import unittest.mock as mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            old, new = Path(directory) / "old.sqlite", Path(directory) / "new.sqlite"
+            for path, stamp in ((old, 1_678_600_000), (new, 1_797_900_000)):
+                path.touch()
+                os.utime(path, (stamp, stamp))
+            absent = str(Path(directory) / "absent.sqlite")
+            for paths in ((str(old), str(new)), (str(new), str(old)), (absent, str(new))):
+                with mock.patch.object(civ6_fidelity, "CACHE_DATABASE_PATHS", paths):
+                    self.assertEqual(civ6_fidelity.find_cache_database(), new)
+            with mock.patch.object(civ6_fidelity, "CACHE_DATABASE_PATHS", (absent,)):
+                self.assertIsNone(civ6_fidelity.find_cache_database())
+            self.assertEqual(civ6_fidelity.find_cache_database(str(old)), old)
+            self.assertIn("2023-03-", civ6_fidelity.written(old))
 
     def test_one_sentinel_is_not_enough_to_pass(self):
         """Sentinels are spread across three tables so a partial or corrupt
@@ -479,12 +515,24 @@ class PolicyRosterIsStrict(unittest.TestCase):
         })
         projected = civ6_fidelity.project_policies(db)
         self.assertEqual(projected["invention"], {
-            "slot": "wildcard", "requires_great_person": "engineer", "replaces": [],
+            "slot": "wildcard", "requires_great_person": "engineer", "replaces": [], "only_under": "",
         })
         ours = {"invention": {"slot": "wildcard", "requires_great_person": "scientist"}}
         with mock.patch.object(civ6_fidelity, "load_ours", return_value=ours):
             result = civ6_fidelity.compare("Policies", civ6_fidelity.ours_policies(), projected)
             self.assertEqual([d["field"] for d in result["divergences"]], ["requires_great_person"])
+
+    def test_a_card_of_one_government_names_it(self):
+        projected = civ6_fidelity.project_policies(database_with({
+            "Policies": [{"PolicyType": "POLICY_NEW_DEAL"}, {"PolicyType": "POLICY_LIBERALISM"}],
+            "Policy_GovernmentExclusives_XP2": [
+                {"PolicyType": "POLICY_NEW_DEAL", "GovernmentType": "GOVERNMENT_DEMOCRACY"},
+            ],
+        }))
+        self.assertEqual(projected["liberalism"]["only_under"], "")
+        for held, fields in (("democracy", []), ("", ["only_under"])):
+            result = civ6_fidelity.compare("Policies", {"new_deal": {"only_under": held}}, projected)
+            self.assertEqual([d["field"] for d in result["divergences"]], fields)
 
     def test_missing_retirement_table_is_unmeasured(self):
         db = database_with({"Policies": [{"PolicyType": "POLICY_FIVE_YEAR_PLAN"}]})
@@ -547,10 +595,6 @@ class ImprovementTerritoryPermission(unittest.TestCase):
         self.assertFalse(ours["farm"]["can_build_outside_territory"])
         self.assertFalse(ours["missile_silo"]["can_build_outside_territory"])
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TheDifficultyLadderIsProjected(unittest.TestCase):
     """The ladder is modifiers, start-unit rows and raid windows, not a table
     of numbers; the projection has to evaluate them the way the DLL does."""
@@ -571,6 +615,16 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "OwnerRequirementSetId": "PLAYER_IS_LOW_DIFFICULTY_HUMAN"},
                 {"ModifierId": "BARBARIAN_CAMP_GOLD_SCALING",
                  "OwnerRequirementSetId": "PLAYER_IS_HUMAN"},
+                {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS",
+                 "OwnerRequirementSetId": "PLAYER_IS_HIGH_DIFFICULTY_AI"},
+            ],
+            # The free boosts keep their definition and lose this row, as the
+            # expansions ship them.
+            "TraitModifiers": [
+                {"TraitType": "TRAIT_LEADER_MAJOR_CIV", "ModifierId": modifier}
+                for modifier in ("HIGH_DIFFICULTY_SCIENCE_SCALING",
+                                 "LOW_DIFFICULTY_COMBAT_SCALING",
+                                 "BARBARIAN_CAMP_GOLD_SCALING")
             ],
             "ModifierArguments": [
                 {"ModifierId": "HIGH_DIFFICULTY_SCIENCE_SCALING", "Name": "Amount",
@@ -581,6 +635,8 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                 {"ModifierId": "BARBARIAN_CAMP_GOLD_SCALING", "Name": "Amount",
                  "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "-5",
                  "SecondExtra": "DIFFICULTY_PRINCE"},
+                {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "Name": "Amount",
+                 "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "1"},
             ],
             "Requirements": [
                 {"RequirementId": "REQUIRES_HIGH_DIFFICULTY",
@@ -646,6 +702,18 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
         self.assertEqual(projected["deity"]["ai_science_pct"], 32)
         # Below the requirement's floor the modifier is not attached at all.
         self.assertEqual(projected["warlord"]["ai_science_pct"], 0)
+
+    def test_a_modifier_no_trait_attaches_is_granted_to_nobody(self):
+        """`Expansion1_Leaders.xml` deletes the free boosts' `TraitModifiers`
+        rows and leaves their definitions in place."""
+        database = self.ladder_database()
+        projected = civ6_fidelity.project_difficulties(database)
+        self.assertEqual({entry["ai_era_tech_boosts"] for entry in projected.values()}, {0})
+        database.tables["TraitModifiers"][("base game",)] = {
+            "TraitType": "TRAIT_LEADER_MAJOR_CIV",
+            "ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS"}
+        projected = civ6_fidelity.project_difficulties(database)
+        self.assertEqual(projected["deity"]["ai_era_tech_boosts"], 4)
 
     def test_an_inverse_requirement_stops_below_its_rung(self):
         """`REQUIRES_LOW_DIFFICULTY` is the inverse of at-or-above Warlord, so
@@ -751,3 +819,108 @@ class TheWaiverFileOnlyShrinks(unittest.TestCase):
         for entry in json.loads(path.read_text(encoding="utf-8"))["waivers"]:
             with self.subTest(entry=(entry["table"], entry["entry"], entry["field"])):
                 self.assertGreater(len(entry.get("reason", "")), 40)
+
+
+class PlunderAndSightAreAudited(unittest.TestCase):
+    """Nine improvements paid the wrong plunder and three wonders had the wrong
+    height until 2026-12-24, because neither column was compared."""
+
+    def test_plunder_is_the_yield_and_the_amount(self):
+        for kind, amount, expected in (
+            ("PLUNDER_FAITH", "25", ["faith", 25]), ("NO_PLUNDER", "50", []), ("PLUNDER_NONE", "50", []), (None, None, []),
+        ):
+            with self.subTest(kind=kind):
+                self.assertEqual(civ6_fidelity.plunder({"PlunderType": kind, "PlunderAmount": amount}), expected)
+
+    def test_a_wrong_payout_and_a_wrong_height_are_divergences(self):
+        for table, ours, name, field, wrong in (
+            ("Improvements", civ6_fidelity.ours_improvements(), "moai", "plunder", ["culture", 25]),
+            ("Features", civ6_fidelity.ours_features(), "chocolate_hills", "sight_through", 0),
+        ):
+            with self.subTest(table=table):
+                shipped = {name: {field: ours[name][field]}}
+                self.assertEqual(civ6_fidelity.compare(table, shipped, shipped)["divergences"], [])
+                result = civ6_fidelity.compare(table, {name: {field: wrong}}, shipped)
+                self.assertEqual([row["field"] for row in result["divergences"]], [field])
+
+    def test_an_update_may_spell_its_column_in_another_case(self):
+        import tempfile
+
+        db = civ6_fidelity.Database()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Districts.xml"
+            path.write_text(
+                """<GameInfo><Districts>
+                <Row DistrictType="DISTRICT_AERODROME" AirSlots="4"/>
+                <Update><Where DistrictType="DISTRICT_AERODROME"/><Set><Airslots>2</Airslots></Set></Update>
+                </Districts></GameInfo>""",
+                encoding="utf-8",
+            )
+            db.apply_file(path)
+        self.assertEqual(db.rows("Districts"), [{"DistrictType": "DISTRICT_AERODROME", "AirSlots": "2"}])
+
+
+class RandomEventsAreAudited(unittest.TestCase):
+    """Disasters follow `Expansion2_RandomEvents.xml` row by row (#8309)."""
+
+    def test_a_storm_projects_its_frequencies_and_damage_rows(self):
+        event = "RANDOM_EVENT_HURRICANE_CAT_4"
+        db = database_with(
+            {
+                "RandomEvent_Frequencies": [
+                    {
+                        "RandomEventType": event,
+                        "RealismSettingType": "REALISM_SETTING_MODERATE",
+                        "OccurrencesPerGame": "15",
+                    }
+                ],
+                "RandomEvent_Damages": [
+                    {
+                        "RandomEventType": event,
+                        "DamageType": "DISTRICT_PILLAGED",
+                        "Percentage": "15",
+                        "CoastalLowlandPercentage": "100",
+                    },
+                    {
+                        "RandomEventType": event,
+                        "DamageType": "UNIT_DAMAGE_NAVAL",
+                        "Percentage": "60",
+                        "MinHP": "40",
+                        "MaxHP": "60",
+                    },
+                ],
+            }
+        )
+        row = civ6_fidelity.project_random_events(db)["hurricane:1"]
+        self.assertEqual(row["per_game_moderate"], 15)
+        self.assertEqual(row["district_pillaged"], 0.15)
+        self.assertEqual(row["coastal_lowland_pillaged"], 1.0)
+        self.assertEqual(row["naval_units"], [0.6, 40.0, 60.0])
+        self.assertEqual(row["land_units"], [0.0, 0.0, 0.0])
+
+    def test_the_random_events_file_is_loaded(self):
+        self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match("Expansion2_RandomEvents.xml"))
+
+    def test_a_table_that_compared_nothing_is_named(self):
+        ours, theirs = {"flood": {"chance": 1}}, {"flood": {"chance": 1}}
+        met = civ6_fidelity.compare("Met", ours, theirs)
+        missed = civ6_fidelity.compare("Missed", ours, {})
+        empty = civ6_fidelity.compare("Empty", {}, theirs)
+        self.assertEqual(
+            civ6_fidelity.tables_that_compared_nothing([met, missed, empty]), ["Missed"]
+        )
+
+    def test_every_shipped_class_reaches_the_audit(self):
+        ours = civ6_fidelity.ours_random_events()
+        self.assertEqual(set(ours), {
+            civ6_fidelity.random_event_key(event)
+            for event in civ6_fidelity.RANDOM_EVENT_CLASSES
+        })
+        for key, row in ours.items():
+            self.assertIn("per_game_moderate", row, key)
+            if not key.startswith("drought:"):
+                self.assertIn("naval_units", row, key)
+
+
+if __name__ == "__main__":
+    unittest.main()

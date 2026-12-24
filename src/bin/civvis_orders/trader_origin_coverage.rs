@@ -54,7 +54,10 @@ fn apply(
             order.pos = Some(axial_to_offset(q, r));
             covered.insert(owner); // Do not send two idle Traders to the same missing market.
             transfers += 1;
-        } else if let Some(origin) = ai.native_science_trade_origin(game, 0, unit, destination) {
+        } else if let Some(origin) = ai
+            .native_science_trade_origin(game, 0, unit, destination)
+            .or_else(|| ai.native_wonder_trade_origin(game, 0, unit, destination))
+        {
             order.verb = Some("TELEPORT_TO_CITY".into());
             let (q, r) = game.cities[&origin].pos;
             order.pos = Some(axial_to_offset(q, r));

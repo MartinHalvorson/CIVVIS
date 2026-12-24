@@ -139,11 +139,11 @@ def merge_local(repo: Path, target: str) -> tuple[str, str | None]:
 
 
 def compiled_inputs(repo: Path, revision: str) -> set[str]:
-    """Every non-`src/` file `src/` compiles in at `revision`, repository-relative.
-    Reads matched source files in full so multiline `include_str!` / `include_bytes!` /
-    `include!` calls are detected too."""
+    """Every non-`src/` file `src/` or `crates/` compiles in at `revision`,
+    repository-relative. Reads matched source files in full so multiline
+    `include_str!` / `include_bytes!` / `include!` calls are detected too."""
     code, said = git(repo, "grep", "-I", "-l", "-E", r"include(_str|_bytes)?!\(", revision,
-                     "--", "src", ok=(0, 1))
+                     "--", "src", "crates", ok=(0, 1))
     found: set[str] = set()
     for spec in said.splitlines() if code == 0 else []:
         # `<revision>:<path>`
@@ -162,7 +162,7 @@ def compiled_inputs(repo: Path, revision: str) -> set[str]:
 
 
 def is_compiled(path: str, includes: set[str]) -> bool:
-    return path.startswith("src/") or path in COMPILED or path in includes
+    return path.startswith(("src/", "crates/")) or path in COMPILED or path in includes
 
 
 def local_hash(repo: Path, includes: set[str]) -> str | None:

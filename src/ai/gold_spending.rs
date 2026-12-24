@@ -12,8 +12,6 @@
 
 use super::*;
 
-mod native_defender_bank;
-
 impl BasicAi {
     pub(super) fn buy_gold_unit(
         &self,
@@ -102,69 +100,74 @@ impl BasicAi {
         want_ranged: bool,
     ) -> bool {
         let budget = g.players[pid].gold - reserve;
-        if budget <= 0.0 {
+        if budget <= 0.0 || city_ids.is_empty() {
             return false;
         }
-        let technology_era = self
-            .obsolete_buys_read_our_techs
-            .then(|| Self::newest_owned_tech_era(g, pid));
-        let choose = |role: Option<bool>| -> Option<(u32, String)> {
-            let mut best: Option<(f64, f64, String, u32)> = None;
+        // Pre-filter player-invariant unit candidates once across all cities
+        // and both role passes instead of scanning the full rules unit map per city.
+        let candidates: Vec<(Name, bool, bool, f64, f64)> = g
+            .rules
+            .units
+            .iter()
+            .filter_map(|(&name, spec)| {
+                let has_ranged = spec.has_ranged_attack();
+                let is_melee = spec.is_melee_capable();
+                if spec.class != "military"
+                    || (!self.legacy_defender_purchases && spec.promotion_class == "recon")
+                    || spec.domain.as_deref() == Some("sea")
+                    || (!has_ranged && !is_melee)
+                {
+                    return None;
+                }
+                // `parity-upgrades-before-it-buys-2`: no obsolete body.
+                if self.obsolete_military_buys_barred && Self::obsolete_buy(g, name.as_str()) {
+                    return None;
+                }
+                let power = spec.strength.max(spec.ranged_attack_strength());
+                Some((name, has_ranged, is_melee, spec.cost, power))
+            })
+            .collect();
+        let choose = |role: Option<bool>| -> Option<(u32, Name)> {
+            let mut best: Option<(f64, f64, Name, u32)> = None;
             for cid in city_ids {
-                for (name, spec) in &g.rules.units {
+                for &(name, has_ranged, is_melee, spec_cost, power) in &candidates {
                     let matches_role = match role {
-                        Some(true) => spec.has_ranged_attack(),
-                        Some(false) => spec.is_melee_capable(),
-                        None => spec.has_ranged_attack() || spec.is_melee_capable(),
+                        Some(true) => has_ranged,
+                        Some(false) => is_melee,
+                        None => true,
                     };
-                    if spec.class != "military"
-                        || (!self.legacy_defender_purchases && spec.promotion_class == "recon")
-                        || spec.domain.as_deref() == Some("sea")
-                        || !matches_role
-                    {
-                        continue;
-                    }
-                    // `parity-upgrades-before-it-buys-2`: no obsolete body.
-                    if self.obsolete_military_buys_barred && Self::obsolete_buy(g, name.as_str()) {
-                        continue;
-                    }
-                    // `parity-upgrades-before-it-buys-3`: obsolete by our own
-                    // technology, not by the world era's clock.
-                    if technology_era
-                        .is_some_and(|era| Self::obsolete_by_tech_era(g, name.as_str(), era))
-                    {
+                    if !matches_role {
                         continue;
                     }
                     // Current controllers budget the actual purchase quote.
                     // The historical anchor retains its original price and
                     // predicate order, together with its old recon eligibility.
                     let price = if self.legacy_defender_purchases {
-                        spec.cost * 4.0
+                        spec_cost * 4.0
                     } else {
-                        let Some(price) = g.unit_purchase_cost(pid, *cid, name, "gold") else {
+                        let Some(price) = g.unit_purchase_cost(pid, *cid, &name, "gold") else {
                             continue;
                         };
                         price
                     };
                     if price > budget + 1e-9
-                        || !g.can_produce(pid, *cid, &Item::Unit { unit: *name })
-                        || g.purchase_is_blocked(*cid, &Item::Unit { unit: *name })
+                        || !g.can_produce(pid, *cid, &Item::Unit { unit: name })
+                        || g.purchase_is_blocked(*cid, &Item::Unit { unit: name })
                     {
                         continue;
                     }
-                    let power = spec.strength.max(spec.ranged_attack_strength());
-                    let replace = match &best {
+                    let replace = match best {
                         None => true,
                         Some((bp, bc, bn, bid)) => {
-                            power > *bp + 1e-9
-                                || ((power - *bp).abs() < 1e-9
-                                    && (price < *bc - 1e-9
-                                        || ((price - *bc).abs() < 1e-9
-                                            && (name.as_str(), *cid) < (bn.as_str(), *bid))))
+                            power > bp + 1e-9
+                                || ((power - bp).abs() < 1e-9
+                                    && (price < bc - 1e-9
+                                        || ((price - bc).abs() < 1e-9
+                                            && (name.as_str(), *cid) < (bn.as_str(), bid))))
                         }
                     };
                     if replace {
-                        best = Some((power, price, name.to_string(), *cid));
+                        best = Some((power, price, name, *cid));
                     }
                 }
             }
@@ -178,7 +181,7 @@ impl BasicAi {
             pid,
             &Action::Buy {
                 city,
-                unit: Name::new(&unit),
+                unit,
                 formation: 0,
                 currency: "gold".to_string(),
             },
@@ -198,30 +201,38 @@ impl BasicAi {
         g.unit_era(unit) + OBSOLETE_BUY_ERAS_BEHIND <= g.world_era
     }
 
-    /// `parity-upgrades-before-it-buys-3`: whether `unit` is
-    /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind the newest
-    /// technology `pid` knows. The world era is no measure of the army's age:
-    /// at Online speed it runs on a clock (live 2026-11-05: era 2 at turn 51,
-    /// 3 at 71, 4 at 91, 5 at 111, 6 at 131, whatever anyone had researched),
-    /// so [`Self::obsolete_buy`] refuses Ancient defenders from turn 51 and
-    /// Renaissance ones from 111. Measured against our own technology, the
-    /// Spearman of a turn-60 war is bought and the Heavy Chariot of turn 142
-    /// is not.
-    pub(crate) fn obsolete_by_our_techs(g: &Game, pid: usize, unit: &str) -> bool {
-        Self::obsolete_by_tech_era(g, unit, Self::newest_owned_tech_era(g, pid))
-    }
-
-    fn newest_owned_tech_era(g: &Game, pid: usize) -> usize {
-        g.players[pid]
-            .techs
-            .iter()
-            .filter_map(|tech| g.rules.techs.get(tech).map(|spec| spec.era))
-            .max()
-            .unwrap_or(0)
-    }
-
-    fn obsolete_by_tech_era(g: &Game, unit: &str, newest: usize) -> bool {
-        g.unit_era(unit) + OBSOLETE_BUY_TECH_ERAS_BEHIND <= newest
+    /// `slot-kind-tiebreak` for Gold: whether buying `building` in `cid` would
+    /// take the city's one Museum for artifacts where an Art Museum should
+    /// stand: one is bought or in its queue, or could be built and the empire
+    /// wants no more Archaeological Museums (`dig_wanted`).
+    ///
+    /// The two cost and yield the same, so both Gold buyers broke the tie by
+    /// name and took the Archaeological one, and an Art Museum in the queue
+    /// has no price, which left only the other to buy. Live, 286 seats: 53 of
+    /// the 57 Museums bought were Archaeological, 12 of them over an Art
+    /// Museum in progress. Their slots ended 55% full, the Art Museums' 95%,
+    /// and 47 Great Artists stood waiting beside 53 empty artifact slots.
+    pub(super) fn buys_the_wrong_museum(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        building: Name,
+        dig_wanted: bool,
+    ) -> bool {
+        if !self.slot_kind_tiebreak
+            || !g.building_is_family(building, crate::name!("archaeological_museum"))
+        {
+            return false;
+        }
+        let art = crate::name!("art_museum");
+        let taken = g.cities.get(&cid).is_some_and(|city| {
+            city.buildings.iter().any(|built| g.building_is_family(*built, art))
+                || city.queue.iter().any(|item| {
+                    matches!(item, Item::Building { building } if g.building_is_family(*building, art))
+                })
+        });
+        taken || (!dig_wanted && Self::civ_building(g, pid, cid, "art_museum").is_some())
     }
 
     pub(super) fn buy_gold_infrastructure(
@@ -231,14 +242,13 @@ impl BasicAi {
         city_ids: &[u32],
         reserve: f64,
         at_major_war: bool,
-        defender_bank: f64,
     ) -> bool {
         if self.barb {
             return false;
         }
         let budget = g.players[pid].gold - reserve;
-        let discretionary_budget = g.players[pid].gold - reserve.max(defender_bank);
-        if budget <= 0.0 {
+        let discretionary_budget = g.players[pid].gold - reserve.max(0.0);
+        if budget <= 0.0 || city_ids.is_empty() {
             return false;
         }
 
@@ -246,36 +256,49 @@ impl BasicAi {
         // responding to each city's housing, amenity, and defensive needs.
         // Only one purchase is made per turn, keeping the action workload
         // bounded even at Lightning spectator speed.
-        let mut best: Option<(f64, f64, f64, String, u32)> = None;
-        for cid in city_ids {
-            let city = &g.cities[cid];
-            let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
-            let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
-            for (building, spec) in &g.rules.buildings {
-                if spec.wonder
-                    || !g.can_produce(
-                        pid,
-                        *cid,
-                        &Item::Building {
-                            building: *building,
-                        },
-                    )
-                    || g.purchase_is_blocked(
-                        *cid,
-                        &Item::Building {
-                            building: *building,
-                        },
-                    )
-                {
-                    continue;
+        // Pre-filter non-wonder buildings and compute city-independent terms once.
+        let player = &g.players[pid];
+        let monument = crate::name!("monument");
+        let granary = crate::name!("granary");
+        let candidates: Vec<(Name, &crate::rules::BuildingSpec, f64, bool)> = g
+            .rules
+            .buildings
+            .iter()
+            .filter_map(|(&building, spec)| {
+                if spec.wonder {
+                    return None;
                 }
-                let Some(price) = g.building_purchase_cost(pid, *cid, building, "gold") else {
-                    continue;
-                };
+                if spec.tech.is_some_and(|t| !player.techs.contains(&t))
+                    || spec.civic.is_some_and(|c| !player.civics.contains(&c))
+                {
+                    return None;
+                }
                 let available = if spec.outer_defense > 0 {
                     budget
                 } else {
                     discretionary_budget
+                };
+                if available <= 0.0 {
+                    return None;
+                }
+                Some((building, spec, available, building == granary))
+            })
+            .collect();
+        let mut best: Option<(f64, f64, f64, Name, u32)> = None;
+        for cid in city_ids {
+            let city = &g.cities[cid];
+            let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
+            let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
+            for &(building, spec, available, is_granary) in &candidates {
+                if city.buildings.contains(&building)
+                    || !g.can_produce(pid, *cid, &Item::Building { building })
+                    || g.purchase_is_blocked(*cid, &Item::Building { building })
+                    || self.buys_the_wrong_museum(g, pid, *cid, building, false)
+                {
+                    continue;
+                }
+                let Some(price) = g.building_purchase_cost(pid, *cid, &building, "gold") else {
+                    continue;
                 };
                 if price > available + 1e-9 {
                     continue;
@@ -299,10 +322,10 @@ impl BasicAi {
                     + spec.builder_charges.max(0) as f64 * 24.0
                     + spec.unit_levels.max(0) as f64 * 18.0
                     - spec.maintenance.max(0.0) * 10.0;
-                if building == "monument" {
+                if building == monument {
                     value += 90.0;
                 }
-                if building == "granary" && housing_need > 0.0 {
+                if is_granary && housing_need > 0.0 {
                     value += 120.0;
                 }
                 if spec.outer_defense > 0 {
@@ -316,21 +339,21 @@ impl BasicAi {
                     continue;
                 }
                 let efficiency = value / price.max(1.0);
-                let replace = match &best {
+                let replace = match best {
                     None => true,
                     Some((old_efficiency, old_value, old_price, old_building, old_cid)) => {
-                        efficiency > *old_efficiency + 1e-9
-                            || ((efficiency - *old_efficiency).abs() < 1e-9
-                                && (value > *old_value + 1e-9
-                                    || ((value - *old_value).abs() < 1e-9
-                                        && (price < *old_price - 1e-9
-                                            || ((price - *old_price).abs() < 1e-9
+                        efficiency > old_efficiency + 1e-9
+                            || ((efficiency - old_efficiency).abs() < 1e-9
+                                && (value > old_value + 1e-9
+                                    || ((value - old_value).abs() < 1e-9
+                                        && (price < old_price - 1e-9
+                                            || ((price - old_price).abs() < 1e-9
                                                 && (building.as_str(), *cid)
-                                                    < (old_building.as_str(), *old_cid))))))
+                                                    < (old_building.as_str(), old_cid))))))
                     }
                 };
                 if replace {
-                    best = Some((efficiency, value, price, building.to_string(), *cid));
+                    best = Some((efficiency, value, price, building, *cid));
                 }
             }
         }
@@ -341,7 +364,7 @@ impl BasicAi {
             pid,
             &Action::BuyBuilding {
                 city,
-                building: Name::new(&building),
+                building,
                 currency: "gold".to_string(),
             },
         )
@@ -518,20 +541,14 @@ impl BasicAi {
             return true;
         }
 
-        let defender_bank = if at_major_war && military < wartime_military {
-            self.native_wartime_defender_bank(g, pid, city_ids, reserve)
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        if self.buy_gold_infrastructure(g, pid, city_ids, reserve, at_major_war, defender_bank) {
+        if self.buy_gold_infrastructure(g, pid, city_ids, reserve, at_major_war) {
             return true;
         }
 
         // Plots are a surplus investment after concrete unit and building
         // gaps are filled. Keep another 200 Gold above the ordinary reserve
         // so border appetite cannot crowd out next turn's Builder or upgrade.
-        if self.buy_gold_plot(g, pid, reserve.max(defender_bank) + 200.0) {
+        if self.buy_gold_plot(g, pid, reserve.max(0.0) + 200.0) {
             return true;
         }
 

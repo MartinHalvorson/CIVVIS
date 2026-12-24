@@ -190,6 +190,7 @@ def read_events(run_dir):
             "tiles": False,
             "speed": None,
             "max_turns": None,
+            "rival_mods": None,
         }
         _EVENT_CACHE = cache
 
@@ -223,6 +224,8 @@ def read_events(run_dir):
             cache["speed"] = event.get("speed") or cache["speed"]
             if isinstance(event.get("max_turns"), int):
                 cache["max_turns"] = event["max_turns"]
+            if isinstance(event.get("rival_mods"), list):
+                cache["rival_mods"] = event["rival_mods"]
         # The map's own height decides the reflection axis; taking it from the
         # export beats assuming a size, because the ladder changes map size.
         if kind == "tiles":
@@ -270,6 +273,24 @@ def seat_clock(run_dir):
     if not isinstance(turns, int) or turns <= 0:
         turns = game_speed.turn_limit(speed)
     return game_speed.civvis_id(speed), turns
+
+
+def rivals_mod(run_dir):
+    """The AI mod the game says its computer players use, by its label; None for
+    Firaxis' own AI, and until the seat has reported.
+
+    From the seat's own readback (`rival_mods`), not from what was asked for:
+    the page printed "4 Prince AI Firaxis" on five seats that played CIVVIS AI
+    fix (operator's watched games, 2026-12-22). Reads the cache `read_events`
+    keeps, like `seat_clock`.
+    """
+    cache = _EVENT_CACHE or {}
+    if cache.get("path") != os.path.abspath(os.path.join(run_dir, "events.jsonl")):
+        return None
+    if not cache.get("rival_mods"):
+        return None
+    from civ6_control import rival_mods  # noqa: PLC0415 - read only for a modded game
+    return rival_mods.label_for_ids(cache["rival_mods"])
 
 
 def mirror_axis(height):
@@ -378,14 +399,17 @@ def remap_river_masks(events, top):
         if isinstance(event, dict) and event.get("kind") == "tiles":
             by_turn.setdefault(event.get("turn"), []).append(event)
     for turn, chunks in by_turn.items():
+        remap_turn_rivers(chunks, top, "cf")
         lost = remap_turn_rivers(chunks, top)
         if lost is not None:
             lost_by_turn[turn] = lost
     return lost_by_turn[max(lost_by_turn)] if lost_by_turn else 0
 
 
-def remap_turn_rivers(chunks, top):
+def remap_turn_rivers(chunks, top, field="rv"):
     """`remap_river_masks` for ONE export turn's tile chunks, in place.
+
+    `field` is the edge mask to turn over: `rv` for rivers, `cf` for cliffs.
 
     A turn's river edges are decided from that turn's chunks alone, which is
     what lets `stage_events` redo just the turns that gained a chunk. Returns
@@ -404,7 +428,7 @@ def remap_turn_rivers(chunks, top):
             if isinstance(p, dict) and isinstance(p.get("x"), int) \
                     and isinstance(p.get("y"), int):
                 plots[(p["x"], p["y"])] = p
-    old = {xy: (p.get("rv") or 0) for xy, p in plots.items()}
+    old = {xy: (p.get(field) or 0) for xy, p in plots.items()}
     if not any(old.values()):
         return None
     segments = {}
@@ -422,8 +446,8 @@ def remap_turn_rivers(chunks, top):
                 carriers.append(start)
 
     for plot in plots.values():
-        if "rv" in plot:
-            plot["rv"] = 0
+        if field in plot:
+            plot[field] = 0
 
     for endpoints, carriers in segments.items():
         available = [point for point in carriers if point in plots and point[1] <= top]
@@ -452,7 +476,7 @@ def remap_turn_rivers(chunks, top):
         if direction is None:
             lost += 1
             continue
-        plots[carrier]["rv"] = (plots[carrier].get("rv") or 0) | encoded[direction]
+        plots[carrier][field] = (plots[carrier].get(field) or 0) | encoded[direction]
     return lost
 
 
@@ -511,6 +535,7 @@ def stage_events(lines, height):
         indices = tiles[turn]
         # Fresh copies: the reflection rewrites the chunks in place.
         chunks = [json.loads(lines[index]) for index in indices]
+        remap_turn_rivers(chunks, top, "cf")
         lost = remap_turn_rivers(chunks, top)
         if lost is None:
             cache["lost"].pop(turn, None)
@@ -735,7 +760,7 @@ def start_visible_server(run_dir, players, keep_reporting=None):
                 game, _ = rebuild(run_dir, players)
                 if game is not None:
                     http_post(PORT, "/load",
-                              mirror_frame_body(game, decider_lane(run_dir)))
+                              mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir)))
             hold_the_frame()
             refresh_mirror_page(process.pid)
             # Chrome reconnects after the server answers and may restore its
@@ -808,15 +833,18 @@ def decider_lane(run_dir):
     return None
 
 
-def mirror_frame_body(game, lane=None):
+def mirror_frame_body(game, lane=None, rivals=None):
     """Publish the board and its restricted, paused view in one transaction.
 
     `lane` rides along as `mirror_strategy` so the frame also says what our
-    seat is playing. A server that predates the field ignores it.
+    seat is playing, and `rivals` as `mirror_rivals`, the AI mod the others
+    play with. A server that predates a field ignores it.
     """
     body = {"game": game, "mirror_player": 0}
     if lane:
         body["mirror_strategy"] = lane
+    if rivals:
+        body["mirror_rivals"] = rivals
     return json.dumps(body).encode()
 
 
@@ -1482,7 +1510,7 @@ def main():
             continue
 
         try:
-            body = mirror_frame_body(game, decider_lane(run_dir))
+            body = mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir))
             answer = json.loads(http_post(PORT, "/load", body))
         except Exception as error:
             log(f"could not publish: {error}")

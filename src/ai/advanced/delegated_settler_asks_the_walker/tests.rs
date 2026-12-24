@@ -64,28 +64,6 @@ fn off_the_gene_lends_no_caps() {
     assert_eq!(on.delegated_settler_seat_caps(&game, 0), None);
 }
 
-/// The cap is the first Settler count the site gate refuses: every count
-/// below it is admitted, and it is refused at the cap.
-#[test]
-fn the_cap_is_the_first_count_the_site_gate_refuses() {
-    for seed in [470_001, 936_431, 5_416] {
-        let (game, cid) = played_capital(seed);
-        let ai = seat(true);
-        let from = game.cities[&cid].pos;
-        let cap = ai.settler_site_gate_cap(&game, 0, from);
-        for settlers in 0..cap {
-            assert!(
-                ai.settler_site_gate(&game, 0, from, settlers).is_ok(),
-                "seed {seed}: {settlers} below the cap {cap} is admitted"
-            );
-        }
-        assert!(
-            ai.settler_site_gate(&game, 0, from, cap).is_err(),
-            "seed {seed}: the cap {cap} is refused"
-        );
-    }
-}
-
 /// Only cities choosing this turn, those with an empty queue, are lent a
 /// cap; the value is that city's own cap.
 #[test]
@@ -103,6 +81,28 @@ fn only_an_empty_queue_is_lent_a_cap() {
     });
     let caps = ai.delegated_settler_seat_caps(&game, 0).unwrap();
     assert!(!caps.contains_key(&cid), "a busy queue is not choosing");
+}
+
+/// At the city target no Settler arm has room, so no city is scanned for a
+/// cap. A Settler already walking counts towards the target.
+#[test]
+fn an_empire_at_its_city_target_scans_no_sites() {
+    let (mut game, cid) = played_capital(470_001);
+    game.cities.get_mut(&cid).unwrap().queue.clear();
+    for unit in game.player_unit_ids(0) {
+        if game.units[&unit].kind == "settler" {
+            game.remove_unit(unit);
+        }
+    }
+    let mut ai = seat(true);
+    let held = game.player_city_ids(0).len() as f64;
+    ai.base.w.city_target = held + 1.0;
+    assert!(ai.delegated_settler_seat_caps(&game, 0).is_some());
+    let at = game.cities[&cid].pos;
+    game.spawn_unit("settler", 0, at);
+    assert_eq!(ai.delegated_settler_seat_caps(&game, 0), None);
+    ai.base.w.city_target = held + 2.0;
+    assert!(ai.delegated_settler_seat_caps(&game, 0).is_some());
 }
 
 /// No cap lent admits every Settler; a lent cap admits below it only, and

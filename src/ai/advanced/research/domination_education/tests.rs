@@ -45,7 +45,6 @@ fn equipped() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, cid)
 }
@@ -310,7 +309,6 @@ fn education_ahead_of_modernization_still_yields_to_the_decisive_window() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(g.available_techs(0).contains(&crate::name!("education")));
     let chain = ai

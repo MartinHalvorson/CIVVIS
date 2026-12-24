@@ -575,3 +575,21 @@ fn native_maya_screen_does_not_delay_a_safe_statue_or_a_match_point() {
         assert_eq!(head(&g, capital), Some(statue.clone()), "{control}");
     }
 }
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn the_truce_rearms_the_capital_whatever_the_seat_aims_at() {
+    let (game, capital, _, mut ai) = native_truce();
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        ai.victory_target = target;
+        let mut g = game.clone();
+        ai.claim_watched_capital_defender(&mut g, 0);
+        assert_eq!(head(&g, capital), Some(line_infantry()), "{target:?}");
+    }
+}

@@ -464,3 +464,41 @@ fn founding_on_a_tile_whose_owner_city_is_gone_does_not_panic() {
     let ours = g.spawn_unit("settler", 0, owned);
     let _ = g.can_found_city(ours);
 }
+
+#[test]
+fn citizens_work_three_rings_however_far_the_borders_reach() {
+    // Civilization VI: borders grow to ring 5, citizens work out to ring 3.
+    // Give a city a fourth-ring plot that out-yields every other tile and
+    // enough people to work all of them: the plot stays unworked.
+    let (mut game, city) = settler_city();
+    let center = game.cities[&city].pos;
+    let far = game
+        .map
+        .disk(center, 4)
+        .into_iter()
+        .find(|&p| {
+            game.wdist(center, p) == 4
+                && game.map.tiles[&p].owner_city.is_none()
+                && !game.map.tiles[&p].terrain.as_str().contains("ocean")
+        })
+        .expect("a ring-4 plot");
+    {
+        let tile = game.map.tiles.get_mut(&far).unwrap();
+        tile.owner_city = Some(city);
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = Some(crate::name!("wheat"));
+        tile.improvement = Some(crate::name!("farm"));
+    }
+    let held = game.cities.get_mut(&city).unwrap();
+    held.owned_tiles.push(far);
+    held.pop = held.owned_tiles.len() as i32 + 4;
+    game.board_written();
+    let plan = game.city_citizen_plan(city);
+    assert!(!plan.worked_tiles.is_empty());
+    assert!(!plan.worked_tiles.contains(&far), "{:?}", plan.worked_tiles);
+    assert!(plan
+        .worked_tiles
+        .iter()
+        .all(|&p| game.wdist(center, p) <= citizens::CITY_WORK_RANGE));
+}

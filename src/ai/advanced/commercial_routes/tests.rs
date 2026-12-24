@@ -42,7 +42,6 @@ fn the_delegated_governor_opens_the_hub_but_not_in_the_threatened_city() {
             threatened_city: threatened,
             desired_cities: 6,
             assessed_turn: game.turn,
-            rush: false,
         };
         ai.delegated_cities(&mut game, 0, &plan);
         assert_eq!(
@@ -201,7 +200,6 @@ fn at_peace_the_trader_runs_the_international_gold_route() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert_eq!(
         best(&targeting, &game),

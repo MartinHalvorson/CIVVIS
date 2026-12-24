@@ -23,7 +23,7 @@ impl AdvancedAi {
         for founder in g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
         {
             let Some(faith) = founder.religion.as_deref() else {
                 continue;
@@ -37,8 +37,7 @@ impl AdvancedAi {
                 .iter()
                 .filter(|p| {
                     p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && p.id != pid
                         && p.id != founder.id
                         && g.civ_follows_religion(p.id, faith)
@@ -53,9 +52,7 @@ impl AdvancedAi {
             let others = g
                 .players
                 .iter()
-                .filter(|p| {
-                    p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-                })
+                .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
                 .count();
             let match_point = self.air_surge_2 && others > 0 && dominated == others;
             if converted * 2 < cities.len() && !(match_point && converted > 0) {
@@ -71,67 +68,7 @@ impl AdvancedAi {
             }
         }
         let threat = best.map(|(_, _, faith)| faith);
-        // See `stronger_faith_than`.
-        if self.counterweight_faith_is_no_threat {
-            if let Some(stronger) = threat
-                .as_deref()
-                .and_then(|faith| Self::stronger_faith_than(g, pid, faith))
-            {
-                return Some(stronger);
-            }
-        }
         threat
-    }
-
-    /// `counterweight-faith-is-no-threat`: a living founder's faith other than
-    /// `faith`, present in at least one of our cities, that holds more of the
-    /// other majors (beyond its founder and us) than `faith` does -- the
-    /// most such majors, then the most of our cities. A faith holding our
-    /// majority is then our counterweight against it, not the threat. Live
-    /// King civvis-20261005T110504Z (game 123): Catholicism, France's faith,
-    /// held 6-7 of our 10 cities from turn 108, blocking the Netherlands'
-    /// Protestantism (which held Vietnam); the threat then read Catholicism,
-    /// so the Catholic spreaders held from turn 121 to 141, and Protestant
-    /// Missionaries bought in Caracas at 124, 130 and 136 as the
-    /// "counterfaith" spread Protestantism in our own cities. Our cities
-    /// went 7 Catholic at 128 to 7 Protestant at 142 and 10 of 10 at 153; the
-    /// Netherlands won on Religion at 166.
-    pub(super) fn stronger_faith_than(g: &Game, pid: usize, faith: &str) -> Option<String> {
-        let majors: Vec<(usize, Option<&str>)> = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .map(|p| (p.id, p.religion.as_deref()))
-            .collect();
-        let dominated = |faith: &str| -> usize {
-            let founder = majors
-                .iter()
-                .find(|(_, founded)| *founded == Some(faith))
-                .map(|(id, _)| *id);
-            majors
-                .iter()
-                .filter(|(id, _)| {
-                    *id != pid && Some(*id) != founder && g.civ_follows_religion(*id, faith)
-                })
-                .count()
-        };
-        let ours = dominated(faith);
-        let home = g.player_city_ids(pid);
-        majors
-            .iter()
-            .filter(|(id, _)| *id != pid)
-            .filter_map(|(_, founded)| *founded)
-            .filter(|other| *other != faith)
-            .filter_map(|other| {
-                let held = home
-                    .iter()
-                    .filter(|cid| g.city_religion(&g.cities[cid]) == Some(other))
-                    .count();
-                let reach = dominated(other);
-                (held > 0 && reach > ours).then_some((reach, held, other))
-            })
-            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(a.2)))
-            .map(|(_, _, other)| other.to_owned())
     }
 
     /// `safe_adopted_counterfaith`, and under `counterfaith-leaves-two-holdouts`
@@ -155,16 +92,16 @@ impl AdvancedAi {
     /// Sikh source (Vietnam's faith, founder eliminated at 64) bought 10,
     /// and Babylon won on Religion at 232.
     pub(super) fn counterfaith_leaves_two_holdouts_at(g: &Game, pid: usize, faith: &str) -> bool {
-        let Some(founder) = g.players.iter().find(|p| {
-            p.alive && !p.is_minor && !p.is_barbarian && p.religion.as_deref() == Some(faith)
-        }) else {
+        let Some(founder) = g
+            .players
+            .iter()
+            .find(|p| p.alive && p.is_major() && p.religion.as_deref() == Some(faith))
+        else {
             return true;
         };
         g.players
             .iter()
-            .filter(|p| {
-                p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-            })
+            .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
             .filter(|p| !g.civ_follows_religion(p.id, faith))
             .count()
             >= 2
@@ -172,16 +109,16 @@ impl AdvancedAi {
 
     /// Rebuilding our religious veto must not complete another founder's win.
     pub(super) fn safe_adopted_counterfaith(g: &Game, pid: usize, faith: &str) -> bool {
-        let Some(founder) = g.players.iter().find(|p| {
-            p.alive && !p.is_minor && !p.is_barbarian && p.religion.as_deref() == Some(faith)
-        }) else {
+        let Some(founder) = g
+            .players
+            .iter()
+            .find(|p| p.alive && p.is_major() && p.religion.as_deref() == Some(faith))
+        else {
             return true;
         };
         g.players
             .iter()
-            .filter(|p| {
-                p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-            })
+            .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
             .any(|p| !g.civ_follows_religion(p.id, faith))
     }
 
@@ -206,7 +143,7 @@ impl AdvancedAi {
         let majors: Vec<_> = g
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_major())
             .collect();
         let home = g.player_city_ids(pid);
         let mut best: Option<(usize, usize, String)> = None;
@@ -254,25 +191,6 @@ impl AdvancedAi {
         }
         self.counterfaith_is_safe(g, pid, faith)
             && self.adopted_faith_threat(g, pid).as_deref() != Some(faith)
-    }
-
-    /// A city that owns a Holy Site, queues one, or holds paid progress on one.
-    fn sanctuary_district_investment(g: &Game, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        let holy_site_name = crate::name!("holy_site");
-        let holy_site_str =
-            |district: &str| g.district_family(Name::new(district)) == holy_site_name;
-        g.city_has_district_family(city, holy_site_name)
-            || city.queue.iter().any(|item| {
-                matches!(item, Item::District { district, .. } if g.district_family(*district) == holy_site_name)
-            })
-            || city.production_progress.iter().any(|(key, paid)| {
-                *paid > 0.0
-                    && key
-                        .strip_prefix("district:")
-                        .and_then(|rest| rest.split(':').next())
-                        .is_some_and(holy_site_str)
-            })
     }
 
     /// `sanctuary-yields-a-held-queue`: a city whose queue another rule
@@ -424,17 +342,6 @@ impl AdvancedAi {
         let shrine = Item::Building {
             building: shrine_name,
         };
-        // `one-sanctuary`: ★★ THE SANCTUARY CHASED EVERY CONVERSION. The
-        // shrine check above only counts cities that still hold the
-        // counterfaith, so each time the sanctuary's city converted, another
-        // city started a Holy Site. Live King 20261004T094143Z: Maracaibo,
-        // Guayaquil, Bogotá and Cuenca all started one by turn 98, and every
-        // city followed the rival faith anyway; G49 made thirty starts across
-        // six cities. One district is the empire's investment: only the city
-        // that already owns, queues or has paid into a Holy Site may build it.
-        let invested = |cid: u32| Self::sanctuary_district_investment(g, cid);
-        let empire_invested =
-            self.one_sanctuary && g.player_city_ids(pid).into_iter().any(invested);
         let shrine_buildings: Vec<Name> = g
             .rules
             .buildings
@@ -464,10 +371,8 @@ impl AdvancedAi {
             .collect();
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in eligible {
-            let allow_district = !(empire_invested && !invested(cid));
             let city = &g.cities[&cid];
-            let may_place_holy_site = allow_district
-                && !holy_site_districts.is_empty()
+            let may_place_holy_site = !holy_site_districts.is_empty()
                 && (!g.host_district_sites.is_empty()
                     || holy_site_districts.iter().any(|&d| {
                         g.city_accepts_new_district_site(city, d)

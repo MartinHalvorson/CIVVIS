@@ -1,7 +1,7 @@
 """The parallel runner runs what discovery ran, and a red file stays red.
 
 `tools/run_tool_tests.py` replaced `python3 -m unittest discover -s tools -p
-'test_*.py'` in `collaboration-policy`. Three things have to hold for that to
+'test_*.py'` in the gate. Three things have to hold for that to
 be a speed-up and nothing else: it finds the files discovery finds, a failure
 anywhere fails the run, and the workflow runs it over everything.
 """
@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import run_tool_tests as runner  # noqa: E402
 
-WORKFLOW = REPO / ".github" / "workflows" / "collaboration-policy.yml"
+WORKFLOW = REPO / ".github" / "workflows" / "tests.yml"
 
 PASSING = """
     import unittest
@@ -312,9 +312,16 @@ class HowManyAtATime(unittest.TestCase):
         self.assertEqual(runner.files_at_a_time(None), 1)
         self.assertEqual(runner.files_at_a_time(0), 1)
 
-    def asked(self, *arguments, cores=4):
+    def test_a_computer_with_other_work_gives_it_six_at_most(self):
+        self.assertEqual([runner.files_at_a_time(cores, hosted=False) for cores in (None, 2, 4, 10, 18)],
+                         [1, 3, 6, 6, 6])
+        self.assertEqual([self.asked(cores=18, hosted=hosted) for hosted in (True, False)], [27, 6])
+        self.assertEqual(self.asked("--jobs", "12", cores=18, hosted=False), 12)
+
+    def asked(self, *arguments, cores=4, hosted=True):
         """How many at a time a run with these arguments runs and reports."""
         with mock.patch.object(runner.os, "cpu_count", return_value=cores), \
+                mock.patch.dict(runner.os.environ, {"GITHUB_ACTIONS": "true" if hosted else ""}), \
                 mock.patch.object(runner, "test_files", return_value=["test_a.py"]), \
                 mock.patch.object(runner, "run_all", return_value=([], [])) as ran, \
                 mock.patch.object(runner, "report", return_value=True) as reported:

@@ -58,7 +58,6 @@ impl AdvancedAi {
             || v.diplomatic
             || crate::mirror::modeled_major_player_count(g) != 3
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || g.max_turns.saturating_sub(g.turn) < MIN_SCIENCE_RUNWAY
             || g.players[pid].gold_per_turn < 0.0
@@ -104,12 +103,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
-                    && !g.same_team(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
             })
             .collect();
         if rivals.iter().any(|rival| g.is_at_war(pid, rival.id)) {

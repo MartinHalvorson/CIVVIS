@@ -227,13 +227,7 @@ impl AdvancedAi {
         if on_hand + queued * i64::from(per_builder) >= missing {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let choice = g
             .player_city_ids(pid)
             .into_iter()
@@ -248,7 +242,6 @@ impl AdvancedAi {
                 }
                 if let Some(head) = city.queue.first() {
                     if matches!(head, Item::Unit { unit } if *unit == builder)
-                        || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                     {
                         return None;

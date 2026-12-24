@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -23,7 +24,7 @@ def rust_sources(root: Path) -> list[Path]:
     """Every Rust file cargo can build something from: the library and the
     binaries, the integration tests, and the build script."""
     found = [root / "build.rs"] if (root / "build.rs").is_file() else []
-    for folder in ("src", "tests", "benches", "examples"):
+    for folder in ci_scope.RUST_FOLDERS:
         found += sorted((root / folder).rglob("*.rs"))
     return found
 
@@ -104,7 +105,6 @@ class CiScopeTests(unittest.TestCase):
         self.assertEqual(list(ci_scope.READ_BY_RUST and sorted(ci_scope.READ_BY_RUST)), sorted(found))
 
     def test_what_reads_a_file_is_found_however_it_is_named(self):
-        import tempfile
         with tempfile.TemporaryDirectory() as where:
             root = Path(where)
             for name, data in {
@@ -139,7 +139,7 @@ class CiScopeTests(unittest.TestCase):
             "Cargo.lock",
             "build.rs",
             ".github/workflows/tests.yml",
-            "beta/app.js",
+            "beta/shim.js",
             "new-unclassified-file.txt",
         ):
             with self.subTest(path=path):
@@ -183,10 +183,10 @@ class CiScopeTests(unittest.TestCase):
                 self.assertTrue(ci_scope.requires_rust_gate([path]))
 
     def test_an_experiments_workflow_is_never_in_the_tree(self):
-        """Why excusing one is safe: it cannot merge. `collaboration-policy`
-        is required and runs this file, so a pull request that adds an
-        experiment's workflow is red there until it is closed, which is what
-        an experiment is for. A workflow meant to stay takes another name
+        """Why excusing one is safe: it cannot merge. `cargo-test` is
+        required and passes only when `repository-ratchets` does, which runs
+        this file, so a pull request that adds an experiment's workflow is red
+        there until it is closed, which is what an experiment is for. A workflow meant to stay takes another name
         and the whole Rust suite."""
         root = Path(__file__).resolve().parent.parent
         held = sorted(path.name for path in (root / ".github" / "workflows").iterdir()
@@ -230,6 +230,44 @@ class CiScopeTests(unittest.TestCase):
             ["docs/a.md", "tools/name with spaces.py"],
         )
 
+    def test_a_file_a_line_of_rust_names_is_not_let_off_on_a_push(self):
+        """`--named-in-rust`, which the scope action passes on a push only."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertEqual(ci_scope.named_in_rust(["docs/a.md"], root), ["docs/a.md"],
+                             "a tree with no Rust in it cannot be judged")
+            for name, text in (
+                ("build.rs", 'let a = "docs/built.md";\n'),
+                ("src/deep/one.rs", 'include_str!("../../docs/in.md")\n    /// docs/doc-comment.md\n// docs/comment.md\n'),
+                ("crates/x/src/lib.rs", 'open("tools/crate.json")\n'),
+                ("tests/it.rs", 'read("tools/test.lua")\n'),
+                ("tools/not_rust.py", 'open("docs/python.md")\n'),
+            ):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            named = ["docs/built.md", "docs/in.md", "tools/crate.json", "tools/test.lua"]
+            free = ["docs/doc-comment.md", "docs/comment.md", "docs/python.md", "docs/other.md"]
+            self.assertEqual(ci_scope.named_in_rust([*free, *named], root), named)
+
+            def answer(paths, *more):
+                said = subprocess.run(
+                    [sys.executable, ci_scope.__file__, "--paths0", *more], capture_output=True, check=True,
+                    input="".join(path + "\0" for path in paths).encode())
+                return said.stdout.decode(), said.stderr.decode()
+
+            for path in named:
+                with self.subTest(path=path):
+                    self.assertEqual(answer([*free, path]), ("rust_gate=false\n", ""))
+                    self.assertEqual(answer([*free, path], "--named-in-rust", folder),
+                                     ("rust_gate=true\n", f"{path}: a Rust source names it\n"))
+            self.assertEqual(answer(free, "--named-in-rust", folder), ("rust_gate=false\n", ""))
+            self.assertEqual(answer(["src/new.rs"], "--named-in-rust", folder), ("rust_gate=true\n", ""))
+
+    def test_the_files_known_to_be_read_are_found_in_this_tree(self):
+        root = Path(__file__).resolve().parent.parent
+        read = ["docs/gene_ledger.json", "tools/civ6_control/mod/CivvisControlAgent.lua"]
+        self.assertEqual(ci_scope.named_in_rust([*read, "docs/no-such-file.md"], root), read)
+
     def test_workflow_reports_both_sides_of_a_rename(self):
         """Moving a Rust file into docs must retain the deleted Rust path."""
         root = Path(__file__).resolve().parent.parent
@@ -241,10 +279,10 @@ class CiScopeTests(unittest.TestCase):
         self.assertIn(
             'git diff --no-renames --name-only -z "$base..HEAD"', action
         )
-        # Both jobs that ask the question ask it through that one action.
+        # The five jobs that ask the question ask it through that one action.
         workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertEqual(
-            workflow.count("uses: ./.github/actions/rust-gate-scope"), 2
+            workflow.count("uses: ./.github/actions/rust-gate-scope"), 5
         )
         self.assertNotIn("tools/ci_scope.py --paths0", workflow)
         self.assertTrue(
