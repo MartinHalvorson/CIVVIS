@@ -505,15 +505,15 @@ jobs:
       # lane-relative — so the identical tree serves at the site root and
       # under /test. The stable lane becomes the root; the head lane is
       # mounted, whole, at /test; the deployment-global shell (_worker.js,
-      # 404.html — always head's, publish.sh copies them from the invoking
-      # tree) stays only at the root.
+      # 404.html, _routes.json, _redirects, _headers — always head's,
+      # publish.sh copies them from the invoking tree) stays only at the root.
       - name: Assemble the site
         run: |
           set -euo pipefail
           rm -rf site
           cp -R lane-stable site
           cp -R lane-test site/test
-          rm -f site/test/_worker.js site/test/404.html
+          rm -f site/test/{_worker.js,404.html,_routes.json,_redirects,_headers}
           for page in index.html home/index.html download/index.html build.json; do
             test -f "site/$page"      || { echo "::error::site/$page is missing"; exit 1; }
             test -f "site/test/$page" || { echo "::error::site/test/$page is missing"; exit 1; }
