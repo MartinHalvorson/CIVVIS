@@ -409,6 +409,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
@@ -639,6 +647,7 @@
      than its title. As many columns as fit, one on a phone. */
   .rnd-civs .civ-gap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 16px 20px; }
   .rnd-civs .civ-gap-grid[hidden] { display: none; }
+  .rnd-civs #civ-stronger-economy { margin-top: 18px; }
   .rnd-civs .civ-gap-panel { min-width: 0; margin: 0; }
   .rnd-civs .civ-gap-name { margin: 0 0 2px; color: var(--text); font-size: 12.5px; font-weight: 700; }
   .rnd-civs .civ-gap-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 2px; color: var(--muted); font-size: 11.5px; }
@@ -1343,6 +1352,10 @@
           <h3 class="rank-title" id="civ-stronger-title">Is CIVVIS getting stronger?</h3>
           <p class="rank-sub"><b class="civ-gap-says" id="civ-stronger-says"></b> Every week is scored on the same games. Thin bar: 95% range.</p>
           <div class="civ-gap-grid" id="civ-stronger-grid"></div>
+          <div id="civ-stronger-economy" hidden>
+            <p class="rank-sub"><b class="civ-gap-says" id="civ-stronger-built"></b></p>
+            <div class="civ-gap-grid" id="civ-stronger-marks"></div>
+          </div>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
@@ -1351,7 +1364,11 @@
             <p class="rank-note">
               <b>The same games.</b> Each week was dealt its own levels, mods and victories to aim for, so its plain win rate cannot be set beside another week&#8217;s. A model works out from every game what each of those is worth; what is left is the week&#8217;s strength. The figure is the share that strength would win of one fixed list, Deity games against Civilization VI&#8217;s own AI. It takes a gain to be worth the same at every level.
             </p>
+            <p class="rank-note">
+              <b>At turn 100</b> each figure is the average over the games that got that far, won or lost, scored the same way with the civ we played counted too.
+            </p>
             <div class="civ-gap-wide" id="civ-stronger-figures"></div>
+            <div class="civ-gap-wide" id="civ-stronger-mark-figures"></div>
           </details>
         </section>
         <!-- Whether self-play can be believed about the game. An agent added
@@ -3768,10 +3785,11 @@
       const ALLOWED = [["on", "Every victory allowed", "every victory allowed"], ["off", "Diplomatic victory off", "the Diplomatic victory off"],
         ["religion_off", "Diplomatic and Religious off", "the Diplomatic and Religious off"]];
       const pct = (v) => Math.round(v) + "%";
+      const weekOf = (from, to) => ({ monday: isoDay(from), several: from !== to,
+        label: day(from) + (from === to ? "" : "–" + (from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : day(to))) });
       const sets = ALLOWED.filter(([key]) => stronger.sets[key]).map(([key, name, said]) => {
         const weeks = stronger.sets[key].map(([from, to, share, low, high, games, won]) => ({
-          monday: isoDay(from), several: from !== to, games, won, share: [share, games, low, high],
-          label: day(from) + (from === to ? "" : "–" + (from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : day(to))),
+          ...weekOf(from, to), games, won, share: [share, games, low, high],
           told: name + ": 95% range " + Math.round(low) + "–" + pct(high) + ". It won " + fmt(won) + " of " + plural(games, "game", "games") + ", at every level and against every mod.",
         }));
         // Every week is scored on the same games already.
@@ -3799,6 +3817,30 @@
         panel(name, Object.assign(weeks, { axis }), [["Would win", CIVVIS_INK, "share"]], top, [0, top / 2, top], pct, "%")));
       document.getElementById("civ-stronger-figures").replaceChildren(table(["Week of", "Victories allowed", "Games", "Won", "Of the same games", "95% range"],
         sets.flatMap(({ name, weeks }) => [...weeks].reverse().map((w) => [w.label, name, fmt(w.games), fmt(w.won), pct(w.share[0]), Math.round(w.share[2]) + "–" + pct(w.share[3])]))));
+      // What our empire amounted to at turn 100, scored the same way:
+      // `economy` holds each figure's `[from, to, average, low, high, games]`.
+      const built = [["cities100", "Cities", "cities", 2], ["science_ours100", "Science a turn", "science a turn", 20],
+        ["production100", "Production a turn", "Production a turn", 20]].filter(([key]) => (stronger.economy || {})[key]).map(([key, name, said, unit]) => {
+        const say = (v) => (key === "cities100" ? v.toFixed(1) : String(Math.round(v)));
+        const weeks = stronger.economy[key].map(([from, to, mean, low, high, games]) => ({ ...weekOf(from, to), games, mean: [mean, games, low, high],
+          told: name + " at turn 100: 95% range " + say(low) + "–" + say(high) + ", from " + plural(games, "game", "games") + " at every level and against every mod." }));
+        weeks.alike = () => [weeks];
+        return { name, said, say, weeks, run: ran(weeks, "mean"), top: ceiling(Math.max(...weeks.map((w) => w.mean[3])), unit, 0) };
+      });
+      const went = (is, how) => {
+        const those = built.filter(({ run }) => is(run));
+        return those.length ? how + named(those.map(({ said, say, run }) => (run.clear ? said + ", from " + say(run.from) + " to " + say(run.to) : said + " (" + say(run.to) + ")"))) : "";
+      };
+      const news = [went(({ clear, from, to }) => clear && to > from, "more "), went(({ clear, from, to }) => clear && to < from, "less "), went(({ clear }) => !clear, "no clear change in ")].filter(Boolean);
+      if (built.length) {
+        document.getElementById("civ-stronger-built").textContent = "Its empire at turn 100: " + news.join("; ") + ".";
+        const weeks = built.flatMap((b) => b.weeks);
+        document.getElementById("civ-stronger-marks").replaceChildren(...built.map((b) =>
+          panel(b.name, Object.assign(b.weeks, { axis: weeks }), [["The average", CIVVIS_INK, "mean"]], b.top, [0, b.top / 2, b.top], b.say)));
+        document.getElementById("civ-stronger-mark-figures").replaceChildren(table(["Week of", "At turn 100", "Games", "The average", "95% range"],
+          built.flatMap(({ name, say, weeks }) => [...weeks].reverse().map((w) => [w.label, name, fmt(w.games), say(w.mean[0]), say(w.mean[2]) + "–" + say(w.mean[3])]))));
+        document.getElementById("civ-stronger-economy").hidden = false;
+      }
       document.getElementById("civ-stronger").hidden = false;
     }
 
