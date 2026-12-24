@@ -163,6 +163,23 @@ class TakingTurns(unittest.TestCase):
             os.close(turn.wait_for_turn(queue))
         self.assertGreaterEqual(time.monotonic() - begun, 0.2)
 
+    def test_a_long_compile_steps_back_and_others_do_not(self):
+        self.compiler.write_text('#!/bin/sh\nps -o nice= -p $$ > "$LOG"\n')
+        here = os.nice(0)
+        for args, expected in ((LONG, max(here, turn.NICE)), (["-vV"], here)):
+            self.assertEqual(self.build("a", args).wait(30), 0)
+            self.assertEqual(int(self.log.read_text()), expected)
+
+    def test_install_copies_itself_and_changes_no_setting(self):
+        said = subprocess.run([sys.executable, str(WRAPPER), "install"], env={**os.environ, "HOME": str(self.root)},
+                              capture_output=True, text=True, check=True).stdout
+        copy = self.root / "bin" / "civvis-build-turn.py"
+        self.assertEqual(copy.read_bytes(), WRAPPER.read_bytes())
+        self.assertTrue(os.access(copy, os.X_OK))
+        self.assertIn(f'rustc-wrapper = "{copy}"', said)
+        self.assertFalse((self.root / ".cargo").exists())
+        self.assertEqual([path.name for path in copy.parent.iterdir()], [copy.name])
+
     def test_the_compiler_gets_its_own_words_and_its_own_exit_code(self):
         self.compiler.write_text('#!/bin/sh\nprintf "%s|" "$@" > "$LOG"\nexit 7\n')
         self.assertEqual(self.build("a").wait(30), 7)

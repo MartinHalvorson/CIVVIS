@@ -4,18 +4,25 @@
 Every agent builds in its own worktree, and each build ends in one long compile
 of the same crate, on six threads. On 2026-12-24 a shared 18-core Mac had five
 of those running at once, on 30 threads, where 69 threads in all wanted a core
-and the load was 77 to 85. No live game may start there above a load of 40 (`host_health.too_busy`).
+and the load was 77 to 85. No live game may start there above a load of 40
+(`host_health.too_busy`).
 
 This is a `rustc-wrapper`: cargo runs it in place of `rustc`, with the compiler
 and its arguments. The long compile waits until fewer than two older ones are
 running, or fewer than one while Civilization VI is playing a game here. Every
 other compile goes straight through. Oldest first, so two builds finish early
-instead of five finishing late.
+instead of five finishing late. It also runs at nice 10, unless it is lower
+already, so that a game comes first. That alone would not do: Civ's waiting
+threads get a core only when nothing else wants one, at any nice.
 
-    ~/.cargo/config.toml        [build]
-                                rustc-wrapper = "<clone>/tools/ops/civvis-build-turn.py"
+    civvis-build-turn.py install    copies this file to ~/bin and prints the line
+                                    for ~/.cargo/config.toml that turns it on
     CIVVIS_BUILD_TURNS=0        off for one command; another number for more turns
     civvis-build-turn.py status who is compiling and who waits
+
+WHY A COPY. Cargo cannot build anything while its wrapper is missing, and a file
+in a checkout is missing whenever that checkout is on an older commit. Run
+`install` again after changing this file.
 
 HOW A TURN ENDS. A build holds a lock on a ticket file, and then becomes the
 compiler (`exec`), which keeps the lock until it exits, however it exits. A
@@ -30,6 +37,7 @@ from __future__ import annotations
 import fcntl
 import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -39,6 +47,7 @@ TURNS = 2
 TURNS_IN_A_GAME = 1
 LONGEST_WAIT = 45 * 60.0
 POLL = 2.0
+NICE = 10
 # A game being played adds to its log many times a turn; an idle Civ does not.
 GAME_IS_QUIET_AFTER = 120.0
 
@@ -144,9 +153,23 @@ def status() -> int:
     return 0
 
 
+def install() -> int:
+    home = Path.home() / "bin" / "civvis-build-turn.py"
+    home.parent.mkdir(parents=True, exist_ok=True)
+    fresh = home.with_name(f".{home.name}-{os.getpid()}")
+    shutil.copyfile(__file__, fresh)
+    fresh.chmod(0o755)
+    fresh.replace(home)  # in one step: a build may be starting
+    print(f'{home} is in place. To turn it on, put this under [build] in ~/.cargo/config.toml:\n'
+          f'rustc-wrapper = "{home}"')
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if argv == ["status"]:
         return status()
+    if argv == ["install"]:
+        return install()
     if not argv:
         print(__doc__)
         return 2
@@ -155,6 +178,7 @@ def main(argv: list[str]) -> int:
             os.set_inheritable(wait_for_turn(queue_dir()), True)
         except OSError as why:
             print(f"civvis-build-turn: compiling without a turn: {why}", file=sys.stderr)
+        os.nice(max(0, NICE - os.nice(0)))
     os.execvp(argv[0], argv)
 
 
