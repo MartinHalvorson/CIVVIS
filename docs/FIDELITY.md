@@ -2433,6 +2433,32 @@ Read against the shipped rows on 2026-11-09.
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
 
+## What a city's religion exerts each turn (2026-12-24)
+
+The Holy City row above (2026-11-09) was read from the table alone. The host's own
+pressure rows show two things it does not say. Read from 342 logs, all at Online
+speed, 188 of which had the case: a city with exactly one city of our religion in
+range and no Trade Route of ours, one turn against the next.
+
+| The one source | Host adds | Cases | CIVVIS had |
+|---|---:|---:|---:|
+| City | 2 | 6,485 of 7,257 | 1 |
+| City with a Holy Site | 4 | 435 of 554 | 2 |
+| Holy City, no Holy Site | 8 | 7,424 of 7,826 | 4 |
+| Holy City with a Holy Site | 8 | 10,140 of 11,634 | 8 |
+| Trade Route, to its destination | 1 | 323 of 344 | 1 |
+| Trade Route, back to its origin | 0.5 | 156 of 177 | 0.5 |
+
+- **A Holy City's 4 takes the place of its Holy Site's 2.** We multiplied them.
+- **Passive pressure follows the game speed.** The row is 1 a turn
+  (`RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE`) and an Online turn adds 2. What a
+  Trade Route carries does not follow it.
+
+The other cases are mostly a second city of the religion that we could not see
+(10 is 8 and 2, 4 is 2 and 2), an established Moksha (16), and a Missionary's
+spread on the same turn. Only Online was measured. The other speeds divide by the
+same cost percentage, which keeps the shipped 1 at Standard.
+
 ## Closed: what a spread and a theological kill do to a city
 
 Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the
@@ -5238,7 +5264,7 @@ In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads o
 
 Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
 
-Not modelled: `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`, the follower beliefs of every religion in a city. The city's yields are cached by its majority religion alone.
+`TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
 ## Four civilizations' land (2026-12-23)
 
@@ -5556,6 +5582,118 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## How often Influence earns Envoys (2026-12-24)
+
+`Governments` gives Influence per turn and the Influence an Envoy payment
+costs, at Standard speed. The engine used both as they stand at every speed.
+Live games, all at Online, pay twice as often. Commonest gap in turns between
+two payments, over 342 logs:
+
+| Government | Diplomatic card | Host's commonest gap | Cost ÷ income | Halved |
+|---|---|---:|---:|---:|
+| Monarchy | none | 10 (354 of 1,719) | 20 | 10 |
+| Monarchy | Charismatic Leader | 7 (161 of 267) | 14.3 | 7.1 |
+| Communism | none, with Consulate and Chancery | 8 (97 of 271) | 16.7 | 8.3 |
+| Fascism | none, with Consulate and Chancery | 8 (43 of 120) | 16.7 | 8.3 |
+
+The other gaps are Envoys from civics, quests and other sources, which the log
+does not tell apart. The buildings in the last two rows are inferred from the
+gap; Communism and Fascism also show the 14 turns they take without them (37
+and 11 cases).
+
+The logs cannot say whether the host doubles the income or halves the cost, as
+both give the same Envoys. The engine scales the cost, `Game::influence_threshold`,
+which the AI's own forecast of Envoys now reads too.
+
+## What a city's next tile costs in Culture (2026-12-24)
+
+The shipped database gives `CULTURE_COST_FIRST_PLOT` 10,
+`CULTURE_COST_LATER_PLOT_MULTIPLIER` 6 and `CULTURE_COST_LATER_PLOT_EXPONENT`
+1.3, and leaves how they combine to the game's own code. The engine read them
+as `10 + 6 × n^1.3`, at every speed, with `n` counting every tile past the
+founding seven. All three readings were wrong.
+
+Measured over 342 logs of live games, all at Online speed. The log says which
+tiles a city owns at the start of each turn, so a tile that arrives between
+turns came from Culture and one that arrives during a turn was bought. The
+Culture the city made between two such arrivals is the price of the second.
+Median, for cities that had bought nothing (450 tiles):
+
+| Tiles its Culture had taken | Cases | Measured | `(10 + (6n)^1.3) / 2` | The engine had |
+|---:|---:|---:|---:|---:|
+| 1 | 253 | 10.3 | 10.1 | 16 |
+| 2 | 126 | 17.1 | 17.6 | 24 |
+| 3 | 38 | 25.7 | 26.4 | 35 |
+| 4 | 15 | 36.2 | 36.1 | 46 |
+| 5 | 7 | 46.2 | 46.6 | 58 |
+| 6 | 5 | 57.3 | 57.7 | 71 |
+| 7 | 3 | 68.3 | 69.4 | 85 |
+
+The first tile costs 5, read off the openings of 281 capitals; the engine
+charged 10.
+
+- **Bought tiles do not count.** 154 tiles were taken by cities that had also
+  bought some. Their cost is 0.99 of the price with the bought tiles left out
+  (quartiles 0.96 and 1.04) and 0.60 of the price with them counted.
+- **What is left over carries to the next tile**, and the price is rounded
+  down: of the forms tried on the openings, that one explains the most turns.
+- **Religious Settlements** made borders 0.89 of the price over 126 tiles,
+  against 0.87 for the shipped 15%.
+
+`City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
+price. The live board cannot tell a bought tile from a grown one, so there every
+tile past the founding seven counts, and its prices can be too high.
+
+## What an unpaid fuel bill costs (2026-12-24)
+
+A unit that burns Coal, Oil, Aluminum or Uranium fights weaker when its owner
+cannot pay for it. The shipped text says only "-N Insufficient Oil resource",
+and the database gives the most it can be,
+`UNIT_MAX_STR_REDUCTION_INSUFFICIENT_RESOURCES` 20. The engine took 1 for each
+unit short.
+
+The host's own combat previews give N. Over 342 logs, 1,068 different readings
+in 87 games came from a unit of ours, whose stock, income and bill the log also
+gives. The stock read 0 in all of them.
+
+- N is **20 times the unpaid share of the bill, rounded down**: 8 with 4 paid of
+  7, 11 with 2 of 5, 20 with nothing paid. This explains 1,003 of the 1,068 (94%); 1
+  for each unit short explains 16.
+- The host seems to hold the paid share in single precision, so a whole number
+  can come out one lower: 4 of 5 costs 3, 2 of 5 costs 11, but 2 of 4 costs 10.
+- Three games fit 15 better than 20. RHAI v5 changes the cap to 15
+  ([CHEAT_SCALE.md](CHEAT_SCALE.md)).
+- 24 of the 65 misses are one game's Uranium, 10 where 4 of 9 gives 11.
+
+The live board now reads the same penalty for our own units, from a stock of 0
+and the host's income (`Game::read_unpaid_fuel`). A rival's bill is not visible.
+
+## What a first meeting shows (2026-12-24)
+
+Civilization VI opens a first meeting between two major civilizations with an
+offer that depends on where it happened
+(`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`). The engine
+recorded the contact and showed nothing. Over the 28 live Deity games of
+December 23 and 24, 109 first meetings have a logged offer:
+
+| Where | Offer | Meetings | A city of theirs known within 2 turns |
+|---|---|---:|---:|
+| our unit near a city of theirs | visit their city | 59 | 90% |
+| neutral ground | exchange capitals | 11 | 91%, the capital in 10 of 10 |
+| their unit near a city of ours | they visit ours | 39 | none; the median waits 25 turns |
+
+So the guest now sees the host's nearest city, the host sees nothing, and on
+neutral ground each side sees the other's capital
+(`src/game/visibility/first_meeting.rs`). "Near" is in the game's compiled code.
+Eight tiles, with the nearer side taken as the guest, names the logged offer in
+33 of the 40 meetings where both distances are known; no limit from 4 to 19 tiles
+does better.
+
+Two things are taken, not measured: the ring around a shown city is seen with
+it, and every seat accepts the offer. Our live seat declines to show a guest its
+own city, so a rival that meets it there may know less than the engine says. A
+contact the World Congress makes shows nothing.
 
 ## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
 

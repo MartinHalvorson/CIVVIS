@@ -376,6 +376,8 @@ fn district_strike_rejects_another_citys_source_and_a_pillaged_source() {
 #[test]
 fn an_oppidum_seen_before_its_city_was_known_reaches_the_memory() {
     let (mut g, city, _, opp) = fixture();
+    // They have met: a first meeting would show seat 1 the city.
+    g.record_contact(1, g.cities[&city].owner);
     let center = g.cities[&city].pos;
     g.track_fog_memory = true;
     let place = |g: &mut Game, at: Pos| {

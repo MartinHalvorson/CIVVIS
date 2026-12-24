@@ -23,8 +23,8 @@
 
 use super::clock_model::{
     MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES,
-    MODELS, OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER,
-    SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
+    MODELS, OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_APART, SET_UP_MODELS, SET_UP_READS,
+    SET_UP_TOGETHER, SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
     SET_UP_TOGETHER_WHERE_PRICED, TABLES, WAIT_BEHIND,
 };
 use super::{
@@ -443,7 +443,7 @@ pub(super) enum Setting {
     MapLarger,
     /// A turn limit past the speed's own.
     LongerTurnLimit,
-    /// A turn limit short of it.
+    /// A turn limit short of it by so many tenths of it, rounded up.
     ShorterTurnLimit,
     /// So many victory types asked of the winner, when more than one.
     VictoriesNeeded,
@@ -1515,9 +1515,10 @@ pub(super) fn turns_left(
 /// Every thing of its own a game is set up with, and how far each is from
 /// the setup the games of [`Fit::Played`] had: the era it begins in, the
 /// sizes its map is off the one its majors are dealt, a turn limit that is
-/// not its speed's own (the readings count on the speed's clock), the
-/// victory types its winner needs when more than one, and teams. Empty for a
-/// game set up as dealt; `None` for a map of no size the game lists.
+/// not its speed's own (the readings count on the speed's clock; one short
+/// of it by the tenths it is short, [`tenths_short`]), the victory types its
+/// winner needs when more than one, and teams. Empty for a game set up as
+/// dealt; `None` for a map of no size the game lists.
 fn own_settings(g: &Game) -> Option<Vec<(Setting, usize)>> {
     let mut own = Vec::new();
     if g.start_era != 0 {
@@ -1533,7 +1534,7 @@ fn own_settings(g: &Game) -> Option<Vec<(Setting, usize)>> {
     if g.max_turns > limit {
         own.push((Setting::LongerTurnLimit, 1));
     } else if g.max_turns < limit {
-        own.push((Setting::ShorterTurnLimit, 1));
+        own.push((Setting::ShorterTurnLimit, tenths_short(g.max_turns, limit)));
     }
     let needed = g.effective_required_victories();
     if needed > 1 {
@@ -1543,6 +1544,14 @@ fn own_settings(g: &Game) -> Option<Vec<(Setting, usize)>> {
         own.push((Setting::Teams, 1));
     }
     Some(own)
+}
+
+/// How many tenths of its speed's own turn limit a game's limit is short by,
+/// rounded up: a game cut a little short still mostly ends before its limit
+/// and is read as the fits read any game; one cut far short ends on the
+/// limit, which the forecaster's clock for it already is.
+fn tenths_short(limit: u32, own: u32) -> usize {
+    (own.saturating_sub(limit) * 10).div_ceil(own.max(1)) as usize
 }
 
 /// The fit that speaks for a game set up as this one is, its table apart
@@ -1559,8 +1568,10 @@ fn own_settings(g: &Game) -> Option<Vec<(Setting, usize)>> {
 ///   ([`PLAYED_READS`]): by that fit.
 /// - Otherwise by the fit that has the setup among its readings
 ///   ([`Fit::SetUp`]), when everything set is something it reads closer,
-///   that far ([`SET_UP_READS`]), and no more things are set at once than
-///   games played with several read closer by it ([`SET_UP_TOGETHER`]).
+///   that far ([`SET_UP_READS`]), no more things are set at once than
+///   games played with several read closer by it ([`SET_UP_TOGETHER`]), and
+///   no two of them are ones it read no closer together
+///   ([`SET_UP_APART`]).
 ///
 /// At the stock table, and at the others its fit is published at once games
 /// with setups of their own were read closer there
@@ -1604,8 +1615,13 @@ fn reader(g: &Game) -> Option<Fit> {
     } else {
         SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED
     };
-    (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
-        .then_some(Fit::SetUp)
+    let set = |kind: Setting| own.iter().any(|&(setting, _)| setting == kind);
+    (own.len() <= at_once
+        && own.iter().all(|setting| SET_UP_READS.contains(setting))
+        && !SET_UP_APART
+            .iter()
+            .any(|&(one, other)| set(one) && set(other)))
+    .then_some(Fit::SetUp)
 }
 
 /// Whether the game is at the table the stock games are played at.

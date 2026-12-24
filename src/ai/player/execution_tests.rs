@@ -460,6 +460,8 @@ fn a_seat_is_never_refused_the_same_city_site_twice() {
         })
         .unwrap()
         .pos;
+    // They have met: a first meeting would show us the city.
+    game.record_contact(0, 1);
     game.found_city_for(1, hidden, None);
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge_universe();

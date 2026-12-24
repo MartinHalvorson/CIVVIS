@@ -3016,3 +3016,19 @@ The engine before this change measures **17,538 decisions /
 `0x4d81_d5bb_e9f8_d478`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v81 (2026-12-24) — religion, borders, Envoys and unpaid fuel at the measured rates
+
+Four rules corrections, each measured over 342 live games (`docs/FIDELITY.md`).
+Religious pressure (`src/game/passive_pressure.rs`) and Influence
+(`src/game/influence.rs`) now scale by game speed; a border tile costs
+`10 + (6n)^1.3` Culture, scaled too, and counts only the tiles Culture took
+(`src/game/border_price.rs`); a unit short of fuel loses the unpaid share of 20
+Strength (`src/game/fuel_shortage.rs`). Every seat plays by them, the anchor's
+included.
+
+The engine before this change measures **17,568 decisions /
+`0x4d81_d5bb_e9f8_d478`**. The corrected engine measures **16,249 decisions /
+`0x0e4f_36f4_e753_47b2`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
