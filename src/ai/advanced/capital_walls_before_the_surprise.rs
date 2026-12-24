@@ -78,47 +78,38 @@ struct CapitalWallWarning {
 impl AdvancedAi {
     /// The original capital we still hold.
     pub(super) fn capital_watch_city(g: &Game, pid: usize) -> Option<u32> {
-        g.player_city_ids(pid).into_iter().find(|cid| {
-            let city = &g.cities[cid];
-            city.is_capital && city.original_owner == pid
-        })
+        g.cities
+            .values()
+            .find(|city| city.owner == pid && city.is_capital && city.original_owner == pid)
+            .map(|city| city.id)
     }
 
     /// A met major, including one whose watched approach became a war.
     /// Declaring war does not remove the army or the need to finish walls.
-    fn capital_watch_suspect(g: &Game, pid: usize, other: usize) -> bool {
+    pub(super) fn capital_watch_suspect(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
-            other != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.has_met(pid, other)
+            other != pid && player.alive && player.is_major() && g.has_met(pid, other)
         })
     }
 
-    /// A land combat unit that is not a scout.
-    fn capital_watch_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
-    }
-
     /// The watched majors' soldiers the seat sees within `radius` of `at`.
+    /// Computes the player vision frame lazily so calls with no suspect soldier
+    /// in range skip full-map line-of-sight projection.
     pub(super) fn capital_watch_seen(
         g: &Game,
         pid: usize,
         at: Pos,
         radius: i32,
     ) -> impl Iterator<Item = &crate::game::Unit> {
-        let visible = g.player_vision_frame(pid);
+        let mut visible: Option<std::sync::Arc<TileBits>> = None;
         g.units.values().filter(move |unit| {
             Self::capital_watch_suspect(g, pid, unit.owner)
-                && Self::capital_watch_soldier(g, unit)
+                && g.rules.units[unit.kind].is_land_soldier()
                 && g.wdist(unit.pos, at) <= radius
-                && g.sees(&visible, unit.pos)
+                && g.sees(
+                    visible.get_or_insert_with(|| g.player_vision_frame(pid)),
+                    unit.pos,
+                )
                 && g.unit_visible_to(unit.id, pid)
         })
     }
@@ -127,12 +118,22 @@ impl AdvancedAi {
     /// [`CAPITAL_WATCH_TILES`] of the original capital. Runs at turn start
     /// with the hostile memory; the wall or Slinger-upgrade policy can ask
     /// for this observation without enabling the other policy's actions.
+    #[cfg(test)]
     pub(super) fn remember_capital_watch_sightings(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_capital_watch_sightings_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_capital_watch_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         // `near-rival-deterrence-opens-early`,
         // `watched-capital-keeps-its-defender-gold` and
         // `watched-capital-trains-its-defender` read the same watch.
         if !self.capital_walls_before_the_surprise
-            && !self.capital_watch_arms_the_slinger
             && !self.watched_capital_keeps_its_defender_gold
             && !self.watched_capital_trains_its_defender
             && !self.capital_archers_on()
@@ -144,28 +145,27 @@ impl AdvancedAi {
             return;
         };
         let at = g.cities[&capital].pos;
-        let owners: Vec<usize> = Self::capital_watch_seen(g, pid, at, CAPITAL_WATCH_TILES)
-            .map(|unit| unit.owner)
-            .collect();
-        for owner in owners {
-            self.capital_watch_sightings.insert(owner, g.turn);
+        for unit in g.units.values() {
+            if Self::capital_watch_suspect(g, pid, unit.owner)
+                && g.rules.units[unit.kind].is_land_soldier()
+                && g.wdist(unit.pos, at) <= CAPITAL_WATCH_TILES
+            {
+                let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+                if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    self.capital_watch_sightings.insert(unit.owner, g.turn);
+                }
+            }
         }
         // `capital-archers-before-the-surprise-2`: the nearer door. No-op
         // with the version off.
-        self.remember_capital_archers_door(g, pid, at);
+        self.remember_capital_archers_door_with_vision(g, pid, at, visible);
     }
 
     fn capital_walls_warning(&self, g: &Game, pid: usize) -> Option<CapitalWallWarning> {
         if !self.capital_walls_before_the_surprise {
             return None;
         }
-        // `surprise-watch-holds-its-ratio`: a 2x major seen within ten tiles
-        // keeps the walls armed through a dip in the live ratio. `None` with
-        // the gene off. See `advanced/surprise_watch_latch.rs`.
-        if let Some((rival, ratio)) = self
-            .capital_watched_major_power(g, pid)
-            .or_else(|| self.capital_surprise_latched(g, pid))
-        {
+        if let Some((rival, ratio)) = self.capital_watched_major_power(g, pid) {
             return Some(CapitalWallWarning {
                 rival,
                 ratio,
@@ -343,7 +343,6 @@ impl AdvancedAi {
             && !rules.culture
             && !rules.diplomatic
             && crate::mirror::modeled_major_player_count(g) == 2
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
     }
 
     /// The native T9 Suleiman seat could have bought a Janissary for 120
@@ -469,7 +468,7 @@ impl AdvancedAi {
         }
         let unit = g.units.get(&uid)?;
         let eligible = |unit: &crate::game::Unit| {
-            unit.owner == pid && Self::capital_watch_soldier(g, unit) && !g.is_embarked(unit)
+            unit.owner == pid && g.rules.units[unit.kind].is_land_soldier() && !g.is_embarked(unit)
         };
         if !eligible(unit) {
             return None;
@@ -513,7 +512,7 @@ impl AdvancedAi {
             .values()
             .filter(|unit| {
                 unit.owner == pid
-                    && Self::capital_watch_soldier(g, unit)
+                    && g.rules.units[unit.kind].is_land_soldier()
                     && g.wdist(unit.pos, at) <= CAPITAL_GARRISON_TILES
             })
             .count()
@@ -636,10 +635,7 @@ impl AdvancedAi {
     pub(super) fn capital_defender_kind(g: &Game, pid: usize, capital: u32, name: Name) -> bool {
         let spec = &g.rules.units[name];
         let item = Item::Unit { unit: name };
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
+        spec.is_land_soldier()
             && g.can_produce(pid, capital, &item)
             && !g.purchase_is_blocked(capital, &item)
     }

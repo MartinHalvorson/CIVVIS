@@ -1,7 +1,7 @@
 """The parallel runner runs what discovery ran, and a red file stays red.
 
 `tools/run_tool_tests.py` replaced `python3 -m unittest discover -s tools -p
-'test_*.py'` in `collaboration-policy`. Three things have to hold for that to
+'test_*.py'` in the gate. Three things have to hold for that to
 be a speed-up and nothing else: it finds the files discovery finds, a failure
 anywhere fails the run, and the workflow runs it over everything.
 """
@@ -15,13 +15,14 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
 import run_tool_tests as runner  # noqa: E402
 
-WORKFLOW = REPO / ".github" / "workflows" / "collaboration-policy.yml"
+WORKFLOW = REPO / ".github" / "workflows" / "tests.yml"
 
 PASSING = """
     import unittest
@@ -173,6 +174,62 @@ class ARedFileIsARedRun(unittest.TestCase):
         self.assertFalse(result("test_x.py", runner.NO_TESTS_RAN, tests=4).passed)
 
 
+class APassStillSaysWhatItWasAskedToSay(unittest.TestCase):
+    """A warning a passing test gives the workflow is not swallowed with the
+    rest of its output."""
+
+    WARNS = """
+        import unittest
+        class T(unittest.TestCase):
+            def test_lets_it_through(self):
+                print("chatter nobody needs")
+                print("::warning title=main is broken::README.md on main ends with `## Play`")
+                print("::warning title=main is broken::README.md on main ends with `## Play`")
+                print("  ::warning::indented, so not a command")
+                self.skipTest("main is at fault")
+            def test_notes(self):
+                print("::notice title=tested-main::abc")
+                print("::error::a passing file does not get to fail the run this way")
+    """
+
+    def run_tree(self, files: dict):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        tools = tree(Path(directory.name), files)
+        lines: list[str] = []
+        results, only_alone = runner.run_all(
+            runner.test_files(tools), jobs=2, say=lines.append,
+            run=lambda name: runner.run_one(name, tools=tools))
+        passed = runner.report(results, only_alone, wall=1.0, jobs=2, say=lines.append)
+        return passed, lines
+
+    def test_a_warning_from_a_passing_file_is_printed_once_and_nothing_else_of_it_is(self):
+        passed, lines = self.run_tree({"test_a.py": PASSING, "test_w.py": self.WARNS})
+        self.assertTrue(passed)
+        self.assertEqual(
+            [line for line in lines if "::" in line],
+            ["::warning title=main is broken::README.md on main ends with `## Play`",
+             "::notice title=tested-main::abc"])
+        self.assertFalse(any("chatter" in line for line in lines))
+        self.assertEqual(lines[-1], "OK")
+
+    def test_a_failing_file_prints_everything_as_before_and_no_line_twice(self):
+        both = self.WARNS.rstrip() + "\n            def test_bad(self): self.fail('the reason')\n"
+        passed, lines = self.run_tree({"test_w.py": both})
+        self.assertFalse(passed)
+        said = "\n".join(lines)
+        self.assertIn("chatter nobody needs", said)
+        self.assertEqual(said.count("::notice title=tested-main::abc"), 1)
+
+    def test_only_whole_lines_that_begin_a_command_count(self):
+        messages = runner.workflow_messages
+        self.assertEqual(messages(""), [])
+        self.assertEqual(messages("ok\n.\nRan 1 test\n"), [])
+        self.assertEqual(messages("a\n::warning::x\nb\n::notice::y\n::warning::x\n"),
+                         ["::warning::x", "::notice::y"])
+        self.assertEqual(messages("say ::warning::x\n ::warning::x\n::error::x\n::debug::x\n"), [])
+
+
 class AFailureIsSettledAlone(unittest.TestCase):
     def settle(self, verdicts: dict):
         """`verdicts` maps a name to its exit statuses, in the order run."""
@@ -239,6 +296,47 @@ class ChoosingFiles(unittest.TestCase):
     def test_a_name_that_matches_nothing_is_an_error_not_an_empty_pass(self):
         with self.assertRaises(SystemExit):
             runner.select(self.NAMES, ["test_gene.py"])
+
+
+class HowManyAtATime(unittest.TestCase):
+    def test_three_files_to_every_two_cores(self):
+        self.assertEqual([runner.files_at_a_time(cores) for cores in (1, 2, 3, 4, 8, 10, 16)],
+                         [1, 3, 4, 6, 12, 15, 24])
+
+    def test_the_hosted_runner_gets_the_six_that_was_measured(self):
+        """Four cores. Six was faster than four on all three runners tried,
+        and sixteen broke a file that passes by itself."""
+        self.assertEqual(runner.files_at_a_time(4), 6)
+
+    def test_a_machine_that_cannot_count_its_cores_runs_one(self):
+        self.assertEqual(runner.files_at_a_time(None), 1)
+        self.assertEqual(runner.files_at_a_time(0), 1)
+
+    def test_a_computer_with_other_work_gives_it_six_at_most(self):
+        self.assertEqual([runner.files_at_a_time(cores, hosted=False) for cores in (None, 2, 4, 10, 18)],
+                         [1, 3, 6, 6, 6])
+        self.assertEqual([self.asked(cores=18, hosted=hosted) for hosted in (True, False)], [27, 6])
+        self.assertEqual(self.asked("--jobs", "12", cores=18, hosted=False), 12)
+
+    def asked(self, *arguments, cores=4, hosted=True):
+        """How many at a time a run with these arguments runs and reports."""
+        with mock.patch.object(runner.os, "cpu_count", return_value=cores), \
+                mock.patch.dict(runner.os.environ, {"GITHUB_ACTIONS": "true" if hosted else ""}), \
+                mock.patch.object(runner, "test_files", return_value=["test_a.py"]), \
+                mock.patch.object(runner, "run_all", return_value=([], [])) as ran, \
+                mock.patch.object(runner, "report", return_value=True) as reported:
+            self.assertEqual(runner.main(list(arguments)), 0)
+        self.assertEqual(ran.call_args.kwargs["jobs"], reported.call_args.kwargs["jobs"])
+        return ran.call_args.kwargs["jobs"]
+
+    def test_a_run_given_no_number_uses_it(self):
+        self.assertEqual(self.asked(), 6)
+        self.assertEqual(self.asked(cores=10), 15)
+        self.assertEqual(self.asked(cores=None), 1)
+
+    def test_a_number_given_is_the_number_used(self):
+        self.assertEqual(self.asked("--jobs", "2"), 2)
+        self.assertEqual(self.asked("--jobs", "9", cores=2), 9)
 
 
 class TheWorkflowRunsAllOfIt(unittest.TestCase):

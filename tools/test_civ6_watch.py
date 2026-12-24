@@ -300,6 +300,64 @@ class RelayForTest(unittest.TestCase):
         self.assertEqual(clock.sleeps, [0.5])
         self.assertEqual(bridge.pumped_at, [100.5])
 
+    def test_idle_read_s_widens_sleep_during_quiet_human_turns(self) -> None:
+        clock = self.Clock()
+        bridge = self.Bridge(clock)
+        bridge.idle_read_s = 0.125
+        watch.relay_for([bridge], 0.5, 0.01, clock=clock, sleep=clock.sleep)
+        self.assertEqual(clock.sleeps, [0.125] * 4)
+
+
+class HotseatLogDemuxTest(unittest.TestCase):
+    """Single-stat Automation.log demultiplexer with O(1) stamp splicing and wake hooks."""
+
+    def test_splice_relay_stamp_inserts_or_defers_existing(self) -> None:
+        raw = '{"kind":"state","run":"live","turn":3}'
+        stamped = watch.splice_relay_stamp(raw, "2026-12-15T00:00:00.123Z")
+        self.assertIsNotNone(stamped)
+        parsed = json.loads(stamped)
+        self.assertEqual(parsed[watch.RELAY_STAMP], "2026-12-15T00:00:00.123Z")
+        self.assertEqual(parsed["turn"], 3)
+        # Already stamped -> returns None so caller falls back to dict replace.
+        self.assertIsNone(watch.splice_relay_stamp(stamped, "2026-12-15T00:00:01.000Z"))
+
+    def test_demux_routes_tags_wakes_workers_and_skips_state_on_event(self) -> None:
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "Automation.log"
+            log.touch()
+            wakes: list[str] = []
+            events: list[tuple[str, dict]] = []
+            demux = watch.HotseatLogDemux(
+                {"hs": root / "base", "hs-p1": root / "p1", "hs-p2": root / "p2"},
+                log_path=log,
+                clock=lambda: datetime(2026, 12, 15, 2, 0, 0, 500000, tzinfo=timezone.utc),
+                on_wake=wakes.append,
+                on_event=lambda tag, ev: events.append((tag, ev)),
+            )
+            try:
+                with log.open("a", encoding="utf-8") as handle:
+                    handle.write(
+                        PREFIX + '{"kind":"hotseat_turn","run":"hs","player":1,"turn":1}\n'
+                        + PREFIX + '{"kind":"tiles","run":"hs-p1","tiles":[1,2,3]}\n'
+                        + PREFIX + '{"kind":"state","run":"hs-p1","turn":1,"frame":0}\n'
+                        + PREFIX + '{"kind":"orders","run":"hs-p1","applied":4}\n'
+                        + PREFIX + '{"kind":"loaded","run":"hs-p2"}\n'
+                        + PREFIX + '{"kind":"state","run":"other-run","turn":9}\n'
+                    )
+                self.assertEqual(demux.pump(), 5)
+                self.assertEqual(demux.pump(), 0)
+            finally:
+                demux.close()
+            self.assertEqual(set(wakes), {"hs-p1", "hs-p2"})
+            # `state` and `tiles` bypass on_event so 100 KB boards are never re-parsed.
+            self.assertEqual([(t, e["kind"]) for t, e in events],
+                             [("hs", "hotseat_turn"), ("hs-p1", "orders"), ("hs-p2", "loaded")])
+            p1_rows = [json.loads(r) for r in (root / "p1" / "events.jsonl").read_text().splitlines()]
+            self.assertEqual([r["kind"] for r in p1_rows], ["tiles", "state", "orders"])
+            self.assertTrue(all(r[watch.RELAY_STAMP] == "2026-12-15T02:00:00.500Z" for r in p1_rows))
+
     def test_the_real_bridge_relays_through_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -308,6 +366,46 @@ class RelayForTest(unittest.TestCase):
             bridge = EventLogBridge(root / "run", tag="live", log_path=log)
             self.assertEqual(watch.relay_for([bridge], 0.03, 0.01), 1)
             self.assertIn('"kind":"state"', (root / "run" / "events.jsonl").read_text())
+
+    def test_windows_crlf_and_split_crlf_never_duplicate_in_tail_or_demux(self) -> None:
+        """Windows Civ VI logs may end in CRLF (`\\r\\n`), and a write can split
+        between `\\r` and `\\n` or terminate an already-relayed JSON line with `\\r\\n`."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "Automation.log"
+            log.write_bytes(b"")
+            tail = watch.LogTail(log)
+            demux = watch.HotseatLogDemux({"hs-p1": root / "p1"}, log_path=log)
+            try:
+                # 1) Normal CRLF + UTF-8 non-ASCII + unterminated trailing JSON
+                ev1 = PREFIX + '{"kind":"seat","run":"hs-p1","city":"Orléans"}\r\n'
+                ev2 = PREFIX + '{"kind":"state","run":"hs-p1","turn":1}'
+                with log.open("ab") as h:
+                    h.write((ev1 + ev2).encode("utf-8"))
+                self.assertEqual([e["kind"] for e in tail.poll()], ["seat", "state"])
+                self.assertEqual(demux.pump(), 2)
+
+                # 2) Terminating `\r\n` arrives for ev2, followed by ev3 ending in lone `\r`
+                ev3 = PREFIX + '{"kind":"orders","run":"hs-p1","turn":1}\r'
+                with log.open("ab") as h:
+                    h.write(b"\r\n" + ev3.encode("utf-8"))
+                self.assertEqual([e["kind"] for e in tail.poll()], ["orders"])
+                self.assertEqual(demux.pump(), 1)
+
+                # 3) Matching `\n` arrives for ev3, followed by ev4 with full `\r\n`
+                ev4 = PREFIX + '{"kind":"await","run":"hs-p1","turn":1}\r\n'
+                with log.open("ab") as h:
+                    h.write(b"\n" + ev4.encode("utf-8"))
+                self.assertEqual([e["kind"] for e in tail.poll()], ["await"])
+                self.assertEqual(demux.pump(), 1)
+            finally:
+                demux.close()
+
+            raw_out = (root / "p1" / "events.jsonl").read_bytes()
+            self.assertNotIn(b"\r", raw_out, "relayed events.jsonl stays LF-terminated")
+            rows = [json.loads(r) for r in raw_out.decode("utf-8").splitlines()]
+            self.assertEqual([r["kind"] for r in rows], ["seat", "state", "orders", "await"])
+            self.assertEqual(rows[0]["city"], "Orléans")
 
 
 class HeldLastRecordTest(unittest.TestCase):

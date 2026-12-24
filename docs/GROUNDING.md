@@ -143,6 +143,11 @@ following up rather than declaring:
 Neither is settled by one game. Both are now questions with a measurement
 attached instead of a citation, which is the point.
 
+**Both settled on 2026-12-23** by 6,603 live previews and the blows that
+followed them (`docs/FIDELITY.md`, "The host's blow"): the roll is a whole
+number from 24 to 35, whose mean is 29.5, and a point of strength is 1.04, not
+e^0.04. The engine and `tools/civ6_combat_fit.py` have used both since.
+
 Rows that cannot test the formula are excluded and the exclusions are
 reported: kills (the roll is clipped by remaining hit points, so the observed
 value is a lower bound), zero-damage rows, and combats involving a district or

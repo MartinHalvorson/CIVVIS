@@ -160,12 +160,13 @@ fn fresh_indonesia() -> (Game, AdvancedAi, u32, Pos, Pos, Pos) {
                         }
                     ));
                 }
-                if candidate
-                    .district_yields(crate::name!("campus"), coastal)
-                    .total()
-                    != candidate
-                        .district_yields(crate::name!("campus"), plain)
-                        .total()
+                // Two Coast tiles are the whole difference: a point of Great
+                // Nusantara for Indonesia, nothing for Rome.
+                let mut roman = candidate.clone();
+                roman.players[0].civ = "Rome".to_string();
+                let campus = |g: &Game, pos| g.district_yields(crate::name!("campus"), pos).total();
+                if campus(&roman, coastal) != campus(&roman, plain)
+                    || campus(&candidate, coastal) != campus(&candidate, plain) + 1.0
                 {
                     continue;
                 }
@@ -175,34 +176,22 @@ fn fresh_indonesia() -> (Game, AdvancedAi, u32, Pos, Pos, Pos) {
             }
         }
     }
-    panic!("fixture needs two equally ranked legal safe sites with distinct Coast adjacency");
+    panic!("fixture needs two legal safe sites that differ only by a pair of Coast tiles");
 }
 
 #[test]
-fn fresh_mirror_safe_campus_honors_nusantara_when_both_genes_are_on() {
-    let (mut g, mut ai, cid, low, coastal, plain) = fresh_indonesia();
-    assert_eq!(g.nusantara_site_planner, None);
-    assert_eq!(
-        ai.native_campus_above_sea_position(&g, 0, cid, low),
-        Some(plain),
-        "with Nusantara off, retain the ordinary positional tie-break"
-    );
-    ai.enable_nusantara_reads_the_coast();
+fn a_fresh_mirrors_safe_campus_takes_the_coast_indonesia_is_paid_for() {
+    let (mut g, ai, cid, low, coastal, plain) = fresh_indonesia();
     assert_eq!(
         ai.native_campus_above_sea_position(&g, 0, cid, low),
         Some(coastal),
-        "the fresh native mirror must price two adjacent Coast tiles among safe offers"
+        "two adjacent Coast tiles are a point of Science among the safe offers"
     );
-    assert_eq!(
-        g.nusantara_site_planner, None,
-        "the caller's board stays unchanged"
-    );
-    ai.disable_nusantara_reads_the_coast();
-    g.nusantara_site_planner = Some(0);
+    g.players[0].civ = "Rome".to_string();
     assert_eq!(
         ai.native_campus_above_sea_position(&g, 0, cid, low),
         Some(plain),
-        "with the gene off, ignore stale planner context on the caller's board"
+        "any other seat keeps the ordinary positional tie-break"
     );
 }
 

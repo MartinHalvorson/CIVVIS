@@ -4,9 +4,12 @@ No binary, no run directory: these pin the pure comparison and episode logic
 on synthetic host/model records, the way the instrument reads them.
 """
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -86,6 +89,48 @@ class TileDiffTest(unittest.TestCase):
         host = {"x": 5, "y": 4, "worked": [{"x": 6, "y": 4}]}
         model = {"ledger": {"tiles": [{"x": 6, "y": 4, "yields": yields(food=2)}]}}
         self.assertEqual(drift.tile_diffs(host, model), [])
+
+
+class SuzerainCardTest(unittest.TestCase):
+    """The host pays these cards on the empire total, CIVVIS in each city."""
+
+    STATE = {
+        "policies": ["POLICY_COLLECTIVE_ACTIVISM"],
+        "minors": [{"suzerain": 0}, {"suzerain": 0}, {"suzerain": 3}, {"suzerain": -1}],
+        "cities": [{"x": 1, "y": 2, "yields": yields(culture=100.0, science=50.0)}],
+    }
+
+    def test_a_held_card_is_shared_out_to_the_cities(self):
+        dump = {"cities": [{"x": 1, "y": 2, "model_yields": yields(culture=110.0, science=50.0)}]}
+        row, = drift.city_comparisons(self.STATE, dump)
+        self.assertEqual(row["delta"]["culture"], 0.0)
+        self.assertEqual(row["delta"]["science"], 0.0)
+        self.assertEqual(row["host"]["yields"]["culture"], 100.0)
+
+    def test_without_the_card_the_city_is_compared_as_exported(self):
+        dump = {"cities": [{"x": 1, "y": 2, "model_yields": yields(culture=110.0, science=50.0)}]}
+        row, = drift.city_comparisons(dict(self.STATE, policies=[]), dump)
+        self.assertEqual(row["delta"]["culture"], 10.0)
+
+
+class DefaultBinaryTest(unittest.TestCase):
+    """The published cache went stale in August 2026 and was still the answer."""
+
+    def test_the_newer_live_build_is_taken(self):
+        with tempfile.TemporaryDirectory() as raw:
+            home = Path(raw)
+            published = home / ".cache/civvis/live-game-runtime/published/b212a3c7/civvis_orders"
+            checkout = home / "CIVVIS/target/release/civvis_orders"
+            with mock.patch.object(drift, "REPO", home / "no-build-here"), \
+                 mock.patch.object(drift.Path, "home", return_value=home):
+                self.assertIsNone(drift.default_binary())
+                for path, written in ((published, 1_000), (checkout, 2_000)):
+                    path.parent.mkdir(parents=True)
+                    path.write_text("")
+                    os.utime(path, (written, written))
+                    self.assertEqual(drift.default_binary(), str(path))
+                os.utime(published, (3_000, 3_000))
+                self.assertEqual(drift.default_binary(), str(published))
 
 
 class EpisodeTest(unittest.TestCase):

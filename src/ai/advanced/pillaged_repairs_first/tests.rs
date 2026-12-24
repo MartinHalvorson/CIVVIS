@@ -54,6 +54,23 @@ fn is_district_repair(item: Option<&Item>, at: Pos) -> bool {
     matches!(item, Some(Item::Repair { repair, pos }) if *repair == "district" && *pos == at)
 }
 
+fn quote_campus(g: &mut Game, cid: u32, site: Pos, turns: f64) {
+    let district = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&district),
+            crate::game::HostMenuEntry {
+                cost: Some(35.0),
+                turns: Some(turns),
+            },
+        );
+}
+
 /// The pillaged Campus is repaired ahead of the Warrior, which keeps its
 /// place behind it; off, the queue is untouched.
 #[test]
@@ -116,103 +133,218 @@ fn a_raider_beside_the_site_holds_the_repair() {
     assert_eq!(repairing.cities[&capital].queue.first().cloned(), head);
 }
 
-/// `stuck-repair-yields-the-queue`: the host refuses the repair every turn
-/// (the head is back to the Warrior after each claim, as on the live Qin board),
-/// so after a run of asks the repair stands aside for ten turns and the claim
-/// leaves the queue to the city; with the gene off it asks every turn.
 #[test]
-fn a_repair_the_host_never_starts_gives_the_queue_back() {
-    for stuck_gene in [true, false] {
-        let (mut game, capital, site) = pillaged_capital();
-        let mut ai = seat(true);
-        if stuck_gene {
-            ai.enable_stuck_repair_yields_the_queue();
-        }
-        let warrior = Item::Unit {
-            unit: crate::name!("warrior"),
-        };
-        let mut asked = Vec::new();
-        for _ in 0..30 {
-            ai.claim_pillaged_repairs(&mut game, 0);
-            let took = is_district_repair(game.cities[&capital].queue.first(), site);
-            asked.push(took);
-            // The host refused: the board shows the old head again.
-            let city = game.cities.get_mut(&capital).unwrap();
-            city.queue.clear();
-            city.queue.push(warrior.clone());
-            game.turn += 1;
-        }
-        if stuck_gene {
-            let first_gap = asked
-                .iter()
-                .position(|took| !took)
-                .expect("the repair yields");
-            assert!(
-                first_gap >= STUCK_REPAIR_TURNS as usize - 1,
-                "asked {first_gap} turns"
-            );
-            let gap = asked[first_gap..].iter().take_while(|took| !**took).count();
-            assert!(
-                gap >= STUCK_REPAIR_YIELD_TURNS as usize,
-                "stands aside {gap} turns: {asked:?}"
-            );
-            assert!(
-                asked[first_gap + gap..].iter().any(|took| *took),
-                "then asks again"
-            );
-        } else {
-            assert!(
-                asked.iter().all(|took| *took),
-                "off, the claim asks every turn"
-            );
-        }
-    }
-}
-
-/// `stuck-repair-yields-the-queue`: a repair the host is producing reads back
-/// as the pillaged district at its plot (live Kangaba, `DISTRICT_CAMPUS` over
-/// its pillaged Campus). That head is a repair under way, so the claim keeps
-/// asking as it does with the gene off and nothing is withheld; the same holds
-/// for a pillaged building read back as the building.
-#[test]
-fn a_repair_the_host_is_producing_is_never_set_aside() {
+fn repairs_absent_from_host_buildable_menu_do_not_stall_the_queue() {
     let (mut game, capital, site) = pillaged_capital();
-    let mut ai = seat(true);
-    ai.enable_stuck_repair_yields_the_queue();
-    let running = Item::District {
-        district: crate::name!("campus"),
-        pos: site,
+    let ai = seat(true);
+    // Repair a pillaged building on an intact district (e.g., worship building
+    // whose city lost eligibility, or fallout-blocked repair omitted from host menu).
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("library"));
+    city.pillaged_buildings.insert(crate::name!("library"));
+    let monument = Item::Building {
+        building: crate::name!("monument"),
     };
-    let repair = Item::Repair {
-        repair: crate::name!("district"),
-        pos: site,
-    };
-    for turn in 0..20 {
-        // The board as the mirror rebuilds it: the host's head, the repair
-        // under way, read as the Campus at its plot.
-        let city = game.cities.get_mut(&capital).unwrap();
-        city.queue.clear();
-        city.queue.push(running.clone());
-        assert!(
-            !ai.stuck_repair_withheld(&game, capital, &repair),
-            "withheld on turn {turn}"
-        );
-        ai.claim_pillaged_repairs(&mut game, 0);
-        assert!(
-            is_district_repair(game.cities[&capital].queue.first(), site),
-            "the claim still asks on turn {turn}"
-        );
-        game.turn += 1;
-    }
-    assert!(ai.stuck_repairs.borrow().is_empty(), "no run was counted");
+    city.queue = vec![monument.clone()];
 
-    let library = Item::Repair {
+    // Without a host menu (simulator), the repair is legal and claims the queue.
+    let repair_library = Item::Repair {
         repair: crate::name!("library"),
         pos: site,
     };
-    game.cities.get_mut(&capital).unwrap().queue = vec![Item::Building {
-        building: crate::name!("library"),
-    }];
-    assert!(AdvancedAi::host_is_repairing(&game, capital, &library));
-    assert!(!AdvancedAi::host_is_repairing(&game, capital, &repair));
+    assert!(game.can_produce(0, capital, &repair_library));
+
+    // With a host menu that omits `building:library` (only offering Monument),
+    // `can_produce` rejects the unbuildable repair and the queue keeps Monument.
+    let mut menu = BTreeMap::from([(
+        Game::production_block_key(&monument),
+        crate::game::HostMenuEntry {
+            cost: Some(60.0),
+            turns: Some(3.0),
+        },
+    )]);
+    game.replace_host_menus(
+        BTreeMap::from([(capital, menu.clone())]),
+        Default::default(),
+        Default::default(),
+    );
+    assert!(
+        !game.can_produce(0, capital, &repair_library),
+        "building repair absent from host_buildable must not be legal"
+    );
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(
+        game.cities[&capital].queue.first(),
+        Some(&monument),
+        "city keeps its Monument instead of stalling on an unbuildable repair"
+    );
+
+    // Once the host menu offers `building:library`, the repair becomes legal again.
+    menu.insert(
+        Game::production_block_key(&Item::Building {
+            building: crate::name!("library"),
+        }),
+        crate::game::HostMenuEntry {
+            cost: Some(25.0),
+            turns: Some(1.0),
+        },
+    );
+    game.replace_host_menus(
+        BTreeMap::from([(capital, menu)]),
+        Default::default(),
+        Default::default(),
+    );
+    assert!(game.can_produce(0, capital, &repair_library));
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue.first(), Some(&repair_library));
+
+    // Same gate for district repairs: omitted from host_buildable -> refused; listed -> allowed.
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    game.cities.get_mut(&capital).unwrap().queue = vec![monument];
+    let repair_district = Item::Repair {
+        repair: crate::name!("district"),
+        pos: site,
+    };
+    assert!(
+        !game.can_produce(0, capital, &repair_district),
+        "district repair absent from host_buildable must not be legal"
+    );
+    quote_campus(&mut game, capital, site, 1.0);
+    assert!(game.can_produce(0, capital, &repair_district));
+}
+
+/// The capital with its center in ruins, in a war, with the enemy at the gate
+/// and a soldier at the head of its queue.
+fn ruined_capital_at_war() -> (Game, u32, Pos) {
+    let (mut game, capital, site) = pillaged_capital();
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let center = game.cities[&capital].pos;
+    game.at_war.insert((0, 1));
+    game.spawn_unit("warrior", 1, site);
+    (game, capital, center)
+}
+
+/// A ruined City Center does not wait for the enemy to leave, and goes ahead of
+/// a soldier in a war: at no health the city falls to the first blow.
+#[test]
+fn a_ruined_center_goes_ahead_of_a_soldier_in_a_war() {
+    let (mut game, capital, center) = ruined_capital_at_war();
+    seat(true).claim_pillaged_repairs(&mut game, 0);
+    assert!(
+        is_district_repair(game.cities[&capital].queue.first(), center),
+        "the head: {:?}",
+        game.cities[&capital].queue.first()
+    );
+}
+
+/// The one build that goes first is the one finishing this turn.
+#[test]
+fn a_build_that_lands_this_turn_goes_before_the_ruin() {
+    let (mut game, capital, _) = ruined_capital_at_war();
+    game.cities.get_mut(&capital).unwrap().production = 10_000.0;
+    let before = game.cities[&capital].queue.clone();
+    seat(true).claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue, before);
+}
+
+/// The ruin comes before a pillaged district, which the plain governor used to
+/// repair first.
+#[test]
+fn the_ruin_comes_before_a_pillaged_district() {
+    let (mut game, capital, site) = pillaged_capital();
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let center = game.cities[&capital].pos;
+    let picked = seat(true).pillaged_repair_item(&game, 0, capital);
+    assert!(is_district_repair(picked.as_ref(), center), "{picked:?}");
+
+    game.cities.get_mut(&capital).unwrap().center_pillaged = false;
+    let picked = seat(true).pillaged_repair_item(&game, 0, capital);
+    assert!(is_district_repair(picked.as_ref(), site), "{picked:?}");
+}
+
+/// A district's repair already at the head gives way to the center's.
+#[test]
+fn a_ruin_goes_before_a_repair_already_under_way() {
+    let (mut game, capital, site) = pillaged_capital();
+    let ai = seat(true);
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        site
+    ));
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let center = game.cities[&capital].pos;
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        center
+    ));
+}
+
+/// The siege pass sees the most damaged city of all and would train a defender
+/// in it. The repair keeps the queue.
+#[test]
+fn the_siege_pass_leaves_the_ruins_repair_alone() {
+    let (mut game, capital, center) = ruined_capital_at_war();
+    game.cities.get_mut(&capital).unwrap().hp = 1;
+    game.cities.get_mut(&capital).unwrap().last_attacked = game.turn;
+    let mut ai = seat(true);
+    ai.base.garrison_under_fire = true;
+    let mut unrepaired = game.clone();
+    unrepaired.cities.get_mut(&capital).unwrap().queue.clear();
+    assert!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut unrepaired, 0, Some(capital))
+            .is_some(),
+        "fixture: the pass answers this siege"
+    );
+    ai.claim_pillaged_repairs(&mut game, 0);
+    ai.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(capital));
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        center
+    ));
+}
+
+/// Two writers that run after the claim: the defence chosen earlier in the
+/// turn, and the strategic scorer, which prices a repair like any other.
+#[test]
+fn later_passes_do_not_take_the_ruins_queue_back() {
+    let (mut game, capital, center) = ruined_capital_at_war();
+    let ai = seat(true);
+    ai.claim_pillaged_repairs(&mut game, 0);
+    for defence in [
+        Item::Unit {
+            unit: crate::name!("warrior"),
+        },
+        Item::Building {
+            building: crate::name!("walls"),
+        },
+    ] {
+        ai.reapply_confirmed_defense_queue(&mut game, 0, Some(&(capital, defence)));
+        assert!(is_district_repair(
+            game.cities[&capital].queue.first(),
+            center
+        ));
+    }
+
+    let (mut game, capital, site) = pillaged_capital();
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let repair = |pos| Item::Repair {
+        repair: crate::name!("district"),
+        pos,
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: game.turn,
+    };
+    let counts = ai.counts(&game, 0);
+    let items = [repair(site), repair(game.cities[&capital].pos)];
+    let values = ai.production_values(&game, 0, capital, &items, &plan, counts);
+    assert!(values[1] > values[0], "{values:?}");
 }

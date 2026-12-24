@@ -17,7 +17,9 @@ so the analysis keeps any gene it cannot prove off, and fails safe:
 * only `Kind::OptIn` rows are candidates — every other kind can be on;
 * a tag in `DEPLOYMENT_GENOME` or `SITE_EXPERIMENT_GENES`, or named by a
   string literal anywhere else in shipping code or embedded data (roster
-  rows, rated agents), is kept: something may enable it by name;
+  rows, rated agents), is kept: something may enable it by name. The one
+  exception is `OFF_ONLY_ITEMS`: two tables that say which genes a gene
+  switches OFF, where being named turns nothing on;
 * a flag declared on any struct other than `AdvancedAi`/`BasicAi`, written
   with anything but `false` outside its own toggle, borrowed `&mut`, assigned
   through a tuple, initialised to anything but `false`, or whose enable
@@ -93,22 +95,37 @@ LITERAL_START = re.compile(r"""//|/\*|(?<!\w)b?r#*"|(?<!\w)b"|"|'""")
 NOT_NEWLINE = re.compile(r"[^\n]")
 
 
-def blank(text: str) -> str:
-    """`text` with comments and literals blanked to spaces, newlines kept."""
-    out, kept, i = [], 0, 0
+def _scan(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Return `(blanked, string_spans)` with offsets preserved.
+
+    `blanked` replaces comments, string literals and char literals with spaces
+    (keeping newlines). `string_spans` lists `(start, end)` of real Rust string
+    literals only — excluding comments and char literals — so downstream
+    analysis never mistakes a quoted gene tag inside a comment for a shipping
+    string literal.
+    """
+    out, strings, kept, i = [], [], 0, 0
     while True:
         found = LITERAL_START.search(text, i)
         if not found:
             break
-        end = literal_end(text, found.start())
+        start = found.start()
+        end = literal_end(text, start)
         if end is None:
-            i = found.start() + 1
+            i = start + 1
             continue
-        out.append(text[kept:found.start()])
-        out.append(NOT_NEWLINE.sub(" ", text[found.start():end]))
+        out.append(text[kept:start])
+        out.append(NOT_NEWLINE.sub(" ", text[start:end]))
+        if not text.startswith("//", start) and not text.startswith("/*", start) and text[start] != "'":
+            strings.append((start, end))
         kept = i = end
     out.append(text[kept:])
-    return "".join(out)
+    return "".join(out), strings
+
+
+def blank(text: str) -> str:
+    """`text` with comments and literals blanked to spaces, newlines kept."""
+    return _scan(text)[0]
 
 
 def test_spans(code: str) -> list[tuple[int, int]]:
@@ -130,14 +147,21 @@ def test_spans(code: str) -> list[tuple[int, int]]:
     return spans
 
 
-def shipping(code: str) -> str:
-    """Blanked code with its test items blanked too."""
+def _blank_spans(code: str, spans: list[tuple[int, int]]) -> str:
+    """`code` with every span in `spans` blanked to spaces, newlines kept."""
+    if not spans:
+        return code
     chars = list(code)
-    for start, end in test_spans(code):
+    for start, end in spans:
         for k in range(start, min(end, len(chars))):
             if chars[k] != "\n":
                 chars[k] = " "
     return "".join(chars)
+
+
+def shipping(code: str) -> str:
+    """Blanked code with its test items blanked too."""
+    return _blank_spans(code, test_spans(code))
 
 
 def is_test_path(relative: pathlib.Path) -> bool:
@@ -156,13 +180,92 @@ class Source:
         self.root = root
         self.files: dict[pathlib.Path, str] = {}
         self.code: dict[pathlib.Path, str] = {}
+        self.string_spans: dict[pathlib.Path, list[tuple[int, int]]] = {}
         for path in sorted((root / "src").rglob("*.rs")):
             relative = path.relative_to(root / "src")
             if relative.parts[0] == "bin" or is_test_path(relative):
                 continue
             text = path.read_text(encoding="utf-8")
+            blanked, raw_strings = _scan(text)
+            tests = test_spans(blanked)
             self.files[path] = text
-            self.code[path] = shipping(blank(text))
+            self.code[path] = _blank_spans(blanked, tests)
+            self.string_spans[path] = [
+                (start, end)
+                for start, end in raw_strings
+                if not any(t_start <= start < t_end for t_start, t_end in tests)
+            ]
+
+
+#: Items of shipping code that name genes and can only ever switch one OFF,
+#: by file under `src/`. A literal inside one does not count as naming a gene.
+#:
+#: Both are in the gene ledger, and both are read when a genome that is
+#: already a list of tags is settled: `cleared_treatments("x-2")` answers the
+#: older versions that `x-2` supersedes, and the caller takes them out of the
+#: list; `MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES` lists families of which a
+#: list may hold one version, and the caller takes the others out. Neither
+#: can add a tag to a list, so neither can turn a gene on, and a gene that
+#: only they name is as unreachable in a browser as one nothing names.
+#:
+#: It matters because of how genes are versioned. Every new version of a gene
+#: gets a row in one of these tables naming it and its predecessors, so before
+#: this every version of every versioned family stayed in the browser engine
+#: for good, deployed or not: 57 genes on 2026-12-14, when the engine had just
+#: outgrown the site's bundle budget (`beta/publish.sh`).
+#:
+#: ⚠ The exception is sound only while both stay off-only.
+#: `tools/test_wasm_gene_prune.py` holds the real crate to that: who calls
+#: them, and that the two callers only take tags out. An item this cannot
+#: find exactly once is simply not excepted, and its genes are kept.
+OFF_ONLY_ITEMS = {
+    "ai/advanced/gene_ledger.rs": (
+        "fn cleared_treatments",
+        "const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES",
+    ),
+}
+
+
+def item_span(code: str, head: str) -> tuple[int, int] | None:
+    """Where the item that begins `head` begins and ends, in blanked code.
+
+    A function ends at the brace that closes its body, a constant at its
+    semicolon. ``None`` when the head is not there exactly once or the item
+    does not close: the caller then excepts nothing.
+    """
+    found = list(re.finditer(r"\b" + re.escape(head) + r"\b", code))
+    if len(found) != 1:
+        return None
+    depth, j = 0, found[0].end()
+    while j < len(code):
+        ch = code[j]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return None
+            if depth == 0 and ch == "}":
+                return found[0].start(), j + 1
+        elif ch == ";" and depth == 0:
+            return found[0].start(), j + 1
+        j += 1
+    return None
+
+
+def off_only_spans(source: "Source") -> dict[pathlib.Path, list[tuple[int, int]]]:
+    """The spans of `OFF_ONLY_ITEMS` that are there to be found."""
+    spans: dict[pathlib.Path, list[tuple[int, int]]] = {}
+    for relative, heads in OFF_ONLY_ITEMS.items():
+        path = source.root / "src" / relative
+        code = source.code.get(path)
+        if code is None:
+            continue
+        for head in heads:
+            span = item_span(code, head)
+            if span is not None:
+                spans.setdefault(path, []).append(span)
+    return spans
 
 
 def registry(root: pathlib.Path) -> list[tuple[str, str, str, str]]:
@@ -231,14 +334,18 @@ def analyse(root: pathlib.Path) -> dict:
     source = Source(root)
     genes_path = root / "src/ai/advanced/genes.rs"
     named = set()
+    off_only = off_only_spans(source)
     for path, text in source.files.items():
         if path == genes_path:
             continue
-        code = source.code[path]
-        # A string literal is blank in `code`; read it from the text at the
-        # same offsets so only literals in shipping code count.
-        for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text):
-            if code[found.start()] == " " and code[found.end() - 1] == " ":
+        spans = off_only.get(path, ())
+        # Only inspect actual shipping string literals (excluding comments,
+        # `#[cfg(test)]` items, and `OFF_ONLY_ITEMS`) so doc comments or unit
+        # tests quoting a dead gene tag do not keep that gene in civvis.wasm.
+        for s_start, s_end in source.string_spans[path]:
+            if any(start <= s_start < end for start, end in spans):
+                continue  # Named where a gene is switched off: `OFF_ONLY_ITEMS`.
+            for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text[s_start:s_end]):
                 named.add(found.group(1))
     for folder in ("data", "mods"):
         for path in sorted((root / folder).rglob("*.json")):

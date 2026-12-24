@@ -13,6 +13,7 @@ pub enum BuilderWorkVerb {
     HarvestResource,
     RemoveFeature,
     PlantForest,
+    ClearContamination,
 }
 
 impl BuilderWorkVerb {
@@ -21,6 +22,7 @@ impl BuilderWorkVerb {
             Self::HarvestResource => "HARVEST_RESOURCE",
             Self::RemoveFeature => "REMOVE_FEATURE",
             Self::PlantForest => "PLANT_FOREST",
+            Self::ClearContamination => "CLEAR_CONTAMINATION",
         }
     }
 
@@ -29,13 +31,15 @@ impl BuilderWorkVerb {
             Self::HarvestResource => "cannot_HARVEST_RESOURCE",
             Self::RemoveFeature => "cannot_REMOVE_FEATURE",
             Self::PlantForest => "cannot_PLANT_FOREST",
+            Self::ClearContamination => "cannot_CLEAR_CONTAMINATION",
         }
     }
 
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 4] = [
         Self::HarvestResource,
         Self::RemoveFeature,
         Self::PlantForest,
+        Self::ClearContamination,
     ];
 
     pub fn from_wire(verb: &str) -> Option<Self> {

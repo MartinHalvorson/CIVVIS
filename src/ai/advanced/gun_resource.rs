@@ -185,24 +185,53 @@ impl AdvancedAi {
                 *need.entry(resource).or_default() +=
                     spec.resource_maintenance.max(0.0) * GUN_RESOURCE_FUEL_TURNS;
             }
-            let upgrade = g
-                .unit_upgrade_target(pid, unit.kind)
-                .and_then(|target| g.rules.units.get_interned(target));
-            if let Some(target) = upgrade {
-                if let Some(resource) = target.requires_resource {
-                    *need.entry(resource).or_default() += target.resource_cost.max(0.0);
-                }
+            // A host successor can skip an obsolete type. Reserve its bill
+            // even where this unit cannot currently issue the command.
+            let Some(target) = g
+                .host_unit_facts
+                .get(&unit.id)
+                .and_then(|facts| facts.upgrade.as_ref()?.to)
+                .or_else(|| g.unit_upgrade_target(pid, unit.kind))
+            else {
+                continue;
+            };
+            let successor = &g.rules.units[target];
+            if let Some(resource) = successor.requires_resource {
+                let bill = g
+                    .unit_upgrade_resource_price(pid, unit.id, target)
+                    .unwrap_or_else(|| {
+                        // A jump without a usable host price has no direct
+                        // upgrade edge. Keep enough to supply every member.
+                        let members = 1 + unit.formation.min(2);
+                        g.unit_resource_base_cost(successor) * f64::from(members)
+                    });
+                *need.entry(resource).or_default() += bill;
             }
         }
         for city in g.cities.values().filter(|city| city.owner == pid) {
+            // One paid order can cover only one matching queue entry.
+            let mut committed = city.strategic_resource_commitments.clone();
             for item in &city.queue {
-                if let Item::Unit { unit } = item {
-                    if let Some(spec) = g.rules.units.get_interned(*unit) {
-                        if let Some(resource) = spec.requires_resource {
-                            *need.entry(resource).or_default() += spec.resource_cost.max(0.0);
-                        }
-                    }
+                let (Item::Unit { unit } | Item::Formation { unit, .. }) = item else {
+                    continue;
+                };
+                let Some(resource) = g
+                    .rules
+                    .units
+                    .get_interned(*unit)
+                    .and_then(|s| s.requires_resource)
+                else {
+                    continue;
+                };
+                let bill = g.unit_resource_cost(city.id, item);
+                if !committed.is_empty()
+                    && committed
+                        .remove(&Game::item_progress_key(item))
+                        .is_some_and(|paid| paid >= bill)
+                {
+                    continue;
                 }
+                *need.entry(resource).or_default() += bill;
             }
         }
         let mut spares: Vec<BarterSpare> = g
@@ -324,109 +353,6 @@ impl AdvancedAi {
             hit: 0.0,
             renewal: false,
         })
-    }
-
-    /// `aluminum-buys-the-tile`: whether the empire wants Aluminum it draws
-    /// none of: revealed to us, no income, and either a unit we have the
-    /// technology for needs it (`strategic_deposits_wanted`) or the air wing
-    /// wants Bombers at most [`AIR_WING_RESOURCE_TECHS`] technologies away.
-    fn aluminum_tile_wanted(&self, g: &Game, pid: usize) -> bool {
-        let aluminum = crate::name!("aluminum");
-        let player = &g.players[pid];
-        let revealed = g.rules.resources.get(&aluminum).is_some_and(|spec| {
-            spec.tech
-                .as_ref()
-                .is_none_or(|tech| player.techs.contains(tech))
-        });
-        revealed
-            && g.strategic_resource_rate(pid, aluminum.as_str()) <= 0.0
-            && (self.strategic_deposits_wanted(g, pid).contains(&aluminum)
-                || (Self::air_surge_missing_techs(g, pid) <= AIR_WING_RESOURCE_TECHS
-                    && self.air_wing_wants_bombers(g, pid)))
-    }
-
-    /// `aluminum-tile-spends-the-war-chest`: the reserve the Aluminum tile buy
-    /// keeps, given the purchase pass's `reserve`: one and a half turns of the
-    /// army's upkeep and a threatened city's emergency defender, never more
-    /// than `reserve`. The purchase pass's base, war-treasury and Settler-fund
-    /// terms exist to keep Gold for the war; the tile is what the war's
-    /// Bombers wait on. `reserve` itself with the gene off.
-    ///
-    /// Live Immortal civvis-20261026T070741Z led the Production table from
-    /// turn 100 to 150 and landed Advanced Flight at 124. From then on it
-    /// held a 135-Gold Aluminum tile 22 times, "would leave less than the
-    /// 1669 reserve", drew no Aluminum until 170, flew no Bomber, kept every
-    /// siege staged against 400 walls, and lost on Culture at 178. Of the 13
-    /// retained games of October 22-26 with the hold, four held it 7-46 turns
-    /// against reserves of 560-1,669 for 100-135-Gold tiles.
-    ///
-    /// Every buy reads the live treasury, so this and the other bypasses
-    /// (`age-closer-spends-the-reserve`'s deficit floor) never spend the same
-    /// Gold twice; `launcher-war-skips-the-reserve` spends none.
-    pub(super) fn aluminum_tile_reserve(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        reserve: f64,
-    ) -> f64 {
-        if !self.aluminum_tile_spends_the_war_chest {
-            return reserve;
-        }
-        let upkeep = super::gold_and_cards::upgrade_floor_from(0.0, g.unit_gold_maintenance(pid));
-        self.reserve_for_the_threatened_city(g, pid, plan, upkeep)
-            .min(reserve)
-    }
-
-    /// `aluminum-buys-the-tile`: buy the cheapest unowned Aluminum tile one
-    /// of our cities can buy, while the empire wants Aluminum and draws none,
-    /// leaving `reserve` (the purchase pass's, `purchases-keep-the-upkeep-
-    /// reserve` included) in the treasury. True when bought. Over 10-13/14,
-    /// 34 of 67 Immortal runs past Radio owned no Aluminum fifteen turns on,
-    /// the air wing journalled "waits on aluminum" in every strong run, and 6
-    /// of the dry runs had an unowned deposit within 3 tiles of a city.
-    pub(super) fn aluminum_tile_purchase(&self, g: &mut Game, pid: usize, reserve: f64) -> bool {
-        if !self.aluminum_buys_the_tile || !self.aluminum_tile_wanted(g, pid) {
-            return false;
-        }
-        let aluminum = crate::name!("aluminum");
-        let best = self
-            .legal_purchase_actions(g, pid)
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::BuyPlot { city, pos, cost }
-                    if g.map.get(pos).is_some_and(|tile| {
-                        tile.resource.as_ref() == Some(&aluminum) && tile.owner_city.is_none()
-                    }) =>
-                {
-                    Some((cost, city, pos, action))
-                }
-                _ => None,
-            })
-            .min_by(|left, right| left.0.total_cmp(&right.0).then(left.2.cmp(&right.2)));
-        let Some((cost, city, pos, action)) = best else {
-            return false;
-        };
-        if g.players[pid].gold + f64::EPSILON < reserve + cost {
-            think!(self.journal(), Economy, Detail,
-                   "The Aluminum tile waits on the treasury";
-                   "aluminum-buys-the-tile: {cost:.0} Gold for the tile at {pos:?} would leave less than the {reserve:.0} reserve";
-                   pos);
-            return false;
-        }
-        if g.apply(pid, &action).is_err() {
-            return false;
-        }
-        let name = g
-            .cities
-            .get(&city)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        think!(self.journal(), Economy, Decision,
-               "{} buys the Aluminum tile", name;
-               "aluminum-buys-the-tile: {cost:.0} Gold; the empire wants Aluminum and draws none";
-               pos);
-        true
     }
 
     /// The siege guns' wants for the walled campaign target.

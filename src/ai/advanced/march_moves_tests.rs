@@ -30,7 +30,6 @@ fn fixture(kind: &str, distance: i32) -> (Game, AdvancedAi, StrategicPlan, u32, 
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     let group = ForceGroup {
         id: 1,

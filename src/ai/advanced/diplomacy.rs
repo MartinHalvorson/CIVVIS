@@ -2,8 +2,8 @@
 //!
 //! `advanced_diplomacy` runs it: deals in and out (`incoming_deal_value`,
 //! `strategic_bilateral_trade`), alliances (`propose_strategic_alliance`),
-//! and when to open a war (`timed_war_opening`, `preferred_war_opening`,
-//! `strike_when_staged` and the staging checks behind them).
+//! and when to open a war (`preferred_war_opening`, `strike_when_staged` and
+//! the staging checks behind them).
 //! `congress_choice` votes in the World Congress, `advanced_envoys` places
 //! envoys with city-states, and `advanced_spies` runs the spy corps.
 //!
@@ -15,6 +15,7 @@ use super::*;
 
 mod closing_ballot;
 mod home_front_truce;
+mod host_world_leader;
 mod match_point;
 #[cfg(test)]
 mod tournament_ballots;
@@ -43,8 +44,7 @@ impl AdvancedAi {
             || !board.host_observed.is_empty()
             || board.is_arena()
             || !board.players[pid].alive
-            || board.players[pid].is_minor
-            || board.players[pid].is_barbarian
+            || !board.players[pid].is_major()
             || board
                 .cities
                 .values()
@@ -52,6 +52,7 @@ impl AdvancedAi {
         {
             return;
         }
+        self.cast_host_world_leader_ballot(board, pid);
         let view = board.player_decision_view(pid);
         let Some(session) = &view.congress else {
             return;
@@ -76,20 +77,6 @@ impl AdvancedAi {
                 }
             }
         }
-    }
-
-    fn timed_war_launch_ready(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &WarPlan,
-        status: &WarPackageStatus,
-    ) -> bool {
-        g.players[pid].techs.contains(&plan.breakthrough_tech)
-            && status.ready_bodies >= TIMED_WAR_BODIES
-            && status.breach_ready
-            && self.timed_war_staging_ready(status)
-            && self.threatened_city(g, pid).is_none()
     }
 
     /// `denial-nearest-finish`: a rival whose victory is urgent, that our
@@ -135,6 +122,31 @@ impl AdvancedAi {
         }
     }
 
+    /// Calibrated Gold tribute reservation price for an incoming peace offer
+    /// from a `denied_partner` in a non-Domination, non-denial, non-breach
+    /// war.
+    ///
+    /// Live Deity ledger (`origin/ledger`, 2026-12-20..24, 35 logs, 28
+    /// verified accepted peaces): 27 of 28 were accepted by rivals stronger
+    /// than our seat (median 5.1x military), with accepted lump-Gold-only
+    /// deals at 10-15 Gold and peace-counter Gold equivalents (`gold + 30*gpt`)
+    /// of median 31 Gold by turn 60 (max 60) and median 60 Gold after turn 60
+    /// (p75 60, max 90), paid from treasuries of median 54-60 Gold (most
+    /// accepted offers paying `1-2` GPT over 30 turns). `incoming_deal_value`
+    /// prices `give_gold + give_gpt * deal_turns` against this era-scaled
+    /// reservation (15 Gold in Ancient, +10/era, capped at 60 Gold).
+    /// Shipped Civ VI gates war duration on
+    /// `GlobalParameters.DIPLOMACY_WAR_MIN_TURNS` (10) and
+    /// `DIPLOMACY_PEACE_MIN_TURNS` (10)
+    /// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:248,260`), runs
+    /// multi-turn Gold deals for 30 turns
+    /// (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`), and clears
+    /// war weariness on `WAR_WEARINESS_DECAY_PEACE_DECLARED` (2000, `:617`),
+    /// rather than requiring 260+ Gold from an early-game target.
+    pub(super) fn denied_peace_tribute_price(g: &Game) -> f64 {
+        (15.0 + 10.0 * (g.world_era as f64)).min(60.0)
+    }
+
     pub(super) fn incoming_deal_value(
         &self,
         g: &Game,
@@ -154,27 +166,31 @@ impl AdvancedAi {
             g.turn.saturating_sub(started) >= 24
                 && g.turn.saturating_sub(self.last_campaign_progress) >= 12
         });
-        // `one_war_at_a_time`: a Joint War while any war burns is a second
-        // front by treaty; the fatigue acceptance stands down while the
-        // front still has something to take; the peace the gene wants is a
-        // white peace. See `advanced/one_war.rs`.
-        if self.one_war_refuses_joint_war(g, pid, deal) {
-            return -1_000.0;
-        }
         let fatigued = fatigued
-            && !self.one_war_presses(g, pid, partner)
             && !self.domination_front_crushed(g, pid, partner)
             && !self.domination_siege_is_progressing(g, pid, partner, plan)
             && !self.domination_siege_train_mobilizing(g, pid, partner, plan);
-        let one_war_peace = self.one_war_peace(g, pid, partner).is_some();
         let denied_partner = plan.target_player == Some(partner)
             && (plan.strategy == GrandStrategy::Conquest
                 || g.is_at_war(pid, partner)
                 || self.rival_victory_pressure(g, partner).progress >= 78);
 
-        let mut value = deal.give_gold - deal.request_gold;
+        let deal_turns = g.diplomatic_deal_turns() as f64;
+        let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
+        let mut value = offered_gold - deal.request_gold;
         if deal.peace {
-            value += if my_power < partner_power * 0.85 || fatigued || one_war_peace {
+            let active_conquest_hold = !self.battlefront_observation
+                || offered_gold <= deal.request_gold
+                || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                || self.rival_victory_pressure(g, partner).progress >= 78
+                || self.domination_front_crushed(g, pid, partner)
+                || self.domination_siege_is_progressing(g, pid, partner, plan)
+                || self.domination_siege_train_mobilizing(g, pid, partner, plan)
+                || self.sieges.iter().any(|(cid, siege)| {
+                    siege.stage == super::siege_train::SiegeStage::Take
+                        && g.cities.get(cid).is_some_and(|city| city.owner == partner)
+                });
+            value += if my_power < partner_power * 0.85 || fatigued {
                 320.0
             } else if denied_partner {
                 // Recovery is a temporary battlefield posture, not an order
@@ -182,23 +198,20 @@ impl AdvancedAi {
                 // an overwhelmingly stronger attacker into Recovery for one
                 // assessment window; keep refusing its active target's white
                 // peace until the army is actually outmatched or fatigued.
-                -260.0
+                // Realistic Gold tribute in a non-Domination, non-denial,
+                // non-breach war uses the era-scaled price calibrated against
+                // live Deity accepted peaces rather than the 260 Gold wall.
+                if active_conquest_hold {
+                    -260.0
+                } else {
+                    -Self::denied_peace_tribute_price(g)
+                }
             } else if plan.strategy == GrandStrategy::Recovery {
                 320.0
             } else {
                 35.0
             };
         } else if denied_partner {
-            return -1_000.0;
-        }
-        // `culture-threat-early`: passage is the one thing a proposal can
-        // ask of us that finances a rival's culture finish; a threat's
-        // offer of it is refused outright. See `advanced/culture_strategy.rs`.
-        if deal.open_borders
-            && !deal.peace
-            && self.culture_threat_early
-            && self.culture_trade_threats(g, pid).contains(&partner)
-        {
             return -1_000.0;
         }
         if deal.open_borders {
@@ -208,11 +221,13 @@ impl AdvancedAi {
                 _ => 25.0,
             };
         }
-        // `friendship-refuses-the-racer`: a friendship forbids the war that
-        // counters a racer for its whole term, so a racer's offer of one is
-        // refused, as our own offers to it already are. See
-        // `advanced/protective_friendship.rs`.
-        if deal.friendship && self.friendship_refuses_the_racer && self.friend_is_racing(g, partner)
+        // `faith-war-at-match-point-2`: never lock out a defensive faith war
+        // behind a friendship or alliance with an imminent religious victor.
+        // Likewise, never accept a friendship or alliance with a rival an
+        // active `city_campaign` plan already targets.
+        if (deal.friendship || deal.alliance.is_some())
+            && (self.faith_war_v2_bars_pact(g, pid, partner)
+                || self.campaign_bars_pact(g, pid, partner))
         {
             return -1_000.0;
         }
@@ -255,16 +270,6 @@ impl AdvancedAi {
                 // plan off its own objective.
                 -300.0
             };
-            // `enemy_of_my_enemy`: a rival's war on its own far side is the
-            // war we least want to join. See `advanced/enemy_of_my_enemy.rs`.
-            value += self.enemy_of_my_enemy_joint_war_penalty(
-                g,
-                pid,
-                deal,
-                (plan.strategy == GrandStrategy::Conquest)
-                    .then_some(plan.target_player)
-                    .flatten(),
-            );
         }
         if let Some(promise) = deal.promise.as_deref() {
             let conflicts_with_plan = matches!(
@@ -292,6 +297,21 @@ impl AdvancedAi {
             .victory_target
             .map(VictoryTarget::strategy)
             .unwrap_or(strategy);
+        let trade_turn = g.turn % 6 == pid as u32 % 6;
+        let can_keep_borders_open = objective == GrandStrategy::Culture
+            && (self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
+            && !self.lane_lost;
+        let can_regular_trade = trade_turn
+            && (objective == GrandStrategy::Culture || (!self.base.minor && !self.base.barb));
+        let wants_passage_journal =
+            trade_turn && self.journal().wants(crate::reasoning::Level::Decision);
+        if !can_keep_borders_open
+            && !self.foreign_site_buys_the_open_border
+            && !can_regular_trade
+            && !wants_passage_journal
+        {
+            return;
+        }
         let culture_threats = self.culture_trade_threats(g, pid);
         // `science-threat-denial`: passage and Great Works are the two
         // sales that pay a rival's space race. Empty when the gene is off.
@@ -301,14 +321,18 @@ impl AdvancedAi {
         // seat does not buy this turn, every one in the opening and after it
         // any rival over 1.5x our military. Empty with the gene off. See
         // `advanced/passage_waits_past_the_opening.rs`.
-        let passage_holds = self.passage_holds(g, pid);
-        if !passage_holds.is_empty() && g.turn % 6 == pid as u32 % 6 {
+        let passage_holds = if can_regular_trade || wants_passage_journal {
+            self.passage_holds(g, pid)
+        } else {
+            BTreeMap::new()
+        };
+        if wants_passage_journal && !passage_holds.is_empty() {
             self.journal_withheld_passages(g, pid, excluded_partner, &passage_holds);
         }
         // `culture-keeps-every-border-open`: every rival's passage, every
         // turn, once our tourism is worth multiplying. Exact no-op while the
         // gene is off. See `advanced/culture_open_borders.rs`.
-        if objective == GrandStrategy::Culture
+        if can_keep_borders_open
             && self.keep_every_border_open(
                 g,
                 pid,
@@ -332,8 +356,8 @@ impl AdvancedAi {
         ) {
             return;
         }
-        if objective == GrandStrategy::Culture && g.turn % 6 == pid as u32 % 6 {
-            let best = g
+        if objective == GrandStrategy::Culture && trade_turn {
+            let deals: Vec<_> = g
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
@@ -341,13 +365,13 @@ impl AdvancedAi {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
-                .filter(|deal| {
-                    deal.item == "open_borders"
-                        && deal.direction == "buy"
-                        && deal.my_value >= 2.0
-                        && deal.partner_value >= 2.0
-                })
+                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                .collect();
+            let best = deals
+                .iter()
+                .filter(|deal| deal.item == "open_borders" && deal.direction == "buy")
                 .max_by(|left, right| {
                     g.domestic_tourists(left.partner)
                         .cmp(&g.domestic_tourists(right.partner))
@@ -358,38 +382,26 @@ impl AdvancedAi {
                                 .unwrap()
                         })
                         .then_with(|| right.partner.cmp(&left.partner))
-                });
+                })
+                .cloned();
             if let Some(deal) = best {
                 if self.base.close_quick_deal(g, pid, deal) {
                     return;
                 }
             }
 
-            let best = g
-                .quick_deals(pid)
-                .into_iter()
-                .filter(|deal| Some(deal.partner) != excluded_partner)
-                .filter(|deal| {
-                    self.culture_deal_allowed(deal, &culture_threats)
-                        && self.science_denial_deal_allowed(deal, &science_threats)
-                        && Self::passage_deal_allowed(deal, &passage_holds)
-                })
-                .filter(|deal| {
-                    deal.category == "great_work"
-                        && deal.direction == "buy"
-                        && deal.my_value >= 2.0
-                        && deal.partner_value >= 2.0
-                })
+            let best = deals
+                .iter()
+                .filter(|deal| deal.category == "great_work" && deal.direction == "buy")
                 .max_by(|left, right| {
-                    (self.base.deal_objective(left) + self.completion_deal_bonus(g, pid, left))
-                        .partial_cmp(
-                            &(self.base.deal_objective(right)
-                                + self.completion_deal_bonus(g, pid, right)),
-                        )
+                    self.base
+                        .deal_objective(left)
+                        .partial_cmp(&self.base.deal_objective(right))
                         .unwrap()
                         .then_with(|| right.partner.cmp(&left.partner))
                         .then_with(|| right.item.cmp(&left.item))
-                });
+                })
+                .cloned();
             if let Some(deal) = best {
                 if self.base.close_quick_deal(g, pid, deal) {
                     return;
@@ -400,20 +412,9 @@ impl AdvancedAi {
             // the strategically useful Open Borders direction nor a housed
             // purchase is available, it may still take the best ordinary
             // mutually beneficial quote.
-            let best = g
-                .quick_deals(pid)
+            let best = deals
                 .into_iter()
-                .filter(|deal| Some(deal.partner) != excluded_partner)
-                .filter(|deal| {
-                    self.culture_deal_allowed(deal, &culture_threats)
-                        && self.science_denial_deal_allowed(deal, &science_threats)
-                        && Self::passage_deal_allowed(deal, &passage_holds)
-                })
-                .filter(|deal| {
-                    !(deal.category == "great_work" && deal.direction == "sell")
-                        && deal.my_value >= 2.0
-                        && deal.partner_value >= 2.0
-                })
+                .filter(|deal| !(deal.category == "great_work" && deal.direction == "sell"))
                 .max_by(|left, right| {
                     self.base
                         .deal_objective(left)
@@ -425,18 +426,24 @@ impl AdvancedAi {
             }
             return;
         }
-        if culture_threats.is_empty() && science_threats.is_empty() && passage_holds.is_empty() {
-            self.base
-                .bilateral_trade_excluding(g, pid, excluded_partner);
-        } else if !self.base.minor && !self.base.barb && g.turn % 6 == pid as u32 % 6 {
+        if !self.base.minor && !self.base.barb && trade_turn {
             let best = g
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
+                // Quoted the whole market, a seat in another lane spent its
+                // Gold on Great Works, passage and Favor. Those pay a Culture
+                // seat, which trades above. See `player_view/deal_quotes.rs`.
+                .filter(|deal| {
+                    !g.has_deal_quotes(pid)
+                        || deal.direction == "sell"
+                        || !matches!(deal.category.as_str(), "great_work" | "agreement" | "favor")
+                })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .max_by(|left, right| {
                     self.base
@@ -471,16 +478,8 @@ impl AdvancedAi {
         // other kind is proposed while it is not yet legal on our tree. Off,
         // `Stock`. See `advanced/research_alliance.rs`.
         let research_lane = self.research_alliance_lane(g, pid);
-        // `culture-seat-allies`: a Culture seat does not wait for Scientific
-        // Theory; it asks for the stock kind meanwhile.
-        // `science-seat-allies-2`: before Diplomatic Service a Science seat
-        // does not wait either; it asks for a Military Alliance. See
-        // `advanced/culture_seat_allies.rs`.
-        let early_military = research_lane == research_alliance::ResearchAllianceLane::Wait
-            && self.science_seat_allies_early(g, pid);
         if research_lane == research_alliance::ResearchAllianceLane::Wait
             && !self.culture_seat_allies_on()
-            && !early_military
         {
             return;
         }
@@ -494,8 +493,6 @@ impl AdvancedAi {
         }
         let kind = if research_first {
             research_alliance::ALLY_RESEARCH_KIND
-        } else if early_military {
-            "military"
         } else {
             match plan.strategy {
                 GrandStrategy::Science => "research",
@@ -536,14 +533,11 @@ impl AdvancedAi {
                     && g.has_met(pid, other.id)
                     && Some(other.id) != denied_partner
                     && !g.is_at_war(pid, other.id)
-                    && other.civics.contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.tree_effect(other.id, "research_agreements") > 0.0)
-                    && !other
-                        .alliances
-                        .values()
-                        .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
+                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
+                    && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
                         .get(&other.id)
@@ -578,6 +572,9 @@ impl AdvancedAi {
                     // `alliance-remembers-the-refusal`: nor a partner asked
                     // within thirty turns that did not ally. Never off.
                     && !self.alliance_refusal_barred(g, pid, other.id)
+                    // `faith-war-at-match-point-2`: nor a founder whose faith
+                    // threatens our religious veto. Never off.
+                    && !self.faith_war_v2_bars_pact(g, pid, other.id)
             })
             .max_by(|left, right| {
                 let score = |other: usize| {
@@ -626,19 +623,9 @@ impl AdvancedAi {
                         "religious" => g.players[other].religion.is_some() as usize as f64 * 45.0,
                         _ => 0.0,
                     };
-                    // `enemy_of_my_enemy`: a partner with a city on a
-                    // rival's far side. See `advanced/enemy_of_my_enemy.rs`.
-                    let across = self.enemy_of_my_enemy_partner_bonus(
-                        g,
-                        pid,
-                        other,
-                        (plan.strategy == GrandStrategy::Conquest)
-                            .then_some(plan.target_player)
-                            .flatten(),
-                    );
                     // `culture-seat-allies`: the nearest partner first. Zero off.
                     let near = self.culture_seat_ally_nearness(g, pid, other);
-                    friendship + connected + complement + across + science + near
+                    friendship + connected + complement + science + near
                         - g.players[pid]
                             .grievances
                             .get(&other)
@@ -658,32 +645,18 @@ impl AdvancedAi {
                     &Action::ProposeDeal {
                         player: partner,
                         give_gold: 0.0,
+                        give_gpt: 0.0,
                         request_gold: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
-                        open_borders: !self.base.no_free_passage
-                            && g.players[pid]
-                                .civics
-                                .contains(&crate::name!("early_empire")),
+                        open_borders: g.players[pid]
+                            .civics
+                            .contains(&crate::name!("early_empire")),
                         friendship: true,
                         peace: false,
                         alliance: Some(kind.to_string()),
                     },
                 )
                 .is_ok();
-            let across = self.enemy_of_my_enemy_partner_bonus(
-                g,
-                pid,
-                partner,
-                (plan.strategy == GrandStrategy::Conquest)
-                    .then_some(plan.target_player)
-                    .flatten(),
-            );
-            if proposed && across > 0.0 {
-                *g.players[pid]
-                    .counters
-                    .entry("eoe:partners".to_string())
-                    .or_insert(0) += 1;
-            }
             if proposed {
                 self.research_alliance_note_asked(g, pid, partner, kind);
                 self.alliance_note_asked(g, pid, partner);
@@ -697,18 +670,9 @@ impl AdvancedAi {
         }
     }
 
-    /// The empire the denial layer would point a targeted congress penalty at,
-    /// or `None` when it is not pointing anywhere.
-    fn congress_denial_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        self.congress_counter_leader
-            .then(|| self.victory_denial(g, pid).map(|(rival, _)| rival))
-            .flatten()
-    }
-
     /// The empire a targeted congress penalty is actually pointed at.
-    fn congress_counter_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        self.congress_denial_target(g, pid)
-            .or_else(|| Self::congress_diplomatic_leader(g))
+    fn congress_counter_target(&self, g: &Game) -> Option<usize> {
+        Self::congress_diplomatic_leader(g)
     }
 
     /// The living major holding the most Diplomatic Victory Points.
@@ -716,10 +680,10 @@ impl AdvancedAi {
     /// Its own concept, not a fallback: the `world_leader` ballot aims here
     /// whatever the denial layer thinks, because that resolution's ±2 moves
     /// Diplomatic Victory Points and nothing else.
-    fn congress_diplomatic_leader(g: &Game) -> Option<usize> {
+    pub(super) fn congress_diplomatic_leader(g: &Game) -> Option<usize> {
         g.players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
             .map(|player| player.id)
     }
@@ -809,8 +773,7 @@ impl AdvancedAi {
         // [`Self::congress_counter_target`] for why this is a shared function
         // and not two.
         let diplomatic_leader = Self::congress_diplomatic_leader(g);
-        let denied = self.congress_denial_target(g, pid);
-        let counter_target = self.congress_counter_target(g, pid);
+        let counter_target = self.congress_counter_target(g);
         let preferred_district = match strategy {
             GrandStrategy::Science => "campus",
             GrandStrategy::Culture => "theater_square",
@@ -884,17 +847,6 @@ impl AdvancedAi {
                         }
                     }
                     "trade_policy" => match target_player {
-                        // Outcome B embargoes every inter-civ trade route the
-                        // target has. Against an empire about to win that is
-                        // worth more than a trade slot of our own, which is all
-                        // outcome A on ourselves buys.
-                        Some(target)
-                            if outcome == "B"
-                                && Some(target) == denied
-                                && target != pid =>
-                        {
-                            420.0
-                        }
                         Some(target) if outcome == "A" && target == pid => 260.0,
                         Some(target)
                             if outcome == "B"
@@ -911,13 +863,19 @@ impl AdvancedAi {
                         _ => 10.0,
                     },
                     "world_religion" => {
-                        let mine = g.players[pid].religion.as_deref() == Some(target);
-                        if outcome == "A" && mine {
-                            320.0
-                        } else if outcome == "B" && !mine {
-                            150.0
+                        if let Some(v2_score) = self.world_religion_v2_choice_score(
+                            g, pid, resolution, strategy, outcome, target,
+                        ) {
+                            v2_score
                         } else {
-                            0.0
+                            let mine = g.players[pid].religion.as_deref() == Some(target);
+                            if outcome == "A" && mine {
+                                320.0
+                            } else if outcome == "B" && !mine {
+                                150.0
+                            } else {
+                                0.0
+                            }
                         }
                     }
                     "urban_development_treaty" => {
@@ -962,10 +920,6 @@ impl AdvancedAi {
                         }
                     }
                     "migration_treaty" => match (outcome, target_player) {
-                        // Outcome B costs its target 20% growth and pushes its
-                        // loyalty. Shipped, it scores 0.0 against every rival,
-                        // so the penalty can never be aimed at anybody.
-                        ("B", Some(target)) if Some(target) == denied && target != pid => 300.0,
                         ("A", Some(target))
                             if target == pid && strategy == GrandStrategy::Expansion =>
                         {
@@ -1017,7 +971,7 @@ impl AdvancedAi {
                                 .players
                                 .iter()
                                 .filter(|player| {
-                                    player.alive && !player.is_minor && !player.is_barbarian
+                                    player.alive && player.is_major()
                                 })
                                 .map(|player| inventory(player.id))
                                 .collect();
@@ -1060,8 +1014,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                                     && player.government.as_deref() == Some(target)
                             })
                             .count() as f64;
@@ -1074,12 +1027,6 @@ impl AdvancedAi {
                         }
                     }
                     "border_control_treaty" => match (outcome, target_player) {
-                        // Outcome B stops the target annexing tiles by border
-                        // growth. Shipped, it is aimed by raw territory -- the
-                        // one leader-targeting term in this table that already
-                        // uses something other than Diplomatic Victory Points,
-                        // and still not the empire about to win.
-                        ("B", Some(target)) if Some(target) == denied && target != pid => 400.0,
                         ("A", Some(target)) if target == pid => 300.0,
                         ("B", Some(target)) if target == pid => -240.0,
                         ("B", Some(target)) => {
@@ -1111,8 +1058,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| queued(player.id))
                             .sum::<f64>();
@@ -1160,8 +1106,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| queued(player.id))
                             .sum::<f64>();
@@ -1173,17 +1118,17 @@ impl AdvancedAi {
                             _ => "oil_power_plant",
                         };
                         match (outcome, target) {
-                            ("A", candidate) if candidate == preferred => {
+                            ("B", candidate) if candidate == preferred => {
                                 270.0 + 160.0 * own_queued
                             }
-                            ("A", _) => 90.0 + 160.0 * own_queued,
-                            ("B", "coal_power_plant") if strategy == GrandStrategy::Diplomacy => {
+                            ("B", _) => 90.0 + 160.0 * own_queued,
+                            ("A", "coal_power_plant") if strategy == GrandStrategy::Diplomacy => {
                                 180.0 + 120.0 * rival_queued - 180.0 * own_queued
                             }
-                            ("B", candidate) if candidate == preferred => {
+                            ("A", candidate) if candidate == preferred => {
                                 -180.0 + 120.0 * rival_queued - 180.0 * own_queued
                             }
-                            ("B", _) => 35.0 + 120.0 * rival_queued - 180.0 * own_queued,
+                            ("A", _) => 35.0 + 120.0 * rival_queued - 180.0 * own_queued,
                             _ => 0.0,
                         }
                     }
@@ -1205,13 +1150,12 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| owned_copies(player.id))
                             .sum::<f64>();
                         match outcome {
-                            "A" => {
+                            "B" => {
                                 65.0
                                     + 35.0 * own_copies
                                     + if strategy == GrandStrategy::Expansion {
@@ -1220,10 +1164,10 @@ impl AdvancedAi {
                                         0.0
                                     }
                             }
-                            "B" if strategy == GrandStrategy::Culture && target == "forest" => {
+                            "A" if strategy == GrandStrategy::Culture && target == "forest" => {
                                 165.0 + 5.0 * (own_copies + rival_copies)
                             }
-                            "B" => 20.0 + 5.0 * rival_copies - 20.0 * own_copies,
+                            "A" => 20.0 + 5.0 * rival_copies - 20.0 * own_copies,
                             _ => 0.0,
                         }
                     }
@@ -1314,9 +1258,6 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> Option<Action> {
-        if !self.conversion_upgrade_launch_ready(g, pid) {
-            return None;
-        }
         let legal = g.legal_actions_within(pid, ActionFamilies::DIPLOMACY);
         let casus_belli = legal
             .iter()
@@ -1388,41 +1329,6 @@ impl AdvancedAi {
         }
     }
 
-    /// `domination-strikes-when-staged`: the surprise war to open with in
-    /// place of `opening`, when `opening` is a denouncement, the army is
-    /// `staged`, the seat targets Domination and holds
-    /// [`STRIKE_WHEN_STAGED_RATIO`] times the target's power. Live King games
-    /// on 2026-10-04: 19 of 29 "Declaring war" lines sent only a
-    /// denouncement, and the Formal War followed 3 to 66 turns later (5 to
-    /// 16 typically). A staged army sat idle while the target reinforced.
-    /// The surprise war costs grievances and favor (game 63 drained its favor
-    /// to zero in ten turns of war), which is what the gene measures.
-    pub(super) fn strike_when_staged(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        opening: &Action,
-        staged: bool,
-    ) -> Option<Action> {
-        if !self.domination_strikes_when_staged
-            || !staged
-            || !matches!(opening, Action::Denounce { .. })
-            // See `favor_spares_surprise`.
-            || self.favor_spares_surprise(g, pid, target)
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || g.military_power(pid) < STRIKE_WHEN_STAGED_RATIO * g.military_power(target).max(1.0)
-            // `declaration-needs-a-capture`: the surprise war in place of a
-            // denouncement is a declaration too.
-            || self.declaration_lacks_a_capture(g, pid, target)
-        {
-            return None;
-        }
-        g.legal_actions_within(pid, ActionFamilies::DIPLOMACY)
-            .into_iter()
-            .find(|action| matches!(action, Action::DeclareWar { player } if *player == target))
-    }
-
     pub(super) fn staged_campaign_units(
         &self,
         g: &Game,
@@ -1442,62 +1348,6 @@ impl AdvancedAi {
                     && self.campaign_staging_position(g, pid, target, *uid, objective, unit.pos)
             })
             .collect()
-    }
-
-    /// Whether the stack standing off the victim's capital is the size the
-    /// engine's own combat math says takes it.
-    ///
-    /// A Monte Carlo over `damage`, `effective_strength` and `city_strength`
-    /// against the measured turn-50 capital (strength 17.2, mean garrison 0.7,
-    /// no walls) puts two melee units at 100% and one at 0%. Four is the
-    /// figure that still reads 100% when the defender pulls its entire field
-    /// army home — the case this lane cannot rule out, since it declares
-    /// three tiles from the victim's capital.
-    pub(super) fn early_rush_stack_ready(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        cid: u32,
-    ) -> bool {
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let objective = city.pos;
-        let units = self.staged_campaign_units(g, pid, target, objective);
-        let takers: Vec<u32> = units
-            .into_iter()
-            .filter(|uid| g.rules.units[g.units[uid].kind].is_melee_capable())
-            .collect();
-        if takers.len() < RUSH_STACK {
-            return false;
-        }
-        // Counting takers is not the same as being able to finish, and the
-        // difference cost this lane twenty turns. War was declared at turn 30
-        // on two warriors and the first city did not fall until turn 54: a
-        // warrior against the measured capital takes 28 damage a blow and dies
-        // on its fourth, having dealt 134 of the 200 needed. The stack traded
-        // itself and the next one had to be built and marched all over again.
-        //
-        // So ask the engine's own combat math whether this force can take the
-        // city *before it dies*, using the same `damage` curve the fight will
-        // use. `30 * exp((att - def) / 25)` per blow each way, `100 / incoming`
-        // blows survived.
-        let defense = g.city_strength(cid);
-        let deliverable: f64 = takers
-            .iter()
-            .filter_map(|uid| g.units.get(uid))
-            .map(|unit| {
-                let attack = crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
-                let out = 30.0 * ((attack - defense) / 25.0).exp();
-                let incoming = (30.0 * ((defense - attack) / 25.0).exp()).max(1.0);
-                let blows = (unit.hp as f64 / incoming).floor().max(1.0);
-                out * blows
-            })
-            .sum();
-        // The city's pool, plus a turn of the 20 HP/turn it regenerates
-        // whenever the ring is not fully sealed.
-        deliverable >= city.hp as f64 + 20.0
     }
 
     pub(super) fn campaign_staged_for_war(
@@ -1541,88 +1391,6 @@ impl AdvancedAi {
         formation_ready && (has_capturer || capturer_close_behind) && ratio + 1e-9 >= minimum_ratio
     }
 
-    /// Own the diplomatic end of an appointed attack. Returning `true` means
-    /// the frozen appointment consumed the war-opening decision this turn,
-    /// even when it deliberately held for staging or a Formal-War timer.
-    pub(super) fn timed_war_opening(&mut self, g: &mut Game, pid: usize, target: usize) -> bool {
-        let Some(plan) = self
-            .war_plan
-            .as_ref()
-            .filter(|plan| plan.target_player == target)
-            .cloned()
-        else {
-            return false;
-        };
-        if self.urgent_victory_threat(g, target) {
-            self.record_war_abort("victory denial superseded the appointment");
-            self.war_plan = None;
-            self.war_status = WarPackageStatus::default();
-            return false;
-        }
-
-        // Denounce during mobilization so the legal preparation clock and the
-        // physical march run together. A ready casus belli is never exercised
-        // until the package itself reaches Strike.
-        if plan.phase != WarPhase::Strike {
-            if !matches!(plan.phase, WarPhase::Research) {
-                if let Some(action @ Action::Denounce { .. }) =
-                    self.preferred_war_opening(g, pid, target)
-                {
-                    let _ = g.apply(pid, &action);
-                }
-            }
-            return true;
-        }
-
-        let status = self.war_package_status(g, pid, &plan);
-        let complete = self.timed_war_launch_ready(g, pid, &plan, &status);
-        if !complete {
-            // Phase and package are recomputed at turn start, but a deal,
-            // upgrade failure, or other earlier action can change the board.
-            // The launch gate is repeated immediately before the declaration.
-            return true;
-        }
-        // `coalition_before_war`: the package is complete; invite the
-        // target's neighbours to a joint war and hold for the answer. See
-        // `advanced/coalition.rs`.
-        if self.coalition_invites_before_declaring(g, pid, target) {
-            return true;
-        }
-        let Some(action) = self.preferred_war_opening(g, pid, target) else {
-            return true;
-        };
-        let declares = matches!(
-            action,
-            Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
-        );
-        // The appointment's Gold reserve is an upgrade bill, and this pass only
-        // ever adds to the treasury, so it runs even while elective bilateral
-        // spending is held.
-        self.base.war_eve_liquidation(g, pid, &action);
-        if g.apply(pid, &action).is_err() || !declares {
-            return true;
-        }
-
-        if let Some(active) = self.war_plan.as_mut() {
-            active.declared_turn = Some(g.turn);
-            active.phase = WarPhase::Exploit;
-        }
-        self.war_census.declarations += 1;
-        self.war_census.complete_package_declarations += 1;
-        if let Some(tech_turn) = plan.tech_turn {
-            let elapsed = g.turn.saturating_sub(tech_turn);
-            self.war_census.tech_to_declaration_turns += elapsed;
-            self.war_census.tech_to_declaration_samples.push(elapsed);
-        }
-        self.major_war_since = Some(g.turn);
-        self.last_campaign_progress = g.turn;
-        think!(self.journal(), Military, Strategy,
-               "Launching the appointed attack on {}", g.players[target].civ;
-               "four modern bodies and the breach package are staged at {:.2} local strength; objective city {} is pinned",
-               status.local_strength_ratio, plan.objective_city);
-        true
-    }
-
     /// Return the cheapest city-state that an idle Envoy pool can take once a
     /// peace with `other` ends the Suzerain-derived war.
     ///
@@ -1642,14 +1410,11 @@ impl AdvancedAi {
             return None;
         }
         let held = g.players.get(pid)?.envoys_free;
-        let active_campaign = plan.target_player == Some(other)
-            || self
-                .war_plan
-                .as_ref()
-                .is_some_and(|war| war.target_player == other);
-        let hostile_suzerain = g.players.get(other).is_some_and(|player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        });
+        let active_campaign = plan.target_player == Some(other);
+        let hostile_suzerain = g
+            .players
+            .get(other)
+            .is_some_and(|player| player.alive && player.is_major());
         if held <= 0 || active_campaign || !hostile_suzerain {
             return None;
         }
@@ -1658,9 +1423,7 @@ impl AdvancedAi {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && !minor.is_free_city
+                    && minor.is_city_state()
                     && g.has_met(pid, minor.id)
                     && g.is_at_war(pid, minor.id)
                     && !g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -1671,13 +1434,7 @@ impl AdvancedAi {
                 let rival = g
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && !player.is_free_city
-                    })
+                    .filter(|player| player.id != pid && player.alive && player.is_major())
                     .map(|player| g.envoys_at(player.id, minor.id))
                     .max()
                     .unwrap_or_default();
@@ -1687,9 +1444,16 @@ impl AdvancedAi {
             .min_by_key(|(minor, needed)| (*needed, *minor))
     }
 
-    fn vote_in_congress(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+    pub(super) fn vote_in_congress(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        // A calibrated rival chair's World Leader ballot comes first, so no
+        // later writer replaces it. See `diplomacy/host_world_leader.rs`.
+        self.cast_host_world_leader_ballot(g, pid);
         self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress.clone() {
+            if self.diplomat_budgets_congress_active(g, strategy) {
+                self.diplomat_budget_congress_votes(g, pid, strategy, &session);
+                return;
+            }
             let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
             for resolution in session.resolutions {
                 if resolution.ballots.contains_key(&pid)
@@ -1704,11 +1468,25 @@ impl AdvancedAi {
                     && self.victory_target != Some(VictoryTarget::Diplomacy)
                     && g.emergency_proposal_for_resolution(&resolution.id)
                         .is_none();
-                if free_vote && (!self.tournament_ballots || !g.host_observed.is_empty()) {
+                let wr_v2_native = resolution.id == "world_religion"
+                    && self.world_religion_v2_native_override(g, pid, strategy);
+                if free_vote
+                    && !wr_v2_native
+                    && (!self.tournament_ballots || !g.host_observed.is_empty())
+                {
                     continue;
                 }
                 if let Some(choice) = self.congress_choice(g, pid, &resolution, strategy) {
-                    let votes = if free_vote {
+                    let votes = if wr_v2_native {
+                        self.world_religion_v2_vote_count(g, pid, strategy, &choice)
+                            .unwrap_or_else(|| {
+                                if free_vote {
+                                    1
+                                } else {
+                                    self.congress_ballot_size(g, pid, strategy)
+                                }
+                            })
+                    } else if free_vote {
                         1
                     } else {
                         self.congress_ballot_size(g, pid, strategy)
@@ -1770,28 +1548,15 @@ impl AdvancedAi {
                 .map(|deal| {
                     let worth = self.incoming_deal_value(g, pid, deal, plan);
                     let pins_objective = deal.peace
-                        && (self.war_plan.as_ref().is_some_and(|war| {
-                            war.phase == WarPhase::Exploit
-                                && war.target_player == deal.from
-                                && g.cities
-                                    .get(&war.objective_city)
-                                    .is_some_and(|city| city.owner == deal.from)
-                        })
+                        && (
                             // `air-surge-2`: the wing's own front, as for our
                             // own offers, unless it has stalled
                             // (`stalled-surge-takes-the-peace`). See
                             // `air_surge_holds_front`.
-                            || (self.air_surge_holds_front(g, pid, deal.from)
+                            (self.air_surge_holds_front(g, pid, deal.from)
                                 && self
                                     .stalled_surge_front(g, pid, deal.from, plan)
                                     .is_none())
-                            // `no-peace-with-a-launcher`: see
-                            // `advanced/launcher_war.rs`.
-                            || self.launcher_keeps_the_war(g, pid, deal.from)
-                            // `holdout-keeps-the-faith-war`: see
-                            // `advanced/holdout_faith_war.rs`.
-                            || (deal.peace
-                                && self.holdout_keeps_the_faith_war_with(g, pid, deal.from))
                             // `faith-war-before-the-flip`: see
                             // `advanced/faith_war_before_the_flip.rs`.
                             || (deal.peace
@@ -1799,7 +1564,8 @@ impl AdvancedAi {
                             // `open-city-is-the-objective`: see
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
-                                && self.open_city_keeps_the_war(g, pid, deal.from)));
+                                && self.open_city_keeps_the_war(g, pid, deal.from))
+                        );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
                     // before a city is named) and no peace from the rival
@@ -1817,9 +1583,6 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            if peace && !accept && self.holdout_keeps_the_faith_war_with(g, pid, from) {
-                self.journal_holdout_keeps_the_faith_war(g, pid, from, true);
-            }
             if peace && !accept && self.faith_war_keeps_the_war(g, pid, from) {
                 self.journal_faith_war_keeps(g, pid, from, true);
             }
@@ -1848,6 +1611,7 @@ impl AdvancedAi {
                 // redeclare as soon as the mandatory treaty expires.
                 self.peace_until = g.turn.saturating_add(30);
                 self.major_war_since = None;
+                self.note_post_peace_treaty(g, pid, from);
             }
         }
         self.vote_in_congress(g, pid, plan.strategy);
@@ -1865,21 +1629,9 @@ impl AdvancedAi {
         // itself illegal when the treaty lapses.
         let denied_trade_partner =
             denied_partner.filter(|target| g.peace_treaty_until(pid, *target).is_none());
-        // Quick deals can hide a Gold component inside a balanced quote. Hold
-        // all elective bilateral spending while an exact upgrade bill is
-        // reserved; trade resumes immediately when the appointment ends.
         // `foreign-site-buys-the-open-border` reads what the trade slot did.
         let log_before_trade = g.log.len();
-        if self.war_plan.is_none() {
-            self.strategic_bilateral_trade(g, pid, denied_trade_partner, plan.strategy);
-        }
-        // `culture-threat-early`: a culture threat is denounced. See
-        // `advanced/culture_strategy.rs`.
-        if let Some(rival) = self.culture_threat_denunciation(g, pid) {
-            think!(self.journal(), Diplomacy, Decision,
-                   "Denouncing {}", g.players[rival].civ;
-                   "their tourism is a culture threat");
-        }
+        self.strategic_bilateral_trade(g, pid, denied_trade_partner, plan.strategy);
         // `science-threat-denial`: a science threat is denounced, on the
         // same primitive. See `advanced/science_threat_denial.rs`.
         if let Some(rival) = self.science_threat_denunciation(g, pid) {
@@ -1896,13 +1648,13 @@ impl AdvancedAi {
         // (civvis-t7-20261127T075243Z t132-t150). See
         // `advanced/foreign_site_open_border.rs`.
         let site_passage_bought = self.foreign_site_passage_bought(g, pid, log_before_trade);
-        // `coalition_before_war`: an alliance with a neighbour of the war
+        // `coalition_before_war_2`: an alliance with a neighbour of the war
         // desk's target, ahead of the stock cadence. See
         // `advanced/coalition.rs`.
         if !site_passage_bought {
             self.coalition_alliance_step(g, pid);
         }
-        // `military-alliance-shield`: a Military Alliance with the empire
+        // `military-alliance-shield-2`: a Military Alliance with the empire
         // fighting our enemy or the neighbour at our border. On a turn it
         // asks, the stock ask waits: the live host opens one alliance
         // session a batch (`hold_deals_beside_an_alliance`), and a held ask
@@ -1915,13 +1667,6 @@ impl AdvancedAi {
         // bar. See `advanced/research_alliance.rs`.
         if !shield_asked && !site_passage_bought {
             self.propose_strategic_alliance(g, pid, plan, denied_partner);
-        }
-        // `diplo-seat-allies-every-friend`: on a Diplomatic seat, one declared
-        // friend we hold no alliance with is asked for a kind still free on
-        // both sides; it stands down on a turn a desk above asked. See
-        // `advanced/diplo_allies_every_friend.rs`.
-        if !site_passage_bought {
-            self.diplo_allies_every_friend_step(g, pid, denied_partner);
         }
         // `embassy-finds-the-capital`: an Embassy to a rival whose original
         // capital we have never seen, the plan's target first; the stock
@@ -1939,8 +1684,7 @@ impl AdvancedAi {
                 .filter(|other| {
                     other.id != pid
                         && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
+                        && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
                         && Some(other.id) != denied_partner
@@ -1960,17 +1704,16 @@ impl AdvancedAi {
                         .then(right.id.cmp(&left.id))
                 })
                 .and_then(|partner| {
-                    let floor = self.war_treasury_floor(g, pid);
                     let embassy_ready = g.players[pid]
                         .civics
                         .contains(&crate::name!("diplomatic_service"))
-                        && g.players[pid].gold >= floor + 25.0
+                        && g.players[pid].gold >= 25.0
                         && !g
                             .diplomatic_mission_to(pid, partner.id)
                             .is_some_and(|mission| mission.kind == "embassy");
                     if embassy_ready {
                         Some(Action::SendEmbassy { player: partner.id })
-                    } else if g.players[pid].gold >= floor + 10.0
+                    } else if g.players[pid].gold >= 10.0
                         && g.diplomatic_mission_to(pid, partner.id).is_none()
                     {
                         Some(Action::SendDelegation { player: partner.id })
@@ -2008,10 +1751,6 @@ impl AdvancedAi {
             // `advanced/stalled_surge_takes_the_peace.rs`.
             let stalled_surge = self.stalled_surge_front(g, pid, *other, plan);
             let air_front = self.air_surge_holds_front(g, pid, *other) && stalled_surge.is_none();
-            let appointed_objective = air_front
-                || self.war_plan.as_ref().is_some_and(|war| {
-                    war.phase == WarPhase::Exploit && war.target_player == *other
-                });
             let siege_grace = self.domination_siege_has_grace(g, pid, *other);
             let fatigued = self.major_war_since.is_some_and(|started| {
                 g.turn.saturating_sub(started) >= 24
@@ -2019,14 +1758,7 @@ impl AdvancedAi {
             }) && !self.domination_siege_is_progressing(g, pid, *other, plan)
                 && !self.domination_siege_train_mobilizing(g, pid, *other, plan)
                 && !self.domination_front_crushed(g, pid, *other)
-                && !siege_grace
-                // The conquest opening's war answers to the opening's own
-                // peace (`conquest_sue_for_peace`). Live King
-                // civvis-20261004T025448Z declared on Spain at turn 51 and
-                // had 9 bodies on Barcelona's ring when this clause offered
-                // "the war has stalled" peace at 81; Spain took it and the
-                // game's one opening closed without a capture.
-                && !self.conquest_opening_war(*other);
+                && !siege_grace;
             let peace_pending = g.pending_deals.iter().any(|deal| {
                 deal.peace
                     && ((deal.from == pid && deal.to == *other)
@@ -2034,12 +1766,6 @@ impl AdvancedAi {
                     && deal.expires >= g.turn
             });
             let envoy_reclaim = self.banked_envoy_reclaim_after_peace(g, pid, *other, plan);
-            // `one_war_at_a_time`: peace on every second front, and on the
-            // front once the tide has turned; the fatigue clause stands down
-            // while the front still has something to take. See
-            // `advanced/one_war.rs`.
-            let one_war_peace = self.one_war_peace(g, pid, *other);
-            let one_war_presses = self.one_war_presses(g, pid, *other);
             // `war-policy-via-board`: the `0.62` "outmatched" term becomes
             // "no Siege row against them is feasible AND the tide is
             // against us (or an urgent Defend row is unserved for three
@@ -2058,12 +1784,12 @@ impl AdvancedAi {
             };
             // `the-giant-gets-the-peace-offer`: the war we are losing outright
             // is offered peace too. See `advanced/giant_peace.rs`.
-            let outmatched = outmatched || self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let giant_peace = self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let outmatched = outmatched || giant_peace;
             // An explicit Science seat has no offensive use for a war it did
             // not appoint. Let a threatened city seek a truce before the
             // ordinary power threshold, but let the other side decide.
             let science_defensive_peace = self.victory_target == Some(VictoryTarget::Science)
-                && self.war_plan.is_none()
                 && plan.strategy != GrandStrategy::Conquest
                 && plan.threatened_city.is_some()
                 && my_power < g.military_power(*other) * 0.85
@@ -2106,9 +1832,6 @@ impl AdvancedAi {
                         // Nor with the only land road to the target. See
                         // `war_holds_the_road`.
                         && !self.war_holds_the_road(g, pid, *other)
-                        // Nor with a beaten rival in the fog. See
-                        // `unseen_prey`.
-                        && !self.unseen_prey(g, pid, *other)
                         // Nor a war we are winning when the Recovery plan
                         // fights no other. See `recovery_keeps_the_war`.
                         && !self.recovery_keeps_the_war(g, pid, *other, plan)
@@ -2117,53 +1840,15 @@ impl AdvancedAi {
                         && self.recovery_peace_ready(g))
                     || (self.religion_sues_peace
                         && plan.strategy == GrandStrategy::Religion
-                        && !appointed_objective)
-                    || (!appointed_objective
+                        && !air_front)
+                    || (!air_front
                         && fatigued
-                        && !one_war_presses
                         // See `stalled_peace_spares`.
                         && !self.stalled_peace_spares(g, pid, *other)
                         && g.player_city_ids(*other).len() > 1)
-                    // See `peace_when_war_does_not_pay`: the same fatigue
-                    // clause, without the appointed-objective exemption that
-                    // kept the live King seat at war for 172 of 248 turns.
-                    || (self.peace_when_war_does_not_pay
-                        && fatigued
-                        && !one_war_presses
-                        && !air_front
-                        && !self.stalled_peace_spares(g, pid, *other)
-                        && g.player_city_ids(*other).len() > 1
-                        && (!self.treasury_can_carry_a_war(g, pid)
-                            || g.turn.saturating_sub(self.last_campaign_progress)
-                                >= g.standard_duration(PEACE_STALL_TURNS)))
                     // Neither banked envoys nor a finished religious
                     // interception is worth the wing's front either.
                     || (envoy_reclaim.is_some() && !air_front)
-                    // ★★ THE WING'S FRONT WAS A "SECOND FRONT". Live King
-                    // 20261001T080758Z reached Advanced Flight at turn 156
-                    // and started Bombers against Pella; the land campaign
-                    // was aimed at the Zulu, so `one_war_at_a_time` offered
-                    // Macedon peace every turn from 157 as its power fell
-                    // from 167 to 18 against our thousand, Macedon took it at
-                    // 167, and the surge stood down. The wing's own front is
-                    // not a second front.
-                    // ...except when the front's Domination purpose is
-                    // complete. Live King civvis-20261003T040354Z took Rome
-                    // at turn 198 (loyalty 100 by 203); the wing had been
-                    // redirected to Ostia, so this suppressed the
-                    // capital-secured peace every turn while the army
-                    // cleared Rome's towns and Kongo -- the science leader,
-                    // holding the last original capital we needed -- won a
-                    // Technology victory at turn 216 from peace.
-                    || (one_war_peace.is_some()
-                        && (!air_front
-                            || matches!(
-                                one_war_peace,
-                                Some(
-                                    one_war::OneWarPeace::CapitalSecured
-                                        | one_war::OneWarPeace::CapitalElsewhere
-                                )
-                            )))
                     || (interception_handoff && !air_front)
                     || faith_war_exit
                     || science_defensive_peace
@@ -2185,21 +1870,6 @@ impl AdvancedAi {
                     }
                     continue;
                 }
-                // `no-peace-with-a-launcher`: no peace with a rival past its
-                // Mars base while a pad of its stands, unless our cities are
-                // falling. `false` with the gene off. See
-                // `advanced/launcher_war.rs`.
-                if self.launcher_keeps_the_war(g, pid, *other) {
-                    continue;
-                }
-                // `holdout-keeps-the-faith-war`: no peace with a faith's
-                // founder while we are its last holdout and it is taking our
-                // cities, unless our cities are falling. `false` with the gene
-                // off. See `advanced/holdout_faith_war.rs`.
-                if self.holdout_keeps_the_faith_war_with(g, pid, *other) {
-                    self.journal_holdout_keeps_the_faith_war(g, pid, *other, false);
-                    continue;
-                }
                 // `faith-war-before-the-flip`: no peace with the founder of
                 // the gene's war while a city of ours is still being
                 // converted to its faith, unless our cities are falling.
@@ -2215,10 +1885,7 @@ impl AdvancedAi {
                 // makes it for the victory counter, a settled capital or a
                 // rout. `false` with the gene off. See
                 // `advanced/open_city_objective.rs`.
-                if !science_defensive_peace
-                    && !Self::open_city_yields_to(one_war_peace)
-                    && self.open_city_keeps_the_war(g, pid, *other)
-                {
+                if !science_defensive_peace && self.open_city_keeps_the_war(g, pid, *other) {
                     self.journal_open_city_keeps_the_war(g, pid, *other, false);
                     continue;
                 }
@@ -2229,17 +1896,7 @@ impl AdvancedAi {
                 // (which `outmatched` reads under `war-policy-via-board`) is
                 // the stall the gene keeps. `false` with the gene off. See
                 // `advanced/prey_war_is_kept.rs`.
-                if !science_defensive_peace
-                    && !matches!(
-                        one_war_peace,
-                        Some(
-                            one_war::OneWarPeace::VictoryThreat
-                                | one_war::OneWarPeace::CapitalSecured
-                                | one_war::OneWarPeace::CapitalElsewhere
-                        )
-                    )
-                    && self.prey_war_is_kept_with(g, pid, *other)
-                {
+                if !science_defensive_peace && self.prey_war_is_kept_with(g, pid, *other) {
                     self.journal_prey_war_is_kept(g, pid, *other);
                     continue;
                 }
@@ -2249,12 +1906,31 @@ impl AdvancedAi {
                 }
                 // Tribute needs a rout or a breached home city with an
                 // observed taker. Other reasons still give white peace,
-                // including the ordinary board policy. See the report flag.
+                // including an ordinary board-policy offer in an even war.
+                // Under `war-policy-via-board` (live default), restore rout
+                // classification whenever `giant_peace` fires or we are
+                // severely outmatched (`<0.62x`) while cities are falling, a
+                // founded city is already held by the rival, or the board's
+                // peace clause fired against a >=2.5x rival.
+                let rival_holds_our_city = g
+                    .cities
+                    .values()
+                    .any(|city| city.owner == *other && city.original_owner == pid);
+                let board_routed = self.war_policy_via_board
+                    && (giant_peace
+                        || (my_power < g.military_power(*other) * 0.62
+                            && (Self::our_cities_falling(g, pid)
+                                || rival_holds_our_city
+                                || ((outmatched || unchosen_peace.is_some())
+                                    && g.military_power(*other) >= 2.5 * my_power.max(1.0)))));
                 if (!self.war_policy_via_board && outmatched)
+                    || board_routed
                     || home_front_truce.is_some()
-                    || matches!(one_war_peace, Some(one_war::OneWarPeace::Rout))
                 {
                     self.peace_routed.insert(*other);
+                    if self.battlefront_observation {
+                        self.post_peace_stronger_wars.insert(*other);
+                    }
                 }
                 // `peace-asks-a-city`: a white offer made from strength asks
                 // the rival to cede a town. See `PEACE_CITY_ASK_RATIO`. Not
@@ -2266,22 +1942,9 @@ impl AdvancedAi {
                 {
                     self.peace_asks_city.insert(*other);
                 }
-                if let Some(peace) = one_war_peace {
-                    let key = match peace {
-                        one_war::OneWarPeace::SecondFront => "one_war:peace:second_front",
-                        one_war::OneWarPeace::CapitalSecured => "one_war:peace:capital_secured",
-                        one_war::OneWarPeace::CapitalElsewhere => "one_war:peace:capital_elsewhere",
-                        one_war::OneWarPeace::VictoryThreat => "one_war:peace:victory_threat",
-                        one_war::OneWarPeace::TideTurned => "one_war:peace:tide",
-                        one_war::OneWarPeace::Rout => "one_war:peace:rout",
-                    };
-                    *g.players[pid].counters.entry(key.to_string()).or_insert(0) += 1;
-                }
                 if self.journal().wants(crate::reasoning::Level::Decision) {
                     let their_power = g.military_power(*other);
-                    let because = if let Some(peace) = one_war_peace {
-                        peace.reason().to_string()
-                    } else if let Some((minor, needed)) = envoy_reclaim {
+                    let because = if let Some((minor, needed)) = envoy_reclaim {
                         format!(
                             "the plan has no campaign there and {needed} banked Envoy{} can immediately take {} after the Suzerain war ends",
                             if needed == 1 { "" } else { "s" },
@@ -2313,12 +1976,6 @@ impl AdvancedAi {
                         "the religion plan cannot spread into a war".to_string()
                     } else if interception_handoff {
                         "the religious interception is over and another city is ready for a conquest campaign".to_string()
-                    } else if faith_war_exit
-                        && self.faith_strike_war_spares_the_stages(g, pid, *other)
-                    {
-                        // `faith-strike-spares-the-stages`: see
-                        // `advanced/faith_strike.rs`.
-                        "faith-strike-spares-the-stages: the heretic strike's war closes the stages our Rock Bands play, so it ends as soon as the host signs".to_string()
                     } else if faith_war_exit {
                         "faith-war-before-the-flip: no spreader of its faith has stood at our cities for five turns and no city of ours is converting".to_string()
                     } else if score_take_peace {
@@ -2342,12 +1999,25 @@ impl AdvancedAi {
                 // India unilaterally ended Byzantium's active invasion twice.
                 // Keep the war, defensive planning and history intact until
                 // the other side accepts a deal, as in the live bridge.
+                // When offering peace from clear military superiority on an
+                // even turn, extract gold reparations from the defeated
+                // rival's treasury; odd turns fall back to white peace so
+                // wars never stall if reparations are declined.
+                let request_gold = self.peace_reparations_ask(
+                    g,
+                    pid,
+                    *other,
+                    unchosen_peace.is_some(),
+                    home_front_truce.is_some(),
+                );
+                let (give_gold, give_gpt) = self.peace_tribute_offer(g, pid, *other);
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
-                        give_gold: 0.0,
-                        request_gold: 0.0,
+                        give_gold,
+                        give_gpt,
+                        request_gold,
                         open_borders: false,
                         friendship: false,
                         peace: true,
@@ -2365,18 +2035,9 @@ impl AdvancedAi {
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
         {
-            // `purchases-keep-the-upkeep-reserve`: the levy leaves the
-            // army's bill behind; zero, the shipped levy, while it is off.
+            // The levy leaves the held upgrade bills behind.
             let floor = self.purchase_upkeep_floor(g, pid, 0.0);
             self.base.levy_city_state_military(g, pid, true, floor);
-        }
-        // `first-capital-strikes-the-open-window`: the first capital's
-        // opening declares ahead of every other war this turn, the home
-        // faith wars included. `false` with the gene off. See
-        // `advanced/first_capital_strikes_the_open_window.rs`.
-        let opening_first = self.first_capital_strikes_active();
-        if opening_first && self.conquest_declaration(g, pid) {
-            return;
         }
         // A visible spreader can supply an immediate religious counter even
         // when the founder's cities have not yet been discovered.
@@ -2395,38 +2056,18 @@ impl AdvancedAi {
         if self.faith_war_before_the_flip_opening(g, pid) {
             return;
         }
-        // `science-threat-denial`: close a denial war that has pillaged the
-        // pad, or open one on a threat about to finish. A declaration here is
-        // the turn's one declaration. See
-        // `advanced/science_threat_denial.rs`.
-        if self.science_denial_war_diplomacy(g, pid) {
-            return;
-        }
         // See `opportunistic_war`: close a raid that has paid, or open one on
         // a prize the board exposes this turn. A declaration here is the
         // turn's one declaration.
         // `first-capital-strikes-the-open-window`: no new raid while the first
         // capital's window stands. `false` with the gene off.
-        if !self.first_capital_holds_the_raid(g) && self.opportunistic_war_diplomacy(g, pid, plan) {
-            return;
-        }
-        // `first-capital-strikes-the-open-window`: a neighbour's unwalled
-        // city within reach of our soldiers. The turn's one declaration.
-        // `false` with the gene off. See `advanced/soft_city_window.rs`.
-        if self.soft_city_window_opening(g, pid, plan) {
+        if self.opportunistic_war_diplomacy(g, pid, plan) {
             return;
         }
         // `score-seat-takes-what-pays`: the war for a Score seat's paying
         // city, once its takers stand there. The turn's one declaration.
         // `false` with the gene off. See `advanced/score_takes_what_pays.rs`.
         if self.score_take_opening(g, pid, plan) {
-            return;
-        }
-        // `early-conquest-opening`: the assembled force's declaration, and the
-        // terms it asks for once the war stops paying. A declaration here is
-        // the turn's one declaration. Exact no-op while off. See
-        // `advanced/early_conquest.rs`.
-        if !opening_first && self.conquest_declaration(g, pid) {
             return;
         }
         // `city_campaign`: a campaign whose every city is ours offers peace,
@@ -2445,8 +2086,6 @@ impl AdvancedAi {
         // ready.
         // See `second_front_waits_for_the_front`: a faith counter is declared
         // on while the plan, and the army, stay on the front's siege.
-        // See `second_front_waits_for_its_war`: any second front still at
-        // peace is declared on from here while the running war keeps the plan.
         // See `second_front_displaced` (`blocker-becomes-the-target`): a
         // second front the plan's running war displaced is declared on here
         // too.
@@ -2455,62 +2094,21 @@ impl AdvancedAi {
         if self.open_culture_air_interception(g, pid, plan) {
             return;
         }
-        let waiting_second = self.one_war_second_front(g, pid).filter(|rival| {
-            !g.is_at_war(pid, *rival)
-                && (self.second_front_waits_for_the_front(g, pid, *rival)
-                    || self.second_front_waits_for_its_war(g, pid, *rival)
-                    || self.second_front_displaced(g, pid, *rival, plan))
-        });
-        let Some(target) = waiting_second
-            .or(plan.target_player)
+        let Some(target) = plan
+            .target_player
             .or_else(|| self.air_surge_diplomacy_target())
         else {
             return;
         };
-        // `first-capital-strikes-the-open-window`: while the first capital's
-        // window stands, its opening owns the seat's declaration. `false`
-        // with the gene off.
-        if self.first_capital_holds_the_war(g, target, plan.strategy == GrandStrategy::Conquest) {
-            return;
-        }
-        // `one_war_at_a_time`: the appointment and the surge refuse a second
-        // front when they are made; this refuses it at the declaration, for
-        // the war that arrived in between. See `advanced/one_war.rs`.
-        if self.one_war_holds_declaration(g, pid, target) {
-            *g.players[pid]
-                .counters
-                .entry("one_war:held_declarations".to_string())
-                .or_insert(0) += 1;
-            if self.journal().wants(crate::reasoning::Level::Strategy) {
-                think!(self.journal(), Military, Strategy,
-                       "Holding off war with {}", g.players[target].civ;
-                       "one war at a time, and a major war is already being fought");
-            }
-            return;
-        }
-        if self.timed_war_opening(g, pid, target) {
-            return;
-        }
-        // The air surge owns the declaration for its own objective. Like the
-        // timed war it consumes the turn's one war-opening decision even when
-        // it deliberately holds for the wing.
+        // The air surge owns the declaration for its own objective. It
+        // consumes the turn's one war-opening decision even when it
+        // deliberately holds for the wing.
         if self.air_surge_opening(g, pid, target) {
             return;
         }
         let emergency_target = g
             .emergency_objective(pid)
             .is_some_and(|objective| objective.target == target);
-        // An ancient rush is the same decision taken earlier and on smaller
-        // numbers, so it waives the two gates that are calendar rather than
-        // condition — the turn-35 floor and the second city — and keeps every
-        // gate that is about the war itself. It is still subject to
-        // `close_enough`, to a staged stack, and to the peace deadline.
-        let rushing = self
-            .early_rush_victim(g, pid)
-            .is_some_and(|(victim, _)| victim == target);
-        // `one_war_second_front`: the next capital's owner or an urgent clock
-        // may be declared on beside the burning war.
-        let second_front = self.one_war_second_front(g, pid) == Some(target);
         // `launched-racer-yields-the-capital`: the racer past its launch
         // holding the capital that completes Domination. Taking it wins
         // first, and nothing else stops a launched Expedition, so neither the
@@ -2525,53 +2123,25 @@ impl AdvancedAi {
             || (!self
                 .without_faith_war(g, pid, self.one_war_enemies(g, pid))
                 .is_empty()
-                && !second_front
                 && !launched_finish)
-            || (!rushing && g.turn < 35)
+            || g.turn < 35
             || g.turn < self.peace_until
-            || (!rushing && g.player_city_ids(pid).len() < 2)
+            || g.player_city_ids(pid).len() < 2
             || g.is_at_war(pid, target)
             || (!emergency_target && !self.campaign_target_legal(g, pid, target))
         {
             return;
         }
-        // See `war_needs_a_treasury`. `strategic_policies` already records
-        // the shape of this failure -- "the counter-leader plan held 85 Gold
-        // at -59 per turn before it declared" -- but only reacts to it with a
-        // policy card, after the declaration. The hold used to be silent: live
-        // Emperor civvis-20261014T155202Z held the war on India, its
-        // Expedition launched, on 7 of turns 217-224 with no line at all.
-        // `launcher-war-skips-the-reserve`: the war `launcher_war_opens`
-        // names is not held for Gold. `false` with the gene off. See
-        // `advanced/launcher_war.rs`.
-        if !launched_finish
-            && !self.war_is_affordable(g, pid)
-            && !self.launcher_war_waives_the_reserve(g, pid, target)
-        {
-            self.journal_treasury_holds_the_war(g, pid, target);
-            return;
-        }
         let target_power = g.military_power(target);
-        let close_enough = if waiting_second == Some(target) {
-            // The plan's city is the front's; the waiting faith is in reach
-            // when any city of its is.
-            g.player_city_ids(target).into_iter().any(|cid| {
-                let pos = g.cities[&cid].pos;
-                Self::city_within_declaration_range(g, pid, pos)
-                    || self.denial_reaches_far(g, pid, target, pos)
-                    // See `capital_prey_reaches_far`.
-                    || self.capital_prey_reaches_far(g, pid, target, pos)
-            })
-        } else {
-            plan.target_city
-                .and_then(|cid| g.cities.get(&cid))
-                .is_some_and(|target_city| {
-                    Self::city_within_declaration_range(g, pid, target_city.pos)
+        let close_enough = plan
+            .target_city
+            .and_then(|cid| g.cities.get(&cid))
+            .is_some_and(|target_city| {
+                Self::city_within_declaration_range(g, pid, target_city.pos)
                         || self.denial_reaches_far(g, pid, target, target_city.pos)
                         // See `capital_prey_reaches_far`.
                         || self.capital_prey_reaches_far(g, pid, target, target_city.pos)
-                })
-        };
+            });
         let committed_domination = self.victory_target == Some(VictoryTarget::Domination);
         // An army that has reached the enemy border is the only practical
         // answer to a rival's terminal clock.  Keep the normal power margin
@@ -2583,15 +2153,9 @@ impl AdvancedAi {
         // See `faith_counter_due`: a faith taking our cities is answered by the
         // war itself, like the religious match point below.
         let faith_counter_due = self.faith_counter_due(g, pid, target);
-        // `my_power > target_power * 1.32 + 12` is an empire-wide comparison,
-        // and at turn 40 both empires are three or four units, so the `+ 12`
-        // alone can outweigh the whole ratio. What decides an ancient siege is
-        // not the empires' totals but how many takers are standing at the
-        // objective, which is exactly what `early_rush_stack_ready` counts.
         // `war-policy-via-board`: the board's Siege bill staged on the
         // objective's ring, no other major war, every Defend row served —
-        // in place of the rush count, the campaign bill and the empire
-        // ratio. `None` with the gene off. See `advanced/war_policy.rs`.
+        // in place of the campaign bill and the empire ratio. `None` with the gene off. See `advanced/war_policy.rs`.
         let policy = self.war_policy_declaration(g, pid, target, plan);
         if matches!(policy, Some(Err(_))) {
             self.census.war_policy_declarations_held += 1;
@@ -2619,27 +2183,17 @@ impl AdvancedAi {
         // See `advanced/launcher_war.rs`.
         let launcher_ready =
             launched_finish || (!below_counter_floor && self.launcher_war_opens(g, pid, target));
-        // See `road_blocker_front` (`blocker-becomes-the-target`): the army
+        // See `racer_blocker_front` (`racer-blocker-declares`): the army
         // already stands at the border the war opens, and the blocker has
         // passed the version-2 edge, so no staged siege or Board bill is
         // asked of it.
-        let road_opening = self.road_blocker_front(g, pid) == Some(target);
-        // See `capital_moves_on_second_front` (`capital-taken-moves-on`): the
-        // army stands on the beaten rival's towns, the Board writes no Siege
-        // row for a rival at peace, and the next capital's owner has passed
-        // the version-2 edge, so no staged siege is asked of it.
-        let moving_on = self.capital_moves_on_second_front(g, pid) == Some(target);
+        let road_opening = self.racer_blocker_front(g, pid) == Some(target);
         let ready = !below_counter_floor
             && (urgent_waiver
                 || faith_counter_due
                 || road_opening
-                || moving_on
                 || if let Some(verdict) = &policy {
                     verdict.is_ok()
-                } else if rushing {
-                    plan.target_city
-                        .and_then(|city| g.cities.get(&city))
-                        .is_some_and(|city| self.early_rush_stack_ready(g, pid, target, city.id))
                 } else if let Some(campaign) = self.campaign_launch_ready(g, pid, target, plan) {
                     // `city_campaign`: the city's own bill on the staging ring,
                     // spare included, in place of the empire ratio. See
@@ -2654,16 +2208,7 @@ impl AdvancedAi {
             .target_city
             .and_then(|city| g.cities.get(&city))
             .is_some_and(|city| {
-                self.campaign_staged_for_war(
-                    g,
-                    pid,
-                    target,
-                    city.pos,
-                    // A staged rush stack is already at the objective and has
-                    // counted its own takers, so hold it to the domination
-                    // ratio rather than the elective-war one.
-                    committed_domination || rushing,
-                )
+                self.campaign_staged_for_war(g, pid, target, city.pos, committed_domination)
             });
         // `declaration-waits-for-the-breaker`: a staged army is not staged
         // for a walled city until a breaker stands on its ring. See
@@ -2705,7 +2250,6 @@ impl AdvancedAi {
             && staged
             && !urgent_denial
             && !faith_counter_due
-            && !rushing
             && racer_road.is_none();
         let breaker_held = self.declaration_hold_patience(
             g,
@@ -2752,23 +2296,12 @@ impl AdvancedAi {
             && my_power >= target_power;
         // See `faith_counter_has_the_edge`: under the gene the urgent counter
         // needs the edge too, as `faith_counter_due` already does.
-        // See `counter_war_has_the_emperor_edge`
-        // (`counter-war-needs-the-emperor-edge`).
-        let faith_edge = self.faith_counter_has_the_edge(g, pid, target)
-            && self.counter_war_has_the_emperor_edge(g, pid, target);
+        let faith_edge = self.faith_counter_has_the_edge(g, pid, target);
         if close_enough && urgent_religion_counter && !faith_edge {
-            if self.faith_counter_has_the_edge(g, pid, target) {
-                // Only `counter-war-needs-the-emperor-edge` holds it.
-                think!(self.journal(), Military, Detail,
-                       "Holding the faith counter on {}", g.players[target].civ;
-                       "{my_power:.0} power against their steady {:.0}: an unstaged counter war needs {:.1} times their power; Emperor G188 and G192 opened theirs at 1.6 and were routed",
-                       self.steady_rival_power(g, target), one_war::COUNTER_WAR_EMPEROR_EDGE);
-            } else {
-                think!(self.journal(), Military, Detail,
-                       "Holding the faith counter on {}", g.players[target].civ;
-                       "{my_power:.0} power against their steady {:.0}: a counter war short of {:.1} times their power took no city in October 4-5's three",
-                       self.steady_rival_power(g, target), one_war::DECLARATION_EDGE_RATIO);
-            }
+            think!(self.journal(), Military, Detail,
+                   "Holding the faith counter on {}", g.players[target].civ;
+                   "{my_power:.0} power against their steady {:.0}: a counter war short of {:.1} times their power took no city in October 4-5's three",
+                   self.steady_rival_power(g, target), one_war::DECLARATION_EDGE_RATIO);
         }
         let religion_counter_ready = (urgent_religion_counter && faith_edge) || faith_counter_due;
         // See `culture_counter_due`.
@@ -2781,77 +2314,15 @@ impl AdvancedAi {
             && unstaged_open
             && objective
                 .is_some_and(|(_, pos)| self.overwhelming_power_declares(g, pid, target, pos));
-        // See `declaration_has_the_edge`: the plain staged war needs the edge;
-        // an urgent clock and the counters' own waivers do not.
-        let edge =
-            urgent_waiver || faith_counter_due || self.declaration_has_the_edge(g, pid, target);
-        // `crushing-steady-passes-the-edge`: journal the staged declarations
-        // the gene alone lets through.
-        if self.crushing_steady_passes_the_edge
-            && self.declaration_needs_the_edge_2
-            && close_enough
-            && ready
-            && staged
-            && edge
-            && !urgent_waiver
-            && !faith_counter_due
-        {
-            let reading = self.declaration_edge_2(g, pid, target);
-            if !reading.passes() && reading.crushing_steady() {
-                think!(self.journal(), Military, Detail,
-                       "The edge reads a crushing steady power on {}", g.players[target].civ;
-                       "crushing-steady-passes-the-edge: {:.2} times their steady power ({:.0}) and {:.2} times their 30-turn peak ({:.0}), at {:.0} Production against their {:.0}",
-                       reading.steady_ratio(), reading.steady, reading.peak_ratio(), reading.peak,
-                       reading.our_production, reading.their_production);
-            }
-        }
-        // `gutted-rival-passes-the-edge`: journal the staged declarations
-        // the gene alone lets through.
-        if self.gutted_rival_passes_the_edge
-            && self.declaration_needs_the_edge_2
-            && close_enough
-            && ready
-            && staged
-            && edge
-            && !urgent_waiver
-            && !faith_counter_due
-        {
-            let reading = self.declaration_edge_2(g, pid, target);
-            if !reading.passes() && !reading.crushing_steady() && reading.gutted() {
-                think!(self.journal(), Military, Detail,
-                       "The edge reads a gutted {}", g.players[target].civ;
-                       "gutted-rival-passes-the-edge: its steady power {:.0} is {:.0}% of its 30-turn peak {:.0}; ours {:.0}",
-                       reading.steady, 100.0 * reading.steady / reading.peak.max(1.0), reading.peak, reading.ours);
-            }
-        }
-        if close_enough && ready && staged && !edge {
-            if self.declaration_needs_the_edge_2 {
-                let reading = self.declaration_edge_2(g, pid, target);
-                think!(self.journal(), Military, Detail,
-                       "Holding off war with {}", g.players[target].civ;
-                       "{:.2} times their 30-turn peak ({:.0}) and {:.2} times their steady power ({:.0}), at {:.0} Production against their {:.0}: a staged war needs {:.1} times the peak, or {:.1} times the steady power against a rival out-produced",
-                       reading.peak_ratio(), reading.peak, reading.steady_ratio(), reading.steady,
-                       reading.our_production, reading.their_production,
-                       one_war::DECLARATION_PEAK_EDGE_RATIO, one_war::DECLARATION_EDGE_RATIO);
-            } else {
-                think!(self.journal(), Military, Detail,
-                       "Holding off war with {}", g.players[target].civ;
-                       "{my_power:.0} power against their {target_power:.0}: a staged war short of {:.1} times their power took a city of theirs within 20 turns in 2 of 25 live declarations",
-                       one_war::DECLARATION_EDGE_RATIO);
-            }
-        }
-        let staged = staged && edge;
         let road_opening_ready = !staged && unstaged_open && road_opening;
-        let moving_on_ready = !staged && unstaged_open && moving_on;
         // `unwalled-target-declares-into-the-strike`: an offensive
         // declaration on an objective with no walls waits, on its own
         // patience, until units that can strike it this turn would take
         // FIRST_STRIKE_SHARE of its health — the rival buys walls on its
-        // first turn at war. Counters, denials and rushes are never held.
+        // first turn at war. Counters and denials are never held.
         let first_strike = if self.unwalled_target_declares_into_the_strike
             && !urgent_denial
             && !faith_counter_due
-            && !rushing
         {
             objective.and_then(|(city, _)| {
                 let health = f64::from(g.cities.get(&city)?.hp);
@@ -2861,7 +2332,7 @@ impl AdvancedAi {
         } else {
             None
         };
-        let offensive = staged || overwhelming_ready || road_opening_ready || moving_on_ready;
+        let offensive = staged || overwhelming_ready || road_opening_ready;
         let strike_short = close_enough
             && ready
             && offensive
@@ -2885,30 +2356,17 @@ impl AdvancedAi {
         let staged = staged && !strike_held;
         let overwhelming_ready = overwhelming_ready && !strike_held;
         let road_opening_ready = road_opening_ready && !strike_held;
-        let moving_on_ready = moving_on_ready && !strike_held;
         let opens = close_enough
             && ((ready
                 && (staged
-                    // `prey-is-declared-on`: see `advanced/prey_declaration.rs`.
-                    || self.prey_is_declared_on_now(g, pid, target)
                     || air_ready
                     || religion_counter_ready
                     || culture_counter_ready
                     || overwhelming_ready
-                    || road_opening_ready
-                    || moving_on_ready))
+                    || road_opening_ready))
                 || launcher_ready);
-        // `declaration-needs-production-parity`: every opening above -- the
-        // staged edge, the overwhelming waiver, the rush stack, and the
-        // urgent, culture and faith counters -- also needs our Production at
-        // 0.8 times the target's (`parity-reads-the-front`: its Production
-        // around our cities and the objective). Says so itself.
-        // `open-capital-declares-at-twice`: an open capital at twice the
-        // target's power is not held for Production. `None` with the gene off.
-        let open_capital = self.open_capital_at_twice(g, pid, target);
         if opens
             && !launcher_ready
-            && open_capital.is_none()
             && !self.declaration_has_production_parity(
                 g,
                 pid,
@@ -2918,11 +2376,8 @@ impl AdvancedAi {
         {
             return;
         }
-        if let Some(capital) = open_capital.filter(|_| opens) {
-            self.journal_open_capital_at_twice(g, pid, target, capital);
-        }
         if opens {
-            // `coalition_before_war`: invite the target's neighbours to a
+            // `coalition_before_war_2`: invite the target's neighbours to a
             // joint war first, and hold while an answer is due. See
             // `advanced/coalition.rs`. A launcher war does not wait on it.
             if !launcher_ready && self.coalition_invites_before_declaring(g, pid, target) {
@@ -2941,11 +2396,7 @@ impl AdvancedAi {
                 }
                 opening => opening,
             };
-            if let Some(mut action) = opening {
-                // See `STRIKE_WHEN_STAGED_RATIO`.
-                if let Some(surprise) = self.strike_when_staged(g, pid, target, &action, staged) {
-                    action = surprise;
-                }
+            if let Some(action) = opening {
                 let denounce_first = matches!(action, Action::Denounce { .. });
                 // `score-seat-keeps-friends`: no denouncement of our own on a
                 // Score seat, but on the campaign's own target.
@@ -2955,68 +2406,6 @@ impl AdvancedAi {
                         "score-seat-keeps-friends: a denouncement ends the friendship that keeps \
                          the peace, and the Score seat's own campaign does not name them");
                     return;
-                }
-                // `prey-waits-for-the-march`: a war the prey waiver alone
-                // opens waits for the field army's march; a denouncement's
-                // five turns run meanwhile. See `advanced/prey_declaration.rs`.
-                let prey_alone = !launcher_ready
-                    && !(staged
-                        || air_ready
-                        || religion_counter_ready
-                        || culture_counter_ready
-                        || overwhelming_ready
-                        || road_opening_ready
-                        || moving_on_ready);
-                if (self.prey_waits_for_the_march || self.prey_waits_for_the_march_2)
-                    && prey_alone
-                    && !denounce_first
-                {
-                    if let Some((city, pos)) = objective {
-                        let name = g
-                            .cities
-                            .get(&city)
-                            .map_or_else(String::new, |c| c.name.clone());
-                        let tag = self.prey_march_tag();
-                        let bar = self.prey_march_bar();
-                        match self.prey_march_reading(g, pid, target, pos) {
-                            Some(prey_declaration::PreyMarch::Hold(median, held)) => {
-                                think!(self.journal(), Military, Strategy,
-                                       "Holding the prey war on {} for the march", g.players[target].civ;
-                                       "{tag}: the field army's median stands {median} tiles from {name}, over the {bar} the waiver asks; held {held} of {} turns",
-                                       prey_declaration::PREY_MARCH_PATIENCE;
-                                       pos);
-                                return;
-                            }
-                            Some(prey_declaration::PreyMarch::HoldForGun(gun, held)) => {
-                                let stands = if gun == i32::MAX {
-                                    "no siege gun of ours is fielded".to_string()
-                                } else {
-                                    format!("our nearest siege gun stands {gun} tiles out")
-                                };
-                                think!(self.journal(), Military, Strategy,
-                                       "Holding the prey war on {} for a siege gun", g.players[target].civ;
-                                       "{tag}: the field army stands within {bar} tiles of {name}, but {stands}, over the {}; held {held} of {} turns",
-                                       prey_declaration::PREY_MARCH_GUN_TILES, prey_declaration::PREY_MARCH_PATIENCE;
-                                       pos);
-                                return;
-                            }
-                            Some(prey_declaration::PreyMarch::Patience(median)) => {
-                                think!(self.journal(), Military, Detail,
-                                       "The prey war on {} stops waiting for the march", g.players[target].civ;
-                                       "{tag}: {} turns held, and the field army's median stands {median} tiles from {name}",
-                                       prey_declaration::PREY_MARCH_PATIENCE;
-                                       pos);
-                            }
-                            Some(prey_declaration::PreyMarch::Stalled(median)) => {
-                                think!(self.journal(), Military, Detail,
-                                       "The prey war on {} stops waiting for the march", g.players[target].civ;
-                                       "{tag}: neither the field army's median ({median} tiles from {name}) nor our nearest siege gun came closer in {} turns",
-                                       prey_declaration::PREY_MARCH_STALL;
-                                       pos);
-                            }
-                            Some(prey_declaration::PreyMarch::Within(_)) | None => {}
-                        }
-                    }
                 }
                 if denounce_first && self.journal().wants(crate::reasoning::Level::Strategy) {
                     // The opening is a denouncement; the war is the Formal War
@@ -3044,10 +2433,6 @@ impl AdvancedAi {
                         "the war lets the army condemn the faith taking our cities, before any siege is staged"
                     } else if overwhelming_ready {
                         "an overwhelming army needs no staged siege: the war writes the Siege row that brings it to the ring"
-                    } else if road_opening_ready
-                        && self.stood_down_blocker_front(g, pid) == Some(target)
-                    {
-                        "its closed borders shut the road to a siege we stood down, and the war opens it"
                     } else if let Some((_, racer, pressure)) = self
                         .racer_road_blocker(g, pid)
                         .filter(|(blocker, _, _)| *blocker == target)
@@ -3067,8 +2452,6 @@ impl AdvancedAi {
                     } else if road_opening_ready {
                         // See `closed_border_front` (`closed-border-blocker-declares`).
                         "its closed borders have held our siege's march three turns at half our power or under, and the war opens the road"
-                    } else if moving_on_ready {
-                        "the beaten rival's capital is ours and it refuses peace, so the army moves on to the next capital"
                     } else if launched_finish && !staged {
                         // See `launched_racer_finish`.
                         "launched-racer-yields-the-capital: its Exoplanet Expedition is launched and it holds the last capital Domination needs, so taking that capital wins first"
@@ -3099,10 +2482,9 @@ impl AdvancedAi {
             let blocker = if !close_enough {
                 "no city of theirs is within 18 tiles of one of mine".to_string()
             } else if below_counter_floor {
-                let floor = self.counter_war_power_floor(g, pid, target);
                 format!(
                     "the counter-war floor requires {:.0}% of the leader's power",
-                    floor.unwrap_or(one_war::COUNTER_WAR_PARITY) * 100.0
+                    one_war::COUNTER_WAR_POWER_FLOOR * 100.0
                 )
             } else if !ready {
                 match &policy {
@@ -3140,19 +2522,13 @@ impl AdvancedAi {
             self.plan
                 .as_ref()
                 .is_some_and(|plan| plan.target_player == Some(suzerain))
-                || self
-                    .war_plan
-                    .as_ref()
-                    .is_some_and(|war| war.target_player == suzerain)
         };
         let reclaim = g
             .players
             .iter()
             .filter_map(|minor| {
                 if !minor.alive
-                    || !minor.is_minor
-                    || minor.is_barbarian
-                    || minor.is_free_city
+                    || !minor.is_city_state()
                     || !g.has_met(pid, minor.id)
                     || !g.is_at_war(pid, minor.id)
                     || g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -3163,9 +2539,7 @@ impl AdvancedAi {
                 let owner = g.players.get(suzerain)?;
                 if suzerain == pid
                     || !owner.alive
-                    || owner.is_minor
-                    || owner.is_barbarian
-                    || owner.is_free_city
+                    || !owner.is_major()
                     || campaign_owns_suzerain(suzerain)
                 {
                     return None;
@@ -3174,13 +2548,7 @@ impl AdvancedAi {
                 let rival = g
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && !player.is_free_city
-                    })
+                    .filter(|player| player.id != pid && player.alive && player.is_major())
                     .map(|player| g.envoys_at(player.id, minor.id))
                     .max()
                     .unwrap_or_default();
@@ -3209,6 +2577,13 @@ impl AdvancedAi {
             .round() as i64
     }
 
+    /// How many envoy orders the live bridge sends this turn. The planning
+    /// board places no more than that, so it never counts influence the host
+    /// was not asked for. Headless play has no cap.
+    pub fn set_envoy_order_budget(&mut self, placements: Option<usize>) {
+        self.envoy_order_budget = placements;
+    }
+
     pub(super) fn advanced_envoys(
         &self,
         g: &mut Game,
@@ -3218,22 +2593,12 @@ impl AdvancedAi {
     ) {
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
-        let budget = if self.envoys_open_the_siege_road {
-            self.envoy_order_budget.unwrap_or(usize::MAX)
-        } else {
-            usize::MAX
-        };
-        // `idle-envoys-pay-the-confederation`: see `envoy_savings_terms`.
-        let confederation = self.confederation_envoy_value(g, pid, strategy);
+        let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
         while g.players[pid].envoys_free > 0 && placed < budget {
-            let surplus = self.envoys_above_the_bank_reserve(g, pid, liquidity_reserve);
             let target = g
                 .players
                 .iter()
                 .filter(|minor| g.can_send_envoy(pid, minor.id))
-                // `city-state-before-the-first-capital`: no envoy to the city
-                // the opening is taking. `false` with the gene off.
-                .filter(|minor| !self.city_state_stone_spares_envoys(minor.id))
                 .map(|minor| {
                     let mine = g.envoys_at(pid, minor.id);
                     let rival = g
@@ -3322,19 +2687,15 @@ impl AdvancedAi {
                     } else {
                         0
                     };
-                    // `coalition_before_war`: the city-state's place next to
+                    // `coalition_before_war_2`: the city-state's place next to
                     // the war desk's target. See `advanced/coalition.rs`.
                     let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed);
-                    // `enemy_of_my_enemy`: the city-state's place ACROSS a
-                    // rival. See `advanced/enemy_of_my_enemy.rs`.
-                    let across = self.enemy_of_my_enemy_city_state_bonus(g, pid, minor.id, needed);
                     let score = (alignment + unique_alignment) * 10
                         + type_bonus_value
                         + denial
                         + suzerain_prize
                         + nobel_peace_suzerain_prize
                         + coalition
-                        + across
                         - needed * 7
                         - if overfunded_uncontested {
                             UNCONTESTED_POST_TIER_ENVOY_PENALTY
@@ -3344,6 +2705,11 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
+                        let suzerain_mult_bonus = if !shared_from_partner {
+                            self.envoy_suzerain_multiplier_bonus(g, pid, minor.id, strategy)
+                        } else {
+                            0.0
+                        };
                         let price = |(placements, count, yields): (i64, i64, Yields)| {
                             let economic = self.yield_value(yields, strategy) * 14.0;
                             let capture = !ours && count >= 3 && count > rival;
@@ -3353,43 +2719,36 @@ impl AdvancedAi {
                             // unique prize pay only on a reachable takeover
                             // or defense, and a shared prize is not bought twice.
                             let political = if (capture || defend) && !shared_from_partner {
-                                (alignment + unique_alignment) * 10
+                                ((alignment + unique_alignment) * 10
                                     + if capture {
                                         denial
                                             + (suzerain_prize
                                                 + nobel_peace_suzerain_prize
-                                                + coalition
-                                                + across)
+                                                + coalition)
                                                 * needed
                                     } else {
                                         0
-                                    }
+                                    }) as f64
+                                    + suzerain_mult_bonus
                             } else {
-                                0
+                                0.0
                             };
-                            ((economic + political as f64) / placements as f64).round() as i64
+                            ((economic + political) / placements as f64).round() as i64
                         };
                         let dividend = g
                             .envoy_investment_options(pid, minor.id)
                             .into_iter()
                             .map(price)
                             .max();
-                        // `idle-envoys-pay-the-confederation`: exactly
-                        // `dividend.unwrap_or(0)` with the gene off.
-                        let saved = Self::envoy_savings_score(
-                            dividend,
-                            score,
-                            already_secure || shared_from_partner,
-                            confederation,
-                            surplus,
-                        );
+                        let saved = dividend
+                            .unwrap_or(0)
+                            .max(self.multi_turn_tier_dividend(g, pid, minor.id, strategy));
                         // `saved-envoys-work-the-takeover`: exactly `saved`
                         // with the gene off.
                         self.saved_envoy_work_score(
                             saved,
                             score,
                             already_secure || shared_from_partner,
-                            surplus,
                             || {
                                 g.envoy_investment_options_within(
                                     pid,
@@ -3405,10 +2764,7 @@ impl AdvancedAi {
                     } else {
                         score
                     };
-                    let passage = self.siege_road_envoy_package(g, pid, minor.id, budget - placed);
                     (
-                        passage.is_some(),
-                        std::cmp::Reverse(passage.unwrap_or(0)),
                         score,
                         std::cmp::Reverse(needed),
                         std::cmp::Reverse(minor.id),
@@ -3416,16 +2772,11 @@ impl AdvancedAi {
                     )
                 })
                 .max()
-                .map(|(passage, _, score, _, _, id)| (id, score, passage));
-            let Some((target, score, passage)) = target else {
+                .map(|(score, _, _, id)| (id, score));
+            let Some((target, score)) = target else {
                 break;
             };
-            if !passage
-                && self.envoy_building_dividends
-                && score <= 0
-                && !surplus
-                && !self.saved_envoy_work_chosen(score, surplus)
-            {
+            if self.envoy_building_dividends && score <= 0 && !self.saved_envoy_work_chosen(score) {
                 think!(self.journal(), Diplomacy, Decision,
                        "Saving envoys for a paying threshold";
                        "{} placements available; no reachable building dividend or worthwhile suzerainty",
@@ -3435,10 +2786,12 @@ impl AdvancedAi {
             // See `bank_envoys`: retain the bounded discovery/reclaim reserve
             // once nothing on the board is worth an Envoy. Any surplus has a
             // productive opportunity cost, so it reinforces the best available
-            // city-state instead of accumulating indefinitely.
-            if !passage
-                && self.bank_envoys
+            // city-state instead of accumulating indefinitely. A saved envoy's
+            // work encoding is negative by construction and is no such score:
+            // `saved-envoys-work-the-takeover` has chosen its place.
+            if self.bank_envoys
                 && score < 0
+                && !self.saved_envoy_work_chosen(score)
                 && g.players[pid].envoys_free <= liquidity_reserve
             {
                 think!(self.journal(), Diplomacy, Decision,
@@ -3453,24 +2806,13 @@ impl AdvancedAi {
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let mine = g.envoys_at(pid, target) + 1;
-                let shown = self.saved_envoy_work_shown_score(
-                    surplus,
-                    Self::envoy_savings_shown_score(score, surplus),
-                );
-                if self.saved_envoy_work_chosen(score, surplus) {
+                let shown = self.saved_envoy_work_shown_score(score);
+                if self.saved_envoy_work_chosen(score) {
                     think!(self.journal(), Diplomacy, Decision,
                            "Working toward {} with a saved envoy", g.players[target].civ;
                            "saved-envoys-work-the-takeover: {} placements available and no \
                             paying threshold in reach; the city-state whose next paying step \
                             is nearest gets the envoy instead of the pool",
-                           g.players[pid].envoys_free);
-                }
-                if surplus && shown != score {
-                    think!(self.journal(), Diplomacy, Decision,
-                           "Spending an envoy above the {liquidity_reserve}-Envoy reserve";
-                           "idle-envoys-pay-the-confederation: {} placements available and no \
-                            paying threshold in reach; the bank keeps its reserve, the surplus \
-                            goes to the best city-state",
                            g.players[pid].envoys_free);
                 }
                 let suzerain = g
@@ -3489,42 +2831,20 @@ impl AdvancedAi {
                        g.cs_type(&g.players[target].civ), strategy.as_str(),
                        if mine == 1 { "" } else { "s" });
             }
-            if passage {
-                think!(self.journal(), Diplomacy, Decision,
-                       "Buying siege passage through {} with envoys", g.players[target].civ;
-                       "the full suzerainty fits our remaining placements; its closed border held a march toward an existing enemy city");
-            }
             if g.apply(pid, &Action::SendEnvoy { player: target }).is_err() {
                 break;
             }
             placed += 1;
-            if passage {
-                *g.players[pid]
-                    .counters
-                    .entry("siege-road:envoys".to_string())
-                    .or_insert(0) += 1;
-            }
             if self.coalition_city_state_bonus(g, pid, target, 1) > 0 {
                 *g.players[pid]
                     .counters
                     .entry("coalition:envoys".to_string())
                     .or_insert(0) += 1;
             }
-            if self.enemy_of_my_enemy_city_state_bonus(g, pid, target, 1) > 0 {
-                *g.players[pid]
-                    .counters
-                    .entry("eoe:envoys".to_string())
-                    .or_insert(0) += 1;
-            }
         }
     }
 
     pub(super) fn advanced_spies(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        self.remember_host_spy_preparations(g, pid);
-        // `culture-denial-heist`: see `Game::heist_reads_the_host_menu`.
-        g.heist_reads_the_host_menu = self.culture_denial_heist;
-        // `spies-steal-the-lead`: see `Game::spy_targets_read_the_host`.
-        g.spy_targets_read_the_host = self.spies_steal_the_lead_on(plan);
         self.spy_orders_until.retain(|_, until| *until > g.turn);
         // The host's report outranks the blind mirror's window: a Spy idle
         // on a later turn than its order has finished or lost that order.
@@ -3549,31 +2869,16 @@ impl AdvancedAi {
         // …less the pad cities where the host refused us the disruption with
         // the pad standing (the board's tie filing naming the wrong city).
         self.every_pad_drop_refused(g, pid, &mut every_pads);
-        // `culture-denial-heist`: the rivals racing to a Culture Victory and
-        // their Theater Square cities. Both empty with the gene off. See
-        // `advanced/culture_denial_heist.rs`.
-        let culture_heist_targets = self.culture_heist_targets(g, pid);
-        let culture_heist_cities = Self::culture_heist_cities(g, pid, &culture_heist_targets);
-        let culture_space_racers = if culture_heist_targets.is_empty() {
-            BTreeSet::new()
-        } else {
-            self.decisive_space_racers(g, pid)
-        };
-        let culture_protected_pads = Self::every_pad_cities(g, pid, &culture_space_racers);
-        // Merely standing in a leading Culture rival's city must not block
-        // a posting to a decisive Science rival's real pad.
-        let empty_culture_keep = BTreeSet::new();
-        let culture_spy_keep = if culture_space_racers.is_empty() {
-            &culture_heist_targets
-        } else {
-            &empty_culture_keep
-        };
         // `racer-keeps-the-spies`: the space racers, the one the Spies go to,
         // and the owners whose cities a Spy stays in (every racer and every
         // culture racer). All empty with the gene off. See
         // `advanced/racer_keeps_the_spies.rs`.
         let racer_spy_racers = self.racer_spy_racers(g, pid);
         let racer_spy_leader = Self::racer_spy_leader(g, &racer_spy_racers);
+        // `spies-mass-on-the-leading-racer` reads the race's own leader, not
+        // the co-leader `denial-spies-cover-every-racer` hands each Spy below:
+        // a Spy covering a co-leader is exactly the one it moves.
+        let race_leader = racer_spy_leader;
         // `denial-spies-cover-every-racer`: the racers within a project of
         // the lead, best first. Empty with the gene off, and then every Spy
         // answers `racer_spy_leader`. See
@@ -3595,11 +2900,6 @@ impl AdvancedAi {
             }
             seen_pad_racers.retain(|entry| !entry.pads.is_empty());
         }
-        let racer_spy_stays: BTreeSet<usize> = if racer_spy_racers.is_empty() {
-            BTreeSet::new()
-        } else {
-            racer_spy_racers.union(culture_spy_keep).copied().collect()
-        };
         let ids: Vec<u32> = g
             .spies
             .values()
@@ -3633,10 +2933,6 @@ impl AdvancedAi {
                 })
             })
             .min();
-        // `space-denial-promotes-the-rocket-scientist`: Rocket Scientist first
-        // on a Culture or Domination seat whose spies answer a space race.
-        // False with the gene off. See `advanced/space_denial_rocket_scientist.rs`.
-        let rocket_scientist_first = self.denial_wants_the_rocket_scientist(g, pid);
         for spy_id in ids {
             // `denial-spies-cover-every-racer`: the co-leader this Spy covers
             // plays the leader's part for it below. `racer_spy_leader` itself
@@ -3668,7 +2964,7 @@ impl AdvancedAi {
                     &racer_spy_racers,
                     self.racer_spy_search(),
                 )
-                && !Self::seen_pad_releases(g, pid, spy_id, &seen_pad_racers, culture_spy_keep)
+                && !Self::seen_pad_releases(g, pid, spy_id, &seen_pad_racers)
             {
                 continue;
             }
@@ -3742,13 +3038,6 @@ impl AdvancedAi {
                     "linguist",
                 ],
             };
-            let denial_priority: Vec<&str>;
-            let promotion_priority: &[&str] = if rocket_scientist_first {
-                denial_priority = Self::rocket_scientist_first(promotion_priority);
-                &denial_priority
-            } else {
-                promotion_priority
-            };
             if let Some(action) = promotion_priority
                 .iter()
                 .find_map(|wanted| {
@@ -3766,17 +3055,6 @@ impl AdvancedAi {
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
-            let on_protected_pad = current_city.is_some_and(|cid| {
-                culture_protected_pads.contains(&cid)
-                    || (g
-                        .cities
-                        .get(&cid)
-                        .is_some_and(|city| culture_space_racers.contains(&city.owner))
-                        && legal.iter().any(|action| {
-                            matches!(action,
-                            Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
-                        }))
-            });
             if Some(spy_id) == home_defender
                 && matches!(
                     plan.strategy,
@@ -3855,7 +3133,6 @@ impl AdvancedAi {
                 spy_id,
                 current_city,
                 &seen_pad_racers,
-                culture_spy_keep,
                 &legal,
                 search_stages,
                 &racer_cover,
@@ -3939,42 +3216,12 @@ impl AdvancedAi {
                     continue;
                 }
             }
-            // `culture-denial-heist`: an idle spy in a foreign city that is no
-            // free Theater Square city of a culture racer leaves for the
-            // nearest one. Never taken with the gene off (`culture_heist_cities`
-            // empty).
-            if let Some(heist_city) =
-                Self::culture_heist_repost(g, pid, spy_id, current_city, &culture_heist_cities)
-                    .filter(|_| !on_protected_pad)
-            {
-                if let Some(action) = legal.iter().find(
-                    |action| matches!(action, Action::AssignSpy { city, .. } if *city == heist_city),
-                ) {
-                    if g.apply(pid, action).is_ok() {
-                        *g.players[pid]
-                            .counters
-                            .entry("culture_heist_posts".to_string())
-                            .or_insert(0) += 1;
-                    }
-                    self.spy_orders_until.insert(
-                        spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
-                    );
-                    continue;
-                }
-            }
             // A spare spy supplies the wing's sight after the home defender,
-            // exact science-pad and culture-heist postings have their turn.
+            // exact science-pad postings have their turn.
             // The helper also preserves coverage of the leading racer.
-            if let Some(action) = self.wing_capital_spy_action(
-                g,
-                pid,
-                spy_id,
-                plan,
-                &legal,
-                racer_spy_leader,
-                culture_spy_keep,
-            ) {
+            if let Some(action) =
+                self.wing_capital_spy_action(g, pid, spy_id, plan, &legal, racer_spy_leader)
+            {
                 let wing_capital_spotting::WingSpyOrder::Act(action) = action else {
                     continue;
                 };
@@ -3993,11 +3240,6 @@ impl AdvancedAi {
                         if travel { "posts to the capital" } else { "runs a safe mission at the capital" });
                     continue;
                 }
-            }
-            // `spies-steal-the-lead`: remember a foreign city whose host menu
-            // offers this Spy no steal. Exact no-op with the gene off.
-            if self.spies_steal_the_lead_on(plan) {
-                self.steal_note_dry_city(g, pid, spy_id, current_city);
             }
             // `racer-keeps-the-spies`: an idle Spy outside the leading space
             // racer's cities (and any culture racer's, and any other racer's
@@ -4018,18 +3260,51 @@ impl AdvancedAi {
                         && Self::racer_spy_disrupt_offered(g, spy_id, &legal)
                 })
                 .map(|city| (g.players[city.owner].civ.to_string(), city.name.clone()));
-            // `spies-steal-the-lead`: a Science aim posts to a Campus city.
-            if let Some(post) = Self::racer_spy_post_for(
+            // `spies-mass-on-the-leading-racer`: a Spy in another racer's
+            // city leaves for a free pad city of the leader once the leader
+            // has landed a project. Never taken with the gene off.
+            if let Some(post) = self.spy_masses_on_the_leader(
+                g,
+                spy_id,
+                current_city,
+                race_leader,
+                &racer_spy_racers,
+                &legal,
+            ) {
+                if let Some(action) = legal.iter().find(
+                    |action| matches!(action, Action::AssignSpy { city, .. } if *city == post),
+                ) {
+                    if g.apply(pid, action).is_ok() {
+                        *g.players[pid]
+                            .counters
+                            .entry("leader_mass_posts".to_string())
+                            .or_insert(0) += 1;
+                        let to = g.cities[&post].name.clone();
+                        let leader = g.players[g.cities[&post].owner].civ.to_string();
+                        let from = current_city
+                            .and_then(|city| g.cities.get(&city))
+                            .map_or_else(String::new, |city| city.name.clone());
+                        think!(self.journal(), Military, Decision,
+                               "A Spy leaves {from} for {leader}'s Spaceport in {to}";
+                               "spies-mass-on-the-leading-racer: {leader} leads the space \
+                                race and has landed a project; its free pad outranks \
+                                another racer's");
+                    }
+                    self.spy_orders_until.insert(
+                        spy_id,
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                    );
+                    continue;
+                }
+            }
+            if let Some(post) = Self::racer_spy_post(
                 g,
                 spy_id,
                 current_city,
                 racer_spy_leader,
                 &racer_spy_racers,
-                culture_spy_keep,
                 &legal,
                 self.racer_spy_search(),
-                self.spies_steal_the_lead_on(plan),
-                &self.steal_dry_cities,
                 &every_pad_threats,
             ) {
                 if let Some(action) = legal.iter().find(
@@ -4112,29 +3387,6 @@ impl AdvancedAi {
                 .and_then(|city| g.cities.get(&city))
                 .is_some_and(|city| city.owner != pid);
             if offensive {
-                // `disrupt-waits-for-the-sources`: a long-odds Disrupt Rocketry
-                // in a racer's city waits for a sure Gain Sources. `None` with
-                // the gene off.
-                if let Some(action) = self.sources_before_the_disrupt(
-                    g,
-                    spy_id,
-                    &legal,
-                    &racer_spy_racers,
-                    &every_pad_threats,
-                ) {
-                    if g.apply(pid, &action).is_ok() {
-                        *g.players[pid]
-                            .counters
-                            .entry("sources_before_disrupt".to_string())
-                            .or_insert(0) += 1;
-                        self.journal_sources_before_the_disrupt(g, spy_id);
-                    }
-                    self.spy_orders_until.insert(
-                        spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
-                    );
-                    continue;
-                }
                 // `seen-pad-starts-the-denial`: in a racer's seen pad city,
                 // Disrupt Rocketry before the training step and the steal, from
                 // the first seen pad on. `None` with the gene off.
@@ -4162,40 +3414,6 @@ impl AdvancedAi {
                     );
                     continue;
                 }
-                // Disruption and any more urgent posting have already been
-                // considered. Prepare in the construction window only when
-                // the Science seat otherwise has its steal available.
-                if !on_protected_pad
-                    && self.spies_steal_the_lead_on(plan)
-                    && !g.host_visible_spaceport_foundations.is_empty()
-                {
-                    if let Some(action) = self
-                        .visible_pad_foundation_preparation(g, pid, spy_id, &legal)
-                        .filter(|_| {
-                            self.steal_the_lead_action(g, plan, spy_id, &legal)
-                                .is_some()
-                        })
-                    {
-                        if g.apply(pid, &action).is_ok() {
-                            if let Some(city) = current_city.and_then(|cid| g.cities.get(&cid)) {
-                                think!(
-                                    self.journal(), Military, Decision,
-                                    "A Spy prepares at {} before its Spaceport opens", city.name;
-                                    "seen-pad-starts-the-denial: a ready Spy stays on a sure Gain Sources instead of risking the prelaunch post on a Eureka"
-                                );
-                            }
-                            *g.players[pid]
-                                .counters
-                                .entry("seen_foundation_preparation".to_string())
-                                .or_insert(0) += 1;
-                            self.spy_orders_until.insert(
-                                spy_id,
-                                g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
-                            );
-                            continue;
-                        }
-                    }
-                }
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
                 let training_yields = g.spies[&spy_id].level < 2
@@ -4209,31 +3427,7 @@ impl AdvancedAi {
                 if training_yields {
                     self.journal_training_yields(g, spy_id);
                 }
-                let heist_before_training = (!on_protected_pad && !training_yields)
-                    .then(|| {
-                        self.culture_heist_before_training(
-                            g,
-                            spy_id,
-                            &culture_heist_targets,
-                            &legal,
-                        )
-                    })
-                    .flatten();
-                if g.spies[&spy_id].level < 2 && !training_yields && heist_before_training.is_none()
-                {
-                    // `spies-steal-the-lead`: a Science seat's green Spy
-                    // steals a Eureka instead of training. `None` with the
-                    // gene off.
-                    if let Some(action) = self.steal_the_lead_action(g, plan, spy_id, &legal) {
-                        if g.apply(pid, &action).is_ok() {
-                            self.steal_the_lead_note(g, pid, spy_id, "the Gain Sources training");
-                        }
-                        self.spy_orders_until.insert(
-                            spy_id,
-                            g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
-                        );
-                        continue;
-                    }
+                if g.spies[&spy_id].level < 2 && !training_yields {
                     if let Some(action) = legal.iter().find(|action| {
                         matches!(action, Action::SpyMission { mission, .. } if mission == "gain_sources")
                     }) {
@@ -4267,46 +3461,12 @@ impl AdvancedAi {
                     );
                     continue;
                 }
-                // `culture-denial-heist`: in a culture racer's city, the Great
-                // Work heist whenever it is offered. `None` with the gene off
-                // (`culture_heist_targets` empty).
-                if let Some(action) = heist_before_training.or_else(|| {
-                    (!on_protected_pad)
-                        .then(|| Self::culture_heist_action(g, pid, spy_id, &culture_heist_targets))
-                        .flatten()
-                }) {
-                    if g.apply(pid, &action).is_ok() {
-                        *g.players[pid]
-                            .counters
-                            .entry("culture_heists".to_string())
-                            .or_insert(0) += 1;
-                        self.culture_heist_note(g, spy_id);
-                    }
-                    self.spy_orders_until.insert(
-                        spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
-                    );
-                    continue;
-                }
                 // `racer-keeps-the-spies`: in a space racer's city, Disrupt
                 // Rocketry when offered, else only a safe operation, and the
                 // Spy keeps its slot. Never taken with the gene off.
                 if Self::racer_spy_city_is_a_racers(g, &racer_spy_racers, current_city) {
-                    // `spies-steal-the-lead`: no Disrupt Rocketry here, so a
-                    // Science seat steals a Eureka rather than wait on a
-                    // Listening Post. `None` with the gene off.
-                    if let Some(action) = self.steal_the_lead_action(g, plan, spy_id, &legal) {
-                        if g.apply(pid, &action).is_ok() {
-                            self.steal_the_lead_note(g, pid, spy_id, "a Listening Post");
-                        }
-                        self.spy_orders_until.insert(
-                            spy_id,
-                            g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
-                        );
-                        continue;
-                    }
-                    if let Some(action) = Self::racer_spy_operation(&legal).cloned() {
-                        let _ = g.apply(pid, &action);
+                    if let Some(action) = Self::racer_spy_operation(&legal) {
+                        let _ = g.apply(pid, action);
                         self.spy_orders_until.insert(
                             spy_id,
                             g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
@@ -4343,11 +3503,9 @@ impl AdvancedAi {
                         // `racer-keeps-the-spies`: no capture-risk operation
                         // outside every racer's cities while a racer exists.
                         // Never taken with the gene off.
-                        // `spies-steal-the-lead`: …except Steal Tech Boost on
-                        // a Science aim. Unchanged with that gene off.
                         if !racer_spy_racers.is_empty()
-                            && !racer_spy_stays.contains(&defender)
-                            && self.racer_spy_withholds(plan, mission)
+                            && !racer_spy_racers.contains(&defender)
+                            && Self::racer_spy_risky(mission)
                         {
                             return None;
                         }
@@ -4495,16 +3653,6 @@ impl AdvancedAi {
                                     spy_id,
                                     &every_pads,
                                     *city,
-                                )
-                                // `culture-denial-heist`: every free Theater
-                                // Square city of a culture racer. Zero with
-                                // the gene off.
-                                + Self::culture_heist_assignment_bonus(
-                                    g,
-                                    pid,
-                                    spy_id,
-                                    &culture_heist_cities,
-                                    *city,
                                 ),
                             std::cmp::Reverse(*city),
                             action,
@@ -4535,5 +3683,80 @@ impl AdvancedAi {
             }
         }
         self.note_spy_order_turns(g, &patience_before);
+    }
+
+    /// Gold reparations requested when offering peace to `other` from clear
+    /// military superiority. Returns `0.0` when routed, exiting an unchosen
+    /// war or home-front truce, on odd turns (so a declined reparations offer
+    /// falls back cleanly to white peace on the very next turn), or when the
+    /// rival's treasury cannot yield at least 25 Gold.
+    pub(crate) fn peace_reparations_ask(
+        &self,
+        g: &Game,
+        pid: usize,
+        other: usize,
+        unchosen: bool,
+        home_truce: bool,
+    ) -> f64 {
+        if self.peace_routed.contains(&other) || unchosen || home_truce || !g.turn.is_multiple_of(2)
+        {
+            return 0.0;
+        }
+        let my_power = g.military_power(pid);
+        let their_power = g.military_power(other);
+        if my_power < their_power * 1.25 {
+            return 0.0;
+        }
+        let ask = (g.players[other].gold * 0.60).min(240.0).floor();
+        if ask >= 25.0 {
+            ask
+        } else {
+            0.0
+        }
+    }
+
+    /// `(give_gold, give_gpt)` tribute attached to a routed peace retry in
+    /// simulation, matching the live bridge's bounded tribute contract
+    /// (`CivvisTrade.peaceAffordable`, `25%` lump cap, `300` total Gold equiv
+    /// over `diplomatic_deal_turns()`, keeping net GPT non-negative). Even
+    /// turns offer white peace first so a willing rival ends the war for free;
+    /// odd turns attach tribute when routed. When lump treasury alone falls
+    /// below `denied_peace_tribute_price`, modern controllers combine lump
+    /// Gold with affordable whole-number GPT (`1-3` GPT on low-treasury
+    /// `17-60` Gold seats); frozen `legacy()` retains its `25` lump-only
+    /// floor and never offers GPT.
+    pub(crate) fn peace_tribute_offer(&self, g: &Game, pid: usize, other: usize) -> (f64, f64) {
+        if !self.peace_routed.contains(&other) || g.turn.is_multiple_of(2) {
+            return (0.0, 0.0);
+        }
+        let lump = (g.players[pid].gold * 0.25).floor().clamp(0.0, 300.0);
+        if !self.battlefront_observation {
+            return if lump >= 25.0 {
+                (lump, 0.0)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let target = Self::denied_peace_tribute_price(g);
+        if lump >= target && lump >= 10.0 {
+            return (lump, 0.0);
+        }
+        let deal_turns = g.diplomatic_deal_turns().max(1) as f64;
+        let avail_gpt = g.available_deal_gpt(pid).floor().max(0.0);
+        let max_gpt_by_budget = ((300.0 - lump).max(0.0) / deal_turns).floor();
+        let max_gpt_by_cash = (g.players[pid].gold - lump).floor().max(0.0);
+        let max_gpt = avail_gpt.min(max_gpt_by_budget).min(max_gpt_by_cash);
+        if max_gpt >= 1.0 {
+            let shortfall = (target - lump).max(0.0);
+            let gpt = (shortfall / deal_turns).ceil().clamp(1.0, max_gpt);
+            let needed_lump = (target - gpt * deal_turns).max(0.0).ceil();
+            let final_lump = lump.min(needed_lump);
+            return (final_lump, gpt);
+        }
+        if lump >= 10.0 {
+            (lump, 0.0)
+        } else {
+            (0.0, 0.0)
+        }
     }
 }

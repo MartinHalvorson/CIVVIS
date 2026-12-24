@@ -1,6 +1,124 @@
 use super::*;
 use crate::world::WorldMap;
 
+const START: Pos = (2, 6);
+const SITE: Pos = (3, 6);
+
+fn capital_board(majors: usize) -> (Game, u32) {
+    let mut game = Game::new_full(majors, 24, 18, 9143273, 250, 0, false);
+    game.current = 0;
+    game.turn = 1;
+    game.clear_mirror_cities();
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.owner_city = None;
+        tile.river_edges = [false; 6];
+    }
+    let uid = game.spawn_test_unit("settler", 0, START);
+    game.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    (game, uid)
+}
+
+fn turns(game: &Game, uid: u32, target: Pos) -> Option<u32> {
+    let flood = AdvancedAi::settle_sooner_walk_flood(game, uid, 3);
+    AdvancedAi::opening_walk_turns(game, uid, START, target, &flood)
+}
+
+#[test]
+fn a_step_and_a_founding_on_turn_one_cost_no_capital_output() {
+    let (mut game, uid) = capital_board(4);
+    assert!(game.can_found_city(uid));
+    assert_eq!(turns(&game, uid, SITE), Some(0));
+    assert_eq!(turns(&game, uid, (4, 6)), Some(2));
+    game.apply(
+        0,
+        &Action::Move {
+            unit: uid,
+            to: SITE,
+        },
+    )
+    .unwrap();
+    assert_eq!(game.units[&uid].moves_left, 1.0);
+    game.apply(0, &Action::FoundCity { unit: uid }).unwrap();
+    assert_eq!(game.turn, 1);
+    assert_eq!(game.cities[&game.player_city_ids(0)[0]].pos, SITE);
+}
+
+#[test]
+fn the_opening_price_stays_on_a_full_or_blocked_step_and_on_later_turns() {
+    let (duel, uid) = capital_board(2);
+    assert_eq!(turns(&duel, uid, SITE), Some(1));
+    let (mut game, uid) = capital_board(4);
+    game.turn = 2;
+    assert_eq!(turns(&game, uid, SITE), Some(1));
+    game.turn = 1;
+    game.units.get_mut(&uid).unwrap().moves_left = 1.0;
+    assert_eq!(turns(&game, uid, SITE), Some(1));
+    game.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    game.map.tiles.get_mut(&SITE).unwrap().hills = true;
+    assert_eq!(turns(&game, uid, SITE), Some(1));
+    game.map.tiles.get_mut(&SITE).unwrap().hills = false;
+    game.map.tiles.get_mut(&START).unwrap().river_edges = [true; 6];
+    // The walking flood charges one for the terrain and two for crossing.
+    assert_eq!(turns(&game, uid, SITE), Some(2));
+    game.map.tiles.get_mut(&START).unwrap().river_edges = [false; 6];
+    game.map.tiles.get_mut(&SITE).unwrap().terrain = crate::name!("tundra");
+    assert_eq!(turns(&game, uid, SITE), Some(1));
+    game.map.tiles.get_mut(&SITE).unwrap().terrain = crate::name!("grassland");
+    assert_eq!(turns(&game, uid, SITE), Some(0));
+    let blocker = game.spawn_test_unit("settler", 0, SITE);
+    assert!(!game.can_move(uid, SITE));
+    assert!(!AdvancedAi::capital_can_settle_this_turn(
+        &game, uid, START, SITE
+    ));
+    game.remove_unit(blocker);
+    game.at_war.insert((0, 1));
+    game.spawn_test_unit("warrior", 1, (4, 6));
+    assert!(game.in_enemy_zoc(0, SITE));
+    assert_eq!(turns(&game, uid, SITE), Some(1));
+}
+
+#[test]
+fn the_opening_scan_obeys_the_founding_feature_restrictions() {
+    let (mut game, uid) = capital_board(4);
+    let mut ai = AdvancedAi::new();
+    ai.enable_settle_sooner();
+    let preferred = |g: &Game| {
+        let mut scores: SettlementScores =
+            g.wdisk(START, 2).into_iter().map(|p| (p, 100.0)).collect();
+        scores.insert(SITE, 500.0);
+        ai.best_reachable_settle_site_except_cached(
+            g,
+            0,
+            uid,
+            2,
+            None,
+            &mut scores,
+            &mut SettlerWalkCosts::new(),
+        )
+        .map(|(pos, _)| pos)
+    };
+    assert_eq!(preferred(&game), Some(SITE));
+    for feature in [
+        "oasis",
+        "burning_forest",
+        "burnt_forest",
+        "burning_jungle",
+        "burnt_jungle",
+    ] {
+        game.map.tiles.get_mut(&SITE).unwrap().feature = Some(crate::name::Name::new(feature));
+        assert!(!game.terrain_allows_founding(&game.map.tiles[&SITE]));
+        assert_ne!(preferred(&game), Some(SITE));
+    }
+}
+
 #[test]
 fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
     for map in [
@@ -64,7 +182,7 @@ fn existence_stops_on_the_first_eligible_plot_and_an_empty_shortlist_recovers_al
     let mut scores = plots
         .iter()
         .map(|&p| (p, 100.0))
-        .collect::<BTreeMap<_, _>>();
+        .collect::<SettlementScores>();
     scores.insert(plots[3], 0.0);
     let mut scan = |limit, stop| {
         ai.settle_sites_scanning(&game, 0, origin, 5, limit, Some(&mut scores), stop, false)
@@ -75,4 +193,47 @@ fn existence_stops_on_the_first_eligible_plot_and_an_empty_shortlist_recovers_al
     let all = scan(None, false);
     assert_eq!(all.len(), plots.len() - 4);
     assert_eq!(scan(Some(0), false), all);
+}
+
+#[test]
+fn plot_scores_preserve_disk_order_and_distance_ties_across_origins() {
+    let mut game = Game::new_full(1, 24, 18, 9143272, 120, 0, false);
+    game.clear_mirror_cities();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.owner_city = None;
+        tile.resource = None;
+    }
+    let mut ai = AdvancedAi::legacy();
+    ai.settlement_safety = false;
+    ai.campus_adjacency_threshold_2 = false;
+    let mut scores = SettlementScores::default();
+    for &plot in game.map.tiles.keys().rev() {
+        scores.insert(plot, 100.0);
+    }
+    for origin in [(1, 5), (7, 10), (15, 13)] {
+        let plots = game.wdisk(origin, 6);
+        let mut expected: Vec<_> = plots
+            .iter()
+            .map(|&p| {
+                (
+                    p,
+                    100.0 - game.wdist(origin, p) as f64 * SETTLE_DISTANCE_PENALTY,
+                )
+            })
+            .collect();
+        expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        for stop in [true, false] {
+            let actual =
+                ai.settle_sites_scanning(&game, 0, origin, 6, None, Some(&mut scores), stop, false);
+            if stop {
+                assert_eq!(actual.len(), 1);
+                assert_eq!(actual[0].0, plots[0]);
+            } else {
+                assert_eq!(actual, expected);
+            }
+        }
+        scores.reserve(1024);
+    }
 }

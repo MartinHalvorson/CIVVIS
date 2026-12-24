@@ -13,14 +13,12 @@
 //! by seating the [`CIV6_REFERENCE`] agent with that rung's shipped handicap
 //! alone at a table of agents playing on the human's terms. `docs/ELO.md`
 //! says what that does and does not prove.
+use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// What a person is shown for one of these.
-pub const CONCEPT_NAME: &str = "Civ AI Agent";
 
 /// The Elo of Civilization VI's unhandicapped rung. Everything else is
 /// measured relative to it.
@@ -77,7 +75,8 @@ pub enum Chassis {
     Stock,
     /// `AdvancedAi::legacy()`, the first promoted hierarchical agent.
     Legacy,
-    /// `BasicAi`, the scripted baseline.
+    /// `BasicAi`, the scripted baseline, seated as a player
+    /// (`ScriptedSeat`).
     Basic,
 }
 
@@ -119,8 +118,9 @@ pub enum Chassis {
 /// agent.
 pub const DEPLOYMENT_CHASSIS_GENES: &[&str] = &["no-city-limit"];
 
-/// The deployment chassis on `ai`: the deployment genome on the authoritative
-/// board, then [`DEPLOYMENT_CHASSIS_GENES`].
+/// The deployment chassis on `ai`: the deployment genome, then
+/// [`DEPLOYMENT_CHASSIS_GENES`]. How the agent reads the board is not the
+/// chassis's to say: every row is seated through fog ([`through_fog`]).
 fn seat_deployment_chassis(ai: &mut AdvancedAi) {
     ai.enable_native_deployment();
     for tag in DEPLOYMENT_CHASSIS_GENES {
@@ -128,6 +128,46 @@ fn seat_deployment_chassis(ai: &mut AdvancedAi) {
             .unwrap_or_else(|| panic!("the deployment chassis names an unknown gene `{tag}`"));
         (gene.enable)(ai);
     }
+}
+
+/// Every roster agent plans on what its civilization can see.
+///
+/// Operator, 2026-12-13: "we should abide by honest play at all times, even
+/// when testing. this will also ensure we are rewarding the right genes."
+/// Until then a row was built to plan on the whole board, and it was the
+/// table that turned that over: civvis.ai did (`Session::set_fog_honest`),
+/// and the Elo tables (`strategy_elo`) did not, so every published rating
+/// was of agents that knew the unexplored map, every rival's army and every
+/// city they had never met. All of them did, and none was handed anything
+/// else, but a gene that wins by what it could not have known was being
+/// rewarded for it.
+///
+/// So the row itself is fog-honest and no table has to remember: a planner
+/// plans its turn on a fog-redacted copy of the board and replays the plan
+/// on the board (`ai::player::take_turn`), and the scripted player does the
+/// same (`ai::player::scripted::ScriptedSeat`). A tool that wants the other
+/// arm asks for it by name (`Ai::set_fog_honest(false)`, the site's
+/// `--no-fog-honest`).
+fn through_fog(mut ai: AdvancedAi) -> AdvancedAi {
+    Ai::set_fog_honest(&mut ai, true);
+    ai
+}
+
+/// A planner of the roster as it is seated: through the fog, and with a vote
+/// in every session of the World Congress, one free vote a resolution when
+/// the victory it plays for is not the Diplomatic one.
+///
+/// ⭐ An agent told to win one way sits out the Congress unless told otherwise
+/// (`AdvancedAi::enable_tournament_ballots`), and only the gene screen told
+/// it. So HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay cast no vote
+/// at any rated table or on the website, and the few that did carried every
+/// resolution, where Civilization VI makes every player vote on every
+/// proposal (operator 2026-12-24, asked whether every strategy should vote in
+/// both: "yes"). The frozen OldGuard plays for no one victory and has always
+/// voted; it is left as it was.
+fn seated(mut ai: AdvancedAi) -> AdvancedAi {
+    ai.enable_tournament_ballots();
+    through_fog(ai)
 }
 
 /// One frozen genome a person can pick and a rating can be attached to.
@@ -229,6 +269,16 @@ pub const ROSTER: &[PlayerStrategy] = &[
         aliases: &[],
     },
     PlayerStrategy {
+        id: "foundry",
+        handle: "ProdMaxxer",
+        tilt: "Production",
+        blurb: "Mines, Workshops and Factories first, then all of it goes into one victory.",
+        chassis: Chassis::Deployment,
+        target: None,
+        genes: &["production-first"],
+        aliases: &[],
+    },
+    PlayerStrategy {
         id: "stock",
         handle: "ByTheBook",
         tilt: "Balanced · lighter",
@@ -265,8 +315,8 @@ impl PlayerStrategy {
     /// not hold; `every_roster_row_builds` keeps that from shipping.
     pub fn build(&self) -> Box<dyn Ai + Send> {
         match self.chassis {
-            Chassis::Basic => Box::new(BasicAi::new()),
-            Chassis::Legacy => Box::new(AdvancedAi::legacy()),
+            Chassis::Basic => Box::new(ScriptedSeat::new(BasicAi::new())),
+            Chassis::Legacy => Box::new(through_fog(AdvancedAi::legacy())),
             Chassis::Stock | Chassis::Deployment => {
                 let mut ai = match self.target {
                     Some(target) => AdvancedAi::targeting(target),
@@ -280,7 +330,7 @@ impl PlayerStrategy {
                         .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
                     (gene.enable)(&mut ai);
                 }
-                Box::new(ai)
+                Box::new(seated(ai))
             }
         }
     }
@@ -322,10 +372,9 @@ pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
 }
 
 /// The planner `build_named` seats for a name, as itself rather than behind
-/// the seat's interface, so a test can read its flags. A scripted row is
+/// the seat's interface, so its flags can be read and set. A scripted row is
 /// refused.
-#[cfg(test)]
-fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
+pub fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
     let named = Named::parse(name)?;
     Ok((named.planner()?, named.written()))
 }
@@ -412,7 +461,7 @@ impl Named {
                 (gene.disable)(&mut ai);
             }
         }
-        Ok(ai)
+        Ok(seated(ai))
     }
 
     /// The name written the one way: the row's id, the target, the switches.
@@ -586,14 +635,26 @@ impl LiveLane {
 /// Nothing of ours
 /// plays the seat, so it carries no agent id and no rating: the published
 /// rung ratings were measured on our stand-in for that AI, not on it.
-pub fn civ6_ai_seat_json(difficulty: &str) -> Value {
+///
+/// `mod_label` is the AI mod the game says its computer players use, by its
+/// label ("CIVVIS AI fix", "RHAI v5.222 Beta"), and takes the place of "AI
+/// Firaxis". Operator 2026-12-22: "We can go up against 5 CIVVIS AIs (but
+/// really it will be 6 CIVVIS AIs playing). this way I can watch the games".
+pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
     let rung = CIV6_RUNGS.iter().position(|(id, _)| *id == difficulty);
+    let stock = match rung {
+        Some(at) => format!("{} {} AI Firaxis", at + 1, CIV6_RUNGS[at].1),
+        None => "AI Firaxis".to_string(),
+    };
     json!({
-        "ai_username": match rung {
-            Some(at) => format!("{} {} AI Firaxis", at + 1, CIV6_RUNGS[at].1),
-            None => "AI Firaxis".to_string(),
+        "ai_username": match mod_label {
+            Some(label) => stock.replace("AI Firaxis", label),
+            None => stock,
         },
-        "ai_strat_label": "Civilization VI's own AI",
+        "ai_strat_label": match mod_label {
+            Some(label) => format!("Civilization VI's AI, steered by {label}"),
+            None => "Civilization VI's own AI".to_string(),
+        },
     })
 }
 
@@ -842,6 +903,23 @@ pub fn bootstrap_sd(
         .collect()
 }
 
+/// Which side the tables place an entrant from, when only one: `"lower"` for
+/// "at least", `"upper"` for "at most", `""` for both.
+///
+/// An entrant that never lost, or never won, is placed from one side. So is
+/// every winner once the anchor never won (`anchor_won` is 0): no table says
+/// how far above the anchor it stands, only that it is above, and what puts a
+/// number on the distance is the fit's imaginary games (see [`fit`]).
+pub fn bound(sat: u32, won: u32, anchor_won: u32) -> &'static str {
+    if won == 0 {
+        "upper"
+    } else if won == sat || anchor_won == 0 {
+        "lower"
+    } else {
+        ""
+    }
+}
+
 /// Half-width of the 95% interval in bootstrap deviations: a rating's
 /// margin of error is `MARGIN_Z * sd`.
 pub const MARGIN_Z: f64 = 1.96;
@@ -960,6 +1038,38 @@ mod tests {
         assert_eq!(added_indices([(42, true), (43, true)], 2), 44..44);
     }
 
+    /// No roster agent reads the whole board: every row as built, a row
+    /// named with a target and gene switches on top, and a copy of either,
+    /// whichever chassis it is on. A table can still turn one over.
+    #[test]
+    fn every_roster_agent_plans_through_fog() {
+        for row in ROSTER {
+            let mut agent = row.build();
+            assert!(
+                agent.uses_player_observation(),
+                "{} plans on the whole board",
+                row.handle
+            );
+            if let Some(copy) = agent.fork() {
+                assert!(copy.uses_player_observation(), "{}'s copy", row.handle);
+            }
+            agent.set_fog_honest(false);
+            assert!(
+                !agent.uses_player_observation(),
+                "{} cannot be turned over for a tool",
+                row.handle
+            );
+        }
+        for name in [
+            "jack@science+no-city-limit",
+            "siege!no-city-limit",
+            "stock@culture",
+        ] {
+            let (agent, written) = build_named(name).unwrap();
+            assert!(agent.uses_player_observation(), "{written}");
+        }
+    }
+
     #[test]
     fn every_roster_row_builds() {
         let mut ids = BTreeSet::new();
@@ -1011,56 +1121,6 @@ mod tests {
         assert!(stock
             .iter()
             .all(|tag| crate::ai::gene(tag).is_some_and(|gene| gene.production())));
-    }
-
-    #[test]
-    fn named_switches_report_one_way_and_two_way_replacements() {
-        let on = |name| genes_on(name).unwrap().1;
-        let theater = on("stock+culture-seat-theater-first-2+culture-seat-theater-first");
-        assert!(theater.contains(&"culture-seat-theater-first"));
-        assert!(!theater.contains(&"culture-seat-theater-first-2"));
-        let newer = on("stock+bankruptcy-exits-the-drain+bankruptcy-exits-the-drain-2");
-        assert!(!newer.contains(&"bankruptcy-exits-the-drain"));
-        let both = on("stock+bankruptcy-exits-the-drain-2+bankruptcy-exits-the-drain");
-        assert!(both.contains(&"bankruptcy-exits-the-drain"));
-        assert!(both.contains(&"bankruptcy-exits-the-drain-2"));
-    }
-
-    /// What `genes_on` says a name plays is what the planner it seats has,
-    /// read off the planner's own flags: a repair, a production gene and an
-    /// opt-in, on each kind of chassis, left alone and switched each way.
-    #[test]
-    fn the_genes_a_name_lists_are_the_flags_its_planner_has() {
-        let tags = [
-            "war-reinforcement",
-            "great-person-housing",
-            "founder-temple",
-            "no-city-limit",
-        ];
-        let flags = |ai: &AdvancedAi| {
-            [
-                ai.war_reinforcement,
-                ai.great_person_housing,
-                ai.founder_temple,
-                ai.plays_no_city_limit(),
-            ]
-        };
-        for base in ["jack", "moonshot", "forward", "stock"] {
-            for tag in tags {
-                for name in [
-                    base.to_string(),
-                    format!("{base}+{tag}"),
-                    format!("{base}!{tag}"),
-                ] {
-                    let (ai, written) = planner_named(&name).unwrap();
-                    let (said, on) = genes_on(&name).unwrap();
-                    assert_eq!(said, written);
-                    for (flag, set) in tags.into_iter().zip(flags(&ai)) {
-                        assert_eq!(on.contains(&flag), set, "{name}: {flag}");
-                    }
-                }
-            }
-        }
     }
 
     /// No deployment agent works to a fixed city count (operator,
@@ -1154,7 +1214,7 @@ mod tests {
 
     #[test]
     fn a_mirrored_rival_is_named_for_civilization_vis_own_ai() {
-        let deity = civ6_ai_seat_json("deity");
+        let deity = civ6_ai_seat_json("deity", None);
         assert_eq!(deity["ai_username"], json!("8 Deity AI Firaxis"));
         assert_eq!(deity["ai_strat_label"], json!("Civilization VI's own AI"));
         // Nothing of ours is in the seat: no roster id and no rating.
@@ -1163,16 +1223,26 @@ mod tests {
         // The number is the level as Civ VI counts it: Settler 1, Deity 8.
         for (level, (id, name)) in (1..).zip(CIV6_RUNGS) {
             assert_eq!(
-                civ6_ai_seat_json(id)["ai_username"],
+                civ6_ai_seat_json(id, None)["ai_username"],
                 json!(format!("{level} {name} AI Firaxis"))
             );
         }
         assert_eq!(
-            civ6_ai_seat_json("settler")["ai_username"],
+            civ6_ai_seat_json("settler", None)["ai_username"],
             json!("1 Settler AI Firaxis")
         );
         // A level the ladder does not hold still says whose AI it is.
-        assert_eq!(civ6_ai_seat_json("")["ai_username"], json!("AI Firaxis"));
+        assert_eq!(
+            civ6_ai_seat_json("", None)["ai_username"],
+            json!("AI Firaxis")
+        );
+        // A mod takes the name's place: its seats are not the stock AI.
+        let ours = civ6_ai_seat_json("prince", Some("CIVVIS AI fix"));
+        assert_eq!(ours["ai_username"], json!("4 Prince CIVVIS AI fix"));
+        assert_eq!(
+            ours["ai_strat_label"],
+            json!("Civilization VI's AI, steered by CIVVIS AI fix")
+        );
     }
 
     #[test]
@@ -1290,6 +1360,16 @@ mod tests {
     /// tables of the two shapes rate a rung differently (`docs/ELO.md`), the
     /// games differ, not the arithmetic.
     #[test]
+    fn a_rating_over_an_anchor_that_never_won_is_only_at_least() {
+        assert_eq!(bound(100, 40, 3), "");
+        assert_eq!(bound(100, 40, 0), "lower");
+        assert_eq!(bound(100, 100, 3), "lower");
+        assert_eq!(bound(100, 0, 3), "upper");
+        assert_eq!(bound(100, 0, 0), "upper");
+        assert_eq!(bound(0, 0, 3), "upper", "nothing played yet");
+    }
+
+    #[test]
     fn the_fit_reads_one_distance_from_either_shape_of_table() {
         let crowded: Vec<Table> = (0..260)
             .map(|game| Table {
@@ -1349,5 +1429,42 @@ mod tests {
         let elo = fit(2, &tables);
         assert!(elo.iter().all(|value| value.is_finite()));
         assert!(elo[0] > elo[1] + 300.0);
+    }
+
+    /// What `genes_on` says a name plays is what the planner it seats has,
+    /// read off the planner's own flags: a repair, a production gene and an
+    /// opt-in, on each kind of chassis, left alone and switched each way.
+    #[test]
+    fn the_genes_a_name_lists_are_the_flags_its_planner_has() {
+        let tags = [
+            "war-reinforcement",
+            "great-person-housing",
+            "lane-space-race",
+            "no-city-limit",
+        ];
+        let flags = |ai: &AdvancedAi| {
+            [
+                ai.war_reinforcement,
+                ai.great_person_housing,
+                ai.lane_space_race,
+                ai.plays_no_city_limit(),
+            ]
+        };
+        for base in ["jack", "moonshot", "forward", "stock"] {
+            for tag in tags {
+                for name in [
+                    base.to_string(),
+                    format!("{base}+{tag}"),
+                    format!("{base}!{tag}"),
+                ] {
+                    let (ai, written) = planner_named(&name).unwrap();
+                    let (said, on) = genes_on(&name).unwrap();
+                    assert_eq!(said, written);
+                    for (flag, set) in tags.into_iter().zip(flags(&ai)) {
+                        assert_eq!(on.contains(&flag), set, "{name}: {flag}");
+                    }
+                }
+            }
+        }
     }
 }

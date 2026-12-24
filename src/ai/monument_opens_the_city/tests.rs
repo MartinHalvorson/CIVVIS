@@ -133,9 +133,9 @@ fn a_displaced_monument_is_asked_for_again() {
 
 #[test]
 fn the_opening_monument_is_bounded() {
-    for case in 0..8 {
-        // Case 5 needs a barbarian player on the board.
-        let (mut g, mut ai, capital) = opening_with(true, case == 5);
+    for case in 0..7 {
+        // Case 4 needs a barbarian player on the board.
+        let (mut g, mut ai, capital) = opening_with(true, case == 4);
         ai.book_pos = 1;
         let home = g.cities[&capital].pos;
         let near = g
@@ -146,31 +146,30 @@ fn the_opening_monument_is_bounded() {
         match case {
             0 => ai.monument_first = false,
             1 => ai.skip_opening_book(),
-            2 => ai.rush_military_floor = 3,
-            3 => g
+            2 => g
                 .cities
                 .get_mut(&capital)
                 .unwrap()
                 .queue
                 .push(unit("warrior")),
-            4 => g
+            3 => g
                 .cities
                 .get_mut(&capital)
                 .unwrap()
                 .buildings
                 .push(crate::name!("monument")),
-            5 => {
+            4 => {
                 // A barbarian in sight beside the capital, at peace with
                 // every major.
                 let barbarians = g.barb_pid.expect("fixture: a barbarian player");
                 g.spawn_test_unit("warrior", barbarians, near);
                 g.players[0].turn_visible.insert(near);
             }
-            6 => {
+            5 => {
                 // At war with a major, nobody in sight.
                 g.at_war.insert((0, 1));
             }
-            7 => ai.minor = true,
+            6 => ai.minor = true,
             _ => unreachable!(),
         }
         let before = g.cities[&capital].queue.clone();

@@ -69,6 +69,39 @@ def stub_osascript(directory: Path, result: str) -> Path:
     return stub
 
 
+def stub_ioreg(directory: Path, idle_seconds: float) -> Path:
+    """An `ioreg` whose keyboard-and-pointer idle clock reads `idle_seconds`.
+
+    ⚠ THE GUARD READS HOW LONG AGO A PERSON TOUCHED THIS COMPUTER, AND A TEST
+    THAT LETS IT READ THE REAL CLOCK IS A TEST OF WHETHER SOMEBODY IS TYPING.
+    The guard stands off for fifteen seconds after any key or pointer event.
+    Four tests here start it and wait for it to act or to leave; none of them
+    set that clock, so on a Mac somebody was using they failed, each after its
+    whole timeout: this file took 76 to 84 s where it had taken 12, and the
+    tooling suite was red for a reason no change had caused. Measured
+    2026-12-14 on a checkout of `main` with nothing changed, the idle clock at
+    5 s: 4 of 13 red, twice running. On a runner there is no `ioreg` and no
+    person, which is why the gate never saw it.
+
+    Written in the shape `ioreg -c IOHIDSystem` prints, nanoseconds, so the
+    guard's own reading of it is what runs. Rewriting it is the person
+    arriving or leaving.
+    """
+    stub = directory / "ioreg"
+    fresh = directory / f"ioreg.{uuid.uuid4().hex}"
+    fresh.write_text("#!/bin/zsh\n"
+                     f"print -r -- '    | |   \"HIDIdleTime\" = {int(idle_seconds * 1e9)}'\n")
+    fresh.chmod(0o755)
+    fresh.replace(stub)          # In one step: the guard may be reading it.
+    return stub
+
+
+#: Longer ago than any threshold: nobody is at this computer.
+NOBODY_HERE = 3600.0
+#: Inside the guard's threshold: somebody is.
+AT_THE_KEYBOARD = 1.0
+
+
 class TheGuardIsSelective(unittest.TestCase):
     def test_it_names_the_alert_and_the_pane_and_nothing_else(self):
         script = applescript_of(GUARD)
@@ -96,8 +129,14 @@ class TheGuardIsSelective(unittest.TestCase):
         self.assertIn("HIDIdleTime", source)
         self.assertIn("operator_active", source)
         loop = source[source.index("while true; do"):]
-        self.assertLess(loop.index("if operator_active; then"), loop.index("OFF"),
-                        "presence is checked before the pass, not after it")
+        asked = loop.index("if operator_active; then")
+        for acts in ("lane_active", "pass close", "pass keep"):
+            self.assertLess(asked, loop.index(acts),
+                            "presence is checked before the pass, not after it")
+        # The two ways out need nobody's leave and come first: a guard told
+        # to stop under a person's hands stops.
+        self.assertLess(loop.index('if [[ -e "$OFF" ]]'), asked)
+        self.assertLess(loop.index("lost the lock"), asked)
         default = re.search(r"PRESENCE_IDLE_S=\$\{CIVVIS_PRESENCE_IDLE_S:-(\d+)\}", source)
         self.assertIsNotNone(default)
         sys.path.insert(0, str(GUARD.parent.parent / "civ6_control"))
@@ -142,10 +181,14 @@ class TheAppleScriptCompiles(unittest.TestCase):
 
 @unittest.skipUnless(HAS_ZSH, "the guard is zsh; this runner has no zsh")
 class TheGuardRunsWhereItShould(unittest.TestCase):
-    def _env(self, raw: str, result: str = "alerts=0 closed=0 settings=0", **extra: str) -> dict:
+    def _env(self, raw: str, result: str = "alerts=0 closed=0 settings=0",
+             idle: float = NOBODY_HERE, **extra: str) -> dict:
         home = Path(raw)
         stub = stub_osascript(home, result)
+        # The idle clock is this test's own (`stub_ioreg`), first on PATH.
+        stub_ioreg(home, idle)
         env = clean_env(HOME=raw, STUB_CALLS=str(home / "calls"),
+                        PATH=f"{raw}{os.pathsep}{os.environ.get('PATH', '')}",
                         CIVVIS_FOREGROUND_GUARD_OSASCRIPT=str(stub),
                         CIVVIS_FOREGROUND_GUARD_LOG=str(home / "guard.log"),
                         CIVVIS_FOREGROUND_GUARD_LOCK=str(home / "lock"),
@@ -195,6 +238,84 @@ class TheGuardRunsWhereItShould(unittest.TestCase):
                     proc.kill()
             self.assertEqual(proc.returncode, 0)
             self.assertIn("off marker", (Path(raw) / "guard.log").read_text())
+
+    def started(self, raw: str, **settings) -> subprocess.Popen:
+        """A guard that is up: its lock is written before its first pass."""
+        proc = subprocess.Popen(["zsh", str(GUARD)], env=self._env(raw, **settings),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not (Path(raw) / "lock" / "pid").exists():
+            time.sleep(0.1)
+        self.assertTrue((Path(raw) / "lock" / "pid").exists(), "the guard never came up")
+        return proc
+
+    def test_it_reads_the_idle_clock_the_test_gives_it(self):
+        """Every test below depends on it: with the real clock they are tests
+        of whether somebody is typing (`stub_ioreg`)."""
+        with TemporaryDirectory() as raw:
+            env = self._env(raw)
+            found = subprocess.run(["zsh", "-c", "whence -p ioreg"], env=env,
+                                   capture_output=True, text=True, timeout=30)
+            self.assertEqual(found.stdout.strip(), str(Path(raw) / "ioreg"))
+            self.assertNotIn("CIVVIS_PRESENCE_IDLE_S", env,
+                             "the guard's own threshold is what these tests run")
+        self.assertNotIn("PATH=", GUARD.read_text(),
+                         "a guard that sets its own PATH reads the real clock in a test")
+
+    def test_it_does_nothing_while_a_person_is_at_the_keyboard(self):
+        with TemporaryDirectory() as raw:
+            calls = Path(raw) / "calls"
+            proc = self.started(raw, idle=AT_THE_KEYBOARD, CIVVIS_FOREGROUND_GUARD_LANE="1")
+            time.sleep(3.5)                      # Three passes' worth.
+            self.assertIsNone(proc.poll())
+            self.assertFalse(calls.exists(), "a pass ran under a person's hands")
+            # The person leaves, and the guard is back at work on its own.
+            stub_ioreg(Path(raw), NOBODY_HERE)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not calls.exists():
+                time.sleep(0.2)
+            self.assertIn("- close", calls.read_text() if calls.exists() else "")
+            # And comes back: no further pass.
+            stub_ioreg(Path(raw), AT_THE_KEYBOARD)
+            time.sleep(1.5)                      # A pass already under way ends.
+            before = calls.read_text()
+            time.sleep(2.5)
+            self.assertEqual(calls.read_text(), before)
+            (Path(raw) / "off").touch()
+            proc.wait(timeout=10)
+            self.assertEqual(proc.returncode, 0)
+
+    def test_it_stands_down_under_a_persons_hands_too(self):
+        """Told to stop while somebody is typing, most likely by them."""
+        with TemporaryDirectory() as raw:
+            proc = self.started(raw, idle=AT_THE_KEYBOARD, CIVVIS_FOREGROUND_GUARD_LANE="1")
+            (Path(raw) / "off").touch()
+            proc.wait(timeout=10)
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("off marker", (Path(raw) / "guard.log").read_text())
+            self.assertFalse((Path(raw) / "calls").exists())
+            self.assertFalse((Path(raw) / "lock").exists(), "the lock is released on exit")
+
+    def test_a_guard_whose_lock_is_gone_exits_under_a_persons_hands_too(self):
+        with TemporaryDirectory() as raw:
+            proc = self.started(raw, idle=AT_THE_KEYBOARD, CIVVIS_FOREGROUND_GUARD_LANE="1")
+            shutil.rmtree(Path(raw) / "lock")
+            proc.wait(timeout=10)
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("lost the lock", (Path(raw) / "guard.log").read_text())
+            self.assertFalse((Path(raw) / "calls").exists())
+
+    def test_an_idle_clock_that_cannot_be_read_does_not_stop_it(self):
+        """A host without the clock (`ioreg` prints nothing) is guarded as it
+        was before the guard learned to stand off."""
+        with TemporaryDirectory() as raw:
+            env = self._env(raw, CIVVIS_FOREGROUND_GUARD_LANE="0")
+            (Path(raw) / "ioreg").write_text("#!/bin/zsh\nexit 0\n")
+            done = zsh(GUARD, env=env, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("no game lane for", (Path(raw) / "guard.log").read_text())
+            self.assertEqual(set((Path(raw) / "calls").read_text().split()), {"-", "keep"})
 
     def test_a_second_instance_stands_down_and_a_stale_lock_is_taken_over(self):
         with TemporaryDirectory() as raw:

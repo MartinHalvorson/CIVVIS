@@ -75,6 +75,12 @@ CHROME_CANDIDATES = [
 
 
 def find_chrome() -> str:
+    """The browser the checks run in: `CIVVIS_TEST_CHROME` where it is set.
+    On a Mac that plays the live game it has to be Chrome for Testing: the
+    mirror's follower talks to the newest "Google Chrome", and sent the page
+    of a check that had started one to the live game's address."""
+    if os.environ.get("CIVVIS_TEST_CHROME"):
+        return os.environ["CIVVIS_TEST_CHROME"]
     for candidate in CHROME_CANDIDATES:
         if candidate and pathlib.Path(candidate).exists():
             return candidate
@@ -222,14 +228,15 @@ def fresh_profile(prefix: str) -> str:
 # A page is named here by its address in the lane, which follows its name in
 # the site list (operator 2026-11-23: "clean up the URL please. standardized.
 # please remove research from the url"): the pages of Charts/ under charts/,
-# Tournaments at tournaments (but for 2026-11-23 to 2026-11-24, when it was
+# Tournaments among them since 2026-12-20, at charts/tournaments (at
+# tournaments until then, but for 2026-11-23 to 2026-11-24, when it was
 # named Auto-Tourneys and at auto-tourneys, and 2026-11-25 to 2026-11-26,
 # when it was named Experiments and at experiments), Civ AI Interpretability at
 # charts/civ-ai-interpretability (at charts/ai-interpretability until it took
 # that name on 2026-11-24).
 PAGES = {
     "home": b'aria-label="CIVVIS links"',
-    "tournaments": b'id="tournaments-data"',
+    "charts/tournaments": b'id="tournaments-data"',
     "charts/win-analytics": b'id="research-data"',
     "charts/elo-rankings": b'id="elo-data"',
     "charts/civ-analytics": b'id="civ-data"',
@@ -274,11 +281,14 @@ RETIRED = {"charts/ai-insights"}
 # to auto-tourneys and back, and on 2026-11-25 took the name Experiments
 # (operator: "rename tournaments to experiments") and the address that goes
 # with it, and on 2026-11-26 went back again (operator: "change experiments
-# back to tournaments"; `BETWEEN`). An address is followed move by move
+# back to tournaments"; `BETWEEN`), and on 2026-12-20 became a page of
+# Charts/ (operator: "lets move tournaments under charts/") and went to
+# charts/tournaments. An address is followed move by move
 # (`moves_from`) to wherever a lane has the page.
 FORMER = {
     "experiments": "tournaments",
     "auto-tourneys": "tournaments",
+    "tournaments": "charts/tournaments",
     "research": "charts/win-analytics",
     "performance": "charts/civvis-performance",
     "interpretability": "charts/ai-interpretability",
@@ -294,9 +304,9 @@ FORMER = {
 # 2026-11-25 to 2026-11-26 while it was named Experiments). A lane pinned to
 # a revision from in between carries the page at the address it had then,
 # and the address it went back to forwards to it (`BETWEEN` in
-# `beta/_worker.js`, which a test holds to this table). It is asked of the
-# address an address's moves end at, once the lane has the page at none of
-# them.
+# `beta/_worker.js`, which a test holds to this table). It is asked of every
+# address on the way an address's moves take, the address itself first, once
+# the lane has the page at none of them.
 BETWEEN = {
     "tournaments": ["auto-tourneys", "experiments"],
 }
@@ -460,14 +470,14 @@ def left_by(name: str) -> list:
 def forwards_to(address: str, carried: list):
     """Where an address a lane does not carry forwards in it, as the router
     does: to the first address the lane has the page at, following its moves,
-    or else, from the address those moves end at (the address itself, when
-    it has none), to one the page had in between two stays there."""
+    or else, from an address on the way (the address itself first), to one
+    the page had in between two stays there."""
     went = moves_from(address)
     onward = next((now for now in went if now in carried), None)
     if onward is not None:
         return onward
-    end = (went or [address])[-1]
-    return next((away for away in BETWEEN.get(end, ()) if away in carried), None)
+    back = next((stop for stop in (address, *went) if stop in BETWEEN), None)
+    return next((away for away in BETWEEN.get(back, ()) if away in carried), None)
 
 
 def first_address(name: str) -> str:
@@ -1291,8 +1301,9 @@ def read_js_literal(text: str, at: int) -> tuple:
 def shim_constants(shim: str, name: str) -> list:
     """Every value `shim` declares `const name` to be: one, in a shim that
     states it once. The declaration is read as JavaScript (`read_js_literal`),
-    which is what it is once the publish has printed the file again."""
-    return [read_js_literal(shim, match.end())[0] for match in re.finditer(rf"\bconst {name}\s*=\s*", shim)]
+    which is what it is once the publish has printed the file again — including
+    when `--minify-syntax` joins consecutive `const` bindings with commas."""
+    return [read_js_literal(shim, match.end())[0] for match in re.finditer(rf"(?:\bconst\s+|,\s*){name}\s*=\s*", shim)]
 
 
 # The bank's brotli copies, read where they were written: Python reads no
@@ -1314,6 +1325,29 @@ for (const name of names) {
 """
 
 
+#: What a filled page's record says of a file beside the page that it asks
+#: for: Civ Analytics' tables (`civs_page.split`).
+REST_FILE = re.compile(r'"rest":\s*"([^"/]+\.json)"')
+
+
+def rest_problem(folder: pathlib.Path, pages: list) -> str | None:
+    """Why a chart page's filters would find nothing, if they would: a page
+    that keeps some of its figures in a file has that file beside it, whole."""
+    for name in pages:
+        page = folder / name / "index.html"
+        for rest in REST_FILE.findall(page.read_text(encoding="utf-8") if page.is_file() else ""):
+            try:
+                whole = json.loads((page.parent / rest).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return f"{name} asks for {rest}, and it is not there or cannot be read"
+            if rest == "tables.json":
+                if not isinstance(whole, dict) or not whole.get("tables"):
+                    return f"{name} asks for {rest}, and it holds no tables"
+            elif not isinstance(whole, (dict, list)) or not whole:
+                return f"{name} asks for {rest}, and it is empty"
+    return None
+
+
 def bank_copies_problem(folder: pathlib.Path, names: list) -> str | None:
     """What is wrong with the brotli copies beside the bank's gzip files
     `names` in `folder`, or `None` when each is its file's text."""
@@ -1329,6 +1363,23 @@ def bank_copies_problem(folder: pathlib.Path, names: list) -> str | None:
         return f"the bank's brotli copies could not be read ({ran.stderr.strip()[-200:]})"
     wrong = ran.stdout.split()
     return f"the baked {wrong[0]} is not the text of the file it is sent in place of" if wrong else None
+
+
+#: `formatBuildSize` in megabytes, its white space taken out. Its argument has
+#: whatever name the minifier left it: `bytes` in the source, one letter in a
+#: published script since #8478 (2026-12-22), when this looked for `bytes`,
+#: took the lane for one that still says MiB and refused every publish.
+SIZE_IN_MB = re.compile(r"functionformatBuildSize\(([\w$]+)\)\{.{0,200}?\(\1/1e6\)\.toFixed\(1\)\}MB")
+
+
+def marker_size(viewer_source: str, shown_bytes: int) -> str:
+    """The build marker's size as this viewer's own source prints it: a
+    current one says "Build" and megabytes, a pinned one can still say
+    "Build size" and MiB."""
+    label = "Build" if "buildmark-size" in viewer_source else "Build size"
+    if SIZE_IN_MB.search(re.sub(r"\s+", "", viewer_source)):
+        return f"{label} {shown_bytes / 1e6:.1f} MB"
+    return f"{label} {shown_bytes / 1048576:.1f} MiB"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1651,6 +1702,11 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+
+    problem = rest_problem(dist / lane, pages)
+    if problem:
+        print(f"    {problem}", file=sys.stderr)
+        return 1
 
     print(
         f"    the viewer is relative-pathed for /{lane}; JS, WASM, and atlases are content-versioned"
@@ -2031,10 +2087,6 @@ def main(argv: list[str] | None = None) -> int:
         shown_bytes = (
             download_bytes if shim_counts_download and positive(download_bytes) else wasm_bytes
         )
-        # A current viewer labels it "Build"; a pinned one still says
-        # "Build size". Whitespace-insensitive: the published scripts are
-        # minified, and `(bytes / 1e6)` arrives as `(bytes/1e6)`.
-        compact_source = re.sub(r"\s+", "", viewer_source)
         marker_contract = ("formatBuildSize", "server_artifact_bytes")
         marker_has_build_size = all(token in viewer_source for token in marker_contract) and (
             "buildmark-size" in viewer_source or "Build size" in viewer_source
@@ -2047,13 +2099,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"download_bytes={download_bytes!r} wasm_bytes={wasm_bytes!r}"
                 )
             else:
-                label = "Build" if "buildmark-size" in viewer_source else "Build size"
-                # A pinned root lane can still carry the MiB formatter;
-                # expect whichever units this viewer's own source renders.
-                if "(bytes/1e6).toFixed(1)}MB" in compact_source:
-                    expected_size = f"{label} {shown_bytes / 1e6:.1f} MB"
-                else:
-                    expected_size = f"{label} {shown_bytes / 1048576:.1f} MiB"
+                expected_size = marker_size(viewer_source, shown_bytes)
                 if expected_size not in build_marker:
                     problems.append(
                         f"the build marker does not show {expected_size!r}: {build_marker!r}"

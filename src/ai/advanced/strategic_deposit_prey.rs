@@ -63,19 +63,29 @@ impl AdvancedAi {
         let player = &g.players[pid];
         let known =
             |tech: &Option<Name>| tech.as_ref().is_none_or(|tech| player.techs.contains(tech));
-        g.rules
-            .units
-            .values()
-            .filter(|spec| spec.class == "military" && spec.tech.is_some() && known(&spec.tech))
-            .filter_map(|spec| spec.requires_resource)
-            .filter(|resource| {
-                g.rules
-                    .resources
-                    .get(resource)
-                    .is_some_and(|spec| spec.class == "strategic" && known(&spec.tech))
-            })
-            .filter(|resource| g.strategic_resource_rate(pid, resource.as_str()) <= 0.0)
-            .collect()
+        let mut seen = Vec::new();
+        let mut wanted = BTreeSet::new();
+        for spec in g.rules.units.values() {
+            if spec.class != "military" || spec.tech.is_none() || !known(&spec.tech) {
+                continue;
+            }
+            let Some(resource) = spec.requires_resource else {
+                continue;
+            };
+            if seen.contains(&resource) {
+                continue;
+            }
+            seen.push(resource);
+            if g.rules
+                .resources
+                .get(resource)
+                .is_some_and(|rspec| rspec.class == "strategic" && known(&rspec.tech))
+                && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0
+            {
+                wanted.insert(resource);
+            }
+        }
+        wanted
     }
 }
 

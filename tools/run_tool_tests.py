@@ -6,7 +6,8 @@
     python3 tools/run_tool_tests.py --jobs 2
     python3 tools/run_tool_tests.py --list
 
-`collaboration-policy` runs this on every pull request. It runs the tests
+`repository-ratchets`, a job of the gate, runs this once for each commit of a
+pull request and each merge. It runs the tests
 `python3 -m unittest discover -s tools -p 'test_*.py'` runs, and it finds them
 the way that command does: every `test_*.py` in `tools/` and in the packages
 below it. Each file name is then handed to that same command by itself
@@ -15,15 +16,20 @@ it, with `tools/` on the path, as before. The only difference is that the
 files no longer wait for one another.
 
 That difference is the point. The suite was 647 tests and seventeen seconds
-when the step was written; on 2026-12-13 it was 6,466 tests and 3.8 of
-`collaboration-policy`'s 4.5 minutes, on a runner with four cores of which it
-used one.
+when the step was written; on 2026-12-13 it was 6,466 tests and 3.8 of its
+job's 4.5 minutes, on a runner with four cores of which it used one.
 
 Two files that share something they should not (a fixed path, a port, a
 clock) can fail side by side and pass apart. So a file that fails is run
 again with nothing beside it, and that second verdict is the one that counts:
 red twice is a failure, red then green is reported as a warning that names
 the file and does not fail the run. A file that passes is never run twice.
+
+A passing file's output is not printed, with one exception: a line that is a
+warning or a notice to the workflow (`::warning ...::`, `::notice ...::`).
+A test that lets a pull request through a fault that is on `main` says so
+that way (`test_third_party_notices.py`), and a pass that swallowed the line
+would leave nobody told.
 """
 
 from __future__ import annotations
@@ -65,6 +71,50 @@ START_FIRST = (
 
 #: unittest's exit status when a run collected nothing (Python 3.12 and later).
 NO_TESTS_RAN = 5
+
+
+#: On a computer that is not a hosted runner: what one job may take of it
+#: (`heavy.sh` on the fleet's Macs gives no job more).
+SHARED_AT_MOST = 6
+
+
+def files_at_a_time(cores: int | None, hosted: bool = True) -> int:
+    """How many test files to run side by side on `cores` cores: three to
+    every two on a hosted runner, and at most `SHARED_AT_MOST` on a computer
+    that is doing something else too.
+
+    ★ ONE FILE TO A CORE LEFT MORE THAN A CORE IDLE. Some of the longest files
+    wait on child processes and timers (`test_ops_win_clips.py` takes 31 s on
+    a hosted runner whatever runs beside it), and a place that is waiting is
+    a core doing nothing: four at a time on four cores used 2.6 to 2.7 of
+    them. Measured on 2026-12-13, every setting on each of three hosted
+    runners (#7449), in seconds for the whole suite:
+
+        at a time     runner A   runner B   runner C
+             4          56.5       70.1       74.0
+             6          49.2       67.3       71.3
+             8          50.8       72.5       65.9
+            12          56.6       72.0       73.6
+            16          59.7       75.0       73.8
+
+    Six is faster on all three and eight on two. By twelve the gain is gone,
+    and at sixteen `test_spectator_supervisor.py` failed beside the others on
+    every runner. It passes by itself, so those runs stayed green and paid
+    for the file twice. No file failed that way at six or at eight.
+
+    ★ A FLEET MAC HAS THE LIVE GAME AND THE SELF-PLAY BATCH ON IT. There the
+    same rule was 27 files on 18 cores. During two such runs on 2026-12-24 the
+    load read 40 and 36, and rival turns of the live game hang above about 16.
+    Six at a time took 187 s where the 27 took 139 and 104. `--jobs` is for
+    whoever has the computer to themselves.
+    """
+    cores = max(1, cores or 1)
+    files = cores + cores // 2
+    return files if hosted else min(files, SHARED_AT_MOST)
+
+
+def on_a_hosted_runner() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
 
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 SKIPPED = re.compile(r"^(?:OK|FAILED) \(.*?\bskipped=(\d+)", re.MULTILINE)
@@ -177,6 +227,16 @@ def run_all(
     return [results[name] for name in names], only_alone
 
 
+def workflow_messages(output: str) -> list[str]:
+    """The lines of a file's output that speak to the workflow: a warning or
+    a notice, each given once, in the order they were printed."""
+    seen: list[str] = []
+    for line in output.splitlines():
+        if line.startswith(("::warning", "::notice")) and line not in seen:
+            seen.append(line)
+    return seen
+
+
 def report(results: Sequence[Result], only_alone: Sequence[str], *,
            wall: float, jobs: int, say: Callable[[str], None] = print) -> bool:
     """Print the verdict; True when every file passed."""
@@ -186,6 +246,10 @@ def report(results: Sequence[Result], only_alone: Sequence[str], *,
         say(f"===== {result.name} failed (exit {result.returncode}) =====")
         say(result.output.rstrip())
     in_actions = bool(os.environ.get("GITHUB_ACTIONS"))
+    for result in results:
+        if result.passed:
+            for line in workflow_messages(result.output):
+                say(line)
     for name in only_alone:
         note = (f"{name} failed beside the other test files and passed by "
                 "itself: it shares something with another file (a path, a "
@@ -233,8 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("files", nargs="*", metavar="FILE",
                         help="test file names or globs; default: every one")
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
-                        help="how many files to run at once (default: every core)")
+    parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count(), on_a_hosted_runner()),
+                        help="how many files to run at once (default: three to every two cores on a "
+                             f"hosted runner, at most {SHARED_AT_MOST} anywhere else)")
     parser.add_argument("--list", action="store_true",
                         help="print the files that would run, and stop")
     args = parser.parse_args(argv)

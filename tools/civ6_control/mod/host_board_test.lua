@@ -39,7 +39,7 @@
 --      burnt tile remains legal and combat units keep ordinary movement.
 --  19. An exact one-step MOVE_TO + FOUND_CITY shelter hand-off bypasses the
 --      raider hold only with host-proven movement left after arrival.
---  20. Our own city is shelter: a Settler leg into it is never held, an
+--  20. Our own city is shelter: a civilian leg into it is never held, an
 --      escape may end in it, and a Settler standing in it is not exposed.
 --      A rival's city is not shelter.
 --
@@ -121,6 +121,10 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 			return { UnitType = name, Combat = 20, RangedCombat = 0 }
 		end })
 	end
+	if k == "Districts" then
+		return { [0] = { DistrictType = "DISTRICT_CITY_CENTER" }, [4] = { DistrictType = "DISTRICT_HOLY_SITE" },
+			[5] = { DistrictType = "DISTRICT_CANAL" }, [6] = { DistrictType = "DISTRICT_WONDER" } }
+	end
 	if k == "Features" then
 		return setmetatable({}, { __index = function(_, index)
 			if index == 1 then return { FeatureType = "FEATURE_BURNING_FOREST" } end
@@ -176,7 +180,10 @@ local function unitObject(u)
 		GetDamage = function() return 0 end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
-		GetFormationUnitCount = function() return 1 end,
+		GetFormationUnitCount = function()
+			if u.formation_unknown then return nil end
+			return u.formation_count or 1
+		end,
 	}
 end
 local function cityObject(c)
@@ -806,6 +813,109 @@ check("two-ring combat retreat identifies the escape", has(lastEvent("settler_ca
 	and has(lastEvent("settler_capture_escape"), '"sent":[3,1]'), true)
 check("two-ring combat retreat is not counted as a hold", has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":0'), true)
 
+-- No tile out of reach is not a reason to hold where the threat already
+-- stands adjacent.  Live run 20261213T005314Z t41: a Warrior at distance 1,
+-- the brain's retreat two tiles away refused because the Warrior's BaseMoves
+-- reached it, the Settler held at distance 1 and was captured.  The reachable
+-- tile farther from the only threat is taken instead.
+reset()
+host.units[61] = { id = 61, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.barbarians[105] = { id = 105, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["61:" .. plotIndex(1, 1)] = {
+	plots = { plotIndex(1, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(61, "MOVE_TO", 1, 1) })
+check("adjacent threat: the farther reachable leg is sent", ops(61), "UNITOPERATION_MOVE_TO@1,1")
+check("adjacent threat: the escape is marked lesser",
+	has(lastEvent("settler_capture_escape"), '"lesser":true')
+	and has(lastEvent("settler_capture_escape"), '"sent":[1,1]')
+	and has(lastEvent("settler_capture_escape"), '"nearest":2')
+	and has(lastEvent("settler_capture_escape"), '"from_nearest":1'), true)
+check("adjacent threat: counted as lesser exposure, not a hold",
+	has(lastEvent("orders"), '"settler_capture_lesser_exposure":1')
+	and has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":0'), true)
+
+-- A tile no less exposed than the Settler's own is no escape: the hold stands.
+reset()
+host.units[62] = { id = 62, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.barbarians[106] = { id = 106, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["62:" .. plotIndex(2, 2)] = {
+	plots = { plotIndex(1, 2), plotIndex(2, 2) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(62, "MOVE_TO", 2, 2) })
+check("equal exposure: the leg is still held", ops(62), "")
+check("equal exposure: counted as a hold, not lesser",
+	has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":1')
+	and has(lastEvent("orders"), '"settler_capture_lesser_exposure":0'), true)
+
+-- A combat unit on the Settler's tile may be what keeps it.  The live t41
+-- Settler stood with a 35-hp Warrior the brain had priced as outmatched, and
+-- the brain's own leg was the retreat: that leg is taken.
+reset()
+host.units[65] = { id = 65, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.units[66] = { id = 66, kind = "UNIT_WARRIOR", x = 1, y = 2, moves = 2 }
+host.barbarians[107] = { id = 107, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["65:" .. plotIndex(1, 1)] = {
+	plots = { plotIndex(1, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(65, "MOVE_TO", 1, 1) })
+check("stacked guard: the brain's retreat leg is sent", ops(65), "UNITOPERATION_MOVE_TO@1,1")
+check("stacked guard: the retreat is a lesser escape",
+	has(lastEvent("settler_capture_escape"), '"lesser":true'), true)
+
+-- With the guard on its tile and a planner leg that does not retreat, the
+-- Settler is not taken from its guard for a lone tile: the hold stands.
+reset()
+host.units[67] = { id = 67, kind = "UNIT_SETTLER", x = 1, y = 2, moves = 2 }
+host.units[68] = { id = 68, kind = "UNIT_WARRIOR", x = 1, y = 2, moves = 2 }
+host.barbarians[108] = { id = 108, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+host.paths["67:" .. plotIndex(2, 2)] = {
+	plots = { plotIndex(1, 2), plotIndex(2, 2) }, turns = { 0, 1 } }
+host.paths["67:" .. plotIndex(1, 1)] = {
+	plots = { plotIndex(1, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(67, "MOVE_TO", 2, 2) })
+check("stacked guard, onward leg: the Settler holds with its guard", ops(67), "")
+check("stacked guard, onward leg: no lesser escape",
+	has(lastEvent("orders"), '"settler_capture_lesser_exposure":0')
+	and has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":1'), true)
+
+-- Ranking: fewer threats reaching first, then the nearest threat farthest.
+-- Origin (5,5): T1 at (5,4) adjacent and T2 at (7,5) two away both reach it.
+-- (4,5): only T1 reaches, at 1.  (6,5): both reach, nearest 1 -- no better.
+-- (5,6): both reach, nearest 2 -- better than the origin, but behind (4,5).
+reset()
+UnitManager.GetReachableMovement = nil
+host.units[64] = { id = 64, kind = "UNIT_SETTLER", x = 5, y = 5, moves = 2 }
+for _, p in ipairs({ { 4, 5 }, { 6, 5 }, { 5, 6 } }) do
+	host.paths["64:" .. plotIndex(p[1], p[2])] = {
+		plots = { plotIndex(5, 5), plotIndex(p[1], p[2]) }, turns = { 0, 1 } }
+end
+local lesserEscape
+local lesserThreats = { { x = 5, y = 4 }, { x = 7, y = 5 } }
+local function withinTwo(threat, x, y)
+	return Map.GetPlotDistance(x, y, threat.x, threat.y) <= 2
+end
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID)
+check("lesser is opt-in: without it no exposed tile is an escape", lesserEscape, nil)
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("lesser ranks fewer reaching threats first", lesserEscape and (lesserEscape.x .. "," .. lesserEscape.y), "4,5")
+check("lesser reports both exposures", lesserEscape and (lesserEscape.reaching .. "/" .. lesserEscape.fromReaching), "1/2")
+host.paths["64:" .. plotIndex(4, 5)] = nil
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("lesser then takes the same count from farther", lesserEscape and (lesserEscape.x .. "," .. lesserEscape.y), "5,6")
+host.paths["64:" .. plotIndex(5, 6)] = nil
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("lesser never takes a tile no better than the origin", lesserEscape, nil)
+host.paths["64:" .. plotIndex(8, 8)] = {
+	plots = { plotIndex(5, 5), plotIndex(8, 8) }, turns = { 0, 1 } }
+UnitManager.GetReachableMovement = function() return { plotIndex(8, 8) } end
+lesserEscape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[64]), 5, 5, 6, 5,
+	lesserThreats, withinTwo, PID, true)
+check("a fully safe tile still wins over every lesser one",
+	lesserEscape and (lesserEscape.x .. "," .. lesserEscape.y .. ":" .. tostring(lesserEscape.lesser)), "8,8:nil")
+UnitManager.GetReachableMovement = nil
+
 -- Gran Colombia and roads can expose escapes beyond the fallback's two rings.
 -- Host movement candidates still need a same-turn path and threat clearance.
 reset()
@@ -924,7 +1034,11 @@ host.cities[1] = nil
 terrainPlots[plotIndex(0, 1)] = nil
 host.ops = {}
 applyOrders(player, PID, 7, { row(61, "MOVE_TO", 1, 2) })
-check("without the city the cornered Settler holds", ops(61), "")
+-- Without the city, (0,1) is still two tiles from the Swordsman where the
+-- Settler's own tile is one: the less exposed tile is taken, not a hold.
+check("without the city the cornered Settler steps off the doorstep", ops(61), "UNITOPERATION_MOVE_TO@0,1")
+check("without the city the step is a lesser escape, not shelter",
+	has(lastEvent("settler_capture_escape"), '"lesser":true'), true)
 
 -- Standing in our city, a Settler whose leg is covered stays put: the city is
 -- not an exposed tile to flee from, even when an open tile is safe.
@@ -942,6 +1056,90 @@ check("own city shelter: the covered leg is still held",
 	has(lastEvent("settler_barbarian_combat_capture_hold"), '"settler":62'), true)
 check("own city shelter: no escape out of the city", lastEvent("settler_capture_escape"), nil)
 
+-- At Seoul (20261222T075415Z, turn 61) a Slinger beside an undamaged city
+-- pinned multiple defenders to an unlinked Settler with no move in the frame.
+for _, case in ipairs({
+	{ name = "half health", damage = 100, leaves = true },
+	{ name = "below half", damage = 101 },
+	{ name = "unknown health", unreadable = true },
+	{ name = "rival city", rival = true },
+	{ name = "linked Settler", formation = 2 },
+	{ name = "unknown formation", formation_unknown = true },
+}) do
+	reset()
+	ourCity(2, 2, case.damage)
+	if case.unreadable then terrainPlots[plotIndex(2, 2)].district = nil end
+	if case.rival then host.cities = {}; terrainPlots[plotIndex(2, 2)] = cityPlot(1) end
+	host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2,
+		formation_count = case.formation, formation_unknown = case.formation_unknown }
+	host.units[71] = { id = 71, kind = "UNIT_HORSEMAN", x = 2, y = 2, moves = 4 }
+	host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+	host.paths["71:" .. plotIndex(1, 1)] = {
+		plots = { plotIndex(2, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+	applyOrders(player, PID, 7, { row(71, "MOVE_TO", 1, 1) })
+	check("earlier-frame defender, " .. case.name, ops(71),
+		case.leaves and "UNITOPERATION_MOVE_TO@1,1" or "")
+end
+
+-- A dangerous joint leg still stops both travellers. A third unit at the
+-- same city with a different destination remains free to move.
+reset()
+ourCity(2, 2)
+host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.units[71] = { id = 71, kind = "UNIT_WARRIOR", x = 2, y = 2, moves = 2 }
+host.units[72] = { id = 72, kind = "UNIT_ARCHER", x = 2, y = 2, moves = 2 }
+host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+for id, x in pairs({ [70] = 3, [71] = 3, [72] = 1 }) do
+	host.paths[id .. ":" .. plotIndex(x, 2)] = {
+		plots = { plotIndex(2, 2), plotIndex(x, 2) }, turns = { 0, 1 } }
+end
+applyOrders(player, PID, 7, { row(70, "MOVE_TO", 3, 2), row(71, "MOVE_TO", 3, 2), row(72, "MOVE_TO", 1, 2) })
+check("own city shelter: unsafe departure held", ops(70), "")
+check("own city shelter: matching escort held", ops(71), "")
+check("own city shelter: unrelated defender moves", ops(72), "UNITOPERATION_MOVE_TO@1,2")
+
+-- Majapahit, turn 50: the Warrior has its own first step, then a
+-- second one to the Settler's refused destination. The first can land
+-- without opening the second. A later order assumes the second landed.
+reset()
+ourCity(2, 2)
+host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.units[71] = { id = 71, kind = "UNIT_WARRIOR", x = 2, y = 2, moves = 2 }
+host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+for _, id in ipairs({70, 71}) do
+	host.paths[id .. ":" .. plotIndex(3, 2)] = {
+		plots = { plotIndex(2, 2), plotIndex(3, 2) }, turns = { 0, 1 } }
+end
+host.paths["71:" .. plotIndex(2, 1)] = {
+	plots = { plotIndex(2, 2), plotIndex(2, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(70, "MOVE_TO", 3, 2), row(71, "MOVE_TO", 2, 1),
+	row(71, "MOVE_TO", 3, 2), row(71, "FORTIFY") })
+check("queued escort: Settler stays", ops(70), "")
+check("queued escort: independent first step", ops(71), "UNITOPERATION_MOVE_TO@2,1")
+host.units[71].y = 1
+for _ = 1, 4 do queue.drain(player, PID, 7) end
+check("queued escort: no second step or dependent order", ops(71), "UNITOPERATION_MOVE_TO@2,1")
+check("queued escort: no outstanding orders", queue.pendingCount(), 0)
+check("queued escort: both holds counted",
+	has(lastEvent("orders"), '"settler_barbarian_combat_capture_hold":2'), true)
+check("queued escort: the dependent order is refused",
+	has(lastEvent("orders"), '"queue_prior_refused":1'), true)
+
+-- The same rejected departure needs no rescue from an adjacent defender.
+reset()
+ourCity(2, 2)
+host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.units[72] = { id = 72, kind = "UNIT_ARCHER", x = 1, y = 2, moves = 2 }
+host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+host.paths["70:" .. plotIndex(3, 2)] = {
+	plots = { plotIndex(2, 2), plotIndex(3, 2) }, turns = { 0, 1 } }
+host.paths["72:" .. plotIndex(2, 2)] = {
+	plots = { plotIndex(1, 2), plotIndex(2, 2) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(70, "MOVE_TO", 3, 2) })
+check("own city shelter: Settler stays inside without escort", ops(70), "")
+check("own city shelter: idle defender fortifies in place", ops(72), "UNITOPERATION_FORTIFY@nil,nil")
+check("own city shelter: no rescue event", lastEvent("settler_barbarian_combat_guard_rescue"), nil)
+
 -- The scout hold reads the same shelter.
 reset()
 ourCity(1, 2)
@@ -951,6 +1149,39 @@ host.paths["63:" .. plotIndex(1, 2)] = {
 	plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
 applyOrders(player, PID, 7, { row(63, "MOVE_TO", 1, 2) })
 check("own city shelter: a scout does not hold a leg into our city", ops(63), "UNITOPERATION_MOVE_TO@1,2")
+
+-- A Builder gets the same shelter. Live run 20261217T010130Z t99: one step
+-- from its city with a Man-at-Arms two tiles off, its walk in was refused and
+-- it was captured where it stood. A battered city and a rival's are no shelter.
+for _, case in ipairs({
+	{ name = "healthy city", damage = 0, sent = true },
+	{ name = "healthy city, ranged ship", damage = 0, kind = "UNIT_QUADRIREME", sent = true },
+	{ name = "battered city", damage = 120 },
+	{ name = "rival city", rival = true },
+}) do
+	reset()
+	ourCity(2, 1, case.damage)
+	if case.rival then
+		host.cities[1] = nil
+		terrainPlots[plotIndex(2, 1)] = cityPlot(PID + 1)
+	end
+	host.units[68] = { id = 68, kind = "UNIT_BUILDER", x = 1, y = 1, moves = 2 }
+	host.barbarians[111] = { id = 111, kind = case.kind or "UNIT_SWORDSMAN", x = 4, y = 1, moves = 0 }
+	host.paths["68:" .. plotIndex(2, 1)] = {
+		plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+	applyOrders(player, PID, 7, { row(68, "MOVE_TO", 2, 1) })
+	check("own city shelter: Builder, " .. case.name, ops(68),
+		case.sent and "UNITOPERATION_MOVE_TO@2,1" or "")
+end
+reset()
+ourCity(0, 1)
+host.units[69] = { id = 69, kind = "UNIT_BUILDER", x = 1, y = 1, moves = 2 }
+host.barbarians[112] = { id = 112, kind = "UNIT_SWORDSMAN", x = 2, y = 1, moves = 0 }
+for _, x in ipairs({ 0, 2 }) do
+	host.paths["69:" .. plotIndex(x, 1)] = { plots = { plotIndex(1, 1), plotIndex(x, 1) }, turns = { 0, 1 } }
+end
+applyOrders(player, PID, 7, { row(69, "MOVE_TO", 2, 1) })
+check("own city shelter: a cornered Builder escapes into our city", ops(69), "UNITOPERATION_MOVE_TO@0,1")
 CityManager = savedCityManager
 
 -- A co-located guard can be queued in an earlier combat frame than the
@@ -970,6 +1201,30 @@ check("earlier-frame guard hold names both units",
 	and has(lastEvent("settler_barbarian_combat_guard_hold"), '"guard":55'), true)
 check("earlier-frame guard hold is counted", has(lastEvent("orders"),
 	'"settler_barbarian_combat_guard_held":1'), true)
+
+-- Without a queue the second move is dispatched independently. With a
+-- queue, the second move stays held when the first order succeeds.
+do
+	local saved = config.OrderQueue
+	for _, enabled in ipairs({false, true}) do
+		reset()
+		config.OrderQueue = enabled
+		host.units[54] = { id = 54, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+		host.units[55] = { id = 55, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2 }
+		host.barbarians[105] = { id = 105, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+		for _, x in ipairs({0, 2}) do
+			host.paths["55:" .. plotIndex(x, 1)] = {
+				plots = { plotIndex(1, 1), plotIndex(x, 1) }, turns = { 0, 1 } }
+		end
+		local first = enabled and row(55, "FORTIFY") or row(55, "MOVE_TO", 2, 1)
+		applyOrders(player, PID, 7, { first, row(55, "MOVE_TO", 0, 1) })
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		check("guard holds through both orders, queue " .. tostring(enabled), ops(55),
+			enabled and "UNITOPERATION_FORTIFY@nil,nil" or "")
+		check("one guard held, queue " .. tostring(enabled), board.stats.settler_barbarian_combat_guard_held, 1)
+	end
+	config.OrderQueue = saved
+end
 
 -- A nearby guard that already has an unrelated order is deliberately not
 -- overwritten.  The conservative result is observable: no rescue event or
@@ -1026,7 +1281,10 @@ for _, case in ipairs({
  { name = "plain land", water = false, city = false, district = -1, held = false },
  { name = "water", water = true, city = false, district = -1, held = true },
  { name = "city", water = false, city = true, district = -1, held = true },
- { name = "district", water = false, city = false, district = 5, held = true },
+ { name = "canal", water = false, city = false, district = 5, held = true },
+ { name = "wonder", water = false, city = false, district = 6, held = true },
+ { name = "land district", water = false, city = false, district = 4, held = false },
+ { name = "unnamed district", water = false, city = false, district = 9, held = true },
  { name = "unknown", held = true },
  { name = "native path", water = false, city = false, district = -1, path = true, held = true },
 }) do
@@ -1086,7 +1344,10 @@ for _, navalKind in ipairs({ "UNIT_GALLEY", "UNIT_CARAVEL" }) do
 		{ name = "plain land", water = false, city = false, district = -1, held = false },
 		{ name = "water", water = true, city = false, district = -1, held = true },
 		{ name = "city", water = false, city = true, district = -1, held = true },
-		{ name = "district", water = false, city = false, district = 5, held = true },
+		{ name = "canal", water = false, city = false, district = 5, held = true },
+		{ name = "wonder", water = false, city = false, district = 6, held = true },
+		{ name = "land district", water = false, city = false, district = 4, held = false },
+		{ name = "unnamed district", water = false, city = false, district = 9, held = true },
 		{ name = "unknown", held = true },
 		{ name = "native path", water = false, city = false, district = -1, path = true, held = true },
 		{ name = "raid ability", water = false, city = false, district = -1,
@@ -1142,54 +1403,6 @@ check("native Caravel distance hold permits land Builder approach",
 check("native Caravel land clear records the observed capability decision",
 	has(lastEvent("builder_naval_land_clear"), '"hostile":8519700')
 	and has(lastEvent("builder_naval_land_clear"), '"reason":"known_no_raiding_ability"'), true)
-
--- T9 Shaka t26: an owned, undamaged city and a reachable native Builder
--- leg. The non-raiding Quadrireme has no positive path and cannot occupy
--- the hostile city center. The old distance circle held that doorway.
-for _, case in ipairs({
-	{ name = "owned city under bombardment", ours = true, city = true, district = 0, send = true },
-	{ name = "city not listed as owned", city = true, district = 0 },
-	{ name = "water", ours = true, water = true, city = false, district = -1 },
-	{ name = "district transit", ours = true, city = false, district = 3 },
-	{ name = "unknown terrain", ours = true },
-	{ name = "unknown ability", ours = true, city = true, district = 0, ability_unknown = true },
-	{ name = "active raid", ours = true, city = true, district = 0, abilities = { "ABILITY_COASTAL_RAID" } },
-	{ name = "positive host path", ours = true, city = true, district = 0, path = true },
-	{ name = "another ship can take the city", ours = true, city = true, district = 0, galley = true },
-}) do
-	reset()
-	local origin, target, hostile = plotIndex(40, 15), plotIndex(40, 16), plotIndex(41, 15)
-	host.units[393220] = { id = 393220, kind = "UNIT_BUILDER", x = 40, y = 15, moves = 2 }
-	host.barbarians[1835028] = { id = 1835028, kind = "UNIT_QUADRIREME", x = 41, y = 15,
-		moves = 0, abilities = case.abilities, ability_unknown = case.ability_unknown }
-	if case.galley then
-		host.barbarians[983054] = { id = 983054, kind = "UNIT_GALLEY", x = 42, y = 16, moves = 0 }
-	end
-	if case.ours then host.cities[1] = { x = 40, y = 16 } end
-	terrainPlots[origin] = {
-		IsWater = function() return false end,
-		IsCity = function() return false end,
-		GetDistrictType = function() return -1 end,
-	}
-	if case.city ~= nil then
-		terrainPlots[target] = {
-			IsWater = function() return case.water == true end,
-			IsCity = function() return case.city end,
-			GetDistrictType = function() return case.district end,
-		}
-	end
-	host.paths["393220:" .. target] = { plots = { origin, target }, turns = { 0, 1 } }
-	if case.path then
-		host.paths["1835028:" .. target] = { plots = { hostile, target }, turns = { 0, 1 } }
-	end
-	applyOrders(player, PID, 26, { row(393220, "MOVE_TO", 40, 16) })
-	check("native Shaka Builder city: " .. case.name,
-		ops(393220) == "UNITOPERATION_MOVE_TO@40,16", case.send == true)
-	if case.send then
-		check("native Shaka city clear records the bombardment-only exclusion",
-			has(lastEvent("builder_naval_land_clear"), '"reason":"ranged_non_raider_cannot_enter_own_city"'), true)
-	end
-end
 
 -- Multiple Builder rows and the stationary pass can ask the same ship
 -- about the same plot. A replan in the same turn may nevertheless observe a

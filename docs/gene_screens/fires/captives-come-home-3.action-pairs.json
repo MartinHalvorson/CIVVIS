@@ -1,0 +1,28 @@
+{
+ "kind": "captured_native_action_pairs_v1",
+ "tag": "captives-come-home-3",
+ "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 17 live Emperor, Immortal and Deity games of 2026-12-12..13 (Online, 6-player Small Continents), one case per game by a registered rule: the FIRST turn on which the armed captives-come-home-2 asked a captor holding our Spies at its 200 Gold ceiling while a rival had landed a space project and not launched its Exoplanet Expedition (the 12-11 cases first registered had been pruned from disk). Each board is the run's events.jsonl cut at the first state frame of that turn. Both arms run one frozen civvis_orders --explain built from 55ed4f98 with the run's own requested genome (summary.json forced, as --with) and victory lane; the on arm adds --with captives-come-home-3. 17 of 17 complete. Changed in 12: the same captor asked at a ceiling of 925 to 1200 Gold-equivalent where version 2 asked 200. Unchanged: 1 case asked at 200 in both arms (no positive income read), 4 cases where neither arm asked that frame.",
+ "archive": {
+  "path": "docs/eval/2026-12-13-captives-come-home-3.native-queries.tar.xz",
+  "sha256": "1a9cd2f3702787fec400907b7a9da1d5e4eb04841abb5b2e8591a11d8f6ace00"
+ },
+ "members": [
+  "captives-come-home-3-queries/0000/result.json",
+  "captives-come-home-3-queries/0001/result.json",
+  "captives-come-home-3-queries/0002/result.json",
+  "captives-come-home-3-queries/0003/result.json",
+  "captives-come-home-3-queries/0004/result.json",
+  "captives-come-home-3-queries/0005/result.json",
+  "captives-come-home-3-queries/0006/result.json",
+  "captives-come-home-3-queries/0007/result.json",
+  "captives-come-home-3-queries/0008/result.json",
+  "captives-come-home-3-queries/0009/result.json",
+  "captives-come-home-3-queries/0010/result.json",
+  "captives-come-home-3-queries/0011/result.json",
+  "captives-come-home-3-queries/0012/result.json",
+  "captives-come-home-3-queries/0013/result.json",
+  "captives-come-home-3-queries/0014/result.json",
+  "captives-come-home-3-queries/0015/result.json",
+  "captives-come-home-3-queries/0016/result.json"
+ ]
+}

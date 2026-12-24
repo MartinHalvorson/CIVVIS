@@ -1,5 +1,7 @@
 # Full-cost expansion investment
 
+⚠ `expansion_investment` was removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every `expansion_investment` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+
 The free-Settler oracle has replicated large expansion headroom, but it cannot
 say whether a production policy should build a Settler. It removes production
 and population cost, and lets the unit appear immediately. Existing treatments

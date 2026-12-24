@@ -23,9 +23,9 @@
 //! never earned the Moment (the award counters, which the mirror now fills
 //! from the host's `historic_moments`, and no ship of ours on the map), and the
 //! era's end is in sight (`unique_unit_era_end`): the coastal city that can
-//! finish the cheapest ship it can build before the era ends starts it (the
-//! displaced head keeps its progress); if none can, the ship is bought with
-//! Gold above the upkeep floor. Nothing is researched for it: a seat without a
+//! launch a ship soonest before the era ends starts it. The displaced head
+//! keeps its progress. If none can, the ship is bought with
+//! Gold above the upkeep floor. Nothing is researched for it. A seat without a
 //! ship it can build is left alone.
 //!
 //! `first-ship-sails-from-open-water` (opt-in) puts the cities with open
@@ -47,7 +47,7 @@ impl AdvancedAi {
             return None;
         }
         let player = &g.players[pid];
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return None;
         }
         let value = g.rules.historic_moments.get(FIRST_SHIP_MOMENT)?.era_score;
@@ -78,8 +78,8 @@ impl AdvancedAi {
         (left > 0).then_some((short, left))
     }
 
-    /// The cheapest ship `city` can build now, with the turns it takes there.
-    pub(super) fn first_ship_for(g: &Game, pid: usize, city: u32) -> Option<(Item, f64)> {
+    /// The ship `city` can finish soonest, with the turns it takes there.
+    pub(super) fn first_ship_for(&self, g: &Game, pid: usize, city: u32) -> Option<(Item, f64)> {
         g.rules
             .units
             .iter()
@@ -87,10 +87,7 @@ impl AdvancedAi {
             .map(|(name, _)| Item::Unit { unit: *name })
             .filter(|item| g.can_produce(pid, city, item))
             .map(|item| {
-                let left = (g.item_cost_for_city(pid, city, &item)
-                    - g.item_invested_production(city, &item))
-                .max(0.0);
-                let turns = left / g.city_yields(city).production.max(0.5);
+                let turns = self.production_build_turns(g, pid, city, &item);
                 (item, turns)
             })
             .filter(|(_, turns)| turns.is_finite())
@@ -107,11 +104,12 @@ impl AdvancedAi {
             return false;
         };
         let cities = g.player_city_ids(pid);
-        // Already under way somewhere and in time: nothing to do.
+        // Time the actual ship under way. A faster one on the same menu
+        // only counts if we switch to it.
         let in_time = cities.iter().any(|cid| {
-            matches!(g.cities[cid].queue.first(), Some(Item::Unit { unit })
-                if g.rules.units.get(unit).is_some_and(|spec| spec.domain.as_deref() == Some("sea")))
-                && Self::first_ship_for(g, pid, *cid).is_some_and(|(_, turns)| turns.ceil() < left as f64)
+            matches!(g.cities[cid].queue.first(), Some(head @ Item::Unit { unit })
+                if g.rules.units.get(unit).is_some_and(|spec| spec.domain.as_deref() == Some("sea"))
+                && self.production_build_turns(g, pid, *cid, head).ceil() < left as f64)
         });
         if in_time {
             return false;
@@ -124,23 +122,15 @@ impl AdvancedAi {
             .filter(|cid| unique.is_none() || g.cities[*cid].queue.first() != unique.as_ref())
             .filter(|cid| !Self::age_closer_spares_the_head(g, **cid))
             .filter_map(|cid| {
-                Self::first_ship_for(g, pid, *cid).map(|(item, turns)| (*cid, item, turns))
+                self.first_ship_for(g, pid, *cid)
+                    .map(|(item, turns)| (*cid, item, turns))
             })
             .filter(|(_, _, turns)| turns.ceil() < left as f64)
             .collect();
         let fastest =
             |a: &(u32, Item, f64), b: &(u32, Item, f64)| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0));
         let original = builders.iter().min_by(|a, b| fastest(a, b)).cloned();
-        // `first-ship-sails-from-open-water`: the fastest city on open water
-        // first, then the original pick if that city cannot start it.
-        let port = self.first_ship_port(
-            g,
-            &builders,
-            original.as_ref().map(|(city, ..)| *city),
-            |(city, ..)| *city,
-            fastest,
-        );
-        let best = port.clone().or_else(|| original.clone());
+        let best = original.clone();
         if best
             .as_ref()
             .is_some_and(|(_, _, turns)| !Self::age_closer_window(left, *turns))
@@ -150,8 +140,7 @@ impl AdvancedAi {
         if best.is_none() && !Self::age_closer_buys_now(left) {
             return false;
         }
-        let port_city = port.as_ref().map(|(city, ..)| *city);
-        for (city, item, turns) in port.into_iter().chain(original.clone()) {
+        for (city, item, turns) in std::iter::empty().chain(original.clone()) {
             if !Self::age_closer_window(left, turns) {
                 continue;
             }
@@ -163,21 +152,11 @@ impl AdvancedAi {
                 },
             ) {
                 Ok(_) => {
-                    if port_city == Some(city) {
-                        self.journal_first_ship_off_the_lake(
-                            g,
-                            city,
-                            original.as_ref().map(|(lake, ..)| *lake),
-                        );
-                    }
                     think!(self.journal(), Military, Decision,
                         "{} builds the first ship to close the Age", g.cities[&city].name;
                         "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age, \
                          the first ship is worth 2; {turns:.0} turns against {left} left in the era");
                     return true;
-                }
-                Err(err) if port_city == Some(city) => {
-                    self.journal_first_ship_port_refused(g, city, &err.to_string());
                 }
                 Err(_) => {}
             }
@@ -187,7 +166,7 @@ impl AdvancedAi {
         let buyable: Vec<(u32, Name, f64)> = cities
             .iter()
             .filter_map(|cid| {
-                let (item, _) = Self::first_ship_for(g, pid, *cid)?;
+                let (item, _) = self.first_ship_for(g, pid, *cid)?;
                 let Item::Unit { unit } = item else {
                     return None;
                 };
@@ -202,15 +181,7 @@ impl AdvancedAi {
         let cheapest =
             |a: &(u32, Name, f64), b: &(u32, Name, f64)| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0));
         let original = buyable.iter().min_by(|a, b| cheapest(a, b)).copied();
-        let port = self.first_ship_port(
-            g,
-            &buyable,
-            original.map(|(city, ..)| city),
-            |(city, ..)| *city,
-            cheapest,
-        );
-        let port_city = port.map(|(city, ..)| city);
-        for (city, unit, price) in port.into_iter().chain(original) {
+        for (city, unit, price) in std::iter::empty().chain(original) {
             match g.apply(
                 pid,
                 &Action::Buy {
@@ -221,21 +192,11 @@ impl AdvancedAi {
                 },
             ) {
                 Ok(_) => {
-                    if port_city == Some(city) {
-                        self.journal_first_ship_off_the_lake(
-                            g,
-                            city,
-                            original.map(|(lake, ..)| lake),
-                        );
-                    }
                     think!(self.journal(), Military, Decision,
                         "{} buys the first ship to close the Age", g.cities[&city].name;
                         "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age with \
                          {left} turns left; {price:.0} Gold, {floor:.0} kept");
                     return true;
-                }
-                Err(err) if port_city == Some(city) => {
-                    self.journal_first_ship_port_refused(g, city, &err.to_string());
                 }
                 Err(_) => {}
             }

@@ -81,7 +81,7 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
         .boosted_civics
         .contains(&crate::name!("feudalism")));
     assert!(g.players[0].civic.is_none());
-    assert_eq!(g.players[0].culture_lifetime, 1_610.0);
+    assert_eq!(g.players[0].culture_lifetime, 1_609.0);
     assert_eq!(g.domestic_tourists(0), 16);
     g.do_civic(0, "feudalism").unwrap();
     assert!(g.players[0].civic_progress > 0.0);
@@ -91,7 +91,7 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     assert!(!g.players[0]
         .boosted_civics
         .contains(&crate::name!("feudalism")));
-    assert_eq!(g.players[0].culture_lifetime, 1_610.0);
+    assert_eq!(g.players[0].culture_lifetime, 1_609.0);
     assert_eq!(g.domestic_tourists(0), 16);
 }
 

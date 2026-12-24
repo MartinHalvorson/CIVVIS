@@ -33,7 +33,7 @@ impl AdvancedAi {
         use NativeLibraryFund::{Bought, Off, Saving};
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || !(self.treasury_at_work_2 || self.treasury_at_work_2_2)
+            || !self.treasury_at_work_2
             || g.host_observed.is_empty()
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online
@@ -100,12 +100,7 @@ impl AdvancedAi {
         }
         let mut rival_lead: f64 = 0.0;
         for rival in &g.players {
-            if rival.id == pid
-                || !rival.alive
-                || rival.is_minor
-                || rival.is_barbarian
-                || rival.is_free_city
-            {
+            if rival.id == pid || !rival.alive || !rival.is_major() {
                 continue;
             }
             if g.is_at_war(pid, rival.id) {
@@ -218,7 +213,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 8,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, capital)
     }

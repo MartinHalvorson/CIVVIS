@@ -39,14 +39,7 @@ impl AdvancedAi {
                 .observed_strategic_income_adjustments
                 .get(&pid)
                 .is_some_and(|income| income.contains_key(&horses()))
-            || g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_barbarian
-                    && !rival.is_minor
-                    && !rival.is_free_city
-                    && g.is_at_war(pid, rival.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return false;
         }
@@ -158,7 +151,7 @@ impl AdvancedAi {
             return false;
         }
         let keep = self
-            .gun_resource_tile_reserve(g, pid, plan, reserve)
+            .pasture_tile_reserve(g, pid, plan, reserve)
             .max(self.watched_capital_defender_reserve(g, pid));
         let spendable = g.players[pid].gold - keep;
         let mut candidates = Vec::new();
@@ -208,6 +201,20 @@ impl AdvancedAi {
             }
         }
         false
+    }
+
+    /// The treasury the pasture tile leaves: the army's upkeep floor and the
+    /// threatened city's defender, never more than `reserve`.
+    fn pasture_tile_reserve(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        reserve: f64,
+    ) -> f64 {
+        let upkeep = super::gold_and_cards::upgrade_floor_from(0.0, g.unit_gold_maintenance(pid));
+        self.reserve_for_the_threatened_city(g, pid, plan, upkeep)
+            .min(reserve)
     }
 
     /// Send the nearest safe Builder. A Builder can walk onto neutral land,
@@ -337,7 +344,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, city, builder)
     }

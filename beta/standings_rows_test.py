@@ -124,6 +124,52 @@ class FloorsAreMeasuredForATableNotAnOrder(unittest.TestCase):
         self.assertEqual(out["measured"], 2)
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class EverythingIsReadBeforeAnythingIsWritten(unittest.TestCase):
+    """A floor written between two readings has the browser style the whole
+    table again for the second one, and a first visit's table did that five
+    times over (2026-12-22)."""
+
+    #: The page's own two functions over a table of one row, noting in order
+    #: what is measured, what is written and when the tracks are laid.
+    ORDER = """
+const did = [], written = {};
+const HUD_ELO_MIN_FLOOR = 24, HUD_ELO_MAX_TYPE_SIZE = 13;
+const cells = {".diplomacy-player": ["TouristTrap"], ".diplomacy-elo-value": ["1286"], ".diplomacy-elo-delta-value": ["+12"]};
+const hud = {
+  querySelectorAll: selector => cells[selector].map(textContent => ({textContent})),
+  style: {getPropertyValue: name => written[name] || "", setProperty(name, value) { did.push(`write ${name}`); written[name] = value; }},
+};
+const document = {fonts: {status: "loaded"}, getElementById: () => hud};
+const namedTableInPlay = () => true;
+const playerHudColumnBias = () => { did.push("read bias"); return 1; };
+const widestPlayerHudText = cells => { did.push(`read ${cells[0].textContent}`); return 40; };
+const syncPlayerHudColumns = () => did.push("tracks");
+const bumpResponsiveTypeEpoch = () => did.push("sizes forgotten");
+"""
+
+    def test_no_reading_follows_a_floor(self):
+        out = node(self.ORDER + cut("let eloDeltaFloorKey =", "// A heading cell *is* its column") + """
+            const first = syncPlayerHudEloFloor(), firstDid = did.splice(0);
+            const again = syncPlayerHudEloFloor(), againDid = did.splice(0);
+            console.log(JSON.stringify({first, firstDid, again, againDid}));
+        """)
+        self.assertEqual((out["first"], out["again"]), (True, False))
+        self.assertEqual(out["firstDid"], [
+            "read bias", "read +12", "read TouristTrap", "read 1286",
+            "write --hud-player-min", "write --hud-elo-min", "write --hud-ident-num-min", "sizes forgotten", "tracks"])
+        # A table that says what it said writes nothing.
+        self.assertEqual(out["againDid"], ["read bias"])
+
+    def test_a_first_table_that_must_lose_a_column_is_built_again_before_it_is_measured(self):
+        draw = cut("function drawPlayerHud() {", "\n}\n")
+        floors = draw.index("const eloFloorMoved = syncPlayerHudEloFloor();")
+        again = draw.index("if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {\n    drawPlayerHud();")
+        self.assertLess(floors, again)
+        for later in ("observePlayerRibbon();", "syncPlayerHudColumns();", "syncTurnPlateWidth();", "measureTurnPlateNeed(hud)"):
+            self.assertLess(again, draw.index(later), later)
+
+
 class TheKeyIsTheTablesContent(unittest.TestCase):
     def test_the_key_sorts_each_column_and_keeps_the_fonts_state(self):
         rule = cut("function syncRatedPlayerFloors(hud) {", "\n}\n")
@@ -131,6 +177,45 @@ class TheKeyIsTheTablesContent(unittest.TestCase):
         self.assertIn("const key = `${document.fonts?.status}|${texts(names)}|${texts(ratings)}`;", rule)
         # What the Rust suite pins, and what makes the key worth having.
         self.assertIn("if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;", rule)
+
+    def test_elo_delta_floor_is_memoized_and_probes_are_deduplicated(self):
+        probe_block = cut("const HUD_PROBE_FACE =", "let eloDeltaFloorKey =")
+        elo_block = cut("let eloDeltaFloorKey =", "const HUD_PLAYER_MIN_TYPE_SIZE")
+        out = node(
+            "const HUD_ELO_MIN_FLOOR = 24, HUD_ELO_MAX_TYPE_SIZE = 13;\n"
+            "let colSyncs = 0, probesCreated = 0, measuredCalls = 0;\n"
+            "const getComputedStyle = () => ({fontFamily:'ui',fontWeight:'700',fontStyle:'normal',fontStretch:'normal',"
+            "fontVariant:'normal',fontKerning:'auto',fontOpticalSizing:'auto',fontVariantNumeric:'tabular-nums',"
+            "letterSpacing:'0px',paddingLeft:'2px',paddingRight:'2px',borderLeftWidth:'0px',borderRightWidth:'0px'});\n"
+            "const body = { append(...els) { probesCreated += els.length; } };\n"
+            "let deltas = ['0', '+12', '0', '0', '+12', '-4'];\n"
+            "const styleBag = {};\n"
+            "const hud = { querySelectorAll: () => deltas.map(t => ({textContent: t, parentElement: {}})),\n"
+            "  style: { getPropertyValue: k => styleBag[k] || '', setProperty(k, v) { styleBag[k] = v; } } };\n"
+            "const document = { body, fonts: {status: 'loaded'}, getElementById: () => hud,\n"
+            "  createElement: () => ({ style: {}, textContent: '', remove(){},\n"
+            "    getBoundingClientRect() { return {width: this.textContent.length * 10}; } }) };\n"
+            "const syncRatedPlayerFloors = () => false;\n"
+            "const syncPlayerHudColumns = () => { colSyncs++; };\n"
+            "const bumpResponsiveTypeEpoch = () => {};\n"
+            "const playerHudColumnBias = () => 1;\n"
+            + probe_block + "\n"
+            "const origWidest = widestPlayerHudText;\n"
+            "widestPlayerHudText = (cells, sz) => { measuredCalls++; return origWidest(cells, sz); };\n"
+            + elo_block + "\n"
+            "const m1 = syncPlayerHudEloFloor(), p1 = probesCreated, c1 = measuredCalls;\n"
+            "deltas = ['-4', '0', '+12', '0', '+12', '0'];\n"
+            "const m2 = syncPlayerHudEloFloor(), p2 = probesCreated, c2 = measuredCalls;\n"
+            "deltas = ['-4', '0', '+125', '0', '+12', '0'];\n"
+            "const m3 = syncPlayerHudEloFloor(), p3 = probesCreated, c3 = measuredCalls;\n"
+            "console.log(JSON.stringify({m1, m2, m3, p1, p2, p3, c1, c2, c3, colSyncs, floor: styleBag['--hud-ident-num-min']}));\n"
+        )
+        # First pass deduplicates 6 cells into 3 unique text probes ('0', '+12', '-4').
+        self.assertEqual((out["m1"], out["m2"], out["m3"]), (True, False, True))
+        self.assertEqual((out["c1"], out["c2"], out["c3"]), (1, 1, 2))
+        self.assertEqual((out["p1"], out["p2"]), (3, 3))
+        self.assertEqual(out["p3"], 7)  # +4 unique texts ('-4', '0', '+125', '+12')
+        self.assertEqual(out["floor"], "45px")
 
 
 if __name__ == "__main__":

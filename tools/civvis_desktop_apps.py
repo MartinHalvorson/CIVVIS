@@ -9,6 +9,7 @@ folder. Previous bundles are archived instead of overwritten.
 """
 
 import argparse
+import ast
 import contextlib
 import dataclasses
 import datetime as dt
@@ -326,10 +327,25 @@ def verify_default_contract(source: pathlib.Path, template: pathlib.Path) -> Non
         raise DesktopAppError("desktop default contract drifted: " + ", ".join(missing))
 
 
+def supervisor_runtime_inputs(source: pathlib.Path) -> Tuple[str, ...]:
+    """The paths `source`'s supervisor hashes, read from its own
+    `RUNTIME_INPUTS`. A copy of that list kept here went stale when `crates/`
+    joined it, and an app whose stamp cannot match recompiles the engine it
+    was shipped with."""
+    script = (source / "tools/spectator_supervisor.py").read_text(encoding="utf-8")
+    for node in ast.parse(script).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "RUNTIME_INPUTS"
+            for target in node.targets
+        ):
+            return tuple(ast.literal_eval(node.value))
+    raise DesktopAppError("the supervisor no longer declares RUNTIME_INPUTS")
+
+
 def runtime_source_snapshot(source: pathlib.Path) -> str:
     """Hash the inputs the native supervisor uses to validate a promoted build."""
     files: List[pathlib.Path] = []
-    for relative in ("Cargo.toml", "Cargo.lock", "build.rs", "src", "data", "web"):
+    for relative in supervisor_runtime_inputs(source):
         path = source / relative
         if path.is_file():
             files.append(path)
@@ -496,16 +512,26 @@ def write_info_plist(path: pathlib.Path, spec: AppSpec, short: str, version: str
         plistlib.dump(payload, plist, sort_keys=True)
 
 
+#: The engine again in gzip, which `beta/publish.sh` writes beside it for the
+#: site's Worker to serve. No app carries it.
+ENGINE_GZIP_COPY = "civvis.wasm.gz"
+
+#: The most a published lane may weigh: `beta/publish.sh` fails a build over
+#: it, and `tools/test_bundle_budget.py` holds the two to one number.
+BUNDLE_BUDGET_BYTES = 33 * 1024 * 1024
+
+
 def build_note(spec: AppSpec, artifacts: BuildArtifacts, built_at: str) -> str:
     revision = artifacts.revision
     if spec.mode == "rust":
         profile = "Build profile: cargo build --release --locked --bin civvis\nOptimization: opt-level 3, thin LTO, one codegen unit"
     else:
-        percent = artifacts.bundle_bytes * 100 // (25 * 1024 * 1024)
+        percent = artifacts.bundle_bytes * 100 // BUNDLE_BUDGET_BYTES
         profile = (
             "Build profile: wasm32-unknown-unknown release, Binaryen wasm-opt -O3\n"
-            "Engine: {:,} bytes\nComplete local site: {:,} bytes ({}% of the 25 MiB budget)".format(
-                artifacts.wasm_bytes, artifacts.bundle_bytes, percent
+            "Engine: {:,} bytes\nComplete local site: {:,} bytes ({}% of the {} MiB budget)".format(
+                artifacts.wasm_bytes, artifacts.bundle_bytes, percent,
+                BUNDLE_BUDGET_BYTES // (1024 * 1024),
             )
         )
     return (
@@ -605,7 +631,11 @@ def stage_apps(repo: pathlib.Path, artifacts: BuildArtifacts, template_path: pat
                 json.dumps(runtime, indent=2) + "\n", encoding="utf-8"
             )
         else:
-            shutil.copytree(artifacts.wasm_site, resources / "site")
+            # The engine's gzip copy is for the site alone: `beta/_worker.js`
+            # serves it there, and `serve.py`, which serves this app, never
+            # reads it. Six megabytes the app would carry for nothing.
+            shutil.copytree(artifacts.wasm_site, resources / "site",
+                            ignore=shutil.ignore_patterns(ENGINE_GZIP_COPY))
             shutil.copy2(artifacts.serve_script, resources / "serve.py")
             (resources / "serve.py").chmod(0o755)
 

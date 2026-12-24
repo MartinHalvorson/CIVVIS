@@ -2,6 +2,123 @@
 
 use super::*;
 
+// Use the single-resource reader for every entry in the catalogue. It
+// walks the holdings independently, including trades and Amani's host.
+fn check_luxuries(game: &Game, pid: usize) -> BTreeSet<Name> {
+    let bonuses = game.grants_city_state_unique_bonus(pid, "Buenos Aires");
+    let mut expected: BTreeSet<_> = game
+        .rules
+        .resources
+        .iter()
+        .filter(|(_, spec)| spec.class == "luxury" || (bonuses && spec.class == "bonus"))
+        .filter(|(name, _)| game.resource_access_count(pid, name.as_str()) > 0)
+        .map(|(&name, _)| name)
+        .collect();
+    if game.grants_city_state_unique_bonus(pid, "Zanzibar") {
+        expected.extend([crate::name!("cinnamon"), crate::name!("cloves")]);
+    }
+    let _scope = game.query_memo();
+    assert_eq!(game.empire_luxury_names(pid), expected);
+    assert_eq!(game.empire_luxuries(pid), expected.len());
+    expected
+}
+
+#[test]
+fn luxury_candidates_include_both_sides_of_current_deals() {
+    let mut game = Game::new_full(2, 26, 16, 91_780, 200, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let pos = game.units[&settler].pos;
+    game.found_city_for(0, pos, None);
+    game.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("silk"));
+    Arc::make_mut(&mut game.rules)
+        .resources
+        .get_mut("wine")
+        .unwrap()
+        .tech = Some(crate::name!("rocketry"));
+    assert!(!game.resource_visible_to(0, "wine"));
+    let items = |names: &[&str]| DealItems {
+        resources: names.iter().map(|&name| (name.to_owned(), 1)).collect(),
+        ..DealItems::default()
+    };
+    game.active_trade_deals.push(ActiveTradeDeal {
+        id: 1,
+        from: 0,
+        to: 1,
+        offer: items(&["silk"]),
+        request: items(&["wine", "wheat", "iron", "missing"]),
+        started: game.turn,
+        ends: game.turn + 2,
+    });
+    let mine = check_luxuries(&game, 0);
+    assert!(mine.contains(&crate::name!("wine")));
+    assert!(!mine.contains(&crate::name!("silk")));
+    assert!(!mine.contains(&crate::name!("wheat")));
+    assert!(check_luxuries(&game, 1).contains(&crate::name!("silk")));
+    for name in ["Buenos Aires", "Zanzibar"] {
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, name, true));
+        game.players[0].envoys.push((minor, 3));
+    }
+    let mine = check_luxuries(&game, 0);
+    for name in ["wheat", "cinnamon", "cloves"] {
+        assert!(mine.contains(&Name::new(name)));
+    }
+    game.active_trade_deals.push(ActiveTradeDeal {
+        id: 2,
+        from: 1,
+        to: 0,
+        offer: items(&["silk"]),
+        request: items(&["wine"]),
+        started: game.turn,
+        ends: game.turn + 1,
+    });
+    let mine = check_luxuries(&game, 0);
+    assert!(mine.contains(&crate::name!("silk")));
+    assert!(!mine.contains(&crate::name!("wine")));
+    game.turn += 1;
+    assert!(check_luxuries(&game, 0).contains(&crate::name!("wine")));
+    game.turn += 1;
+    let mine = check_luxuries(&game, 0);
+    assert!(mine.contains(&crate::name!("silk")));
+    assert!(!mine.contains(&crate::name!("wheat")));
+    assert!(!mine.contains(&crate::name!("wine")));
+}
+
+#[test]
+fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
+    let mut game = Game::new_full(2, 26, 16, 91_780, 200, 1, false);
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    let city = game.player_city_ids(minor)[0];
+    let pos = game.cities[&city].pos;
+    let resource = crate::name!("spices");
+    game.map.tiles.get_mut(&pos).unwrap().resource = Some(resource);
+    game.turn = 10;
+    game.players[0].governor_roster.insert(
+        "amani".to_string(),
+        GovernorState {
+            city: Some(city),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["affluence".to_string()]),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert_eq!(game.suzerain_of(minor), None);
+    assert!(check_luxuries(&game, 0).contains(&resource));
+    game.players[0].envoys.push((minor, 3));
+    assert_eq!(game.suzerain_of(minor), Some(0));
+    assert!(check_luxuries(&game, 0).contains(&resource));
+    game.players[0].governor_roster.clear();
+    game.sync_governor_cities(0);
+    assert!(check_luxuries(&game, 0).contains(&resource));
+    game.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    assert!(!check_luxuries(&game, 0).contains(&resource));
+}
+
 #[test]
 fn each_luxury_ranks_updated_need_then_city_id() {
     // A separate reference keeps the original surplus fixed, adding each
@@ -23,6 +140,46 @@ fn each_luxury_ranks_updated_need_then_city_id() {
             assert_eq!(split_luxuries(cities.iter().copied(), reaches), expected);
         }
     }
+}
+
+#[test]
+fn a_great_persons_amenity_moves_the_luxuries_on() {
+    let mut game = Game::new_full(1, 40, 24, 91_332_501, 250, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let start = game.units[&settler].pos;
+    let mut sites = vec![start];
+    for at in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+        if sites.iter().all(|site| game.wdist(*site, at) >= 4) {
+            sites.push(at);
+        }
+    }
+    let cities: Vec<u32> = sites[..5]
+        .iter()
+        .map(|&site| game.found_city_for(0, site, None))
+        .collect();
+    for &city in &cities {
+        game.cities.get_mut(&city).unwrap().pop = 9;
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.resource = None;
+    }
+    game.map.tiles.get_mut(&start).unwrap().resource = Some(crate::name!("silk"));
+    game.board_written();
+    // One Luxury reaches four of the five cities. The Palace leaves the
+    // capital the least in need, so the other four have it.
+    let first = game.luxury_amenity_allocations_uncached(0);
+    let served = cities[1];
+    assert_eq!(first[&served], 1);
+    assert_eq!(first[&cities[0]], 0);
+    game.cities.get_mut(&served).unwrap().keepsakes.amenities += 5;
+    game.board_written();
+    let then = game.luxury_amenity_allocations_uncached(0);
+    assert_eq!(then[&served], 0, "it needs the silk least now");
+    assert_eq!(then[&cities[0]], 1);
 }
 
 #[test]
@@ -127,4 +284,44 @@ fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_district
     assert_eq!(game.city_specialty_district_count(&game.cities[&cid]), 3);
     game.map.tiles.get_mut(&third).unwrap().pillaged = false;
     assert_eq!(amenities(&game), before + 4);
+}
+
+/// ★ Two cities whose Power comes on together on one turn change the seat's
+/// luxury key, whatever their ids. 0.0 and 2.0 differ only in bit 62 of the
+/// `f64`; a fold that only multiplied carried each difference upward alone,
+/// and two of them cancelled for about half of all id pairs. One did on a
+/// 10-player board at turn 150, and the seat's kept luxury split answered
+/// from before its plants came on.
+#[test]
+fn two_cities_powered_on_one_turn_change_the_luxury_key() {
+    let mut game = Game::new_full(2, 28, 18, 91_033, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .expect("seat 0 starts with a settler");
+    let cid = game.found_city_for(0, game.units[&settler].pos, None);
+    game.remove_unit(settler);
+    let tables = amenity_rule_tables(&game.rules);
+    let key_with = |game: &Game, power: &[(u32, f64)]| {
+        let mut game = game.clone();
+        let player = &mut game.players[0];
+        player.city_power.clear();
+        for &(city, supply) in power {
+            player.city_power.insert(city, supply);
+        }
+        let cities = [&game.cities[&cid]];
+        let key = game
+            .luxury_alloc_board_key(0, &cities, tables)
+            .expect("the seat has a key");
+        key.player_sig
+    };
+    for first in 1..=32_u32 {
+        let second = first * 37 + 1_000;
+        assert_ne!(
+            key_with(&game, &[(first, 0.0), (second, 0.0)]),
+            key_with(&game, &[(first, 2.0), (second, 2.0)]),
+            "cities {first} and {second} powered on together"
+        );
+    }
 }

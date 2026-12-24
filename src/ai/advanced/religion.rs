@@ -21,9 +21,8 @@
 //! ## What the engine pays for, and what the controller never collects
 //!
 //! - **A wounded spreader is a weaker spreader.** `Game::do_spread` adds
-//!   `spread × foreign_multiplier × hp/100` pressure. A Missionary at 40 hit
-//!   points spends a whole charge for 40% of a charge's pressure. Nothing in
-//!   the controller reads a religious unit's health before spending one.
+//!   `(spread − damage) × foreign_multiplier` pressure. A Missionary at
+//!   40 hit points adds 140 pressure instead of the full 200.
 //! - **Standing still is the only way a religious unit heals.** `end_turn`
 //!   heals a unit only when `!acted`, and `do_move` sets `acted` on every
 //!   step — while `do_fortify`, the military escape hatch, refuses a
@@ -50,21 +49,12 @@
 //! ones about 1:1. The district ranking is a valuation, and it is closed.
 //!
 //! The bare controller starts these flags off. Deployment applies the ledger
-//! after construction: `religious-units-heal-first` is currently a measured
-//! on default, while `gene_ledger::ledger_default_on` still returns `false`
+//! after construction; `gene_ledger::ledger_default_on` returns `false`
 //! for a tag no screen has priced. `docs/GENE_SCREEN.md` documents the
 //! instrument that prices them.
 
 use super::AdvancedAi;
-use crate::game::{Action, Game, Item};
-use crate::shared_sort::SharedSort;
-
-/// Below this share of full health a spreader is spending a whole charge for
-/// a fraction of a charge's pressure, because `do_spread` scales the pressure
-/// it adds by `hp/100`. An adjacent Holy Site heals `3 × faith` a turn — 12
-/// to 18 with a Shrine and a Temple standing — so the wait is two or three
-/// turns against a third of every remaining charge.
-const SPREADER_HEALTH_FLOOR: i32 = 70;
+use crate::game::Game;
 
 /// The defensive Missionary corps may not exceed this, however many cities
 /// are slipping. The cap exists so a founder under pressure everywhere cannot
@@ -116,192 +106,5 @@ impl AdvancedAi {
                 && g.rules.units[unit.kind].class == "religious"
                 && unit.kind != "guru"
         })
-    }
-
-    /// `religious_units_heal_first`: whether this religious unit should spend
-    /// the turn standing still so the engine heals it, instead of spending a
-    /// charge at a fraction of its strength.
-    ///
-    /// Three conditions, all of them narrow on purpose:
-    ///
-    /// - it is below [`SPREADER_HEALTH_FLOOR`], so a charge spent now is
-    ///   measurably discounted;
-    /// - `Game::unit_heal_rate` is positive **here**, which for a religious
-    ///   unit means it is already standing in its own Holy Site's ring — the
-    ///   hold can never strand a unit somewhere it would not recover;
-    /// - and no city within reach of this turn's Spread is one it is needed
-    ///   in. A city already losing its majority cannot wait three turns, and
-    ///   the defensive conversion is the whole point of holding a corps.
-    ///
-    /// The caller returns `false` from its step, which is how this controller
-    /// says "no action": `plan_general_unit_turn` breaks its loop, the unit
-    /// never sets `acted`, and `end_turn` heals it.
-    pub(super) fn religious_unit_holds_to_heal(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.religious_units_heal_first {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if unit.hp >= SPREADER_HEALTH_FLOOR || g.unit_heal_rate(uid) <= 0 {
-            return false;
-        }
-        // `corps-comes-home-alive`: the rate is also positive beside a
-        // Chaplain of ours, where the host heals nothing.
-        if self.corps_comes_home_alive && !Self::heals_in_a_ring_of_ours(g, pid, uid) {
-            return false;
-        }
-        let Some(religion) = unit
-            .religion
-            .clone()
-            .or_else(|| g.players[pid].religion.clone())
-        else {
-            return false;
-        };
-        // `do_spread` accepts a city on this tile or an adjacent one, so this
-        // is exactly the set the unit could convert without moving.
-        let reachable_now = std::iter::once(unit.pos).chain(g.nbrs(unit.pos));
-        !reachable_now
-            .filter_map(|position| g.city_at(position))
-            .filter_map(|cid| g.cities.get(&cid))
-            .any(|city| Self::city_needs_religious_support(g, pid, city, &religion))
-    }
-
-    /// `holy_site_where_the_threat_is`: put a Holy Site in the city that is
-    /// actually slipping, so its defender can be bought there.
-    ///
-    /// ★★★ THE DEFENCE CANNOT BE BOUGHT WHERE IT IS NEEDED.
-    /// `Game::unit_purchase_cost` refuses a religious unit unless **that
-    /// city** holds a Holy Site district and has a religion; the Faith bank is
-    /// empire-wide but the counter is not. A founder whose only Holy Site is
-    /// its Holy City therefore answers a city flipping on the far side of the
-    /// empire by buying at home and walking — and `do_move` sets `acted`, so
-    /// the walk is also the turns the unit does not heal and does not spread.
-    /// `founder_temple` fills in the Shrine and the Temple, but only in a city
-    /// that already has the district.
-    ///
-    /// With the gene on, a city under conversion pressure with no Holy Site
-    /// claims one, bought with Gold when the treasury covers it and otherwise
-    /// put at the front of that city's own queue.
-    ///
-    /// ⚠ ADJACENT TO A CLOSED QUESTION, AND DELIBERATELY NARROWER THAN IT.
-    /// #1491 measured raising `d_holy` — the district's standing rank against
-    /// the Campus and the Commercial Hub — at +20 Elo on a 24x16 board and
-    /// **+2 (CI −46..+50)** at the deployment shape, where it trades science
-    /// victories for religious ones about 1:1, and reverted it. This changes
-    /// no ranking: it is a conditional claim in a city that is losing its
-    /// majority right now, which is the case that ranking never priced.
-    pub(super) fn holy_site_where_the_threat_is(&self, g: &mut Game, pid: usize) {
-        if !self.holy_site_where_the_threat_is && !self.holy_site_where_the_threat_is_2 {
-            return;
-        }
-        let Some(religion) = g.players[pid].religion.clone() else {
-            return;
-        };
-        let family = crate::name!("holy_site");
-        let mut slipping: Vec<u32> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                !g.city_has_district_family(&g.cities[cid], family)
-                    && Self::city_needs_religious_support(g, pid, &g.cities[cid], &religion)
-            })
-            .collect();
-        // The biggest city first: pressure scales with followers, and a
-        // stable id breaks the tie so two runs of the same game agree.
-        slipping.sort_by_key_shared(|cid| (std::cmp::Reverse(g.cities[cid].pop), *cid));
-        for cid in slipping {
-            let district = crate::ai::BasicAi::civ_district(g, pid, "holy_site");
-            let Some(item) = g
-                .district_sites(cid, district)
-                .into_iter()
-                .max_by(|left, right| {
-                    g.district_site_yields(district, *left)
-                        .total()
-                        .partial_cmp(&g.district_site_yields(district, *right).total())
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then(left.cmp(right))
-                })
-                .map(|pos| Item::District { district, pos })
-                .filter(|item| g.can_produce(pid, cid, item))
-            else {
-                continue;
-            };
-            // The engine prices the purchase and refuses it when the
-            // treasury cannot cover it, so ask it rather than quoting a
-            // second price here.
-            if let Item::District { district, pos } = item {
-                if g.apply(
-                    pid,
-                    &Action::BuyDistrict {
-                        city: cid,
-                        district,
-                        pos,
-                        currency: "gold".to_string(),
-                    },
-                )
-                .is_ok()
-                {
-                    return;
-                }
-            }
-            // A city losing its majority has nothing in its queue worth more
-            // than the counter it cannot otherwise buy. `Produce` keeps the
-            // displaced item's progress.
-            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-                return;
-            }
-        }
-    }
-
-    /// `enhancer_for_the_corps`: score an Apostle's belief by what it does for
-    /// the corps when the corps has a job.
-    ///
-    /// ★★★ THE BELIEFS THAT MULTIPLY A CHARGE ARE SCORED AS "ANYTHING ELSE".
-    /// `advanced_religious_step`'s `EvangelizeBelief` table scores by victory
-    /// lane — `wat` for Science, `cathedral` for Culture, `holy_order` for
-    /// Religion — and gives everything it does not name **100**, the same
-    /// number for `scripture` (+25% to the pressure every charge adds) as for
-    /// a worship building this empire has no particular use for. So the ties
-    /// are broken by name. The five enhancers below are the corps' only
-    /// multipliers in the whole belief catalogue:
-    ///
-    /// | belief | effect |
-    /// |---|---|
-    /// | `holy_order` | religious units 30% cheaper in Faith — more corps per bank |
-    /// | `scripture` | +25% pressure strength — every charge is worth more |
-    /// | `itinerant_preachers` | +30% pressure range |
-    /// | `missionary_zeal` | +1 flat movement — fewer turns walking, more healing |
-    /// | `defender_of_the_faith` | +5 combat strength in friendly cities |
-    ///
-    /// This is the same shape as the shipped `apostle_promotion_by_role`
-    /// gene: promote — here, evangelize — for the job the empire actually has
-    /// rather than for the number the lane table happens to carry. It returns
-    /// `None` unless the corps has a job (a city under conversion pressure, or
-    /// a spread campaign in the field), so a comfortable founder keeps the
-    /// lane's worship pick exactly as shipped.
-    pub(super) fn corps_enhancer_score(&self, g: &Game, pid: usize, belief: &str) -> Option<i32> {
-        if !self.enhancer_for_the_corps {
-            return None;
-        }
-        // Above the lane table's own maximum of 300, but only for a corps
-        // with work in front of it.
-        let score = match belief {
-            "holy_order" => 400,
-            "scripture" => 380,
-            "itinerant_preachers" => 340,
-            "missionary_zeal" => 320,
-            "defender_of_the_faith" => 300,
-            _ => return None,
-        };
-        let religion = g.players[pid].religion.as_deref()?;
-        let defending = g
-            .player_city_ids(pid)
-            .into_iter()
-            .any(|cid| Self::city_needs_religious_support(g, pid, &g.cities[&cid], religion));
-        let campaigning = g.units.values().any(|unit| {
-            unit.owner == pid && unit.charges > 0 && g.rules.units[unit.kind].religious_spread > 0.0
-        });
-        (defending || campaigning).then_some(score)
     }
 }

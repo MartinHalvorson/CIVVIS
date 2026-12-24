@@ -15,6 +15,7 @@
   "names": {
       "cinnamon": "Zanzibar's two suzerain luxuries. They exist only as this grant, so data/resources.json has no row for them (Civ VI's RESOURCE_CINNAMON and RESOURCE_CLOVES are not placed on the map).",
       "cloves": "See cinnamon.",
+      "sculpture": "The object of a Great Work, the host's GREATWORKOBJECT_SCULPTURE. src/mirror.rs hands it over under this name and art_museum.rs spells its own the same; no data file lists the objects.",
       "unknown": "Sentinel terrain for a tile a hypothetical view has never seen. Not a ruleset row by design; player_view.rs writes it and the fog checks compare against it."
   },
   "effect_reads": {

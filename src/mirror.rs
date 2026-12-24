@@ -47,12 +47,21 @@ pub(crate) use board::*;
 mod capital_identity;
 mod cities;
 use cities::*;
+mod city_power;
+mod climate_history;
+pub use climate_history::note_rivals_since;
 mod dedication_history;
+mod era_history;
+pub use era_history::EraClock;
 mod great_people;
 use great_people::*;
+mod great_commanders;
+mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod previewed_cards;
+pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
@@ -251,6 +260,10 @@ pub struct Plot {
     /// [`apply_rivers`].
     #[serde(default)]
     pub rv: u8,
+    /// This plot's cliff edges, in the same bits as `rv`. Absent (0) on a plot
+    /// with none, and in every log from before 2026-12-24. See [`apply_cliffs`].
+    #[serde(default)]
+    pub cf: u8,
     /// Whether any of the six edges carries a river.
     ///
     /// Not derivable from `rv`: a river along only this plot's E, SE or SW edge
@@ -272,6 +285,10 @@ pub struct Plot {
     pub flooded: Option<bool>,
     #[serde(default)]
     pub submerged: Option<bool>,
+    /// The turn this plot's fallout is gone (`GetFalloutTurnsRemaining` plus the
+    /// turn it was read). Absent on clean ground and on older exports.
+    #[serde(default)]
+    pub fo: Option<u32>,
     /// Appeal as the host counts it (`Plot:GetAppeal`, the shipped
     /// PlotToolTip's read). The board derives appeal from its own six
     /// neighbours and cannot see a wonder's +2 in fog, a Governor's promotion
@@ -396,14 +413,17 @@ pub struct TilesChunk {
     pub plots: Vec<Plot>,
 }
 
-/// The one stamp a between-sweeps `tiles` delta carries (`CivvisTiles.sweep`:
-/// only the plots revealed or changed hands since the last board went out).
+/// The kind of update and its board within the turn (`CivvisTiles.sweep`).
 /// Read beside [`TilesChunk`] rather than on it so the chunk's many literal
 /// constructions stay as they are.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct TilesDeltaStamp {
     #[serde(default)]
     delta: bool,
+    // Old sweeps have no frame. A malformed frame also cannot establish
+    // a later observation, but it must never turn a delta into a sweep.
+    #[serde(default)]
+    frame: serde_json::Value,
 }
 
 /// Which board a `tiles` line belongs to, read beside [`TilesChunk`] for the
@@ -426,14 +446,14 @@ pub struct Snapshot {
     pub width: i32,
     pub height: i32,
     revealed: BTreeMap<(i32, i32), Plot>,
-    /// The turn each plot's record was written. `revealed` accumulates and
+    /// The turn and frame each plot's record was written. `revealed` accumulates and
     /// never forgets, so a plot last exported forty turns ago still sits in it
     /// looking exactly like one exported this turn — fine for terrain, which
     /// does not change, and wrong for anything read as the host's CURRENT
     /// answer. [`apply_observed_plot_yields`] uses this to refuse a stale
     /// reading rather than pay a tile what it paid before the sweep that
     /// dropped it.
-    stamped: BTreeMap<(i32, i32), u32>,
+    stamped: BTreeMap<(i32, i32), (u32, u32)>,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
 }
@@ -469,11 +489,15 @@ impl Snapshot {
     /// improvements — letting it stand for a sweep would drop every
     /// improvement finished since the real one.
     pub fn merge_delta(&mut self, chunk: &TilesChunk) {
+        self.merge_plots(chunk, 0);
+    }
+
+    fn merge_plots(&mut self, chunk: &TilesChunk, frame: u32) {
         self.width = self.width.max(chunk.width);
         self.height = self.height.max(chunk.height);
         for plot in &chunk.plots {
             self.revealed.insert((plot.x, plot.y), plot.clone());
-            self.stamped.insert((plot.x, plot.y), chunk.turn);
+            self.stamped.insert((plot.x, plot.y), (chunk.turn, frame));
         }
     }
 
@@ -484,7 +508,7 @@ impl Snapshot {
     pub fn is_current(&self, pos: (i32, i32)) -> bool {
         self.stamped
             .get(&pos)
-            .is_some_and(|stamp| *stamp >= self.turn)
+            .is_some_and(|&(turn, _)| turn >= self.turn)
     }
 
     pub fn plot(&self, pos: (i32, i32)) -> Option<&Plot> {
@@ -496,8 +520,19 @@ impl Snapshot {
     pub fn plot_observed_since(&self, pos: (i32, i32), turn: u32) -> Option<&Plot> {
         self.stamped
             .get(&pos)
-            .filter(|stamp| **stamp >= turn)
+            .filter(|&&(observed, _)| observed >= turn)
             .and_then(|_| self.plot(pos))
+    }
+
+    /// Only a later board of this same turn can witness a change before
+    /// rollover. An unstamped opening sweep always has frame zero.
+    pub fn plot_later_in_turn(&self, pos: (i32, i32), turn: u32, frame: u32) -> Option<&Plot> {
+        let &(observed, board) = self.stamped.get(&pos)?;
+        if observed == turn && board > frame {
+            self.plot(pos)
+        } else {
+            None
+        }
     }
 
     /// Record a finished improvement (an `improved` event) on an already revealed
@@ -508,6 +543,11 @@ impl Snapshot {
             Some(plot) => {
                 if plot.im.as_deref() != Some(im) {
                     plot.io = None;
+                    // This completion rewrites the type, without a matching
+                    // observation of that improvement's pillage state.
+                    if let Some(stamp) = self.stamped.get_mut(&pos) {
+                        stamp.1 = 0;
+                    }
                 }
                 plot.im = Some(im.to_string());
                 // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
@@ -709,12 +749,16 @@ struct SnapshotPrefix {
 
 /// Merge one parsed `tiles` chunk as a sweep, or as a delta when its line says so.
 fn merge_chunk(snapshot: &mut Snapshot, line: &str, chunk: &TilesChunk) {
-    let is_delta = serde_json::from_str::<TilesDeltaStamp>(line).is_ok_and(|stamp| stamp.delta);
-    if is_delta {
-        snapshot.merge_delta(chunk);
-    } else {
-        snapshot.merge_sweep(chunk);
+    let stamp = serde_json::from_str::<TilesDeltaStamp>(line).unwrap_or_default();
+    let frame = stamp
+        .frame
+        .as_u64()
+        .and_then(|f| u32::try_from(f).ok())
+        .unwrap_or(0);
+    if !stamp.delta {
+        snapshot.turn = snapshot.turn.max(chunk.turn);
     }
+    snapshot.merge_plots(chunk, frame);
 }
 
 // The live reader requests one turn, but late-game logs contain hundreds of
@@ -1092,6 +1136,13 @@ pub(crate) fn lines_containing<'a>(raw: &'a str, needle: &str) -> std::vec::Into
         .map(|&(start, end)| &raw[start..end])
         .collect::<Vec<_>>()
         .into_iter()
+}
+
+/// The lines of `raw` that contain `needle` and start before byte `end`.
+fn lines_through<'a>(raw: &'a str, needle: &str, end: usize) -> impl Iterator<Item = &'a str> {
+    let ranges = line_ranges_containing_rc(raw, needle);
+    let count = ranges.partition_point(|&(start, _)| start < end);
+    (0..count).map(move |at| &raw[ranges[at].0..ranges[at].1])
 }
 
 /// [`line_ranges_containing`] without the copy: the kept ranges themselves,
@@ -1824,7 +1875,7 @@ pub fn minor_actor_assignments<'a>(
     let mut city_state_seats = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id);
     let free_city_seat = game
         .players
@@ -1844,6 +1895,52 @@ pub fn minor_actor_assignments<'a>(
         }
     }
     out
+}
+
+/// Mark the city-state seats of met city-states that have since been
+/// destroyed as dead, so they stop reading as unmet.
+///
+/// `minors[]` carries only the alive city-states this seat has met, and they
+/// take the board's city-state seats in export order; the board keeps one
+/// seat for every configured city-state (`seat.city_states`). When a met
+/// city-state is destroyed it leaves the export, and its seat came back alive
+/// and unmet on every rebuild. `BasicAi::city_state_contacts_remain` then held
+/// the contact gap open for the rest of the game, and `sea-scout-claims-the-queue`
+/// laid down a hull "for the contact fleet" with no major unmet or unlocated:
+/// 203 hulls in 19 of 26 live duels of 2026-12-12/13, up to 37 in one game
+/// (civvis-t12-20261212T212120Z-cont1: Lisbon fell at t132 and Kandy at t183,
+/// and five cities started Ironclads or Privateers ahead of their Industrial
+/// Zones between t159 and t168).
+///
+/// The host counts the gone ones (`StateSnapshot::city_states_gone`): met, and
+/// no longer alive, which a human in the seat sees as the city-state leaving
+/// the City-States panel. That many of the seats no exported city-state took
+/// are retired, the last ones in roster order; the rest stay alive and unmet,
+/// and every seat an exported city-state took is alive. With the count at zero
+/// (an older mod) nothing changes.
+fn retire_gone_city_state_seats(
+    game: &mut crate::game::Game,
+    assignments: &[(&StateMinor, usize)],
+    gone: usize,
+) {
+    let assigned: std::collections::BTreeSet<usize> =
+        assignments.iter().map(|&(_, owner)| owner).collect();
+    let open: Vec<usize> = game
+        .players
+        .iter()
+        .filter(|player| player.is_city_state())
+        .map(|player| player.id)
+        .filter(|seat| !assigned.contains(seat))
+        .collect();
+    let kept = open.len().saturating_sub(gone);
+    for (index, seat) in open.into_iter().enumerate() {
+        game.players[seat].alive = index < kept;
+    }
+    for seat in assigned {
+        if !game.players[seat].is_free_city {
+            game.players[seat].alive = true;
+        }
+    }
 }
 
 /// Count the major seats at the front of a mirrored game's player roster.
@@ -2611,6 +2708,9 @@ pub struct Seat {
     /// snapshot merges chunks cumulatively either way.
     #[serde(default)]
     pub tile_delta: bool,
+    /// Supports an explicit transfer of an idle plot between our cities.
+    #[serde(default)]
+    pub plot_swap: bool,
 }
 
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
@@ -2908,6 +3008,7 @@ const CITY_KEYS: &[&str] = &[
     "district_capacity",
     "wonders",
     "worked",
+    "swap_plots",
     "specialists",
     "great_works",
     "great_work_turns",
@@ -2984,6 +3085,7 @@ const CITY_KEYS: &[&str] = &[
     "food_focus_managed",
     "food_focus_release_blocked",
     "food_focus_rescue_turn",
+    "food_focus_stalled_pop",
     "production_favored",
     "production_disfavored",
     "production_focus_managed",
@@ -3104,6 +3206,7 @@ const RIVAL_KEYS: &[&str] = &[
     "at_war_with",
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
+    "fellow_seat",
     "techs",
     "civics",
     "cities",
@@ -3128,6 +3231,7 @@ const RIVAL_KEYS: &[&str] = &[
     "era_score",
     "trade_routes",
     "tradeable_luxuries",
+    "luxury_asks_unpriced",
     "our_tradeable_resources",
     "tradeable_strategics",
     "captives_of_ours",
@@ -3200,7 +3304,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
         "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "government", "used_governments",
-        "pantheon",
+        "pantheon", "taken_pantheons",
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
         "taken_religion_beliefs", "religions", "prophet_pending",
@@ -3238,11 +3342,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "historic_moments",
         "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
+        "attitude_rules",
         "congress_turns_left",
         // The host's climate and its trade-route projections (2026-08-26).
         "climate", "route_options",
         "emergencies",
         "governors", "cities", "units", "trade_routes", "rivals", "minors", "hostiles",
+        // Met city-states since destroyed (`StateSnapshot::city_states_gone`).
+        "city_states_gone",
         // Unspent envoys. `the_schema_allowlists_cover_every_declared_field` fails
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
@@ -3325,6 +3432,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "military",
         "at_war",
         "can_send_envoy",
+        "can_levy",
+        "levy_cost",
         "suzerain",
         "envoys",
         "most_envoys",
@@ -3616,6 +3725,8 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if state.dedication_choices.is_some_and(|choices| choices > 0) {
         state.observed_dedication_activity = dedication_history::through(&raw, state.turn);
     }
+    state.world_era_since = era_history::through(&raw, best_start, &state);
+    climate_history::note_rivals(&raw, best_start, &mut state);
     state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
     (state.refused_improves, state.refused_improvement_names) =
         refused_improvements_through(path, turn);
@@ -3633,6 +3744,8 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
     state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
+    great_people_used::through(path, &raw, best_start).record_on(&mut state);
+    state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
@@ -5131,7 +5244,7 @@ fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (item, row.f) {
+            Some(match (center_work_is_a_repair(item), row.f) {
                 (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
                     crate::game::Item::Formation {
                         unit,
@@ -5165,47 +5278,30 @@ fn blocked_production_from(
     out
 }
 
-/// Civilization VI grants Spies through civics and governments; cities cannot train them.
-///
-/// CIVVIS models Spies as ordinary units for standalone simulations, so keep that model
-/// intact and block the host-only mismatch only on reconstructed live boards.
+/// Keep the production block and the AI's count of remaining Spy slots in
+/// agreement, including for leaders who earn a slot outside the civic tree.
 fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
-    // ★★★★ THE BLANKET BLOCK IS WHY THE SEAT HAS NEVER HELD A SPY, AND WITH
-    // IT THE WHOLE ESPIONAGE LAYER WAS DEAD.
-    //
-    // The block was a fair response to a real number — `UNIT_SPY` was the
-    // second most-requested production item in the fleet, 550 of 5,618 orders
-    // (9.8%), 84% refused as unplayable — but it treats "cannot right now" as
-    // "cannot ever". Civilization VI trains Spies in cities like any other
-    // unit (`Units.xml` gives `UNIT_SPY` a Cost of 225 and no purchase-only
-    // flag); what gates them is CAPACITY, and the refusals are what ordering
-    // past a full or unearned capacity looks like. Measured over twelve
-    // completed live games the seat finished holding the Diplomatic Service
-    // civic in **12 of 12** and fielded **zero** Spies, because this function
-    // refused every order before the host ever saw it.
-    //
-    // With `spy_capacity` on the wire the block becomes what it should always
-    // have been: refuse only when the empire is already at its limit. An older
-    // mod that cannot report capacity keeps the old unconditional behaviour,
-    // so this cannot loosen a bridge that has not been taught to measure it.
+    use crate::game::MIRRORED_SEAT;
+    // Each rebuild and sync replaces blocked_production with the host's
+    // current refusals before seating the Spies. Only add a capacity block.
+    // Removing a block here would undo an actual refusal in that city.
     let held = game
         .spies
         .values()
-        .filter(|spy| spy.owner == 0 && spy.captured_by.is_none())
+        .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
         .count() as i64;
-    let room = capacity.is_some_and(|capacity| held < capacity);
+    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+    if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
+        return;
+    }
+    // Older exports without a reliable limit keep the unconditional block.
     let spy = crate::game::Item::Unit {
         unit: crate::name!("spy"),
     };
     let key = crate::game::Game::production_block_key(&spy);
     let mut blocked = Arc::unwrap_or_clone(std::mem::take(&mut game.blocked_production));
-    for city in game.player_city_ids(0) {
-        let entry = blocked.entry(city).or_default();
-        if room {
-            entry.remove(&key);
-        } else {
-            entry.insert(key.clone());
-        }
+    for city in game.player_city_ids(MIRRORED_SEAT) {
+        blocked.entry(city).or_default().insert(key.clone());
     }
     // Replacing rather than mutating directly also invalidates a previously cached menu.
     game.replace_blocked_production(blocked);
@@ -6015,49 +6111,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         }
         format!("{:+.0}%", 100.0 * (ours - theirs) / theirs)
     };
-    // ★★★★★ A DRIFT THAT CANNOT NAME ITS OWN CAUSE GETS RE-INVESTIGATED FOREVER.
-    //
-    // The single largest term is known, expected, and has nothing to do with the
-    // reconstruction being wrong: **CIVVIS's civilization abilities are not
-    // Civilization VI's**. `data/civs.json` gives eleven civs a flat
-    // `city_science` and many more a flat `city_culture`/`city_gold` — Arabia's
-    // entry reads "House of Wisdom: +1 science and +1 faith in every city", where
-    // the real ability is a Madrasa/religion effect granting no flat per-city
-    // yield. So a mirrored seat plays a different civilization from the one the
-    // game dealt, by exactly `effect x cities`.
-    //
-    // Measured on run civvis-20260802T064240Z (Arabia, 4-5 cities): science ran
-    // **+18% median** while culture sat at **-0%** — the palace double-pay having
-    // been fixed — and the absolute gap was +3.2 to +3.6 against `city_science: 1`
-    // across four cities. That is the whole residual.
-    //
-    // ⚠ Reported, NOT silently subtracted. The gap is real: CIVVIS is planning on
-    // yields the game will not pay it, and hiding that would be the same class of
-    // error as the instruments this file exists to repair. What changes is that a
-    // reader can now tell the KNOWN offset from a NEW defect at a glance, which is
-    // the difference between a number and a shrug.
-    //
-    // Fixing the underlying data moves `Rules::source_fingerprint`, which only the
-    // pin in `src/rules/tests.rs` reads (checked 2026-11-29, #6141: no ledger or tool
-    // refuses a game on it). Until the data is fixed, this line is how the cost
-    // stays visible.
-    let cities = game.cities.values().filter(|city| city.owner == 0).count() as f64;
-    let civ_science = game.civ_effect(0, "city_science") * cities;
-    let civ_culture = game.civ_effect(0, "city_culture") * cities;
-    let attributed = if civ_science > 0.0 || civ_culture > 0.0 {
-        format!(
-            "; of which civ ability {} accounts for science {:+.1} culture {:+.1} over {} cities",
-            game.players
-                .get(0)
-                .map(|player| player.civ.as_str())
-                .unwrap_or("?"),
-            civ_science,
-            civ_culture,
-            cities as u32,
-        )
-    } else {
-        String::new()
-    };
     // Omitted rather than printed as 0.0/x when no city reported a figure, so an
     // older mod is silent here instead of claiming a 100% drift.
     let production_part = match host_production.filter(|value| *value > 0.0) {
@@ -6070,7 +6123,7 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         None => String::new(),
     };
     Some(format!(
-        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}{}",
+        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}",
         science_host,
         science,
         pct(science, science_host),
@@ -6078,7 +6131,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         culture,
         pct(culture, culture_host),
         production_part,
-        attributed,
         host_amenity_report(state),
         host_envoy_report(state),
     ))
@@ -6136,7 +6188,7 @@ fn host_amenity_report(state: &StateSnapshot) -> String {
     let known: Vec<&StateCity> = state
         .cities
         .iter()
-        .filter(|c| c.amenities >= 0.0 && c.amenities_needed >= 0.0)
+        .filter(|c| c.amenity_ledger().is_some())
         .collect();
     if known.is_empty() {
         return String::new();
@@ -6198,17 +6250,11 @@ fn host_amenity_report(state: &StateSnapshot) -> String {
 /// representable by the integer rules engine; a partial query is not evidence
 /// that a city is content.
 fn host_city_amenity_surplus(city: &StateCity) -> Option<i64> {
-    if !city.amenities.is_finite()
-        || !city.amenities_needed.is_finite()
-        || city.amenities < 0.0
-        || city.amenities_needed < 0.0
-    {
-        return None;
-    }
-    let amenities = city.amenities.round();
-    let needed = city.amenities_needed.round();
-    if (city.amenities - amenities).abs() > 1e-6
-        || (city.amenities_needed - needed).abs() > 1e-6
+    let (host_amenities, host_needed) = city.amenity_ledger()?;
+    let amenities = host_amenities.round();
+    let needed = host_needed.round();
+    if (host_amenities - amenities).abs() > 1e-6
+        || (host_needed - needed).abs() > 1e-6
         || amenities < i64::MIN as f64
         || amenities > i64::MAX as f64
         || needed < i64::MIN as f64
@@ -6326,15 +6372,53 @@ fn refused_pantheons_through(
 /// model — an unmatched entry would filter nothing while making the set look
 /// populated, the same care as [`blocked_policies_from`].
 fn blocked_pantheons_from(
-    names: &std::collections::BTreeSet<String>,
+    state: &StateSnapshot,
     rules: &crate::rules::Rules,
 ) -> std::collections::BTreeSet<Name> {
-    names
-        .iter()
+    // The chooser knows before the first order. Keep refusals too for
+    // older logs and a rival claiming a belief after the observation.
+    state
+        .taken_pantheons
+        .union(&state.refused_pantheons)
         .filter_map(|civ6| civvis_belief_name(rules, civ6))
         .filter(|name| rules.beliefs.pantheon.contains_key(name.as_str()))
         .map(|name| Name::new(&name))
         .collect()
+}
+
+/// The plot of the wonder `city` is producing: the ground of its own the tiles
+/// export names that wonder on, from the turn its foundation is placed. The city
+/// centre, a marker of busyness only, while no plot names it yet or for any other
+/// item.
+///
+/// The centre was the answer on every turn until 2026-12-23. `Game::can_produce`
+/// refuses a wonder there, so a rule that keeps a claimed wonder at the head while it
+/// is still legal (`AdvancedAi::diplo_wonder_holds`) let go of every live one, and
+/// only the governor's own price for it kept the city at work. In
+/// `civvis-t12-20261220T164154Z` that price went to its veto at t169 and a Send Aid
+/// project took the queue from a Statue of Liberty at 545 of 620, three turns from
+/// done. A rival finished it at t184.
+fn wonder_in_production_plot(snapshot: &Snapshot, city: &StateCity) -> crate::Pos {
+    let centre = crate::hex::offset_to_axial(city.x, city.y);
+    let Some(making) = city
+        .producing
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| kind.starts_with("BUILDING_"))
+    else {
+        return centre;
+    };
+    // City ids repeat from one player to the next, so the ground must be ours too.
+    let Some(ours) = snapshot.plot((city.x, city.y)).map(|plot| plot.o) else {
+        return centre;
+    };
+    snapshot
+        .revealed
+        .values()
+        .find(|plot| {
+            plot.o == ours && plot.oc == Some(city.id) && plot.wo.as_deref() == Some(making)
+        })
+        .map_or(centre, |plot| crate::hex::offset_to_axial(plot.x, plot.y))
 }
 
 /// A Civilization VI production type name as a CIVVIS queue [`Item`].
@@ -6353,12 +6437,9 @@ fn blocked_pantheons_from(
 /// live wonder the seat ever started (Hagia Sophia, Rome, run
 /// civvis-20260815T202611Z t124, 14 turns) was replaced by a University the very
 /// next turn, `0 already banked` both times. `release_foreign_production` could
-/// not help: the host WAS building what we asked for. The export carries the plots
-/// of COMPLETED wonders only, so the queue item takes the city centre as its
-/// placeholder plot when `centre` is given — a committed queue is skipped by the
-/// planner and never re-emitted as an order, so the plot is a marker of busyness
-/// and nothing reads it as ground. Callers translating a bare name for a block key
-/// pass `None` and get the same wonder item keyed by name.
+/// not help: the host WAS building what we asked for. `centre` is the wonder's plot,
+/// [`wonder_in_production_plot`] for the item at the head. Callers translating a bare
+/// name for a block key pass `None` and get the same wonder item keyed by name.
 fn civvis_production_item(
     rules: &crate::rules::Rules,
     civ6: Option<&str>,
@@ -6973,6 +7054,16 @@ fn seed_mirrored_suzerainty(
 /// Apply public host measurements after the reconstructed economy and city
 /// roster are complete. Yield differences are stored as corrections so an AI
 /// clone can still measure the effect of a candidate policy or building.
+fn art_object(object: &str) -> Option<crate::name::Name> {
+    match object {
+        "GREATWORKOBJECT_LANDSCAPE" => Some(crate::name!("landscape")),
+        "GREATWORKOBJECT_PORTRAIT" => Some(crate::name!("portrait")),
+        "GREATWORKOBJECT_SCULPTURE" => Some(crate::name!("sculpture")),
+        "GREATWORKOBJECT_RELIGIOUS" => Some(crate::name!("religious")),
+        _ => None,
+    }
+}
+
 fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
@@ -7390,7 +7481,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("host_levies", BOTH, step_host_levies),
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
+            ("previewed_cards", BOTH, previewed_cards::apply),
             ("great_person_points", BOTH, step_great_person_points),
+            ("great_people_used", BOTH, great_people_used::apply),
+            ("great_commanders", BOTH, great_commanders::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),
@@ -7398,6 +7492,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             // before host-to-model city and empire calibration below, or a
             // later flood invalidates the correction measured on the old map.
             ("host_climate", BOTH, step_host_climate),
+            ("city_power", BOTH, city_power::apply),
             ("observed_host_metrics", BOTH, step_observed_host_metrics),
             ("loyalty_doomed_sites", BOTH, step_loyalty_doomed_sites),
         ],
@@ -7534,16 +7629,35 @@ fn step_policy_choices(ctx: &mut HostStepCtx<'_>) {
     apply_host_policy_choices(ctx.game, ctx.state);
 }
 
+/// Plots that hold a wonder, from the turn its construction starts. A city
+/// record names a wonder only once it is complete, so until then our board shows
+/// open ground, and the host refuses every improvement there: 416 Builder orders
+/// in 60 live games to 2026-12-17, most after a walk of some turns.
+fn wonder_sites(snapshot: &Snapshot) -> impl Iterator<Item = crate::Pos> + '_ {
+    snapshot
+        .revealed
+        .values()
+        .filter(|plot| plot.wo.is_some())
+        .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
     // Sites the host engine has already rejected, so the planner stops re-deriving
     // them. See `refused_sites_of_kind_through`.
     ctx.game.blocked_city_sites = Arc::new(ctx.state.refused_sites.clone());
-    ctx.game.blocked_improvement_sites = Arc::new(ctx.state.refused_improves.clone());
+    ctx.game.blocked_improvement_sites = Arc::new(
+        ctx.state
+            .refused_improves
+            .iter()
+            .copied()
+            .chain(wonder_sites(ctx.snapshot))
+            .collect(),
+    );
     ctx.game.blocked_improvements = Arc::new(ctx.state.refused_improvement_names.clone());
     ctx.game.blocked_trade_routes = Arc::new(ctx.state.refused_trade_routes.clone());
     let policies = blocked_policies_from(&ctx.state.refused_policy_names, &ctx.game.rules);
     ctx.game.blocked_policies = Arc::new(policies);
-    let pantheons = blocked_pantheons_from(&ctx.state.refused_pantheons, &ctx.game.rules);
+    let pantheons = blocked_pantheons_from(ctx.state, &ctx.game.rules);
     ctx.game.blocked_pantheons = Arc::new(pantheons);
     // ⚠ The district/wonder/production half needs `city_ids`, which is only
     // complete once every city is planted, so it is wired after the board phase
@@ -7804,14 +7918,28 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
             }
         }
     }
+    let quotes = Arc::make_mut(&mut Arc::make_mut(&mut ctx.game.host).host_levy_quotes);
+    quotes.retain(|(actor, _), _| *actor != 0);
+    for &(minor, owner) in ctx.minor_assignments {
+        let quote = match minor.can_levy {
+            Some(false) => None,
+            Some(true) => match minor.levy_cost {
+                Some(cost) if cost.is_finite() && cost >= 0.0 => Some(cost),
+                _ => continue,
+            },
+            None => continue,
+        };
+        quotes.insert((0, owner), (ctx.game.turn, quote));
+    }
 }
 
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
-/// And, on a hotseat board, which of them a person plays: see
-/// [`apply_person_rivals`].
+/// And, on a hotseat board, which of them a person plays and which another
+/// CIVVIS seat plays: see [`apply_person_rivals`] and [`apply_fellow_seats`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {
@@ -7924,6 +8052,7 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
             }
+            tile.fallout_until = plot.fo.unwrap_or(0);
         }
     }
 }
@@ -8167,16 +8296,11 @@ pub fn rebuild_from_state(
     if let Some(civ6) = &state.government {
         match civvis_node_name(&game.rules.governments, civ6, "GOVERNMENT_") {
             Some(name) => {
-                // ⚠⚠ AND DROP CARDS THE NEW CONSTITUTION CANNOT HOLD. A
-                // government defines the slot SHAPE, and `policies_fit` is
-                // enforced only when a card is SLOTTED — so a deck legal under
-                // the old government survived the change and CIVVIS re-sent it
-                // every turn. See `prune_policies_to_government`.
-                let changed = game.players[0].government.as_ref() != Some(&name);
+                // The cards are the host's own deck, so they fit. Pruning
+                // them here, before any city stands, counted no slot of the
+                // Potala Palace or its like: civvis-20261223T054123Z lost
+                // Scripture, Wars of Religion and Raj from turn 138 on.
                 game.players[0].government = Some(name);
-                if changed {
-                    game.prune_policies_to_government(0);
-                }
             }
             None => {
                 if !unmapped.contains(civ6) {
@@ -8299,8 +8423,10 @@ pub fn rebuild_from_state(
                     &game_rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
-                ) {
+                    Some(wonder_in_production_plot(snapshot, city)),
+                )
+                .map(center_work_is_a_repair)
+                {
                     if built.queue.is_empty() {
                         built.queue.push(item);
                     }
@@ -8744,6 +8870,7 @@ pub fn rebuild_from_state(
         let amani = host_amani_envoy_terms(&game.rules, state, minor);
         seed_mirrored_suzerainty(&mut game, minor, owner, &seat_of_host, amani);
     }
+    retire_gone_city_state_seats(&mut game, &minor_assignments, state.city_states_gone);
 
     // Barbarians go on CIVVIS's own barbarian seat rather than a rival's, so the
     // threat is visible to the planner without inventing a civilization at war with
@@ -9034,15 +9161,38 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .filter(|unit| unit.owner != crate::game::MIRRORED_SEAT)
         .map(|unit| unit.pos)
         .collect();
+    let mut sight_exported = false;
     for (x, y) in snapshot.revealed_positions() {
         if !snapshot.plot((x, y)).is_some_and(|plot| plot.vis) {
             continue;
         }
+        sight_exported = true;
         let pos = crate::hex::offset_to_axial(x, y);
         if game.map.get(pos).is_some() {
             observed.insert(pos);
         }
     }
+    // A city-state met during a war never shows its Suzerain what it sees
+    // (`Player::met_at_war`). The export does not date the meeting, and does
+    // not have to: the centre of a sharing one is always in sight. An export
+    // that marks no plot as in sight says nothing either way.
+    let withheld = game
+        .players
+        .iter()
+        .filter(|seat| seat.is_city_state())
+        .map(|seat| seat.id)
+        .filter(|&seat| {
+            let mut centres = game
+                .cities
+                .values()
+                .filter(|city| city.owner == seat)
+                .peekable();
+            sight_exported
+                && centres.peek().is_some()
+                && centres.all(|city| !observed.contains(&city.pos))
+        })
+        .collect();
+    game.players[crate::game::MIRRORED_SEAT].met_at_war = withheld;
     game.host_observed = Arc::new(observed);
 }
 
@@ -9518,8 +9668,13 @@ impl LiveMirror {
         // directly — and a forgotten refusal is a settler back in the same loop.
         Arc::make_mut(&mut self.game.blocked_city_sites)
             .extend(state.refused_sites.iter().copied());
-        Arc::make_mut(&mut self.game.blocked_improvement_sites)
-            .extend(state.refused_improves.iter().copied());
+        Arc::make_mut(&mut self.game.blocked_improvement_sites).extend(
+            state
+                .refused_improves
+                .iter()
+                .copied()
+                .chain(wonder_sites(snapshot)),
+        );
         let blocked = Arc::make_mut(&mut self.game.blocked_improvements);
         for (pos, names) in &state.refused_improvement_names {
             blocked
@@ -9534,7 +9689,7 @@ impl LiveMirror {
         let retired = blocked_policies_from(&state.refused_policy_names, &self.game.rules);
         Arc::make_mut(&mut self.game.blocked_policies).extend(retired);
         // And a pantheon a rival holds stays held.
-        let taken = blocked_pantheons_from(&state.refused_pantheons, &self.game.rules);
+        let taken = blocked_pantheons_from(state, &self.game.rules);
         Arc::make_mut(&mut self.game.blocked_pantheons).extend(taken);
         let refused = blocked_districts_from(
             &state.refused_districts,
@@ -9670,12 +9825,7 @@ impl LiveMirror {
         if let Some(civ6) = &state.government {
             if let Some(name) = civvis_node_name(&self.game.rules.governments, civ6, "GOVERNMENT_")
             {
-                // Same rule on the sync path: see the rebuild path above.
-                let changed = self.game.players[0].government.as_ref() != Some(&name);
                 self.game.players[0].government = Some(name);
-                if changed {
-                    self.game.prune_policies_to_government(0);
-                }
             } else if !self.unmapped.contains(civ6) {
                 self.unmapped.push(civ6.clone());
             }
@@ -9902,6 +10052,32 @@ impl LiveMirror {
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
+                    // Newly appearing units (mid-turn recruited Great People,
+                    // purchased or trained units) often spawn with `moves == 0`
+                    // on the host. Sync their observed state and movement
+                    // budget identically to existing units so the decider does
+                    // not immediately emit `MOVE_TO` -> `move_unit_spent`.
+                    let progress =
+                        observed_unit_progress(&self.game.rules, unit, &mut self.unmapped);
+                    let allowance = mirror_unit_moves_for(
+                        &self.game,
+                        uid,
+                        Some(unit),
+                        state.seat.moves_at_turn_start,
+                    );
+                    let siege_moved = siege_unit_has_moved(&self.game, uid, allowance);
+                    if let Some(live) = self.game.units.get_mut(&uid) {
+                        apply_unit_observation(live, unit, progress);
+                        live.moves_left = allowance;
+                        live.acted = false;
+                        live.attacks_left = if state.seat.moves_at_turn_start {
+                            unit.attacks_remaining.unwrap_or(1).max(0)
+                        } else {
+                            1
+                        };
+                        live.moved = siege_moved;
+                        live.zoc_stopped = false;
+                    }
                 }
             }
         }
@@ -10011,8 +10187,9 @@ impl LiveMirror {
                     &self.game.rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
-                );
+                    Some(wonder_in_production_plot(snapshot, city)),
+                )
+                .map(center_work_is_a_repair);
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
                 apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
@@ -10457,6 +10634,7 @@ impl LiveMirror {
             let amani = host_amani_envoy_terms(&self.game.rules, state, minor);
             seed_mirrored_suzerainty(&mut self.game, minor, owner, &seat_of_host, amani);
         }
+        retire_gone_city_state_seats(&mut self.game, &minor_assignments, state.city_states_gone);
 
         self.active_trade_route_traders = active_trade_route_traders(state);
         // Every whole-board pass, now that every city and unit — ours, the
@@ -10514,10 +10692,19 @@ mod city_ranged_strength_tests;
 mod envoy_permission_tests;
 
 #[cfg(test)]
+mod gone_city_state_tests;
+
+#[cfg(test)]
 mod native_levy_tests;
 
 #[cfg(test)]
+mod ruined_center_tests;
+
+#[cfg(test)]
 mod flood_state_tests;
+
+#[cfg(test)]
+mod fallout_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;
@@ -10585,3 +10772,83 @@ mod mongolia_combat_tests;
 
 #[cfg(test)]
 mod ranged_handicap_tests;
+
+#[cfg(test)]
+mod live_sync_new_unit_tests {
+    use super::*;
+
+    #[test]
+    fn sync_newly_appearing_unit_respects_zero_moves_and_observed_state() {
+        let plots = serde_json::json!({
+            "kind": "tiles",
+            "turn": 10,
+            "width": 20,
+            "height": 20,
+            "plots": [
+                {"x": 4, "y": 4, "t": "TERRAIN_GRASS", "o": 0, "vis": true},
+                {"x": 5, "y": 4, "t": "TERRAIN_GRASS", "o": 0, "vis": true}
+            ]
+        });
+        let chunk: TilesChunk = serde_json::from_value(plots).unwrap();
+        let snapshot = Snapshot::from_chunks(&[chunk]);
+        let seat = Seat {
+            local_player: 0,
+            players: 2,
+            moves_at_turn_start: true,
+            ..Seat::default()
+        };
+        let mut frame0 = StateSnapshot {
+            turn: 10,
+            frame: 0,
+            seat: seat.clone(),
+            cities: vec![StateCity {
+                id: 65536,
+                name: "Capital".into(),
+                x: 4,
+                y: 4,
+                pop: 3,
+                capital: true,
+                ..StateCity::default()
+            }],
+            units: vec![StateUnit {
+                id: 131072,
+                kind: "UNIT_WARRIOR".into(),
+                x: 4,
+                y: 4,
+                hp: 100.0,
+                moves: 2.0,
+                max_moves: Some(2.0),
+                attacks_remaining: Some(1),
+                ..StateUnit::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut live = LiveMirror::new(&snapshot, &frame0, 2, 1, 200, 0);
+
+        // Frame 1: a newly purchased/trained Builder appears mid-turn with moves == 0.
+        frame0.frame = 1;
+        frame0.units.push(StateUnit {
+            id: 999001,
+            kind: "UNIT_BUILDER".into(),
+            x: 5,
+            y: 4,
+            hp: 100.0,
+            moves: 0.0,
+            max_moves: Some(2.0),
+            build_charges: Some(3),
+            attacks_remaining: Some(0),
+            ..StateUnit::default()
+        });
+        live.sync(&snapshot, &frame0, 0);
+
+        let uid = live
+            .uid_of
+            .get(&999001)
+            .copied()
+            .expect("new Builder should be tracked by LiveMirror::sync");
+        let synced = &live.game.units[&uid];
+        assert_eq!(synced.moves_left, 0.0);
+        assert_eq!(synced.attacks_left, 0);
+        assert_eq!(synced.charges, 3);
+    }
+}

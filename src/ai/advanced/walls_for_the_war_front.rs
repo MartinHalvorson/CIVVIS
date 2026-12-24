@@ -37,21 +37,8 @@ impl AdvancedAi {
 
     fn war_front_enemy(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
-            other != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.is_at_war(pid, other)
+            other != pid && player.alive && player.is_major() && g.is_at_war(pid, other)
         })
-    }
-
-    fn war_front_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
     }
 
     /// A land soldier in training: one nearly done keeps the queue.
@@ -63,40 +50,61 @@ impl AdvancedAi {
         }))
     }
 
-    pub(super) fn at_war_with_a_major(g: &Game, pid: usize) -> bool {
-        (0..g.players.len()).any(|other| Self::war_front_enemy(g, pid, other))
-    }
-
     /// Record this frame's enemy soldiers near our unwalled cities (and,
     /// under `war-front-walls-climb-the-tiers`, near a walled city that can
     /// raise its next tier). No-op with both genes off.
+    #[cfg(test)]
     pub(super) fn remember_war_front_sightings(&mut self, g: &Game, pid: usize) {
-        if !self.walls_for_the_war_front && !self.war_front_walls_climb_the_tiers {
+        let mut visible = None;
+        self.remember_war_front_sightings_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_war_front_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
+        if !self.walls_for_the_war_front {
             return;
         }
         let window = g.standard_duration(WAR_FRONT_STANDARD);
         self.war_front_sightings.retain(|(_, rival), seen| {
             *seen <= g.turn && g.turn - *seen <= window && Self::war_front_enemy(g, pid, *rival)
         });
-        if !Self::at_war_with_a_major(g, pid) {
+        if !g.at_war_with_a_major(pid) {
             return;
         }
-        let visible = g.player_vision_frame(pid);
-        for cid in g.player_city_ids(pid) {
-            let watched = (self.walls_for_the_war_front && Self::war_front_city(g, pid, cid))
-                || (self.war_front_walls_climb_the_tiers
-                    && Self::war_front_next_wall(g, pid, cid).is_some());
-            if !watched {
+        let watched: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner == pid
+                    && (self.walls_for_the_war_front && Self::war_front_city(g, pid, city.id))
+            })
+            .map(|city| city.pos)
+            .collect();
+        if watched.is_empty() {
+            return;
+        }
+        for unit in g.units.values() {
+            if !Self::war_front_enemy(g, pid, unit.owner)
+                || !g.rules.units[unit.kind].is_land_soldier()
+            {
                 continue;
             }
-            let at = g.cities[&cid].pos;
-            for unit in g.units.values() {
-                if Self::war_front_enemy(g, pid, unit.owner)
-                    && Self::war_front_soldier(g, unit)
-                    && g.wdist(at, unit.pos) <= WAR_FRONT_TILES
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-                {
+            if !watched
+                .iter()
+                .any(|&at| g.wdist(at, unit.pos) <= WAR_FRONT_TILES)
+            {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            for &at in &watched {
+                if g.wdist(at, unit.pos) <= WAR_FRONT_TILES {
                     self.war_front_sightings.insert((at, unit.owner), g.turn);
                 }
             }
@@ -143,7 +151,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_walls_for_the_war_front(&self, g: &mut Game, pid: usize) {
-        if !self.walls_for_the_war_front || !Self::at_war_with_a_major(g, pid) {
+        if !self.walls_for_the_war_front || !g.at_war_with_a_major(pid) {
             return;
         }
         let walls = Item::Building {

@@ -184,23 +184,6 @@ fn the_unstacked_settlers_step_is_capturable_by_a_person() {
     );
 }
 
-/// `settler-marches-alone-when-clear` reads a person's soldier beside the
-/// road as a hostile, only with the gene on and the mark.
-#[test]
-fn a_persons_soldier_by_the_road_is_not_a_clear_road() {
-    let mut g = world();
-    spawn_ready(&mut g, "settler", 0, at(10, 8));
-    spawn_ready(&mut g, "warrior", 0, at(12, 8));
-    spawn_ready(&mut g, "scout", 1, at(13, 8));
-    mark_person(&mut g, 1);
-    let clear = |ai: &AdvancedAi| {
-        let visible = ai.battlefront_visibility(&g, 0);
-        ai.road_is_clear(&g, 0, at(10, 8), at(16, 8), 2, &visible)
-    };
-    assert!(clear(&seat(false)), "off: a rival at peace is no hostile");
-    assert!(!clear(&seat(true)), "on: the person's Scout holds the road");
-}
-
 /// River grassland at peace with a person in seat 1: our capital, an
 /// expansion Settler five tiles off with its moves, no camp on the board,
 /// and the live seat's Settler rules with the gene on. The board of

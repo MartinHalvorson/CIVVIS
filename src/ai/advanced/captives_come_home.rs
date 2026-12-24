@@ -42,6 +42,10 @@
 //! where Scythia held two of our Spies; every off arm holds, five on arms ask
 //! Scythia (`buy CAPTIVE`, ceilings 125-200), the sixth holds for another deal
 //! to the same rival that turn.
+//!
+//! A version 3 (`captives-come-home-3`) that priced a captive in Gold a turn
+//! during a rival's space race was removed on 2026-12-18 after it lost in
+//! the tournament.
 
 use super::*;
 
@@ -76,7 +80,7 @@ impl AdvancedAi {
         held: usize,
         capacity: usize,
     ) -> bool {
-        (self.captives_come_home || self.captives_come_home_2)
+        self.captives_come_home_enabled()
             && held < capacity
             && (held * 2 < capacity || !self.denial_spy_racers(g, pid).is_empty())
     }

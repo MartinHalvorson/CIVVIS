@@ -52,6 +52,46 @@ use super::*;
 const PRODUCER_CLAIM_MIN_CITIES: usize = 3;
 
 impl AdvancedAi {
+    /// A foundation spends one of the producers' district slots. A paused one
+    /// neither supplies a Workshop nor competes for the ordinary new-zone
+    /// claim. Korea had 32/92 banked on turn 80 and still waited on turn 125.
+    /// Reuse its exact site and only the short, host-confirmed remaining work.
+    fn paused_first_producer_zone(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        if g.host_buildable.is_empty()
+            || !g.victory_conditions.science
+            || g.victory_conditions.diplomatic
+            || g.victory_conditions.religious
+        {
+            return None;
+        }
+        let city = &g.cities[&cid];
+        if city.production_progress.is_empty() {
+            return None;
+        }
+        let zone = crate::name!("industrial_zone");
+        let item = city.owned_tiles.iter().find_map(|&pos| {
+            let district = g
+                .map
+                .tiles
+                .get(&pos)?
+                .district_foundation
+                .as_ref()?
+                .district;
+            (g.district_family(district) == zone).then_some(Item::District { district, pos })
+        })?;
+        let turns = g.host_production_turns(cid, &item)?;
+        if !(turns > 0.0 && turns <= 7.0)
+            || city.queue.first() == Some(&item)
+            || g.item_invested_production(cid, &item) <= 0.0
+            || g.player_city_ids(pid)
+                .iter()
+                .any(|id| g.city_has_district_family(&g.cities[id], zone))
+        {
+            return None;
+        }
+        Some(item)
+    }
+
     /// The ordinary governor's treasury-recovery condition. An industrial
     /// reservation must not take the queue while that recovery is due.
     fn producer_zone_recovery_due(g: &Game, pid: usize, n_cities: usize) -> bool {
@@ -104,11 +144,37 @@ impl AdvancedAi {
         {
             return None;
         }
-        if self.university_precedes_industry(g, pid, cid, plan) {
+        // On a Science seat, once the empire already has an Industrial Zone
+        // underway or standing, a city with a standing Campus builds its
+        // Library (cheap unlock) or Research Lab (+8-16 sci/t) before opening
+        // another Industrial Zone or Workshop, while letting core producer
+        // cities finish their IZs/Workshops alongside Universities.
+        if self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && BasicAi::campus_building_item(g, pid, cid).is_some_and(|campus_item| {
+                matches!(
+                    super::campus_building_claims_the_queue::campus_building_rank(g, &campus_item),
+                    Some(0 | 2)
+                )
+            })
+            && g.cities.values().any(|other_city| {
+                other_city.owner == pid
+                    && (g.city_has_district_family(other_city, crate::name!("industrial_zone"))
+                        || other_city.queue.iter().any(|queued| {
+                            matches!(queued, Item::District { district, .. }
+                                if g.district_family(*district) == "industrial_zone")
+                        }))
+            })
+        {
             return None;
         }
         let threatened = plan.threatened_city;
         let item = BasicAi::producer_workshop_item(g, pid, cid, n_cities, threatened)
+            .or_else(|| {
+                // Leave the one claim for another producer if the Campus
+                // will immediately take this queue back (Jinju, t81).
+                Self::paused_first_producer_zone(g, pid, cid)
+                    .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none())
+            })
             .or_else(|| BasicAi::producer_zone_item(g, pid, cid, n_cities, threatened))?;
         if !g.can_produce(pid, cid, &item) {
             return None;
@@ -149,9 +215,6 @@ impl AdvancedAi {
         {
             return false;
         }
-        if self.university_precedes_industry(g, pid, cid, plan) {
-            return false;
-        }
         let is_zone_build = match item {
             Item::District { district, .. } => g.district_family(*district) == "industrial_zone",
             Item::Building { building } => {
@@ -174,26 +237,12 @@ impl AdvancedAi {
         if !self.industrial_zone_claims_the_producer_queue {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
-        // `rear-cities-industrialize-through-the-war`: at war, a rear city's
-        // soldier may yield to a quick build; under the war hold only the
-        // rear cities are read. Empty and open with the gene off. See
-        // `advanced/rear_cities_industrialize_through_the_war.rs`.
-        let rear = self.rear_industry_cities(g, pid, plan, at_major_war);
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
         let mut best: Option<(f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            if !self.rear_industry_open(cid) {
-                continue;
-            }
             let Some((zone, turns)) = self.producer_zone_claim_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -209,16 +258,9 @@ impl AdvancedAi {
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
-                        || self.capped_neighborhood_holds(g, pid, cid, plan, item)
                         || self.trade_district_claim_holds(g, pid, cid, plan, item)
                         || Self::queued_wall_breaker(g, item)
-                        || !Self::capped_aqueduct_may_defer(
-                            g,
-                            pid,
-                            cid,
-                            item,
-                            Self::rear_industry_war_flag(&rear, cid, turns, at_major_war),
-                        )
+                        || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
                     }
@@ -248,7 +290,6 @@ impl AdvancedAi {
         };
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
-        let rear_note = self.rear_industry_note(g, head.as_ref(), at_major_war);
         if g.apply(
             pid,
             &Action::Produce {
@@ -261,7 +302,7 @@ impl AdvancedAi {
             think!(self.journal(), Cities, Decision,
                    "{name} claims its {} for its industry", Self::plain_item(&zone);
                    "industrial-zone-claims-the-producer-queue: {production:.0} Production, \
-                    {turns:.1} turns, ahead of {}{rear_note}",
+                    {turns:.1} turns, ahead of {}",
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));
         }

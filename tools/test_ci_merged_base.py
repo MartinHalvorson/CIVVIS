@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ci_merged_base  # noqa: E402
 import ci_scope  # noqa: E402
+import engine_change  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 RUST_SCOPE = REPO / ".github/actions/rust-gate-scope/action.yml"
@@ -189,10 +190,102 @@ class TheBaseIsTheMainThatWasMergedWith(Fixture):
                 self.assertNotEqual(stopped.exception.code, 0)
 
 
-class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
+class TheRunSaysWhichMainItTested(Fixture):
+    """`--notice`: the record `civvis_collab.py ship` reads back."""
+
+    def say(self, repo, event_head, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ci_merged_base.main(
+                ["--repo", str(repo), "--notice", "--event-head", event_head, *extra])
+        self.assertEqual(code, 0)
+        self.assertEqual(err.getvalue(), "")
+        return out.getvalue()
+
+    def test_the_gates_checkout_names_the_main_it_is_merged_with(self):
+        limited = self.shallow(self.merge)
+        self.assertEqual(self.say(limited, self.head),
+                         f"::notice title=tested-main::{self.new_main}\n")
+        # The event's base plays no part in it, lagging or not.
+        self.assertEqual(self.say(limited, self.head, "--event-base", self.old_main),
+                         f"::notice title=tested-main::{self.new_main}\n")
+
+    def test_a_checkout_that_is_not_that_merge_records_nothing(self):
+        """Nothing, not a guess: `ship` reads no record as "test again"."""
+        for name, revision, head in (
+            ("the head itself", self.head, self.head),
+            ("main", self.new_main, self.head),
+            ("a merge of some other head", self.merge, self.old_main),
+        ):
+            with self.subTest(name):
+                said = self.say(self.shallow(revision, name.replace(" ", "-")), head)
+                self.assertNotIn("::", said)
+                self.assertIn("nothing to record", said)
+
+    def test_the_pull_requests_own_merge_of_main_records_nothing(self):
+        """A head that is itself "merge `origin/main` before ready" has two
+        parents too, and its first is the branch."""
+        self.git(self.full, "checkout", "feature")
+        self.git(self.full, "merge", "--no-ff", self.new_main, "-m", "Merge main")
+        routine = self.git(self.full, "rev-parse", "HEAD")
+        said = self.say(self.shallow(routine, "routine"), routine)
+        self.assertNotIn("::", said)
+
+    def test_the_base_is_still_required_when_a_base_is_what_is_asked_for(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            with self.assertRaises(SystemExit) as stopped:
+                ci_merged_base.main(["--repo", str(self.full),
+                                     "--event-head", self.head])
+        self.assertNotEqual(stopped.exception.code, 0)
+        self.assertIn("--event-base is required", said.getvalue())
+
+    def test_a_malformed_head_is_refused_in_this_mode_too(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as stopped:
+                ci_merged_base.main(["--repo", str(self.full), "--notice",
+                                     "--event-head", "HEAD"])
+        self.assertNotEqual(stopped.exception.code, 0)
+
+    def scope_steps(self):
+        job = TESTS.read_text(encoding="utf-8").split("\n  scope:\n", 1)[1]
+        job = job.split("\n  cargo-test:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", job.split("\n    steps:\n", 1)[1])
+        code = ["\n".join(line for line in step.splitlines()
+                          if not line.lstrip().startswith("#")) for step in steps]
+        # What stands before the first step is the job's own comment.
+        return [step for step in code if step.strip()]
+
+    def test_the_scope_job_says_it_and_only_on_a_pull_request(self):
+        """`scope`, because it is over in seconds: GitHub attaches a job's
+        notices when the job ends, and `ship` has to be able to read one
+        while the gate is still running."""
+        checkout, said = self.scope_steps()[:2]
+        self.assertIn("uses: actions/checkout@v4", checkout)
+        self.assertIn("name: Say which main this run tests", said)
+        self.assertIn("if: github.event_name == 'pull_request'", said)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", said)
+        self.assertIn(
+            'run: python3 tools/ci_merged_base.py --notice --event-head "$HEAD_SHA"',
+            said)
+        self.assertEqual(TESTS.read_text(encoding="utf-8").count("--notice"), 1,
+                         "one job speaks for the run: the one `ship` reads")
+        self.assertEqual(SPEED.read_text(encoding="utf-8").count("--notice"), 0)
+
+    def test_the_scope_job_checks_out_the_merge_with_the_tool_in_it(self):
+        """The notice is read from the commit the job checked out, so the job
+        must check out GitHub's merge of the pull request: no `ref:`."""
+        checkout = self.scope_steps()[0]
+        self.assertNotIn("ref:", checkout)
+        self.assertIn("tools/ci_merged_base.py", checkout)
+        self.assertNotIn("fetch-depth", checkout,
+                         "one commit deep is enough: the parents are read "
+                         "from the commit object")
+
+
+class TheScopeAction(Fixture):
     """The scope action's own script, run in the shallow clone."""
 
-    def decide(self, limited, event_base, event_head):
+    def decide(self, limited, event_base, event_head, before=""):
         (limited / "tools").mkdir(exist_ok=True)
         for tool in ("ci_merged_base.py", "ci_scope.py"):
             (limited / "tools" / tool).write_text(
@@ -203,19 +296,24 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
         ran = subprocess.run(
             ["bash", "-c", script_of(RUST_SCOPE, "scope")], cwd=limited,
             env=dict(os.environ, BASE_SHA=event_base, HEAD_SHA=event_head,
-                     GITHUB_OUTPUT=str(output)),
+                     BEFORE_SHA=before, GITHUB_OUTPUT=str(output)),
             text=True, capture_output=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return output.read_text().strip()
 
+
+class TheRustGateAsksAboutThisPullRequestOnly(TheScopeAction):
     def test_somebody_elses_rust_does_not_send_documentation_through_the_suite(self):
         # The premise: against the lagging base the difference includes Rust.
         self.assertTrue(ci_scope.requires_rust_gate(
             self.git(self.full, "diff", "--name-only",
                      self.old_main, self.merge).splitlines()))
         limited = self.shallow(self.merge)
+        # And it names the `main` the merge was built on, not the lagging
+        # base: that is the commit whose own run the gate asks whether a
+        # failure of the site's check came with `main` (`tools/ci_gate.py`).
         self.assertEqual(self.decide(limited, self.old_main, self.head),
-                         "rust_gate=false")
+                         f"merged_main={self.new_main}\nrust_gate=false")
 
     def test_this_pull_requests_rust_still_runs_the_suite(self):
         self.git(self.full, "checkout", "feature")
@@ -226,7 +324,7 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
         merge = self.git(self.full, "rev-parse", "HEAD")
         limited = self.shallow(merge, "rust")
         self.assertEqual(self.decide(limited, self.old_main, head),
-                         "rust_gate=true")
+                         f"merged_main={self.new_main}\nrust_gate=true")
 
     def test_a_head_checkout_falls_back_to_the_wider_comparison(self):
         """Not GitHub's merge: compare with the event's base, as before."""
@@ -237,8 +335,58 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
                  "Merge origin/main")
         ready = self.git(self.full, "rev-parse", "HEAD")
         limited = self.shallow(ready, "ready")
+        # The commit named is then the event's base: a commit of `main`
+        # with a run of its own all the same.
         self.assertEqual(self.decide(limited, self.old_main, ready),
-                         "rust_gate=true")
+                         f"merged_main={self.old_main}\nrust_gate=true")
+
+
+class APushAsksWhatItChanged(TheScopeAction):
+    """The same script on a push to `main`, where the payload has no pull
+    request and names the commit the branch was at before."""
+
+    def setUp(self):
+        super().setUp()
+        self.git(self.full, "checkout", "--detach", self.new_main)
+        (self.full / "src/reads.rs").write_text(
+            '// see docs/only-mentioned.md\nconst T: &str = include_str!("../docs/compiled-in.md");\n')
+        (self.full / "docs").mkdir(exist_ok=True)
+        self.before = self.commit("Rust that reads a document")
+
+    def push(self, *paths, before=None):
+        """The answer for a push that writes `paths` on the commit before it."""
+        for path in paths:
+            (self.full / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.full / path).write_text(f"changed {path}\n")
+        after = self.commit("the push")
+        limited = self.shallow(after, "push-" + "-".join(path.replace("/", "-") for path in paths))
+        return self.decide(limited, "", "", before=self.before if before is None else before)
+
+    def test_a_push_that_changes_nothing_rust_reads_does_not_run_the_suite(self):
+        self.assertEqual(self.push("docs/plain.md", "tools/x.py", "beta/page.html"), "rust_gate=false")
+
+    def test_a_document_only_mentioned_in_a_comment_is_not_read(self):
+        self.assertEqual(self.push("docs/only-mentioned.md"), "rust_gate=false")
+
+    def test_a_push_of_rust_or_of_the_rules_runs_it(self):
+        self.assertEqual(self.push("src/new.rs", "docs/plain.md"), "rust_gate=true")
+        self.assertEqual(self.push("data/rules.json"), "rust_gate=true")
+
+    def test_a_document_rust_compiles_in_runs_it_whatever_its_folder(self):
+        """The pull request that changed it was let off by its folder."""
+        self.assertFalse(ci_scope.requires_rust_gate(["docs/compiled-in.md"]))
+        self.assertEqual(self.push("docs/compiled-in.md", "docs/plain.md"), "rust_gate=true")
+
+    def test_every_commit_of_the_push_counts(self):
+        (self.full / "src/first.rs").write_text("first\n")
+        self.commit("the first of two")
+        self.assertEqual(self.push("docs/second.md"), "rust_gate=true")
+
+    def test_without_a_commit_to_compare_with_the_suite_runs(self):
+        for name, before in (("a new branch", "0" * 40), ("no such field", ""),
+                             ("not a commit", "main"), ("one the server will not give", "1" * 40)):
+            with self.subTest(name):
+                self.assertEqual(self.push(f"docs/{name.replace(' ', '-')}.md", before=before), "rust_gate=true")
 
 
 class BothGatesAskThroughTheTool(unittest.TestCase):
@@ -251,13 +399,12 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
 
         cost = script_of(COST_SCOPE, "base")
         self.assertIn('baseline="$(python3 tools/ci_merged_base.py', cost)
-        self.assertIn('git fetch --no-tags --depth=1 origin "$baseline"', cost)
+        self.assertIn('git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"', cost)
         self.assertIn('echo "sha=$baseline" >> "$GITHUB_OUTPUT"', cost)
-        measure = script_of(COST_SCOPE, "scope")
-        self.assertIn('git diff --name-only "$BASELINE" HEAD', measure)
+        measure = COST_SCOPE.read_text(encoding="utf-8").split("      id: scope\n", 1)[1].split("\n    - ", 1)[0]
+        self.assertIn('run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"\n', measure)
         self.assertNotIn("CIVVIS_BASE_SHA", measure)
-        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}",
-                      COST_SCOPE.read_text(encoding="utf-8"))
+        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}", measure)
 
     def test_a_failed_lookup_stops_the_step(self):
         """`base="$(...)"` must not carry on with an empty base.
@@ -291,9 +438,10 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
     def test_every_caller_passes_both_commits_of_the_event(self):
         for workflow, action in ((TESTS, "rust-gate-scope"),
                                  (SPEED, "paired-cost-scope")):
+            asking = 5 if workflow == TESTS else 2
             text = workflow.read_text(encoding="utf-8")
             calls = text.split(f"uses: ./.github/actions/{action}\n")[1:]
-            self.assertEqual(len(calls), 2, workflow.name)
+            self.assertEqual(len(calls), asking, workflow.name)
             for call in calls:
                 call = call.split("\n\n", 1)[0].split("\n      - ", 1)[0]
                 self.assertIn(
@@ -307,7 +455,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
         sparse = sparse.split("sparse-checkout-cone-mode", 1)[0]
         self.assertEqual(
             sorted(line.strip() for line in sparse.splitlines() if line.strip()),
-            [".github/actions", "tools/ci_merged_base.py", "tools/ci_scope.py"])
+            ["tools/ci_merged_base.py"])
 
     def test_the_baseline_is_built_from_the_scope_steps_commit(self):
         text = SPEED.read_text(encoding="utf-8")
@@ -320,8 +468,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
 
     def test_a_change_to_the_tool_is_measured(self):
         """It picks the baseline, so it is part of the harness."""
-        self.assertIn(r"tools/ci_merged_base\.py$",
-                      script_of(COST_SCOPE, "scope"))
+        self.assertTrue(engine_change.is_measured("tools/ci_merged_base.py"))
 
 
 if __name__ == "__main__":

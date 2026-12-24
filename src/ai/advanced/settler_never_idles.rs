@@ -16,7 +16,7 @@
 //! for the run that motivated it, and none was ever charged for the turns
 //! it costs, because every one of the holds that matter is gated on a
 //! host-only gene (`frontier-loyalty`, `live-formationless-settler-shadow`)
-//! or on `loyalty-rate-alarm`, and the screen cannot price host-only genes
+//! or on `loyalty-rate-alarm` (since removed), and the screen cannot price host-only genes
 //! (`docs/AI_GAPS.md`, "the settler-idling lane cannot be screened at all").
 //! Worst of all, when every preferred site is refused the code *held*
 //! (`return false`) instead of asking a wider question — and every refused
@@ -64,14 +64,17 @@
 //! Off, every touched path is byte-identical to before.
 
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
+use super::settler_fallback_takes_seen_ground::Ground;
+use super::settling::SettlerDecisionCache;
 use super::{
-    AdvancedAi, SettlerWalkCosts, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
+    AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
     SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_DEAD_SITE_AVOID_TURNS, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
+use crate::world::TileBits;
 use crate::Pos;
 use std::collections::HashSet;
 
@@ -173,9 +176,18 @@ impl AdvancedAi {
     /// contract. `settle_site_forecast_revolt` already limits the result to
     /// the ordinary forty-turn growth horizon, so Science refuses every
     /// forecasted revolt while other lanes only refuse the urgent half.
-    fn exhaustion_site_revolt(&self, g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
-        Self::settle_site_forecast_revolt(g, pid, site)
+    fn exhaustion_site_revolt_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        forecast: &SiteForecast,
+    ) -> Option<(f64, f64)> {
+        Self::site_forecast_revolt(g, pid, site, forecast)
             .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+            // `pressed-site-sends-the-governor`: less a revolt the Governor we
+            // can send would stop. Unchanged with the gene off.
+            .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
     }
 
     /// The countdown case belongs to every fallback (including nearest-legal),
@@ -188,8 +200,19 @@ impl AdvancedAi {
         site: Pos,
         price_present: bool,
     ) -> Option<String> {
+        self.exhaustion_site_hold_verdict_with(g, pid, site, price_present, &SiteForecast::new())
+    }
+
+    fn exhaustion_site_hold_verdict_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        price_present: bool,
+        forecast: &SiteForecast,
+    ) -> Option<String> {
         if price_present {
-            if let Some((rate, turns)) = self.exhaustion_site_revolt(g, pid, site) {
+            if let Some((rate, turns)) = self.exhaustion_site_revolt_with(g, pid, site, forecast) {
                 return Some(format!(
                     "the city would lose {:.1} Loyalty a turn and revolt in about {:.0} turns",
                     -rate,
@@ -238,7 +261,7 @@ impl AdvancedAi {
             let distance = g.wdist(city.pos, site);
             if city.owner == pid {
                 nearest_own = Some(nearest_own.map_or(distance, |d| d.min(distance)));
-            } else if !g.players[city.owner].is_minor && !g.players[city.owner].is_barbarian {
+            } else if g.players[city.owner].is_major() {
                 nearest_rival = Some(nearest_rival.map_or(distance, |d| d.min(distance)));
             }
         }
@@ -249,12 +272,106 @@ impl AdvancedAi {
         }
     }
 
-    /// Drop sites beside an unresolved major border when frontier protection
-    /// is active. The broader rival-sphere sieve still needs the optional
-    /// exhaustion gene or an explicit Science contract.
-    fn set_aside_unpriceable_sites(&self, g: &Game, pid: usize, candidates: &mut Vec<(Pos, f64)>) {
+    fn exhaustion_site_unpriceable_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        cache: &mut SettlerDecisionCache,
+        site: Pos,
+    ) -> Option<&'static str> {
+        (self.frontier_loyalty
+            && cache.beside_unresolved_major_border(g, site)
+            && !self.hidden_border_yields(g, pid, site))
+        .then_some("a rival border within five tiles may hide the city that would press it")
+    }
+
+    fn exhaustion_site_hold_verdict_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        cache: &mut SettlerDecisionCache,
+        site: Pos,
+        price_present: bool,
+    ) -> Option<String> {
+        let detail = self.journal().wants(crate::reasoning::Level::Detail);
+        if price_present {
+            let science_targeted = self.science_targeted(g);
+            if !detail {
+                let spare_gov = cache.has_spare_governor(&self.base, g, pid);
+                let revolt =
+                    if let Some(&cached) = cache.site_forecasts.get(&site) {
+                        cached.is_some_and(|(rate, turns)| {
+                            (science_targeted || turns < STRANDED_SITE_MIN_HOLD_TURNS)
+                                && !(spare_gov && rate < 0.0 && rate + 8.0 >= 2.0)
+                        })
+                    } else {
+                        let bounds = {
+                            let ctx = cache.loyalty_ctx_for(g, pid);
+                            g.speculative_settlement_loyalty_bounds(pid, site, ctx)
+                        };
+                        match bounds {
+                            crate::game::SpeculativeLoyaltyBounds::LockedZero => {
+                                cache.site_forecasts.insert(site, None);
+                                false
+                            }
+                            crate::game::SpeculativeLoyaltyBounds::Range { base }
+                                if base >= if science_targeted { 7.6 } else { 5.1 } =>
+                            {
+                                if base >= 7.6 {
+                                    cache.site_forecasts.insert(site, None);
+                                }
+                                false
+                            }
+                            crate::game::SpeculativeLoyaltyBounds::Range { base }
+                                if base
+                                    <= if spare_gov {
+                                        -12.1
+                                    } else if science_targeted {
+                                        -8.6
+                                    } else {
+                                        -11.1
+                                    } =>
+                            {
+                                true
+                            }
+                            _ => cache.site_forecast_revolt(g, pid, site).is_some_and(
+                                |(rate, turns)| {
+                                    (science_targeted || turns < STRANDED_SITE_MIN_HOLD_TURNS)
+                                        && !(spare_gov && rate < 0.0 && rate + 8.0 >= 2.0)
+                                },
+                            ),
+                        }
+                    };
+                if revolt {
+                    return Some(String::new());
+                }
+            } else if let Some((rate, turns)) = cache
+                .site_forecast_revolt(g, pid, site)
+                .filter(|(_, turns)| science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+                .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
+            {
+                return Some(format!(
+                    "the city would lose {:.1} Loyalty a turn and revolt in about {:.0} turns",
+                    -rate,
+                    turns.ceil()
+                ));
+            }
+        }
+        self.native_settlement_risk_verdict(g, pid, site)
+    }
+
+    fn set_aside_unpriceable_sites_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        cache: &mut SettlerDecisionCache,
+        candidates: &mut Vec<(Pos, f64)>,
+    ) {
         let before = candidates.len();
-        candidates.retain(|(pos, _)| self.exhaustion_site_unpriceable(g, pid, *pos).is_none());
+        candidates.retain(|(pos, _)| {
+            self.exhaustion_site_unpriceable_cached(g, pid, cache, *pos)
+                .is_none()
+        });
         let unpriceable = before - candidates.len();
         if unpriceable > 0 {
             think!(self.journal(), Expansion, Detail,
@@ -263,11 +380,11 @@ impl AdvancedAi {
                     the forecast cannot price that Loyalty pressure, and the exhaustion \
                     search will not guess at a city it would hand to that rival");
         }
-        if !self.exhaustion_loyalty_guard && !self.science_targeted(g) {
+        if !self.science_targeted(g) {
             return;
         }
         let before = candidates.len();
-        candidates.retain(|(pos, _)| !Self::inside_rival_sphere(g, pid, *pos));
+        candidates.retain(|(pos, _)| !cache.inside_rival_sphere(g, pid, *pos));
         let in_sphere = before - candidates.len();
         if in_sphere > 0 {
             think!(self.journal(), Expansion, Detail,
@@ -290,17 +407,24 @@ impl AdvancedAi {
     /// per-Settler exclusions.
     /// `None` when the map holds nothing this Settler can reach.
     pub(super) fn settler_exhaustion_target(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        self.settler_exhaustion_target_sharing(g, pid, uid, &mut SettlerWalkCosts::new())
+        self.settler_exhaustion_target_sharing(
+            g,
+            pid,
+            uid,
+            &mut SettlerWalkCosts::new(),
+            &mut SettlerDecisionCache::default(),
+        )
     }
 
     /// [`Self::settler_exhaustion_target`] for a Settler step that already
-    /// flooded its walk on this board (`settler_walk_costs_cached`).
+    /// flooded its walk and populated its decision cache on this board.
     pub(super) fn settler_exhaustion_target_sharing(
         &self,
         g: &Game,
         pid: usize,
         uid: u32,
         walk_costs: &mut SettlerWalkCosts,
+        cache: &mut SettlerDecisionCache,
     ) -> Option<Pos> {
         let from = g.units[&uid].pos;
         // The normal target picker receives this exception explicitly, but
@@ -319,25 +443,27 @@ impl AdvancedAi {
             STRANDED_SITE_RADIUS
         };
         let mut ranked: Vec<(Pos, f64)> = self
-            .settle_sites_with_limit(
+            .settle_sites_scanned_in(
                 g,
                 pid,
                 from,
                 radius,
                 Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
+                cache,
             )
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|(pos, value)| {
                 !g.blocked_city_sites.contains(pos)
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
                     && Some(*pos) != avoided
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(pos))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
                     && !self.named_site_spaced_out(g, pid, uid, *pos)
-                    // `settler-target-floor`: exhaustion asks wider, not worse.
+                    // Exhaustion asks wider, not worse.
                     && self.settler_target_clears_floor(g, from, *pos, *value)
             })
             .collect();
@@ -355,30 +481,52 @@ impl AdvancedAi {
             }
             ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
-        self.set_aside_unpriceable_sites(g, pid, &mut ranked);
+        self.set_aside_unpriceable_sites_cached(g, pid, cache, &mut ranked);
         // Unseen plots wait until no seen site passes either tier. Without
         // the native policy or opt-in, the order is the historical one. See
         // `advanced/settler_fallback_takes_seen_ground.rs`.
         let mut fog = self.exhaustion_fog_set_aside(g, pid, &mut ranked);
-        if let Some((site, value)) = self.exhaustion_ranked_site(g, pid, uid, &mut ranked) {
+        if let Some((site, value)) =
+            self.exhaustion_ranked_site_with_cache(g, pid, uid, &mut ranked, cache)
+        {
             self.journal_fog_passed_over(g, pid, uid, site, Some(value), &fog);
             return Some(site);
         }
         if self.exhaustion_prefers_seen_ground(g, pid) {
-            if let Some(site) = self.exhaustion_legal_site(g, pid, uid, radius, avoided, true) {
+            if let Some(site) = self.exhaustion_legal_site_with_cache(
+                g,
+                pid,
+                uid,
+                radius,
+                avoided,
+                Ground::Seen,
+                cache,
+            ) {
                 self.journal_fog_passed_over(g, pid, uid, site, None, &fog);
                 return Some(site);
             }
-            if let Some((site, _)) = self.exhaustion_ranked_site(g, pid, uid, &mut fog) {
-                return Some(site);
+            if let Some((site, _)) =
+                self.exhaustion_ranked_site_with_cache(g, pid, uid, &mut fog, cache)
+            {
+                return Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache));
             }
         }
-        self.exhaustion_legal_site(g, pid, uid, radius, avoided, false)
+        let site = self.exhaustion_legal_site_with_cache(
+            g,
+            pid,
+            uid,
+            radius,
+            avoided,
+            Ground::Any,
+            cache,
+        )?;
+        Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache))
     }
 
     /// Tier 2 of [`Self::settler_exhaustion_target`]: the first reachable
     /// ranked site whose Loyalty forecast holds, paying at most
     /// [`STRANDED_FORECAST_RETRIES`] refusals. A refused site leaves `ranked`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn exhaustion_ranked_site(
         &self,
         g: &Game,
@@ -386,11 +534,28 @@ impl AdvancedAi {
         uid: u32,
         ranked: &mut Vec<(Pos, f64)>,
     ) -> Option<(Pos, f64)> {
+        self.exhaustion_ranked_site_with_cache(
+            g,
+            pid,
+            uid,
+            ranked,
+            &mut SettlerDecisionCache::default(),
+        )
+    }
+
+    fn exhaustion_ranked_site_with_cache(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        ranked: &mut Vec<(Pos, f64)>,
+        cache: &mut SettlerDecisionCache,
+    ) -> Option<(Pos, f64)> {
         for _ in 0..=STRANDED_FORECAST_RETRIES {
-            let Some((site, value)) = BasicAi::first_reachable_settle_site(g, uid, ranked) else {
+            let Some((site, value)) = cache.first_reachable_settle_site(g, uid, ranked) else {
                 break;
             };
-            match self.exhaustion_site_hold_verdict(g, pid, site, true) {
+            match self.exhaustion_site_hold_verdict_cached(g, pid, cache, site, true) {
                 Some(why) => {
                     think!(self.journal(), Expansion, Detail,
                            "Settler skips a doomed site at {site:?}";
@@ -412,6 +577,7 @@ impl AdvancedAi {
 
     /// Tier 3 of [`Self::settler_exhaustion_target`]: any legal reachable
     /// site. `seen_only` leaves out every plot the board marks unknown.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn exhaustion_legal_site(
         &self,
         g: &Game,
@@ -420,6 +586,28 @@ impl AdvancedAi {
         radius: i32,
         avoided: Option<Pos>,
         seen_only: bool,
+    ) -> Option<Pos> {
+        self.exhaustion_legal_site_with_cache(
+            g,
+            pid,
+            uid,
+            radius,
+            avoided,
+            if seen_only { Ground::Seen } else { Ground::Any },
+            &mut SettlerDecisionCache::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn exhaustion_legal_site_with_cache(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        radius: i32,
+        avoided: Option<Pos>,
+        ground: Ground,
+        cache: &mut SettlerDecisionCache,
     ) -> Option<Pos> {
         let from = g.units[&uid].pos;
         // Tier 3 normally asks for the nearest legal site.  The live bridge
@@ -432,81 +620,212 @@ impl AdvancedAi {
         // native/evaluator controllers.
         let live_fallback_safety = self.live_settler_capture_lessons && self.settlement_safety;
         let science_targeted = self.science_targeted(g);
-        let live_fallback_loyalty = science_targeted
-            || (live_fallback_safety && (self.base.loyalty_rate_alarm || self.frontier_loyalty));
-        let visible = live_fallback_safety.then(|| self.battlefront_visibility(g, pid));
-        let mut legal: Vec<(Pos, f64)> = g
+        let live_fallback_loyalty =
+            science_targeted || (live_fallback_safety && self.frontier_loyalty);
+        let detail_logging = self.journal().wants(crate::reasoning::Level::Detail);
+        // Deferring `settle_site_loyalty_verdict` out of the full-map filter
+        // pass into the sorted reachable loop avoids running hundreds of
+        // speculative city foundings on unreachable or low-ranked sites while
+        // returning the exact same reachable site. Keep eager filtering only
+        // when Detail journaling is recording `set_aside_unpriceable_sites`
+        // counts so journal detail messages stay byte-for-byte identical too.
+        let defer_loyalty = live_fallback_loyalty && !detail_logging;
+        let visible = live_fallback_safety.then(|| cache.visible_for(self, g, pid));
+        let route_reachable = cache.route_reachable_for(g, uid);
+        let prefilter_reachable = !detail_logging && route_reachable.is_some();
+        // Precompute the city-founding exclusion ring once as a tile bitset so
+        // full-map scans avoid an O(cities) `wdist_capped` loop per plot.
+        // Reuse the standard radius-3 founding exclusion from the shared scan
+        // cache whenever `min_city_dist` matches it.
+        let min_dist = self.base.w.min_city_dist;
+        let exclude_radius = if min_dist.is_finite() {
+            min_dist.ceil() as i32 - 1
+        } else {
+            -1
+        };
+        let owned_city_exclusion = if exclude_radius == 3 && cache.shared.exclusions.is_some() {
+            None
+        } else {
+            (exclude_radius >= 0 && !g.cities.is_empty()).then(|| {
+                let mut bits = TileBits::with_capacity(g.map.tiles.len());
+                for city in g.cities.values() {
+                    g.map.for_each_disk(city.pos, exclude_radius, |pos| {
+                        if let Some(index) = g.map.tiles.index_of(pos) {
+                            bits.insert(index);
+                        }
+                    });
+                }
+                bits
+            })
+        };
+        let city_exclusion: Option<&TileBits> = if exclude_radius == 3 {
+            cache
+                .shared
+                .exclusions
+                .as_ref()
+                .map(|(cities, _)| cities)
+                .or(owned_city_exclusion.as_ref())
+        } else {
+            owned_city_exclusion.as_ref()
+        };
+        let tiles = g.map.tiles.values().as_slice();
+        let candidates: Vec<Pos> = g
             .wdisk(from, radius)
             .into_iter()
             .filter(|pos| {
-                self.base.valid_settle_site(g, pid, *pos)
+                let valid = if let Some(index) = g.map.tiles.index_of(*pos) {
+                    if prefilter_reachable
+                        && *pos != from
+                        && route_reachable
+                            .as_ref()
+                            .is_some_and(|bits| !bits.contains(index))
+                    {
+                        return false;
+                    }
+                    if city_exclusion.is_some_and(|bits| bits.contains(index)) {
+                        false
+                    } else {
+                        let tile = &tiles[index];
+                        !g.rules.is_water(tile)
+                            && g.rules.is_passable(tile)
+                            && !g.tile_is_natural_wonder(tile)
+                            && tile.owner_city.is_none_or(|cid| {
+                                g.cities.get(&cid).is_some_and(|city| city.owner == pid)
+                            })
+                    }
+                } else if prefilter_reachable && *pos != from {
+                    return false;
+                } else {
+                    self.base.valid_settle_site(g, pid, *pos)
+                };
+                valid
                     && !g.blocked_city_sites.contains(pos)
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
                     && Some(*pos) != avoided
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(pos))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
                     && !self.named_site_spaced_out(g, pid, uid, *pos)
-                    && !(seen_only && Self::plot_is_unseen(g, *pos))
-            })
-            .filter_map(|pos| {
-                if !live_fallback_safety {
-                    if science_targeted && self.settle_site_loyalty_verdict(g, pid, pos).is_some() {
-                        return None;
-                    }
-                    return Some((pos, -(g.wdist(from, pos) as f64)));
-                }
-                let visible = visible
-                    .as_ref()
-                    .expect("the live fallback owns a visibility frame");
-                // A fallback target is not allowed to be a tile a visible
-                // hostile can already take next turn.  If every legal plot
-                // is exposed, returning no target lets the emergency flee
-                // pass/stranded watchdog hold or retreat instead of knowingly
-                // marching into the capture envelope.
-                let tile_risk = self.settlement_tile_risk(g, pid, Some(uid), pos, visible);
-                if tile_risk > SETTLER_STEP_RISK_LIMIT {
-                    return None;
-                }
-                // The ranked exhaustion tier already forecasts Loyalty.  Keep
-                // that same guard on the live nearest/legal fallback: otherwise
-                // exhausting the ranked list would make the bridge deliberately
-                // choose a site the forecast just proved would revolt.
-                if live_fallback_loyalty && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
-                {
-                    return None;
-                }
-                let site_value = self.settle_value_visible(g, pid, pos, visible);
-                let route_penalty = g
-                    .path_to(uid, pos)
-                    .map(|path| {
-                        let (movement_cost, route_risk) =
-                            self.settlement_route_risk(g, pid, uid, &path, visible);
-                        movement_cost * 0.8 + route_risk
-                    })
-                    .unwrap_or(0.0);
-                let distance_penalty = if radius > 12 { 0.78 } else { 1.25 };
-                Some((
-                    pos,
-                    site_value - distance_penalty * g.wdist(from, pos) as f64 - route_penalty,
-                ))
+                    && ground.accepts(g, *pos)
             })
             .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        let mut legal: Vec<(Pos, f64)> = if !live_fallback_safety {
+            candidates
+                .into_iter()
+                .filter_map(|pos| {
+                    if live_fallback_loyalty
+                        && !defer_loyalty
+                        && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
+                    {
+                        return None;
+                    }
+                    Some((pos, -(g.wdist(from, pos) as f64)))
+                })
+                .collect()
+        } else {
+            let visible = visible
+                .as_ref()
+                .expect("the live fallback owns a visibility frame");
+            let threats = self.site_threats(g, pid, visible);
+            let score_visible = self.settlement_scan_scorer(g, pid, visible);
+            let distance_penalty = if radius > 12 { 0.78 } else { 1.25 };
+            // Collect candidates that pass cheap risk/border sieves first so
+            // `cache` can be borrowed freely for cached border/sphere checks.
+            let mut risk_passed: Vec<Pos> = Vec::with_capacity(candidates.len());
+            for pos in candidates {
+                let tile_risk = self.settlement_tile_risk_with_threats(
+                    g,
+                    pid,
+                    Some(uid),
+                    pos,
+                    visible,
+                    &threats,
+                    true,
+                );
+                if tile_risk <= SETTLER_STEP_RISK_LIMIT {
+                    risk_passed.push(pos);
+                }
+            }
+            if defer_loyalty {
+                risk_passed.retain(|&pos| {
+                    self.exhaustion_site_unpriceable_cached(g, pid, cache, pos)
+                        .is_none()
+                        && !(science_targeted && cache.inside_rival_sphere(g, pid, pos))
+                });
+            } else if live_fallback_loyalty {
+                risk_passed.retain(|&pos| {
+                    !self.settle_site_loyalty_verdict_is_some_cached(g, pid, pos, cache)
+                });
+            }
+            let (paths, scores) = cache.paths_and_scores_for(g, uid);
+            risk_passed
+                .into_iter()
+                .map(|pos| {
+                    let site_value = if let Some(&cached) = scores.get(&pos) {
+                        cached
+                    } else {
+                        let value = score_visible(pos);
+                        scores.insert(pos, value);
+                        value
+                    };
+                    let route_penalty = paths
+                        .get(&pos)
+                        .map(|path| {
+                            let (movement_cost, route_risk) = self
+                                .settlement_route_risk_with_threats(
+                                    g, pid, uid, path, visible, &threats,
+                                );
+                            movement_cost * 0.8 + route_risk
+                        })
+                        .unwrap_or(0.0);
+                    (
+                        pos,
+                        site_value - distance_penalty * g.wdist(from, pos) as f64 - route_penalty,
+                    )
+                })
+                .collect()
+        };
         legal.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        self.set_aside_unpriceable_sites(g, pid, &mut legal);
+        if !(defer_loyalty && live_fallback_safety) {
+            self.set_aside_unpriceable_sites_cached(g, pid, cache, &mut legal);
+        }
         // The prior present-age forecast remains optional. Price the imminent
         // age on the nearest reachable shortlist even without that option.
-        let price_present = self.exhaustion_loyalty_guard || science_targeted;
-        for _ in 0..=STRANDED_FORECAST_RETRIES {
-            let (site, _) = BasicAi::first_reachable_settle_site(g, uid, &legal)?;
-            if let Some(why) = self.exhaustion_site_hold_verdict(g, pid, site, price_present) {
+        let price_present = science_targeted;
+        let mut remaining = legal.as_slice();
+        let mut retries = 0usize;
+        while retries <= STRANDED_FORECAST_RETRIES {
+            let (site, _) = if prefilter_reachable {
+                *remaining.first()?
+            } else {
+                cache.first_reachable_settle_site(g, uid, remaining)?
+            };
+            let idx = if prefilter_reachable {
+                0
+            } else {
+                remaining
+                    .iter()
+                    .position(|(pos, _)| *pos == site)
+                    .expect("reachable site must belong to remaining slice")
+            };
+            remaining = &remaining[idx + 1..];
+            if defer_loyalty && self.settle_site_loyalty_verdict_is_some_cached(g, pid, site, cache)
+            {
+                continue;
+            }
+            if let Some(why) =
+                self.exhaustion_site_hold_verdict_cached(g, pid, cache, site, price_present)
+            {
                 think!(self.journal(), Expansion, Detail,
                        "Settler skips a doomed nearest site at {site:?}";
                        "no ranked site is reachable and the nearest legal one would be taken, but {why}";
                        site);
-                legal.retain(|(pos, _)| *pos != site);
+                retries += 1;
                 continue;
             }
             if live_fallback_safety {
@@ -542,7 +861,7 @@ impl AdvancedAi {
             // fleet. `false` with the gene off.
             && !self.raiders_refuse_the_fallback_founding(g, pid, uid, here)
             && self.exhaustion_site_unpriceable(g, pid, here).is_none()
-            && !((self.exhaustion_loyalty_guard || science_targeted)
+            && !(science_targeted
                 && Self::inside_rival_sphere(g, pid, here))
             && self
                 .exhaustion_site_hold_verdict(g, pid, here, true)
@@ -566,10 +885,14 @@ impl AdvancedAi {
         // 29 to 66, twelve turns of them walking back into the corridor, and
         // the empire held two cities at turn 60. A stranded Settler is the
         // exhausted state, so the corridor drops here and the next turn's
-        // search runs as any Settler's.
+        // search runs as any Settler's. The release is remembered: a Settler
+        // released while it stands in the one-city capital would otherwise be
+        // anchored again by `remember_early_settler_home` on the next turn
+        // (live Immortal civvis-t1*-20261212T171044Z, turns 25 to 55).
         if self.stranded_settler_leaves_the_corridor
             && self.early_settler_homes.remove(&uid).is_some()
         {
+            self.early_settler_released.insert(uid);
             think!(self.journal(), Expansion, Decision, "Settler leaves its early corridor at {here:?}";
                    "no legal site is reachable within {EARLY_SETTLER_HOME_RADIUS} tiles of its \
                     capital and none here; it searches as any Settler from next turn"; here);
@@ -673,7 +996,7 @@ impl AdvancedAi {
             || unit.kind != "settler"
             || unit.linked_to.is_some()
             || self.settler_targets.contains_key(&uid)
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
             || !reach.ships_only()
             || !reach.covers(g, here)
             || g.city_at(here).is_some()
@@ -837,7 +1160,7 @@ impl AdvancedAi {
         let cached = self.settler_targets.get(&uid).copied().filter(|target| {
             self.early_settler_site_allowed(g, pid, uid, *target)
                 && !self.settler_site_is_dead(uid, *target)
-                && (!self.settler_threat_detour_on()
+                && (!self.settler_routing_recovery_on()
                     || !self.settler_threat_deferrals.contains_key(target))
                 && !self.settler_target_reserved_by_other(g, pid, uid, *target)
                 && ((*target == current && g.can_found_city(uid))

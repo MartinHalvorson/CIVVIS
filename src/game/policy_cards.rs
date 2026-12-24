@@ -10,9 +10,121 @@
 //! A civic that unlocks a replacement also retires any predecessors in
 //! the current deck. The player chooses how to refill the vacant slots.
 
+use std::sync::OnceLock;
+
 use super::*;
+use crate::rules::PolicySpec;
+
+#[derive(Clone, Copy)]
+struct PolicyCatalogRow {
+    card: Name,
+    civic: Option<Name>,
+    dark_age: bool,
+    eras: Option<(usize, usize)>,
+    requires_great_person: Option<Name>,
+    legacy_of: Option<Name>,
+    only_under: Option<Name>,
+    replaces_start: u16,
+    replaces_len: u16,
+}
+
+pub(crate) struct PolicyCatalog {
+    cards: Vec<PolicyCatalogRow>,
+    replaces_pool: Vec<u16>,
+    /// For each retired card `Name`, the `Option<Name>` civic gate of every
+    /// successor card that replaces it.
+    replaced_by: crate::fast_map::FastMap<Name, Vec<Option<Name>>>,
+    /// The cards that keep a left government's bonuses.
+    government_legacies: Vec<Name>,
+}
+
+impl PolicyCatalog {
+    fn build(rules: &Rules) -> Self {
+        let mut idx_by_name: crate::fast_map::FastMap<Name, u16> =
+            crate::fast_map::FastMap::default();
+        idx_by_name.reserve(rules.policies.len());
+        for (i, (&card, _)) in rules.policies.iter().enumerate() {
+            idx_by_name.insert(card, i as u16);
+        }
+        let mut cards = Vec::with_capacity(rules.policies.len());
+        let mut replaces_pool = Vec::new();
+        let mut replaced_by: crate::fast_map::FastMap<Name, Vec<Option<Name>>> =
+            crate::fast_map::FastMap::default();
+        for (&card, spec) in rules.policies.iter() {
+            let replaces_start = replaces_pool.len() as u16;
+            for &old in &spec.replaces {
+                if let Some(&old_idx) = idx_by_name.get(&old) {
+                    replaces_pool.push(old_idx);
+                }
+                replaced_by.entry(old).or_default().push(spec.civic);
+            }
+            let replaces_len = (replaces_pool.len() as u16) - replaces_start;
+            cards.push(PolicyCatalogRow {
+                card,
+                civic: spec.civic,
+                dark_age: spec.dark_age,
+                eras: spec.eras,
+                requires_great_person: spec.requires_great_person,
+                legacy_of: spec.legacy_of,
+                only_under: spec.only_under,
+                replaces_start,
+                replaces_len,
+            });
+        }
+        let government_legacies = rules
+            .policies
+            .iter()
+            .filter(|(_, spec)| spec.legacy_effects.is_some())
+            .map(|(&card, _)| card)
+            .collect();
+        Self {
+            cards,
+            replaces_pool,
+            replaced_by,
+            government_legacies,
+        }
+    }
+}
+
+#[inline]
+fn with_policy_catalog<R>(rules: &Rules, f: impl FnOnce(&PolicyCatalog) -> R) -> R {
+    let cat = rules
+        .policy_catalog
+        .get_or_init(|| PolicyCatalog::build(rules));
+    f(cat)
+}
+
+struct PolicyCardNames {
+    military_policy_slots: Name,
+    economic_policy_slots: Name,
+    diplomatic_policy_slots: Name,
+    wildcard_policy_slots: Name,
+}
+
+impl PolicyCardNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<PolicyCardNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            military_policy_slots: Name::new("military_policy_slots"),
+            economic_policy_slots: Name::new("economic_policy_slots"),
+            diplomatic_policy_slots: Name::new("diplomatic_policy_slots"),
+            wildcard_policy_slots: Name::new("wildcard_policy_slots"),
+        })
+    }
+}
 
 impl Game {
+    /// Tell an open policy-read trace that the government's bonuses were read,
+    /// which any legacy card can change.
+    pub(super) fn note_government_legacy_reads(&self) {
+        with_policy_catalog(&self.rules, |cat| {
+            for &card in &cat.government_legacies {
+                self.note_policy_card_read(card);
+            }
+        });
+    }
+
     /// Gathering Storm's ObsoletePolicies applies when the successor
     /// unlocks, even if the player never slots it. Walk only the unlocks
     /// indexed for the newly completed civic. A successor can retire
@@ -99,14 +211,40 @@ impl Game {
                 slots.economic += extra.economic;
             }
         }
-        slots.military +=
-            self.empire_wonder_effect(pid, crate::name!("military_policy_slots")) as i64;
-        slots.economic +=
-            self.empire_wonder_effect(pid, crate::name!("economic_policy_slots")) as i64;
-        slots.diplomatic +=
-            self.empire_wonder_effect(pid, crate::name!("diplomatic_policy_slots")) as i64;
-        slots.wildcard +=
-            self.empire_wonder_effect(pid, crate::name!("wildcard_policy_slots")) as i64;
+        let names = PolicyCardNames::get();
+        if self.query_memo.wonder_effects.borrow().is_some() {
+            slots.military += self.empire_wonder_effect(pid, names.military_policy_slots) as i64;
+            slots.economic += self.empire_wonder_effect(pid, names.economic_policy_slots) as i64;
+            slots.diplomatic +=
+                self.empire_wonder_effect(pid, names.diplomatic_policy_slots) as i64;
+            slots.wildcard += self.empire_wonder_effect(pid, names.wildcard_policy_slots) as i64;
+        } else {
+            let (mut mil, mut eco, mut dip, mut wild) = (0.0, 0.0, 0.0, 0.0);
+            for city in self.cities.values() {
+                if city.owner != pid || city.wonders.is_empty() {
+                    continue;
+                }
+                for (wonder, _) in city.working_wonders() {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    if let Some(v) = effects.get_name(names.military_policy_slots) {
+                        mil += v;
+                    }
+                    if let Some(v) = effects.get_name(names.economic_policy_slots) {
+                        eco += v;
+                    }
+                    if let Some(v) = effects.get_name(names.diplomatic_policy_slots) {
+                        dip += v;
+                    }
+                    if let Some(v) = effects.get_name(names.wildcard_policy_slots) {
+                        wild += v;
+                    }
+                }
+            }
+            slots.military += mil as i64;
+            slots.economic += eco as i64;
+            slots.diplomatic += dip as i64;
+            slots.wildcard += wild as i64;
+        }
         // Gathering Storm, TRAIT_ALL_DIPLO_POLICY_ARE_WILDCARDS:
         // ReplacedGovernmentSlotType=SLOT_DIPLOMATIC, AddedGovernmentSlotType
         // =SLOT_WILDCARD, ReplacesAll=1. Include the Potala Palace slot.
@@ -114,11 +252,14 @@ impl Game {
             slots.wildcard += slots.diplomatic;
             slots.diplomatic = 0;
         }
-        if let Some(government) = self.players[pid].government.as_deref() {
-            if self.congress_effect_active("world_ideology", "A", government) {
-                slots.wildcard += 1;
-            } else if self.congress_effect_active("world_ideology", "B", government) {
-                slots.wildcard = slots.wildcard.saturating_sub(1);
+        self.leader_replaces_a_policy_slot(pid, &mut slots);
+        if !self.active_congress_effects.is_empty() {
+            if let Some(government) = self.players[pid].government.as_deref() {
+                if self.congress_effect_active("world_ideology", "A", government) {
+                    slots.wildcard += 1;
+                } else if self.congress_effect_active("world_ideology", "B", government) {
+                    slots.wildcard = slots.wildcard.saturating_sub(1);
+                }
             }
         }
         slots
@@ -143,19 +284,31 @@ impl Game {
     /// iteration cannot depend on insertion history.
     pub(crate) fn prune_policies_to_government(&mut self, pid: usize) -> usize {
         let mut dropped = 0;
-        if self.players[pid].government.as_deref() == Some("classical_republic")
-            && self.players[pid]
-                .policies
-                .remove(&crate::name!("gov_classical_republic"))
-        {
+        let player = &self.players[pid];
+        let government = player.government.as_deref();
+        let closed: Vec<Name> = player
+            .policies
+            .iter()
+            .copied()
+            .filter(|card| {
+                self.rules.policies.get_interned(*card).is_some_and(|spec| {
+                    spec.legacy_of
+                        .is_some_and(|left| Some(left.as_str()) == government)
+                        || !Self::government_card_open(player, spec.only_under, false)
+                })
+            })
+            .collect();
+        for card in closed {
+            self.players[pid].policies.remove(&card);
             dropped += 1;
         }
         loop {
-            let cards = self.players[pid].policies.clone();
-            if cards.is_empty() || self.policies_fit(pid, &cards) {
+            if self.players[pid].policies.is_empty()
+                || self.policies_fit(pid, &self.players[pid].policies)
+            {
                 return dropped;
             }
-            let Some(victim) = cards.iter().next_back().copied() else {
+            let Some(victim) = self.players[pid].policies.iter().next_back().copied() else {
                 return dropped;
             };
             self.players[pid].policies.remove(&victim);
@@ -180,6 +333,80 @@ impl Game {
         overflow + w <= slots.wildcard
     }
 
+    /// Whether a card that belongs to one government may be slotted. In the
+    /// boards live games exported from 2026-12-22 to 12-24, the six such cards
+    /// were on the menu 2,507 times of 2,508 under their own government and
+    /// never, of 4,960, under another.
+    /// While the government is unknown, a host menu that lists the card
+    /// answers for it. Any other card passes.
+    #[inline]
+    fn government_card_open(player: &Player, only_under: Option<Name>, on_host_menu: bool) -> bool {
+        only_under.is_none_or(|own| match player.government.as_deref() {
+            Some(held) => held == own.as_str(),
+            None => on_host_menu,
+        })
+    }
+
+    /// Gates shared by the full menu and a single-card query. The caller
+    /// checks the civic separately because even a hidden, occupied or
+    /// exhausted successor can retire another card.
+    #[inline]
+    fn unlocked_card_offered(
+        &self,
+        pid: usize,
+        card: Name,
+        spec: &PolicySpec,
+        menu: Option<&BTreeSet<Name>>,
+        has_blocked: bool,
+    ) -> bool {
+        let p = &self.players[pid];
+        // The host's menu records the earned legacy even on a fresh mirror
+        // without earlier governments or buildings. The menu filter below
+        // still has to admit the card, and it cannot stack with its source.
+        (p.policies.is_empty() || !p.policies.contains(&card))
+            && (!has_blocked || !self.blocked_policies.contains(&card))
+            && menu.is_none_or(|choices| choices.contains(&card))
+            && Self::legacy_card_open(p, spec.legacy_of, menu.is_some())
+            && Self::government_card_open(p, spec.only_under, menu.is_some())
+            && spec.offered(&p.age, self.world_era)
+            && (menu.is_some()
+                || spec
+                    .requires_great_person
+                    .is_none_or(|kind| self.great_person_class_earnable(pid, kind.as_str())))
+    }
+
+    /// Membership in `available_policies` for one requested card. Usually
+    /// only one successor (if any) needs a civic check.
+    pub(crate) fn policy_available(&self, pid: usize, card: Name) -> bool {
+        let p = &self.players[pid];
+        if p.is_minor {
+            return false;
+        }
+        let Some(spec) = self.rules.policies.get_interned(card) else {
+            return false;
+        };
+        let bits = self.player_tech_civic_bits(pid);
+        if spec
+            .civic
+            .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
+        {
+            return false;
+        }
+        let menu = (!self.host_policy_choices.is_empty())
+            .then(|| self.host_policy_choices.get(&pid))
+            .flatten();
+        if !self.unlocked_card_offered(pid, card, spec, menu, !self.blocked_policies.is_empty()) {
+            return false;
+        }
+        with_policy_catalog(&self.rules, |cat| {
+            cat.replaced_by.get(&card).is_none_or(|successors| {
+                !successors
+                    .iter()
+                    .any(|civic| civic.is_none_or(|c| self.has_civic_with_bits(pid, bits, c)))
+            })
+        })
+    }
+
     /// Cards the player has unlocked and may slot (not yet slotted, civic
     /// met, not obsoleted by an unlocked successor card).
     pub fn available_policies(&self, pid: usize) -> Vec<Name> {
@@ -187,51 +414,103 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
-        // The host's menu records the earned legacy even on a fresh mirror
-        // without earlier governments or buildings. The menu filter below
-        // still has to admit the card, and it cannot stack with its source.
-        let menu = self.host_policy_choices.get(&pid);
-        let republican_legacy = p.government.as_deref() != Some("classical_republic")
-            && (menu.is_some()
-                || (p.tier_one_legacy_unlocked
-                    && p.tier_one_government.as_deref() == Some("classical_republic")));
-        // A card is retired by ANY unlocked successor, and one successor can retire
-        // several — Public Works kills both Bastions and Serfdom — so this flattens
-        // rather than taking one name per card.
-        let obsolete: BTreeSet<Name> = self
-            .rules
-            .policies
-            .values()
-            .filter(|s| {
-                s.civic
-                    .as_ref()
-                    .map(|c| p.civics.contains(c))
-                    .unwrap_or(true)
-            })
-            .flat_map(|s| s.replaces.iter().copied())
-            .collect();
-        self.rules
-            .policies
-            .iter()
-            .filter(|(name, s)| {
-                !p.policies.contains(*name)
-                    && !obsolete.contains(*name)
-                    // A card the HOST ruleset has retired, learned from its own
-                    // refusals. Empty in an ordinary game; see `blocked_policies`.
-                    && !self.blocked_policies.contains(*name)
-                    && menu.is_none_or(|choices| choices.contains(*name))
-                    && (name.as_str() != "gov_classical_republic" || republican_legacy)
-                    && s.offered(&p.age, self.world_era)
-                    && s.civic
-                        .as_ref()
-                        .map(|c| p.civics.contains(c))
-                        .unwrap_or(true)
-                    && (menu.is_some() || s.requires_great_person.is_none_or(|kind| {
-                        self.great_person_class_earnable(pid, kind.as_str())
-                    }))
-            })
-            .map(|(name, _)| *name)
-            .collect()
+        let bits = self.player_tech_civic_bits(pid);
+        let menu = (!self.host_policy_choices.is_empty())
+            .then(|| self.host_policy_choices.get(&pid))
+            .flatten();
+        let has_blocked = !self.blocked_policies.is_empty();
+        let is_dark = p.age == "dark";
+        let world_era = self.world_era;
+        let mut slotted_buf = [crate::name!("gov_classical_republic"); 16];
+        let slotted_small = p.policies.len() <= slotted_buf.len();
+        let mut slotted_len = 0usize;
+        if slotted_small {
+            for &c in &p.policies {
+                slotted_buf[slotted_len] = c;
+                slotted_len += 1;
+            }
+        }
+        let slotted_slice = &slotted_buf[..slotted_len];
+        with_policy_catalog(&self.rules, |cat| {
+            let n = cat.cards.len();
+            let mut obsolete_stack = [0u64; 4];
+            let mut obsolete_heap: Vec<u64> = if n > 256 {
+                vec![0u64; n.div_ceil(64)]
+            } else {
+                Vec::new()
+            };
+            let obsolete_words: &mut [u64] = if n > 256 {
+                &mut obsolete_heap
+            } else {
+                &mut obsolete_stack
+            };
+            let mut any_obsolete = false;
+            let mut offered: Vec<(u16, Name)> = Vec::with_capacity(32);
+            for (idx, row) in cat.cards.iter().enumerate() {
+                if row
+                    .civic
+                    .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
+                {
+                    continue;
+                }
+                if row.replaces_len > 0 {
+                    any_obsolete = true;
+                    let start = row.replaces_start as usize;
+                    let end = start + row.replaces_len as usize;
+                    for &old_idx in &cat.replaces_pool[start..end] {
+                        let oi = old_idx as usize;
+                        obsolete_words[oi >> 6] |= 1u64 << (oi & 63);
+                    }
+                }
+                let card = row.card;
+                let already_slotted = if slotted_small {
+                    slotted_slice.contains(&card)
+                } else {
+                    p.policies.contains(&card)
+                };
+                if already_slotted {
+                    continue;
+                }
+                if has_blocked && self.blocked_policies.contains(&card) {
+                    continue;
+                }
+                if menu.is_some_and(|choices| !choices.contains(&card)) {
+                    continue;
+                }
+                if !Self::legacy_card_open(p, row.legacy_of, menu.is_some())
+                    || !Self::government_card_open(p, row.only_under, menu.is_some())
+                {
+                    continue;
+                }
+                if row.dark_age
+                    && !(is_dark
+                        && row
+                            .eras
+                            .is_none_or(|(first, last)| world_era >= first && world_era <= last))
+                {
+                    continue;
+                }
+                if menu.is_none()
+                    && row
+                        .requires_great_person
+                        .is_some_and(|kind| !self.great_person_class_earnable(pid, kind.as_str()))
+                {
+                    continue;
+                }
+                offered.push((idx as u16, card));
+            }
+            if any_obsolete {
+                offered
+                    .into_iter()
+                    .filter_map(|(idx, card)| {
+                        let i = idx as usize;
+                        ((obsolete_words[i >> 6] & (1u64 << (i & 63))) == 0).then_some(card)
+                    })
+                    .collect()
+            } else {
+                offered.into_iter().map(|(_, card)| card).collect()
+            }
+        })
     }
 }
 
@@ -241,6 +520,9 @@ mod leader_policy_slots_tests;
 
 #[cfg(test)]
 mod retirement_tests;
+
+#[cfg(test)]
+mod single_card_tests;
 
 #[cfg(test)]
 mod tests;

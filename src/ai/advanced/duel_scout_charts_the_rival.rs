@@ -56,8 +56,8 @@
 use super::duel_lead_keeps_the_offensive::two_major_world;
 use super::*;
 
-/// Standard turns before the claim acts: turn 25 Online, where
-/// `opening-scout-comes-back` stops replacing a lost opening Scout.
+/// Standard turns before the claim acts: turn 25 Online, once the opening
+/// Scout's job is over.
 pub(super) const DUEL_SCOUT_FROM_STANDARD: u32 = crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS;
 /// Standard turns between two claims (10 Online): a Scout lost on the
 /// rival's border is replaced, not streamed.
@@ -73,10 +73,7 @@ impl AdvancedAi {
         if !self.duel_scout_charts_the_rival || !two_major_world(g, pid) {
             return None;
         }
-        let rival = g
-            .players
-            .iter()
-            .find(|p| p.id != pid && !p.is_minor && !p.is_barbarian && !p.is_free_city)?;
+        let rival = g.players.iter().find(|p| p.id != pid && p.is_major())?;
         (rival.alive
             && !g.same_team(pid, rival.id)
             && g.has_met(pid, rival.id)

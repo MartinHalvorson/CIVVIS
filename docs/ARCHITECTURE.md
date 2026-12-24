@@ -58,8 +58,8 @@ CLI / HTTP server / browser / WASM / evaluation tools
   is the order of a turn; `python3 tools/codemap.py --turn` prints it from the
   source. A new test goes in `src/ai/advanced/tests.rs`, a file under
   `src/ai/advanced/tests/`, or a `#[cfg(test)]` module beside its code.
-  `src/strategic.rs` is a rollout-search experiment and `src/oracle.rs` is a
-  diagnostic wrapper; neither is a seat the live game plays.
+  `src/strategic.rs` is a rollout-search experiment, not a seat the live game
+  plays.
 - **Evaluation and training** — `src/elo.rs` (Elo arithmetic and the built-in
   agent registry), `src/evolve.rs`, `src/action_space.rs`, and the binaries
   under `src/bin/`. The strategy league (`src/league.rs`), the rating layer
@@ -78,7 +78,7 @@ CLI / HTTP server / browser / WASM / evaluation tools
   `web/assets/app_clock.js` and `web/assets/app_standings.js` (the map's
   palette, the Arena Stats record between games, the turn plate's Live time
   stopwatch, and the player standings' per-city averages and heading
-  explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_mobius.js` (what a Möbius strip world draws differently from a flat sheet: the far end's columns past each side, a unit in them drawn twice, the camera's cut across the seam, and the strip itself in three dimensions, upright at the front with its twist behind, with the Flip that rolls it over), `web/assets/app_moments.js` (sound and payoff banners, which only read
+  explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_launches.js` (rockets, nuclear strikes and the fallout they leave, each launch and strike played whole at the pace of the world), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_mobius.js` (a Möbius strip world in three dimensions: an opaque band with its own ground on each side, upright at the front with its twist behind, and the Flip that rolls it over to the other side), `web/assets/app_moments.js` (sound and payoff banners, which only read
   the turn's events, and the result card's per-civ game stats graphs drawn from
   `/state` `game_stats`) and `web/assets/app_frontdoor.js`, the main menu, Create
   Game and game menu screens that only the published site shows. The site lands
@@ -209,13 +209,13 @@ to any built-in agent by name. (Rated league seating was removed on
 The runtime and training representations are intentionally distinct:
 
 - `evolve::features` — 25 full-state empire aggregates used by the scalar MLP;
-- `decision_features` — 34 action-sensitive scalar terms for offline policy
-  experiments;
 - `obs_tensor` — 25 fog-honest spatial planes plus public/global values;
-- `action_space` — stable action-kind IDs and contextual/destination features.
+- `action_space` — stable action-kind names.
 
-`selfplay` and counterfactual/Q exporters write training corpora. Python tools
-train scalar or spatial models. A spatial checkpoint currently has no Rust
+The `selfplay` and counterfactual/Q exporters that wrote training corpora, the
+34-term `decision_features` vector and the contextual action encoder were
+removed with the closed experiments in #7455 (`docs/closed/README.md`). Python
+tools train scalar or spatial models. A spatial checkpoint currently has no Rust
 consumer, and no learned model file is committed, so these are development
 surfaces rather than claims about the live agent.
 

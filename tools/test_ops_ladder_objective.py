@@ -426,12 +426,14 @@ class NoOperationalScriptHoldsALaneOfItsOwn(unittest.TestCase):
                         words = [word for word in done.stdout.split("\n") if word]
                         self.assertEqual(words, expected)
 
-    def test_the_installed_supervisor_deals_a_screen_gene_and_refuses_only_the_screen(self):
-        """A live screen names ONE gene per batch and every game is dealt an arm
-        of it from its tag (`civ6_civvis_climb.screen_arm`). The switch reads
+    def test_the_installed_supervisor_deals_screen_genes_and_refuses_only_the_screen(self):
+        """A live screen names up to four genes per batch and every game is dealt
+        an arm of each from its tag (`civ6_civvis_climb.screen_arm`). The switch reads
         exactly like the force-on file — one line, no whitespace, per batch —
         but a bad screen must lose the screen and never the batch: an undealt
         screen is deployment, and a typo must not stop an unattended ladder.
+        Every batch that compares less than its slot names says so out loud:
+        the slot was idle for all of 2026-12-22 behind one quiet line.
         """
         if shutil.which("zsh") is None:
             self.skipTest("zsh is not installed here")
@@ -447,25 +449,30 @@ class NoOperationalScriptHoldsALaneOfItsOwn(unittest.TestCase):
                         source.index("  resolve_screen_gene\n"),
                         "the screen defers to the batch's own arm, so it resolves after it")
         script = (
-            "say() { :; }\n" + gate
+            "say() { print -u2 -r -- \"$1\"; }\n" + gate
             + '\nresolve_forced_arm || exit $?\nresolve_screen_gene || exit $?\n'
             + 'for word in "${SCREEN_ARGS[@]}"; do print -r -- "$word"; done\n'
         )
-        for env_gene, file_gene, forced, expected in (
-            (None, None, None, []),
-            (None, "", None, []),
+        idle = "LIVE SCREEN SLOT IDLE"
+        for env_gene, file_gene, forced, expected, shouted in (
+            (None, None, None, [], idle),
+            (None, "", None, [], idle),
             ("live-move-refusal-break", None, None,
-             ["--screen-gene", "live-move-refusal-break"]),
+             ["--screen-gene", "live-move-refusal-break"], None),
             (None, "live-move-refusal-break", None,
-             ["--screen-gene", "live-move-refusal-break"]),
-            # Whitespace, a bundle, a conflict: the screen is dropped, the
+             ["--screen-gene", "live-move-refusal-break"], None),
+            (None, "a-gene,b-gene", None, ["--screen-gene", "a-gene,b-gene"], None),
+            # A forced gene stays in the word: the climb deals the others and
+            # writes the reason into the summary (`live_screen.deal`).
+            (None, "a-gene,b-gene", "c-gene,b-gene", ["--screen-gene", "a-gene,b-gene"], f"{idle}: b-gene"),
+            (None, "amenity-project-preemption", "amenity-project-preemption",
+             ["--screen-gene", "amenity-project-preemption"], f"{idle}: amenity-project-preemption"),
+            # Whitespace, two sources that differ: the screen is dropped, the
             # batch (exit 0) is not.
             # (a trailing newline is stripped by `$(<file)`, exactly as the
             # force-on file's is; interior whitespace is a second token)
-            (None, "live-move-refusal-break extra", None, []),
-            (None, "a-gene,b-gene", None, []),
-            ("a-gene", "b-gene", None, []),
-            (None, "amenity-project-preemption", "amenity-project-preemption", []),
+            (None, "live-move-refusal-break extra", None, [], idle),
+            ("a-gene", "b-gene", None, [], idle),
         ):
             with self.subTest(env_gene=env_gene, file_gene=file_gene, forced=forced):
                 with tempfile.TemporaryDirectory() as directory:
@@ -485,6 +492,10 @@ class NoOperationalScriptHoldsALaneOfItsOwn(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
                     words = [word for word in done.stdout.split("\n") if word]
                     self.assertEqual(words, expected)
+                    if shouted is None:
+                        self.assertNotIn(idle, done.stderr)
+                    else:
+                        self.assertIn(shouted, done.stderr)
 
     def test_the_launcher_honours_the_screen_gene_policy_key(self):
         source = (OPS / "civvis-verified-head-launcher.sh").read_text()

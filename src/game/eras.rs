@@ -6,7 +6,7 @@
 //! `first_historic_moment`, the district and wonder thresholds) and the
 //! era score they award; dedications (`available_dedications`,
 //! `projected_dedication_score`, `dedication_active`,
-//! `do_choose_dedication`); and `golden_age_threshold`.
+//! `do_choose_dedication`); and `age_thresholds`.
 //!
 //! The notes that award moments as things happen: a unit or formation
 //! created (`note_unit_created_moments`, `note_formation_moment`), a
@@ -211,11 +211,7 @@ impl Game {
     /// Taj Mahal adds one Era Score to Moments whose base value is at least
     /// two. No call site supplies a score or reimplements an era window.
     pub(super) fn add_historic_moment(&mut self, pid: usize, moment: &str) -> bool {
-        if pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
-            || self.players[pid].is_free_city
-        {
+        if pid >= self.players.len() || !self.players[pid].is_major() {
             return false;
         }
         let Some(amount) = self.historic_moment_spec(moment).map(|spec| spec.era_score) else {
@@ -241,11 +237,7 @@ impl Game {
         ordinary_moment: Option<&str>,
         world_first_moment: Option<&str>,
     ) -> bool {
-        if pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
-            || self.players[pid].is_free_city
-        {
+        if pid >= self.players.len() || !self.players[pid].is_major() {
             return false;
         }
         let counter = format!("historic_moment:{key}");
@@ -253,11 +245,7 @@ impl Game {
             return false;
         }
         let first_in_world = !self.players.iter().any(|other| {
-            other.id != pid
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && other.counters.contains_key(&counter)
+            other.id != pid && other.is_major() && other.counters.contains_key(&counter)
         });
         self.players[pid].counters.insert(counter, 1);
         let preferred = first_in_world
@@ -291,18 +279,18 @@ impl Game {
     /// Era metadata lives on the tree nodes, so late-game progress cannot be
     /// capped by a hard-coded count table when the ruleset grows.
     pub(super) fn player_era(&self, pid: usize) -> usize {
-        self.players[pid]
-            .techs
-            .iter()
-            .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era))
-            .chain(
+        self.player_fast_era(pid)
+            .unwrap_or_else(|| {
                 self.players[pid]
-                    .civics
+                    .techs
                     .iter()
-                    .filter_map(|name| self.rules.civics.get_interned(*name).map(|spec| spec.era)),
-            )
-            .max()
-            .unwrap_or(0)
+                    .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era))
+                    .chain(self.players[pid].civics.iter().filter_map(|name| {
+                        self.rules.civics.get_interned(*name).map(|spec| spec.era)
+                    }))
+                    .max()
+                    .unwrap_or(0)
+            })
             // Nothing is ever before the era the world was set up to open in.
             // An Advanced Start hands out every tech of the eras *below* the
             // chosen one, so the most advanced thing known is one era short of
@@ -315,9 +303,7 @@ impl Game {
         let mut eras: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            .filter(|player| player.alive && player.is_major())
             .map(|player| self.player_era(player.id))
             .collect();
         if eras.is_empty() {
@@ -432,20 +418,81 @@ impl Game {
         }
         self.players[pid].dedications.insert(dedication.to_string());
         self.players[pid].dedication_choices -= 1;
+        if dedication == "automaton_warfare" && self.dedication_active(pid, dedication) {
+            // `COMMEMORATION_AUTOMATON_GA_FREE_GDR`: one Giant Death Robot in
+            // the Capital each time the age dedicates to it. A gift, so it
+            // takes no Uranium.
+            let capital = self
+                .cities
+                .values()
+                .find(|city| city.owner == pid && self.city_has_palace(city))
+                .map(|city| city.pos);
+            if let Some(capital) = capital {
+                self.place_new_unit("giant_death_robot", pid, capital);
+            }
+        }
+        if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
+            // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
+            // even if this player's research is ahead of or behind the world.
+            let grants = match self.world_era {
+                7 => ["satellites", "nanotechnology", "nuclear_fusion"],
+                8 => ["smart_materials", "offworld_mission", "predictive_systems"],
+                _ => return Ok(()),
+            };
+            for tech in grants {
+                if self.rules.techs.contains_key(tech) {
+                    self.grant_eureka(pid, Name::new(tech));
+                }
+            }
+        }
         Ok(())
     }
 
-    pub(super) fn golden_age_threshold(
+    /// Era Score that ends `era` in a Normal Age, and the score that ends it in
+    /// a Golden one, fixed when the era opens. `cities` counts the first city
+    /// too, so a new game asks for one.
+    ///
+    /// The shipped bases are 14 and 28 (`DARK_AGE_SCORE_BASE_THRESHOLD`,
+    /// `GOLDEN_AGE_SCORE_BASE_THRESHOLD`). An Online game asks 10 and 21, three
+    /// quarters of them, and leaves the shifts whole: `EraScoreThresholdShift`
+    /// -3 in the Ancient era, `THRESHOLD_SHIFT_PER_CITY` 1, `_PER_PAST_DARK_AGE`
+    /// -5 and `_PER_PAST_GOLDEN_AGE` 5. All 2,024 era changes of 312 live games
+    /// fit (docs/FIDELITY.md, "What an age asks"); no log is of another speed,
+    /// so those keep the shipped bases.
+    ///
+    /// The past ages make ages self-correcting: a civilization that has
+    /// struggled finds Normal easier to reach next time, one that has prospered
+    /// finds it harder. `_PER_ANARCHY`, `_PER_INCOMPLETE_ERA_TECH`/`_CIVIC`,
+    /// `_PER_INCOMPLETE_OLD_TECH`/`_CIVIC` and `_PER_MISSING_AMENITY` all ship
+    /// as 0, so there is nothing to model for them.
+    pub(super) fn age_thresholds(
+        speed: GameSpeed,
         era: usize,
         cities: i64,
         past_dark: i64,
         past_golden: i64,
-    ) -> i64 {
-        28 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
+    ) -> (i64, i64) {
+        let (normal, golden) = if speed == GameSpeed::Online {
+            (10, 21)
+        } else {
+            (14, 28)
+        };
+        let ancient = if era == 0 { -3 } else { 0 };
+        let shift = ancient + cities - 5 * past_dark + 5 * past_golden;
+        (normal + shift, golden + shift)
+    }
+
+    /// Ask every player of a new game for the opening era's score.
+    pub(super) fn open_age_thresholds(&mut self) {
+        let (normal, golden) = Self::age_thresholds(self.game_speed, self.world_era, 1, 0, 0);
+        for pid in 0..self.players.len() {
+            self.players[pid].normal_age_threshold = normal;
+            self.players[pid].golden_age_threshold = golden;
+        }
     }
 
     /// The era a wonder belongs to: the era of its unlocking node.
-    pub(super) fn wonder_era(&self, wonder: &str) -> usize {
+    pub(crate) fn wonder_era(&self, wonder: &str) -> usize {
         let spec = &self.rules.wonders[wonder];
         spec.tech
             .as_deref()
@@ -465,20 +512,14 @@ impl Game {
         ordinary_moment: &str,
         world_first_moment: &str,
     ) -> bool {
-        if pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
-            || self.players[pid].is_free_city
-        {
+        if pid >= self.players.len() || !self.players[pid].is_major() {
             return false;
         }
         let counter = format!("historic_moment:{key}");
-        let first_in_world = !self.players.iter().any(|other| {
-            !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && other.counters.contains_key(&counter)
-        });
+        let first_in_world = !self
+            .players
+            .iter()
+            .any(|other| other.is_major() && other.counters.contains_key(&counter));
         *self.players[pid].counters.entry(counter).or_insert(0) += 1;
         let moment = if first_in_world {
             world_first_moment

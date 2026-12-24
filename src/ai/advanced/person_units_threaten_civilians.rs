@@ -161,7 +161,9 @@ impl AdvancedAi {
                     .max(g.unit_ranged_attack_strength(unit)),
                 unit.hp,
             );
-            pressure += (1.2 * crate::game::expected_damage(attack, defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(attack, defense))
+            .min(100.0);
         }
         pressure < f64::from(guard.hp)
     }
@@ -206,7 +208,9 @@ impl AdvancedAi {
             let attack = g
                 .unit_strength(unit, false)
                 .max(g.unit_ranged_attack_strength(unit));
-            pressure += (1.2 * crate::game::expected_damage(attack, defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(attack, defense))
+            .min(100.0);
         }
         pressure < hp * super::settler_raiders::RAIDER_CITY_HP_MARGIN
     }
@@ -265,9 +269,6 @@ impl AdvancedAi {
         }
         if self.settler_site_is_dead(uid, here)
             || self.settle_site_loyalty_verdict(g, pid, here).is_some()
-            || self
-                .live_stalled_settlement_is_unsupported_frontline(g, pid, here)
-                .is_some()
             || !self.city_outlasts_every_soldier_in_reach(g, pid, uid, here, &visible)
         {
             return false;

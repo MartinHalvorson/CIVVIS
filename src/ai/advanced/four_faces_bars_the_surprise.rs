@@ -47,9 +47,8 @@
 //! a spared rival:
 //! - `near-rival-deterrence` with its `-opens-early` door and `-holds-late`
 //!   phase (`deterrence_threat`);
-//! - the capital watch that arms `capital-walls-before-the-surprise`,
-//!   `capital-archers-before-the-surprise` and
-//!   `capital-watch-arms-the-slinger` (`capital_watched_major_power`), and
+//! - the capital watch that arms `capital-walls-before-the-surprise` and
+//!   `capital-archers-before-the-surprise` (`capital_watched_major_power`), and
 //!   the walls gene's door leg, which buys or trains a defender on the
 //!   soldiers in sight (`capital_door_threat`);
 //! - `frontier-walls-before-the-surprise` (`frontier_walls_threat`);

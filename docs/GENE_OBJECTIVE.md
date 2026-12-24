@@ -1,5 +1,7 @@
 # Does the GA need combat score to evolve war?
 
+⚠ `gene_objective_probe` was removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every `gene_objective_probe` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+
 > **Profile note (2026-07-30).** “Deployment” in this dated experiment names
 > its fixed six-player 74×46 Online comparison. The live exhibition now rotates
 > through 4–10 seats and matching stock profiles.

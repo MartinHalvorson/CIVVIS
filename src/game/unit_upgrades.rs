@@ -17,7 +17,7 @@ use super::*;
 impl Game {
     pub fn upgrade_costs(&self, pid: usize, gold: f64, resources: f64) -> (f64, f64) {
         // `MINOR_CIV_GOLD_MILITARY_UPGRADE`: a city-state upgrades for no Gold.
-        if self.players[pid].is_minor && !self.players[pid].is_barbarian {
+        if self.players[pid].is_city_state() {
             return (
                 0.0,
                 resources
@@ -79,7 +79,7 @@ impl Game {
             .units
             .get_interned(kind)
             .and_then(|spec| spec.obsolete_tech)
-            .is_some_and(|tech| self.players[pid].techs.contains(&tech))
+            .is_some_and(|tech| self.has_tech(pid, tech))
         {
             return true;
         }
@@ -93,11 +93,16 @@ impl Game {
         // retired the predecessor on the tech alone and left such an empire with NO
         // melee unit at all. `military_picker_preserves_city_capturing_melee` caught
         // exactly that, returning a ranged unit where it demanded melee.
+        //
+        // Nor does one the empire cannot yet pay for: see `Game::city_affords_unit`,
+        // which also knows a city's own discount.
         self.rules
             .units
             .get(&target)
             .and_then(|spec| spec.requires_resource)
-            .is_none_or(|resource| self.strategic_stockpile(pid, resource) > 0.0)
+            .is_none_or(|resource| {
+                self.stock_pays_full_price(self.strategic_stockpile(pid, resource), target)
+            })
     }
 
     /// Every number in the upgrade bill, as a named shipped row.
@@ -171,11 +176,12 @@ impl Game {
     ) -> Option<(f64, f64)> {
         let kind = kind.as_name();
         let target = target.as_name();
-        let generic = self.rules.units.get_interned(kind)?.upgrade_to?;
+        let source = self.rules.units.get_interned(kind)?;
+        let generic = source.upgrade_to?;
         if self.player_unit_replacement(pid, generic) != target {
             return None;
         }
-        let from = self.rules.units.get_interned(kind)?.cost;
+        let from = source.cost;
         let spec = self.rules.units.get_interned(target)?;
         // BASE + NET_PRODUCTION_PERCENT / 100 * GOLD_EQUIVALENT * max(0, dProd).
         // The host differences two already speed-scaled Production costs and
@@ -190,8 +196,17 @@ impl Game {
             _ => 3.0,
         };
         let gold = self.game_speed.scale(Self::UPGRADE_BASE_COST + net) * bodies;
-        let (gold, resources) = self.upgrade_costs(pid, gold, spec.resource_cost * bodies);
-        Some((self.upgrade_bill_floor(gold), resources))
+        // UnitPanel_Expansion2.lua reads GetUpgradeResourceCost. The
+        // material already supplied carries through a same-resource
+        // upgrade, even when the new type costs more to build from scratch
+        // (civvis-t11-20261211T050021Z, turn 132, Tagma to Cuirassier).
+        let material = if source.requires_resource == spec.requires_resource {
+            0.0
+        } else {
+            self.unit_resource_base_cost(spec) * bodies
+        };
+        let (gold, resources) = self.upgrade_costs(pid, gold, material);
+        Some((self.upgrade_bill_floor(gold), resources.ceil()))
     }
 
     /// The last two steps of `GetUpgradeCost`, which run *after* the formation
@@ -413,6 +428,7 @@ impl Game {
         let pos = unit.pos;
         let unit = self.units.get_mut(&uid).unwrap();
         unit.kind = Name::new(&target);
+        unit.xp_bonus_pct += super::experience::UPGRADE_REMAINDER_PCT;
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();

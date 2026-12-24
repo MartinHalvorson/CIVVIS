@@ -68,7 +68,7 @@ LuaEvents = setmetatable({}, { __index = function(t, name)
 end })
 
 DealDirection = { OUTGOING = "outgoing", INCOMING = "incoming" }
-DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold", AGREEMENTS = "agreements", GREATWORK = "greatwork" }
+DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold", AGREEMENTS = "agreements", GREATWORK = "greatwork", CITIES = "cities" }
 DealAgreementTypes = { MAKE_PEACE = "make_peace", OPEN_BORDERS = "open_borders", ALLIANCE = "alliance" }
 DealProposalAction = {
 	PENDING = "pending", PROPOSED = "proposed", ACCEPTED = "accepted", REJECTED = "rejected",
@@ -378,6 +378,382 @@ sessions.open[911] = false
 trade.settleRefused()
 check("backstop: a closed one is settled", trade.sessions[15], nil)
 check("backstop: rejected_working_deal", eventField(lastEvent("deal_session"), "why"), "rejected_working_deal")
+
+-- An unanswered proposal still has its original session. The old withdrawal
+-- path waited for its close and sent REJECTED into a new session instead.
+do
+	local now, other, sid = 100, 24, 1000
+	local readClock = CivvisClock.now
+	CivvisClock.now = function() return now end
+	cfg.DealAskOnTick = true
+	cfg.UnansweredProposalWithdraw = true
+	local function silent(kind, opts)
+		TURN, sid, now = TURN + 1, sid + 1, now + 50
+		local state = fixture(opts or { atWar = kind == "peace" })
+		state.open = sid
+		state.pending = false
+		state.human = false
+		state.initiator = 7
+		state.incoming, state.outgoing = 2, 2
+		Players[other] = { IsHuman = function() return state.human end }
+		DiplomacyManager.FindOpenSessionID = function() return state.open end
+		DiplomacyManager.GetSessionInfo = function() return { FromPlayer = state.initiator } end
+		DealManager.HasPendingDeal = function() return state.pending end
+		DealManager.GetWorkingDeal = function(direction)
+			return { GetItemCount = function() return state[direction] end }
+		end
+		trade.ask(7, other, "PROPOSED", kind, TURN)
+		onStatement(7, other, { StatementType = "MAKE_DEAL", SessionID = sid })
+		trade.askDeferred()
+		assert(#state.sends == 1 and state.sends[1].action == "proposed")
+		return state, trade.sessions[other]
+	end
+	local state = silent("peace")
+	now = now + 1.99
+	trade.settleRefused()
+	check("silent peace preserves the normal answer window", #state.sends, 1)
+	now = now + 0.02
+	trade.settleRefused()
+	check("silent peace withdraws in its own session", state.sends[2] and state.sends[2].action, "rejected")
+	check("silent peace waits for the game to close", holds[#holds].seconds, 2)
+	check("the withdrawal records the missing verdict", eventField(lastEvent("deal_session"), "unanswered"), "true")
+	trade.settleRefused()
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		StatementSubType = "AI_REFUSE_DEAL", DealAction = DealProposalAction.REJECTED })
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		DealAction = DealProposalAction.ACCEPTED })
+	check("a late verdict cannot submit or repeat the withdrawal", #state.sends, 2)
+	onClosed(sid)
+	check("a silent close clears ownership", trade.sessions[other], nil)
+	check("a silent close creates no post-close hold", trade.turnHold, nil)
+	check("the next tick cannot reopen the session", trade.holdsEndTurn(TURN), false)
+	check("there was one withdrawal", #state.sends, 2)
+
+	state = silent("alliance", { onSend = function(action)
+		if action == "rejected" then onClosed(sid) end
+	end })
+	now = now + 4
+	trade.settleRefused()
+	check("silent alliance withdraws", #state.sends, 2)
+	check("synchronous close wins over the grace", holds[#holds].open, false)
+	check("synchronous close releases the session", trade.sessions[other], nil)
+
+	state = silent("peace")
+	now = now + 5
+	trade.settleRefused()
+	state.pending = true
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		StatementSubType = "POSITIVE", DealAction = DealProposalAction.ADJUSTED })
+	check("a late counter waits while the engine has a deal pending", #state.sends, 2)
+	state.pending = false
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		StatementSubType = "POSITIVE", DealAction = DealProposalAction.ADJUSTED })
+	check("a genuine following counter is refused", state.sends[3] and state.sends[3].action, "rejected")
+	check("the counter closes normally", trade.sessions[other], nil)
+
+	state = silent("peace")
+	state.pending = true
+	now = now + 4
+	trade.settleRefused()
+	check("an engine-pending package is never touched", #state.sends, 1)
+	state.pending = false
+	now = now + 0.25
+	trade.settleRefused()
+	check("the next safe tick can withdraw", #state.sends, 2)
+	onClosed(sid)
+
+	state = silent("peace")
+	now = now + 1
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		StatementSubType = "AI_ACCEPT_DEAL", DealAction = DealProposalAction.ACCEPTED })
+	now = now + 4
+	trade.settleRefused()
+	check("a timely acceptance keeps the host confirmation path", state.sends[2] and state.sends[2].action, "accepted")
+	check("no withdrawal after an acceptance", #state.sends, 2)
+	state.atWar = false
+	trade.pollPeace()
+	check("the host's peace ends the session", trade.sessions[other], nil)
+
+	local function missingCounter()
+		local trial, session = silent("peace")
+		now = now + 0.47
+		onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+			StatementSubType = "AI_REFUSE_DEAL", DealAction = DealProposalAction.REJECTED })
+		trial.incoming, trial.outgoing = 3, 3
+		return trial, session
+	end
+	state = missingCounter()
+	now = now + 1.99
+	trade.settleRefused()
+	check("refusal restarts the counter window", #state.sends, 1)
+	now = now + 0.02
+	trade.settleRefused()
+	check("a changed package without a counter statement is declined", state.sends[2] and state.sends[2].action, "rejected")
+	check("the changed package has its own trace", eventField(lastEvent("deal_session"), "screen"), "changed_package")
+	trade.settleRefused()
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		StatementSubType = "AI_REFUSE_DEAL", DealAction = DealProposalAction.REJECTED })
+	check("a repeated tick and refusal echo cannot answer twice", #state.sends, 2)
+	onClosed(sid)
+	check("the changed package releases ownership", trade.sessions[other], nil)
+
+	for _, case in ipairs({
+		{ "unchanged terms", function(s) s.outgoing, s.incoming = 2, 2 end },
+		{ "one copy", function(s) s.outgoing = 2 end },
+		{ "different terms", function() DealManager.AreWorkingDealsEqual = function() return false end end },
+		{ "unreadable copies", function() DealManager.AreWorkingDealsEqual = nil end },
+		{ "not white peace", function(_, s) s.asked_items = 3 end },
+		{ "unknown ask", function(_, s) s.asked_items = nil end },
+		{ "counter arriving", function(_, s) s.counter_wait.answering = true end },
+		{ "adjusted", function(_, s) s.counter_wait.refusal = DealProposalAction.ADJUSTED end },
+		{ "dialogue", function(_, s) s.refusal_dialogue = true end },
+		{ "pending", function(s) s.pending = true end },
+		{ "treaty pending", function(_, s) s.peace_pending = {} end },
+		{ "other session", function(s) s.open = sid + 1 end },
+		{ "peace", function(s) s.atWar = false end },
+		{ "human", function(s) s.human = true end },
+		{ "expired", function(_, s) s.end_turn_hold_expired = true end },
+	}) do
+		local trial, session = missingCounter()
+		case[2](trial, session)
+		now = now + 2.4
+		trade.settleRefused()
+		check("changed package guard " .. case[1], #trial.sends, 1)
+		trade.sessions[other] = nil
+	end
+
+	for _, case in ipairs({
+		{ "off", function() cfg.UnansweredProposalWithdraw = false end },
+		{ "counter handling off", function() cfg.DealCounterRefuse = false end },
+		{ "hotseat", function() cfg.Hotseat = true end },
+		{ "human", function(s) s.human = true end },
+		{ "unknown player", function(s) s.human = nil end },
+		{ "unknown pending state", function(s) s.pending = nil end },
+		{ "session changed", function(s) s.open = sid + 1 end },
+		{ "session closed", function() sessions.open[sid] = false end },
+		{ "other initiator", function(s) s.initiator = other end },
+		{ "no incoming package", function(s) s.incoming = 0 end },
+		{ "no outgoing package", function(s) s.outgoing = 0 end },
+		{ "war ended", function(s) s.atWar = false end },
+		{ "turn changed", function() TURN = TURN + 1 end },
+		{ "answer received", function(_, session) session.counter_wait = {} end },
+		{ "treaty pending", function(_, session) session.peace_pending = {} end },
+		{ "adjustment", function(_, session) session.peace_adjusted = true end },
+		{ "dialogue", function(_, session) session.refusal_dialogue = true end },
+		{ "trade", function(_, session) session.kind = "buy" end },
+		{ "unsent", function(_, session) session.sent = false end },
+		{ "expired", function(_, session) session.end_turn_hold_expired = true end },
+		{ "clock missing", function(_, session) session.reply_at = nil end },
+	}) do
+		local trial, session = silent("peace")
+		case[2](trial, session)
+		now = now + 5
+		trade.settleRefused()
+		check("silent guard " .. case[1], #trial.sends, 1)
+		trade.sessions[other] = nil
+		cfg.Hotseat, cfg.UnansweredProposalWithdraw, cfg.DealCounterRefuse = false, true, true
+	end
+
+	state = silent("peace", { atWar = true, onSend = function(action)
+		if action == "rejected" then error("host refused") end
+	end })
+	now = now + 4
+	trade.settleRefused()
+	trade.settleRefused()
+	check("a thrown withdrawal does not loop", #state.sends, 2)
+	check("a thrown withdrawal is not a received verdict", trade.sessions[other].counter_wait, nil)
+	trade.sessions[other] = nil
+	CivvisClock.now = readClock
+	cfg.DealAskOnTick, cfg.UnansweredProposalWithdraw = nil, nil
+end
+
+-- A rival's price for the peace we asked for: paid when it is affordable
+-- Gold, Favor, resources, great works or towns of ours it already holds;
+-- refused for anything else.
+do
+	local other, sid = 30, 1400
+	local TOWN = 327684
+	local function item(from, kind, duration, amount, subtype)
+		return {
+			GetFromPlayerID = function() return from end,
+			GetType = function() return kind end,
+			GetSubType = function() return subtype or "make_peace" end,
+			GetDuration = function() return duration end,
+			GetAmount = function() return amount end,
+			GetValueType = function() return amount end,
+		}
+	end
+	local function lump(amount) return item(7, "gold", 0, amount) end
+	local function rate(amount) return item(7, "gold", 30, amount) end
+	local function town(subtype) return item(7, "cities", 0, TOWN, subtype or 1) end
+	local function favor(amount) return item(7, "favor", 0, amount) end
+	local function good(kind, duration, amount) return item(7, kind, duration, amount) end
+	-- `price` builds the rival's package beyond mutual peace, `ours` our copy.
+	local function ask(price, opts)
+		opts = opts or {}
+		other, sid, TURN = other + 1, sid + 1, TURN + 1
+		local state, player = fixture({ atWar = true, onSend = opts.onSend })
+		CivvisApplyOrder(player, 7, { kind = "peace", verb = "MAKE_PEACE",
+			subject = tostring(other), x = 0, y = 0 }, TURN)
+		onStatement(7, other, { StatementType = "MAKE_DEAL", SessionID = sid })
+		assert(state.sends[1].action == "proposed")
+		local function package(extra, valid)
+			local list, checked = { item(7, "agreements", 0), item(other, "agreements", 0) }, false
+			for _, entry in ipairs(extra) do list[#list + 1] = entry end
+			return {
+				GetItemCount = function() return #list + (opts.hidden or 0) end,
+				Validate = function() checked = true end,
+				IsValid = function() return checked and valid end,
+				Items = function()
+					local i = 0
+					return function() i = i + 1 return list[i] end
+				end,
+			}
+		end
+		local incoming = package(price(), true)
+		local outgoing = package((opts.ours or price)(), not opts.invalid)
+		local holder = opts.holder or other
+		Players[other] = {
+			IsHuman = function() return opts.human or false end,
+			IsMajor = function() return true end,
+			GetCities = function()
+				return { FindID = function(_, id)
+					return id == TOWN and not opts.gone and {
+						GetOriginalOwner = function() return opts.founder or 7 end,
+						GetOwner = function() return holder end,
+						IsOriginalCapital = function() return opts.capital or false end,
+					} or nil
+				end }
+			end,
+		}
+		player.GetTreasury = function()
+			return {
+				GetGoldBalance = function() return opts.balance or 86 end,
+				GetGoldYield = function() return 18 + (opts.net or 9) end,
+				GetTotalMaintenance = function() return 18 end,
+			}
+		end
+		DiplomacyManager.FindOpenSessionID = function() return opts.otherSession or sid end
+		DiplomacyManager.GetSessionInfo = function() return { FromPlayer = opts.initiator or 7 } end
+		DealManager.HasPendingDeal = function() return opts.pending or false end
+		DealManager.AreWorkingDealsEqual = function() return not opts.different end
+		DealManager.GetWorkingDeal = function(direction)
+			return direction == "incoming" and incoming or outgoing
+		end
+		if opts.refusedFirst then
+			onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+				StatementSubType = "AI_REFUSE_DEAL", DealAction = "rejected" })
+			assert(trade.sessions[other].counter_wait)
+		end
+		if opts.before then opts.before(trade.sessions[other], state) end
+		local function counter()
+			onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+				StatementSubType = opts.statement or "POSITIVE", DealAction = "adjusted" })
+		end
+		counter()
+		return state, counter
+	end
+
+	-- 20261216T184711Z t41: one Gold and five a turn, against 86 and +9.7.
+	local paid, again = ask(function() return { lump(1), rate(5) } end)
+	check("the first counter is paid", paid.sends[2].action, "accepted")
+	check("the ledger has the lump sum", eventField(lastEvent("peace_counter"), "gold"), "1")
+	check("the ledger has the rate", eventField(lastEvent("peace_counter"), "gold_per_turn"), "5")
+	check("a submitted agreement stays pending", trade.sessions[other].peace_pending.turn, TURN)
+	again()
+	check("a duplicate counter gets no second answer", #paid.sends, 2)
+	paid.atWar = false
+	trade.pollPeace()
+	check("peace is confirmed from host diplomacy", eventField(lastEvent("peace_result"), "enacted"), "true")
+	check("the confirmed session closes", trade.sessions[other], nil)
+
+	local immediate = ask(function() return { rate(4) } end, { onSend = function(action)
+		if action == "accepted" then
+			onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid, DealAction = "accepted" })
+		end
+	end })
+	check("an immediate echo is owned", #immediate.sends, 2)
+	TURN = TURN + 1
+	trade.pollPeace()
+	check("still at war is not a treaty", eventField(lastEvent("peace_result"), "enacted"), "false")
+
+	for _, case in ipairs({
+		{ "a price after a refusal", function() return { rate(4) } end, { refusedFirst = true } },
+		-- 20261216T221215Z t88: the town alone, while losing 5.9 Gold a turn.
+		{ "a town already lost, at a deficit", function() return { town() } end, { balance = 6, net = -6 } },
+		{ "the town and some Gold", function() return { town(), lump(18), rate(1) } end, { balance = 21, net = 1 } },
+		{ "a lump sum at a deficit", function() return { lump(36) } end, { balance = 238, net = -10 } },
+		{ "whatever the rival adds", function() return { rate(5), item(other, "favor", 0, 11) } end },
+		{ "the largest price", function() return { rate(10) } end, { net = 40 } },
+		-- 20261220T083418Z t60, Deity: 21 Favor, and the rival added Gold.
+		{ "Favor", function() return { favor(21), item(other, "gold", 0, 60) } end },
+		{ "the largest Favor", function() return { favor(100) } end },
+		-- 20261222T113401Z t75, Deity: 10 Horses, and the rival added Niter and Gold.
+		{ "a strategic resource", function() return { good("resources", 0, 10) } end },
+		{ "a luxury for thirty turns", function() return { good("resources", 30, 1) } end },
+		-- A great work's item answers no amount.
+		{ "a great work", function() return { good("greatwork", nil, nil) } end },
+		-- 20261221T010720Z t136, Deity: London, already lost, 4 Gold and 3 a turn.
+		{ "our lost original capital", function() return { town(), lump(4), rate(3) } end, { capital = true } },
+	}) do
+		local state = ask(case[2], case[3])
+		check("accepts " .. case[1], state.sends[2].action, "accepted")
+	end
+	ask(function() return { favor(8), good("resources", 0, 10), good("greatwork", nil, nil) } end)
+	check("the ledger has the Favor", eventField(lastEvent("peace_counter"), "favor"), "8")
+	check("the ledger has the goods", eventField(lastEvent("peace_counter"), "goods"), "2")
+
+	local five = function() return { rate(5) } end
+	for _, case in ipairs({
+		{ "more than the treasury holds", function() return { lump(87) } end },
+		{ "a rate that empties the treasury", five, { net = 2 } },
+		{ "a price over the limit", function() return { lump(1), rate(10) } end, { net = 90 } },
+		{ "another term", function() return { item(7, "gold", 10, 5) } end },
+		{ "more Favor than the limit", function() return { favor(101) } end },
+		{ "an unreadable Favor", function() return { favor(nil) } end },
+		{ "four resources", function()
+			local x = good("resources", 0, 1)
+			return { x, x, x, x }
+		end },
+		{ "an item of a kind it does not price", function() return { good("captive", 0, 1) } end },
+		{ "an unreadable amount", function() return { item(7, "gold", 30, nil) } end },
+		{ "a third party", function() return { item(8, "gold", 30, 5) } end },
+		{ "another agreement", function() return { item(other, "agreements", 0, nil, "open_borders") } end },
+		{ "items it cannot read", five, { hidden = 1 } },
+		{ "an ordinary city transfer", function() return { town(0) } end },
+		{ "a city we hold", function() return { town() } end, { holder = 7 } },
+		{ "a vanished town", function() return { town() } end, { gone = true } },
+		{ "another empire's town", function() return { town() } end, { founder = 8 } },
+		{ "our original capital while we hold it", function() return { town() } end, { capital = true, holder = 7 } },
+		{ "a different price in our copy", five, { ours = function() return { rate(6) } end } },
+		{ "a different Favor in our copy", function() return { favor(8) } end, { ours = function() return { favor(9) } end } },
+		{ "an invalid deal", five, { invalid = true } },
+		{ "different copies", five, { different = true } },
+		{ "a deal pending", five, { pending = true } },
+		{ "a human", five, { human = true } },
+		{ "another session", five, { otherSession = 0 } },
+		{ "another initiator", five, { initiator = 8 } },
+		{ "a non-positive statement", five, { statement = "AI_REFUSE_DEAL" } },
+		{ "a withdrawn question", five, { before = function(s) s.withdraw_attempted = true end } },
+		{ "a peace already made", five, { before = function(_, s) s.atWar = false end } },
+		{ "a second payment this turn", five, { before = function() trade.peace_counter_turn = TURN end } },
+		{ "a hotseat rival", five, { before = function() cfg.Hotseat = true end } },
+	}) do
+		local opts = case[3] or {}
+		opts.refusedFirst = true
+		local state = ask(case[2], opts)
+		check("declines " .. case[1], state.sends[2] and state.sends[2].action, "rejected")
+		check("one answer for " .. case[1], #state.sends, 2)
+		cfg.Hotseat = false
+	end
+
+	local failed = ask(five, { onSend = function(action)
+		if action == "accepted" then error("host threw") end
+	end })
+	check("a thrown acceptance is never retried", #failed.sends, 2)
+	check("a thrown acceptance releases ownership", trade.sessions[other], nil)
+	check("a thrown acceptance is recorded", eventField(lastEvent("peace_counter"), "submitted"), "false")
+end
 
 -- ── Wiring: both agent pumps run the backstop ──
 local src = assert(io.open(here .. "/CivvisControlAgent.lua")):read("*a")

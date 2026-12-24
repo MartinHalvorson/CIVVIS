@@ -262,8 +262,8 @@ impl AdvancedAi {
                 self.beeline_step(g, pid, strategy, &steps, false)
             } else {
                 steps.into_iter().min_by(|a, b| {
-                    self.beeline_step_cost(g, pid, a.as_str(), false)
-                        .total_cmp(&self.beeline_step_cost(g, pid, b.as_str(), false))
+                    self.beeline_step_cost(g, a.as_str(), false)
+                        .total_cmp(&self.beeline_step_cost(g, b.as_str(), false))
                         .then(a.cmp(b))
                 })
             }?;

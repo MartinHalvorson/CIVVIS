@@ -154,9 +154,12 @@ class BuildTest(unittest.TestCase):
         for gone in ("CivvisQuickDeals.lua", "CivvisHotseatObserver.lua", "CivvisHotseatView.lua",
                      "config.json",
                      "CivvisControlAgent.lua", "CivvisControlAgent.xml",
-                     "CivvisWatch.lua", "CivvisWatch.xml"):
+                     "CivvisWatch.lua", "CivvisWatch.xml",
+                     # ...and so is the person's own board (`--person-board`).
+                     "CivvisPersonBoard.lua", "CivvisPersonBoard.xml"):
             self.assertNotIn(gone, on_disk)
         self.assertNotIn("CivvisWatch", self.modinfo)
+        self.assertNotIn("CivvisPersonBoard", self.modinfo)
 
     def test_the_person_facing_shape(self) -> None:
         self.assertNotIn("<FrontEndActions>", self.modinfo)

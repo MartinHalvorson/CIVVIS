@@ -11,14 +11,31 @@
 //! can be told from one that only moves the game.
 
 use super::{pace_abs_z, pace_cell, pace_json, GeneEstimate, Row};
+use civvis::game::Game;
 
 /// How a column is read off one row.
 type Read = fn(&Row) -> Option<f64>;
 
-/// The columns the read sets side by side: the city ledger the rows already
-/// carried, then the unit ledger. Each is `None` on a row written before it
-/// existed.
-pub(super) const COLUMNS: [(&str, Read); 8] = [
+/// The columns the read sets side by side: the cities a seat held at two
+/// marks, the city ledger the rows already carried, then the unit ledger.
+/// Each is `None` on a row written before it existed.
+///
+/// ⭐ Why the cities held (2026-12-23). Nine cities by turn 100 is the lead
+/// that goes with the most wins at Deity (Civ Analytics, +15 points), and no
+/// report said which genes give a seat more cities, so whether adding them
+/// wins could not be asked of a screen. `cities_150` is read at turn 99 of an
+/// Online game, the moment that lead is.
+///
+/// ⭐ And what they built (2026-12-24). Twelve districts by turn 100 goes with
+/// more Deity wins still (+17 points, +13 among games of as many cities), and
+/// at the same number of cities the games that held more made 96 Production a
+/// turn where the rest made 73. `districts_150` and `production_150` say which
+/// genes give a seat either, at the same moment ([`built`]).
+pub(super) const COLUMNS: [(&str, Read); 12] = [
+    ("cities_60", |row| row.cities_60.map(|n| n as f64)),
+    ("cities_150", |row| row.cities_150.map(|n| n as f64)),
+    ("districts_150", |row| row.districts_150.map(|n| n as f64)),
+    ("production_150", |row| row.production_150),
     ("cities_taken", |row| row.cities_taken.map(|n| n as f64)),
     ("cities_lost", |row| row.cities_lost.map(|n| n as f64)),
     // Its own cities that revolted to the Free Cities on Loyalty (#7005):
@@ -36,6 +53,21 @@ pub(super) const COLUMNS: [(&str, Read); 8] = [
     }),
     ("civilians_lost", |row| row.civilians_lost.map(f64::from)),
 ];
+
+/// The districts a seat's cities have finished and the Production they make a
+/// turn, as the live ladder's marks count them: City Centers and wonders are
+/// in neither count.
+pub(super) fn built(g: &Game, pid: usize) -> (usize, f64) {
+    let _memo = g.query_memo();
+    let cities = g.player_city_ids(pid);
+    let districts = cities
+        .iter()
+        .filter_map(|id| g.cities.get(id))
+        .map(|city| city.districts.len())
+        .sum();
+    let production = cities.iter().map(|id| g.city_yields(*id).production).sum();
+    (districts, production)
+}
 
 /// Each column's outcome over the screened rows, `Some` only when every row
 /// carries it: a file written before the ledger reads as no measurement,
@@ -111,6 +143,36 @@ pub(super) fn print(genes: &[GeneEstimate]) {
             cell(e, "units_lost_to_majors"),
             cell(e, "units_lost_to_barbarians"),
             cell(e, "civilians_lost"),
+        );
+    }
+    println!(
+        "\n{:<28} {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}",
+        "cities held, and what they built",
+        "cities@60Δ",
+        "z",
+        "cities@150Δ",
+        "z",
+        "districts@150Δ",
+        "z",
+        "Prod.@150Δ",
+        "z"
+    );
+    let held = COLUMNS
+        .iter()
+        .position(|(name, _)| *name == "cities_150")
+        .expect("a cities_150 column");
+    let mut by_cities: Vec<&GeneEstimate> = genes.iter().collect();
+    by_cities.sort_by(|a, b| {
+        pace_abs_z(b.unit_ledger[held]).total_cmp(&pace_abs_z(a.unit_ledger[held]))
+    });
+    for e in &by_cities {
+        println!(
+            "{:<28} {}  {}  {}  {}",
+            e.tag,
+            cell(e, "cities_60"),
+            cell(e, "cities_150"),
+            cell(e, "districts_150"),
+            cell(e, "production_150"),
         );
     }
     println!(

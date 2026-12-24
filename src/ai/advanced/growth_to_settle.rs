@@ -37,8 +37,8 @@
 //!    is the thing actually missing.
 //!
 //! ⚠⚠ **Why it is scoped this narrowly.** The broad version of this idea has
-//! already been screened and lost: `city_strategy`, which stamps a
-//! `CityDirective` on every city every turn, measured **42.5% paired over 120
+//! already been screened and lost: `city_strategy` (since removed), which
+//! stamped a `CityDirective` on every city every turn, measured **42.5% paired over 120
 //! maps, Elo-equivalent −53, sign p=0.0014 against**, and its own note records
 //! the mechanism — *"the treatment simply built a uniformly smaller empire"*.
 //! A standing food appetite trades away the production that builds the very

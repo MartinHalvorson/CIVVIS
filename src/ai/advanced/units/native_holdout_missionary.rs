@@ -32,13 +32,11 @@ impl AdvancedAi {
         }
         let mut holdout = None;
         let mut converted = 0;
-        for rival in g.players.iter().filter(|rival| {
-            rival.id != pid
-                && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
-        }) {
+        for rival in g
+            .players
+            .iter()
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+        {
             match g.observed_majority_religion.get(&rival.id) {
                 Some(religion) if religion == faith => converted += 1,
                 Some(_) if holdout.is_none() => holdout = Some(rival.id),
@@ -46,8 +44,9 @@ impl AdvancedAi {
                 _ => return false,
             }
         }
-        let Some(holdout) = holdout.filter(|&rival| converted > 0 && !g.is_at_war(pid, rival))
-        else {
+        let Some(holdout) = holdout.filter(|&rival| {
+            converted > 0 && self.religion_target_war_allowed(g, pid, rival, faith)
+        }) else {
             return false;
         };
         let Some((_, uid, city)) = g
@@ -92,12 +91,7 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                let spread = g.rules.units[unit.kind].religious_spread
-                    * (1.0 + g.promotion_effect(unit, "foreign_spread_pct") / 100.0)
-                    * f64::from(unit.hp.clamp(0, 100))
-                    / 100.0;
-                let eviction =
-                    0.10_f64.max(g.promotion_effect(unit, "rival_pressure_removed_pct") / 100.0);
+                let (spread, eviction) = Self::spreader_strength(g, uid);
                 (FlipRows::observed(g, city, faith)?.charges(spread, eviction) == 1
                     && self.keeps_its_last_charge(g, pid, uid))
                 .then_some((Reverse(unit.hp), uid, cid))

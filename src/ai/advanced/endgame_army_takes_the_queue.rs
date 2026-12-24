@@ -29,7 +29,7 @@
 //!   economy steps of that governor and a chain of idle-queue claims.
 //!   `phase_specialization_active` (and `domination-specializes-earlier`)
 //!   steers only the strategic scorer, which a delegating lane runs in
-//!   Recovery or an appointed war alone.
+//!   Recovery alone.
 //! - The rivals' clock was public: Australia launched the Earth Satellite at
 //!   t150, Byzantium at t169 (41 turns before its win), the Moon Landing at
 //!   t179, the Mars Base at t198 and the Exoplanet Expedition at t204.
@@ -68,10 +68,8 @@
 //! - and only where the unit is built within [`ENDGAME_ARRIVAL_SHARE`] of
 //!   the turns left, so it reaches the fight;
 //! - and not at all while the plan's war target has walls nothing of ours
-//!   breaches (`walls_nothing_breaches`, the reading of
-//!   `hopeless-army-yields-the-queue`, which lowers the army target in that
-//!   case): this gene raises military production only while the army can
-//!   fight.
+//!   breaches (`walls_nothing_breaches`): this gene raises military
+//!   production only while the army can fight.
 //! A threatened city (the plan's, or one hit within four turns) and a city
 //! with a pillaged district to repair keep their queue for the governor's
 //! defence and repair steps. Walls, encampment and aerodrome buildings and
@@ -82,7 +80,7 @@
 //! **The treasury** (`endgame_purchase_reserve`). Inside the window the
 //! delegated governor's Gold pass and `advanced_gold_spending` leave
 //! [`ENDGAME_UPKEEP_RESERVE_TURNS`] turns of the unit bill in the treasury,
-//! twice the 1.5 turns `purchases-keep-the-upkeep-reserve` keeps. The
+//! twice the 1.5 turns `upkeep-reserve` keeps. The
 //! upgrade passes, which run before both, keep their own floor, so the Gold
 //! goes to upgrades and to the army's upkeep before buildings and Builders.
 //!
@@ -92,7 +90,7 @@
 //!
 //! With the gene off, or for any other target, nothing changes.
 
-use super::hopeless_army_yields_the_queue::HopelessWalls;
+use super::hopeless_walls::HopelessWalls;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -209,7 +207,7 @@ impl EndgameArmy {
         if matches!(kind.as_str(), "battering_ram" | "siege_tower") {
             return;
         }
-        let Some(spec) = g.rules.units.get(&kind) else {
+        let Some(spec) = g.rules.units.get(kind) else {
             return;
         };
         if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
@@ -262,11 +260,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
             })
             .filter_map(|rival| {
                 [
@@ -283,7 +277,7 @@ impl AdvancedAi {
     }
 
     /// Turns `rival`'s Science victory has left after its latest space
-    /// launch, at the medians `science-ladder-reads-the-clock` reads. `None`
+    /// launch, at the medians of `SCIENCE_TURNS_AFTER_SATELLITE`. `None`
     /// before its Earth Satellite.
     pub(crate) fn endgame_science_turns(g: &Game, rival: usize) -> Option<f64> {
         let projects = &g.players[rival].science_projects;
@@ -391,11 +385,9 @@ impl AdvancedAi {
     }
 
     /// The plan's war target when nothing of ours breaches its walls
-    /// (`walls_nothing_breaches`, the reading `hopeless-army-yields-the-queue`
-    /// makes, read here whatever that gene's flag): the target city of a war,
-    /// or the city a Conquest plan names in its target's empire. That gene
-    /// lowers the army target while a siege cannot breach; this one raises
-    /// military production only while the army can fight.
+    /// (`walls_nothing_breaches`): the target city of a war, or the city a
+    /// Conquest plan names in its target's empire. The gene raises military
+    /// production only while the army can fight.
     pub(crate) fn endgame_offensive_hopeless(
         g: &Game,
         pid: usize,
@@ -422,9 +414,7 @@ impl AdvancedAi {
         plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= ENDGAME_ATTACK_MEMORY)
-            || g.producible_items(pid, cid)
-                .iter()
-                .any(|item| matches!(item, Item::Repair { .. }))
+            || !g.producible_repairs(pid, cid).is_empty()
     }
 
     /// `endgame-army-takes-the-queue`: inside the window, while the land army

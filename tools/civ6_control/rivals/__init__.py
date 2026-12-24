@@ -1,0 +1,186 @@
+"""Build the standalone CIVVIS AI fix item. Only Civ VI data and scripts ship."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+import os
+import re
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from civ6_control import install
+from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
+
+SOURCE = Path(__file__).resolve().parent
+DATA = SOURCE.parents[2] / "data"
+MANIFEST = "CivvisRivals.modinfo"
+MOD_ID = "68ba6efa-9e24-4568-8a44-08180ed9d7e2"
+PUBLIC_ITEM = "3859997201"
+#: A build under test, on this computer only. Never uploaded: it has no item.
+TRIAL_ID = "c1a5f0d2-7b3e-4e7a-9c64-2f1d8a90be57"
+#: What players see. The files, the mod ID and the saved properties keep the
+#: `Rivals` spelling so subscriptions and saves from earlier versions still work.
+NAME = "CIVVIS AI fix"
+PUBLIC_DESCRIPTION = (SOURCE / "Workshop.txt").read_text(encoding="utf-8").strip()
+SPECIALISTS = ("holy", "tourist", "moonshot", "siege", "swing")
+OUTCOMES = {"religious": "holy", "culture": "tourist", "science": "moonshot",
+            "domination": "siege", "diplomatic": "swing"}
+TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion",
+          "pangaea2", "pangaea2_no_religion", "continents6_culture", "continents6_science",
+          "continents6_religion", "continents6_domination", "continents6_diplomacy")
+DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
+
+Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - Mixed AI Strategies, choose the game difficulty and start. Keep your opponents set to Computer. Above Prince, they receive the usual AI bonuses.
+
+Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
+
+The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm.
+
+After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
+
+Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or difficulty bonuses. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
+
+
+def ratings(data: Path = DATA) -> dict:
+    """Ship only the specialist estimates needed to rank openings, never a run log."""
+    answer = {}
+    for name in TABLES:
+        table = json.loads((data / f"strategy_elo_{name}.json").read_text(encoding="utf-8"))
+        if table["setup"].replace("-", "_") != name or table["tables"] < 30:
+            raise ValueError(f"missing or provisional rating table for {name}")
+        answer[name] = {key: round(table["ratings"][key]["elo"]) for key in SPECIALISTS}
+    return answer
+
+
+def windows(data: Path = DATA) -> dict:
+    """Middle half of actual victory turns. Do not count a time cap as a win.
+
+    All pool games here ran at Online speed. Keep times in those units in
+    the build. The game and the report scale them with the chosen speed.
+    """
+    result = {}
+    for name in TABLES:
+        observations = defaultdict(list)
+        meta = json.loads((data / f"strategy_elo_{name}.json").read_text(encoding="utf-8"))
+        if meta["speed"] != "online":
+            raise ValueError(f"{name} has changed game speeds")
+        with (data / f"strategy_elo_{name}_games.jsonl").open(encoding="utf-8") as lines:
+            for line in lines:
+                row = json.loads(line)
+                lane = OUTCOMES.get(row.get("victory"))
+                if (lane and row["kind"] == "pool" and row["setup"] == meta["setup"]
+                        and row.get("winner") is not None and 0 <= row["winner"] < row["players"]):
+                    observations[lane].append(row["end_turn"])
+        result[name] = {}
+        for lane, turns in sorted(observations.items()):
+            count = len(turns)
+            if count >= 30:
+                turns.sort()
+                result[name][lane] = {"early": turns[count // 4], "late": turns[3 * count // 4],
+                                      "games": count}
+    return result
+
+
+def build_id(payload: dict[str, str]) -> str:
+    """Twelve hex digits over the item's files, less the stamp itself."""
+    digest = hashlib.sha256()
+    for name in sorted(payload):
+        text = payload[name]
+        if name == "CivvisRivals.lua" and text.startswith('local build = "'):
+            text = text.split("\n", 1)[1]
+        digest.update(name.encode() + b"\0" + text.encode("utf-8") + b"\0")
+    return digest.hexdigest()[:12]
+
+
+def files() -> dict[str, str]:
+    """The exact portable payload, with the SQL condition IDs and Lua in lockstep."""
+    def source(name):
+        return (SOURCE / name).read_text(encoding="utf-8")
+
+    pace = "local windows = " + install.lua_value(windows()) + "\n" + source("Pace.lua")
+    game = "\n".join([
+        pace,
+        "local ratings = " + install.lua_value(ratings()),
+        "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
+        source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
+        source("Coalition.lua"), source("Focus.lua"), source("CivvisRivals.lua"),
+    ])
+    payload = {
+        MANIFEST: source(MANIFEST),
+        "CivvisSetup.sql": source("CivvisSetup.sql"),
+        "CivvisPriorities.sql": priorities.sql(),
+        "CivvisVotes.sql": source("CivvisVotes.sql"),
+        "CivvisRivals.lua": game,
+        "CivvisReport.xml": source("CivvisReport.xml"),
+        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Cards.lua") + source("Cities.lua") + source("CivvisReport.lua"),
+    }
+    # Which build a game played, read back from inside it by the strength test.
+    # Hashed before the line is added: a file cannot hold its own digest.
+    stamp = build_id(payload)
+    payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + payload["CivvisRivals.lua"]
+    info = ET.fromstring(payload[MANIFEST])
+    if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
+        raise ValueError("AI fix manifest and payload disagree")
+    return payload
+
+
+#: Every name the item puts where another mod could see it: database rows,
+#: game events, saved properties, `ExposedMembers` keys and file names. The two
+#: setup values stay shared, so one lineup setting reaches both builds.
+_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
+                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
+
+
+def trial_names(text: str) -> str:
+    for pattern, name in _TRIAL_NAMES:
+        text = pattern.sub(name, text)
+    return text
+
+
+def trial_files() -> dict[str, str]:
+    """This checkout's build under names of its own, to be measured before it is published.
+
+    A Mac that subscribes to the item always loads Steam's copy, and two mods
+    with one ID are one mod. Renamed, a new build plays beside the published
+    one: in a stock game (the published copy sits out on an empty seat list) or
+    against it. The rules are the same and so is the stamp, so a trial of a
+    build and the published build are one build in the report. It has no setup
+    screen of its own.
+    """
+    payload = {trial_names(name): trial_names(text) for name, text in files().items()
+               if name != "CivvisSetup.sql"}
+    manifest = trial_names(MANIFEST)
+    info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(
+        f"<Name>{NAME}</Name>", f"<Name>{NAME} (trial build)</Name>")
+    info = re.sub(r"  <FrontEndActions>.*?</FrontEndActions>\n", "", info, flags=re.S)
+    payload[manifest] = info.replace("    <File>CivvisSetup.sql</File>\n", "")
+    root = ET.fromstring(payload[manifest])
+    if root.get("id") != TRIAL_ID or {f.text for f in root.iter("File")} != payload.keys() - {manifest}:
+        raise ValueError("AI fix trial manifest and payload disagree")
+    return payload
+
+
+def build(target: Path) -> Path:
+    """Refresh just our files. Never empty an arbitrary folder or upload its contents."""
+    target = Path(target)
+    payload = files()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or (target.exists() and (
+            not target.is_dir() or any(p.name not in payload or not p.is_file() or p.is_symlink()
+                                       for p in target.iterdir()))):
+        raise ValueError(f"Use an empty folder or a CIVVIS AI fix build: {target}")
+    if target.exists() and any(target.iterdir()):
+        info = target / MANIFEST
+        if not info.is_file() or ET.parse(info).getroot().get("id") != MOD_ID:
+            raise ValueError(f"Refusing to overwrite an unrelated folder: {target}")
+    with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+        for name, text in payload.items():
+            (Path(stage) / name).write_bytes(text.encode("utf-8"))
+        target.mkdir(exist_ok=True)
+        for name in payload:
+            os.replace(Path(stage) / name, target / name)
+    return target

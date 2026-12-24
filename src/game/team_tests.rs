@@ -10,7 +10,7 @@ fn team_game(players: usize, teams: Vec<Option<usize>>, seed: u64) -> Game {
 
 fn found_capitals(game: &mut Game) -> Vec<u32> {
     let players: Vec<usize> = (0..game.players.len())
-        .filter(|pid| !game.players[*pid].is_minor && !game.players[*pid].is_barbarian)
+        .filter(|pid| game.players[*pid].is_major())
         .collect();
     let mut capitals = Vec::with_capacity(players.len());
     for pid in players {
@@ -56,10 +56,8 @@ fn teams_persist_share_sight_and_grant_completed_technology_eurekas() {
     assert!(game.players[1]
         .boosted_techs
         .contains(&crate::name!("pottery")));
-    assert_eq!(
-        game.players[1].research_progress,
-        0.4 * game.tech_cost("pottery")
-    );
+    assert_eq!(game.tech_cost("pottery"), 25.0);
+    assert_eq!(game.players[1].research_progress, 9.0);
     assert!(!game.players[2]
         .boosted_techs
         .contains(&crate::name!("pottery")));

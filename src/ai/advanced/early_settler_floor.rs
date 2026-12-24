@@ -86,12 +86,8 @@ impl AdvancedAi {
     /// above the plan's own target. Zero with the gene off and past the band
     /// turn.
     pub(super) fn early_settler_floor(&self, g: &Game, plan: &StrategicPlan) -> usize {
-        // `score-seat-expands-hard`: the floor stays open past the band turn
-        // for as long as a new city still pays. See
-        // `advanced/score_expands_hard.rs`.
         if !(self.early_settler_floor || self.no_city_limit)
-            || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)
-                && !self.score_expands_hard_now(g))
+            || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN))
         {
             return 0;
         }
@@ -118,11 +114,6 @@ impl AdvancedAi {
         if self.holdable_land_settler_holds(g, pid, cid, plan) {
             return true;
         }
-        // `score-seat-expands-hard`: the Ancestral Hall its claim raised is
-        // kept the same way. See `advanced/score_expands_hard.rs`.
-        if self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid) {
-            return true;
-        }
         // `score-seat-builds-the-bath`: so is the Bath its claim raised. See
         // `advanced/score_builds_the_bath.rs`.
         if self.score_bath_holds(g, pid, cid) {
@@ -130,6 +121,7 @@ impl AdvancedAi {
         }
         let floor = self.early_settler_floor(g, plan);
         if floor == 0
+            || self.post_peace_holds_extra_settlers(g, pid)
             || !matches!(
                 g.cities[&cid].queue.first(),
                 Some(Item::Unit { unit }) if *unit == "settler"
@@ -158,8 +150,9 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether `cid`'s current queue head may give way to the floor's Settler.
-    pub(super) fn early_settler_may_displace(g: &Game, pid: usize, cid: u32) -> bool {
+    /// Whether `cid`'s current queue head may give way to a claim that cannot
+    /// wait: the floor's Settler, held land's Settler or the deterrent's soldier.
+    pub(super) fn queue_head_may_give_way(g: &Game, pid: usize, cid: u32) -> bool {
         let Some(item) = g.cities[&cid].queue.first() else {
             return true;
         };
@@ -250,13 +243,7 @@ impl AdvancedAi {
         }
         let item = Item::Unit { unit };
         let turns = g.host_production_turns(cid, &item)?;
-        (turns > 0.0
-            && turns <= 5.0
-            && turns + 2.0 <= settler_turns
-            && self
-                .deterrent_income_shortfall(g, pid, cid, &item, plan)
-                .is_none())
-        .then_some((item, turns))
+        (turns > 0.0 && turns <= 5.0 && turns + 2.0 <= settler_turns).then_some((item, turns))
     }
 
     /// See the module: queue one Settler in the unthreatened city that trains
@@ -264,7 +251,7 @@ impl AdvancedAi {
     /// with the gene off.
     pub(super) fn claim_early_settler_floor(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let floor = self.early_settler_floor(g, plan);
-        if floor == 0 {
+        if floor == 0 || self.post_peace_holds_extra_settlers(g, pid) {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -280,13 +267,8 @@ impl AdvancedAi {
         if n_cities == 0 || full {
             return;
         }
-        // `score-seat-expands-hard`: the capital queues its next Settler while
-        // the first still walks. The gene waits out a war with a major: it
-        // adds nothing then, and past the band turn, where only the gene
-        // keeps this floor open, the claim queues no Settler.
-        let hard = self.score_expands_hard_at_peace(g, pid);
         let past_band = g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
-        if past_band && !hard {
+        if past_band {
             return;
         }
         // ... and past the band turn it leaves the frontier's queues alone.
@@ -295,7 +277,7 @@ impl AdvancedAi {
         } else {
             Vec::new()
         };
-        if walkers > 0 && n_cities < 2 && !hard {
+        if walkers > 0 && n_cities < 2 {
             return;
         }
         // A home city under threat answers first; so does an army short of a
@@ -304,13 +286,7 @@ impl AdvancedAi {
         if plan.threatened_city.is_some() && wide.is_none() {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         if at_major_war && self.counts(g, pid).military < n_cities {
             return;
         }
@@ -324,22 +300,19 @@ impl AdvancedAi {
         if !self.base.has_practical_settle_site(g, pid) {
             return;
         }
-        let opening_capital = self
-            .conquest_reservation_open(g)
-            .then(|| {
-                city_ids
-                    .iter()
-                    .copied()
-                    .find(|cid| g.cities[cid].is_capital)
-            })
-            .flatten();
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+        // The Settlers alive or queued, for the site gate; not counted with
+        // the gene off.
+        let gate_settlers = if self.settler_claims_ask_the_site_gate {
+            self.counts(g, pid).settlers
+        } else {
+            0
+        };
         let mut best: Option<(f64, u32)> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
-            if Some(cid) == opening_capital
-                || (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
+            if (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
                 || Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos)
                 || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
                 || (city.last_attacked > 0
@@ -350,29 +323,22 @@ impl AdvancedAi {
                     Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
                     None => Self::early_settler_raider_near(g, city.pos),
                 }
-                || self.short_seowon_holds_settler_floor(g, pid, cid)
                 || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
                 || (n_cities >= 5
                     && walkers > 0
                     && !at_major_war
-                    && !hard
                     && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                 || city.queue.first().is_some_and(|head| {
-                    self.first_capital_land_recon_holds(g, pid, cid, plan, head)
-                        // `monument-first`: the Monument the city opened on
-                        // finishes first; another city trains the Settler,
-                        // or it follows the Monument here.
-                        || self.opening_monument_holds(g, pid, cid, plan, head)
+                    self.opening_monument_holds(g, pid, cid, plan, head)
                 })
-                || (hard && Self::score_expands_keeps_the_hall(g, cid))
                 || self.score_bath_holds(g, pid, cid)
                 // `nearly-built-keeps-its-queue`: a build a few turns from
                 // done finishes first. See
                 // `advanced/nearly_built_keeps_its_queue.rs`.
                 || self.nearly_built_holds(g, pid, cid)
                 || Self::score_expands_on_the_frontier(g, &frontier, city.pos)
-                || !(Self::early_settler_may_displace(g, pid, cid)
-                    || (hard && Self::score_expands_may_displace(g, pid, cid)))
+                || !Self::queue_head_may_give_way(g, pid, cid)
                 || !g.can_produce(pid, cid, &item)
             {
                 continue;
@@ -387,8 +353,14 @@ impl AdvancedAi {
             if turns > max_turns {
                 continue;
             }
+            // `settler-claims-ask-the-site-gate`: a free seat in this city's
+            // reach, as the production arm asks. False with the gene off. See
+            // `advanced/settler_claims_ask_the_site_gate.rs`.
+            if self.settler_claim_gate_holds(g, pid, cid, gate_settlers, "floor") {
+                continue;
+            }
             // Leave the other cities in contention for the next Settler.
-            if n_cities >= 2 && walkers + queued > 0 && !at_major_war && !hard {
+            if n_cities >= 2 && walkers + queued > 0 && !at_major_war {
                 if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
                 {
                     think!(self.journal(), Economy, Detail,
@@ -410,7 +382,6 @@ impl AdvancedAi {
         if n_cities >= 4
             && walkers > 0
             && !at_major_war
-            && !hard
             && self.claim_banked_first_amphitheater(g, pid, cid, plan, turns)
         {
             return;
@@ -431,15 +402,6 @@ impl AdvancedAi {
         }
         let displaced = g.cities[&cid].queue.first().cloned();
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-            if hard {
-                think!(self.journal(), Expansion, Decision,
-                    "{} starts a Settler for the land still free", g.cities[&cid].name;
-                    "score-seat-expands-hard: {n_cities} cities, {walkers} walking and {queued} \
-                     in production against {floor} seats that pay, {turns:.1} turns{}",
-                    displaced.as_ref().map_or(String::new(), |item| format!(
-                        "; {} keeps its progress", Self::plain_item(item))));
-                return;
-            }
             think!(self.journal(), Expansion, Decision,
                 "{} starts a Settler for the early city floor", g.cities[&cid].name;
                 "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \

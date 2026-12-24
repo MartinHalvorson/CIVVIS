@@ -130,3 +130,70 @@ fn every_dedication_opens_in_the_eras_its_commemoration_ships_for() {
     game.world_era = 0;
     assert!(game.available_dedications(0).is_empty());
 }
+
+fn late_dedication(era: usize, age: &str) -> Game {
+    let mut g = Game::new_full(2, 26, 16, 7_392, 300, 0, false);
+    g.game_speed = GameSpeed::Online;
+    g.world_era = era;
+    g.players[0].civ = "Rome".into();
+    g.players[0].age = age.into();
+    g.players[0].dedication_choices = if age == "heroic" { 3 } else { 1 };
+    g
+}
+
+#[test]
+fn sky_and_stars_pays_only_the_current_world_eras_eurekas() {
+    let action = Action::ChooseDedication {
+        dedication: crate::name!("sky_and_stars"),
+    };
+    for (era, techs) in [
+        (7, ["satellites", "nanotechnology", "nuclear_fusion"]),
+        (
+            8,
+            ["smart_materials", "offworld_mission", "predictive_systems"],
+        ),
+    ] {
+        for age in ["golden", "heroic", "normal", "dark"] {
+            let mut g = late_dedication(era, age);
+            g.apply(0, &action).unwrap();
+            let expected = if matches!(age, "golden" | "heroic") {
+                3
+            } else {
+                0
+            };
+            assert_eq!(g.players[0].boosted_techs.len(), expected, "{era} {age}");
+            assert_eq!(g.players[0].banked_eurekas.len(), expected);
+            assert!(g.players[1].boosted_techs.is_empty());
+            for tech in techs {
+                assert_eq!(
+                    g.players[0].boosted_techs.contains(&Name::new(tech)),
+                    expected > 0
+                );
+            }
+            assert!(g.apply(0, &action).is_err());
+        }
+    }
+}
+
+#[test]
+fn sky_and_stars_credits_active_research_and_preserves_earlier_grants() {
+    let mut g = late_dedication(7, "heroic");
+    let nano = crate::name!("nanotechnology");
+    g.world_era = 6;
+    g.grant_eureka(0, nano);
+    let earlier = g.players[0].banked_eurekas[&nano];
+    g.world_era = 7;
+    g.players[0].techs.insert(crate::name!("nuclear_fusion"));
+    g.begin_research(0, "satellites");
+    g.players[0].research_progress = 25.0;
+    g.do_choose_dedication(0, "bodyguard_of_lies").unwrap();
+    assert_eq!(g.players[0].research_progress, 25.0);
+    g.do_choose_dedication(0, "sky_and_stars").unwrap();
+    assert_eq!(g.players[0].research_progress, 25.0 + 368.0);
+    assert_eq!(g.players[0].banked_eurekas.len(), 1);
+    assert_eq!(g.players[0].banked_eurekas[&nano], earlier);
+    assert!(!g.players[0]
+        .boosted_techs
+        .contains(&crate::name!("nuclear_fusion")));
+    assert_eq!(g.players[0].dedication_choices, 1);
+}

@@ -204,9 +204,6 @@ operator_active() {
 }
 
 while true; do
-  if operator_active; then
-    sleep "$INTERVAL"; continue
-  fi
   if [[ -e "$OFF" ]]; then
     say "off marker $OFF present; standing down"
     break
@@ -217,6 +214,14 @@ while true; do
     say "lost the lock $LOCK; exiting"
     trap - HUP INT TERM EXIT
     break
+  fi
+  # Presence is asked after the two ways out above and before anything that
+  # acts. Standing down touches nothing on the screen, and whoever sets the
+  # off marker while a person is at the keyboard is most likely that person:
+  # with presence asked first, a guard told to stop, or one that had lost its
+  # lock, stayed up for as long as somebody kept typing.
+  if operator_active; then
+    sleep "$INTERVAL"; continue
   fi
   if lane_active; then
     gone_for=0

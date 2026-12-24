@@ -4,11 +4,9 @@ Status: **development screen stopped; retain the shipped controller**.
 
 ## Archive status
 
-The evaluator is preserved at `experiments/closed/science_parallelism_eval.rs`
-and is not part of the default Cargo target set. To reproduce an historical
-check, add `--features closed-experiments` to the recorded `cargo test` or
-`cargo build` command. A new treatment needs a new preregistration rather than
-a rerun or retune of this closed screen.
+⚠ `science_parallelism_eval` was removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every `science_parallelism_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+A new treatment needs a new preregistration rather than a rerun or retune of
+this closed screen.
 
 ## Prospective horizon amendment
 
