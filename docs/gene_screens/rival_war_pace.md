@@ -52,12 +52,39 @@ states agree. A declaration is a plain `Action::DeclareWar`, which the engine
 may refuse (for example while a peace treaty runs). After that the rival
 chair's own AI prosecutes the war.
 
+## Peace at the live rate: `--rival-peace-rate PERMILLE` (2026-12-24)
+
+Without it a rival chair answers a peace offer with its own AI. Since #9344 that
+AI takes nearly any offer worth 15 to 60 Gold. Live RHAI does not. In 36
+six-player Deity games against RHAI v5.222 (12-20 to 12-24) 41 of 96 wars ended in
+peace, none before the tenth turn: RHAI sets `DIPLOMACY_WAR_MIN_TURNS` to 15, ten
+turns at Online. From then on 2.9% of war turns ended the war, and 9.3% in the 5
+games since our asks wait for the engine (#8450).
+
+With the option a chair takes a measured seat's offer that often a turn, whatever
+the terms, once the war is that old, and makes no offer of its own. The draw is a
+hash, as for a declaration. **65 is the setting for `rhai-5-live`.** Same 48 maps
+(seeds 957000000+, war rate 525, `--rival-live-yields`):
+
+| | Wars still on after 12 / 15 / 20 / 30 turns | Peace a war turn from turn 10 | Peaces before turn 10 | Alive t80 | Alive t100 | Cities lost by t100 |
+|---|---|---:|---:|---:|---:|---:|
+| Live, all 36 games | 95 / 83 / 72 / 56% | 2.9% | 0 of 41 | 79-83% | 64-67% | 2.03 |
+| Live, the 5 since #8450 | 73 / 73 / 41 / 14% | 9.3% | 0 of 10 | | | |
+| The chair's own answer | 36 / 28 / 17 / 10% | 10.5% | 52 of 134 | 94% | 81% | 1.83 |
+| **Rate 65** | 82 / 68 / 51 / 29% | 5.6% | 0 of 84 | 85% | 71% | 1.90 |
+
+65 lies between the two live rates on purpose: the higher one rests on ten peaces.
+Refit it once 20 more live games against RHAI are in. Live RHAI was offered Gold in
+only 3 of 372 asks, so whether Gold makes it agree more often is not known, and the
+option does not reward it.
+
 ## Rows
 
 With the flag, or with `--trace`, each measured seat's row carries:
 
 - `war_starts`: the turns the seat entered a war with another major, whoever
   declared it. This matches the live ladder's war census.
+- `war_peaces`: `[start, end]` of each of those wars that ended in peace.
 - `rival_war_turns`: the turns a rival chair declared on it through the knob.
 - `cities_lost_100` and `cities_taken_100`: the live ladder's raw turn-100
   marks.

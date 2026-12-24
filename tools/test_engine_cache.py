@@ -530,7 +530,7 @@ class ThePublishJobCarriesIt(unittest.TestCase):
         job = self.job()
         self.assertLess(job.index("      - name: Resolve the two lanes\n"), job.index("        id: engine-stable\n"))
         self.assertEqual(job.count("actions/cache/restore@v4"), 3)            # the third is the record of a game
-        self.assertEqual(job.count("actions/cache/save@v4"), 2)
+        self.assertEqual(job.count("actions/cache/save@v4"), 3)               # and here, a new compiler's first
         self.assertEqual(job.count("--engine-cache"), 2)
 
     def test_what_a_run_built_is_told_by_what_is_in_the_directory(self):

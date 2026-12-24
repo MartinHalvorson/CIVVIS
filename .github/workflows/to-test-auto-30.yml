@@ -390,13 +390,40 @@ jobs:
         run: echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # What the compiler is told about a game: which code runs, and how often
       # (tools/engine_profile.py). The newest one this compiler made, by
-      # engine-profile-auto-daily. With none, the engine is built without.
+      # engine-profile-auto-daily.
       - name: The newest record of a game this compiler can read
         uses: actions/cache/restore@v4
         with:
           path: engine-profile
           key: engine-profile-${{ steps.compiler.outputs.key }}-
           restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
+
+      # A compiler that came out today has none, and the day's run may be 23
+      # hours away. Rust 1.101 reached this job at 14:30 UTC on 2026-12-24,
+      # and both lanes' engines went from 13.6 to 19.5 MB (0.6 MB more to
+      # download) with nothing said but a line in the log. So the first
+      # publish with a new compiler makes the record it lacks: six minutes,
+      # once in six weeks. When that fails the engines are built without one,
+      # and the next publish tries again.
+      - name: A new compiler's first record of a game
+        id: first-record
+        if: hashFiles('engine-profile/engine.profdata') == ''
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          # Not the lanes' `target`, which is kept from run to run.
+          CARGO_TARGET_DIR: ${{ runner.temp }}/engine-profile-target
+        run: |
+          rustup component add llvm-tools
+          ./beta/publish.sh --commit HEAD --make-engine-profile "$PWD/engine-profile/engine.profdata" \
+            || { echo "::warning::no engine profile could be made: the site's engines are built without one, larger and slower"; exit 1; }
+          echo "made=true" >> "$GITHUB_OUTPUT"
+      - name: Keep the first record
+        if: steps.first-record.outputs.made == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engine-profile
+          key: engine-profile-${{ steps.compiler.outputs.key }}-${{ github.run_id }}
 
       # A revision's engine is built once. The promoted lane is built from
       # one revision for hours of half-hourly runs, and compiling its engine

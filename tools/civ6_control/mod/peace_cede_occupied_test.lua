@@ -175,6 +175,8 @@ local function ceded(state)
 end
 possible = { { ForType = 262147, SubType = 1, IsValid = true } }
 
+-- The rival is one of the computer's: a seat's offer goes out in a session.
+rawget(Players, RIVAL).IsHuman = function() return false end
 CivvisControlConfig.Hotseat = true
 local function peace(player, turn, y)
 	return applyOrder(player, US, { kind = "peace", subject = tostring(RIVAL), y = y }, turn)
