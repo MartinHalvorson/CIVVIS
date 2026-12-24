@@ -1145,6 +1145,14 @@
             </div>
           </div>
           <div data-chart></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note"><b>Order.</b> A tech counts on the first board after it was researched. Its place is among the techs that game researched, and techs of one turn share the middle of their places. A late tech is researched only in games that last, and those are its games.</p>
+            <p class="rank-note"><b>Before the others.</b> How often it came ahead of another tech the same game also researched, a tie counting half.</p>
+            <p class="rank-note"><b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it.</p>
+            <p class="rank-note"><b>Edge when early.</b> How far above par the games that took it early won, less how far the later ones did, with its 95% margin. Early is at its median place or sooner: a place and not a turn, as a fast game has every tech at an early turn. The sentence over the table names a tech only when its edge is clear with every tech compared at once.</p>
+            <p class="rank-note"><b>Par.</b> The win rate of the games that had the tech, begun the same week with the same victories on and the same one aimed for. Games invaded by the tech&#8217;s middle turn are told from the rest, as an attack brings the military techs forward.</p>
+          </details>
         </section>
         <!-- Operator 2026-12-03: "add a graph to civ analytics on policy
              cards (maybe bucketed to every 5-10 turns) by win rate
@@ -1162,6 +1170,13 @@
           <h3 class="rank-title" id="civ-cards-title">Policy cards: win rate while slotted, ten turns a column</h3>
           <p class="rank-sub" data-sub></p>
           <div data-chart></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note"><b>A card.</b> It counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots. Any turn is the games that ever slotted it. One in fewer than ten games is listed under Show all, and one in fewer than five not at all.</p>
+            <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, begun the same week with the same victories on and the same one aimed for: only a game going well unlocks a late card. A game whose log does not say what was on offer is not in the table.</p>
+            <p class="rank-note"><b>A cell.</b> The win rate of the card&#8217;s games, blue over par and orange under, full at 15 points.</p>
+            <p class="rank-note"><b>Edge.</b> The card&#8217;s win rate less its par, averaged over the spans it was in play in by its games in each, with its 95% margin. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once.</p>
+          </details>
         </section>
         <header class="civ-step" id="civ-step-faith">
           <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
@@ -1219,22 +1234,15 @@
              decision stays in the timeline. -->
         <p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>
         <details class="fine">
-        <summary>How it is counted</summary>
-        <p class="rank-note" id="civ-filtered-note">
-          Against the AI, a game counts once however many runs it took: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
-          A city is one CIVVIS founded, not one it took, on the turn it went down.
-          A religion&#8217;s founder and follower beliefs are the two chosen when it was founded; the beliefs added when it is enhanced are not counted. The victory aimed for is the one the game was told to win by; the few games whose aim is on no record are in neither row.
-          A game is first invaded on the first turn another civilization&#8217;s unit fights CIVVIS on its own ground: it attacks one of our cities or districts, or one of our units while it or its attacker stands on our land. A barbarian&#8217;s or a city-state&#8217;s attack does not count, and neither does a fight past our borders. Never means no civ invaded us before the game ended, however early that was.
-          Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
-          The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter (chosen on the Deity games to 22 December 2026), and says when the gap over par is inside its own 95% margin.
-          A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
-          A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the median. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Early is at its median place in the order or sooner: its place and not its turn, as a game that is fast has every tech at an early turn. Edge when early is how far above par the early games won, less how far the later ones did; the sentence over the table names a tech only when its edge is clear with every tech compared at once. A late tech is researched only in games that last, and those are its games.
-          A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for: for a column, a belief or a religion those its chart counts, for a card those it was on offer to on the same turns, for a tech those that had it and had, like the game, been invaded by its middle turn or not. (An attack brings the military techs forward: of the Deity games to 23 December 2026 that took Iron Working early, 55% had been invaded by then, and 9% of the rest.) A column&#8217;s par is the mean of its games&#8217;. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later, and in one week 25 of the 132 aimed at the Religious victory and none of the 76 aimed at Science: beside every game together, a card only the losing kind had would look like one that loses.
-          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over par and orange when under, full at 15 points. A card is read against the games that could have slotted it, as only a game going well unlocks a late one: beside every game still being played, 19 cards at Deity looked clearly better than par to 23 December 2026, and beside the games that had them on offer, one. A game whose log does not say what was on offer (157 of Lv 5 and Lv 6, to 9 September 2026) is not in the table. Edge is the card&#8217;s win rate less its par, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
-          In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
-          A figure over fewer than ten games is faint.
-          <span id="civ-left"></span>
-        </p>
+          <summary>How it is counted</summary>
+          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once however many runs it took: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
+          <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one seat in six wins, so par is 16.7%.</p>
+          <p class="rank-note"><b>A column.</b> The line through it is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.</p>
+          <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not one it took. Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, beside the most any rival it had met held; a game with no such board on record is not in that chart.</p>
+          <p class="rank-note"><b>Religion.</b> The founder and follower beliefs are the two chosen when the religion was founded, not those added later.</p>
+          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours while it or its attacker stands on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
+          <p class="rank-note"><b>Self-play.</b> A seat records its cities, from November 20, 2026 on, and whether it founded a religion, and nothing else shown here.</p>
+          <p class="rank-note"><span id="civ-left"></span></p>
         </details>
       </section>
 
