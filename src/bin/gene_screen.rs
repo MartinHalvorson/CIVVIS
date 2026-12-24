@@ -145,6 +145,11 @@ mod edge_ledger_tests;
 #[cfg(test)]
 #[path = "gene_screen/edge_unit_takes_the_soft_city_tests.rs"]
 mod edge_unit_takes_the_soft_city_tests;
+#[path = "gene_screen/fair_deal.rs"]
+mod fair_deal;
+#[cfg(test)]
+#[path = "gene_screen/fair_deal_tests.rs"]
+mod fair_deal_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_only_tests.rs"]
 mod host_only_tests;
@@ -5104,6 +5109,11 @@ impl<'a> Seats<'a> {
     fn contrast(&self, column: usize, outcome: &[f64]) -> (f64, f64) {
         self.column(column).contrast(outcome)
     }
+
+    /// `outcome` as a fair deal would have it: see [`fair_deal`].
+    fn fair(&self, outcome: &[f64]) -> fair_deal::Fair {
+        fair_deal::allow_for_the_deal(&self.rows, self.groups(), outcome)
+    }
 }
 
 /// The two columns [1, sign] for one gene in seat order. Every outcome
@@ -5164,6 +5174,13 @@ impl GeneColumn {
                 (mean(on, n_on) - mean(off, n_off), f64::INFINITY)
             }
         }
+    }
+
+    /// [`GeneColumn::contrast`] on a win column the deal was taken out of. The
+    /// floor below reads whole wins, so it is taken from the games as played.
+    fn fair_contrast(&self, fair: &[f64], as_played: &[f64]) -> (f64, f64) {
+        let (delta, se) = self.contrast(fair);
+        (delta, se.max(self.empty_arm_floor(as_played)))
     }
 
     /// A floor under the clustered error for a binary outcome one of whose
@@ -5235,7 +5252,7 @@ impl Seats<'_> {
     /// Every gene's win Δ at once: the regression of the win on an intercept
     /// and every screened sign, so a gene is not credited with the chance
     /// imbalance of its neighbours. `None` until the seats can support it.
-    fn adjusted(&self, outcome: &[f64]) -> Option<Vec<(f64, f64)>> {
+    fn adjusted(&self, outcome: &[f64], as_played: &[f64]) -> Option<Vec<(f64, f64)>> {
         debug_assert_eq!(outcome.len(), self.design.len());
         let design = seat_fit::signed_design(&self.design)?;
         let fit = clustered_estimates(&design, &self.design, outcome, self.groups())?;
@@ -5249,7 +5266,7 @@ impl Seats<'_> {
                     // same floor. See `empty_arm_floor`.
                     (
                         2.0 * b,
-                        (2.0 * se).max(self.column(column).empty_arm_floor(outcome)),
+                        (2.0 * se).max(self.column(column).empty_arm_floor(as_played)),
                     )
                 })
                 .collect(),
@@ -5332,6 +5349,10 @@ struct Estimates {
     seats: usize,
     overall_win: f64,
     overall_share: f64,
+    /// The share of who won, and of the score, that the deal alone predicted
+    /// ([`fair_deal`]); it is out of every win and score column above.
+    deal_win: Option<f64>,
+    deal_share: Option<f64>,
 }
 
 fn estimate(header: &Header, rows: &[Row]) -> Estimates {
@@ -5343,30 +5364,32 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
     } else {
         0.0
     };
-    let adjusted = seats.adjusted(&seats.wins);
+    let fair_wins = seats.fair(&seats.wins);
+    let fair_shares = seats.fair(&seats.shares);
+    let adjusted = seats.adjusted(&fair_wins.values, &seats.wins);
     let genes = seats
         .columns
         .iter()
         .enumerate()
         .map(|(column, &index)| {
-            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0usize, 0usize, 0usize, 0usize);
-            for (row, seat) in seats.signs().zip(&seats.rows) {
+            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0.0, 0usize, 0.0, 0usize);
+            for (row, win) in seats.signs().zip(&fair_wins.values) {
                 if row[column] > 0.0 {
                     n_on += 1;
-                    wins_on += usize::from(seat.win);
+                    wins_on += win;
                 } else {
                     n_off += 1;
-                    wins_off += usize::from(seat.win);
+                    wins_off += win;
                 }
             }
             let design = seats.column(column);
-            let (win_delta, win_se) = design.contrast(&seats.wins);
-            let (share_delta, share_se) = design.contrast(&seats.shares);
+            let (win_delta, win_se) = design.fair_contrast(&fair_wins.values, &seats.wins);
+            let (share_delta, share_se) = design.contrast(&fair_shares.values);
             let (done_delta, done_se) = design.contrast(&seats.done);
             let (forgotten_delta, forgotten_se) = design.contrast(&seats.forgotten);
             let pace =
                 |outcome: &Option<Vec<f64>>| outcome.as_ref().map(|values| design.contrast(values));
-            let rate = |wins: usize, n: usize| if n > 0 { wins as f64 / n as f64 } else { 0.0 };
+            let rate = |wins: f64, n: usize| if n > 0 { wins / n as f64 } else { 0.0 };
             GeneEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -5398,6 +5421,8 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
         seats: n,
         overall_win,
         overall_share,
+        deal_win: fair_wins.explained,
+        deal_share: fair_shares.explained,
     }
 }
 
@@ -5451,6 +5476,8 @@ struct FamilyEstimate {
 /// file) is left out of that family rather than filed under either.
 fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
     let seats = Seats::of(header, rows);
+    let wins = seats.fair(&seats.wins).values;
+    let shares = seats.fair(&seats.shares).values;
     header
         .families()
         .into_iter()
@@ -5484,8 +5511,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                     FamilyCell {
                         label: labels[level].clone(),
                         seats: n,
-                        win: mean(&seats.wins),
-                        share: mean(&seats.shares),
+                        win: mean(&wins),
+                        share: mean(&shares),
                     }
                 })
                 .collect();
@@ -5508,8 +5535,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                         .slope(&y)
                         .unwrap_or((cells[b].win - cells[a].win, f64::INFINITY))
                 };
-                let (win_delta, win_se) = fit(&seats.wins);
-                let (share_delta, share_se) = fit(&seats.shares);
+                let (win_delta, win_se) = fit(&wins);
+                let (share_delta, share_se) = fit(&shares);
                 FamilyContrast {
                     a: labels[a].clone(),
                     b: labels[b].clone(),
@@ -5857,6 +5884,7 @@ struct WinTable {
 fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> WinTable {
     let seats = Seats::of(header, rows);
     let n = seats.rows.len();
+    let fair_wins = seats.fair(&seats.wins).values;
     let estimates = seats
         .columns
         .iter()
@@ -5864,7 +5892,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
         .map(|(column, &index)| {
             let gene = seats.column(column);
             let n_on = gene.design.iter().filter(|row| row[1] > 0.0).count();
-            let (win_delta, win_se) = gene.contrast(&seats.wins);
+            let (win_delta, win_se) = gene.fair_contrast(&fair_wins, &seats.wins);
             WinEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -6274,6 +6302,14 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         100.0 * estimates.overall_share,
         100.0 / header.players as f64
     );
+    if let Some(explained) = estimates.deal_win {
+        println!(
+            "allowed for the deal: the assigned and open victories, rivals in the same race and \
+             the civilization predict {:.1}% of who wins; every win and score column has that \
+             taken out",
+            100.0 * explained
+        );
+    }
     if header.design == "independent" {
         let screened = header.screened_mask();
         let mut by_p: BTreeMap<String, usize> = BTreeMap::new();
@@ -7068,6 +7104,12 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
         "overall_share": estimates.overall_share,
+        // What the deal alone predicted, already out of the win and score
+        // columns; null on a file too small or too old to allow for it.
+        "deal_explains": {
+            "win": estimates.deal_win,
+            "share": estimates.deal_share,
+        },
         "family_wise_z": family_z,
         // The `resolution:` line this run prints, kept rather than left in the
         // terminal. Everything an artifact needs to be read honestly on its
@@ -11061,7 +11103,7 @@ mod tests {
         });
         let seats = Seats::of(&header, &rows);
         let fitted = seats
-            .adjusted(&seats.shares)
+            .adjusted(&seats.shares, &seats.shares)
             .expect("1,200 seats support 5 genes");
         for (i, (effect, se)) in fitted.iter().enumerate() {
             assert!(

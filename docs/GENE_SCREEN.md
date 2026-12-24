@@ -671,13 +671,29 @@ muster-at-command-…  30120/29880 31.0%  22.3% +8.9pp z+2.53   +8.4pp z+2.40   
 | column | meaning |
 |---|---|
 | `on n/off n` | seats that played with the gene on / off |
-| `on%` / `off%` | the win rate (any victory) of those seats; `on% − off%` is the win Δ |
+| `on%` / `off%` | the win rate (any victory) of those seats, after allowing for the deal (below); `on% − off%` is the win Δ |
 | `latest 20k` / `previous 20k` / `earlier 20k` | three newest-first, non-overlapping chronological replications of about 20,000 seats each, whole games only. Each cell is that window's win `Δpp` / clustered `z`; `—` means the file has not accumulated that window yet |
 | `all 95% CI`, `z` | the on − off estimate over every seat, errors clustered by game |
 | `shareΔ`, `z` | the same contrast on **score share** (a seat's score ÷ all majors' scores): continuous, so it resolves an edge at a fraction of the seats a win count needs |
 | `adjΔpp` | the win Δ from one OLS of the seat outcome on an intercept and every screened gene at once; printed once there are at least `genes + 11` seats |
 | `compute cost`, `time cost` | percent change per enabled major seat in seconds per completed turn, and in whole-game seconds, on the game thread's CPU clock where every game carries it (see below) |
 | `read` | `helps *`/`hurts *` at \|z\| ≥ 2, `HELPS **`/`HURTS **` past the family-wise 5% bar — on the win Δ first, then `share …` when the score-share z says more; `~` otherwise |
+
+⭐ **Every win and score column allows for the deal (2026-12-24).** Before the
+first turn a seat has been assigned a victory to play for, some victories are
+closed, some of its rivals are assigned the same one, and it has been dealt a
+civilization. The genes are drawn separately, so none of that says anything
+about a gene, but it does predict who wins, and left in it is noise in every
+gene's column. The table takes it out: a seat's prediction is fitted on the
+other half of the games and centred inside its own game, and the columns read
+what is left (`src/bin/gene_screen/fair_deal.rs`). `on%` and `off%` are
+therefore win rates after that allowance, not a count of wins divided by seats;
+over all seats they still average to one win a game. On 7,172 standard games
+the deal predicted 6.0% of who won and 6.5% of the score share, and each gene's
+squared error fell by 6%, which is what 6.4% more games would have bought. The
+table's header prints the share it took out and the artifact keeps it in
+`deal_explains`. A file with fewer than 1,000 games, or one written before
+seats recorded their assigned victory, is read as it was played.
 
 "Newest" is input order, deliberately: appended runs can use any disjoint seed
 range, while input order is what "latest" means. A pooled flag remains a
