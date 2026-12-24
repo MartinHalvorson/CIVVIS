@@ -2454,7 +2454,7 @@ fn a_walk_priced_to_its_targets_costs_what_the_whole_flood_says() {
             .map(|at| vec![tiles[at], tiles[(at * 5 + 3) % tiles.len()], tiles[at]])
             .collect();
         asked.push(vec![(-1000, -1000), home]);
-        asked.push(game.nbrs(home));
+        asked.push(game.nbrs(home).into_iter().collect());
         let priced: Vec<_> = asked
             .iter()
             .map(|targets| AdvancedAi::walk_costs_to(&game, builder, radius, targets))
