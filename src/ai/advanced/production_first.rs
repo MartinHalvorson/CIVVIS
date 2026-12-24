@@ -45,6 +45,12 @@
 //! went ahead of the Statue of Liberty's Harbor, and the seat won 203 of 432
 //! simulated Deity games with this rule and 247 of the same games without it.
 //!
+//! **ProdMaxxer plays it as a plan of its own**
+//! ([`AdvancedAi::play_industry_first`]). The gene is in the default genome, and
+//! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
+//! industry is only how it gets there. ProdMaxxer opens on no race: it builds
+//! until the opening closes and names its victory then.
+//!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
 
@@ -78,15 +84,36 @@ const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"]
 /// Turns after a hit on a city during which its queue is its defenders'.
 const ATTACK_MEMORY: u32 = 4;
 
+/// What ProdMaxxer turns its industry on, the first the lobby allows. Science
+/// is what Production buys most directly. A Prophet is long gone by then.
+const LATE_VICTORIES: [VictoryTarget; 4] = [
+    VictoryTarget::Science,
+    VictoryTarget::Culture,
+    VictoryTarget::Diplomacy,
+    VictoryTarget::Score,
+];
+
 impl AdvancedAi {
-    /// The share of the clock behind a seat that plays this gene, or `None`
+    /// Play ProdMaxxer's plan: industry through the opening with no race
+    /// chosen, then a victory. A plan rather than a gene, so a genome drawn or
+    /// flipped around it still says truly which genes the seat carries.
+    pub fn play_industry_first(&mut self) {
+        self.plays_industry_first = true;
+    }
+
+    /// Whether this seat grows its industry first, by the gene or by the plan.
+    fn grows_industry_first(&self) -> bool {
+        self.production_first || self.plays_industry_first
+    }
+
+    /// The share of the clock behind a seat that plays this opening, or `None`
     /// for one that does not.
     fn production_first_elapsed(&self, g: &Game) -> Option<f64> {
         if self.production_first_stands_aside() {
             return None;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());
-        (self.production_first && !g.is_arena() && !self.base.minor && !self.base.barb)
+        (self.grows_industry_first() && !g.is_arena() && !self.base.minor && !self.base.barb)
             .then(|| f64::from(g.turn) / f64::from(clock.max(1)))
     }
 
@@ -120,7 +147,7 @@ impl AdvancedAi {
     /// Lean every city's citizens on Production while the opening lasts, and
     /// give them back to the ordinary governor when it closes.
     pub(super) fn production_first_citizens(&self, g: &mut Game, pid: usize) {
-        if !self.production_first {
+        if !self.grows_industry_first() {
             return;
         }
         let mut lean = crate::game::CityDirective::default();
@@ -152,6 +179,20 @@ impl AdvancedAi {
             .find(|tech| !techs.contains(tech))
     }
 
+    /// The victory a seat's industry turns to: Science, or for ProdMaxxer, which
+    /// opened on no race to fall back on, the first victory the lobby allows.
+    fn production_first_victory(&self, g: &Game) -> Option<VictoryTarget> {
+        let choices = if self.plays_industry_first {
+            &LATE_VICTORIES[..]
+        } else {
+            &LATE_VICTORIES[..1]
+        };
+        choices
+            .iter()
+            .copied()
+            .find(|victory| g.victory_conditions.is_enabled(victory.as_str()))
+    }
+
     /// The opening is over: a seat with no lane yet turns to Science. An
     /// assigned lane and a counter-campaign are left alone, and so is the lane
     /// a seat opened on: with six players at Prince and Diplomacy closed,
@@ -159,7 +200,7 @@ impl AdvancedAi {
     /// turned 9 of 60; with every victory open, seats that kept Diplomacy won
     /// 47 of 244 and seats that turned 18 of 253.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game) {
-        if !self.production_first
+        if !self.grows_industry_first()
             || self.production_first_open(g)
             || self.base.minor
             || self.base.barb
@@ -169,16 +210,18 @@ impl AdvancedAi {
                 Some(VictoryTarget::Religion | VictoryTarget::Culture | VictoryTarget::Diplomacy)
             )
             || self.forced_target_player.is_some()
-            || !g.victory_conditions.science
             || g.is_arena()
         {
             return;
         }
+        let Some(victory) = self.production_first_victory(g) else {
+            return;
+        };
         self.chose_its_lane = false;
-        if self.victory_target != Some(VictoryTarget::Science) {
-            think!(self.journal(), Strategy, Strategy, "Turning the industry on Science";
+        if self.victory_target != Some(victory) {
+            think!(self.journal(), Strategy, Strategy, "Turning the industry on {}", victory.as_str();
                    "production-first: the opening closed on turn {}", g.turn);
-            self.retarget(VictoryTarget::Science);
+            self.retarget(victory);
         }
     }
 

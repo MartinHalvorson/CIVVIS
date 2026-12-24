@@ -7948,6 +7948,10 @@ pub struct AdvancedAi {
     /// the workshops, then the seat turns to Science. See
     /// `advanced/production_first.rs`. The gene ledger decides its default.
     production_first: bool,
+    /// ProdMaxxer's own plan, set by [`AdvancedAi::play_industry_first`] and
+    /// by no gene: the same opening with no race chosen at the start, and the
+    /// victory named when it closes. See `advanced/production_first.rs`.
+    plays_industry_first: bool,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
