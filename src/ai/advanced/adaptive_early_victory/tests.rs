@@ -221,7 +221,7 @@ fn a_closed_race_leaves_no_gap_and_kongo_founds_nothing() {
 fn a_lone_computer_seat_takes_the_race_its_table_is_won_by() {
     use VictoryTarget::{Diplomacy, Religion};
     for (players, race) in [
-        (2, Religion),
+        (2, Diplomacy),
         (3, Religion),
         (4, Religion),
         (5, Diplomacy),
@@ -310,10 +310,11 @@ fn a_contested_race_is_left_inside_its_window() {
 }
 
 #[test]
-fn a_contested_duel_is_left_for_culture_at_any_difficulty() {
+fn a_contested_live_duel_is_left_for_culture_at_any_difficulty() {
     for rung in ["prince", "deity"] {
         let mut g = opening(2);
         g.difficulty = rung.to_string();
+        Arc::make_mut(&mut g.host_observed).insert((4, 8));
         let mut ai = adaptive();
         ai.choose_early_victory(&g, 0);
         assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
@@ -522,20 +523,25 @@ fn a_team_of_one_opens_like_a_seat_without_one() {
 }
 
 #[test]
-fn a_duel_from_a_later_start_opens_on_diplomacy_once_its_congress_is_near() {
+fn a_duel_opens_on_diplomacy_and_a_live_one_only_once_its_congress_is_near() {
     use VictoryTarget::{Diplomacy, Religion};
     for rung in ["prince", "deity"] {
         let mut g = opening(2);
         g.difficulty = rung.to_string();
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_observed).insert((4, 8));
         for era in 0..=7 {
-            g.world_era = era;
-            g.victory_conditions.diplomatic = true;
+            for board in [&mut g, &mut live] {
+                board.world_era = era;
+                board.victory_conditions.diplomatic = true;
+            }
+            assert_eq!(choice(&g), Some(Diplomacy), "era {era}, {rung}");
             let race = if era >= INDUSTRIAL {
                 Diplomacy
             } else {
                 Religion
             };
-            assert_eq!(choice(&g), Some(race), "era {era}, {rung}");
+            assert_eq!(choice(&live), Some(race), "era {era}, {rung}, live");
             g.victory_conditions.diplomatic = false;
             assert_eq!(choice(&g), Some(Religion), "era {era}, {rung}");
         }

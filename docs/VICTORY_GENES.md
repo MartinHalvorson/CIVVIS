@@ -1201,7 +1201,8 @@ three did 23 of 29.
 
 With Diplomacy closed, Culture leads from a Medieval start with six players (49
 of 192, the old rule 17 of 178). From the Renaissance on the plans are level or
-the old rule is ahead, and it stays. In duels Religion leads at every start.
+the old rule is ahead, and it stays. In duels Religion led at every start until
+both sides defended against it (last section).
 
 Teams, against a team on another plan, three a side from a Medieval and a Modern
 start and two a side from a Renaissance one:
@@ -1484,3 +1485,27 @@ World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
 of its games, and the one that opens on Religion loses, from 24% to 18%: the
 others now defend against it as well. A team is left alone, since its founder
 already holds its faith for all of them. So are tables of five or more.
+
+### So a duel opens on Diplomacy (2026-12-24)
+
+Religion opened every duel, the race won soonest by far. That was before both
+sides defended against it. Each seat's opening drawn at random, and both with the
+defence (44x26, three city-states; wins of duels):
+
+| Lobby | Culture | Science | Religion | Diplomacy |
+|---|---:|---:|---:|---:|
+| Continents, Prince | 100 of 206 | 67 of 194 | 91 of 201 | **137 of 189** |
+| Pangaea, Prince | 56 of 99 | 33 of 113 | 49 of 101 | **72 of 107** |
+| Continents, Immortal | 47 of 104 | 48 of 114 | 42 of 89 | **71 of 109** |
+| Medieval start, Prince | 30 of 69 | 27 of 101 | 41 of 96 | **85 of 100** |
+| Diplomacy closed, Prince | 25 of 46 | 29 of 65 | **40 of 64** | 24 of 61 |
+| Religion closed, Prince | **49 of 57** | 13 of 60 | 16 of 59 | 40 of 60 |
+
+Bold is the rule now. Against each other on Continents, Diplomacy beat Religion 41
+to 3, Science 36 to 2 and Culture 31 to 18. The rows with a victory closed were
+the rule already, and so was Diplomacy from an Industrial start on. With
+Diplomacy closed, 20 of the 40 games Religion won were won by Culture, after
+leaving a contested race.
+
+A live Civilization VI seat still opens a duel on Religion: its rival is the
+host's player.
