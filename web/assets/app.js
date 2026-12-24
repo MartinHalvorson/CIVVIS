@@ -7432,17 +7432,10 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
-    render(await orderAnswer("/action", {action}));
-    // A unit that has spent itself hands the turn to the closest unvisited one,
-    // so an action pass works through nearby groups before returning to a unit
-    // the player already considered. Anything else — a half-move, a city order
-    // — leaves the selection be.
-    if (action.unit !== undefined && state && !SPEC && !gameFinished(state) &&
-        (!sel || sel.id !== action.unit || !unitNeedsOrders(sel))) {
-      advanceToNextActionUnit(true);
-    } else {
-      drawTurnLoop();
-    }
+    const answer = await orderAnswer("/action", {action});
+    // Drawing it hands the turn on from a unit that has spent itself (`handTurnOn`).
+    unitOrdered = action.unit ?? null;
+    try { render(answer); } finally { unitOrdered = null; }
   } finally {
     if (advancing) {
       turnAdvancePending = false;
@@ -9238,6 +9231,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   }
   if (SPEC || debuggerView()) sel = null;
   if (sel) sel = st.units.find(u => u.id === sel.id && u.owner === 0) || null;
+  const handedOn = handTurnOn(newWorld);
   syncMapSearchCivilizations(st);
   syncMapSearchStatus();
   // A watched player can change between observations. Keep the district menu
@@ -9421,6 +9415,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // canvas and painted the globe and the chart again, on every first visit
   // and every turn that moved it (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
   drawSide(newWorld); drawPlayerHud();
+  if (handedOn) centerOn(sel.pos);
   renderOwesMapPaint = false;
   draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
@@ -36160,7 +36155,7 @@ function setMapLens(next) {
   mapLens = mapLens === next ? null : next;
   tackMode = false;
   syncMapLensControls(); modeline();
-  if (state) { draw(); drawMini(); }
+  if (state) repaintMap();
 }
 for (const button of document.querySelectorAll("[data-map-lens]"))
   button.onclick = () => setMapLens(button.dataset.mapLens);
@@ -36557,7 +36552,7 @@ function flyCameraTo(pos, scale = cam.scale) {
   if (planetMap()) skyReturnHome();
   if (REDUCED_MOTION_QUERY.matches) {
     cam.x = x; cam.y = clampCameraY(y, scale); cam.scale = scale;
-    cameraFlight = null; draw(); drawMini(); return;
+    cameraFlight = null; repaintMap(); return;
   }
   cameraFlight = {x, y:clampCameraY(y, scale), scale:Math.max(.25, Math.min(3.2, scale))};
   // On a globe the flight walks the great circle to the cell; x and y stay as
@@ -38178,10 +38173,10 @@ function closestActionUnit(candidates, origin) {
       first.id - second.id;
   })[0];
 }
-function advanceToNextActionUnit(force = false, painted = false) {
-  const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
-  if (!waiting.length) { sel = null; if (!painted) draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
-  if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
+function unitsWaitingForOrders() {
+  return debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
+}
+function pickNextActionUnit(waiting) {
   resetNextActionVisitsForCurrentTurn();
   const origin = sel;
   if (origin) nextActionVisited.add(origin.id);
@@ -38198,8 +38193,42 @@ function advanceToNextActionUnit(force = false, painted = false) {
   sel = closestActionUnit(candidates, origin);
   nextActionVisited.add(sel.id);
   selCity = null;
+}
+function advanceToNextActionUnit(force = false, painted = false) {
+  const waiting = unitsWaitingForOrders();
+  if (!waiting.length) {
+    sel = null;
+    if (!painted) { draw(); drawSide(); drawUbar(); }
+    drawTurnLoop();
+    return;
+  }
+  if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
+  pickNextActionUnit(waiting);
   centerOn(sel.pos);
   draw(); drawSide(); drawUbar(); drawTurnLoop();
+}
+// The unit an order was just given to, while the answer to it is drawn (`send`).
+let unitOrdered = null;
+// Who is to be ordered next, settled before a snapshot is painted. A unit that has
+// spent itself hands the turn to the closest unvisited one, so an action pass works
+// through nearby groups before returning to a unit the player already considered; a
+// half-move or a city order leaves the selection be. A turn that opens with nothing
+// selected opens on a unit that waits. Settled after the paint, as it was, every one of
+// these painted the map and the deck twice before the browser could show either, the
+// first time for a unit nobody would see selected (2026-12-23, docs/VIEWER_SMOOTHNESS.md).
+// True when the camera is to go to the unit chosen.
+function handTurnOn(newWorld) {
+  if (SPEC) return false;
+  if (newWorld) unitOrders.clear(); // the last world's, and its ids mean other units here
+  wakeSleepers();
+  const spent = unitOrdered !== null && !gameFinished(state) &&
+    (!sel || sel.id !== unitOrdered || !unitNeedsOrders(sel));
+  const opens = (newWorld || loopTurn !== state.turn) && !sel && !selCity;
+  if (!spent && !opens) return false;
+  const waiting = unitsWaitingForOrders();
+  if (waiting.length) pickNextActionUnit(waiting); else sel = null;
+  syncSettlerLens(); // it paints the map in its own colours, so before the map
+  return waiting.length > 0;
 }
 // Civ 6's explicit previous/next-unit controls retain their stable roster
 // order. That keeps the period/comma pair reversible while Next action does
