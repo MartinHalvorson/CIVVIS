@@ -797,6 +797,7 @@ Prince's, and a dash until then:
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-6 | T12's games, T13's tables |
+| Either RHAI version with its AI-only bonuses taken out (`elo_page.MODS_AT_PRINCE`: RHAI v3.2.8 Fair, RHAI v5.222 Fair), at Prince, and at any other level it is rated at | 0-4 | the same |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
 | A centaur, `dev-48-jackofalltrades`: a person who began the game, the Online turn they handed it over at, the agent closing it out; listed under Include centaur games | 0 | the same record, `closer` and `taken_over` |
 
@@ -812,6 +813,8 @@ Civilization VI difficulty level (0–4); RHAI v3.2.8 and RHAI v5.222 Beta (+1
 mod step each: 1–5 stars) carry their audited AI-only
 bonuses in `elo_page.MOD_CHEAT_LEVELS` (`docs/CHEAT_SCALE.md`), so every level
 of both RHAI versions stands under **Cheating** rather than **Non-cheating**.
+Their rows under **Non-cheating** are our two builds without those bonuses
+(`docs/CHEAT_SCALE.md`, "RHAI with no bonuses").
 Hovering over the Scale of Cheating cell on any ELO table explains the audited
 rules changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`). The difficulty
 mods and other bonus-only AI mods remain in no reading.

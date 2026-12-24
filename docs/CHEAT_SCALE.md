@@ -201,6 +201,28 @@ as `RH_POLV_AUX_REQ_S` are excluded):
 | Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats plus Immortal tier (+1 step): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), a 2nd extra city per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7 a source all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
 | Lv 8 Deity | 4 | 5 | ★★★★★ | Immortal mod tier (+1 step) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
 
+### RHAI with no bonuses (`rhai-fair`, `rhai-5-fair`) — +0 steps (`0–4` stars)
+
+Operator, 2026-12-24: "yes non cheating RHAI should be on the table." Both
+versions, made on each host from the author's pinned files
+(`tools/civ6_control/rival_fair.py`; `rival_mods.py fetch rhai-5-fair`):
+
+- Every row that pays only an AI player is pointed at a requirement nobody meets:
+  112 `Modifiers` rows of v3, 167 of v5. AI-only penalties go with them. The
+  free Anti-Air Guns and Supply Convoys at a Spaceport are dropped.
+- v5's "Multiplayer Mode" is fixed at "Safe: + AI planning", of which the author
+  says "Nothing acts directly on units or cities". The scripts above it move
+  Gold, units and buildings for the AI, the Settler discount among them. They
+  also do its scripted buying and settling, which the author calls "The biggest
+  gain of any step". So this is v5 as a planner: it loses more than its bonuses.
+- What the mods change for every player stays (above, and below for v5), and so
+  does what only narrows the AI's choices.
+
+`tools/rival_mod_audit.py` applies a mod to a copy of the game's database at every
+speed and lists what only an AI player gets: 112 rows for v3, 159 for v5 at its
+default setting, none for either build. A game says which it played by the
+build's own mod ID.
+
 **Rules it changes for every player, ours too (read 2026-12-24).** The table
 above is what RHAI hands its AI players. Its data files also rewrite rows of the
 shipped rules that apply to all seats, so a live game against `rhai-5` is not a

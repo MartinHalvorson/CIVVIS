@@ -394,12 +394,20 @@ MODS = {
     "real-strategy": "Real Strategy v2.3.1",
     "rhai": "RHAI v3.2.8",
     "rhai-5": "RHAI v5.222 Beta",
+    "rhai-fair": "RHAI v3.2.8 Fair",
+    "rhai-5-fair": "RHAI v5.222 Fair",
     "ai-plus": "AI+ (2019-03-15)",
 }
 #: The mods with a row at every level, rated yet or not (operator: "the top
 #: civ strategy mods (rhai and real strategy at least) tested at cheat lv
 #: 0-4", and 2026-12-13: both RHAI v3.2.8 and RHAI v5.222 Beta up).
 MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
+#: The mods with a row at Prince, rated yet or not, and elsewhere where rated:
+#: both RHAI versions with what they hand only their AI players taken out
+#: (operator 2026-12-24: "yes non cheating RHAI should be on the table";
+#: `tools/civ6_control/rival_fair.py`). At Prince nobody has a bonus, so these are
+#: the RHAI rows of the Non-cheating table.
+MODS_AT_PRINCE = ("rhai-fair", "rhai-5-fair")
 #: Scale of Cheating levels (0–6, `docs/CHEAT_SCALE.md`) for AI mods that grant
 #: AI-only rules changes on top of Civilization VI's difficulty ladder. Any mod
 #: or level absent here uses the game's own rung (`level - BASELINE_LEVEL`).
@@ -417,6 +425,8 @@ MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
 #:   rivals in our real games, v3 comes to about half a step to one, v5 to about
 #:   two thirds of one to one and a quarter (`docs/CHEAT_SCALE.md`, "How a mod's
 #:   steps are counted"). Until 2026-12-24 v5 stood at +2, by judgement.
+#: - The same two without those bonuses (`rhai-fair`, `rhai-5-fair`, +0 steps ->
+#:   0–4): `tools/rival_mod_audit.py` finds no AI-only bonus left in either.
 MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
     "rhai": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5},
     "rhai-5": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5},
@@ -462,6 +472,16 @@ MOD_CHEAT_NOTES: dict[str, dict[int, str]] = {
         8: f"{_FIRAXIS_RUNG_HINTS[8]} + 1 mod step. RHAI v5.222 Beta Immortal cheats plus +42% Tourism, extra Apprenticeship free Builder, and +2 Supply Convoys per Spaceport.",
     },
 }
+
+#: What the bonus-free RHAI builds are, said once and used at every level.
+_FAIR_NOTES: dict[str, str] = {
+    "rhai-fair": "RHAI v3.2.8 with everything it hands only its AI players taken out (cheaper upkeep and upgrades, extra strategics and Amenities, free Builders, policy and belief yields). Its AI plans and preferences are as published.",
+    "rhai-5-fair": "RHAI v5.222 Beta with everything it hands only its AI players taken out, and its own Multiplayer Mode at \"Safe: + AI planning\", where no script moves Gold, units or buildings for the AI. That also leaves out its scripted buying and settling, so it loses more than its bonuses.",
+}
+MOD_CHEAT_NOTES.update({
+    mod: {level: f"{hint}. {_FAIR_NOTES[mod]}" for level, hint in _FIRAXIS_RUNG_HINTS.items()}
+    for mod in MODS_AT_PRINCE
+})
 
 
 def mod_cheat(mod: str, level: int) -> int:
@@ -1750,7 +1770,8 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     - Civilization VI's own AI, Lv 4 Prince to Lv 8 Deity ("the firaxis ai
       effectively prince-deity is cheat lv 0-4");
     - the AI on each mod at each level: the listed mods (`MODS_LISTED`) at
-      every level, and any other where it is rated;
+      every level, the bonus-free RHAI builds (`MODS_AT_PRINCE`) at Prince,
+      and any other where it is rated;
     - `DEV`, and anyone else rated; and each centaur, a person and the agent
       they handed their game over to at an Online turn (`dev-54-holyroller`,
       `centaur_name`), where rated: the page lists them under its own check.
@@ -1815,6 +1836,8 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     for mod in MODS_LISTED:
         for level in LEVELS:
             mod_row(mod, level, MODS[mod])
+    for mod in MODS_AT_PRINCE:
+        mod_row(mod, BASELINE_LEVEL, MODS[mod])
     row(("person", DEV), kind="person", id=DEV, name=shown_person(DEV), note="", cheat=0)
     columns = []
     for key in SCOREBOARD:
