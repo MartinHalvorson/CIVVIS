@@ -13,6 +13,7 @@ import pathlib
 import re
 import shutil
 import tempfile
+import time
 import unittest
 
 import performance_page
@@ -246,12 +247,13 @@ class TheSpeedup(unittest.TestCase):
         # Under the speed timeline, the page's first part since 2026-11-27
         # (operator: "move civ game speedup - synthetic data pipeline up to
         # the top of civvis.ai performance"), and the computer control chart
-        # (`control_times_test.py`). After the tables come each way of
-        # playing over time and the path through one game. The headless
-        # game stands right under the tables since 2026-12-09: they are the
-        # sums, and it is the simulator's two ends as they were run.
+        # (`control_times_test.py`). Each way of playing over time stands
+        # before the tables since 2026-12-24, which are folded (operator:
+        # "Headline, trend, then folds"). The headless game stands right
+        # under the tables since 2026-12-09: they are the sums, and it is
+        # the simulator's two ends as they were run.
         self.assertEqual(re.findall(r'<section class="res-section" id="([\w-]+)"', record),
-                         ["perf-line", "perf-control", "perf-speedup", "perf-headless", "perf-history", "perf-path", "perf-video", "perf-times"])
+                         ["perf-line", "perf-control", "perf-history", "perf-speedup", "perf-headless", "perf-path", "perf-video", "perf-times"])
         self.assertIn('<section class="res-section" id="perf-speedup" aria-labelledby="perf-speedup-title" hidden>', PAGE)
         self.assertIn('document.getElementById("perf-speedup").hidden = false;', PAGE)
         # The sentence, the tiles, one game at a time, the machine, the
@@ -313,7 +315,7 @@ class TheSpeedup(unittest.TestCase):
         # has our benchmarks (and age) across each processor. we should
         # also list the single thread score and multithread score from the
         # website".
-        self.assertIn('<div class="res-kind" id="perf-processors" hidden>', self.SECTION)
+        self.assertIn('<details class="res-kind res-fold" id="perf-processors" hidden>', self.SECTION)
         self.assertIn('document.getElementById("perf-processors").hidden = false;', PAGE)
         self.assertIn('<table class="rank-table perf-sum-table perf-proc-table" id="perf-processors-table">', self.SECTION)
         self.assertIn("Theoretical is a calculation from two scores, not a run.", self.SECTION)
@@ -367,7 +369,7 @@ class TheSpeedup(unittest.TestCase):
         # The cloud's cost is hidden until the slot has it, opens on whose
         # estimate it is, and no name is written in the page: it is the
         # slot's.
-        self.assertIn('<div class="res-kind" id="perf-cloud" hidden>', self.SECTION)
+        self.assertIn('<details class="res-kind res-fold" id="perf-cloud" hidden>', self.SECTION)
         self.assertIn("The rest of the way, rented: an estimate of the cloud cost", self.SECTION)
         self.assertIn('el("b", "", "A best estimate by " + text(cloud.by) + (cloud.taken ? ", " + day(cloud.taken) : "") + "."),', script)
         self.assertIn('" Not a quote and not a run: nothing has been played in a cloud. "', script)
@@ -406,7 +408,7 @@ class EachWayOverTime(unittest.TestCase):
     """Operator 2026-11-24: "in civvis performance, we should have charts
     studying the improvements rates of each of these over time"."""
 
-    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-history"'):PAGE.index('<section class="res-section" id="perf-path"')]
+    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-history"'):PAGE.index('<section class="res-section" id="perf-speedup"')]
     SCRIPT = PAGE[PAGE.index("// ---- Each way of playing over time"):PAGE.index("// ---- The path through one game")]
 
     def test_the_record_carries_every_stop_s_readings_and_pace(self):
@@ -465,7 +467,7 @@ class TheHeadlessGame(unittest.TestCase):
     """Operator 2026-12-09: "we should visibly benchmark headless game
     fastest latency and highest throughput"."""
 
-    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-headless"'):PAGE.index('<section class="res-section" id="perf-history"')]
+    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-headless"'):PAGE.index('<section class="res-section" id="perf-path"')]
     SCRIPT = PAGE[PAGE.index("// ---- The headless game"):PAGE.index("// ---- The self-play games' times.")]
 
     SETUPS = [{"key": "standard", "name": "6P Continents", "about": "the standard game"},
@@ -632,6 +634,26 @@ class TheHeadlessGame(unittest.TestCase):
             tiles = dev.evaluate("[...document.querySelectorAll('#perf-speed-tiles .perf-tile')].map((n) => [...n.children].map((c) => c.textContent))")
             games = dev.evaluate("[...document.querySelectorAll('#perf-games-table tbody tr')].map((n) => [...n.cells].map((c) => c.textContent))")
             chip = dev.evaluate("[...document.querySelector('#perf-processors tbody tr').cells].map((c) => c.textContent)")
+            folds = "[...document.querySelectorAll('#perf-speedup .res-fold')].map((n) => [n.id, n.open, n.querySelector('.res-fold-say').textContent])"
+            closed = dev.evaluate(folds)
+            tall = dev.evaluate("document.querySelector('#perf-speedup').offsetHeight")
+            # A link to a folded table opens it, and that one only.
+            dev.evaluate("void (location.hash = '#perf-cloud')")
+            deadline = time.time() + 5
+            while time.time() < deadline and not dev.evaluate("document.getElementById('perf-cloud').open"):
+                time.sleep(0.05)
+            opened_by_link = [name for name, is_open, _ in dev.evaluate(folds) if is_open]
+        # The tables are one press away, each with what it comes to on its
+        # closed line (operator, 2026-12-23: "Headline, trend, then folds").
+        self.assertEqual([[name, is_open] for name, is_open, _ in closed],
+                         [["perf-games", False], ["perf-throughput", False], ["perf-processors", False], ["perf-cloud", False]])
+        said = {name: words for name, _, words in closed}
+        self.assertEqual(said["perf-games"], "CIVVIS self-play: 3,600x")
+        self.assertEqual(said["perf-throughput"], "55,232x measured, 64,800x in theory")
+        self.assertRegex(said["perf-processors"], r"^\d+ processors, up to [\d,]+x in theory$")
+        self.assertRegex(said["perf-cloud"], r"^about \$[\d,.]+ an hour to reach 1,000,000x$")
+        self.assertLess(tall, 800)
+        self.assertEqual(opened_by_link, ["perf-cloud"])
         self.assertEqual(tiles[1], ["16 games at once, measured", "55,232x", "a game every 326 ms", "11,046 games an hour on one Apple M5 Max"])
         self.assertEqual(tiles[2], ["Every core, in theory", "64,800x", "the measured run reaches 85%, with 16 games at once", "18 cores as fast as one core was measured"])
         deity = next(row for row in games if row[0].startswith("CIVVIS against Deity rivals"))

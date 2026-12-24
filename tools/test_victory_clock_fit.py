@@ -741,6 +741,34 @@ class RecordTest(unittest.TestCase):
                 for word in ("mercy_rule", "mercy_leader", "MERCY_VICTORY"):
                     self.assertNotIn(word, text, f"{name} reads the Mercy Rule")
 
+    def test_values_the_fit_has_no_game_of_read_closer_unseen(self):
+        """A longer turn limit and teams are carried at any value, and the fit was made on
+        limits 1.6 times the speed's own and on teams that divide the table. Games with a
+        limit up to four times the speed's own and with teams of unequal size, kept out of
+        the fit and read by it as the gate names it: every group is enough games and reads
+        closer, by the rule written out again."""
+        rec = record()
+        fewest, unseen = rec["setups"]["fewest_games"], rec["set_up"].get("unseen_values") or {}
+        self.assertTrue(unseen, "the record was made without `--values-unseen`: read those games again")
+        played = [tuple(one) for one in rec["setups"]["readers"]["played"]]
+        self.assertGreaterEqual(len(unseen), 9)
+        self.assertGreaterEqual(sum(held["games"] for held in unseen.values()), 400)
+        for name, held in unseen.items():
+            self.assertGreaterEqual(held["games"], fewest, name)
+            self.assertEqual(held["closer"], reads_closer(held, fewest), name)
+            self.assertTrue(held["closer"], name)
+            # One thing the fit of the engine's own games reads is read by it; anything
+            # else by the fit that reads the setup (`reader` in learned_clock.rs).
+            lone = " with " not in name and " at " not in name and (name.rsplit(" ", 1)[0], 1) in played
+            self.assertEqual(held["read_by"], "played" if lone else "set_up", name)
+            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 0.0, name)
+        for name in ("longer_turn_limit 600", "longer_turn_limit 1000", "teams 4", "teams 5",
+                     "teams 3 at 4 seats, online, prince", "teams 3 at 8 seats, online, prince"):
+            self.assertIn(name, unseen)
+            self.assertGreater(unseen[name]["interval"]["soonest_mean"]["gain"][0], 5.0, name)
+        self.assertEqual({unseen[name]["read_by"] for name in ("longer_turn_limit 600", "longer_turn_limit 1000")},
+                         {"played"})
+
     def test_settings_of_the_players_own_are_read_together_as_far_as_such_games_read_closer(self):
         """Two or three things of the player's own in one game, each carried alone: games the
         engine played so, never fitted on, scored by the shipped clocks. The fit speaks for
@@ -1385,6 +1413,35 @@ class FitTest(unittest.TestCase):
                                       [[130.0, 10.0, 70.0, nan, 5.0],
                                        [80.0, 10.0, 20.0, nan, 5.0],
                                        [30.0, 10.0, 20.0, nan, 5.0]])
+
+    def test_a_game_of_unequal_teams_is_read_with_each_seats_own_allies(self):
+        """The seats are dealt round the teams in turn, so three teams at four majors are a
+        pair and two seats alone. The build reads each seat's own allies, and the loader
+        holds the build to that seat by seat: it took every team to be as large, and refused
+        the games of any table its teams do not divide."""
+        import corpus
+
+        def game(teams, allies):
+            seats = [{"alive": True, "published": [["science", 40.0, "research"]], "fitted": [],
+                      "readings": [["science_flight", [0.5, 4.0, 0.0, 3.0, 0.0, 0.0, 0.0, mine, 0.0]]]}
+                     for mine in allies]
+            return dict(self.played(250), majors=[0, 1, 2, 3], teams=teams,
+                        reading_names={regime: ["frac", "seats", "pace", "level"] + corpus.SETUP
+                                       for regime in emit.REGIMES},
+                        samples=[{"turn": 5, "seats": seats}])
+
+        games = corpus.Corpus()
+        games.add_game(game(3, [1.0, 0.0, 0.0, 1.0]))
+        at = corpus.SETUP.index("allies") - len(corpus.SETUP)
+        self.assertEqual([row[at] for row in games.rows["science_flight"]["x"]], [1.0, 0.0, 0.0, 1.0])
+        # Every seat with the allies of a team of four thirds: what the loader expected.
+        with self.assertRaises(SystemExit):
+            corpus.Corpus().add_game(game(3, [0.0, 0.0, 0.0, 0.0]))
+        # Teams that divide the table are as large, as before; and no teams, no allies.
+        corpus.Corpus().add_game(game(2, [1.0, 1.0, 1.0, 1.0]))
+        corpus.Corpus().add_game(game(0, [0.0, 0.0, 0.0, 0.0]))
+        with self.assertRaises(SystemExit):
+            corpus.Corpus().add_game(game(2, [1.0, 0.0, 0.0, 1.0]))
 
     def test_the_end_of_a_game_that_asks_more_than_one_victory_is_a_seats_last_road(self):
         """`score.measure`: a seat wins on the last road it needs, so where two are needed the
