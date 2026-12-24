@@ -209,12 +209,7 @@ impl AdvancedAi {
             return false;
         }
         let rival = |other: &crate::game::Player| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && !g.same_team(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && !g.same_team(pid, other.id)
         };
         let rivals: Vec<_> = g.players.iter().filter(|other| rival(other)).collect();
         if rivals.iter().any(|other| g.is_at_war(pid, other.id)) {
@@ -568,13 +563,7 @@ impl AdvancedAi {
             let city_states = g
                 .players
                 .iter()
-                .filter(|other| {
-                    other.alive
-                        && other.is_minor
-                        && !other.is_barbarian
-                        && !other.is_free_city
-                        && !g.has_met(pid, other.id)
-                })
+                .filter(|other| other.alive && other.is_city_state() && !g.has_met(pid, other.id))
                 .count();
             let turns = g.item_remaining_cost_for_city(pid, cid, item)
                 / g.city_yields(cid).production.max(1.0);

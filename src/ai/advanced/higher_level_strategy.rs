@@ -313,8 +313,7 @@ impl AdvancedAi {
         let mut rival_cultures = Vec::new();
         if self.culture_building_catchup_3 {
             for p in &g.players {
-                if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.has_met(pid, p.id)
-                {
+                if p.id != pid && p.alive && p.is_major() && g.has_met(pid, p.id) {
                     let y = yields(p.id);
                     best_culture = best_culture.max(y.culture);
                     rival_cultures.push(y.culture.max(0.0));

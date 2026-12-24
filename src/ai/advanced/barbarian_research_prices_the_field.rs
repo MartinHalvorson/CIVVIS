@@ -67,7 +67,7 @@ impl AdvancedAi {
         let Some(player) = g.players.get(pid) else {
             return false;
         };
-        if player.is_minor || player.is_barbarian || barb == pid {
+        if !player.is_major() || barb == pid {
             return false;
         }
         let cities = g.player_city_ids(pid);

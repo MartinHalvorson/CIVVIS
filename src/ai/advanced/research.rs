@@ -278,12 +278,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
             })
             .map(|other| other.id)
             .collect();

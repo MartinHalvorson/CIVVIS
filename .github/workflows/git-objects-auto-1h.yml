@@ -5,7 +5,7 @@ name: git-objects-auto-1h
 #
 # A checkout without the evidence archives asks GitHub for some 3,770 files,
 # and GitHub takes 12 s to put that request together: writing the files takes
-# 0.6 s. Twelve jobs of a pull request do it, and with those on `main` it came
+# 0.6 s. Twelve jobs of a pull request did it, and with those on `main` it came
 # to 52 of the 588 hours that runners worked in the day before 2026-12-24.
 #
 # Nearly all of those files are the ones `main` had an hour ago. So this puts

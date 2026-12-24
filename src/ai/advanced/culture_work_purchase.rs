@@ -77,11 +77,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !g.same_team(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && !g.same_team(pid, other.id)
             })
             .collect();
         let sellers: Vec<_> = majors

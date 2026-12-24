@@ -22,11 +22,7 @@ fn seated(players: usize, width: i32, height: i32) -> Game {
 }
 
 fn founded(mut g: Game) -> Game {
-    let players = g
-        .players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count();
+    let players = g.players.iter().filter(|p| p.is_major()).count();
     for pid in 0..players {
         let settler = g
             .player_unit_ids(pid)
