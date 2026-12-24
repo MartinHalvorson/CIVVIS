@@ -393,6 +393,8 @@ each pair of games. Each side had 15 starts, three in each slot.
 CIVVIS opponents won all six games. Only one of the five science winners
 opened with science. These games tested three of the five openings.
 The maps differed from the version 6 tests, and no human played.
+The Steam description (`rivals/Workshop.txt`) quotes this series. Change it
+there when a newer build has finished one of its own.
 
 ### Single Player check for version 6
 
