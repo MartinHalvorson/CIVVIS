@@ -49,7 +49,6 @@ impl AdvancedAi {
         };
         let unit = &g.units[&uid];
         if !self.builders_work_through_raiders
-            || !self.builder_barbarian_safety
             || unit.pos != *from
             || unit.moves_left <= 0.0
             || unit.moves_left < g.unit_max_moves(uid)

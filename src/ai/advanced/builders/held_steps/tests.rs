@@ -28,7 +28,6 @@ fn scenario() -> (Game, AdvancedAi, u32) {
     g.players[0].techs.insert(crate::name!("irrigation"));
     let uid = g.spawn_test_unit("builder", 0, HOME);
     let mut ai = AdvancedAi::new();
-    ai.enable_builder_barbarian_safety();
     ai.enable_builders_work_through_raiders();
     ai.builder_targets.insert(uid, EAST);
     (g, ai, uid)
