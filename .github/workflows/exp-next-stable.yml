@@ -1,0 +1,69 @@
+name: exp-next-stable
+# Not for merge. The gate takes `stable` as it comes and fails on any compiler
+# warning in `src/`, so a new release can turn every pull request red at once.
+# This runs the gate's own Rust commands with the release candidate.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-next-stable.yml]
+permissions:
+  contents: read
+jobs:
+  next-stable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTUP_DIST_SERVER: https://dev-static.rust-lang.org
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - name: The release candidate
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+          rustup default stable
+          rustc -vV; cargo -V
+      - name: rust-warnings
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          compiled=0
+          cargo check --workspace --profile ci --locked --all-targets --message-format short 2>&1 | tee "$RUNNER_TEMP/check.txt" || compiled=$?
+          echo "exit $compiled, warnings: $(grep -cE '^(src|crates)/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt" || true)"
+          [ "$compiled" -eq 0 ] && ! grep -qE '^(src|crates)/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt"
+      - name: The library still compiles for the browser
+        if: ${{ !cancelled() }}
+        run: cargo check --lib --locked --target wasm32-unknown-unknown
+      - name: rustfmt
+        if: ${{ !cancelled() }}
+        run: cargo fmt --check | head -40; test "${PIPESTATUS[0]}" -eq 0
+      - name: clippy, counted by lint
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --workspace --locked --all-targets --all-features --message-format=json -- -W clippy::all > "$RUNNER_TEMP/clippy.json" 2> "$RUNNER_TEMP/clippy.txt" || { tail -40 "$RUNNER_TEMP/clippy.txt"; exit 1; }
+          python3 - <<'PY'
+          import collections, json, os
+          count = collections.Counter()
+          for line in open(os.environ["RUNNER_TEMP"] + "/clippy.json"):
+              row = json.loads(line)
+              if row.get("reason") == "compiler-message":
+                  count[(row["message"].get("code") or {}).get("code")] += 1
+          print(sum(count.values()), count.most_common(25))
+          PY
+      - name: Watch how much memory the build uses
+        if: ${{ !cancelled() }}
+        run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
+      - name: One share of the unit tests
+        if: ${{ !cancelled() }}
+        env:
+          RUSTFLAGS: --cap-lints allow
+        run: python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast
+      - name: Say how much memory the build used
+        if: always()
+        run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
