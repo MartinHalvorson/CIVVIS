@@ -6350,3 +6350,42 @@ any other Hills (32% v 47%). The engine had it the other way round: a Harbor
 opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
+
+## What a step costs (2026-12-24)
+
+The live board exports each unit's remaining Movement in every frame, and
+`host_move` names each step. A unit that made one step between two frames of a
+turn shows what the game charged for it. 130 games of 2026-12-20 to 2026-12-24
+hold 120,000 such steps over land. The shipped rows predict 97.4% of them, and
+most of the rest are units that spent their turn on something else (a spread, an
+improvement). Four things were wrong here.
+
+| Step | Live | Engine before |
+|---|---|---|
+| Across a river, open country | 3 on 6,157 of 6,158 | 3 |
+| Across a river, into or out of a City Center | 1 on 1,337 of 1,347 | 3 |
+| Across a river on an Ancient road | 3 on 34 of 34 | 1 |
+| Into a City Center on Hills | 1 on 1,364 of 1,375 | 2 |
+| Alpine, onto a wooded hill | 2 on 79 of 79 | 1 |
+
+The river rows count a unit with all its Movement that steps onto flat, open
+ground. One with 2 Movement shows only that the step took both.
+
+- **A road replaces the ground's cost, not the river's.** `ROUTE_ANCIENT_ROAD`
+  has `SupportsBridges` 0 and every later route has 1. The engine added the
+  river's 2 (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of
+  the sum.
+- **A City Center waives the crossing at its own edge**, with or without a road,
+  and costs 1 on any ground (`CITY_MOVEMENT_COST`).
+- **A promotion lifts one penalty.** `RANGER_IGNORE_FOREST_MOVEMENT_PENALTY` has
+  `Type` `FOREST` and `ALPINE_IGNORE_HILLS_MOVEMENT_PENALTY` `HILLS`. The engine
+  set the whole step to 1, which also waived a river and made a Modern road
+  dearer for a promoted unit than for any other.
+- **Missionary Zeal lifts the ground and not the river**
+  (`MOD_IGNORE_TERRAIN_COST`, `Type` `ALL`; rivers have a modifier of their own,
+  `MOD_IGNORE_CROSSING_RIVERS_COST`). This one is read off the rows: no logged
+  game had the belief.
+
+`Game::ground_cost` holds the ground's part for all three places that price a
+step, so they cannot drift apart. The Settler's long-walk estimate
+(`Game::step_cost`) still charges the river at a city's edge.
