@@ -535,6 +535,33 @@ held the Statue in 47 of the 48.
 launch at t155; the simulated one ends on 13 at the median, so the field may be
 harsher than the live one. Read the flag again when more games are in.
 
+#### `--rival-apostle-attacks HEALTHY:HURT`: rivals that fight our preachers as live ones do
+
+**Add `--rival-apostle-attacks 50:100` to test anything about a Religion seat's
+Missionaries and Apostles** (2026-12-24). The two numbers are the share of its
+chances, in percent, a rival Apostle or Inquisitor takes to attack a religious
+unit of our seat: one with 70 or more hit points, then a hurt one. Without the
+flag a chair takes every chance, which is more often than live rivals do against
+a healthy unit.
+
+It was fitted to 11 live Deity games of a Russia seat aiming at Religion
+(2026-12-23 and 24), from turn 70 on. Each row is one of our Missionaries or
+Apostles that ended its turn with a rival Apostle or Inquisitor within five tiles:
+
+| | attacked, live | attacked, `50:100` | killed, live | killed, `50:100` |
+|---|---|---|---|---|
+| healthy, rival adjacent | 12% | 14% | 0.8% | 1.4% |
+| healthy, none adjacent | 1.7% | 2.3% | 0.3% | 0.2% |
+| hurt, any | 10% | 25% | 6.2% | 6.1% |
+
+At `50:75` a hurt unit is killed in 4.2% of its turns.
+
+**Its limits.** The hurt share is fitted to deaths, not to attacks: a chair still
+attacks hurt units more often than a live rival does, mostly from two or more
+tiles away, and kills with fewer of the attacks. The live hurt row is 679 turns.
+The flag sets how often a rival fights, not where it walks, and changes nothing
+between two rivals. Read it again when the live opponents change.
+
 #### A second check for the size of Deity rival economies
 
 The field above still gives rivals too few cities after #8813. To check
