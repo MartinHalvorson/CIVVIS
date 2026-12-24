@@ -698,9 +698,7 @@ impl AdvancedAi {
         let other = g.players.get(other_pid)?;
         if other_pid == pid
             || !other.alive
-            || other.is_minor
-            || other.is_barbarian
-            || other.is_free_city
+            || !other.is_major()
             || !g.has_met(pid, other_pid)
             || g.is_at_war(pid, other_pid)
             || g.are_friends(pid, other_pid)
@@ -954,14 +952,7 @@ impl AdvancedAi {
         if !unlocked {
             return false;
         }
-        let at_war = g.players.iter().any(|p| {
-            p.id != pid
-                && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
-                && !p.is_free_city
-                && g.is_at_war(pid, p.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         let has_prewar = g
             .players
             .iter()
@@ -1089,8 +1080,7 @@ impl AdvancedAi {
                                 .values()
                                 .filter(|other| {
                                     other.owner != pid
-                                        && !g.players[other.owner].is_minor
-                                        && !g.players[other.owner].is_barbarian
+                                        && g.players[other.owner].is_major()
                                         && g.is_at_war(pid, other.owner)
                                         && g.players[pid].explored.contains(&other.pos)
                                 })
@@ -1189,15 +1179,7 @@ impl AdvancedAi {
         if !self.encampment_seals_the_pass || plan.threatened_city.is_some() {
             return false;
         }
-        let at_major_war = g.players.iter().any(|p| {
-            p.id != pid
-                && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
-                && !p.is_free_city
-                && g.is_at_war(pid, p.id)
-        });
-        if at_major_war {
+        if g.at_war_with_a_major(pid) {
             return false;
         }
         let reserve = self
