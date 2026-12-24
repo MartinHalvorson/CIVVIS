@@ -2512,6 +2512,8 @@ def main(argv: list[str]) -> int:
             said.append(f"{data['civs'].get('games')} games' civ records")
         if data.get("science_rules"):
             said.append(f"the rules by science over {data['science_rules']['games']} games")
+        if data.get("cities_rules"):
+            said.append(f"the rules by cities over {data['cities_rules']['games']} games")
         print(f"civs_page: wrote {', '.join(said)} into {page}", file=sys.stderr)
     return 0
 
