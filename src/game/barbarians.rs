@@ -851,17 +851,8 @@ impl Game {
         self.clear_barbarian_camp(uid, pos, false);
     }
 
-    pub(super) fn clear_barbarian_camp(&mut self, uid: u32, pos: Pos, coastal: bool) -> bool {
-        let (owner, kind) = {
-            let unit = &self.units[&uid];
-            (unit.owner, unit.kind)
-        };
-        if !self.barb_camps.contains_key(&pos)
-            || Some(owner) == self.barb_pid
-            || self.rules.units[kind].class != "military"
-        {
-            return false;
-        }
+    /// Take the camp at `pos` off the map, with everything it was running.
+    pub(super) fn remove_barbarian_camp(&mut self, pos: Pos) {
         self.barb_camps.remove(&pos);
         self.barb_naval_camps.remove(&pos);
         self.barb_camp_guards.remove(&pos);
@@ -873,9 +864,24 @@ impl Game {
         if tile.improvement.as_deref() == Some("barbarian_camp") {
             tile.improvement = None;
         }
+    }
+
+    pub(super) fn clear_barbarian_camp(&mut self, uid: u32, pos: Pos, coastal: bool) -> bool {
+        let (owner, kind) = {
+            let unit = &self.units[&uid];
+            (unit.owner, unit.kind)
+        };
+        if !self.barb_camps.contains_key(&pos)
+            || Some(owner) == self.barb_pid
+            || self.rules.units[kind].class != "military"
+        {
+            return false;
+        }
+        self.remove_barbarian_camp(pos);
         // `Improvements.DispersalGold` 50, moved by difficulty, then scaled: a
         // logged Online camp paid 25 at Prince, 22 at King, 17 at Immortal.
-        self.players[owner].gold += self.one_time_yield(50.0 + self.human_camp_gold(owner));
+        self.players[owner].gold +=
+            self.one_time_yield(50.0 + self.human_camp_gold(owner) + self.caesar_spoils(owner));
         // Initiation Rites pays for the camp twice, and Gathering Storm's
         // second half is the one a base-game reading misses:
         // `INITIATION_RITES_FAITH_DISPERSAL_MODIFIER`
@@ -910,7 +916,7 @@ impl Game {
         );
         if self.has_ability(owner, "epic_quest") {
             // Epic Quest: a full tribal village reward for the cleared camp.
-            self.roll_goody_reward(owner, uid, pos);
+            self.roll_goody_reward(owner, Some(uid), pos);
         }
         bump(&mut self.players[owner], "camps");
         true

@@ -39,6 +39,7 @@ impl Game {
         }
         let sites = effect("science_per_adjacent_mountain") * self.best_mountain_view(pid) as f64
             + effect("science_per_rainforest") * self.best_rainforest_view(pid) as f64
+            + effect("science_per_natural_wonder") * self.best_natural_wonder_view(pid) as f64
             + effect("science_per_artifact") * self.artifacts_held(pid) as f64;
         self.players[pid].research_overflow += self.game_speed.scale(sites);
         for _ in 0..effect("relics") as usize {
@@ -208,6 +209,18 @@ impl Game {
             .max_by_key(|&city| (need(city), self.cities[&city].pop, Reverse(city)))
     }
 
+    /// The luxuries Great Merchants left in this player's cities, city by city.
+    pub(in crate::game) fn merchant_luxuries(&self, pid: usize) -> Vec<(Name, i32)> {
+        self.cities.with_ids_for_owner(pid, |cities| {
+            cities
+                .iter()
+                .map(|city| &self.cities[city].keepsakes)
+                .filter(|kept| !kept.is_empty())
+                .flat_map(CityKeepsakes::luxuries)
+                .collect()
+        })
+    }
+
     /// Give a live seat's cities what the people used in them left there. Set,
     /// not added: a board is told about everybody again on every turn.
     pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {
@@ -273,6 +286,11 @@ impl Game {
             |tile| tile.feature == Some(crate::name!("jungle")),
             true,
         )
+    }
+
+    /// Natural Wonder tiles on and around the best tile this player has seen.
+    fn best_natural_wonder_view(&self, pid: usize) -> usize {
+        self.best_site(pid, |tile| self.tile_is_natural_wonder(tile), true)
     }
 
     fn best_site(&self, pid: usize, counts: impl Fn(&Tile) -> bool, here: bool) -> usize {

@@ -22,6 +22,7 @@ struct PolicyCatalogRow {
     dark_age: bool,
     eras: Option<(usize, usize)>,
     requires_great_person: Option<Name>,
+    legacy_of: Option<Name>,
     replaces_start: u16,
     replaces_len: u16,
 }
@@ -32,6 +33,8 @@ pub(crate) struct PolicyCatalog {
     /// For each retired card `Name`, the `Option<Name>` civic gate of every
     /// successor card that replaces it.
     replaced_by: crate::fast_map::FastMap<Name, Vec<Option<Name>>>,
+    /// The cards that keep a left government's bonuses.
+    government_legacies: Vec<Name>,
 }
 
 impl PolicyCatalog {
@@ -61,14 +64,22 @@ impl PolicyCatalog {
                 dark_age: spec.dark_age,
                 eras: spec.eras,
                 requires_great_person: spec.requires_great_person,
+                legacy_of: spec.legacy_of,
                 replaces_start,
                 replaces_len,
             });
         }
+        let government_legacies = rules
+            .policies
+            .iter()
+            .filter(|(_, spec)| spec.legacy_effects.is_some())
+            .map(|(&card, _)| card)
+            .collect();
         Self {
             cards,
             replaces_pool,
             replaced_by,
+            government_legacies,
         }
     }
 }
@@ -86,7 +97,6 @@ struct PolicyCardNames {
     economic_policy_slots: Name,
     diplomatic_policy_slots: Name,
     wildcard_policy_slots: Name,
-    gov_classical_republic: Name,
 }
 
 impl PolicyCardNames {
@@ -98,12 +108,21 @@ impl PolicyCardNames {
             economic_policy_slots: Name::new("economic_policy_slots"),
             diplomatic_policy_slots: Name::new("diplomatic_policy_slots"),
             wildcard_policy_slots: Name::new("wildcard_policy_slots"),
-            gov_classical_republic: Name::new("gov_classical_republic"),
         })
     }
 }
 
 impl Game {
+    /// Tell an open policy-read trace that the government's bonuses were read,
+    /// which any legacy card can change.
+    pub(super) fn note_government_legacy_reads(&self) {
+        with_policy_catalog(&self.rules, |cat| {
+            for &card in &cat.government_legacies {
+                self.note_policy_card_read(card);
+            }
+        });
+    }
+
     /// Gathering Storm's ObsoletePolicies applies when the successor
     /// unlocks, even if the player never slots it. Walk only the unlocks
     /// indexed for the newly completed civic. A successor can retire
@@ -263,10 +282,15 @@ impl Game {
     /// iteration cannot depend on insertion history.
     pub(crate) fn prune_policies_to_government(&mut self, pid: usize) -> usize {
         let mut dropped = 0;
-        let classical_legacy = PolicyCardNames::get().gov_classical_republic;
-        if self.players[pid].government.as_deref() == Some("classical_republic")
-            && self.players[pid].policies.remove(&classical_legacy)
-        {
+        let own_card = self.players[pid].policies.iter().copied().find(|card| {
+            self.rules
+                .policies
+                .get_interned(*card)
+                .and_then(|spec| spec.legacy_of)
+                .is_some_and(|left| Some(left.as_str()) == self.players[pid].government.as_deref())
+        });
+        if let Some(card) = own_card {
+            self.players[pid].policies.remove(&card);
             dropped += 1;
         }
         loop {
@@ -311,7 +335,6 @@ impl Game {
         spec: &PolicySpec,
         menu: Option<&BTreeSet<Name>>,
         has_blocked: bool,
-        gov_classical_republic: Name,
     ) -> bool {
         let p = &self.players[pid];
         // The host's menu records the earned legacy even on a fresh mirror
@@ -320,11 +343,7 @@ impl Game {
         (p.policies.is_empty() || !p.policies.contains(&card))
             && (!has_blocked || !self.blocked_policies.contains(&card))
             && menu.is_none_or(|choices| choices.contains(&card))
-            && (card != gov_classical_republic
-                || (p.government.as_deref() != Some("classical_republic")
-                    && (menu.is_some()
-                        || (p.tier_one_legacy_unlocked
-                            && p.tier_one_government.as_deref() == Some("classical_republic")))))
+            && Self::legacy_card_open(p, spec.legacy_of, menu.is_some())
             && spec.offered(&p.age, self.world_era)
             && (menu.is_some()
                 || spec
@@ -352,14 +371,7 @@ impl Game {
         let menu = (!self.host_policy_choices.is_empty())
             .then(|| self.host_policy_choices.get(&pid))
             .flatten();
-        if !self.unlocked_card_offered(
-            pid,
-            card,
-            spec,
-            menu,
-            !self.blocked_policies.is_empty(),
-            PolicyCardNames::get().gov_classical_republic,
-        ) {
+        if !self.unlocked_card_offered(pid, card, spec, menu, !self.blocked_policies.is_empty()) {
             return false;
         }
         with_policy_catalog(&self.rules, |cat| {
@@ -383,14 +395,9 @@ impl Game {
             .then(|| self.host_policy_choices.get(&pid))
             .flatten();
         let has_blocked = !self.blocked_policies.is_empty();
-        let gov_classical_republic = PolicyCardNames::get().gov_classical_republic;
         let is_dark = p.age == "dark";
         let world_era = self.world_era;
-        let allow_classical_legacy = p.government.as_deref() != Some("classical_republic")
-            && (menu.is_some()
-                || (p.tier_one_legacy_unlocked
-                    && p.tier_one_government.as_deref() == Some("classical_republic")));
-        let mut slotted_buf = [gov_classical_republic; 16];
+        let mut slotted_buf = [crate::name!("gov_classical_republic"); 16];
         let slotted_small = p.policies.len() <= slotted_buf.len();
         let mut slotted_len = 0usize;
         if slotted_small {
@@ -446,7 +453,7 @@ impl Game {
                 if menu.is_some_and(|choices| !choices.contains(&card)) {
                     continue;
                 }
-                if card == gov_classical_republic && !allow_classical_legacy {
+                if !Self::legacy_card_open(p, row.legacy_of, menu.is_some()) {
                     continue;
                 }
                 if row.dark_age

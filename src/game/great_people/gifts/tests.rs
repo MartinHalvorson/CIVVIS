@@ -227,6 +227,7 @@ fn science_from_the_ground_counts_the_best_tile_seen() {
     for (id, terrain, feature, each) in [
         ("galileo_galilei", Some("mountain"), None, 250.0),
         ("janaki_ammal", None, Some("jungle"), 400.0),
+        ("charles_darwin", None, Some("mount_everest"), 500.0),
     ] {
         let (mut game, city) = offer(id, &[]);
         let all: Vec<Pos> = game.map.tiles.values().map(|tile| tile.pos).collect();
@@ -507,4 +508,58 @@ fn an_empty_keepsake_is_not_written_and_a_full_one_survives_a_save() {
     let back: City = serde_json::from_str(&text(&game)).unwrap();
     assert_eq!(back.keepsakes, game.cities[&city].keepsakes);
     assert_ne!(back.keepsakes.stamp(), 0);
+}
+
+#[test]
+fn a_merchants_luxury_stays_in_the_city_they_retired_in() {
+    for (id, luxury, copies, reach) in [
+        ("john_spilsbury", "toys", 1, 4),
+        ("levi_strauss", "jeans", 2, 4),
+        ("helena_rubinstein", "cosmetics", 2, 4),
+        ("estee_lauder", "perfume", 2, 6),
+    ] {
+        assert!(blocker(id, &[]).is_some(), "{id} needs a Commercial Hub");
+        let (mut game, city) = offer(id, &["commercial_hub"]);
+        let gold = game.players[0].gold;
+        let names = game.empire_luxury_names(0);
+        assert!(!names.contains(&Name::new(luxury)));
+        retire(&mut game, id);
+        assert_eq!(game.players[0].gold, gold, "{id} pays no Gold");
+        assert_eq!(game.resource_access_count(0, luxury), copies, "{id}");
+        assert_eq!(game.empire_luxuries(0), names.len() + 1, "{id}");
+        assert_eq!(
+            game.cities[&city].keepsakes.luxuries().collect::<Vec<_>>(),
+            vec![(Name::new(luxury), copies)]
+        );
+        // Two copies of one luxury serve no more cities than one does.
+        let supplied: i64 = supply_of_seven_cities(&game).into_iter().sum();
+        assert_eq!(supplied, reach, "{id}");
+    }
+}
+
+/// Amenities one player's luxuries bring when they hold seven cities and only
+/// what a Merchant left in the first of them.
+fn supply_of_seven_cities(game: &Game) -> Vec<i64> {
+    let mut game = game.clone();
+    let positions: Vec<Pos> = game.map.tiles.values().map(|tile| tile.pos).collect();
+    for pos in &positions {
+        game.map.tiles.get_mut(pos).unwrap().resource = None;
+    }
+    for site in positions {
+        let tile = &game.map.tiles[&site];
+        let open = game.rules.is_passable(tile) && !game.rules.is_water(tile);
+        let mut held = game.cities.values();
+        if open && held.all(|city| game.wdist(city.pos, site) >= 4) {
+            game.found_city_for(0, site, None);
+        }
+        if game.player_city_ids(0).len() == 7 {
+            break;
+        }
+    }
+    let cities = game.player_city_ids(0);
+    assert_eq!(cities.len(), 7);
+    cities
+        .iter()
+        .map(|city| game.city_luxury_amenities(&game.cities[city]))
+        .collect()
 }

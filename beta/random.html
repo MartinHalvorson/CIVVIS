@@ -763,6 +763,53 @@
   .rnd-civs .who-dot:hover::after, .rnd-civs .who-dot:focus-visible::after { box-shadow: 0 0 0 2px var(--text); }
   .rnd-civs .who-name { left: 0; top: 0; color: var(--text); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 3px var(--panel); }
   @media (max-width: 520px) { .rnd-civs .who-plot { height: 380px; margin-left: 32px; } .rnd-civs .who-name { font-size: 11.5px; } }
+  /* Which civs beat us: a bar a leader, in the colors of the victories it won by. */
+  .rnd-civs .beat-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+  .rnd-civs .beat-key li { display: inline-flex; align-items: center; gap: 6px; }
+  .rnd-civs .beat-key i { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
+  .rnd-civs .beat-key b { color: var(--muted); font-weight: 500; }
+  .rnd-civs .beat-lot { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .rnd-civs .clock { margin: 12px 0 0 38px; }
+  .rnd-civs .clock-field { position: relative; height: 230px; outline: none; cursor: crosshair; touch-action: pan-y; }
+  .rnd-civs .clock-field:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .rnd-civs .clock svg, .rnd-civs .clock-strip svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .rnd-civs .clock path, .rnd-civs .clock-strip path { vector-effect: non-scaling-stroke; }
+  .rnd-civs .clock-lost { fill: var(--ink); opacity: 0.8; }
+  .rnd-civs .clock-open { fill: none; stroke: var(--text); stroke-width: 2; }
+  .rnd-civs .clock-rule { position: absolute; left: 0; right: 0; border-top: 1px solid rgba(255, 255, 255, 0.14); color: var(--muted); font-size: 11.5px; line-height: 0; text-indent: -38px; pointer-events: none; }
+  .rnd-civs .clock-half, .rnd-civs .clock-hand { position: absolute; left: var(--at); top: 0; bottom: 0; border-left: 1px dashed var(--gold); pointer-events: none; }
+  .rnd-civs .clock-hand { border-left: 1px solid var(--text); }
+  .rnd-civs .clock-said { position: absolute; right: calc(100% - var(--at) + 8px); top: calc(50% + 6px); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .rnd-civs .clock-axis { position: relative; height: 22px; }
+  .rnd-civs .clock-axis span { position: absolute; left: var(--at); top: 5px; color: var(--muted); font-size: 11.5px; transform: translateX(-50%); white-space: nowrap; }
+  .rnd-civs .clock-axis span:first-child { transform: none; }
+  .rnd-civs .clock-axis span:last-child { transform: translateX(-100%); }
+  .rnd-civs .clock-lot { margin: 14px 0 0 38px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .rnd-civs .clock-row { margin: 8px 0 0 38px; }
+  .rnd-civs .clock-row p { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; }
+  .rnd-civs .clock-row p i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--ink); }
+  .rnd-civs .clock-row p b { color: var(--text); font-weight: 600; }
+  .rnd-civs .clock-strip { position: relative; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+  .rnd-civs .clock-win { stroke: var(--ink); stroke-width: 4; }
+  .rnd-civs .clock-mid { position: absolute; left: var(--at); top: 100%; width: 2px; height: 6px; margin-left: -1px; background: var(--text); }
+  @media (max-width: 640px) { .rnd-civs .clock-axis .is-between { display: none; } .rnd-civs .clock-win { stroke-width: 2; } }
+  .rnd-civs .beat-row { display: grid; grid-template-columns: 200px 1fr 92px; gap: 0 12px; align-items: center; min-height: 26px; font-size: 13px; }
+  .rnd-civs .beat-row > b { color: var(--text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rnd-civs .beat-row > b small { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+  .rnd-civs .beat-track { position: relative; display: flex; height: 26px; outline: none; }
+  .rnd-civs .beat-track > * { position: absolute; }
+  .rnd-civs .beat-track i { left: var(--from); width: var(--wide); top: 6px; height: 14px; background: var(--ink); box-shadow: inset -1px 0 0 var(--panel); }
+  .rnd-civs .beat-track .beat-end { border-radius: 0 3px 3px 0; box-shadow: none; }
+  .rnd-civs .beat-track .beat-range { left: var(--from); width: var(--wide); top: 12px; height: 2px; background: var(--text); opacity: 0.55; box-shadow: none; }
+  .rnd-civs .beat-track .beat-all { left: var(--from); top: 0; bottom: 0; border-left: 1px dashed var(--gold); opacity: 0.7; }
+  .rnd-civs .beat-track:hover, .rnd-civs .beat-track:focus-visible { background: rgba(255, 255, 255, 0.05); }
+  @media (max-width: 620px) {
+    .rnd-civs .beat-row { grid-template-columns: 1fr auto; padding-bottom: 4px; }
+    .rnd-civs .beat-row > b { grid-area: 1 / 2; }
+    .rnd-civs .beat-track { grid-area: 2 / 1 / auto / span 2; height: 18px; }
+    .rnd-civs .beat-track i { top: 2px; }
+    .rnd-civs .beat-track .beat-range { top: 8px; }
+  }
   .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
@@ -1372,6 +1419,44 @@
             <div class="civ-gap-wide" id="civ-leaders-figures"></div>
           </details>
         </section>
+        <!-- Which leaders win the games we lose. An agent added it on
+             2026-12-24: rivals won 1,313 of the 1,505 Deity games that ended
+             in a victory, and nothing said which rivals
+             (`rival_attacks.winners`). -->
+        <section class="res-section" id="civ-beat" aria-labelledby="civ-beat-title" hidden>
+          <h3 class="rank-title" id="civ-beat-title">Which civs beat us?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-beat-says"></b> Lv 8 Deity. Line: 95% range. Dashed: the average<span id="civ-beat-all"></span>.</p>
+          <ul class="beat-key" id="civ-beat-key" aria-label="How rivals won"></ul>
+          <div id="civ-beat-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              <span id="civ-beat-over"></span> A leader counts in every game it sat in, whether or not CIVVIS met it early. Games CIVVIS was eliminated from are left out: they went on without a record of who won.
+              The range is of one leader alone. The table marks with a star those clear of the average with every leader compared at once; the order of the others may be luck. Leaders who won often before November 21, 2026 did so after it too.
+              A strong rival wins in place of another rival, not of CIVVIS: over 1,699 Deity games to December 24, 2026, eliminations included, CIVVIS won 12.0% (&#177;3.1) of the quarter with the weakest rivals and 10.5% (&#177;2.9) of the quarter with the strongest.
+            </p>
+            <div class="civ-gap-wide" id="civ-beat-figures"></div>
+          </details>
+        </section>
+        <!-- How long a game stays open. An agent added it on 2026-12-24:
+             rivals' victories end most Deity games, and nothing said by which
+             turn CIVVIS has to win (`beta/race_clock.py`). -->
+        <section class="res-section" id="civ-clock" aria-labelledby="civ-clock-title" hidden>
+          <h3 class="rank-title" id="civ-clock-title">How soon must CIVVIS win?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-clock-says"></b> Lv 8 Deity. White line: games still open, no rival having won.</p>
+          <ul class="beat-key" id="civ-clock-key" aria-label="How rivals won"></ul>
+          <div class="clock" id="civ-clock-plot"></div>
+          <div id="civ-clock-wins"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              <span id="civ-clock-over"></span> A game CIVVIS won, conceded or was eliminated from counts as open up to its last turn, then drops out: nobody knows when a rival would have won it. A game set to end before turn 250 does too, whoever led on Score.
+              CIVVIS&#8217;s own wins are only those it had time for: a slower game was a rival&#8217;s. A brick is one win, the white mark the middle one.
+              Diplomatic wins bunch where the World Congress meets, every 20 turns and most often on turns 152, 172 and 192 (48 runs, December 2026): one that misses turn 172 waits for 192, when most games are lost.
+            </p>
+            <div class="civ-gap-wide" id="civ-clock-figures"></div>
+          </details>
+        </section>
         <!-- What makes a modder's AI hard to beat. An agent added it on
              2026-12-24: ELO Rankings rate the AI mods, and nothing said what
              they do differently. A panel for each measure, the mods in one
@@ -1563,7 +1648,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               A week of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. A change is grey when it is inside its own 95% margin, made of the two points&#8217; ranges, or when games alike do not show it: those with the same victories allowed and the same one aimed for are compared with one another, each kind counting by the games it has at both ends, and under ten games against ten say nothing. Of the 31 changes past their margin on December 23, 2026, over every level, 8 held among games alike and 20 had too few. Of the changes not in grey, expect about one for every twenty lines on the page by luck alone; a count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type. The weeks differ in the victories switched on as well as in CIVVIS, so CIVVIS&#8217;s wins are drawn apart for games with the Diplomatic victory on, with it off, and with the Religious victory off too; pick a Diplomatic setting to read every chart so. Days does not apply.
-              Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
+              Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. Science is told apart for the games aiming for a Science victory: over every game the line moved with how many of them a week had. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
               A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100.
               A bar of games won, here and in the charts below, has a gold line at its par: what the games begun the same weeks with the same victories on and the same one aimed for won, none under ten games.
@@ -1588,14 +1673,15 @@
              light to dark (an ordinal ramp, validated on the panel). -->
         <section class="res-section" id="civ-statue" aria-labelledby="civ-statue-title">
           <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty and the Diplomatic race, week by week</h3>
-          <p class="rank-sub" id="civ-statue-sub"><b class="civ-gap-says" id="civ-statue-says">Does CIVVIS get the Diplomatic points in time?</b> Games with the Diplomatic victory on, by the week each began.</p>
+          <p class="rank-sub" id="civ-statue-sub"><b class="civ-gap-says" id="civ-statue-says">Does CIVVIS get the Diplomatic points in time?</b> Games with the Diplomatic victory on. Lines: those aiming for Science, by the week each began.</p>
           <div class="civ-gap-grid" id="civ-statue-grid"></div>
           <p class="civ-none" id="civ-statue-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading.
-              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A week of under ten games is counted with the week before it; the Victories allowed and Days picks do not apply.
+              The lines and the weeks below are of the games aiming for Science, which take most of our Diplomatic victories: how many games aimed for something else changed from week to week, and moved the lines with it.
+              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. The World Congress meets every 20 turns, and a session gave us two points at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026). A week of under ten games is counted with the week before it; the Victories allowed and Days picks do not apply.
               The Diplomatic race is read on the first board of turn 150 (or the next two): our Diplomatic Victory points against the most any rival we had met held, and our Diplomatic Favor a turn, whole. A game that ended sooner is not in it. Its wins are split between the Science seat, which takes most of our Diplomatic victories, and every other seat, so the seats&#8217; mix does not pass for the race.
               The Statue goes up late, at a median turn 173 at Deity, so its wins are read only among games that reached turn 150. Of the Science seat&#8217;s to December 23, 2026 that could build it by then, those that did won 40 points more often (27 to 54) than those with the same lead in points that did not.
             </p>
@@ -3078,7 +3164,11 @@
       return weekByWeek(rows, (rs) => {
         const cities = read(rs, CITIES, (v) => v >= 0);
         const rival = read(rs, RIVAL, (v) => v >= 0);
-        const science = read(rs, SCIENCE, (v) => v >= 0);
+        // The games aiming for Science and the rest, apart: one line of both
+        // ended at 20% on December 24, 2026, where the first stood at 41% and
+        // the rest at 18%, and moved with how many of each a week had.
+        const science = read(rs.filter((r) => r[VICTORY] === SCIENCE_SEAT), SCIENCE, (v) => v >= 0);
+        const others = read(rs.filter((r) => r[VICTORY] !== SCIENCE_SEAT), SCIENCE, (v) => v >= 0);
         const invaded = read(rs, INVADED, (v) => v >= 0);
         const capped = read(rs, CAPPED, (v) => v >= 0);
         const short = read(rs, SHORT, (v) => v >= 0);
@@ -3088,6 +3178,7 @@
           rival: average(rival),
           behind: average(CITIES < 0 || RIVAL < 0 ? [] : rs.filter((r) => r[CITIES] >= 0 && r[RIVAL] >= 0).map((r) => r[RIVAL] - r[CITIES])),
           science: middle(science),
+          others: middle(others),
           invaded: invaded.length ? [100 * invaded.filter((t) => t > 0 && t < 50).length / invaded.length, invaded.length] : null,
           ...winning(rs),
           capped: average(capped),
@@ -3390,7 +3481,7 @@
       none.hidden = true;
       const top = (key) => Math.max(0, ...weeks.filter((w) => w[key]).map((w) => w[key][0]));
       const citiesTop = ceiling(Math.max(top("cities"), top("rival")), 1, 4);
-      const scienceTop = ceiling(top("science"), 20, 60);
+      const scienceTop = ceiling(Math.max(top("science"), top("others")), 20, 60);
       const growthTop = ceiling(Math.max(top("capped"), top("short")), 20, 60);
       const lv = Number(pick.games);
       const read = GAMES.rows.filter((r) => r[LEVEL] === lv && allowed(r)
@@ -3401,17 +3492,19 @@
       const one = (v) => v.toFixed(1);
       const whole = (v) => Math.round(v) + "%";
       // Each game's own distance from the rival with the most cities.
-      const behind = ran(weeks, "behind"), sciences = ran(weeks, "science");
+      const behind = ran(weeks, "behind"), sciences = ran(weeks, "science"), others = ran(weeks, "others");
       const closing = (r, nearer) => (!r.many ? "" : !r.clear ? ", no clear change" : nearer ? ", closing" : ", falling back");
       const apart = (v) => (Math.abs(v) < 0.05 ? "level" : one(Math.abs(v)) + (v > 0 ? " behind" : " ahead"));
       answer("civ-gap-says", [
         behind && "In cities" + closing(behind, behind.to < behind.from) + ": " + apart(behind.to) + " at turn 50" + behind.was((v) => (v * behind.to > 0 ? one(Math.abs(v)) : apart(v))) + ".",
-        sciences && "In science" + closing(sciences, sciences.to > sciences.from) + ": " + whole(sciences.to) + " of the best rival’s at turn 100" + sciences.was(whole) + ".",
+        sciences && "In science" + closing(sciences, sciences.to > sciences.from) + ": at turn 100 games aiming for it made " + whole(sciences.to) + " of the best rival’s" + sciences.was(whole)
+          + (others ? "; the rest " + whole(others.to) : "") + ".",
       ].filter(Boolean).join(" "));
       grid.replaceChildren(
         panel("Cities at turn 50", weeks, [["CIVVIS, the mean", CIVVIS_INK, "cities"], ["The most a met rival held, the mean", RIVAL_INK, "rival"]],
           citiesTop, half(citiesTop, 1), (v) => one(v) + " cities"),
-        panel("Science at turn 100, share of the best rival’s", weeks, [["CIVVIS, the median", CIVVIS_INK, "science"]],
+        panel("Science at turn 100, share of the best rival’s", weeks,
+          [["The Science seat, the median", SEAT_INKS[0], "science"], ["Every other seat’s", SEAT_INKS[1], "others"]].filter(([, , key], i) => !i || weeks.some((w) => w[key])),
           scienceTop, half(scienceTop, 10), whole, "%"),
         shares("Invaded before turn 50", weeks, [["Share of the games", CIVVIS_INK, "invaded"]], whole),
         shares("CIVVIS won", weeks, winLines(weeks), whole),
@@ -3431,7 +3524,7 @@
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Cities at 50", "Rival at 50", "Science at 100", "Invaded before 50", "Capped at 100", "Short at 100"]) {
+      for (const h of ["Week of", "Games", "Won", "Cities at 50", "Rival at 50", "Science at 100, the Science seat", "Every other seat", "Invaded before 50", "Capped at 100", "Short at 100"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -3442,7 +3535,7 @@
       const cell = (fig, show) => (fig ? show(fig[0]) : "–");
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
-        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.cities, one), cell(w.rival, one), cell(w.science, whole), cell(w.invaded, whole),
+        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.cities, one), cell(w.rival, one), cell(w.science, whole), cell(w.others, whole), cell(w.invaded, whole),
           cell(w.capped, whole), cell(w.short, whole)]) {
           tr.append(el("td", "", text));
         }
@@ -3604,6 +3697,168 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
     }
 
+    // Which leaders win: the ten that win most and the five that win least,
+    // each bar the share of its games it won, in the colors of the victories
+    // it won them by. The table in the note has them all.
+    const beat = data.rival_winners;
+    if (beat) {
+      const HOW = [["Science", "science"], ["Culture", "culture"], ["Diplomatic", "diplomatic"], ["Religious", "religious"], ["Domination", "domination"], ["Score", "score"]];
+      const lost = beat.kinds.reduce((a, b) => a + b, 0), share = (v) => (v > 0 && v < 9.95 ? v.toFixed(1) : Math.round(v)) + "%";
+      const rows = beat.rows, top = rows.slice(0, 10), least = rows.slice(Math.max(10, rows.length - 5));
+      const reach = Math.max(1, ...[...top, ...least].map((r) => r[3][2]));
+      const span = (node, from, wide) => { node.style.setProperty("--from", (100 * from / reach).toFixed(2) + "%"); node.style.setProperty("--wide", (100 * wide / reach).toFixed(2) + "%"); return node; };
+      const drawn = ([name, full, games, [rate, low, high], how]) => {
+        const row = el("div", "beat-row"), track = el("span", "beat-track"), value = el("b", "", share(rate));
+        let from = 0;
+        const parts = how.map((won, i) => {
+          if (!won) return null;
+          const part = span(el("i"), from, 100 * won / games);
+          part.style.setProperty("--ink", "var(--v-" + HOW[i][1] + ")");
+          from += 100 * won / games;
+          return part;
+        }).filter(Boolean);
+        if (parts.length) parts[parts.length - 1].className = "beat-end";
+        track.append(...parts, span(el("i", "beat-range"), low, high - low), span(el("span", "beat-all"), beat.all, 0));
+        tipped(track, full, "won " + share(rate) + " (" + share(low) + " to " + share(high) + ") of " + plural(games, "game", "games")
+          + (parts.length ? ": " + how.map((won, i) => won && fmt(won) + " by " + HOW[i][0]).filter(Boolean).join(", ") : "") + ".");
+        value.append(el("small", "", " of " + fmt(games)));
+        row.append(el("span", "", name), track, value);
+        return row;
+      };
+      const says = document.getElementById("civ-beat-says");
+      if (rows.length) {
+        const best = rows[0], last = rows[rows.length - 1], most = beat.kinds.indexOf(Math.max(...beat.kinds));
+        says.textContent = best[0] + " won " + share(best[3][0]) + " of its games" + (rows.length > 1 ? ", " + last[0] + " " + (last[3][0] ? share(last[3][0]) : "none") : "") + "."
+          + (lost ? " Rivals win " + (beat.kinds[most] > lost / 2 ? "mostly" : "most often") + " by " + HOW[most][0] + "." : "");
+        document.getElementById("civ-beat-rows").replaceChildren(el("p", "beat-lot", least.length ? "Win most" : "Every leader"), ...top.map(drawn),
+          ...(least.length ? [el("p", "beat-lot", "Win least"), ...least.map(drawn)] : []));
+        document.getElementById("civ-beat-key").replaceChildren(...beat.kinds.map((won, i) => {
+          if (!won) return null;
+          const item = el("li"), swatch = el("i");
+          swatch.style.setProperty("--ink", "var(--v-" + HOW[i][1] + ")");
+          item.append(swatch, HOW[i][0], el("b", "", share(100 * won / lost)));
+          return item;
+        }).filter(Boolean));
+        const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody"), used = HOW.map((_, i) => i).filter((i) => beat.kinds[i]);
+        for (const name of ["Leader", "Games", "Won", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+        thead.append(head);
+        for (const [, full, games, [rate, low, high], how, clear] of rows) {
+          const tr = el("tr");
+          for (const text of [full + (clear ? " \u2605" : ""), fmt(games), share(rate), share(low) + "\u2013" + share(high), ...used.map((i) => fmt(how[i]))]) tr.append(el("td", "", text));
+          body.append(tr);
+        }
+        table.append(thead, body);
+        document.getElementById("civ-beat-figures").replaceChildren(table);
+      } else {
+        says.textContent = "No leader has sat in " + beat.fewest + " games yet.";
+      }
+      document.getElementById("civ-beat-all").textContent = ", " + share(beat.all);
+      document.getElementById("civ-beat-over").textContent = "Over " + plural(beat.games, "Deity game", "Deity games") + " that ended in a victory, ours or a rival\u2019s, against Civilization VI\u2019s own AI and AI mods. A leader is told from "
+        + beat.fewest + " games.";
+      document.getElementById("civ-beat").hidden = false;
+    }
+
+    // ---- How long a game stays open: `open` the percent no rival has won
+    // by the end of each turn from `from` on, `lost` the percent rivals have
+    // won by each victory, `won` the turns of CIVVIS's own.
+    const clock = data.race_clock;
+    if (clock && !clock.open) {
+      document.getElementById("civ-clock-says").textContent = "Rivals have won " + clock.beaten + " of " + plural(clock.games, "game", "games") + ": too few to tell.";
+      document.getElementById("civ-clock").hidden = false;
+    } else if (clock) {
+      const HOW = [["Science", "science"], ["Culture", "culture"], ["Diplomatic", "diplomatic"], ["Religious", "religious"], ["Domination", "domination"], ["Score", "score"]];
+      const { open, lost, from } = clock, last = open.length - 1, share = (v) => (v > 0 && v < 9.95 ? v.toFixed(1) : Math.round(v)) + "%";
+      const by = (part) => from + open.findIndex((v) => v <= 100 - part);
+      const at = (turn) => (100 * Math.max(0, turn - from) / last).toFixed(2) + "%";
+      const placed = (node, turn) => { node.style.setProperty("--at", at(turn)); return node; };
+      const drawnOn = (tag, attrs) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v); return node; };
+      const board = (high, paths) => {
+        const box = drawnOn("svg", { viewBox: "0 0 " + last + " " + high, preserveAspectRatio: "none", "aria-hidden": "true" });
+        box.append(...paths.map(([d, name, ink]) => { const path = drawnOn("path", { d, class: name }); if (ink) path.style.setProperty("--ink", "var(--v-" + ink + ")"); return path; }));
+        return box;
+      };
+      const half = by(50), near = (turn) => share(open[Math.min(last, Math.max(0, turn - from))]);
+      document.getElementById("civ-clock-says").textContent = "A win at turn " + (half - 15) + " comes in time in " + near(half - 15) + " of games; at turn " + half + ", in half; at turn " + (half + 15) + ", in " + near(half + 15) + ".";
+      // The games lost lie on the open ones, a layer a victory.
+      const line = (tops, back) => tops.map((v, i) => (back ? last - i : i) + "," + (100 - (back ? tops[last - i] : v)).toFixed(1)).join("L");
+      let under = open;
+      const used = HOW.map((_, i) => i).filter((i) => lost[i][last]), layers = used.map((i) => {
+        const over = under.map((v, t) => Math.min(100, v + lost[i][t])), d = "M" + line(under) + "L" + line(over, true) + "Z";
+        under = over;
+        return [d, "clock-lost", HOW[i][1]];
+      });
+      const plot = document.getElementById("civ-clock-plot"), mark = placed(el("i", "clock-half"), half), hand = el("i", "clock-hand"), axis = el("div", "clock-axis");
+      hand.hidden = true;
+      for (let turn = from; turn <= from + last; turn += 25) axis.append(placed(el("span", turn % 50 ? "is-between" : "", turn === from ? "Turn " + turn : String(turn)), turn));
+      const field = el("div", "clock-field");
+      field.append(board(100, [...layers, ["M" + line(open), "clock-open"]]), ...[100, 50, 0].map((v) => { const rule = el("span", "clock-rule", v + "%"); rule.style.top = 100 - v + "%"; return rule; }),
+        mark, placed(el("b", "clock-said", "Half by turn " + half), half), hand);
+      const told = (turn) => {
+        const i = turn - from;
+        tipped(field, "Turn " + turn, share(open[i]) + " of games still open" + (clock.give[i] ? " (\u00b1" + clock.give[i].toFixed(1) + ")" : "") + ". Won by a rival: "
+          + (used.filter((k) => lost[k][i]).map((k) => HOW[k][0] + " " + share(lost[k][i])).join(", ") || "none") + ".");
+        placed(hand, turn);
+      };
+      let now = half;
+      told(now);
+      field.addEventListener("pointermove", (e) => {
+        const box = field.getBoundingClientRect();
+        now = from + Math.min(last, Math.max(0, Math.round(last * (e.clientX - box.left) / box.width)));
+        told(now);
+        hand.hidden = false;
+      });
+      field.addEventListener("pointerleave", () => { hand.hidden = true; });
+      field.addEventListener("focus", () => { hand.hidden = false; });
+      field.addEventListener("blur", () => { hand.hidden = true; });
+      field.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        now = from + Math.min(last, Math.max(0, now - from + step));
+        told(now);
+        const box = field.getBoundingClientRect();
+        showTip(field, box.left + box.width * (now - from) / last, box.top + 24);
+      });
+      plot.replaceChildren(field, axis);
+      const beaten = used.reduce((sum, i) => sum + lost[i][last], 0);
+      document.getElementById("civ-clock-key").replaceChildren(...used.map((i) => {
+        const item = el("li"), swatch = el("i");
+        swatch.style.setProperty("--ink", "var(--v-" + HOW[i][1] + ")");
+        item.append(swatch, "Lost to " + HOW[i][0], el("b", "", share(100 * lost[i][last] / beaten)));
+        return item;
+      }));
+      // CIVVIS's own wins on the same turns, a brick each, those of one turn
+      // on top of one another; the soonest kind first.
+      const middle = (turns) => turns[(turns.length - 1) >> 1];
+      const rows = clock.won.map((turns, i) => [turns, i]).filter(([turns]) => turns.length).sort((a, b) => middle(a[0]) - middle(b[0]));
+      document.getElementById("civ-clock-wins").replaceChildren(el("p", "clock-lot", rows.length ? "The turns CIVVIS won, by victory" : "CIVVIS has won none"), ...rows.map(([turns, i]) => {
+        const row = el("div", "clock-row"), swatch = el("i"), name = el("p"), few = turns.length < 5, mid = middle(turns);
+        swatch.style.setProperty("--ink", "var(--v-" + HOW[i][1] + ")");
+        name.append(swatch, el("b", "", HOW[i][0] + " " + fmt(turns.length)), few ? "" : " half by turn " + mid + ", " + near(mid) + " open");
+        const strip = el("div", "clock-strip"), on = new Map();
+        for (const turn of turns) on.set(turn, (on.get(turn) || 0) + 1);
+        const high = Math.max(...on.values());
+        strip.style.height = 4 * high + 1 + "px";
+        strip.append(board(high, [["M" + turns.map((turn, k) => { const up = turns.slice(0, k).filter((n) => n === turn).length; return Math.max(0, turn - from) + "," + (high - up - 0.15).toFixed(2) + "v-0.7"; }).join("M"), "clock-win", HOW[i][1]]]));
+        if (!few) strip.append(placed(el("i", "clock-mid"), mid));
+        row.append(name, strip);
+        return row;
+      }));
+      const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody");
+      for (const name of ["Turn", "Still open", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+      thead.append(head);
+      for (let i = 0; i <= last; i += 10) {
+        if (open[i] > 99.4 && i + 10 <= last && open[i + 10] > 99.4) continue;
+        const tr = el("tr");
+        for (const text of [from + i, share(open[i]), share(Math.max(0, open[i] - clock.give[i])) + "\u2013" + share(Math.min(100, open[i] + clock.give[i])), ...used.map((k) => share(lost[k][i]))]) tr.append(el("td", "", text));
+        body.append(tr);
+      }
+      table.append(thead, body);
+      document.getElementById("civ-clock-figures").replaceChildren(table);
+      document.getElementById("civ-clock-over").textContent = "Over " + plural(clock.games, "finished Deity game", "finished Deity games") + ", " + fmt(clock.beaten) + " of them won by a rival, against Civilization VI\u2019s own AI and AI mods.";
+      document.getElementById("civ-clock").hidden = false;
+    }
+
     // ---- The Culture race at turn 150: a row a level of the games that
     // aimed for it, `ours` and `theirs` the first quarter, middle and third
     // quarter in percent of a win; then `lots` of every game at the hardest
@@ -3703,6 +3958,8 @@
     // best met rival's, and our Favor a turn. Wins are split by seat, the
     // Science seat (the first target) against every other, two hues.
     const SCIENCE_SEAT = 1;
+    // What a session of the World Congress gives us, at the median.
+    const SESSION = 2;
     const SEAT_INKS = [CIVVIS_INK, AMENITY_INK];
     const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];
     const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
@@ -3724,7 +3981,10 @@
       answer("civ-statue-says", "");
       const rows = OFFERED < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[DIPLO] === 1 && r[OFFERED] >= 0);
       const share = (rs, at) => [100 * rs.filter((r) => r[at] > 0).length / rs.length, rs.length];
-      const weeks = weekByWeek(rows, (rs) => {
+      // One seat's weeks: with every seat in them the lines told which seats
+      // were played. The points short read 3 then 13 in December 2026 while
+      // the Science seat's stayed at 3.5.
+      const weeks = weekByWeek(rows.filter((r) => r[VICTORY] === SCIENCE_SEAT), (rs) => {
         return {
           won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
           offered: share(rs, OFFERED),
@@ -3768,7 +4028,8 @@
         const byPoints = rows.filter((r) => r[ENDED] === (GAMES.targets || []).indexOf("Diplomatic") + 1), ours = byPoints.filter((r) => r[WON]).length;
         const stood = rows.filter((r) => r[DVP150] >= 0), [withIt, without] = [true, false].map((built) => wonShare(stood.filter((r) => r[BUILT] > 0 === built)));
         const pays = withIt && without && Math.min(withIt[1], without[1]) >= FEW && rangeOf(...withIt)[0] > rangeOf(...without)[1];
-        answer("civ-statue-says", "CIVVIS won " + fmt(ours) + " of " + fmt(rows.length) + " games with a Diplomatic victory, a rival " + fmt(byPoints.length - ours) + ". "
+        const near = rows.filter((r) => !r[WON] && r[DVP_SHORT] >= 0 && r[DVP_SHORT] <= SESSION).length;
+        answer("civ-statue-says", "CIVVIS won " + fmt(ours) + " of " + fmt(rows.length) + " games with a Diplomatic victory" + (near ? " and lost " + fmt(near) + " one World Congress session short of it" : "") + ". "
           + (pays ? "Of games that reached turn 150, it won " + whole(withIt[0]) + " with the Statue of Liberty built and " + whole(without[0]) + " without."
             : "It built the Statue of Liberty in " + fmt(rows.filter((r) => r[BUILT] > 0).length) + "."));
       }
@@ -5632,6 +5893,33 @@
 
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
     let changedKey = "";
+    // ⭐ The sections under that row, far below the first screen: three
+    // quarters of what the page's script does. Drawn before the page showed
+    // they kept it back 0.4 s on a processor slowed six times (2026-12-24),
+    // so the first time each is a task of its own once it shows, and `html`
+    // is `drawing` until the last. They are drawn at once on a press, and
+    // where the page opens on a place whose height they make: a link to a
+    // section, a reload, a step back.
+    const BELOW = [leads, marks, spent, gap, statue, faith, space, makeup, research, army, raids, volume, ends, cities, road, districts, screens];
+    let undrawn = [];
+    const drawBelow = (opening) => {
+      const root = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+      undrawn = opening && !location.hash && document.readyState === "loading" && (!came || came.type === "navigate") ? BELOW.slice() : [];
+      root.classList.toggle("drawing", undrawn.length > 0);
+      if (!undrawn.length) { for (const draw of BELOW) draw(); return; }
+      const next = () => {
+        const draw = undrawn.shift();
+        if (!draw) return;
+        // Whatever becomes of one, the rest are drawn: a task each, and in a
+        // hidden tab, whose timers run about once a second, in one. There a
+        // task each took 14 seconds.
+        if (!undrawn.length) root.classList.remove("drawing");
+        else if (document.hidden) queueMicrotask(next);
+        else setTimeout(next);
+        draw();
+      };
+      addEventListener("DOMContentLoaded", () => setTimeout(next));
+    };
     const render = () => {
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -5644,28 +5932,9 @@
       const aimed = targeted(c.victory, c.par);
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
       list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
-      // Only `#civ-victories` above depends on `pick.days`; the fifteen
-      // sections below ignore `days`, so skip rebuilding ~55 SVGs
-      // when only the `Days` toggle changed.
-      if (changedKey !== "days") {
-        leads();
-        marks();
-        spent();
-        gap();
-        statue();
-        faith();
-        space();
-        makeup();
-        research();
-        army();
-        raids();
-        volume();
-        ends();
-        cities();
-        road();
-        districts();
-        screens();
-      }
+      // Only `#civ-victories` above depends on `pick.days`: the sections
+      // below ignore it, so a press of `Days` leaves their charts be.
+      if (changedKey !== "days") drawBelow(!changedKey);
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");

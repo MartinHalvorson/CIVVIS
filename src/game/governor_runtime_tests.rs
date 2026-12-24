@@ -1246,12 +1246,14 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
         )
     };
     let bomber = air(&game, "bomber");
-    let jet = air(&game, "jet_bomber");
     game.players[0].policies = [crate::name!("finest_hour")].into_iter().collect();
-    // Modern and Atomic air units only. The Jet Bomber is Information era
-    // and stays outside the window.
-    assert_eq!(air(&game, "bomber"), bomber + 0.5);
-    assert_eq!(air(&game, "jet_bomber"), jet);
+    // `Expansion2_RemoveData.xml` deletes its four air Production rows, and
+    // the description Gathering Storm shows no longer names them.
+    assert_eq!(air(&game, "bomber"), bomber);
+    assert_eq!(
+        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        5.0
+    );
 
     // Gathering Storm reduced Raid and Total War to +50%.
     for card in ["raid", "total_war"] {

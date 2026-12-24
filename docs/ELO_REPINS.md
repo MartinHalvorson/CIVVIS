@@ -3032,3 +3032,110 @@ The engine before this change measures **17,568 decisions /
 `0x0e4f_36f4_e753_47b2`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v82 (2026-12-24) — a village teaches the earliest era first
+
+Four rules corrections, three of them in what a tribal village gives
+(`src/game/goody_huts.rs`). Its free Eurekas and Inspirations come from the
+earliest era that still has a boost to give, not from the whole tree. Its free
+unit no longer stands on the finder's tile when that layer is full. A reward's
+opening turn shrinks with the game speed. The fourth drops the policy card of a
+slot lost with a Wonder's city (`src/game/city_capture.rs`) and keeps the cards
+that still fit (`src/game/congress.rs`). The anchor's scouts enter the same
+villages as everyone's.
+
+The engine before this change measures **16,249 decisions /
+`0x0e4f_36f4_e753_47b2`**. The corrected engine measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v83 (2026-12-24) — a Wonder teaches China something of its own era
+
+A rules correction (`src/game/leader_grants.rs`: `wonder_teaches_china`). A
+Wonder China finishes brings a random Eureka and a random Inspiration of that
+Wonder's era (`TRAIT_CIVIC_BOOST_WONDER_ERA`,
+`TRAIT_TECHNOLOGY_BOOST_WONDER_ERA`). One of the anchor's seats plays China.
+
+The same change (#9187) gives Phoenicia, Sweden, Lincoln and Byzantium rows they
+lacked and corrects the Statue of Liberty, Stonehenge, the Chancery and units on
+a Fort. None of those moved the anchor when it was taken apart on v81's engine:
+with China's rule alone switched off it measured v81's pair.
+
+The engine before this change measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The corrected engine measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v84 (2026-12-24) — a Farm leaves the floodplain under it
+
+One rules correction, one line of data: the Farm no longer removes the
+Floodplains or Volcanic Soil it is built on (`data/improvements.json`). The
+shipped `Improvement_ValidFeatures` rows let it stand on both, and none of the
+636 desert Farms counted over 600 live games stood on bare ground. The anchor's
+cities farm the same rivers as everyone's, and keep the Food under them.
+
+The engine before this change measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The corrected engine measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v85 (2026-12-24) — ages and Great People ask what live games ask
+
+Two rules corrections. A Normal Age asks 10 Era Score at Online speed (14 at the
+others), three fewer in the Ancient era and one more for every city; a Golden
+Age asks 11 more than that (14 at the others). The engine opened every game at
+12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the
+world era costs `(1 + 0.3n)^n` times its base for `n` eras ahead, down to a
+multiple of 5, and nothing extra while the world is Ancient
+(`src/game/great_people.rs`: `great_person_market_cost`). Every seat plays by
+them, the anchor's included.
+
+The engine before this change measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The corrected engine measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v86 (2026-12-24) — borders and fire take what stood on the tile
+
+A rules correction (`src/game/swallowed_sites.rs`). A Tribal Village or a
+Barbarian Outpost goes when a city's borders reach it, and pays the owner. A
+Lumber Mill, a village or an Outpost goes with the woods it stood on when they
+burn or are buried. The anchor's cities grow over the same map and lose mills to
+the same fires.
+
+The engine before this change measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The corrected engine measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v87 (2026-12-24) — experience rounds up twice and stops at the promotion
+
+An award of experience rounds up before and after its bonuses, a kill doubles it
+for the attacker only, and nothing is kept past the next promotion
+(`src/game/experience.rs`). A Scout also learns from a village and from a natural
+wonder, Scripture strengthens spread by pressure, and Alfred Nobel pays Great
+Person points. Every seat plays by them, the anchor's included.
+
+The engine before this change measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The corrected engine measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v88 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

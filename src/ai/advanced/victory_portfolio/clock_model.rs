@@ -547,7 +547,7 @@ pub(super) static MERCY_RULE: bool = true;
 /// closest to the end of the games that ask two.
 pub(super) static WAIT_BEHIND: f64 = 25.0;
 
-pub(super) static MODELS: [Model; 9] = [
+pub(super) static MODELS: [Model; 10] = [
     // science_flight
     Model {
         index: &[0, 1, 2, 3, 4, 5],
@@ -1575,9 +1575,21 @@ pub(super) static MODELS: [Model; 9] = [
         out: &[],
         bias: 0.0,
     },
+    // science_unmet
+    Model {
+        index: &[],
+        low: &[],
+        high: &[],
+        mean: &[],
+        scale: &[],
+        linear: &[],
+        hidden: &[],
+        out: &[],
+        bias: 0.0,
+    },
 ];
 
-pub(super) static MIRROR_MODELS: [Model; 9] = [
+pub(super) static MIRROR_MODELS: [Model; 10] = [
     // science_flight
     Model {
         index: &[0, 1, 2, 5],
@@ -1616,16 +1628,16 @@ pub(super) static MIRROR_MODELS: [Model; 9] = [
             4.49957, 0.953932, 5.0, 1.0, 5.0876, 7.0,
         ],
         mean: &[
-            0.448717, 4.89323, 1.70053, 0.445803, 4.52756, 0.216744, 1.44987, 5.86549, 4.96961,
-            4.69765, 3.19361, 0.531676, 4.60078, 0.138348, 3.40793, 6.22085,
+            0.448717, 4.89323, 1.70053, 0.445803, 4.52756, 0.216744, 1.44987, 5.86547, 4.9696,
+            4.69764, 3.19359, 0.531675, 4.60078, 0.138348, 3.40793, 6.22085,
         ],
         scale: &[
-            0.183482, 0.333354, 0.603419, 0.149897, 1.20602, 0.224198, 0.643181, 1.30521, 0.581645,
-            0.438275, 0.643695, 0.259483, 1.0111, 0.345265, 1.01012, 1.46993,
+            0.183482, 0.333354, 0.603419, 0.149897, 1.20602, 0.224198, 0.643181, 1.30523, 0.58165,
+            0.438278, 0.643711, 0.259475, 1.0111, 0.345265, 1.01012, 1.46993,
         ],
         linear: &[
-            0.2145, 0.416576, 0.0540992, 4.79677e-5, -0.293394, -0.213213, 0.00580222, -0.318477,
-            0.285882, -0.0659908, 0.0522793, -0.0416849, 0.0534264, 0.041385, -0.149588, 0.0367419,
+            0.2145, 0.416577, 0.0540989, 4.80712e-5, -0.293399, -0.213212, 0.00580265, -0.318482,
+            0.285863, -0.0659764, 0.052275, -0.0416833, 0.0534272, 0.0413844, -0.149586, 0.0367409,
         ],
         hidden: &[],
         out: &[],
@@ -1768,9 +1780,21 @@ pub(super) static MIRROR_MODELS: [Model; 9] = [
         out: &[],
         bias: 4.39202,
     },
+    // science_unmet
+    Model {
+        index: &[0, 1, 4],
+        low: &[0.02, 4.5326, 3.0],
+        high: &[0.64, 5.51343, 7.0],
+        mean: &[0.221881, 5.26588, 6.1121],
+        scale: &[0.148832, 0.20688, 1.56179],
+        linear: &[0.0636114, 0.372607, -0.105376],
+        hidden: &[],
+        out: &[],
+        bias: 4.90301,
+    },
 ];
 
-pub(super) static SET_UP_MODELS: [Model; 9] = [
+pub(super) static SET_UP_MODELS: [Model; 10] = [
     // science_flight
     Model {
         index: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -3099,6 +3123,18 @@ pub(super) static SET_UP_MODELS: [Model; 9] = [
         bias: 0.0,
     },
     // science_unseen
+    Model {
+        index: &[],
+        low: &[],
+        high: &[],
+        mean: &[],
+        scale: &[],
+        linear: &[],
+        hidden: &[],
+        out: &[],
+        bias: 0.0,
+    },
+    // science_unmet
     Model {
         index: &[],
         low: &[],

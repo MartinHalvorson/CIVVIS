@@ -11,7 +11,10 @@ need. The desktop Hot Seat controller is separate.
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 installs entirely through Steam. Gathering Storm single-player on macOS
 has been tested in the game. Local Hot Seat is experimental. Internet,
-LAN and Play by Cloud games are outside this beta.
+LAN and Play by Cloud games are outside this beta: opponents there keep the
+original AI. Civ VI still counts the mod as part of a game you host and asks
+everyone who joins to download it, so turn it off under **Additional Content →
+Mods** before hosting one, and on again before you continue a CIVVIS save.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI and open **Single Player → Create Game**.
@@ -29,6 +32,8 @@ religion opening instead. Play Now also uses the default mix.
 Version 8 gives rivals new ways to handle a shortage of gold or
 production. They can also protect their religion and contest a
 diplomatic victory. Existing games keep their opening strategies.
+Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
+without strategies even when **Choose AI** was set to the default.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -233,16 +238,21 @@ unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
-25 seconds it plays OUT through some 850 whole games outside Civ VI. It covers
+25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
 every civilization in the three rulesets, with and without the civilization
 packs, and each of the eight game modes alone and together. Half of the games
 are saved and loaded again on the way. A script error, a name a ruleset lacks,
 an order its rules refuse or a rival that forgets its opening stops the release.
-The pace is invented, so it says nothing about strength.
+So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
+rival that belongs to the original AI: in an online game, in a game set to Firaxis
+and in every second slot of a mixed one. In every other game a city needs as long as
+its work costs. There, two rules that disagree show as a city sent back to what it was
+just taken off. The pace is invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build
-and continue it with OUT.
+and continue it with OUT. Step 3 below names the revision that builds it: check that
+out in a worktree of its own and run `workshop.py build BUILD` there.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
@@ -252,8 +262,10 @@ and continue it with OUT.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item. For version 8 (build
-   `1a364a4ff708`), use the merged revision of
-   [the version 8 release](https://civvis.ai/github/pull/9199).
+   `a9829bfa8524`), use
+   [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
+   the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
+   Build `1a364a4ff708` of the version 8 pull request was never published.
    For version 7 (build
    `4c0ddfffedc8`), use the merged revision of
    [the version 7 release](https://civvis.ai/github/pull/9005).
@@ -393,6 +405,8 @@ each pair of games. Each side had 15 starts, three in each slot.
 CIVVIS opponents won all six games. Only one of the five science winners
 opened with science. These games tested three of the five openings.
 The maps differed from the version 6 tests, and no human played.
+The Steam description (`rivals/Workshop.txt`) quotes this series. Change it
+there when a newer build has finished one of its own.
 
 ### Single Player check for version 6
 

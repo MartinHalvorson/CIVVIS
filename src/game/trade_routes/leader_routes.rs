@@ -95,6 +95,23 @@ fn all_six(yields: Yields, factor: f64) -> Yields {
 }
 
 impl Game {
+    /// `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE`: Persia has a Trade
+    /// Route more with Political Philosophy.
+    pub(super) fn satrapies_trade_routes(&self, pid: usize) -> i64 {
+        i64::from(
+            self.owns_civ_unique(pid, "Persia")
+                && self.players[pid]
+                    .civics
+                    .contains(&crate::name!("political_philosophy")),
+        )
+    }
+
+    /// `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1: "Roads built in your
+    /// territory are one level more advanced than usual."
+    pub(super) fn satrapies_road_level(&self, pid: usize) -> u8 {
+        u8::from(self.owns_civ_unique(pid, "Persia"))
+    }
+
     fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
         let player = &self.players[pid];
         if player.is_minor {
