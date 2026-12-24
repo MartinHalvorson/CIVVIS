@@ -251,7 +251,26 @@ do
     end
 end
 
--- Without such a threat the game's own order stands up to Ideology.
+-- A second government means two more cards. Its civic is taken once it is the next step.
+do
+    local ready, current = known("CIVIL_SERVICE", "THEOLOGY"), "FEUDALISM"
+    for _, mode in ipairs({"mixed", "jack", "strong", "moonshot", "tourist", "holy", "swing", "siege"}) do
+        takes(current, ready, "DIVINE_RIGHT", {mode = mode})
+    end
+    takes(nil, ready, "DIVINE_RIGHT")
+    takes("DIVINE_RIGHT", ready, "DIVINE_RIGHT")
+    takes("GUILDS", known("MERCENARIES", "MEDIEVAL_FAIRES"), "EXPLORATION")
+    takes("GUILDS", known("MERCENARIES", "MEDIEVAL_FAIRES", "CIVIL_SERVICE", "THEOLOGY"), "DIVINE_RIGHT")
+    -- Nothing leads to it, and one is enough.
+    takes(current, known("CIVIL_SERVICE", "DRAMA_POETRY"), current)
+    takes("HUMANISM", known("DIVINE_RIGHT", "GUILDS", "MERCENARIES", "MEDIEVAL_FAIRES"), "HUMANISM")
+    takes("GUILDS", known("EXPLORATION", "CIVIL_SERVICE", "THEOLOGY"), "GUILDS")
+    for _, options in ipairs({{turns = 1}, {turns = 0}, {closed = {DIVINE_RIGHT = true}}, {without = {DIVINE_RIGHT = true}},
+        {mode = "firaxis"}, {mode = "split", seat = 2}, {seat = 0}, {seat = 6}, {shuffled = 1}, {missing = "report"},
+        {missing = "GetTurnsLeftOnCurrentCivic"}}) do takes(current, ready, current, options) end
+end
+
+-- Without either the game's own order stands up to Ideology.
 for _, mode in ipairs({"moonshot", "tourist", "holy", "swing", "siege"}) do
     takes("MYSTICISM", known("FOREIGN_TRADE"), "MYSTICISM", {mode = mode})
     takes("OPERA_BALLET", known("THE_ENLIGHTENMENT"), "OPERA_BALLET", {mode = mode})

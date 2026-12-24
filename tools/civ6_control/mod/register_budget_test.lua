@@ -14,7 +14,10 @@
 -- live for the whole chunk. A new top-level `local`, or a table constructor
 -- with many items at top level, spends that headroom.
 --
--- Run: lua5.1 tools/civ6_control/mod/register_budget_test.lua
+-- The two scripts of the AI fix are joined from many files and are read as built.
+-- CivvisReport.lua grew from 91 registers in beta 7 to 111 within a day.
+--
+-- Run from the repository root: lua5.1 tools/civ6_control/mod/register_budget_test.lua
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local REGISTER_CAP = 200
 local SCRIPTS = {
@@ -74,11 +77,28 @@ local function prototypes(bytes)
 	return out
 end
 
-local failures = 0
+local texts, order = {}, {}
 for _, name in ipairs(SCRIPTS) do
 	local handle = assert(io.open(here .. "/" .. name, "rb"))
-	local text = installed(handle:read("*a"))
+	order[#order + 1], texts[name] = name, installed(handle:read("*a"))
 	handle:close()
+end
+for _, name in ipairs({ "CivvisRivals.lua", "CivvisReport.lua" }) do
+	order[#order + 1] = name
+	if built then -- Python's embedded Lua has no popen
+		texts[name] = built[name]
+	else
+		local handle = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files; print(files()[\""
+			.. name .. "\"])'"))
+		texts[name] = handle:read("*a")
+		handle:close()
+	end
+	assert(#texts[name] > 500, "empty AI fix build: " .. name)
+end
+
+local failures = 0
+for _, name in ipairs(order) do
+	local text = texts[name]
 	local chunk = assert(loadstring(text, name))
 	local protos = prototypes(string.dump(chunk))
 	local worst, main = protos[1], protos[1].maxstack
