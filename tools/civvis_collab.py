@@ -5542,31 +5542,59 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     return result
 
 
+#: `git status` runs at once over the worktrees of one clone. Each already reads
+#: its files on several threads, so a few are enough.
+STATUS_AT_ONCE = 6
+
+
+def branch_distances(repo: Path, origin_main: str) -> Dict[str, Tuple[int, int]]:
+    """How far every local branch is ahead of and behind `origin_main`, by its
+    full ref name, in one walk of the history. Empty from a git older than
+    2.41, which does not know the field."""
+    listed = git(repo, "for-each-ref", f"--format=%(refname) %(ahead-behind:{origin_main})", "refs/heads",
+                 check=False)
+    distances: Dict[str, Tuple[int, int]] = {}
+    for line in listed.splitlines():
+        words = line.split(" ")
+        if len(words) == 3 and words[1].isdigit() and words[2].isdigit():
+            distances[words[0]] = (int(words[1]), int(words[2]))
+    return distances
+
+
 def worktree_freshness(repo: Path, origin_main: str) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
-    registrations = parse_worktrees(git(repo, "worktree", "list", "--porcelain"))
-    for registration in registrations:
+    """Every worktree of this clone: its commit, whether it is dirty, and how
+    far it is from `origin_main`.
+
+    ★ ONE QUESTION FOR ALL OF THEM, NOT THREE FOR EACH. This asked git for the
+    commit, the status and the distance of every worktree in turn: 97 of them
+    took 57 of the 99 seconds of a `start` on 2026-12-24, every start and
+    every five-minute refresh, and all of it with the refresh's lock held, so
+    the next `start` on that computer waited too. The listing has the commits
+    already and one walk has every branch's distance. Only the status has to
+    be asked for one by one, and those do not wait for each other.
+    """
+    distances = branch_distances(repo, origin_main)
+
+    def read(registration: Dict[str, str]) -> Dict[str, Any]:
         path_text = registration.get("worktree", "")
-        branch = registration.get("branch", "").removeprefix("refs/heads/")
-        row: Dict[str, Any] = {"path": path_text, "branch": branch or "detached"}
-        if "prunable" in registration or not Path(path_text).exists():
-            row["prunable"] = True
-            rows.append(row)
-            continue
+        ref = registration.get("branch", "")
+        row: Dict[str, Any] = {"path": path_text, "branch": ref.removeprefix("refs/heads/") or "detached"}
         path = Path(path_text)
-        row["head"] = git(path, "rev-parse", "HEAD")
+        if "prunable" in registration or not path.exists():
+            row["prunable"] = True
+            return row
+        row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
         row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
-        counts = git(
-            path,
-            "rev-list",
-            "--left-right",
-            "--count",
-            f"HEAD...{origin_main}",
-        ).split()
-        row["ahead"] = int(counts[0])
-        row["behind"] = int(counts[1])
-        rows.append(row)
-    return rows
+        if ref in distances:
+            row["ahead"], row["behind"] = distances[ref]
+        else:
+            ahead, behind = git(path, "rev-list", "--left-right", "--count", f"{row['head']}...{origin_main}").split()
+            row["ahead"], row["behind"] = int(ahead), int(behind)
+        return row
+
+    registrations = parse_worktrees(git(repo, "worktree", "list", "--porcelain"))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=STATUS_AT_ONCE) as pool:
+        return list(pool.map(read, registrations))
 
 
 def refresh_managed_worker(repo: Path) -> None:
@@ -5792,6 +5820,46 @@ def index_packs(common: Path) -> Dict[str, Any]:
             report.pop("error", None)
             break
     return report
+
+
+#: How old the commit graph may be before a scheduled refresh adds to it.
+GRAPH_AFTER_SECONDS = 3600
+
+
+def index_commits(common: Path) -> Dict[str, Any]:
+    """Keep git's commit graph current, so a walk of the history reads one file
+    and not every commit out of its pack.
+
+    Git writes the graph when it collects garbage, and `gc.auto` is off here
+    (`MAINTAIN_PACK_THRESHOLD`), so it stayed as somebody last left it. On
+    2026-12-24 one Mac's was 27 days old: counting how far twelve worktrees
+    were from `main` took 11.0 s, and 1.3 s after the graph was written (17 s,
+    once). Every `log`, `merge-base`, `status -sb` and push on the computer
+    reads the same history. A later write adds a layer for the commits since,
+    in about a second.
+    """
+    info = common / "objects" / "info"
+    chain = info / "commit-graphs" / "commit-graph-chain"
+    lock = info / "commit-graphs" / "commit-graph-chain.lock"
+    try:
+        written = max((path.stat().st_mtime for path in (chain, info / "commit-graph") if path.is_file()), default=0.0)
+        if time.time() - written < GRAPH_AFTER_SECONDS:
+            return {}
+        if lock.exists() and time.time() - lock.stat().st_mtime > INDEX_LOCK_GRACE_SECONDS:
+            lock.unlink()
+    except OSError as error:
+        return {"error": str(error)}
+    try:
+        run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", "--split", "--no-progress"))
+    except CommandError as error:
+        return {"error": str(error)}
+    try:
+        if chain.is_file():
+            # Nothing new to add leaves the file alone: ask again in an hour.
+            os.utime(chain, None)
+    except OSError:
+        pass
+    return {"written": True}
 
 
 def maintenance_state_path(repo: Path) -> Path:
@@ -6060,6 +6128,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
     indexed = index_packs(common) if scheduled else {}
+    graphed = index_commits(common) if scheduled else {}
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
             previous = read_freshness_state(root) or {}
@@ -6073,6 +6142,8 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
         }
         if indexed:
             report["pack_index"] = indexed
+        if graphed:
+            report["commit_graph"] = graphed
         try:
             if fetch_ledger_without_logs(root):
                 exclude_ledger_from_default_fetch(root)
