@@ -4758,8 +4758,56 @@ def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
 MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
 
 
+#: The step of the Rust gate that is skipped on a push which changed nothing
+#: Rust reads, and how many of `main`'s newest runs are read past such pushes.
+RUST_TESTED_BY = ("rust-warnings", "The crate compiles without warnings")
+RUST_RUNS_READ = 8
+
+
+def run_jobs_or_none(run_id: Any) -> Optional[List[Dict[str, Any]]]:
+    """The jobs of one workflow run, or None when GitHub did not say."""
+    status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100")
+    jobs = [] if status else (listed or {}).get("jobs") or []
+    return jobs or None
+
+
+def tested_rust(jobs: List[Dict[str, Any]]) -> bool:
+    """Whether this run of the gate built the crate at all."""
+    job_name, step_name = RUST_TESTED_BY
+    return not any(
+        step.get("name") == step_name and step.get("conclusion") == "skipped"
+        for job in jobs if job.get("name") == job_name
+        for step in job.get("steps") or []
+    )
+
+
+def rust_red_on_main(runs: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The run that last tested Rust on `main` and the Rust jobs that failed
+    in it, or `(None, [])` when they passed or cannot be read.
+
+    ★ A GREEN RUN MAY HAVE TESTED NO RUST. A merge that changes nothing Rust
+    reads does not run the suite again (`.github/actions/rust-gate-scope`), so
+    its run is green on a `main` whose tests a merge before it broke. `runs`
+    is newest first, and the first one that built the crate has the answer.
+    """
+    for run_ in runs:
+        if run_.get("conclusion") not in ("success", "failure"):
+            continue
+        jobs = run_jobs_or_none(run_.get("id"))
+        if jobs is None:
+            return None, []
+        if not tested_rust(jobs):
+            continue
+        rust = {name for name, gate in FOLDED_CHECKS.items() if gate == "cargo-test" and name.startswith("rust-")}
+        failed = [job for job in jobs
+                  if job.get("conclusion") == "failure" and job.get("name") in {*rust, "cargo-test"}]
+        return (run_, failed) if failed else (None, [])
+    return None, []
+
+
 def red_on_main() -> List[str]:
-    """One line for each of `main`'s own runs that failed, newest run only.
+    """One line for each of `main`'s own runs that failed: the newest run,
+    and for the Rust suite the newest that ran it (`rust_red_on_main`).
 
     ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
     edited on `main` directly, and the checks that read it hold a pull request
@@ -4775,21 +4823,25 @@ def red_on_main() -> List[str]:
     """
     lines: List[str] = []
     for workflow in MAIN_WORKFLOWS:
+        rust = workflow == "tests.yml"
         status, listed = gh_api_optional(
             f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
-            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page=1"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page={RUST_RUNS_READ if rust else 1}"
         )
         runs = [] if status else (listed or {}).get("workflow_runs") or []
-        if not runs or runs[0].get("conclusion") != "failure":
+        if not runs:
             continue
         newest = runs[0]
-        status, listed = gh_api_optional(
-            f"repos/{REPOSITORY}/actions/runs/{newest.get('id')}/jobs?per_page=100"
-        )
-        failed = []
-        for job in ([] if status else (listed or {}).get("jobs") or []):
-            if job.get("conclusion") != "failure":
+        if newest.get("conclusion") == "failure":
+            jobs = [job for job in run_jobs_or_none(newest.get("id")) or [] if job.get("conclusion") == "failure"]
+        elif rust and newest.get("conclusion") == "success":
+            newest, jobs = rust_red_on_main(runs)
+            if newest is None:
                 continue
+        else:
+            continue
+        failed = []
+        for job in jobs:
             steps = [step.get("name") for step in job.get("steps") or []
                      if step.get("conclusion") == "failure"]
             failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
