@@ -3691,7 +3691,8 @@ impl BasicAi {
         // pacing between two sea hexes. A land unit explores land.
         let dry_only =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
-        let mut goal = self.exploration_goal(g, pid, uid, dry_only);
+        // `religion-seat-scouts-the-open-border`; the shipped goal with it off.
+        let mut goal = self.explorer_goal(g, pid, uid, dry_only);
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
             // for `EXPLORE_STUCK_TURNS` turns running, is one the host will
@@ -3756,7 +3757,7 @@ impl BasicAi {
                             closer; the host will not walk it there, so that ground is retired \
                             for {EXPLORE_DEAD_TARGET_TURNS} turns";
                            upos);
-                    goal = self.exploration_goal(g, pid, uid, dry_only);
+                    goal = self.explorer_goal(g, pid, uid, dry_only);
                 }
             }
         }

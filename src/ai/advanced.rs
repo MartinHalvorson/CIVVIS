@@ -7907,6 +7907,10 @@ pub struct AdvancedAi {
     /// and the passage gate's military hold is waived for it. See
     /// `advanced/religion_seat_buys_the_passage.rs`. Off by default.
     religion_seat_buys_the_passage: bool,
+    /// `religion-seat-scouts-the-open-border`: an explorer of a founded
+    /// Religion seat charts an under-charted rival that lets it in first. See
+    /// `advanced/religion_seat_scouts_the_open_border.rs`. Off by default.
+    religion_seat_scouts_the_open_border: bool,
     /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
     /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
     /// Off by default.
@@ -9574,6 +9578,9 @@ mod racer_chart_buys_the_passage;
 /// `religion-seat-buys-the-passage`: see
 /// `advanced/religion_seat_buys_the_passage.rs`.
 mod religion_seat_buys_the_passage;
+/// `religion-seat-scouts-the-open-border`: see
+/// `advanced/religion_seat_scouts_the_open_border.rs`.
+mod religion_seat_scouts_the_open_border;
 /// `religion-seat-builds-the-worship-house`: see
 /// `advanced/religion_seat_builds_the_worship_house.rs`.
 mod religion_seat_builds_the_worship_house;
@@ -23830,6 +23837,8 @@ impl AdvancedAi {
         // `religion-seat-charts-the-rivals`: read by the contact gap in
         // `BasicAi`'s exploration and the hull claims, after any hand-over.
         self.base.charts_rival_majorities = self.religion_seat_charts_the_rivals_active(g, pid);
+        // `religion-seat-scouts-the-open-border`: read by `explore_step`.
+        self.base.scouts_the_open_border = self.scouts_the_open_border(g, pid);
         // `domination-charts-every-capital`: the same read for a lane charting
         // gene's own gap.
         self.base.lane_charting_gap = self.lane_charts_the_water(g, pid);

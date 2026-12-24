@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `religion-seat-buys-the-passage` | off (unmeasured) | Opt-in gene `religion-seat-buys-the-passage`: a Religion seat buys passage from the rivals whose cities it cannot see; see `advanced/religion_seat_buys_the_passage.rs`. | 1 \| 1 |
+| `religion-seat-scouts-the-open-border` | off (unmeasured) | Opt-in gene `religion-seat-scouts-the-open-border`: a Religion seat's explorers chart a rival that lets them in first; see `advanced/religion_seat_scouts_the_open_border.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
