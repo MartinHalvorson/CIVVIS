@@ -42,17 +42,21 @@ class TheWrapper(Folder):
     @unittest.skipUnless(shutil.which("rustc"), "no Rust compiler here")
     def test_an_unstable_feature_is_still_refused(self):
         """RUSTC_BOOTSTRAP alone would let one through, and only `main` would
-        have said so."""
-        def compile_(source):
-            return subprocess.run([str(WRAPPER), "rustc", "--crate-name", "probe", "--crate-type", "lib", "--emit",
-                                   "metadata", "-o", str(self.root / "probe.rmeta"), "-"],
-                                  input=source, capture_output=True, text=True)
+        have said so. The feature is one of the compiler's own, which are
+        never made stable."""
+        source = "#![feature(rustc_attrs)]\npub fn a() {}\n"
 
-        plain = compile_("pub fn a() {}\n")
+        def compile_(words, source, **env):
+            return subprocess.run([*words, "--crate-name", "probe", "--crate-type", "lib", "--emit", "metadata",
+                                   "-o", str(self.root / "probe.rmeta"), "-"],
+                                  input=source, capture_output=True, text=True, env=dict(os.environ, **env))
+
+        plain = compile_([str(WRAPPER), "rustc"], "pub fn a() {}\n")
         if "unknown unstable option" in plain.stderr:
             self.skipTest("this compiler has no such option: the gate reads the crate on one core")
         self.assertEqual(plain.returncode, 0, plain.stderr)
-        unstable = compile_("#![feature(never_type)]\npub fn a() {}\n")
+        self.assertEqual(compile_(["rustc"], source, RUSTC_BOOTSTRAP="1").returncode, 0, "the list is what refuses it")
+        unstable = compile_([str(WRAPPER), "rustc"], source)
         self.assertNotEqual(unstable.returncode, 0)
         self.assertIn("not in the list of allowed features", unstable.stderr)
 
