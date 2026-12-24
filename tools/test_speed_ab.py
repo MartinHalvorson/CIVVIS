@@ -869,7 +869,8 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         pattern = re.compile(
             re.search(r"grep -qE '(?P<p>[^']+)'", self.scope).group("p"),
             re.MULTILINE)
-        measures = ["src/ai/advanced.rs", "data/units.json", "Cargo.toml",
+        measures = ["src/ai/advanced.rs", "crates/civvis-foundation/src/hex.rs",
+                    "data/units.json", "Cargo.toml",
                     "Cargo.lock", "tools/speed_ab.py",
                     "tools/ci_merged_base.py",
                     ".github/workflows/speed.yml",

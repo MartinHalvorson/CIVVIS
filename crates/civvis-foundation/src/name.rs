@@ -243,7 +243,7 @@ impl Name {
 
     /// One-based index for tables that leave index zero unused.
     #[inline]
-    pub(crate) fn slot(self) -> usize {
+    pub fn slot(self) -> usize {
         usize::from(self.0.get())
     }
 
