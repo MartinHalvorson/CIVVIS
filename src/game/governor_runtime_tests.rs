@@ -1323,6 +1323,47 @@ fn unique_improvements_pay_their_conditional_clauses() {
     );
 }
 
+/// `Improvement_Tourism`: from Flight on, a Kurgan pays Tourism for its Faith
+/// (it paid none here) and a Kampung for its Food (it paid a flat 1).
+#[test]
+fn a_kurgan_pays_tourism_for_its_faith_and_a_kampung_for_its_food() {
+    let mut game = Game::new_full(1, 24, 16, 91_977, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    let ring = game.nbrs(game.cities[&city].pos);
+    let site = ring[0];
+    let beside: Vec<Pos> = game
+        .nbrs(site)
+        .into_iter()
+        .filter(|position| ring.contains(position))
+        .collect();
+    assert_eq!(beside.len(), 2);
+    for (improvement, neighbor, terrain, expected) in [
+        ("kurgan", "pasture", "plains", 1.0 + 2.0),
+        ("kampung", "fishing_boats", "coast", 2.0),
+    ] {
+        for (position, built) in [
+            (site, improvement),
+            (beside[0], neighbor),
+            (beside[1], neighbor),
+        ] {
+            let tile = game.map.tiles.get_mut(&position).unwrap();
+            tile.terrain = Name::new(terrain);
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+            tile.district = None;
+            tile.pillaged = false;
+            tile.river_edges = [false; 6];
+            tile.improvement = Some(Name::new(built));
+        }
+        let tourism = |game: &Game| game.tourism_by_tile(0).get(&site).copied().unwrap_or(0.0);
+        game.players[0].techs.remove(&crate::name!("flight"));
+        assert_eq!(tourism(&game), 0.0, "{improvement} before Flight");
+        game.players[0].techs.insert(crate::name!("flight"));
+        assert_eq!(tourism(&game), expected, "{improvement} after Flight");
+    }
+}
+
 #[test]
 fn rock_hewn_church_matches_firaxis_placement_yields_appeal_and_tourism() {
     let mut game = Game::new_full(1, 24, 16, 91_976, 200, 0, false);

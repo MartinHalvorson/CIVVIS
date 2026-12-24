@@ -225,6 +225,21 @@ class HotseatInstallTest(unittest.TestCase):
         frontend = (out / "CivvisControlConfig.xml").read_text()
         self.assertIn("<DefaultValue>DIFFICULTY_KING</DefaultValue>", frontend)
 
+    def test_every_hotseat_install_repairs_the_notification_list(self) -> None:
+        """Civ VI empties the list at every change of the local player, and leaves
+        every second entry with a destroyed button (NotificationPanel_Civvis.lua)."""
+        config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        name = f"{install.HOTSEAT_NOTIFICATIONS}.lua"
+        self.assertTrue(name.startswith("NotificationPanel_"), "the shipped panel loads it by this prefix")
+        for humans in (config["HotseatHumanSeats"], []):
+            out = self.install({**config, "HotseatHumanSeats": humans})
+            tree = ET.parse(out / "CivvisControl.modinfo")
+            self.assertEqual(1, [f.text for f in tree.findall("Files/File")].count(name))
+            self.assertEqual([name], [f.text for f in tree.findall(
+                "InGameActions/ImportFiles[@id='CivvisHotseatNotifications']/File")])
+            self.assertTrue((out / name).is_file())
+        self.assertNotIn(name, (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
+
     def test_quick_deals_wraps_only_person_facing_hotseat_trade_contexts(self) -> None:
         config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         out = self.install(config)

@@ -66,13 +66,7 @@ impl AdvancedAi {
     pub(super) fn culture_builds_past_the_deterrent(&self, g: &Game, pid: usize) -> bool {
         self.culture_seat_builds_past_the_deterrent
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && g.is_at_war(pid, other.id)
-            })
+            && !g.at_war_with_a_major(pid)
     }
 
     /// Whether the deterrent unit `item` at a queue head still holds it

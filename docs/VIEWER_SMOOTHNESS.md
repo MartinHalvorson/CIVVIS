@@ -3002,6 +3002,45 @@ tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
+## Without a graphics processor the pixels are filled with vector instructions (2026-12-24)
+
+Looked up a pixel at a time, the globe still took a quarter of the page's thread
+on a computer with no graphics acceleration: 21 ms of an 89 ms picture at a
+quarter of the speed. And because one more picture cost over a third of a turn,
+`turnTakesTwoPictures` said no there, so the globe moved only as often as a turn
+was drawn.
+
+The same loop is now also written with vector instructions (tools/globe_fill.rs,
+2.7 KB, built into `PLANET_SOFT_FILL` by tools/globe_fill.py). Four pixels are
+placed at once, and a pixel's four channels are blended at once. It reads only
+its own memory, so the painted faces are kept there from the start
+(`planetSoftRoom`), which grows for a large window and moves to a smaller one
+when three quarters of it are empty (138 MB in a window of 2560x1440, and 26 once
+that was made 1366x768 again). The loop in JavaScript stays for a browser without these instructions, or with no
+more memory to give, and the test holds the two to one picture. On the live
+page's own frames at most 102 of 503,736 pixels were apart.
+
+One fill took 1.5 ms instead of 3.3 at 1366x768 and 15.2 instead of 21.9 at
+2560x1440. The front page, lean, `--disable-gpu`, medians of three by turns:
+
+| | pictures a second | 19 in 20 waits under | turns a second |
+| --- | --- | --- | --- |
+| 1366x768, a quarter of the speed | 13.0 to 24.6 | 103 to 51 ms | 11.9 to 8.6 |
+| 1366x768, a tenth | 4.9 to 9.0 | 278 to 163 ms | 3.8 to 3.5 |
+| 1920x1080, a quarter | 7.2 to 9.6 | 171 to 143 ms | 7.4 to 8.8 |
+| 2560x1440, a quarter | 5.0 to 7.1 | 229 to 168 ms | 5.1 to 7.1 |
+
+On the small screen a turn now has two or three pictures, as it has with a
+graphics processor, and that is where its turns a second go. On the larger ones
+a fill is still over a third of a turn, so all of the gain is there in both.
+
+What did not help the loop in JavaScript: working out every eighth pixel and
+stepping between them (3.9 ms against 3.8), and going down the picture in narrow
+strips to keep the painted squares at hand (24.4 against 22.2). By stage, at
+1920x1080: placing the pixels 1.0 ms, their tiles' colours 0.9, the lines 2.7,
+the marks 2.6. At 2560x1440 the six faces are 56 MB, and reading them is most of
+what is left; a face of 1024 instead of 1536 there is untried.
+
 ## Safari copies the whole canvas (2026-12-23)
 
 Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
@@ -3275,6 +3314,42 @@ pictures too, and the panel is in the last, the one that is acknowledged.
   speed: the same 60 lines, and at none of the 138 acknowledged turns was the panel behind.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
+
+### A view that follows an empire has ground for its own distance (2026-12-24)
+
+"Watch as" and Three Fronts keep the camera on an empire, so it flies from the
+first turn to the last. The ground was made again for a new distance only once
+the camera stopped. The flight in made it for a radius of 540 (833 with full
+effects), the globe then drew back to 290, and there it stayed: every changed
+tile painted at three to eight times the area it was shown at, and borders a half
+to a third of their width. It could also stay the other way: 256 a face, half as
+sharp as it should be, from turn 100 to the end.
+
+A camera that has stayed within a tenth of one distance for a second now counts
+as one that keeps it (`planetGpuMapKeepsDistance`). The ground is made for that
+distance beside the old one, a few squares a frame, and then left alone until the
+distance is a quarter off, so an empire that grows does not have it made again and
+again. From turn 70 to 200 of Three Fronts, 1366x768, by turns:
+
+| | before | after |
+| --- | --- | --- |
+| lean, a quarter of the speed: thousand pixels of ground a turn | 566 | 356 |
+| the page's thread, ms a turn (medians of three) | 108.7 | 104.1 |
+| 19 in 20 waits for a picture under, ms | 80 | 73 |
+| full effects: thousand pixels of ground a turn | 2377 | 876 |
+| the graphics process, ms a turn (means of two) | 31 | 26 |
+| graphics memory of the six faces and their smaller copies | 134 MB | 34 MB |
+
+The page's thread gains little for that many pixels, because its cost is in the
+lines: without the strokes the drawing of a batch took 0.75 ms and with them 2.9
+to 4.6. "Watch as" was as fast as before and is better to look at.
+
+Tried for the globe without a graphics processor and left: passing over a line or
+a mark whose four texels are empty (45% and 61% of them are, and asking costs as
+much as blending); faces of the nearest size instead of 512, 768, 1024 and 1536
+(1 ms of 19 at 2560x1440); tiles and lines blended into one picture beforehand
+(2.0 to 1.2 ms at 1366x768, but 18.1 to 15.1 at 2560x1440, where the marks are
+most of it: some 6 to 14% more pictures for a second set of faces).
 
 ## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)
 

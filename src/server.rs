@@ -2445,21 +2445,20 @@ impl Session {
             .iter()
             .filter(|player| player.is_minor && !player.is_barbarian)
             .count();
-        params.width = game.map.width;
-        params.height = game.map.height;
+        params.map_topology = MapTopology::of_world(&game.map);
+        // The zones of a Portals world stand apart on a sheet bigger than the
+        // size they were cut for, which is the size to ask for again.
+        (params.width, params.height) = if params.map_topology == MapTopology::Portals {
+            MapSize::for_players(params.num_players).dimensions(params.map_topology)
+        } else {
+            (game.map.width, game.map.height)
+        };
         params.seed = game.seed;
         params.base_ruleset = game.base_ruleset;
         params.start_era = game.start_era;
         params.future_era = game.future_era;
         params.turn_structure = game.turn_structure;
         params.map_script = game.map_script;
-        params.map_topology = match game.map.topology {
-            crate::world::Topology::Cylinder | crate::world::Topology::Portals { .. } => {
-                MapTopology::Flat
-            }
-            crate::world::Topology::Mobius => MapTopology::Mobius,
-            _ => MapTopology::Planet,
-        };
         params.map_poles = game.map_poles;
         params.game_speed = game.game_speed;
         params.max_turns = game.max_turns;
@@ -4595,13 +4594,16 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     {
         p.map_topology = v;
     }
+    // Portals was a map type on the flat sheet before it was a shape, so a
+    // client still asking for it by that name sends `flat` along with it.
+    if request["map_script"].as_str() == Some("portals") {
+        p.map_topology = MapTopology::Portals;
+    }
     // A mirror world is a globe whatever shape it was asked for with: its
     // mirrors are the lattice's own, and a flat map has none. The Tetrahedron
     // world is its own solid the same way. Settled here so the size below is
     // that shape's and the lobby names the world it builds.
-    if let Some(shape) = p.map_script.fixed_topology() {
-        p.map_topology = shape;
-    }
+    p.map_topology = p.map_script.shape_built(p.map_topology);
     if let Some(v) = request["map_poles"].as_str().and_then(MapPoles::from_id) {
         p.map_poles = v;
     }

@@ -737,13 +737,7 @@ impl AdvancedAi {
         let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
         let continuing_wonder = city.queue.first() == Some(item)
             || (self.victory_planning && g.item_invested_production(cid, item) > 0.0);
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         // A Domination contract needs production for its campaign,
         // not a new race for fifteen score points. Likewise, an active war
         // with a major civilization must not open brand-new score-padding

@@ -96,12 +96,10 @@ impl AdvancedAi {
 
     /// A land combat unit that is not a scout.
     fn unfriendly_door_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        g.rules.units.get(unit.kind).is_some_and(|spec| {
-            spec.class == "military"
-                && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-                && spec.promotion_class != "recon"
-                && (spec.is_melee_capable() || spec.has_ranged_attack())
-        })
+        g.rules
+            .units
+            .get(unit.kind)
+            .is_some_and(crate::rules::UnitSpec::is_land_soldier)
     }
 
     /// The journal's reason when this gene, not a known city within ten

@@ -116,6 +116,7 @@ stderr, and never the publish.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -130,13 +131,14 @@ import cities_rules
 import elo_page
 import getting_stronger
 import home_rankings as ranks
+import page_slot
 import race_clock
 import research_page
 import rival_attacks
 import science_rules
 import self_play_hours
 
-SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("civ-data")
 #: What a page that draws the charts of techs and policy cards carries.
 CARDS_AND_TECHS = 'id="civ-cards"'
 
@@ -534,7 +536,12 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
-    played through). A figure no summary holds is -1, a target 0; a game
+    played through). ⚠ To 2026-12-24 the technologies and the boosts were
+    read off a run's first board at the mark's turn OR LATER, so where the
+    runs before a reload left no summary its reading may be of turn 187 and is
+    not taken: 111 games, 78 of them read past the mark, our technologies at
+    turn 100 a mean 43 where games like them had 26. A figure no summary holds
+    is -1, a target 0; a game
     with no summary at all is not in the answer. `read` is what the runs say
     (`_progress_told`) when it is not their summaries' word (`late_figures`)."""
     if read is None:
@@ -561,9 +568,13 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
         builds = None
         research: dict[str, dict] = {}
         boosted: dict = {}
+        whole = True
         for tag in game_tags:
             (economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people,
              techs, boosts, reach, raid, spending) = read.get(tag, (None,) * 17)
+            whole = whole and tag in read
+            if not whole:
+                techs = boosts = None
             if not boosted and isinstance(boosts, dict) and isinstance(boosts.get("at_t100"), dict):
                 boosted = boosts["at_t100"]
             if isinstance(techs, dict):
@@ -2243,7 +2254,9 @@ def strength_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
     games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
     said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: (
         summary.get("rival_mods"), research_page.rate_table(summary), summary.get("victory_target"),
-        research_page.full_length((summary.get("speed"), summary.get("max_turns")))))
+        research_page.full_length((summary.get("speed"), summary.get("max_turns"))), _progress_told(summary)))
+    figures = progress(source, games, {tag: told[4] for tag, told in said.items()})
+    civs = {ranks.game_key(row): row["civ"] for row in rows if row.get("civ")}
     ended = endings(rows)
     diplomatic = ENDINGS.index("VICTORY_DIPLOMATIC") + 1
     out = []
@@ -2253,7 +2266,8 @@ def strength_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
         if not runs or not runs[-1][3] or runs[-1][1] not in getting_stronger.SETS or len(mods) > 1 or not mods <= {*elo_page.MODS}:
             continue
         out.append({"day": day, "set": runs[-1][1], "level": level, "mod": next(iter(mods), ""), "won": bool(won),
-                    "aim": next((run[2] for run in runs if run[2]), ""), "diplomatic": ended.get(key) == diplomatic})
+                    "aim": next((run[2] for run in runs if run[2]), ""), "civ": civs.get(key, ""), "diplomatic": ended.get(key) == diplomatic,
+                    **{field: at if (at := (figures.get(key) or {}).get(field, -1)) >= 0 else None for field in getting_stronger.ECONOMY}})
     return out
 
 
@@ -2551,11 +2565,8 @@ def split(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
     return {**data, "policy_tech": {**whole, "tables": {opens: table}, "rest": REST}}, whole
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

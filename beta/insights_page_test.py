@@ -215,7 +215,7 @@ class TheChart(unittest.TestCase):
             self.assertNotIn(gone, style)
         # The rest is the chart: the levels it switches between over it, and
         # what it counts closed under it, in one card.
-        self.assertEqual(CHART.count('<div class="ins-insight" id="ins-speed">'), 1)
+        self.assertEqual(CHART.count('<div class="ins-insight" id="ins-speed"'), 1)
         for part in ('id="ins-speed-levels"', 'id="ins-speed-chart-title"', 'id="ins-speed-plot"', '<details class="fine">'):
             self.assertIn(part, CHART)
         self.assertLess(CHART.index('id="ins-speed-levels"'), CHART.index('id="ins-speed-plot"'))
