@@ -11,11 +11,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "web" / "assets"
 APP = (ASSETS / "app.js").read_text(encoding="utf-8")
-DEBUGGER = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
 PALETTE = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
 WASM = (ROOT / "src" / "wasm.rs").read_text(encoding="utf-8")
 ROUTES = (ROOT / "src" / "routes.rs").read_text(encoding="utf-8")
-PANES = (ROOT / "src" / "server" / "panes.rs").read_text(encoding="utf-8")
 
 
 def between(source, start, end):
@@ -30,8 +28,7 @@ PAGE = (
 )
 
 # The engine's half (`state_for_page` and `deliver_browser_tiles`, src/wasm.rs):
-# every list it sends has a number of its own, and the last one is what a patch is
-# made of.
+# every list it sends is numbered, and the last one is what a patch is made of.
 HARNESS = """
 const assert = require("node:assert/strict");
 const key = pos => pos.join(","), paintedFrame = null, gameFinished = () => false, mobiusSync = () => {};
@@ -170,11 +167,11 @@ for (let n = 0; n < 3; n++) {
     def test_a_list_holds_the_one_before_it_and_not_the_whole_game(self):
         self.check_js("""
 world.tiles = [at(1), at(2), at(3)];
-const lists = [(await orderAnswer("/debug", {op: "step"})).map.tiles];
+const lists = [(await orderAnswer("/action", {})).map.tiles];
 for (let n = 0; n < 6; n++) {
   world.tiles[n % 3].owner = n;
   if (n % 2) world.tiles.push(at(10 + n));
-  lists.push((await orderAnswer("/debug", {op: "step"})).map.tiles);
+  lists.push((await orderAnswer("/action", {})).map.tiles);
   const now = lists.at(-1), before = lists.at(-2);
   assert.ok(tilesBefore(before, now), "it can still be compared with the last");
   assert.deepEqual(plain(now), world.tiles);
@@ -184,25 +181,6 @@ for (let list = lists.at(-1); list; list = list._prevTiles) held++;
 assert.ok(held <= 3, `${held} lists are held by the last`);
 assert.equal(tilesBefore(undefined, lists[2]), null, "a list let go of is compared with nothing");
 """)
-
-    def test_a_step_of_the_debugger_is_asked_this_way_too(self):
-        step = between(DEBUGGER, "async function debugOp(", "\nasync function debugRefresh(")
-        self.assertIn('orderAnswer("/debug"', step)
-        self.assertNotIn("fetchJSON(", step)
-        # A run names the list it was just answered with: the answer before is in the page's own by then.
-        self.assertLess(step.index("await (ahead || ask())"), step.index("run.ahead = ask()"))
-        self.assertIn('adoptTiles(await fetchJSON("/state"', between(DEBUGGER, "async function debugRefresh(", "\n}\n"))
-        # What is asked past it says it wants no world back, or closes a split.
-        for at in DEBUGGER.split('fetchJSON("/debug"')[1:]:
-            self.assertRegex(at[:400], r'lean: true|op: "adopt"|op: "room"')
-
-    def test_a_world_of_a_split_is_read_the_same_way(self):
-        self.assertIn("state: &|session| state_for_page(session, &parsed)", WASM)
-        self.assertIn("|session| state_for_page(session, &parsed)", between(WASM, '("POST", "/debug")', '("POST", "/autoplay")'))
-        answer = between(PANES, "pub(super) fn answer(", "\n}\n")
-        for route in ('action(session, parsed, state)', 'travel(session, parsed, state)', 'debug(session, parsed, state)',
-                      'autoplay(session, parsed, server_instance, state)'):
-            self.assertIn("crate::routes::" + route, answer)
 
     def test_every_order_the_page_gives_is_asked_this_way(self):
         for path in sorted(ASSETS.glob("*.js")):

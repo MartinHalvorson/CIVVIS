@@ -57,9 +57,6 @@ pub(super) struct Asked<'a> {
     /// The path with its query, which several routes read their parameters from.
     pub target: &'a str,
     pub parsed: &'a Value,
-    /// How the world is read once what was asked is done. The page in the
-    /// browser is sent only the tiles it lacks (`state_for_page`, wasm.rs).
-    pub state: &'a dyn Fn(&Session) -> Value,
 }
 
 /// One half of a split: its session, and the line it is on.
@@ -365,11 +362,10 @@ pub(super) fn answer(
         path,
         target,
         parsed,
-        state,
     } = *asked;
     match (method, path) {
         ("GET", "/state") => {
-            let mut observed = state(session);
+            let mut observed = session.state();
             if query_value(target, "planet") == Some("1") {
                 if let Some(geometry) = crate::obs::planet_geometry(&session.game) {
                     observed["map"]["planet"] = geometry;
@@ -393,15 +389,15 @@ pub(super) fn answer(
             };
             whole(out)
         }
-        ("POST", "/action") => whole(crate::routes::action(session, parsed, state).out),
-        ("POST", "/travel") => whole(crate::routes::travel(session, parsed, state)),
+        ("POST", "/action") => whole(crate::routes::action(session, parsed, Session::state).out),
+        ("POST", "/travel") => whole(crate::routes::travel(session, parsed, Session::state)),
         ("POST", "/autoplay") => whole(
-            match crate::routes::autoplay(session, parsed, server_instance, state) {
+            match crate::routes::autoplay(session, parsed, server_instance, Session::state) {
                 Ok(outcome) => outcome.out,
                 Err(error) => error,
             },
         ),
-        ("POST", "/debug") => whole(crate::routes::debug(session, parsed, state)),
+        ("POST", "/debug") => whole(crate::routes::debug(session, parsed)),
         ("POST", "/play-on") => whole(match crate::routes::play_on(session, parsed) {
             Ok(outcome) => outcome.out,
             Err(error) => error,

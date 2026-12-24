@@ -73,9 +73,9 @@ thread_local! {
     /// route leaves a placeholder in the document and [`civvis_request`] puts
     /// the text in its place.
     static WHOLE_MAP: Cell<Option<crate::obs::TileText>> = const { Cell::new(None) };
-    /// The name of the list of tiles sent last ([`crate::obs::tiles_name`]).
-    /// A played world's page says which list it holds by it
-    /// ([`state_for_page`]): one turn's many answers share a frame.
+    /// How many lists of tiles the page has been sent. A played world's page
+    /// says which of them it holds by this number ([`state_for_page`]): one
+    /// turn's many answers share a frame.
     static TILES_DELIVERED: Cell<u64> = const { Cell::new(0) };
     /// The save the answer being made is, already written out behind room for
     /// its length.
@@ -274,10 +274,6 @@ fn browser_civ6_status() -> Value {
 /// names the list it holds (`tiles_held`), by the number it came with, and is
 /// sent the difference when that list is the last one this engine sent. Any
 /// other page, and one that names none, is sent every tile.
-///
-/// The number is made of what the list holds. A world of Doctor Strange can
-/// be moved to a copy of another world's engine, and a count of the lists
-/// sent could stand at one number in both for two different lists.
 fn state_for_page(session: &Session, parsed: &Value) -> Value {
     let held = TILES_DELIVERED.with(Cell::get);
     let cached = BROWSER_TILE_MARKS
@@ -316,6 +312,7 @@ fn deliver_browser_tiles(
     state: &mut Value,
     marked: Option<crate::obs::FrameTileMarks>,
 ) {
+    TILES_DELIVERED.with(|count| count.set(count.get() + 1));
     // Fast path for the browser `/state` observation: `obs_impl` already
     // marked every tile and returned the prior `held` marks by move, so we
     // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
@@ -345,7 +342,7 @@ fn deliver_browser_tiles(
         }
         WHOLE_MAP.with(|held| held.set(Some(text)));
         BROWSER_TILE_PLACES.set(std::mem::take(&mut marked.places));
-        remember_tiles(frame, marked.marks);
+        BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
         return;
     }
 
@@ -375,12 +372,6 @@ fn deliver_browser_tiles(
     } else {
         map.insert("tiles".to_string(), tiles.into_array());
     }
-    remember_tiles(frame, marks);
-}
-
-/// The list of tiles just sent is what the next patch is made against.
-fn remember_tiles(frame: SpectatorFrame, marks: Vec<u64>) {
-    TILES_DELIVERED.set(crate::obs::tiles_name(frame.seed, &marks));
     BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marks)));
 }
 
@@ -412,7 +403,6 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             path,
             target,
             parsed: &parsed,
-            state: &|session| state_for_page(session, &parsed),
         };
         let answered = with_session(|main| {
             PANES.with(|panes| {
@@ -644,8 +634,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                 decorate_browser(&mut out);
                 return out;
             }
-            let mut out =
-                crate::routes::debug(session, &parsed, |session| state_for_page(session, &parsed));
+            let mut out = crate::routes::debug(session, &parsed);
             decorate_browser(&mut out);
             out
         }),

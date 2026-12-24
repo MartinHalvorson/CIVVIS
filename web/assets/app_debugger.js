@@ -941,9 +941,11 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
     // What a half does of its own accord it does for its twin as well. What
     // it does because the other half did is the other half's to have said.
     const led = DEBUG_PANE !== null && !debugFollowing && !debugMirroring;
-    // Its tiles are in this page's own list by the time it is here, so what a
-    // run asks for next names the list it has (`tiles_held`).
-    const ask = () => orderAnswer("/debug", led && debugTwin ? {...body, twin: debugTwin} : body, timeoutMs);
+    const ask = () => fetchJSON("/debug", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(led && debugTwin ? {...body, twin: debugTwin} : body),
+    }, timeoutMs);
     if (run) run.ahead = null;
     const next = await (ahead || ask());
     if (next.error) { debugSay(next.error); return next; }
@@ -987,7 +989,7 @@ async function debugRefresh() {
   debugBusy = true;
   try {
     const before = state.turn;
-    const next = adoptTiles(await fetchJSON("/state", {}, 20000));
+    const next = await fetchJSON("/state", {}, 20000);
     if (!next || next.error) return;
     sel = null; selCity = null;
     if (next.turn !== before) debugForgetStandingOrders(next.turn);

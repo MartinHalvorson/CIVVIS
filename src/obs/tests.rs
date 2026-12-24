@@ -3335,30 +3335,6 @@ fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
     assert_eq!(observation_spectator(&game, 0), plain);
 }
 
-/// The page says which list it holds by its name, to whichever engine answers
-/// it: one that began as a copy of another's has sent as many lists as that one
-/// and may have sent others.
-#[test]
-fn a_list_of_tiles_is_named_by_what_is_in_it() {
-    let named = tiles_name(7, &[1, 2, 3]);
-    assert_eq!(named, tiles_name(7, &[1, 2, 3]));
-    for other in [
-        tiles_name(8, &[1, 2, 3]),
-        tiles_name(7, &[1, 3, 2]),
-        tiles_name(7, &[1, 2, 4]),
-        tiles_name(7, &[1, 2]),
-        tiles_name(7, &[1, 2, 3, 0]),
-    ] {
-        assert_ne!(named, other);
-    }
-    // A page reads it as a double and says it back.
-    for seed in 0..2_000 {
-        let name = tiles_name(seed, &[seed, !seed]);
-        assert!((1..1 << 52).contains(&name));
-        assert_eq!(name as f64 as u64, name);
-    }
-}
-
 /// A seat's list grows on most turns. What is sent then is the tiles found
 /// since and the ones that changed, and a page that writes them round the list
 /// it holds has the whole list.

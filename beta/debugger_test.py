@@ -516,11 +516,6 @@ async function scoutAnswer(pane, how, body) {
     hold(mine);
   }
 }
-// This toy's map has no tiles, so there are none for the page to keep or put
-// together (`orderAnswer` and `adoptTiles`, app.js; beta/order_answer_test.py).
-const adoptTiles = answer => answer;
-const orderAnswer = (path, order, timeoutMs) => fetchJSON(path, {method: "POST",
-  headers: {"Content-Type": "application/json"}, body: JSON.stringify(order)}, timeoutMs);
 async function fetchJSON(path, init = {}) {
   const body = init.body ? JSON.parse(init.body) : null;
   engine.sent.push({path, body});

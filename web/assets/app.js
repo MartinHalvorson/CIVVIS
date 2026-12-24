@@ -7385,8 +7385,8 @@ async function boot() {
 // A turn request includes the rivals' moves. Keep the human controls from
 // submitting another action against the old turn while that request runs.
 let turnAdvancePending = false;
-// The answer to an order in a played game, or to a step of its debugger: the whole
-// state, but for the tiles this page already holds. It names the list it has by the number the engine gave it
+// The answer to an order in a played game: the whole state, but for the tiles this
+// page already holds. It names the list it has by the number the engine gave it
 // under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
 // The desktop build gives no number and sends every tile, as it always did.
 async function orderAnswer(url, order, timeoutMs) {
