@@ -1204,20 +1204,6 @@ by 0.61, which leans that way and does not settle it.
 `observed_city_strength` holds banners, from the host or from a player's own
 view of the board.
 
-## What Ik-Kil and Paititi give the city beside them (2026-12-24)
-
-Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
-now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
-there:
-
-- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
-  Wonder on a tile beside Ik-Kil is built with 50% more Production.
-- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
-  from a city that owns a tile of Paititi.
-
-The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
-Triangle to another part of the ocean and is not modelled.
-
 ## What a unit brings against a city (2026-12-23)
 
 `PreviewCombat` has 158 previews of our units attacking a rival's city in the
@@ -5008,6 +4994,20 @@ lines, and is not confirmed by a host reading.
 Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia, and Australia's Production from being attacked or liberating a city is
 still missing.
+
+## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+
+Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
+there:
+
+- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
+  Wonder on a tile beside Ik-Kil is built with 50% more Production.
+- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
+  from a city that owns a tile of Paititi.
+
+The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
+Triangle to another part of the ocean and is not modelled.
 
 ## Kongo's and Poland's own traits (2026-12-23)
 
