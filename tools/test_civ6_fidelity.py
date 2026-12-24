@@ -898,6 +898,18 @@ class RandomEventsAreAudited(unittest.TestCase):
         self.assertEqual(row["naval_units"], [0.6, 40.0, 60.0])
         self.assertEqual(row["land_units"], [0.0, 0.0, 0.0])
 
+    def test_the_random_events_file_is_loaded(self):
+        self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match("Expansion2_RandomEvents.xml"))
+
+    def test_a_table_that_compared_nothing_is_named(self):
+        ours, theirs = {"flood": {"chance": 1}}, {"flood": {"chance": 1}}
+        met = civ6_fidelity.compare("Met", ours, theirs)
+        missed = civ6_fidelity.compare("Missed", ours, {})
+        empty = civ6_fidelity.compare("Empty", {}, theirs)
+        self.assertEqual(
+            civ6_fidelity.tables_that_compared_nothing([met, missed, empty]), ["Missed"]
+        )
+
     def test_every_shipped_class_reaches_the_audit(self):
         ours = civ6_fidelity.ours_random_events()
         self.assertEqual(set(ours), {

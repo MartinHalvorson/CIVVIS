@@ -128,9 +128,7 @@ fn city_safe_for_royal_society(g: &Game, pid: usize, cid: u32, plan: &StrategicP
     }
     !g.units.values().any(|unit| {
         unit.owner != pid
-            && !g.players[unit.owner].is_minor
-            && !g.players[unit.owner].is_barbarian
-            && !g.players[unit.owner].is_free_city
+            && g.players[unit.owner].is_major()
             && g.is_at_war(pid, unit.owner)
             && g.rules.units[unit.kind].class == "military"
             && g.wdist(unit.pos, city.pos) <= ROYAL_SOCIETY_THREAT_RADIUS

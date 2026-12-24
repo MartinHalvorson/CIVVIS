@@ -410,7 +410,7 @@ fn mexico_city_and_tesla_carry_a_plants_power_three_tiles_farther() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .expect("a city-state")
         .id;
     game.players[minor].civ = "Mexico City".to_string();

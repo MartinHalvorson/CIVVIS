@@ -2,12 +2,7 @@ use super::*;
 
 fn income_fixture() -> (Game, usize, Pos) {
     let mut game = Game::new_full(2, 40, 26, 379_301, 500, 1, false);
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let city = game.player_city_ids(minor)[0];
     let center = game.cities[&city].pos;
     let resource = *game.cities[&city]

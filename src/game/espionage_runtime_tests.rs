@@ -517,7 +517,7 @@ fn listening_posts_and_city_state_scandals_change_diplomatic_information() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let spy_id = game.next_id;

@@ -4317,7 +4317,7 @@ impl BasicAi {
         g.players
             .iter()
             .map(|p| {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     BasicAi::new()
                 } else {
                     BasicAi::with_weights(w.clone())

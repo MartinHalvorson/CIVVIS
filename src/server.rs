@@ -914,7 +914,7 @@ impl ChronicleSnapshot {
             suzerains: game
                 .players
                 .iter()
-                .filter(|player| player.is_minor && !player.is_barbarian)
+                .filter(|player| player.is_city_state())
                 .map(|player| (player.id, game.suzerain_of(player.id)))
                 .collect(),
             tech_eras: game
@@ -930,7 +930,7 @@ impl ChronicleSnapshot {
             majors: game
                 .players
                 .iter()
-                .map(|player| !player.is_minor && !player.is_barbarian)
+                .map(|player| player.is_major())
                 .collect(),
             wars: game.at_war.clone(),
             military_units,
@@ -2111,7 +2111,7 @@ impl Shared {
         let contenders: Vec<String> = finished
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.civ.clone())
             .collect();
         let fresh = || crate::setup::MatchSeries::new(next.tactics.best_of, contenders.clone());
@@ -2235,7 +2235,7 @@ impl Session {
         game.players
             .iter()
             .map(|p| -> Box<dyn Ai + Send> {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     Box::new(BasicAi::new())
                 } else {
                     let mut ai = AdvancedAi::new();
@@ -2277,9 +2277,7 @@ impl Session {
             .players
             .iter()
             .enumerate()
-            .filter(|(seat, player)| {
-                !player.is_minor && !player.is_barbarian && !game.is_human_seat(*seat)
-            })
+            .filter(|(seat, player)| player.is_major() && !game.is_human_seat(*seat))
             .map(|(seat, _)| seat)
             .collect();
         let table = crate::strategies::table(seats.len(), game.seed);
@@ -2438,12 +2436,12 @@ impl Session {
         params.num_players = game
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count();
         params.num_city_states = game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count();
         params.map_topology = MapTopology::of_world(&game.map);
         // The zones of a Portals world stand apart on a sheet bigger than the
@@ -2478,7 +2476,7 @@ impl Session {
         params.teams = game
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.team)
             .collect();
         let next_game_params = (simulation_settings(&requested_next)
@@ -2543,7 +2541,7 @@ impl Session {
             let Some(candidate) = self.game.players.get(pid) else {
                 return Err(format!("unknown player {pid}"));
             };
-            if candidate.is_minor || candidate.is_barbarian {
+            if !candidate.is_major() {
                 return Err(format!("player {pid} is not a major civilization"));
             }
         }
@@ -2621,7 +2619,7 @@ impl Session {
                 next.game
                     .players
                     .get(*pid)
-                    .is_some_and(|player| !player.is_minor && !player.is_barbarian)
+                    .is_some_and(|player| player.is_major())
             });
         }
         Ok(next)
@@ -2880,12 +2878,7 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if player["met"] == json!(false)
-                || !g
-                    .players
-                    .get(id)
-                    .is_some_and(|p| !p.is_minor && !p.is_barbarian)
-            {
+            if player["met"] == json!(false) || !g.players.get(id).is_some_and(|p| p.is_major()) {
                 continue;
             }
             if let Some(seat) = odds.get(&id) {
@@ -2921,7 +2914,7 @@ impl Session {
                     .game
                     .players
                     .get(id)
-                    .is_some_and(|seat| !seat.is_minor && !seat.is_barbarian)
+                    .is_some_and(|seat| seat.is_major())
             {
                 continue;
             }
@@ -2981,10 +2974,10 @@ impl Session {
     /// city-state or barbarian is up.
     fn acting_major(&self) -> usize {
         let g = &self.game;
-        if g.players[g.current].is_minor || g.players[g.current].is_barbarian {
+        if !g.players[g.current].is_major() {
             g.players
                 .iter()
-                .find(|p| !p.is_minor && !p.is_barbarian && p.alive)
+                .find(|p| p.is_major() && p.alive)
                 .map(|p| p.id)
                 .unwrap_or(0)
         } else {
@@ -3040,7 +3033,7 @@ impl Session {
                     // reads its own out of `me` as it always has.
                     if self.view_player.is_none() {
                         if let Some(seat) = g.players.get(id) {
-                            if !seat.is_minor && !seat.is_barbarian {
+                            if seat.is_major() {
                                 player["research"] = json!(seat.research);
                                 player["research_progress"] =
                                     json!(round_tenth(seat.research_progress));
@@ -3431,7 +3424,7 @@ impl Session {
             crate::strategies::find(name).ok_or_else(|| format!("no strategy named {name}"))?;
         for seat in 0..self.game.players.len() {
             let player = &self.game.players[seat];
-            if player.is_minor || player.is_barbarian || self.game.is_human_seat(seat) {
+            if !player.is_major() || self.game.is_human_seat(seat) {
                 continue;
             }
             self.ais[seat] = row.build();
@@ -3469,7 +3462,7 @@ impl Session {
             .players
             .iter()
             .enumerate()
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, _)| {
                 let rating = ratings.get(self.seated_agent(seat)?.id)?;
                 Some((seat, crate::odds::PriorRating::new(rating.elo, rating.sd)))
@@ -3499,7 +3492,7 @@ impl Session {
         // Nobody has been handed this seat: the fleet built the default agent
         // there — "advanced", or the cheaper baseline for minors.
         let player = self.game.players.get(seat)?;
-        Some(if player.is_minor || player.is_barbarian {
+        Some(if !player.is_major() {
             "basic"
         } else {
             "advanced"
@@ -3891,7 +3884,7 @@ fn list_saves() -> Vec<Value> {
             let leader = game
                 .players
                 .iter()
-                .find(|player| !player.is_minor && !player.is_barbarian)
+                .find(|player| player.is_major())
                 .map(|player| player.civ.clone());
             Some(json!({
                 "name": name,
@@ -4320,7 +4313,7 @@ fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
         return Some(json!([[game.victory_type.as_deref()?, 0]]));
     }
     let seat = game.players.get(pid)?;
-    if seat.is_minor || seat.is_barbarian || !seat.alive {
+    if !seat.is_major() || !seat.alive {
         return None;
     }
     let now = f64::from(game.turn);
@@ -4350,7 +4343,7 @@ fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
 fn major_teams(game: &Game) -> Vec<Option<usize>> {
     game.players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.team)
         .collect()
 }
@@ -5089,13 +5082,10 @@ fn auto_step_loop(sh: Arc<Shared>) {
                     delay = pace;
                 } else {
                     let living: Vec<_> = s.game.players.iter().filter(|p| p.alive).collect();
-                    let minors = living
-                        .iter()
-                        .filter(|p| p.is_minor || p.is_barbarian)
-                        .count();
+                    let minors = living.iter().filter(|p| !p.is_major()).count();
                     let majors = living.len() - minors;
                     let p = &s.game.players[pid];
-                    delay = seat_delay_ms(pace, majors, minors, p.is_minor || p.is_barbarian);
+                    delay = seat_delay_ms(pace, majors, minors, !p.is_major());
                 }
                 // The seat that ends the round closes the turn being timed.
                 let turn = s.game.turn;

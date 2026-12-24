@@ -4,12 +4,7 @@ use super::*;
 /// silk plantation beside its center; seat 0 has met everyone and one city.
 fn a_silk_client() -> (Game, u32, usize, Pos) {
     let mut game = Game::new_full(2, 40, 24, 774_261, 250, 1, false);
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     for tile in game.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;

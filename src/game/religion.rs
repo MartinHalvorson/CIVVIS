@@ -989,9 +989,7 @@ impl Game {
         let awards: BTreeSet<(usize, usize)> = self
             .cities
             .values()
-            .filter(|city| {
-                self.players[city.owner].is_minor && !self.players[city.owner].is_barbarian
-            })
+            .filter(|city| self.players[city.owner].is_city_state())
             .filter_map(|city| {
                 let religion = self.city_religion(city)?;
                 let founder = self.religion_founder(religion)?;
@@ -1026,7 +1024,7 @@ impl Game {
     }
 
     pub(super) fn do_choose_pantheon(&mut self, pid: usize, belief: &str) -> Result<(), String> {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return Err("minor civilizations cannot choose pantheons".into());
         }
         if self.players[pid].pantheon.is_some() {

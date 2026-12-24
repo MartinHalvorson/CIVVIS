@@ -933,9 +933,9 @@ impl AdvancedAi {
         let staged_conquest = objective == GrandStrategy::Conquest
             && self.plan.as_ref().is_some_and(|plan| {
                 plan.target_player.is_some_and(|target| {
-                    g.players.get(target).is_some_and(|player| {
-                        player.alive && !player.is_minor && !player.is_barbarian
-                    })
+                    g.players
+                        .get(target)
+                        .is_some_and(|player| player.alive && player.is_major())
                 })
             });
         // Explicit domination already shares the production recovery guard.
@@ -2250,10 +2250,7 @@ impl AdvancedAi {
                 g.players
                     .iter()
                     .filter(|player| {
-                        player.alive
-                            && player.is_minor
-                            && !player.is_barbarian
-                            && !g.is_at_war(pid, player.id)
+                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
                     })
                     .flat_map(|player| g.player_city_ids(player.id))
                     .filter(|city| !occupied.contains(city)),

@@ -1182,10 +1182,7 @@ impl Game {
         let Some(destination_owner) = self.cities.get(&dest).map(|city| city.owner) else {
             return;
         };
-        if destination_owner == pid
-            || self.players[destination_owner].is_minor
-            || self.players[destination_owner].is_barbarian
-        {
+        if destination_owner == pid || !self.players[destination_owner].is_major() {
             return;
         }
         self.players[pid]
@@ -1207,9 +1204,7 @@ impl Game {
         let every_other_major = self
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .all(|player| {
                 self.players[pid]
                     .counters

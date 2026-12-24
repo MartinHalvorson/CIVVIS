@@ -623,7 +623,7 @@ impl Game {
     pub(super) fn city_state_envoy_strength(&self, minor: usize) -> f64 {
         self.players
             .get(minor)
-            .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+            .filter(|state| state.alive && state.is_city_state())
             .and_then(|_| self.suzerain_of(minor))
             .map(|suzerain| self.envoys_at(suzerain, minor) as f64)
             .unwrap_or(0.0)
@@ -765,7 +765,7 @@ impl Game {
         let minor_suzerain = city_state_origin.and_then(|minor| {
             self.players
                 .get(minor)
-                .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .filter(|state| state.alive && state.is_city_state())
                 .and_then(|_| self.suzerain_of(minor))
         });
         let city_state_patron = if u.levied_from.is_some() {
@@ -1240,7 +1240,7 @@ impl Game {
         // civilization lookup while preserving custom modifier-granted abilities.
         let mut checked_taxis = false;
         let mut checked_tlatoani = false;
-        if !owner.is_minor && !owner.is_barbarian {
+        if owner.is_major() {
             let civ_bytes = owner.civ.as_bytes();
             let (flags, cs) = if civ_bytes
                 .first()

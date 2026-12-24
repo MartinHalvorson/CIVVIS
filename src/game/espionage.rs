@@ -1060,12 +1060,7 @@ impl Game {
                 let victim = self
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != spy.owner
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                    })
+                    .filter(|player| player.id != spy.owner && player.alive && player.is_major())
                     .map(|player| (self.envoys_at(player.id, defender), player.id))
                     .filter(|(envoys, _)| *envoys > 0)
                     .max_by_key(|(envoys, player)| (*envoys, std::cmp::Reverse(*player)))

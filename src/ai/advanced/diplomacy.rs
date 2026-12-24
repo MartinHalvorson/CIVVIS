@@ -44,8 +44,7 @@ impl AdvancedAi {
             || !board.host_observed.is_empty()
             || board.is_arena()
             || !board.players[pid].alive
-            || board.players[pid].is_minor
-            || board.players[pid].is_barbarian
+            || !board.players[pid].is_major()
             || board
                 .cities
                 .values()
@@ -699,7 +698,7 @@ impl AdvancedAi {
     pub(super) fn congress_diplomatic_leader(g: &Game) -> Option<usize> {
         g.players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
             .map(|player| player.id)
     }
@@ -987,7 +986,7 @@ impl AdvancedAi {
                                 .players
                                 .iter()
                                 .filter(|player| {
-                                    player.alive && !player.is_minor && !player.is_barbarian
+                                    player.alive && player.is_major()
                                 })
                                 .map(|player| inventory(player.id))
                                 .collect();
@@ -1030,8 +1029,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                                     && player.government.as_deref() == Some(target)
                             })
                             .count() as f64;
@@ -1075,8 +1073,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| queued(player.id))
                             .sum::<f64>();
@@ -1124,8 +1121,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| queued(player.id))
                             .sum::<f64>();
@@ -1169,8 +1165,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| owned_copies(player.id))
                             .sum::<f64>();
@@ -1431,9 +1426,10 @@ impl AdvancedAi {
         }
         let held = g.players.get(pid)?.envoys_free;
         let active_campaign = plan.target_player == Some(other);
-        let hostile_suzerain = g.players.get(other).is_some_and(|player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        });
+        let hostile_suzerain = g
+            .players
+            .get(other)
+            .is_some_and(|player| player.alive && player.is_major());
         if held <= 0 || active_campaign || !hostile_suzerain {
             return None;
         }
@@ -1442,9 +1438,7 @@ impl AdvancedAi {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && !minor.is_free_city
+                    && minor.is_city_state()
                     && g.has_met(pid, minor.id)
                     && g.is_at_war(pid, minor.id)
                     && !g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -1455,13 +1449,7 @@ impl AdvancedAi {
                 let rival = g
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && !player.is_free_city
-                    })
+                    .filter(|player| player.id != pid && player.alive && player.is_major())
                     .map(|player| g.envoys_at(player.id, minor.id))
                     .max()
                     .unwrap_or_default();
@@ -1711,8 +1699,7 @@ impl AdvancedAi {
                 .filter(|other| {
                     other.id != pid
                         && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
+                        && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
                         && Some(other.id) != denied_partner
@@ -2556,9 +2543,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|minor| {
                 if !minor.alive
-                    || !minor.is_minor
-                    || minor.is_barbarian
-                    || minor.is_free_city
+                    || !minor.is_city_state()
                     || !g.has_met(pid, minor.id)
                     || !g.is_at_war(pid, minor.id)
                     || g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -2569,9 +2554,7 @@ impl AdvancedAi {
                 let owner = g.players.get(suzerain)?;
                 if suzerain == pid
                     || !owner.alive
-                    || owner.is_minor
-                    || owner.is_barbarian
-                    || owner.is_free_city
+                    || !owner.is_major()
                     || campaign_owns_suzerain(suzerain)
                 {
                     return None;
@@ -2580,13 +2563,7 @@ impl AdvancedAi {
                 let rival = g
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && !player.is_free_city
-                    })
+                    .filter(|player| player.id != pid && player.alive && player.is_major())
                     .map(|player| g.envoys_at(player.id, minor.id))
                     .max()
                     .unwrap_or_default();
