@@ -284,6 +284,26 @@ totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
 
+### What costs a member of an Aid Request (2026-12-24)
+
+`EmergencyScoreSources` takes score away in three rows. Two are modelled
+(`CompetitionScoreSource::WarWithTargetPerTurn`): a member at war with the
+target loses 30 a turn in a Send Aid request and 200 a turn in a Send Military
+Aid request, and may go below zero.
+
+It was checked against the host's own scores in 13 live Deity games started
+2026-12-21 to 12-24. In `civvis-20261224T005956Z` our seat's score was level
+until turn 88, fell by 30 on turn 89, the first turn the target was at war with
+us, and kept falling by 30. In `civvis-20261223T052403Z` one rival went from
+-200 on turn 157 to -1,000 on turn 162 of a Military Aid request, 200 at a time.
+
+The third row, `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
+`FromBadCO2Footprint`), is not modelled. Live members lost 0 to 14 a turn to it,
+against 200 for one Send Aid project. In that second game our own seat lost 1 or
+2 on some of the turns it made about a fifth of the world's CO2, and nothing
+when it made less. That is too little to give the rule, and the logs do not
+carry the rivals' emissions.
+
 ### World Games Tourism
 
 Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver

@@ -8113,6 +8113,11 @@ pub enum CompetitionScoreSource {
     /// a polluter's ~50, took the gold in all eight Climate Accords those games
     /// finished, which the project rows alone never paid anyone natively.
     Co2BelowThePolluter,
+    /// `FromAtWar`, "Being at War with the Target will reduce your score":
+    /// `cost` each turn the member is at war with the target. Live members at
+    /// war lost exactly the shipped 30 (Send Aid) or 200 (Send Military Aid) a
+    /// turn, from the turn the war began; see `docs/FIDELITY.md`.
+    WarWithTargetPerTurn { cost: f64 },
 }
 
 /// The event that seats a native scored competition.
