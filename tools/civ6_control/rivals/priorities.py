@@ -267,10 +267,12 @@ DROP TABLE CivvisFear;"""
 # its opening. In 41 recorded games at Prince the rivals that play for conquest, culture
 # and diplomacy followed it for 76 to 89 of the first 100 turns, and the diplomatic one
 # built more Holy Sites than Campuses. So a seat of ours whose plan is another one is kept
-# out of it, by the kind of condition Firaxis uses in its Poland and Vikings scenarios.
-# A strategy takes one such condition: a trial build beside the published one shares it
+# out of it by a condition on Civ VI's own row. `Forbidden` holds for as long as the answer
+# is yes, as in a dark age. `Disqualifier` would be for good, and one seat in five that
+# opens with something else turns to religion later.
+# A strategy takes one Lua condition: a trial build beside the published one shares it
 # (each answers for its own seats), and another mod's row must not stop this file.
-ONE_RELIGIOUS_PLAN = """INSERT OR IGNORE INTO StrategyConditions (StrategyType, ConditionFunction, StringValue, Disqualifier)
+ONE_RELIGIOUS_PLAN = """INSERT OR IGNORE INTO StrategyConditions (StrategyType, ConditionFunction, StringValue, Forbidden)
 SELECT StrategyType, 'Call Lua Function', 'CivvisElsewhere', 1 FROM Strategies
 WHERE StrategyType = 'VICTORY_STRATEGY_RELIGIOUS_VICTORY';"""
 

@@ -513,7 +513,7 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE Types(Type PRIMARY KEY, Kind);
         CREATE TABLE Strategies(StrategyType PRIMARY KEY, NumConditionsNeeded);
         CREATE TABLE StrategyConditions(StrategyType, ConditionFunction, StringValue, ThresholdValue DEFAULT 0,
-            Disqualifier DEFAULT 0, Exclusive DEFAULT 0, PRIMARY KEY(StrategyType, ConditionFunction, Exclusive));
+            Forbidden DEFAULT 0, Disqualifier DEFAULT 0, Exclusive DEFAULT 0, PRIMARY KEY(StrategyType, ConditionFunction, Exclusive));
         CREATE TABLE AiListTypes(ListType PRIMARY KEY);
         CREATE TABLE AiLists(ListType PRIMARY KEY, System, LeaderType);
         CREATE TABLE Strategy_Priorities(StrategyType, ListType PRIMARY KEY);
@@ -570,9 +570,10 @@ class NativeLists(unittest.TestCase):
                 # A trial build's rows go in beside the published ones, and share this one.
                 db.executescript(priorities.sql())
                 db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
-                self.assertEqual(db.execute("""SELECT ConditionFunction, StringValue, Disqualifier FROM StrategyConditions
+                self.assertEqual(db.execute("""SELECT ConditionFunction, StringValue, Forbidden, Disqualifier FROM StrategyConditions
                     WHERE StrategyType = ? ORDER BY 1""", (plan,)).fetchall(),
-                    [("Call Lua Function", other or "CivvisElsewhere", 0 if other else 1), ("Founded Religion", None, 0)])
+                    [("Call Lua Function", other or "CivvisElsewhere", 0 if other else 1, 0), ("Founded Religion", None, 0, 0)],
+                    "Forbidden for as long as it says so, not a Disqualifier for good")
                 self.assertEqual(db.execute("SELECT NumConditionsNeeded FROM Strategies WHERE StrategyType = ?", (plan,)).fetchone(), (2,))
                 self.assertEqual(db.execute("SELECT count(*) FROM Strategies WHERE StrategyType GLOB 'CIVVIS_*'").fetchone(),
                                  (len(priorities.PRIORITIES),), "the rest of the file goes in either way")
