@@ -6700,6 +6700,17 @@ impl BasicAi {
     /// building. `producible_items` supplies fully validated sites; filtering
     /// globally queued names keeps two cities from entering the same race.
     fn cheapest_available_wonder(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
+    /// The Wonders this city can start that no city is building.
+    fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let queued: HashSet<Name> = g
             .cities
             .values()
@@ -6711,11 +6722,7 @@ impl BasicAi {
         g.producible_items(pid, cid)
             .into_iter()
             .filter(|item| matches!(item, Item::Wonder { wonder, .. } if !queued.contains(wonder)))
-            .min_by(|left, right| {
-                g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
-                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
-            })
+            .collect()
     }
 
     fn units(&mut self, g: &mut Game, pid: usize) {

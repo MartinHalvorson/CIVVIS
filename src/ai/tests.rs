@@ -3170,6 +3170,35 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
         Some(Item::Wonder { .. })
     ));
 
+    // The dearest Wonder the Engineer's own charges finish, not the cheapest.
+    let taken = available.cities[&city].queue[0].clone();
+    let Item::Wonder { wonder, .. } = &taken else {
+        unreachable!()
+    };
+    let (board, city) = activation_board();
+    let charge = 175.0 * 2.0;
+    let covers = |item: &Item| {
+        let Item::Wonder { wonder, .. } = item else {
+            return false;
+        };
+        let early = if board.wonder_era(wonder.as_str()) <= 1 {
+            2.0
+        } else {
+            1.0
+        };
+        board.item_cost_for_city(0, city, item) <= board.game_speed.scale(charge * early)
+    };
+    let dearest = board
+        .producible_items(0, city)
+        .into_iter()
+        .filter(covers)
+        .map(|item| board.item_cost_for_city(0, city, &item))
+        .fold(0.0, f64::max);
+    let cheapest = BasicAi::cheapest_available_wonder(&board, 0, city).unwrap();
+    assert!(covers(&taken), "{wonder} is paid for by the charges");
+    assert_eq!(board.item_cost_for_city(0, city, &taken), dearest);
+    assert!(dearest > board.item_cost_for_city(0, city, &cheapest));
+
     let (mut refused, city) = activation_board();
     std::sync::Arc::make_mut(&mut refused.blocked_wonders)
         .entry(city)
