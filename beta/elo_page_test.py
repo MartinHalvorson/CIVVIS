@@ -840,6 +840,14 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(p_["name"], p_["games"], p_["wins"], p_["bound"]) for p_ in read["people"]],
                          [("dev", 1, 0, "upper")])
 
+    def test_a_version_of_civvis_is_a_date_without_leading_zeros(self):
+        # Operator 2026-12-24: "civvis can be "Lv 8 (Deity) CIVVIS HolyRoller
+        # 26-12-24" ... Jan can be simply 1 rather than 01 to save space".
+        for at, said in (("2026-12-24", "26-12-24"), ("2027-01-05T03:04:05Z", "27-1-5"), ("20261224", None), ("", None), (None, None)):
+            self.assertEqual(elo_page.version(at), said)
+        self.assertEqual([elo_page.player_name(8, "CIVVIS HolyRoller", "27-1-5"), elo_page.player_name(6, "Firaxis"), elo_page.level_name(10)],
+                         ["Lv 8 (Deity) CIVVIS HolyRoller 27-1-5", "Lv 6 (Emperor) Firaxis", "Lv 10 (Deity+2)"])
+
     def test_every_player_has_a_row_rated_yet_or_not(self):
         games = sorted(
             self.games("holy", 4, 20, 60, table="on") + self.games("holy", 8, 10, 60, table="on")
@@ -860,11 +868,19 @@ class Scoreboard(unittest.TestCase):
         # listed mods at every level; Dev.
         for agent in self.NAMES:
             self.assertIn(("agent", agent, 0), rows)
-        self.assertEqual([(r["level"], r["cheat"], r["note"]) for r in board["rows"] if r["kind"] == "level"],
-                         [(4, 0, "Lv 4 Prince"), (5, 1, "Lv 5 King"), (6, 2, "Lv 6 Emperor"), (7, 3, "Lv 7 Immortal"), (8, 4, "Lv 8 Deity")])
+        self.assertEqual([(r["level"], r["cheat"], r["player"]) for r in board["rows"] if r["kind"] == "level"],
+                         [(4, 0, "Lv 4 (Prince) Firaxis"), (5, 1, "Lv 5 (King) Firaxis"), (6, 2, "Lv 6 (Emperor) Firaxis"),
+                          (7, 3, "Lv 7 (Immortal) Firaxis"), (8, 4, "Lv 8 (Deity) Firaxis")])
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
                          [(mod, level, elo_page.mod_cheat(mod, level))
-                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)]
+                         + [("rhai-fair", 4, 0), ("rhai-5-fair", 4, 0), ("ai-plus", 8, 4)])
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table":
+        # both versions, unrated yet, among the rows with no cheating.
+        self.assertEqual([(r["player"], r["elo"]) for r in board["rows"] if r.get("id") in elo_page.MODS_AT_PRINCE],
+                         [("Lv 4 (Prince) RHAI v3.2.8 Fair", dict.fromkeys(elo_page.SCOREBOARD)),
+                          ("Lv 4 (Prince) RHAI v5.222 Fair", dict.fromkeys(elo_page.SCOREBOARD))])
+        self.assertEqual([elo_page.mod_cheat(mod, level) for mod in elo_page.MODS_AT_PRINCE for level in (4, 8)], [0, 4, 0, 4])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai"],
                          [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai-5"],
@@ -876,7 +892,21 @@ class Scoreboard(unittest.TestCase):
                 self.assertTrue(r.get("cheat_note"), r)
             else:
                 self.assertNotIn("cheat_note", r)
-        self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis AI"})
+        self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis"})
+        # Every player by one standard (operator 2026-12-24: "Lv 8 (Deity)
+        # CIVVIS HolyRoller" or "Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6
+        # (Emperor) Firaxis" ... "like that for all players"): the level whose
+        # AI bonuses it gets, its maker and its AI, and CIVVIS's version, the
+        # day of the newest game behind its figures.
+        self.assertEqual({key: (rows[key]["player"], rows[key]["version"]) for key in (
+            ("agent", "holy", 0), ("agent", "siege", 1), ("agent", "tourist", 0), ("mod", "rhai-5", 1), ("person", "dev", 0),
+            ("centaur", "dev-54-holy", 0))}, {
+            ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS HolyRoller", {"elo": "26-12-1"}),
+            ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "26-12-1"}),
+            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
+            ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
+            ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
+            ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-holyroller", {"elo": "26-12-1"})})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
         self.assertEqual((holy["name"], holy["note"], holy["elo"]["continents6"]["games"], holy["elo"]["continents6"]["wins"]),
@@ -1487,7 +1517,7 @@ class People(unittest.TestCase):
         # The one table (`beta/scoreboard/`): a person is a row of it, tinted
         # the page's own blue ("dev blue"), and said to be one.
         self.assertIn(".fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
-        self.assertIn('const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",', PAGE)
+        self.assertIn('const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",', PAGE)
 
 
     def test_the_record_is_the_one_the_recorder_writes(self):

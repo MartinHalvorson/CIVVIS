@@ -15,6 +15,7 @@
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -694,35 +695,104 @@ impl LiveLane {
     }
 }
 
+/// Civilization VI's level `level` as a player's name says it: `Lv 8 (Deity)`.
+/// The two steps past Deity (`data/cheat_scale.json`) are levels the game has
+/// no word for, so they say how far past it they are: `Lv 9 (Deity+1)`.
+/// `beta/elo_page.py` `level_name` writes the same words for the site's tables.
+pub fn level_name(level: usize) -> String {
+    let top = CIV6_RUNGS.len();
+    match level.checked_sub(1).and_then(|at| CIV6_RUNGS.get(at)) {
+        Some((_, name)) => format!("Lv {level} ({name})"),
+        None if level > top => format!("Lv {level} ({}+{})", CIV6_RUNGS[top - 1].1, level - top),
+        None => format!("Lv {level}"),
+    }
+}
+
+/// ⭐ HOW EVERY PLAYER IS NAMED: its level, who made its AI, and which AI it
+/// is (operator, 2026-12-24: "lets standardize the player naming format to "Lv
+/// 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6
+/// (Emperor) Firaxis". like that for all players. so it is easily apparent
+/// what cheat level each player gets, who made the AI, and anything else
+/// relevant"). `who` is the maker and the AI ("CIVVIS HolyRoller", "Firaxis",
+/// "Human Rowan"); a player whose level nothing says is `who` alone.
+/// This replaces "8 Deity AI Firaxis" (2026-11-19).
+pub fn player_name(level: Option<usize>, who: &str) -> String {
+    match level {
+        Some(level) => format!("{} {who}", level_name(level)),
+        None => who.to_string(),
+    }
+}
+
+/// A CIVVIS player's maker and AI, with the version of CIVVIS playing it:
+/// `CIVVIS HolyRoller 26-12-24` (operator, 2026-12-24: "maybe we should version
+/// civvis too. civvis can be "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24" ... We
+/// can just use the date format. Jan can be simply 1 rather than 01"). The
+/// version is the day its build was committed, `built` as ISO-8601; a build
+/// nobody stamped has none, and is named without one.
+pub fn civvis_name(who: &str, built: Option<&str>) -> String {
+    match built.and_then(version_date) {
+        Some(version) => format!("CIVVIS {who} {version}"),
+        None => format!("CIVVIS {who}"),
+    }
+}
+
+/// `2026-12-24T11:34:05Z` as a version: `26-12-24`, and `2027-01-05` as
+/// `27-1-5`. `beta/elo_page.py` `version` writes the same for the site.
+pub fn version_date(at: &str) -> Option<String> {
+    let mut parts = at
+        .get(..10)?
+        .split('-')
+        .map(|part| part.parse::<u32>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(format!("{}-{month}-{day}", year % 100))
+}
+
+/// The level a major seat plays at: the level of Civilization VI whose AI gets
+/// the bonuses this seat gets. An AI on the game's own terms is at the game's
+/// level, a seat dealt its own place on the scale of cheating is that many
+/// steps over Prince (`Game::seat_cheat_levels`), and a seat that is handed
+/// nothing, a person's or an exempt one, is at Prince, the level that hands
+/// nobody anything. Below Prince the game helps the person instead of the AI,
+/// which no level of an AI says, so a person there has none.
+pub fn seat_level(game: &Game, pid: usize) -> Option<usize> {
+    if !game.players.get(pid).is_some_and(|seat| seat.is_major()) {
+        return None;
+    }
+    let level = |rung: &str| game.rules.difficulties.get(rung).map(|spec| spec.order + 1);
+    let fair = level(PRINCE)?;
+    if let Some(steps) = game.seat_cheat_level(pid) {
+        return Some(fair + steps);
+    }
+    if game.is_handicap_exempt(pid) {
+        return Some(fair);
+    }
+    let table = level(&game.difficulty)?;
+    if game.is_human_seat(pid) {
+        return (table >= fair).then_some(fair);
+    }
+    Some(table)
+}
+
 /// What a seat says when Civilization VI's own AI is playing it: every rival
 /// of a mirrored game (operator, 2026-11-13: "for validation games, the
 /// player should just be something like "Civ 6 Deity AI" or whatever the
-/// level is"; 2026-11-16: "change civ 6 ai player name template to: "8 Deity
-/// Firaxis AI" or whatever for the level"; 2026-11-19: "we can change firaxis
-/// ai player name to 8 Deity AI Firaxis format"). The number is the level as
-/// Civ VI counts it, Settler 1 to Deity 8, and `difficulty` is the rung id the
-/// host reported. The site's strategies list, on Win Analytics, names the
-/// levels the same way (`beta/research.html`, held to this by
-/// `beta/home_rankings_test.py`).
+/// level is"). `ai_player` is its whole name (`player_name`), at the level the
+/// host reported: `difficulty` is that level's rung id. The site's tables name
+/// the levels the same way (`beta/elo_page.py`).
 /// Nothing of ours
 /// plays the seat, so it carries no agent id and no rating: the published
 /// rung ratings were measured on our stand-in for that AI, not on it.
 ///
 /// `mod_label` is the AI mod the game says its computer players use, by its
-/// label ("CIVVIS AI fix", "RHAI v5.222 Beta"), and takes the place of "AI
-/// Firaxis". Operator 2026-12-22: "We can go up against 5 CIVVIS AIs (but
+/// label ("CIVVIS AI fix", "RHAI v5.222 Beta"), and takes the place of
+/// "Firaxis". Operator 2026-12-22: "We can go up against 5 CIVVIS AIs (but
 /// really it will be 6 CIVVIS AIs playing). this way I can watch the games".
 pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
     let rung = CIV6_RUNGS.iter().position(|(id, _)| *id == difficulty);
-    let stock = match rung {
-        Some(at) => format!("{} {} AI Firaxis", at + 1, CIV6_RUNGS[at].1),
-        None => "AI Firaxis".to_string(),
-    };
+    let who = mod_label.unwrap_or("Firaxis");
     json!({
-        "ai_username": match mod_label {
-            Some(label) => stock.replace("AI Firaxis", label),
-            None => stock,
-        },
+        "ai_username": who,
+        "ai_player": player_name(rung.map(|at| at + 1), who),
         "ai_strat_label": match mod_label {
             Some(label) => format!("Civilization VI's AI, steered by {label}"),
             None => "Civilization VI's own AI".to_string(),
@@ -735,23 +805,26 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// strategy, then we should list out the actual strategy being used"). The
 /// live genome is no roster row, so it borrows no handle and no rating.
 /// `None` is a follower that has not said which lane the decider is on.
-pub fn live_seat_json(lane: Option<LiveLane>) -> Value {
-    let (handle, tilt) = match lane {
-        None => ("CIVVIS Advanced AI".to_string(), "Live agent".to_string()),
+/// It plays from the person's seat, so its level is that seat's (`seat_level`).
+pub fn live_seat_json(lane: Option<LiveLane>, level: Option<usize>, built: Option<&str>) -> Value {
+    let (who, tilt) = match lane {
+        None => ("Advanced AI".to_string(), "Live agent".to_string()),
         Some(LiveLane::Adaptive) => (
-            "CIVVIS Adaptive".to_string(),
+            "Adaptive".to_string(),
             "Live agent · whichever victory is open".to_string(),
         ),
         Some(LiveLane::Target(target)) => {
             let id = target.as_str();
             let lane = format!("{}{}", id[..1].to_ascii_uppercase(), &id[1..]);
-            (
-                format!("CIVVIS {lane}"),
-                format!("Live agent · {lane} victory"),
-            )
+            let tilt = format!("Live agent · {lane} victory");
+            (lane, tilt)
         }
     };
-    json!({ "ai_username": handle, "ai_strat_label": tilt })
+    json!({
+        "ai_username": civvis_name(&who, None),
+        "ai_player": player_name(level, &civvis_name(&who, built)),
+        "ai_strat_label": tilt,
+    })
 }
 
 /// The ledger key of a Civilization VI rung's rivals.
@@ -1313,7 +1386,8 @@ mod tests {
     #[test]
     fn a_mirrored_rival_is_named_for_civilization_vis_own_ai() {
         let deity = civ6_ai_seat_json("deity", None);
-        assert_eq!(deity["ai_username"], json!("8 Deity AI Firaxis"));
+        assert_eq!(deity["ai_player"], json!("Lv 8 (Deity) Firaxis"));
+        assert_eq!(deity["ai_username"], json!("Firaxis"));
         assert_eq!(deity["ai_strat_label"], json!("Civilization VI's own AI"));
         // Nothing of ours is in the seat: no roster id and no rating.
         assert!(deity["ai_agent"].is_null());
@@ -1321,22 +1395,21 @@ mod tests {
         // The number is the level as Civ VI counts it: Settler 1, Deity 8.
         for (level, (id, name)) in (1..).zip(CIV6_RUNGS) {
             assert_eq!(
-                civ6_ai_seat_json(id, None)["ai_username"],
-                json!(format!("{level} {name} AI Firaxis"))
+                civ6_ai_seat_json(id, None)["ai_player"],
+                json!(format!("Lv {level} ({name}) Firaxis"))
             );
         }
         assert_eq!(
-            civ6_ai_seat_json("settler", None)["ai_username"],
-            json!("1 Settler AI Firaxis")
+            civ6_ai_seat_json("settler", None)["ai_player"],
+            json!("Lv 1 (Settler) Firaxis")
         );
         // A level the ladder does not hold still says whose AI it is.
-        assert_eq!(
-            civ6_ai_seat_json("", None)["ai_username"],
-            json!("AI Firaxis")
-        );
+        assert_eq!(civ6_ai_seat_json("", None)["ai_player"], json!("Firaxis"));
         // A mod takes the name's place: its seats are not the stock AI.
         let ours = civ6_ai_seat_json("prince", Some("CIVVIS AI fix"));
-        assert_eq!(ours["ai_username"], json!("4 Prince CIVVIS AI fix"));
+        assert_eq!(ours["ai_player"], json!("Lv 4 (Prince) CIVVIS AI fix"));
+        let rhai = civ6_ai_seat_json("prince", Some("RHAI v5.222 Beta"));
+        assert_eq!(rhai["ai_player"], json!("Lv 4 (Prince) RHAI v5.222 Beta"));
         assert_eq!(
             ours["ai_strat_label"],
             json!("Civilization VI's AI, steered by CIVVIS AI fix")
@@ -1356,19 +1429,84 @@ mod tests {
             ("civvis", "CIVVIS Adaptive"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));
-            let seat = live_seat_json(Some(lane));
+            let seat = live_seat_json(Some(lane), Some(4), Some("2027-01-05T09:00:00Z"));
             assert_eq!(seat["ai_username"], json!(handle));
+            assert_eq!(
+                seat["ai_player"],
+                json!(format!("Lv 4 (Prince) {handle} 27-1-5"))
+            );
             assert!(seat["ai_elo"].is_null(), "the live genome is unrated");
         }
         assert_eq!(
-            live_seat_json(LiveLane::from_id("diplomatic"))["ai_strat_label"],
+            live_seat_json(LiveLane::from_id("diplomatic"), None, None)["ai_strat_label"],
             json!("Live agent · Diplomatic victory")
         );
         assert_eq!(LiveLane::from_id(""), None);
         assert_eq!(
-            live_seat_json(None)["ai_username"],
+            live_seat_json(None, None, None)["ai_player"],
             json!("CIVVIS Advanced AI")
         );
+    }
+
+    /// Operator, 2026-12-24: "so it is easily apparent what cheat level each
+    /// player gets, who made the AI, and anything else relevant".
+    #[test]
+    fn a_player_is_named_by_its_level_its_maker_and_its_ai() {
+        assert_eq!(
+            player_name(Some(8), "CIVVIS HolyRoller"),
+            "Lv 8 (Deity) CIVVIS HolyRoller"
+        );
+        assert_eq!(player_name(Some(6), "Firaxis"), "Lv 6 (Emperor) Firaxis");
+        assert_eq!(player_name(None, "Firaxis"), "Firaxis");
+        // CIVVIS's version is its build's day, a month under ten in one digit.
+        assert_eq!(
+            player_name(
+                Some(8),
+                &civvis_name("HolyRoller", Some("2026-12-24T11:34:05-08:00"))
+            ),
+            "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24"
+        );
+        assert_eq!(version_date("2027-01-05"), Some("27-1-5".to_string()));
+        assert_eq!(version_date("yesterday, noon"), None);
+        assert_eq!(civvis_name("HolyRoller", None), "CIVVIS HolyRoller");
+        // The two steps past Deity, which the game has no word for.
+        assert_eq!(level_name(9), "Lv 9 (Deity+1)");
+        assert_eq!(level_name(10), "Lv 10 (Deity+2)");
+        // The rungs' own order is the level's number, less one.
+        let rules = crate::rules::Rules::embedded();
+        for (at, (id, name)) in CIV6_RUNGS.iter().enumerate() {
+            assert_eq!(rules.difficulties[*id].order, at);
+            assert_eq!(&rules.difficulties[*id].name, name);
+        }
+    }
+
+    #[test]
+    fn a_seats_level_is_the_level_whose_bonuses_it_gets() {
+        use crate::game::GameOptions;
+        let levels = |difficulty: &str, change: &dyn Fn(&mut GameOptions)| {
+            let mut options = GameOptions::new(4, 32, 22, 812_905, 250, 0);
+            options.difficulty = difficulty.to_string();
+            change(&mut options);
+            let game = Game::new_with(options);
+            (0..4).map(|pid| seat_level(&game, pid)).collect::<Vec<_>>()
+        };
+        // An AI plays at the game's level, a person on Prince's terms.
+        assert_eq!(levels("deity", &|_| ()), [Some(8); 4]);
+        let person = |o: &mut GameOptions| o.human_seats = [0].into_iter().collect();
+        assert_eq!(levels("deity", &person)[..2], [Some(4), Some(8)]);
+        // Below Prince the game helps the person: no AI level says that.
+        assert_eq!(levels("settler", &person)[..2], [None, Some(1)]);
+        // A seat's own place on the scale of cheating is its level.
+        let dealt = |o: &mut GameOptions| {
+            o.seat_cheat_levels = [(0, 0), (1, 4), (2, 6)].into_iter().collect();
+        };
+        assert_eq!(
+            levels("king", &dealt),
+            [Some(4), Some(8), Some(10), Some(5)]
+        );
+        // A seat exempt from the game's level is handed nothing.
+        let exempt = |o: &mut GameOptions| o.handicap_exempt = [1].into_iter().collect();
+        assert_eq!(levels("deity", &exempt)[..2], [Some(8), Some(4)]);
     }
 
     #[test]

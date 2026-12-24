@@ -32,15 +32,13 @@ import pathlib
 import re
 import shutil
 import socketserver
-import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether  # noqa: E402
+from headless import Chrome, find_chrome, free_port  # noqa: E402
 
 # The page that loads the worker and hands it fabricated requests.
 #
@@ -455,38 +453,10 @@ def main(argv: list[str] | None = None) -> int:
 
     port = free_port()
     httpd = serve(stage, port)
-    profile = fresh_profile("civvis-worker-profile-")
-    debug_port = free_port()
-    chrome = subprocess.Popen(
-        [
-            args.chrome,
-            "--headless=new",
-            f"--remote-debugging-port={debug_port}",
-            f"--user-data-dir={profile}",
-            "--no-first-run",
-            "--disable-gpu",
-            f"http://127.0.0.1:{port}/",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    tether(chrome)
-
+    chrome = Chrome("worker", "--disable-gpu", url=f"http://127.0.0.1:{port}/", binary=args.chrome)
     problems: list[str] = []
     try:
-        target = None
-        deadline = time.time() + 40
-        while time.time() < deadline and not target:
-            try:
-                pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json", timeout=2))
-                target = next((p for p in pages if p.get("type") == "page" and p.get("webSocketDebuggerUrl")), None)
-            except Exception:
-                time.sleep(0.5)
-        if not target:
-            print("Chrome never offered a debuggable page", file=sys.stderr)
-            return 1
-
-        dev = Devtools(target["webSocketDebuggerUrl"])
+        dev = chrome.dev
         dev.call("Runtime.enable")
         dev.call("Page.enable")
 
@@ -1830,12 +1800,9 @@ def main(argv: list[str] | None = None) -> int:
         check(problems, "a forged cookie does not",
               "asset:" not in hit(path="/test/", cookie="civvis_test=" + "0" * 64, env=gated)["body"])
     finally:
-        chrome.terminate()
-        try:
-            chrome.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            chrome.kill()
+        chrome.close()
         httpd.shutdown()
+        shutil.rmtree(stage, ignore_errors=True)
 
     print()
     if problems:

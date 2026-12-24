@@ -382,7 +382,7 @@ function gameStatsMarkup(st) {
       // A watched table is a contest between Civ AI Agents, so each chart
       // names the one that played it, and its rating.
       by: SPEC && player.ai_username
-        ? player.ai_username + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`) : "",
+        ? seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`) : "",
       out: player.alive === false && played >= 0 && played < last ? stats.turns[played] : null};
   }).sort((a, b) => b.won - a.won || b.score - a.score || a.id - b.id);
   gameStatsView = {turns: stats.turns, rows};
