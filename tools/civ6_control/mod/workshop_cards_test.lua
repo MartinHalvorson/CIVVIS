@@ -353,9 +353,18 @@ assert(not choose({{MIL, "AGOGE"}}, quiet, deficit()))
 assert(not choose({{ECO}}, quiet, deficit()))
 assert(not choose({{MIL}, {ECO}}, quiet, deficit()))
 assert(not choose({{MIL, early}, {MIL, "LIMES"}}, quiet, deficit({known = {lateUpkeep}})))
+-- With money to spare a science card can take an idle wildcard Limes.
+-- While any city needs walls, look for another slot instead.
+local campus = {{CAMPUS = 8, current = -710}}
+local wildLimes = {{WILD, "LIMES"}}
+local surplus = {known = {"NATURAL_PHILOSOPHY"}, treasury = {gold = 103, income = 74, cost = 23}}
+same(choose(wildLimes, campus, surplus), {"NATURAL_PHILOSOPHY"})
+same(choose({{WILD, "LIMES"}, {ECO, "LIBERALISM"}}, {{CAMPUS = 8, current = 350}}, surplus),
+    {"LIMES", "NATURAL_PHILOSOPHY"})
 for _, active in ipairs({{current = 350}, {current = -200}, {current = -710, siege = true},
     {current = -710, size = 2}, {current = -710, missing = true}, {current = 0}, {}}) do
     assert(not choose(walls, {quiet[1], active}, deficit()))
+    assert(not choose(wildLimes, {campus[1], active}, surplus))
 end
 for _, block in ipairs({{eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
     {known = {}}, {banned = early}, {obsolete = early}, {unfit = early}}) do
@@ -375,7 +384,6 @@ end
 -- A wildcard cutting upkeep cannot be spent a second time.
 local broke = deficit({known = {early, "NATURAL_PHILOSOPHY"}})
 broke.treasury.gold = 0
-local campus = {{CAMPUS = 8, current = -710}}
 same(choose({{MIL, "LIMES"}, {ECO}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
 same(choose({{MIL, "LIMES"}, {WILD}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
 same(choose({{MIL, "LIMES"}, {ECO}}, {{CAMPUS = 8, current = 350}}, broke), {"LIMES", "NATURAL_PHILOSOPHY"})
