@@ -15541,6 +15541,10 @@ impl AdvancedAi {
         // for. See `advanced/camp_buyout.rs`.
         let bought_out_an_outpost =
             self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve);
+        // `chokepoint-claim` + `encampment-seals-the-pass`: buy one unowned
+        // ring-2/3 frontier pass tile above the emergency reserve so the city
+        // can seal the corridor with an Encampment on the same turn.
+        let bought_chokepoint_pass = self.chokepoint_pass_tile_buyout(g, pid, reserve);
         // A short native Library fund keeps the existing reserve and does
         // not replace the capital's production queue.
         let reserve = match self.native_first_library_fund(g, pid, plan, reserve) {
@@ -15562,7 +15566,10 @@ impl AdvancedAi {
             1
         };
         let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
-        let mut purchased = bought_out_an_outpost || bought_a_first_asset || bought_horse_pasture;
+        let mut purchased = bought_out_an_outpost
+            || bought_chokepoint_pass
+            || bought_a_first_asset
+            || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;
@@ -19069,6 +19076,7 @@ impl AdvancedAi {
             self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
             preview.claim_encampment_seals_the_pass(&mut board, pid);
+            preview.claim_prewar_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
@@ -24085,6 +24093,11 @@ impl AdvancedAi {
             // building, ahead of the tile, the Trader and the backlog Builder.
             // See `advanced/science_gold_buys_the_library.rs`.
             self.science_library_purchase(g, pid, &plan);
+            // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
+            // ring-2/3 frontier mountain pass tile ahead of generic production
+            // tiles at peace while keeping emergency defender, upkeep,
+            // watched-capital, and opening Builder Gold reserves intact.
+            self.peacetime_chokepoint_pass_tile_buyout(g, pid, &plan);
             self.production_tile_purchase(g, pid, &plan);
             self.idle_trader_purchase(g, pid, &plan);
             // `culture-digs-every-site`: an Archaeologist whose queue is slow.
@@ -24461,6 +24474,7 @@ impl AdvancedAi {
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`).
             self.claim_encampment_seals_the_pass(g, pid);
+            self.claim_prewar_encampment_seals_the_pass(g, pid);
             self.run_idle_queue_claims(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills
