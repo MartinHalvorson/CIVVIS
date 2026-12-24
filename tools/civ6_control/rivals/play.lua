@@ -627,7 +627,8 @@ for current = 1, options.turns do
             if wants or own or next(me.kept) then problem("a rival of the original AI got a strategy") end
         elseif not me.memory and not (options.before and turn < options.reload) then
             problem("a CIVVIS rival got no strategy")
-        elseif me.memory and (own or false) ~= (me.memory:match("^%a+|(%a+)|") ~= "holy") then
+        elseif me.memory and not (options.before and turn < options.reload)
+            and (own or false) ~= (me.memory:match("^%a+|(%a+)|") ~= "holy") then
             problem("only a religious rival follows the religious plan of Civ VI")
         end
         for _, city in ipairs(me.cities) do
