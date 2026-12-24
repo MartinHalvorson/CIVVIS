@@ -148,14 +148,17 @@ class WholeGames(unittest.TestCase):
             jobs = every(*given, **more)
             return jobs[::50] + jobs[-33:]
 
-        local = "local localGame = not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()\n"
         with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
             content = workshop.build_item(Path(stage) / "content")
             self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
             for right, wrong, fault in (
                     (' and lineup ~= "firaxis"\n', "\n", "original AI got an order.*, firaxis,"),
-                    (local, "local localGame = true\n", "original AI got a strategy"),
-                    (local, "local localGame = not GameConfiguration.IsAnyMultiplayer()\n", "CIVVIS rival got no strategy"),
+                    ("local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
+                    ("local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
+                     "CIVVIS rival got no strategy"),
+                    # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
+                    ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
+                     "the game stopped: .*IsHotseat"),
                     ("    return split[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():

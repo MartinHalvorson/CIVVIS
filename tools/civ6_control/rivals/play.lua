@@ -432,6 +432,10 @@ end
 
 local shared = {}
 local events = {}
+-- What GAME_MODE holds: the game's hashes of SINGLEPLAYER, HOTSEAT and INTERNET. Only the
+-- interface has `IsHotseat`. The game script stopped on that call, and no Hot Seat rival
+-- of versions up to 8 had a strategy.
+local gameModes = {single = 3915931367, hotseat = 208129763, online = 1161765858}
 local sight = {IsVisible = constant(true), IsUnitVisible = constant(true)}
 local game = setmetatable({
     GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2]},
@@ -445,10 +449,11 @@ local game = setmetatable({
         GetAliveMinors = function()
             return {{GetID = constant(9), GetInfluence = constant({GetSuzerain = constant(now.suzerain)})}}
         end},
-    GameConfiguration = {IsAnyMultiplayer = constant(options.table ~= "single"), IsHotseat = constant(options.table == "hotseat"), GetStartTurn = constant(1),
+    GameConfiguration = {IsAnyMultiplayer = constant(options.table ~= "single"), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
+                or key == "GAME_MODE" and gameModes[options.table]
                 or options.modes[key] or 0
         end},
     Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0), SetProperty = constant(nil),
@@ -533,11 +538,18 @@ local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
     for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
-        setfenv(assert(loadstring(scripts[name], "=" .. name)), setmetatable({}, {__index = game}))()
+        local context = setmetatable({}, {__index = game})
+        if name == "CivvisReport" then
+            context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
+                {__index = game.GameConfiguration})
+        end
+        setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
     end
 end
 local function opening(me) return tostring(me.memory):match("^%a+|") or "nothing" end
-start(options.before or options.scripts)
+-- An older build that cannot even start leaves its rivals to the game's own AI until the
+-- save is loaded on this one.
+if not options.before then start(options.scripts) else pcall(start, options.before) end
 
 -- The game's own AI takes the cheapest thing when nobody chose.
 local function cheapest(kind, may)
@@ -587,12 +599,14 @@ for current = 1, options.turns do
         if leftAlone(i) then
             count("quiet")
             if wants or next(me.kept) then problem("a rival of the original AI got a strategy") end
-        elseif not me.memory then problem("a CIVVIS rival got no strategy") end
+        elseif not me.memory and not (options.before and turn < options.reload) then
+            problem("a CIVVIS rival got no strategy")
+        end
         for _, city in ipairs(me.cities) do
             if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
         end
-        if opened[i] and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
+        if (opened[i] or "nothing") ~= "nothing" and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
         for key, reason in pairs(me.kept) do
             if key:find("Fault") then problem("kept: " .. tostring(reason):gsub("^%d+: ", "")) end
         end
