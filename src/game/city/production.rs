@@ -1720,6 +1720,22 @@ impl Game {
         }
     }
 
+    /// What the last build left over and no turn has used yet.
+    pub(crate) fn leftover_production(city: &City) -> f64 {
+        city.leftover_production.min(city.production)
+    }
+
+    /// What finishing a build leaves for the next one: the work paid into it
+    /// before this turn and the city's plain Production, less its cost. What
+    /// the build before left over and the Production that only this kind of
+    /// build gets both help to finish it, and are lost when it needs neither.
+    /// Two live Online games, 3,408 builds finished by cities of ours: 2,962
+    /// as logged, 85,559 Production in all where the host logged 85,660
+    /// (docs/FIDELITY.md, "What a finished build leaves over").
+    pub(crate) fn production_left_over(paid: f64, plain: f64, cost: f64) -> f64 {
+        (paid + plain - cost).max(0.0)
+    }
+
     /// Pause a city's queue while keeping its paid work on the current item.
     /// A replacement may resume its own saved work, but cannot spend this
     /// item's progress as overflow. An already empty queue keeps its overflow.
@@ -1734,11 +1750,12 @@ impl Game {
         };
         let key = Self::item_progress_key(&item);
         let city = self.cities.get_mut(&cid).unwrap();
-        let paid = Self::take_saved_item_progress(city, &item) + city.production;
+        let leftover = Self::leftover_production(city);
+        let paid = Self::take_saved_item_progress(city, &item) + city.production - leftover;
         if paid > 0.0 {
             city.production_progress.insert(key, paid);
         }
-        city.production = 0.0;
+        city.production = leftover;
         city.queue.clear();
         true
     }

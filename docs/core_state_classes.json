@@ -59,6 +59,7 @@
 "cities[*].id": "core",
 "cities[*].is_capital": "core",
 "cities[*].last_attacked": "presumed core",
+"cities[*].leftover_production": "core",
 "cities[*].loyalty": "core",
 "cities[*].name": "history",
 "cities[*].occupation_grievance": "core",
