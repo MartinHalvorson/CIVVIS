@@ -854,8 +854,7 @@ impl Game {
                 .filter(|player| {
                     player.id != pid
                         && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
+                        && player.is_major()
                         && (Self::monopoly_connected_copies(context, player.id, resource) == 0
                             || !self.resource_visible_to(player.id, resource.as_str()))
                 })
@@ -888,10 +887,7 @@ impl Game {
                     if route.owner == pid && route.ends > self.turn {
                         if let Some(city) = self.cities.get(&route.dest) {
                             let owner = city.owner;
-                            if owner != pid
-                                && !self.players[owner].is_minor
-                                && !self.players[owner].is_barbarian
-                            {
+                            if owner != pid && self.players[owner].is_major() {
                                 mask |= 1u64 << owner;
                             }
                         }
@@ -903,11 +899,7 @@ impl Game {
                     .iter()
                     .filter(|route| route.owner == pid && route.ends > self.turn)
                     .filter_map(|route| self.cities.get(&route.dest).map(|city| city.owner))
-                    .filter(|owner| {
-                        *owner != pid
-                            && !self.players[*owner].is_minor
-                            && !self.players[*owner].is_barbarian
-                    })
+                    .filter(|owner| *owner != pid && self.players[*owner].is_major())
                     .collect::<BTreeSet<_>>()
                     .len()
             };
@@ -925,9 +917,7 @@ impl Game {
         }
         if !self.players.iter().any(|player| {
             player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
+                && player.is_major()
                 && !player
                     .counters
                     .contains_key("historic_moment:first_luxury_monopoly")
@@ -942,9 +932,7 @@ impl Game {
             .iter()
             .filter(|player| {
                 player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
+                    && player.is_major()
                     && !player
                         .counters
                         .contains_key("historic_moment:first_luxury_monopoly")

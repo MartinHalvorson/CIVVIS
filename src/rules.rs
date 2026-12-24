@@ -905,6 +905,11 @@ pub struct WonderSpec {
     pub placement: String,
     #[serde(default)]
     pub effects: crate::effect_map::EffectMap,
+    /// Named modifier bundles whose collection or requirements cannot be
+    /// flattened statically (e.g. Mont St. Michel's `player_units` Martyr
+    /// promotion grant). Evaluated dynamically against [`ModifierContext`].
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 /// A named entry in the global Great Person market. Effects deliberately use
@@ -1210,6 +1215,11 @@ pub struct TechSpec {
     /// Global abilities unlocked by the node. Every key has an engine handler.
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Named modifier bundles whose collection or requirements cannot be
+    /// flattened statically (e.g. Giant Death Robot technology promotion
+    /// upgrades gated on `UNIT_TAG_MATCHES(CLASS_GIANT_DEATH_ROBOT)`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
     #[serde(default)]
     pub repeatable: bool,
     /// Governor titles the node awards on completion. Fourteen civics carry
@@ -1685,6 +1695,22 @@ impl ModifierRequirement {
             if expected.eq_ignore_ascii_case("class_all_units") {
                 return context.unit_kind.is_some() || context.unit_tag.is_some();
             }
+            if expected.eq_ignore_ascii_case("class_all_combat_units") {
+                return context.unit_class == Some("military");
+            }
+            if expected.eq_ignore_ascii_case("class_landcivilian") {
+                return matches!(context.unit_class, Some("civilian" | "religious"))
+                    && context.unit_domain.unwrap_or("land") == "land";
+            }
+            if expected.eq_ignore_ascii_case("class_support") {
+                return context.unit_class == Some("support");
+            }
+            if expected.eq_ignore_ascii_case("class_religious_all") {
+                return context.unit_class == Some("religious")
+                    || context
+                        .unit_tag
+                        .is_some_and(|actual| expected.eq_ignore_ascii_case(actual));
+            }
             context
                 .unit_tag
                 .is_some_and(|actual| expected.eq_ignore_ascii_case(actual))
@@ -1731,6 +1757,7 @@ pub struct ModifierContext<'a> {
     pub unit_embarked: Option<bool>,
     pub unit_wounded: Option<bool>,
     pub unit_kind: Option<&'a str>,
+    pub unit_class: Option<&'a str>,
     pub unit_tag: Option<&'a str>,
     pub unit_promotion_class: Option<&'a str>,
     pub unit_domain: Option<&'a str>,
@@ -1825,6 +1852,10 @@ pub struct ModifierSpec {
     /// fixed owner list from `GRANT_ABILITY` itself.
     #[serde(default)]
     pub abilities: BTreeSet<String>,
+    /// Promotions granted to matching units while this modifier is active,
+    /// matching Civ VI's `GRANT_PROMOTION` (`PromotionType`).
+    #[serde(default)]
+    pub promotions: BTreeSet<String>,
     /// Other named bundles this modifier attaches, in application order.
     #[serde(default)]
     pub modifiers: Vec<String>,
@@ -1840,6 +1871,7 @@ pub struct ModifierSpec {
 const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
 const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
 const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
+const GRANT_PROMOTION_EFFECT_PREFIX: &str = "grant_promotion:";
 pub const ROCK_BAND_LEVEL_DISTRICT_PREFIX: &str = "rock_band_level_district:";
 pub const TOURISM_BOMB_DISTRICT_PREFIX: &str = "tourism_bomb_district:";
 pub const ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX: &str = "rock_band_level_improvement:";
@@ -1855,6 +1887,10 @@ pub fn unit_purchase_discount_effect_key(unit: &str) -> String {
 
 pub fn grant_ability_effect_key(ability: &str) -> String {
     format!("{GRANT_ABILITY_EFFECT_PREFIX}{ability}")
+}
+
+pub fn grant_promotion_effect_key(promotion: &str) -> String {
+    format!("{GRANT_PROMOTION_EFFECT_PREFIX}{promotion}")
 }
 
 pub fn rock_band_level_district_effect_key(district: &str) -> String {
@@ -1955,6 +1991,16 @@ fn compile_modifier_selectors(
         }
         *effects
             .entry(grant_ability_effect_key(ability))
+            .or_insert(0.0) += 1.0;
+    }
+    for promotion in &spec.promotions {
+        if promotion.is_empty() || promotion.contains(':') {
+            return Err(format!(
+                "modifier {name} has invalid promotion {promotion:?}"
+            ));
+        }
+        *effects
+            .entry(grant_promotion_effect_key(promotion))
             .or_insert(0.0) += 1.0;
     }
     Ok(())
@@ -3429,6 +3475,7 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
             rock_band_level_improvement: BTreeMap::new(),
             tourism_bomb_improvement: BTreeMap::new(),
             abilities: BTreeSet::new(),
+            promotions: BTreeSet::new(),
             modifiers: Vec::new(),
             collection: spec.collection,
             requirements: spec.requirements.clone(),
@@ -3901,6 +3948,24 @@ impl Rules {
                 if !rules.modifiers.contains_key(name) {
                     return Err(format!(
                         "civs.json.{civ} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
+        for (tech, spec) in &rules.techs {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "techs.json.{tech} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
+        for (wonder, spec) in &rules.wonders {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "wonders.json.{wonder} attaches missing contextual modifier {name}"
                     ));
                 }
             }

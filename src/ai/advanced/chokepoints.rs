@@ -743,8 +743,7 @@ impl AdvancedAi {
         let explored = &g.players[pid].explored;
         g.cities.values().any(|city| {
             city.owner != pid
-                && !g.players[city.owner].is_minor
-                && !g.players[city.owner].is_barbarian
+                && g.players[city.owner].is_major()
                 && g.is_at_war(pid, city.owner)
                 && explored.contains(&city.pos)
                 && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
@@ -850,8 +849,7 @@ impl AdvancedAi {
                         .values()
                         .filter(|other| {
                             other.owner != pid
-                                && !g.players[other.owner].is_minor
-                                && !g.players[other.owner].is_barbarian
+                                && g.players[other.owner].is_major()
                                 && g.is_at_war(pid, other.owner)
                                 && g.players[pid].explored.contains(&other.pos)
                         })

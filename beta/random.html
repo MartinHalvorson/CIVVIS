@@ -580,7 +580,7 @@
      aimed for needs, copied as that page has it. The block lays its parts
      one under the other, with room between. */
   .rnd-civs .civ-part { display: grid; gap: 12px; min-width: 0; }
-  .rnd-civs .civ-part[hidden] { display: none; }
+  .rnd-civs .civ-part[hidden], .rnd-civs .civ-filters .civ-filter[hidden] { display: none; }
   .rnd-civs .res-counted { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .rnd-civs .civ-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
   @media (max-width: 719px) { .rnd-civs .civ-pair { grid-template-columns: minmax(0, 1fr); } }
@@ -826,6 +826,7 @@
     .rnd-civs .beat-track .beat-range { top: 8px; }
   }
   .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
+  @media (min-width: 520px) { .rnd-civs .car-row.fix-row { grid-template-columns: 164px minmax(0, 1fr) 54px; } }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
   .rnd-civs .cul-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
@@ -1528,8 +1529,10 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Three of the five opponents use <a href="../../battle-civvis-ai-in-civ-6/">CIVVIS AI fix</a>, our Steam Workshop mod, and two use the original Firaxis AI. They swap places in the next game. The human slot runs on autoplay.
-              Each series uses different six-player Continents maps at Online speed. These small samples can&#8217;t rank builds or tell us how often a person would win. <span id="civ-fix-over"></span>
+              Three opponents use <a href="../../battle-civvis-ai-in-civ-6/">CIVVIS AI fix</a>, our Steam Workshop mod, and two use the original Firaxis AI. They swap places in the next game. Both sides get the same difficulty bonuses. A win by the human slot on autoplay counts for neither side.
+            </p>
+            <p class="rank-note">
+              Each game uses a fresh six-player Continents map at Online speed. These small samples can&#8217;t rank builds or tell us how often a person would win. <span id="civ-fix-over"></span>
             </p>
           </details>
         </section>
@@ -4049,21 +4052,26 @@
     // so the middle line of the track is an even one.
     const fixed = modded && modded.own;
     if (fixed && (fixed.builds || []).length) {
-      const builds = fixed.builds.map((one) => ({ ...one, rate: 100 * one.won / one.games, range: rangeOf(100 * one.won / one.games, one.games) }));
+      // Older snapshots only had Deity games and left the difficulty out.
+      const builds = fixed.builds.map((one) => ({ difficulty: "Deity", ...one, rate: 100 * one.won / one.games, range: rangeOf(100 * one.won / one.games, one.games) }));
       const last = builds[builds.length - 1], of = (one) => (one.won === one.games ? "all " + one.games : one.won + " of " + one.games);
       const label = last.build === "Development build" ? "The development build" : last.build;
-      document.getElementById("civ-fix-says").textContent = label + " won " + of(last) + " games in its autoplay test on Deity.";
+      const latest = builds.filter((one) => one.build === last.build);
+      const results = latest.map((one) => of(one) + " on " + one.difficulty);
+      document.getElementById("civ-fix-says").textContent = label + " won " + results.join(" and ") + " in autoplay.";
       document.getElementById("civ-fix-over").textContent = "To " + day(fixed.to) + ".";
       const at = (v) => "calc(5px + (100% - 10px) * " + (v / 100).toFixed(4) + ")";
       document.getElementById("civ-fix-rows").replaceChildren(...builds.map((one) => {
         const [low, high] = one.range, row = el("div", "car-row mod-row fix-row" + (low > 50 ? " is-better" : high < 50 ? " is-worse" : ""));
-        const name = el("div", "scr-name", one.build), track = el("div", "scr-track"), range = el("u"), dot = el("em");
+        const name = el("div", "scr-name", one.build + " · " + one.difficulty), track = el("div", "scr-track"), range = el("u"), dot = el("em");
         name.append(el("small", "", of(one) + " won"));
         range.style.setProperty("--from", at(low));
         range.style.setProperty("--wide", "calc((100% - 10px) * " + ((high - low) / 100).toFixed(4) + ")");
         dot.style.setProperty("--at", at(one.rate));
         track.append(el("i"), range, dot);
-        tipped(track, Math.round(one.rate) + "% (" + rangeSaid(low, high) + ")", one.build + " of CIVVIS AI fix won " + one.won + " of " + one.games + " games; Civilization VI\u2019s own AI won " + (one.games - one.won) + ".");
+        const other = one.autoplay || 0;
+        tipped(track, Math.round(one.rate) + "% (" + rangeSaid(low, high) + ")", one.build + " of CIVVIS AI fix won " + one.won + " of " + one.games +
+          " games on " + one.difficulty + ". Firaxis won " + (one.games - one.won - other) + "." + (other ? " The autoplay slot won " + other + "." : ""));
         row.append(name, track, el("span", "car-value", Math.round(one.rate) + "%"));
         return row;
       }));

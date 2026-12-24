@@ -27,7 +27,7 @@ impl AdvancedAi {
         })?;
         let city = g.cities.get(&cid)?;
         let owner = g.players.get(city.owner)?;
-        if !owner.alive || owner.is_minor || owner.is_barbarian || !g.is_at_war(pid, city.owner) {
+        if !owner.alive || !owner.is_major() || !g.is_at_war(pid, city.owner) {
             return None;
         }
         // Hidden live state cannot supply a wall pool. A remembered city is

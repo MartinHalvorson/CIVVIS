@@ -66,9 +66,9 @@ impl BasicAi {
             g.uses_civ6_content(seat) && g.players[seat].civ == FOUR_FACES_CIVILIZATION
         };
         let major = |seat: usize| {
-            g.players.get(seat).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            g.players
+                .get(seat)
+                .is_some_and(|player| player.alive && player.is_major())
         };
         let denounces = |from: usize, to: usize| {
             g.players[from]
@@ -100,9 +100,7 @@ impl BasicAi {
             .filter(|p| {
                 p.id != pid
                     && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
-                    && !p.is_free_city
+                    && p.is_major()
                     && g.has_met(pid, p.id)
                     && !g.is_at_war(pid, p.id)
                     && !g.are_friends(pid, p.id)

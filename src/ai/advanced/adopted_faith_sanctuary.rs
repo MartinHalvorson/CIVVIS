@@ -23,7 +23,7 @@ impl AdvancedAi {
         for founder in g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
         {
             let Some(faith) = founder.religion.as_deref() else {
                 continue;
@@ -37,8 +37,7 @@ impl AdvancedAi {
                 .iter()
                 .filter(|p| {
                     p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && p.id != pid
                         && p.id != founder.id
                         && g.civ_follows_religion(p.id, faith)
@@ -53,9 +52,7 @@ impl AdvancedAi {
             let others = g
                 .players
                 .iter()
-                .filter(|p| {
-                    p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-                })
+                .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
                 .count();
             let match_point = self.air_surge_2 && others > 0 && dominated == others;
             if converted * 2 < cities.len() && !(match_point && converted > 0) {
@@ -95,16 +92,16 @@ impl AdvancedAi {
     /// Sikh source (Vietnam's faith, founder eliminated at 64) bought 10,
     /// and Babylon won on Religion at 232.
     pub(super) fn counterfaith_leaves_two_holdouts_at(g: &Game, pid: usize, faith: &str) -> bool {
-        let Some(founder) = g.players.iter().find(|p| {
-            p.alive && !p.is_minor && !p.is_barbarian && p.religion.as_deref() == Some(faith)
-        }) else {
+        let Some(founder) = g
+            .players
+            .iter()
+            .find(|p| p.alive && p.is_major() && p.religion.as_deref() == Some(faith))
+        else {
             return true;
         };
         g.players
             .iter()
-            .filter(|p| {
-                p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-            })
+            .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
             .filter(|p| !g.civ_follows_religion(p.id, faith))
             .count()
             >= 2
@@ -112,16 +109,16 @@ impl AdvancedAi {
 
     /// Rebuilding our religious veto must not complete another founder's win.
     pub(super) fn safe_adopted_counterfaith(g: &Game, pid: usize, faith: &str) -> bool {
-        let Some(founder) = g.players.iter().find(|p| {
-            p.alive && !p.is_minor && !p.is_barbarian && p.religion.as_deref() == Some(faith)
-        }) else {
+        let Some(founder) = g
+            .players
+            .iter()
+            .find(|p| p.alive && p.is_major() && p.religion.as_deref() == Some(faith))
+        else {
             return true;
         };
         g.players
             .iter()
-            .filter(|p| {
-                p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-            })
+            .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
             .any(|p| !g.civ_follows_religion(p.id, faith))
     }
 
@@ -146,7 +143,7 @@ impl AdvancedAi {
         let majors: Vec<_> = g
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_major())
             .collect();
         let home = g.player_city_ids(pid);
         let mut best: Option<(usize, usize, String)> = None;

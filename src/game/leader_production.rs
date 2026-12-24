@@ -78,7 +78,7 @@ impl Game {
     /// `city`.
     pub(super) fn leader_production_pct(&self, pid: usize, city: &City, item: &Item) -> f64 {
         let player = &self.players[pid];
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return 0.0;
         }
         let Some(row) = LeaderProduction::of_civ(&player.civ) else {
