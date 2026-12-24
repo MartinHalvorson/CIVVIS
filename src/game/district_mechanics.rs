@@ -1657,8 +1657,7 @@ fn alerted_naval_barbarian_camps_reconnoiter_and_produce_ships() {
     let target = game.units[&settler].pos;
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
-    game.barb_alerted_until
-        .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(camp);
     game.barb_camps.insert(camp, game.turn);
 
     let naval_before = game
@@ -1713,6 +1712,8 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
     game.relocate(scout, report_position);
     game.barbarian_scout_phase(barbarian);
     assert_eq!(game.barb_camp_targets.get(&home), Some(&city_position));
+    game.barb_boldness.insert(home, 10);
+    game.advance_barbarian_raids();
     assert!(game.barb_alerted_until[&home] > game.turn);
     assert!(game.barb_camps[&home] <= game.turn + 1);
 }
@@ -1872,6 +1873,8 @@ fn a_barbarian_scout_reports_the_settler_it_sees_with_no_city_anywhere() {
     game.relocate(scout, doorstep);
     game.barbarian_scout_phase(barbarian);
     assert_eq!(game.barb_camp_targets.get(&home), Some(&road));
+    game.barb_boldness.insert(home, 10);
+    game.advance_barbarian_raids();
     assert!(game.barb_alerted_until[&home] > game.turn);
     let _ = settler;
 }
@@ -1976,8 +1979,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         game.remove_unit(scout);
     }
     game.barb_camp_targets.insert(home, target);
-    game.barb_alerted_until
-        .insert(home, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(home);
     game.barb_camps.insert(home, game.turn);
 
     let wanted = game.barbarian_raid_force_size();
@@ -2014,9 +2016,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(restored.barb_raider_homes, game.barb_raider_homes);
 
-    let alert_end = game.barb_alerted_until[&home];
-    game.turn = alert_end;
-    game.barbarian_phase();
+    for _ in 0..40 {
+        game.turn += 1;
+        // The camp's new Scout has nothing to report in this test.
+        game.barb_scout_homes.clear();
+        game.barbarian_phase();
+        if !game.barb_alerted_until.contains_key(&home) {
+            break;
+        }
+    }
     assert!(!game.barb_alerted_until.contains_key(&home));
     assert!(
         !game.barb_camp_targets.contains_key(&home),
