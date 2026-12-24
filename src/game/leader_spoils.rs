@@ -175,7 +175,7 @@ impl Game {
 
     /// Puts the strongest unit `pid` can build, of a promotion class `wanted`
     /// takes, at `pos` or beside it.
-    fn grant_strongest(&mut self, pid: usize, pos: Pos, wanted: impl Fn(&str) -> bool) {
+    pub(super) fn grant_strongest(&mut self, pid: usize, pos: Pos, wanted: impl Fn(&str) -> bool) {
         let power = |name: &Name| {
             let spec = &self.rules.units[*name];
             spec.strength.max(spec.ranged_strength)

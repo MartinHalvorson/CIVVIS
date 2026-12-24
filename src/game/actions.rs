@@ -2603,6 +2603,7 @@ impl Game {
                     .counters
                     .insert(format!("discovered_continent:{continent}"), 1);
             }
+            self.phoenicia_knows_writing(pid);
         }
         self.reveal(pid, pos, 3);
         self.note(pid, "Cities", format!("founded {founded}"), Some(pos));

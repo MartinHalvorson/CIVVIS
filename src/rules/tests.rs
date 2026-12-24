@@ -484,9 +484,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
+    // say what `game/leader_grants.rs` now gives them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3d60601842b43936"
+        "fnv1a64:4084c576b0746a1b"
     );
 }
 

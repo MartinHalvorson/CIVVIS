@@ -566,6 +566,9 @@ mod leader_appeal;
 mod leader_combat;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
+/// What China, Phoenicia, Sweden, Byzantium and Lincoln are given for what they
+/// build. See `game/leader_grants.rs`.
+mod leader_grants;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;

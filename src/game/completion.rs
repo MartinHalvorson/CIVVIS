@@ -481,6 +481,9 @@ impl Game {
                         }
                     }
                 }
+                if let Some(district) = spec.district {
+                    self.emancipation_raises_a_unit(pid, cid, district);
+                }
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("entertainment_complex"))
                 }) && self.city_district_effect(&self.cities[&cid], "free_heavy_cavalry") > 0.0
@@ -601,6 +604,7 @@ impl Game {
                     }
                 }
                 self.send_convert_apostle(pid, cid, *district);
+                self.emancipation_raises_a_unit(pid, cid, *district);
                 let warrior_monk_bomb =
                     self.players[pid]
                         .religion
@@ -677,6 +681,7 @@ impl Game {
                     }
                 }
                 self.apply_wonder_completion_effects(pid, cid, wonder, *pos, &spec);
+                self.wonder_teaches_china(pid, wonder);
                 true
             }
             Item::Repair { repair, pos } => {
