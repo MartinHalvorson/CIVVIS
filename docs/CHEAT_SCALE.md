@@ -513,6 +513,28 @@ Compare it with new live games before you lean on the share.
 - **A Statue that lands on the turn that ends the game** leaves
   `statue_built_turn` empty. Read `statue_of_liberty` (`ours` or `rival`) as well.
 
+#### `--rival-contests-diplomacy`: rivals that fight a Diplomatic win
+
+**Add this to test anything about a Diplomatic victory against the CIVVIS
+opponents** (2026-12-23). Since #9035 the live opponents do three things, and
+with the flag the chairs do them too:
+
+- **World Leader.** Every chair behind the leader votes to take two points from
+  it, in every session, with 2 votes to turn 120 (Online), 4 to turn 140 and 7
+  after. Live, five rivals cast 10, 19 and 37 votes at t111, t131 and t151.
+- **The Statue of Liberty.** Once another major holds eight points, and more
+  than the chair does, the chair may build it.
+- **Aid Requests.** From twelve points it answers every one.
+
+On 48 paired Russia maps (Deity, Religion target, every victory on) our seat won
+28 games without the flag, all Diplomatic, and 3 with it, all Religious. A rival
+held the Statue in 47 of the 48.
+
+**Its limits.** The votes are fitted to one live Deity game
+(`civvis-20261224T030320Z`). That seat reached 19 points and lost to a rival's
+launch at t155; the simulated one ends on 13 at the median, so the field may be
+harsher than the live one. Read the flag again when more games are in.
+
 #### A second check for the size of Deity rival economies
 
 The field above still gives rivals too few cities after #8813. To check

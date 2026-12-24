@@ -4989,6 +4989,20 @@
     color: var(--stat-color); font-size: var(--type-caption); line-height: 1; opacity: .8;
     text-shadow: 0 1px 2px #000;
   }
+  /* The final standings' red cross, for a civilization whose capital stands
+     under somebody else. The cell is as narrow as 28px, so the cross takes the
+     caret's place. The spring at the left is as wide as the cross's extra room
+     at the right, which keeps the count on the line the other rows' counts sit
+     on, and it gives way when two digits need the room. */
+  #playerhud .hud-city-toggle:has(.lost-capital-marker) {
+    display: flex; align-items: center; padding-inline: 3px 12px;
+  }
+  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before { content: ""; flex: 0 1 9px; }
+  #playerhud .lost-capital-marker {
+    position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
+    color: #ff5148; font-size: clamp(11px, .8vw, 13px); font-weight: 900; line-height: 1;
+    text-shadow: 0 1px 2px #000c;
+  }
   #playerhud .watch-as-link {
     width: calc(100% - 2px); height: 22px; margin: 0 1px; font-size: var(--type-micro);
   }
@@ -7044,6 +7058,9 @@
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  /* A watched table has no leader's opinion to mark, and the place kept for
+     the mark is a sixth of the room a phone has for a civ's name. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down))) .agenda-mark { display: none; }
   /* Every road at once, in as many columns as its own fitter picks. */
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }

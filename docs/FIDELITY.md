@@ -4955,6 +4955,76 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Four civilizations' land (2026-12-23)
+
+Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that
+Nubia, the Khmer and the Maya played, read every third turn, against what the
+engine paid for the same plot:
+
+| Rule | Tile-turns it covers | Host pays it |
+|---|---|---|
+| Nubia: a Mine on a bonus or luxury resource, 2 Gold | 67 | 67 |
+| Nubia: a Mine on a strategic resource, 1 Production | 124 | 124, 32 of them 1 more |
+| Nubian Pyramid: 1 Science for a Campus beside it | 42 | 41 |
+| Nubian Pyramid: 1 Production for an Industrial Zone | 41 | 41 |
+| Nubian Pyramid: 1 Culture for a Theater Square | 13 | 13 |
+| Nubian Pyramid: 1 Gold for a Commercial Hub or Harbor | 6 | 6 |
+| Khmer: a Farm beside a Holy Site, 1 Faith | 170 | 170 |
+| Khmer: a Farm beside an Aqueduct, 2 Food | 127 | 124, 4 of them 2 more |
+| Maya: a Farm, 1 Gold | 23 | 23 |
+| Maya: a Farm beside an Observatory, 1 Production | 8 | 8 |
+
+Every higher reading is on a plot that a flood or a forest fire had enriched: it
+paid the same extra before it was improved. The Pyramid's Food from a City Center is
+seen on two plots, both enriched before it was built. Each build added 3 Food, 2 of
+the Pyramid's own and 1 for the City Center. No Pyramid stood beside a Holy Site.
+Three Khmer Farms read 1 or 2 Food short on one turn each, which is unexplained.
+
+Korea's Farms and Mines beside a Seowon follow the shipped rows. No Korean game was
+among these; `korea-mines-beside-the-seowon` records that the live host pays them.
+
+Builders price the same rows, except Korea's, which that gene already prices.
+
+## A unique improvement is priced at what its tile will pay (2026-12-23)
+
+A plot with a unique improvement has always been paid in full here. A Builder
+choosing the job saw only the printed yields: 1 Food for a Terrace Farm that
+pays 4 Food and 1 Production beside three Mountains and a river, nothing at all
+for an Ice Hockey Rink. `Game::unique_improvement_clauses` asks the rules that
+pay the plot, so the price and the pay cannot drift apart, and a test compares
+the two for every unique improvement in the ruleset.
+
+The live games of 2026-12-22 show the cost. Leaders who own one built few or
+none:
+
+| Leader | Turns | Built |
+|---|---|---|
+| Pachacuti (three games) | 372 | 1 Terrace Farm |
+| Laurier (two games) | 323 | 0 Ice Hockey Rinks |
+| Menelik | 213 | 0 Rock-Hewn Churches |
+| Gitarja | 106 | 1 Kampung |
+
+Of 240 logged boards of 16 such leaders, 16 give another order, to Moai, Ice Hockey
+Rinks and Mekewaps in place of Mines and Farms. The Inca's do not change there:
+they owned one or two bare hills beside Mountains a game.
+
+Six such leaders on 480 matched simulated maps, with the live gene list (Inca,
+Netherlands, Cree, Indonesia, Canada, Egypt):
+
+- together they earn 0.7 to 1.7% more Culture from turn 80 on, and no yield falls;
+- the Inca earn 3 to 5% more Food and Population;
+- Indonesia won 96 of the 480 maps before and 80 after, and 52 and 36 of an earlier
+  240. With the new price for Indonesia alone, on 695 of those maps, it won 144
+  before and 132 after (z -1.1) with a slightly larger economy. The rest of the loss,
+  to 112, comes only when its rivals have the price too.
+
+Pricing every improvement this way, not only the unique ones, was tried and dropped:
+Science fell 1% at turns 120 to 140 and nothing rose.
+
+The Open-Air Museum keeps its own price (`sweden-builds-open-air-museums`): its
+Culture is the city's and not the plot's. The frozen rating anchor, and the
+`oldguard` rival built on it, keep the printed price.
+
 ## The Inca's Mountains (2026-12-23)
 
 `TRAIT_CIVILIZATION_GREAT_MOUNTAINS` lets the Inca work Mountains. Each pays 2
