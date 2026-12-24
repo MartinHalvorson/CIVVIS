@@ -1616,6 +1616,11 @@ pub struct BasicAi {
     /// each turn by the advanced agent; false for standalone controllers.
     /// See `advanced/religion_seat_charts_the_rivals.rs`.
     pub(crate) charts_rival_majorities: bool,
+    /// `religion-seat-scouts-the-open-border` acts for this seat this turn:
+    /// its explorers chart a rival that lets them in first. Set each turn by
+    /// the advanced agent; false for standalone controllers. See
+    /// `advanced/religion_seat_scouts_the_open_border.rs`.
+    pub(crate) scouts_the_open_border: bool,
     /// A lane's charting gene acts for this seat this turn, so the contact
     /// gap stays open (`domination-charts-every-capital`: a rival's original
     /// capital is uncharted). Set each turn by the advanced agent; false for
@@ -4110,6 +4115,7 @@ impl BasicAi {
             pursue_religion: true,
             bank_faith_for_apostle: false,
             charts_rival_majorities: false,
+            scouts_the_open_border: false,
             lane_charting_gap: false,
             skip_prophet_race: false,
             enter_prophet_race: false,
