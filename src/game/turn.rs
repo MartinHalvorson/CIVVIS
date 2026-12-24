@@ -15,6 +15,10 @@
 
 use super::*;
 
+/// Points of wall one point of Production mends, at every game speed: the
+/// `COMBAT_HEAL_CITY_OUTER_DEFENSES` row of `GlobalParameters`.
+pub(super) const WALL_MENDED_PER_PRODUCTION: f64 = 10.0;
+
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
 }
@@ -993,9 +997,15 @@ impl Game {
                     let max = self.city_max_wall_hp(&self.cities[&cid]);
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
-                    let repaired = (city.production.floor() as i32).min(max - city.wall_hp);
+                    // Ten points of wall to a point of Production
+                    // (`COMBAT_HEAL_CITY_OUTER_DEFENSES`): live T12 Deity,
+                    // 2026-12-23, a city making 6.9 went 144, 75, 6, 0. Every
+                    // one of 62 logged repair turns begun on another item and
+                    // not hit again fits (2026-12-18..24).
+                    let mendable = (city.production * WALL_MENDED_PER_PRODUCTION).floor() as i32;
+                    let repaired = mendable.min(max - city.wall_hp);
                     city.wall_hp += repaired;
-                    city.production -= repaired as f64;
+                    city.production -= repaired as f64 / WALL_MENDED_PER_PRODUCTION;
                     if city.wall_hp == max {
                         city.queue.remove(0);
                         mutated_yield_inputs = true;

@@ -1575,6 +1575,16 @@ impl Game {
                 return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
             }
         }
+        // The Production the whole wall takes. The host's menu asks for half
+        // of it on Online (the price is scaled, the mending is not), which is
+        // the quote read above in a live game.
+        if let Item::Project { project } = item {
+            if *project == ProductionNames::get().repair_outer_defenses {
+                let city = &self.cities[&cid];
+                let missing = (self.city_max_wall_hp(city) - city.wall_hp).max(0);
+                return missing as f64 / crate::game::turn::WALL_MENDED_PER_PRODUCTION;
+            }
+        }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
             if !self.active_congress_effects.is_empty() {
