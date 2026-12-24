@@ -1314,6 +1314,28 @@ hold as with the new one. `scrollbar-gutter: stable` on the root of the ten
 pages keeps the room from the start: 0 of 8. `beta/page_jump_test.py` sends
 every page in those pieces now.
 
+**Half of Tournaments was rows nobody could see (2026-12-24).** The self-play
+section lists 246 tournaments in a box 560 px tall that shows some twenty, a
+screen and a half down the page, and built all of them before the page was
+shown: 4,700 of its 8,500 elements. It opens on the first 40 now; the others
+are built while the page is idle, 40 at a time, and put in together. A filter,
+a search or the box scrolled has them there and then, and the counts on the
+buttons are of all of them from the start. The page as published, with the
+two scripts, in turns, the same laptop with a game running in another browser,
+14 loads each, medians:
+
+| | before | now |
+|---|---|---|
+| long tasks until the page is seen | 388 ms | 238 ms |
+| the longest | 205 ms | 95 ms |
+| the page is seen | 873 ms | 689 ms |
+
+None of it came back as a long task later. Putting the rest in 40 at a time as
+well was worse than before: the table is laid out anew for each lot (layout
+363 ms against 191). The columns settle by up to 22 px when the rest arrive,
+inside the box; nothing else moves. A find in the page in the first second or
+so does not see the later rows.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And
@@ -4136,6 +4158,39 @@ does not pay. On a slow computer more happens between two drawings of a world,
 less than half of them could be patched at all, and the boxes were 18% of the
 picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
 as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
+
+## A map was drawn behind the panels that hide it (2026-12-24)
+
+In Doctor Strange's two large boxes a world's standings and its victory tracker stand over its map. Their
+ground is 97% solid, and at 1366x768 they cover 88% of that map (57 to 61% at 1440x900 and 1920x1080).
+The map was drawn in full behind them, and these are the two worlds drawn most often. A tile, a city or a
+unit that lies under a panel with all of its ink is now left out (`flatCoverTest`, `web/assets/app_setup.js`).
+
+One drawing in those two boxes, 1366x768, with every effect, before / after, both arms at the same moment:
+
+| | full speed | 1/2 speed | 1/4 speed |
+| --- | --- | --- | --- |
+| first box | 10.4 / 7.2 ms | 19.9 / 16.2 ms | 22.1 / 14.5 ms |
+| second box | 10.0 / 5.2 ms | 18.2 / 10.9 ms | 29.4 / 21.2 ms |
+
+For the page, three pairs of 14 seconds each: 51.4 / 53.5 pictures a second at 1/2 speed (4% more, and 14 /
+10% of them late), 31.8 / 33.7 at 1/4 speed (6% more). Measured before the landmarks were stamped; with
+them the two boxes are 20.2 / 10.9 ms a drawing at 1/2 speed. A page with one map gains nothing: its map
+ends beside its panels.
+
+- The panels are measured when the browser says that one has another size, and not for each drawing, which
+  would lay the page out in the middle of it. That word comes after layout and before paint, so ground a
+  panel has just left is drawn before anyone can see that it was missing: 27 of 873 drawings in 16 seconds.
+- How far ink reaches was read off played worlds, the seen part of a map drawn cut and whole at one moment.
+  A tile's paper reaches 3.2 hex sides from its middle. A nameplate's glow is 7 pixels wide at any zoom, so
+  a city has a margin in pixels as well: with one in map units only, plates ended at a panel's edge.
+- Those worlds draw each turn on a canvas of their own and show it when all are ready. The first version
+  left out ground only on the page's own canvas, and so in one drawing of seventy.
+- The colours of the ground and the tints and borders of empires were painted in the order they were first
+  met. Tiles lie over each other by a hair, so a tile more or less at an edge of the view moved the line
+  between two others. They have an order of their own now, on every flat map.
+- What still differs is the seam between two batches of 48 tiles: half of the drawings differ in fewer than
+  160 of some 40,000 pixels. With all tiles in one batch it is 11 at most, by 16 of 255 or less.
 
 ## The AIs' notes come when their panel is open (2026-12-24)
 

@@ -81,15 +81,18 @@ fn the_tables_published_to_are_the_records() {
     // games, by whichever fit reads it.
     assert_eq!(Fit::SetUp.tables(), Fit::Played.tables());
     for fit in [Fit::Played, Fit::Mirrored] {
-        let listed: Vec<(usize, u32, usize)> = part(&record, fit)["tables"]["published"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|shape| {
-                let shape = numbers(shape);
-                (shape[0] as usize, shape[1] as u32, shape[2] as usize)
-            })
-            .collect();
+        let mut listed: std::collections::BTreeSet<(usize, u32, usize)> =
+            shapes(&part(&record, fit)["tables"]["published"])
+                .into_iter()
+                .collect();
+        if fit == Fit::Mirrored {
+            // And the tables with too few games for that rule which their
+            // own games carry.
+            let small = shapes(&record["mirror"]["small_tables"]["published"]);
+            assert!(small.iter().all(|shape| !listed.contains(shape)));
+            listed.extend(small);
+        }
+        let listed: Vec<(usize, u32, usize)> = listed.into_iter().collect();
         let tables = fit.tables();
         assert_eq!(tables.to_vec(), listed, "{}", fit.name());
         assert!(
