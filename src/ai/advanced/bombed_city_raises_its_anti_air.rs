@@ -95,18 +95,6 @@ pub(super) fn anti_air_item(g: &Game, item: &Item) -> bool {
 }
 
 impl AdvancedAi {
-    /// Whether we are at war with a living major.
-    fn bombed_city_major_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && g.is_at_war(pid, other.id)
-        })
-    }
-
     /// Whether a hostile bomber we can see reaches `pos` from its air base.
     pub(super) fn hostile_bomber_reaches(g: &Game, pid: usize, pos: Pos) -> bool {
         if g.war_mask_cached(pid) == Some(0) {
@@ -174,7 +162,7 @@ impl AdvancedAi {
         }
         let reached = Self::hostile_bomber_reaches(g, pid, city.pos);
         let capital = city.is_capital && city.original_owner == pid;
-        (reached || (capital && Self::bombed_city_major_war(g, pid))).then_some(reached)
+        (reached || (capital && g.at_war_with_a_major(pid))).then_some(reached)
     }
 
     /// The anti-air unit `cid` would start and its build turns: the

@@ -123,8 +123,11 @@ impl Game {
     /// Siege Cannon: +30 Ranged Strength against cities and Encampments, and
     /// those attacks are fully effective against walls rather than half.
     pub(in crate::game) fn gdr_siege_bonus(&self, unit: &Unit) -> f64 {
-        if unit.kind == "giant_death_robot" {
+        if unit.kind == "giant_death_robot"
+            && self.unit_modifier_grants_promotion(unit, "gdr_siege_laser")
+        {
             self.tree_effect(unit.owner, "gdr_ranged_vs_district")
+                .max(30.0)
         } else {
             0.0
         }
@@ -148,7 +151,9 @@ impl Game {
 
     pub(in crate::game) fn gdr_full_wall_damage(&self, unit: &Unit) -> bool {
         unit.kind == "giant_death_robot"
-            && self.tree_effect(unit.owner, "gdr_full_wall_damage") > 0.0
+            && self.unit_modifier_grants_promotion(unit, "gdr_siege_laser")
+            && (self.tree_effect(unit.owner, "gdr_full_wall_damage") > 0.0
+                || !self.players[unit.owner].attached_modifiers.is_empty())
     }
 
     /// The part of [`Game::matchup_bonus`] that asks only whose the opponent
@@ -469,12 +474,12 @@ impl Game {
     /// Barbarians and 38 of 45 on city-states.
     pub(in crate::game) fn flanking_support_unlocked(&self, owner: usize) -> bool {
         let has = |player: usize| self.tree_effect(player, "flanking_support") > 0.0;
-        if !self.players[owner].is_barbarian && !self.players[owner].is_minor {
+        if self.players[owner].is_major() {
             return has(owner);
         }
         let (mut known, mut with) = (0, 0);
         for major in &self.players {
-            if !major.is_minor && !major.is_barbarian && !major.civics.is_empty() {
+            if major.is_major() && !major.civics.is_empty() {
                 known += 1;
                 with += usize::from(has(major.id));
             }
@@ -2113,8 +2118,7 @@ impl Game {
             .iter()
             .filter(|player| {
                 player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && player.id != attacker
                     && !strike.victims.contains(&player.id)
             })

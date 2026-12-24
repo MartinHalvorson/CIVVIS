@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -30,11 +33,12 @@ def _make_cell(elo: float, margin: float, games: int, wins: int, *, bound: str =
     return cell
 
 
-def _sample_scoreboard() -> dict:
+def _sample_scoreboard(snapshot_utc: str | None = None) -> dict:
     """Realistic snapshot matching `.civvis-scoreboard-live.json` schema."""
+    stamp = snapshot_utc or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     cols = ["continents6", "continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_domination"]
     return {
-        "columns": [{"key": c, "games": 500, "rated": 500, "days": 30, "to": "2026-12-22T20:55:32Z", "self": None} for c in cols],
+        "columns": [{"key": c, "games": 500, "rated": 500, "days": 30, "to": stamp, "self": None} for c in cols],
         "baseline": 4,
         "days": 30,
         "rows": [
@@ -542,6 +546,197 @@ class PolicyConductorAndValidationTest(unittest.TestCase):
             res_corrupt = run_zsh({"CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1"})
             self.assertIn("keeping existing policy", res_corrupt.stdout)
             self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            # 8. Freshness guard: stale snapshot refuses overwrite when opted in; stays off when opted out.
+            stale_board = _sample_scoreboard("2020-01-01T00:00:00Z")
+            board_file.write_text(json.dumps(stale_board), encoding="utf-8")
+            res_stale_off = run_zsh({"CIVVIS_SCOREBOARD_MAX_AGE_S": "3600"}, forbid_python=True)
+            self.assertEqual(res_stale_off.stdout.strip(), "")
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            res_stale_on = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "3600",
+            })
+            self.assertIn("scoreboard snapshot stale", res_stale_on.stdout)
+            self.assertIn("keeping existing policy", res_stale_on.stdout)
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            # 9. Invalid CIVVIS_SCOREBOARD_MAX_AGE_S fails closed without mutating policy.
+            res_bad_age = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "notanumber",
+            }, forbid_python=True)
+            self.assertIn("invalid CIVVIS_SCOREBOARD_MAX_AGE_S", res_bad_age.stdout)
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            # 10. CIVVIS_SCOREBOARD_MAX_AGE_S=0 explicitly disables freshness guard.
+            policy_file.write_text(initial_policy, encoding="utf-8")
+            res_age_zero = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "0",
+            })
+            self.assertIn("say scoreboard conductor: selected", res_age_zero.stdout)
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_file.read_text(encoding="utf-8"))
+
+            # 11. CIVVIS_SCOREBOARD_REFRESH_CMD refreshes a stale/missing snapshot and applies cleanly.
+            policy_file.write_text(initial_policy, encoding="utf-8")
+            board_file.unlink()
+            fresh_json = json.dumps(_sample_scoreboard())
+            refresher = root / "refresh_board.py"
+            refresher.write_text(
+                "import os, pathlib, sys\n"
+                f"pathlib.Path(os.environ['CIVVIS_SCOREBOARD_PATH']).write_text({fresh_json!r}, encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            res_refreshed = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "3600",
+                "CIVVIS_SCOREBOARD_REFRESH_CMD": f"{shlex.quote(sys.executable)} {shlex.quote(str(refresher))}",
+            })
+            self.assertIn("say scoreboard conductor: selected", res_refreshed.stdout)
+            self.assertTrue(board_file.is_file())
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_file.read_text(encoding="utf-8"))
+
+
+class ScoreboardFreshnessGuardTest(unittest.TestCase):
+    def test_stale_mtime_and_stale_embedded_timestamp_refuse_apply_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board_path = root / "board.json"
+            policy_path = root / "policy"
+            original = "CIVVIS_TAG_PREFIX=civvis-t10-\nCIVVIS_SEAT_LEADER=LEADER_TRAJAN\n"
+            policy_path.write_text(original, encoding="utf-8")
+
+            # Case 1: Fresh embedded timestamp, but file mtime is 48 hours old -> fail closed.
+            board_path.write_text(json.dumps(_sample_scoreboard()), encoding="utf-8")
+            old_mtime = time.time() - 48 * 3600
+            os.utime(board_path, (old_mtime, old_mtime))
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("file mtime", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+            # Case 2: Brand-new file mtime, but embedded columns[].to is 48 hours old -> fail closed.
+            old_iso = datetime.datetime.fromtimestamp(
+                time.time() - 48 * 3600, datetime.timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            board_path.write_text(json.dumps(_sample_scoreboard(old_iso)), encoding="utf-8")
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("columns[].to", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+            # Case 3: Top-level generated_utc overrides older column watermarks when fresh.
+            fresh_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            board_with_gen = _sample_scoreboard(old_iso)
+            board_with_gen["generated_utc"] = fresh_iso
+            board_path.write_text(json.dumps(board_with_gen), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as out:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("# Scoreboard scheduler pick:", out.getvalue())
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_path.read_text(encoding="utf-8"))
+
+            # Case 4: --max-scoreboard-age-s 0 explicitly disables the freshness guard.
+            policy_path.write_text(original, encoding="utf-8")
+            board_path.write_text(json.dumps(_sample_scoreboard(old_iso)), encoding="utf-8")
+            os.utime(board_path, (old_mtime, old_mtime))
+            with redirect_stdout(io.StringIO()):
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "0",
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_path.read_text(encoding="utf-8"))
+
+    def test_stdin_without_embedded_timestamp_fails_closed_when_enforced(self):
+        unstamped = _sample_scoreboard()
+        for col in unstamped["columns"]:
+            col.pop("to", None)
+        info = sched.inspect_scoreboard_freshness("-", unstamped, max_age_s=3600, now=1_700_000_000.0)
+        self.assertFalse(info["fresh"])
+        self.assertTrue(any("no file mtime or embedded timestamp" in r for r in info["reasons"]))
+
+    def test_refresh_cmd_recovers_stale_and_fails_closed_on_error_or_persistent_staleness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board_path = root / "board.json"
+            policy_path = root / "policy"
+            original = "CIVVIS_TAG_PREFIX=civvis-t10-\n"
+            policy_path.write_text(original, encoding="utf-8")
+
+            stale_iso = "2020-01-01T00:00:00Z"
+            board_path.write_text(json.dumps(_sample_scoreboard(stale_iso)), encoding="utf-8")
+            fresh_json = json.dumps(_sample_scoreboard())
+
+            # 1. Working refresh hook using {scoreboard} token updates snapshot and applies cleanly.
+            ok_script = root / "ok_refresh.py"
+            ok_script.write_text(
+                "import pathlib, sys\n"
+                f"pathlib.Path(sys.argv[1]).write_text({fresh_json!r}, encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()) as out:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", f"{shlex.quote(sys.executable)} {shlex.quote(str(ok_script))} {{scoreboard}}",
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                    "--json",
+                ])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(out.getvalue())
+            self.assertTrue(parsed["scoreboard_freshness"]["fresh"])
+            self.assertTrue(parsed["scoreboard_freshness"]["refreshed"])
+            self.assertIn("CIVVIS_SEAT_VICTORY_MIX=", policy_path.read_text(encoding="utf-8"))
+
+            # 2. Failing refresh hook (exit 1) leaves policy untouched.
+            policy_path.write_text(original, encoding="utf-8")
+            board_path.write_text(json.dumps(_sample_scoreboard(stale_iso)), encoding="utf-8")
+            fail_cmd = f"{shlex.quote(sys.executable)} -c 'import sys; sys.stderr.write(\"boom\\n\"); sys.exit(7)'"
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", fail_cmd,
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("exited 7", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+            # 3. No-op refresh hook (exits 0 but leaves snapshot stale) still fails closed.
+            noop_cmd = f"{shlex.quote(sys.executable)} -c 'pass'"
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", noop_cmd,
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("even after --refresh-cmd succeeded", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
 
 
 class HotseatBatchPlannerTest(unittest.TestCase):

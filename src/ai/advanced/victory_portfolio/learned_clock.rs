@@ -616,9 +616,7 @@ fn size(value: f64) -> f64 {
 pub(super) fn rivals(g: &Game, pid: usize) -> Vec<usize> {
     g.players
         .iter()
-        .filter(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !g.same_team(pid, p.id)
-        })
+        .filter(|p| p.id != pid && p.alive && p.is_major() && !g.same_team(pid, p.id))
         .map(|p| p.id)
         .collect()
 }
@@ -681,10 +679,7 @@ fn borrowed(g: &Game) -> bool {
 
 /// The majors a game dealt in, alive or not.
 fn seats(g: &Game) -> usize {
-    g.players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count()
+    g.players.iter().filter(|p| p.is_major()).count()
 }
 
 /// The difficulty's rung, Settler the lowest; `None` for one the game does
@@ -1026,12 +1021,7 @@ pub(super) fn holy_sites(g: &Game, pid: usize) -> usize {
 pub(super) fn visitor_rate(g: &Game, pid: usize, from: &[usize]) -> f64 {
     let tourism = g.tourism_per_turn(pid).max(0.0);
     let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-    let starting = g
-        .players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count()
-        .max(1);
+    let starting = g.players.iter().filter(|p| p.is_major()).count().max(1);
     from.iter()
         .map(|other| {
             (tourism - religious) * g.international_tourism_multiplier(pid, *other, false)
@@ -1091,13 +1081,9 @@ impl DominationParts {
         let capitals: Vec<_> = g
             .cities
             .values()
-            .filter(|city| {
-                city.is_capital
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-            })
+            .filter(|city| city.is_capital && g.players[city.original_owner].is_major())
             .collect();
-        let major = |p: &&crate::game::Player| !p.is_minor && !p.is_barbarian;
+        let major = |p: &&crate::game::Player| p.is_major();
         let mut parts = Self {
             capitals: capitals.len(),
             held: capitals

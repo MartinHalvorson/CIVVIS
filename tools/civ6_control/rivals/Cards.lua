@@ -3,8 +3,8 @@
 -- its neighbors (Natural Philosophy) at 100 to 200, so in ten recorded seats that
 -- card was in for 1% of turns 50 to 100 and Rationalism never.
 --
--- A rival's own choice stands unless a higher yield fits one of its slots
--- or it needs help paying its army.
+-- Keep the rival's choices unless it can improve yields, pay for its army
+-- or supply a Spaceport in the final stretch of the science race.
 -- Follow GovernmentScreen.lua:1385-1422 and 1540-1570. Ask for unlocked,
 -- legal cards only when changes are free. Ask at the start of the turn the
 -- rival completes a civic, just after its own choice. The game refuses
@@ -175,8 +175,47 @@ local function cutUpkeep(player, culture, slots, total, held)
     return false
 end
 
+-- In Gathering Storm, Aerospace Contractors gives each Spaceport city
+-- 3 Aluminum and 3 Power. Start stocking up after the Mars Colony so the
+-- rival can build laser stations as soon as it gets Offworld Mission.
+local function laserSupply(player, job)
+    if job ~= "RESEARCH" and job ~= "LAUNCH" and job ~= "LASER" then return end
+    local card = GameInfo.Policies.POLICY_FUTURE_VICTORY_SCIENCE
+    local mars = GameInfo.Projects and GameInfo.Projects.PROJECT_LAUNCH_MARS_BASE
+    if card and card.GovernmentSlotType == "SLOT_WILDCARD" and mars
+        and read(read(player, "GetStats"), "GetNumProjectsAdvanced", 0, mars.Index) > 0 then return card end
+end
+
+-- Only give up Tourism. If the Tourism card is in an economic slot,
+-- an economic policy in a wildcard can move there without losing its effect.
+local function equipContractors(slots, total, card, short)
+    local target, economic, spare, empty
+    for i = 0, total - 1 do
+        local slot = slots[i]
+        local name = slot.row and slot.row.PolicyType
+        local tourism = name == "POLICY_HERITAGE_TOURISM" or name == "POLICY_SATELLITE_BROADCASTS"
+        if slot.kind == "SLOT_WILDCARD" then
+            -- A rival in debt may need the vacancy for a discount on upkeep.
+            if not slot.row and not short then slot.row = card return true end
+            if tourism then target = i end
+            if slot.row and slot.row.GovernmentSlotType == "SLOT_ECONOMIC" then spare = i end
+        elseif slot.kind == "SLOT_ECONOMIC" then
+            if not slot.row then empty = i elseif tourism then economic = i end
+        end
+    end
+    local move = empty or (not target and economic)
+    if move and spare then
+        slots[move].row, slots[spare].row = slots[spare].row, card
+    elseif target then
+        slots[target].row = card
+    else
+        return false
+    end
+    return true
+end
+
 -- The slots of the government screen's request, or nil when the rival's own choice stands.
-local function betterCards(player, culture)
+local function betterCards(player, culture, job)
     local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
     if type(total) ~= "number" or total <= 0 then return nil end
     for i = 0, total - 1 do
@@ -190,6 +229,10 @@ local function betterCards(player, culture)
         if row then held[row.PolicyType] = true end
     end
     local worth, short = cardWorth(player, held), shortOfGold(player, held)
+    local supply = laserSupply(player, job)
+    -- Claim a wildcard before the yield cards take the same opening.
+    local changed = supply and not held[supply.PolicyType] and canSlot(culture, supply)
+        and equipContractors(slots, total, supply, short)
     cityStateCards(player, culture, held, worth)
     -- Only consider switching from Diplomatic League to another diplomatic card
     -- if the rival is out of Envoys (CityStates.lua:635).
@@ -198,8 +241,9 @@ local function betterCards(player, culture)
         local name = slot.row and slot.row.PolicyType
         slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
         -- Protect these in wildcards too. Only cutUpkeep may replace Limes.
-        slot.reserved = short and (name == "POLICY_LIMES" or name == "POLICY_CONSCRIPTION"
-            or name == "POLICY_LEVEE_EN_MASSE")
+        slot.reserved = supply and name == supply.PolicyType
+            or short and (name == "POLICY_LIMES" or name == "POLICY_CONSCRIPTION"
+                or name == "POLICY_LEVEE_EN_MASSE")
     end
     local wanted = {}
     for name, value in pairs(worth) do
@@ -212,7 +256,6 @@ local function betterCards(player, culture)
         if a.worth ~= b.worth then return a.worth > b.worth end
         return a.row.Index < b.row.Index
     end)
-    local changed = false
     for _, card in ipairs(wanted) do
         local best, kind = nil, card.row.GovernmentSlotType
         for i = 0, total - 1 do
@@ -246,7 +289,7 @@ local function betterCards(player, culture)
     return clear, add
 end
 
-local function chooseCards(id)
+local function chooseCards(id, job)
     local player = Players[id]
     if not eligible(player) then return end
     local culture = player:GetCulture()
@@ -254,13 +297,19 @@ local function chooseCards(id)
         and culture.IsPolicyBanned) then return end
     -- GovernmentScreen.lua:842-852,1383-1401. Check the acting player's
     -- edit window as well as the cost. An empty slot can open it between civics.
+    -- One of the screen's checks is left out on purpose: `PolicyChangeMade`. The
+    -- game's own AI has often changed its cards already when this is asked (472 of
+    -- 743 windows in six recorded games). This takes the place of that choice in
+    -- the same free window, once a turn, and the rival still ends it with one full set.
+    -- Not in the turn of a new government: those cards are for its slots, which show
+    -- only the turn after (28 of 31 requests that met other slots left a gap, 3 of 312 others).
     local ok, allowed = pcall(Game and Game.IsAllowStrategicCommands, id)
-    if not ok or allowed ~= true or read(culture, "PolicyChangeMade") ~= false
+    if not ok or allowed ~= true or read(culture, "GovernmentChangeMade") ~= false
         or read(culture, "GetCostToUnlockPolicies") ~= 0 then return end
     if read(culture, "CivicCompletedThisTurn") ~= true then
         local open = read(culture, "GetNumPolicySlotsOpen")
         if type(open) ~= "number" or open <= 0 then return end
     end
-    local clear, add = betterCards(player, culture)
+    local clear, add = betterCards(player, culture, job)
     if clear then culture:RequestPolicyChanges(clear, add) end
 end

@@ -133,13 +133,10 @@ impl AdvancedAi {
         {
             return false;
         }
-        let mut rivals = g.players.iter().filter(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-        });
+        let mut rivals = g
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major());
         match (rivals.next(), rivals.next()) {
             (Some(rival), None) => !g.is_at_war(pid, rival.id),
             _ => false,

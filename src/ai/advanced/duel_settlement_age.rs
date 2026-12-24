@@ -72,9 +72,7 @@ impl AdvancedAi {
                 let player = &g.players[city.owner];
                 city.owner != pid
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
+                    && player.is_major()
                     && !g.same_team(pid, city.owner)
             })
             .map(|city| g.wdist_capped(site, city.pos, 9))

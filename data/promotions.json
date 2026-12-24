@@ -1,6 +1,6 @@
 {
-  "ranger": {"class":"recon","tier":1,"effects":{"woods_move_cost":1},"note":"Woods and Rainforest cost 1 Movement."},
-  "alpine": {"class":"recon","tier":1,"effects":{"hills_move_cost":1},"note":"Hills cost 1 Movement."},
+  "ranger": {"class":"recon","tier":1,"modifiers":["ranger_ignore_forest_movement_penalty"],"note":"Woods and Rainforest cost 1 Movement."},
+  "alpine": {"class":"recon","tier":1,"modifiers":["alpine_ignore_hills_movement_penalty"],"note":"Hills cost 1 Movement."},
   "sentry": {"class":"recon","tier":2,"requires":["ranger","alpine"],"effects":{"see_through_woods":1}},
   "guerrilla": {"class":"recon","tier":2,"requires":["ranger","alpine"],"modifiers":["fade_bonus_move_after_attacking"]},
   "spyglass": {"class":"recon","tier":3,"requires":["sentry"],"modifiers":["spyglass_bonus_sight"]},
@@ -10,7 +10,7 @@
   "battlecry": {"class":"melee","tier":1,"effects":{"attack_vs_melee_ranged":7}},
   "tortoise": {"class":"melee","tier":1,"effects":{"defend_ranged":10}},
   "commando": {"class":"melee","tier":2,"requires":["battlecry","amphibious"],"effects":{"movement":1,"scale_cliffs":1}},
-  "amphibious": {"class":"melee","tier":2,"requires":["tortoise","commando"],"effects":{"amphibious":1}},
+  "amphibious": {"class":"melee","tier":2,"requires":["tortoise","commando"],"effects":{"amphibious":1},"modifiers":["amphibious_bonus_ignore_shores"]},
   "zweihander": {"class":"melee","tier":3,"requires":["commando","amphibious"],"effects":{"vs_anti_cavalry":7}},
   "urban_warfare": {"class":"melee","tier":3,"requires":["commando","amphibious"],"effects":{"district_melee":10}},
   "elite_guard": {"class":"melee","tier":4,"requires":["zweihander","urban_warfare"],"modifiers":["elite_guard_additional_attack","mod_move_after_attacking"]},

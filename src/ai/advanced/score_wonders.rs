@@ -161,9 +161,7 @@ impl AdvancedAi {
             .filter(|other| {
                 other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
+                    && other.is_major()
                     && g.has_met(pid, other.id)
                     && !g.same_team(pid, other.id)
             })
@@ -218,7 +216,7 @@ impl AdvancedAi {
                 return Some("expansion first: a Settler is queued".to_string());
             }
         }
-        if Self::score_wonder_at_war(g, pid) {
+        if g.at_war_with_a_major(pid) {
             return Some("safety first: a major is at war with us".to_string());
         }
         let ours = g.military_power(pid);
@@ -304,17 +302,6 @@ impl AdvancedAi {
         plan.threatened_city != Some(cid) && !attacked
     }
 
-    /// Whether a major is at war with `pid`.
-    fn score_wonder_at_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        })
-    }
-
     /// Whether the race may take `cid`'s queue from its current head (see the
     /// module, point 4). An empty queue may always be taken.
     pub(super) fn score_wonder_may_pass(&self, g: &Game, pid: usize, cid: u32) -> bool {
@@ -349,7 +336,7 @@ impl AdvancedAi {
                             })
                     })
                     .count();
-                !Self::score_wonder_at_war(g, pid) && soldiers >= cities
+                !g.at_war_with_a_major(pid) && soldiers >= cities
             }
             Item::Building { building } => {
                 let walls = g
@@ -366,7 +353,7 @@ impl AdvancedAi {
                     && !g.city_has_district_family(city, crate::name!("campus"));
                 !(first_campus || *district == "bath" || *district == "aqueduct")
             }
-            Item::Formation { .. } => !Self::score_wonder_at_war(g, pid),
+            Item::Formation { .. } => !g.at_war_with_a_major(pid),
             Item::Project { project } => g
                 .rules
                 .projects

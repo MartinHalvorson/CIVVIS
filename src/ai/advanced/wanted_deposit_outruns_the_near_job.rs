@@ -91,8 +91,7 @@ impl AdvancedAi {
             return BTreeSet::new();
         }
         let target = self.active_victory_target(g);
-        let military_need =
-            target == Some(VictoryTarget::Domination) || Self::at_war_with_a_major(g, pid);
+        let military_need = target == Some(VictoryTarget::Domination) || g.at_war_with_a_major(pid);
         if military_need {
             let mut wanted = self.strategic_deposits_wanted(g, pid);
             wanted.extend(self.power_fuel_deposits_wanted(g, pid));

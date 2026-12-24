@@ -211,11 +211,7 @@ impl Game {
     /// Taj Mahal adds one Era Score to Moments whose base value is at least
     /// two. No call site supplies a score or reimplements an era window.
     pub(super) fn add_historic_moment(&mut self, pid: usize, moment: &str) -> bool {
-        if pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
-            || self.players[pid].is_free_city
-        {
+        if pid >= self.players.len() || !self.players[pid].is_major() {
             return false;
         }
         let Some(amount) = self.historic_moment_spec(moment).map(|spec| spec.era_score) else {
@@ -241,11 +237,7 @@ impl Game {
         ordinary_moment: Option<&str>,
         world_first_moment: Option<&str>,
     ) -> bool {
-        if pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
-            || self.players[pid].is_free_city
-        {
+        if pid >= self.players.len() || !self.players[pid].is_major() {
             return false;
         }
         let counter = format!("historic_moment:{key}");
@@ -253,11 +245,7 @@ impl Game {
             return false;
         }
         let first_in_world = !self.players.iter().any(|other| {
-            other.id != pid
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && other.counters.contains_key(&counter)
+            other.id != pid && other.is_major() && other.counters.contains_key(&counter)
         });
         self.players[pid].counters.insert(counter, 1);
         let preferred = first_in_world
@@ -315,9 +303,7 @@ impl Game {
         let mut eras: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            .filter(|player| player.alive && player.is_major())
             .map(|player| self.player_era(player.id))
             .collect();
         if eras.is_empty() {
@@ -526,20 +512,14 @@ impl Game {
         ordinary_moment: &str,
         world_first_moment: &str,
     ) -> bool {
-        if pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
-            || self.players[pid].is_free_city
-        {
+        if pid >= self.players.len() || !self.players[pid].is_major() {
             return false;
         }
         let counter = format!("historic_moment:{key}");
-        let first_in_world = !self.players.iter().any(|other| {
-            !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && other.counters.contains_key(&counter)
-        });
+        let first_in_world = !self
+            .players
+            .iter()
+            .any(|other| other.is_major() && other.counters.contains_key(&counter));
         *self.players[pid].counters.entry(counter).or_insert(0) += 1;
         let moment = if first_in_world {
             world_first_moment

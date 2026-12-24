@@ -518,7 +518,7 @@ impl Game {
         // suzerain, and reading `suzerain_of` directly hits the flat
         // `suzerain_stable` memo without allocating or cloning a `BTreeMap`.
         let viewer_seat = &self.players[viewer];
-        if !viewer_seat.is_minor && !viewer_seat.is_barbarian && viewer_seat.alive {
+        if viewer_seat.is_major() && viewer_seat.alive {
             let amani_minor = if !viewer_seat.governor_roster.is_empty()
                 && viewer_seat
                     .governor_roster
@@ -706,7 +706,7 @@ impl Game {
     pub(super) fn suzerain_input_map(&self) -> BTreeMap<usize, Option<usize>> {
         self.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .map(|minor| (minor.id, self.suzerain_of(minor.id)))
             .collect()
     }

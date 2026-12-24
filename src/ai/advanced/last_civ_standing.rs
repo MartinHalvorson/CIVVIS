@@ -39,17 +39,13 @@ pub(super) const FINAL_WAR_OBJECTIVE_SLACK: i32 = 3;
 /// Whether `pid` is a civilization fighting a world's final war: the world
 /// plays to its last civilization and this seat is one of them.
 pub(super) fn fights_the_final_war(g: &Game, pid: usize) -> bool {
-    g.plays_to_the_last_civ() && !g.players[pid].is_minor && !g.players[pid].is_barbarian
+    g.plays_to_the_last_civ() && g.players[pid].is_major()
 }
 
 /// A rival civilization a final war has to finish.
 fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
     let player = &g.players[owner];
-    owner != pid
-        && player.alive
-        && !player.is_minor
-        && !player.is_barbarian
-        && !g.same_team(pid, owner)
+    owner != pid && player.alive && player.is_major() && !g.same_team(pid, owner)
 }
 
 impl AdvancedAi {
@@ -141,8 +137,7 @@ impl AdvancedAi {
             let owner = &g.players[city.owner];
             if city.owner == pid
                 || !owner.alive
-                || owner.is_minor
-                || owner.is_barbarian
+                || !owner.is_major()
                 || g.same_team(pid, city.owner)
             {
                 continue;
