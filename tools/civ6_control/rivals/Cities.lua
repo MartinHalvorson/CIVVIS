@@ -327,6 +327,33 @@ local function portBarrier(port, queue)
     if x and y and lowland(Map.GetPlot(x, y)) then return buildOrder(barrier, "BUILDING") end
 end
 
+-- Only a Temple lets a city train Apostles, and only an Apostle can launch the
+-- Inquisition that wins its own cities back. Every founder gets one Temple, in the
+-- most productive city that can start it.
+local function firstTemple(player, taken, atWar)
+    local own = read(read(player, "GetReligion"), "GetReligionTypeCreated", -1)
+    local faith = own >= 0 and GameInfo.Religions[own]
+    if not faith or faith.Pantheon then return end
+    local best, order, pace = nil, nil, -1
+    for _, city in player:GetCities():Members() do
+        local queue, buildings = city:GetBuildQueue(), city:GetBuildings()
+        local current = queue:GetCurrentProductionTypeHash()
+        for _, choice in ipairs(cityChoices.BUILDING_TEMPLE or {}) do
+            local row = choice.row
+            if current == row.Hash or read(buildings, "HasBuilding", false, row.Index) then return end
+            local free = not current or current == 0 or canWait(current, atWar)
+            local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+            if free and not taken[city:GetID()] and rate > pace and canMake(queue, row) then
+                best, order, pace = city, buildOrder(row, "BUILDING"), rate
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, order)
+    end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -340,7 +367,10 @@ local function directCities(id, lane, job, support)
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
     local settled = pastOpening(player)
-    if settled and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar) end
+    if settled and not guard and job ~= "LASER" then
+        firstTemple(player, taken, atWar)
+        sendBuilders(player, taken, atWar)
+    end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
     local science, engineer = false, false
     if lane == "moonshot" and job ~= "LASER" and not guard and campus and zone then

@@ -51,6 +51,8 @@ mod city_power;
 mod climate_history;
 pub use climate_history::note_rivals_since;
 mod dedication_history;
+mod era_history;
+pub use era_history::EraClock;
 mod great_people;
 use great_people::*;
 mod great_commanders;
@@ -3719,6 +3721,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if state.dedication_choices.is_some_and(|choices| choices > 0) {
         state.observed_dedication_activity = dedication_history::through(&raw, state.turn);
     }
+    state.world_era_since = era_history::through(&raw, best_start, &state);
     climate_history::note_rivals(&raw, best_start, &mut state);
     state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
     (state.refused_improves, state.refused_improvement_names) =
