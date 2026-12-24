@@ -22,7 +22,7 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
     let source = include_str!("../obs.rs");
     for assignment in [
         "observation[\"map\"][\"tiles\"] = Value::Array(tiles);",
-        "observation[\"units\"] = Value::Array(units);",
+        "observation[\"units\"] = units;",
         "observation[\"cities\"] = Value::Array(cities);",
         "observation[\"visible\"] = visible;",
         "observation[\"turn_visible\"] = if",
@@ -2830,15 +2830,20 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
 
         // Asked for as text, a spectator's whole map is the same bytes the
         // tree would have written. A seated view's is still built as tiles.
+        // The units are text for both (`what_a_page_is_not_sent_is_named_by_
+        // no_page` reads those, and the cities).
         let (mut document, marked) =
             with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
         assert_eq!(marked.marks, marks);
         if let Some(text) = marked.take_text() {
             document["map"]["tiles"] = Value::Null;
+            let mut expected = plain.clone();
+            expected["cities"] = document["cities"].clone();
+            let units = serde_json::to_vec(&plain["units"]).unwrap();
             let mut out = Vec::new();
-            write_document(&mut out, &document, Some(&text), None).unwrap();
-            assert_eq!(out, serde_json::to_vec(&plain).unwrap());
+            write_document(&mut out, &document, Some(&text), &[("units", units)]).unwrap();
+            assert_eq!(out, serde_json::to_vec(&expected).unwrap());
             whole_maps += 1;
         } else {
             assert_eq!(&marked.take(5), &tiles[5]);

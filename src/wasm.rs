@@ -57,9 +57,10 @@ thread_local! {
     /// Multiple player turns share one game turn at Blitz and slower, so
     /// `(seed, turn, finished)` no longer identifies every paint boundary.
     static FRAME_SEQUENCE: Cell<u64> = const { Cell::new(0) };
-    /// The reasoning the answer being made carries, already written out: like
-    /// [`WHOLE_MAP`], text that takes a placeholder's place ([`sized_json`]).
-    static REASONING: Cell<Option<Vec<u8>>> = const { Cell::new(None) };
+    /// Parts of the answer being made that are already written out, by their
+    /// key in it: like [`WHOLE_MAP`], text that takes a placeholder's place
+    /// ([`sized_json`]).
+    static PARTS: Cell<Vec<(&'static str, Vec<u8>)>> = const { Cell::new(Vec::new()) };
     /// The browser has one viewer and one map baseline. Keep just the compact
     /// per-tile marks here rather than sending its immutable terrain back over
     /// the worker boundary on every rendered turn.
@@ -209,6 +210,15 @@ fn advance_one_frame(session: &mut Session, held: SpectatorFrame) -> u64 {
     budget
 }
 
+/// Answer with `text` where the document being made holds nothing under `key`.
+fn write_out(key: &'static str, text: Vec<u8>) {
+    PARTS.with(|held| {
+        let mut parts = held.take();
+        parts.push((key, text));
+        held.set(parts);
+    });
+}
+
 /// The fields [`decorate`](super::decorate) adds from `Shared`'s atomics.
 fn decorate_browser(o: &mut Value) {
     o["pace"] = json!(PACE.with(Cell::get));
@@ -266,6 +276,9 @@ fn deliver_browser_tiles(
     // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
     // without cloning a single `Vec<u64>`.
     if let Some(mut marked) = marked {
+        if let Some(text) = marked.take_units() {
+            write_out("units", text);
+        }
         let Some(Value::Object(map)) = state.get_mut("map") else {
             return;
         };
@@ -440,7 +453,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             if let Some(cursor) = query_value(target, "think") {
                 let text = session.reasoning_text(cursor.parse::<u64>().unwrap_or(0));
                 o["ai_reasoning"] = Value::Null;
-                REASONING.with(|held| held.set(Some(text)));
+                write_out("ai_reasoning", text);
             }
             decorate_browser(&mut o);
             // What the frame in this answer costs on the wall clock; the shim
@@ -769,7 +782,7 @@ fn sized_json(
     hint: usize,
     record_state_len: bool,
 ) -> *mut u8 {
-    let reasoning = REASONING.with(Cell::take);
+    let parts = PARTS.with(Cell::take);
     let want = hint.max(4096) + whole_map.map_or(0, |text| text.len());
     let slot_free = RESPONSE_OUT.with(Cell::get).is_none();
     let mut out = if slot_free {
@@ -783,7 +796,7 @@ fn sized_json(
         Vec::with_capacity(want)
     };
     out.extend_from_slice(&[0u8; 4]);
-    let written = crate::obs::write_document(&mut out, value, whole_map, reasoning.as_deref());
+    let written = crate::obs::write_document(&mut out, value, whole_map, &parts);
     if let Err(error) = written {
         out.truncate(4);
         let fallback = format!("{{\"error\":\"cannot serialise the answer: {error}\"}}");

@@ -4491,7 +4491,8 @@ fn the_reasoning_written_as_text_is_the_same_document() {
             let mut document = session.state();
             document["ai_reasoning"] = Value::Null;
             let mut out = Vec::new();
-            crate::obs::write_document(&mut out, &document, None, Some(&text)).unwrap();
+            let parts = [("ai_reasoning", text)];
+            crate::obs::write_document(&mut out, &document, None, &parts).unwrap();
             document["ai_reasoning"] = wanted;
             let read: Value = serde_json::from_slice(&out).expect("the document is JSON");
             let plain = serde_json::to_vec(&document).unwrap();
@@ -4502,6 +4503,85 @@ fn the_reasoning_written_as_text_is_the_same_document() {
     let unwatched = Session::new(current());
     let read: Value = serde_json::from_slice(&unwatched.reasoning_text(0)).unwrap();
     assert_eq!(read, unwatched.reasoning_json(0));
+}
+
+/// A browser's frame says of its units and cities what every other reader's
+/// does, less the fields no page names: to a spectator, a seat and a player.
+#[test]
+fn what_a_page_is_not_sent_is_named_by_no_page() {
+    let mut watched = Session::new(watched_table());
+    for _ in 0..18 {
+        watched.step();
+    }
+    let played = Session::new(current());
+    let mut left_out = std::collections::BTreeSet::new();
+    let mut reader = |session: &Session| {
+        let (mut sent, marked) =
+            crate::obs::with_whole_map_as_text(None, Vec::new(), false, || session.state());
+        let units = marked.and_then(|mut marked| marked.take_units());
+        assert_eq!(sent["units"], Value::Null, "the units are not built twice");
+        let units = units.expect("the units came as text");
+        sent["units"] = serde_json::from_slice(&units).expect("the text is JSON");
+        // Asked for afterwards: what a page is spared, nobody else is.
+        let mut whole = session.state();
+        for list in ["units", "cities"] {
+            let whole = whole[list].as_array_mut().unwrap();
+            let sent = sent[list].as_array().unwrap();
+            assert_eq!(sent.len(), whole.len(), "{list}");
+            for (sent, whole) in sent.iter().zip(whole) {
+                whole.as_object_mut().unwrap().retain(|key, _| {
+                    let kept = sent.get(key).is_some();
+                    if !kept {
+                        left_out.insert(key.clone());
+                    }
+                    kept
+                });
+                assert_eq!(sent, whole, "{list}");
+            }
+        }
+        for document in [&mut sent, &mut whole] {
+            document["map"]["tiles"] = Value::Null;
+        }
+        assert_eq!(sent, whole, "the rest of the document is unchanged");
+        assert!(!sent["units"].as_array().unwrap().is_empty());
+        sent["cities"].as_array().unwrap().len()
+    };
+    assert!(reader(&watched) > 0);
+    watched.set_view_player(Some(1)).expect("a major seat");
+    assert!(reader(&watched) > 0);
+    reader(&played);
+    assert!(left_out.len() > 20, "{left_out:?}");
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut folders = vec![root.join("web"), root.join("beta")];
+    let mut pages = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            if !path
+                .extension()
+                .is_some_and(|kind| kind == "js" || kind == "html")
+            {
+                continue;
+            }
+            pages += 1;
+            let source = std::fs::read_to_string(&path).unwrap();
+            let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            for name in source.split(|c| !word(c)) {
+                assert!(
+                    !left_out.contains(name),
+                    "{} reads `{name}`, which a frame leaves out for a page \
+                     (`no_page_reads` in src/obs.rs): send it again",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(pages > 20, "{pages} pages read");
 }
 
 #[test]
