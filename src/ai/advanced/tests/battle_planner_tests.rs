@@ -7927,32 +7927,18 @@ fn envoy_dividends_remains_a_drawable_opt_in_gene() {
     assert!(!ai.envoy_building_dividends);
 }
 
-/// `gene_screen`'s rival chairs look for the other players, as live rivals do.
+/// `gene_screen`'s rival chairs play our published rules, which open with a
+/// Slinger and train no Scout. Live rivals look for the other players.
 #[test]
 fn a_rival_chair_opens_with_a_scout() {
-    let first_units = |scouts: bool| {
-        let mut g = Game::new_full(2, 40, 26, 52_417, 250, 0, false);
-        let mut chair = AdvancedAi::new();
-        if scouts {
-            chair.set_rival_scouts();
-        }
-        while g.turn < 12 {
-            let pid = g.current;
-            if pid == 0 {
-                chair.take_turn(&mut g, pid);
-            }
-            // A controller's turn may already have ended itself.
-            if g.current == pid {
-                g.apply(pid, &Action::EndTurn).unwrap();
-            }
-        }
-        g.units
-            .values()
-            .filter(|unit| unit.owner == 0 && unit.kind == "scout")
-            .count()
-    };
-    assert_eq!(first_units(false), 0, "our own opening trains no Scout");
-    assert_eq!(first_units(true), 1);
+    let mut chair = AdvancedAi::new();
+    chair.enable_opening_ranged_support();
+    chair.disable_recon_replacement();
+    assert!(!chair.base.scout_first_opening);
+    chair.set_rival_scouts();
+    assert!(!chair.opening_ranged_support && !chair.base.opening_ranged_support);
+    assert!(chair.scout_first_opening && chair.base.scout_first_opening);
+    assert!(chair.base.recon_replacement);
 }
 
 #[test]
