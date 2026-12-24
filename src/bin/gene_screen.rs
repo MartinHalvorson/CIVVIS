@@ -1665,6 +1665,59 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// Experiment only: where the measured seat's yields come from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    books: BTreeMap<String, f64>,
+}
+
+/// Experiment only: a seat's worked tiles, districts, specialists, buildings,
+/// Amenities and Housing at a mark, summed over its cities.
+fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
+    let mut books: BTreeMap<String, f64> = BTreeMap::new();
+    let mut add = |key: String, value: f64| *books.entry(key).or_default() += value;
+    for cid in g.player_city_ids(pid) {
+        let split = g.city_yield_ledger(cid);
+        let city = &g.cities[&cid];
+        let pop = f64::from(city.pop);
+        add("center_prod".into(), split.center.production);
+        add("center_food".into(), split.center.food);
+        for (pos, yields) in &split.tiles {
+            let tile = &g.map.tiles[pos];
+            add("tiles_n".into(), 1.0);
+            add("tile_food".into(), yields.food);
+            add("tile_prod".into(), yields.production);
+            add("tile_gold".into(), yields.gold);
+            add("tile_sci".into(), yields.science);
+            let kind = match &tile.improvement {
+                Some(kind) => kind.to_string(),
+                None => format!("bare{}", if tile.hills { "_hills" } else { "" }),
+            };
+            add(format!("n:{kind}"), 1.0);
+            add(format!("p:{kind}"), yields.production);
+        }
+        for (_, yields) in &split.specialists {
+            add("spec_n".into(), 1.0);
+            add("spec_prod".into(), yields.production);
+            add("spec_sci".into(), yields.science);
+        }
+        for (_, _, yields) in &split.districts {
+            add("dist_prod".into(), yields.production);
+            add("dist_sci".into(), yields.science);
+        }
+        for building in &city.buildings {
+            add(format!("b:{building}"), 1.0);
+        }
+        let surplus = g.city_amenity_surplus(city) as f64;
+        add("amenity_surplus_pop".into(), surplus * pop);
+        if surplus < 0.0 {
+            add("amenity_short_pop".into(), pop);
+        }
+        if g.city_housing_headroom(city) < 1.0 {
+            add("housing_full_n".into(), 1.0);
+        }
+        add(format!("mood:{}", g.city_happiness(city)), pop);
+    }
+    books
 }
 
 impl TraceSample {
@@ -1758,6 +1811,11 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            books: if g.is_handicap_exempt(pid) {
+                seat_books(g, pid)
+            } else {
+                BTreeMap::new()
+            },
         }
     }
 }
@@ -12788,6 +12846,7 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            books: BTreeMap::new(),
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
