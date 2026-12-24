@@ -3275,7 +3275,7 @@ the fourth sea-level rise floods and storms leave none. The live gains are in
 `docs/FIDELITY.md`. The anchor's seats work richer rivers.
 
 The engine before this change measures **17,093 decisions /
-`0x3de4_7098_8228_ac90`**. The corrected engine measures **DECISIONS decisions /
-`FINGERPRINT`**. The legacy planning configuration and the five anchor
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **16,992 decisions /
+`0x83ee_1377_9f97_680b`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
