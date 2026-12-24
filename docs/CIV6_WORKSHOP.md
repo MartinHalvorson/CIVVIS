@@ -473,6 +473,9 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    what it sees to the game's log, and its engine answers with orders.
 4. The turn is ended for it, with the next rival's seat marked first.
 
+Release the app first and the item second: the Workshop page sends players to a download
+that must already have **Single Player** in it.
+
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.
 What a rival offers you comes up on the usual leader screen after its turn.

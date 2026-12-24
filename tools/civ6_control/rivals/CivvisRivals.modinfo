@@ -3,7 +3,7 @@
   <Properties>
     <Name>CIVVIS AI fix</Name>
     <Teaser>Face five CIVVIS playbooks in a regular game of Civilization VI.</Teaser>
-    <Description>In Single Player, open Create Game. Choose AI defaults to CIVVIS - Mixed AI Strategies. Pick your difficulty and start with computer opponents. Switch to Firaxis (original AI) or face both in one game. Civ VI applies its usual bonuses. No separate app required.</Description>
+    <Description>In Single Player, open Create Game. Choose AI defaults to CIVVIS - Mixed AI Strategies. Pick your difficulty and start with computer opponents. Switch to Firaxis (original AI) or face both in one game. Civ VI applies its usual bonuses. No app is needed. With the free CIVVIS app open beside the game, the full CIVVIS engine plays these opponents.</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>
