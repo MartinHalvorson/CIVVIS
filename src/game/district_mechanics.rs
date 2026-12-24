@@ -4115,7 +4115,10 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     assert_eq!(game.pending_emergencies.len(), 1);
     let queued: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(queued.pending_emergencies, game.pending_emergencies);
-    assert_eq!(queued.congress, game.congress);
+    // The session opens before the next round's first player acts.
+    assert_eq!((&queued.congress, &game.congress), (&None, &None));
+    game.turn += 1;
+    game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
     assert_eq!(game.pending_emergencies[0].kind, "city_state");
     assert!(game.legal_actions(0).contains(&Action::CongressVote {
